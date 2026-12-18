@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { createEngineActivities } from './activities.js';
 import { createAgentRegistry } from '../registries/registry.js';
-import { machineChoiceProblem, type MachineAgent } from '../../machines/lib/machines.js';
+import { machineChoiceProblem, recordedMachine, type MachineAgent } from '../../machines/lib/machines.js';
 import type { MachineChoice } from '@koala/agent-engine/procedure';
 
 const ANTIGRAVITY: MachineAgent = { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' };
 const DEVICES = [{ id: 'd1', ownerId: 'user-1', name: 'laptop', agents: [ANTIGRAVITY] }, { id: 'd2', ownerId: 'user-2', name: 'their desk', agents: [ANTIGRAVITY] }];
 const machineProblem = async (ownerId: string, choice: MachineChoice) => {
   const device = DEVICES.find((one) => one.id === choice.deviceId && one.ownerId === ownerId);
-  return machineChoiceProblem(device ? { name: device.name, online: false, agents: device.agents } : undefined, choice.agent, { waitsToConnect: true });
+  return machineChoiceProblem(device ? recordedMachine(device) : undefined, choice.agent, { waitsToConnect: true });
 };
 
 const resolveAgent = () => createEngineActivities({ registry: createAgentRegistry(), machineProblem } as never).EngineResolveAgentActivity;

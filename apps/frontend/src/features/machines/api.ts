@@ -3,7 +3,7 @@ import type { DependencyWait } from '../infrastructure'
 import { machineChoice } from '@koala/agent-engine/procedure'
 import { MACHINE_JOINS_CHANGED, type MachineJoinView } from '@koala/engine-core/machine-join'
 import { KOALA_INSTALL_CHANGED, type KoalaInstallView } from '@koala/engine-core/koala-install'
-import type { MachineAgent, MachineAgentState, ManualMachineAgent } from '@koala/engine-core/external-agent'
+import type { AgentSignInMethod, MachineAgent, MachineAgentState, ManualMachineAgent } from '@koala/engine-core/external-agent'
 import {
   MACHINE_MODELS_CHANGED,
   type DownloadedModel,
@@ -17,6 +17,7 @@ import type { ReportedGpus } from '../../shared/lib/gpu-lines'
 import { heardChange, useSocketEvent } from '../platform'
 
 export type {
+  AgentSignInMethod,
   DownloadedModel,
   KoalaInstallView,
   MachineAgent,
@@ -59,6 +60,7 @@ export interface LocalAgentDevice {
   agentsAt?: string
   agentsNotSetUp?: string
   manualAgents: ManualMachineAgent[]
+  agentSignIns: Record<string, string>
   agentUpdate?: AgentUpdateView
   gpus?: NonNullable<ReportedGpus['gpus']>
   gpuProblems?: string[]
@@ -85,7 +87,10 @@ export const createMachineJoinCode = (): Promise<MachineJoinCode> =>
 export const setMachineAgents = (id: string, agents: ManualMachineAgent[]): Promise<LocalAgentDevice> =>
   api.put<LocalAgentDevice>(`/mesh/local-agents/${id}/agents`, { agents }).then((r) => r.data)
 
-export const installMachineAdapter = (id: string, agentId: string): Promise<AdapterInstall> =>
+export const setMachineAgentSignIn = (id: string, agentId: string, method: string): Promise<LocalAgentDevice> =>
+  api.put<LocalAgentDevice>(`/mesh/local-agents/${encodeURIComponent(id)}/agents/${encodeURIComponent(agentId)}/sign-in`, { method }).then((r) => r.data)
+
+export const installMachineAdapter =(id: string, agentId: string): Promise<AdapterInstall> =>
   api.post<AdapterInstall>(`/mesh/local-agents/${id}/agents/${agentId}/install`, {}).then((r) => r.data)
 
 export const deleteLocalAgentDevice = (id: string) =>

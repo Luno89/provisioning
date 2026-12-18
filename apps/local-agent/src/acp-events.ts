@@ -17,7 +17,8 @@ export type AgentEvent =
   | { type: 'thinking'; delta: string }
   | { type: 'tool'; tool: ToolState }
   | { type: 'plan'; entries: { content: string; status: string }[] }
-  | { type: 'mode'; modeId: string };
+  | { type: 'mode'; modeId: string }
+  | { type: 'sign-in'; url: string };
 
 export const blockText = (block: ContentBlock): string => {
   switch (block.type) {

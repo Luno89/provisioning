@@ -89,10 +89,22 @@ export function manualAgentsFrom(raw: unknown): ManualAgent[] {
   });
 }
 
-export function manualAnswerOf(answer: unknown): ManualAgent[] {
-  const error = (answer as { error?: unknown } | null | undefined)?.error;
-  if (typeof error === 'string') throw new Error(`Koala could not say which agents were added to this machine by hand: ${error}`);
-  return manualAgentsFrom(answer);
+export interface AgentSettings {
+  manual: ManualAgent[];
+  signIns: Record<string, string>;
+}
+
+export const NO_AGENT_SETTINGS: AgentSettings = { manual: [], signIns: {} };
+
+const signInsFrom = (raw: unknown): Record<string, string> => {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  return Object.fromEntries(Object.entries(raw as Record<string, unknown>).filter((entry): entry is [string, string] => AGENT_ID.test(entry[0]) && typeof entry[1] === 'string' && entry[1].length > 0));
+};
+
+export function agentSettingsOf(answer: unknown): AgentSettings {
+  const record = (answer ?? {}) as { error?: unknown; manual?: unknown; signIns?: unknown };
+  if (typeof record.error === 'string') throw new Error(`Koala could not say which agents were added to this machine by hand or how they sign in: ${record.error}`);
+  return { manual: manualAgentsFrom(record.manual), signIns: signInsFrom(record.signIns) };
 }
 
 export const expandHome = (command: string): string => (command === '~' || command.startsWith('~/') ? path.join(os.homedir(), command.slice(1)) : command);
@@ -144,9 +156,10 @@ async function manualCandidate(manual: ManualAgent, deps: DiscoveryDeps): Promis
   return { agent: { id: manual.id, title, state: 'checking', source: 'by-hand', command: found, args: manual.args }, launches: [{ command: found, args: manual.args }] };
 }
 
-async function confirm(candidate: Candidate, deps: DiscoveryDeps): Promise<{ agent: FoundAgent; launch?: AcpLaunch | undefined }> {
+async function confirm(candidate: Candidate, deps: DiscoveryDeps, signIn: string | undefined): Promise<{ agent: FoundAgent; launch?: AcpLaunch | undefined }> {
   let reason = '';
-  for (const launch of candidate.launches) {
+  for (const found of candidate.launches) {
+    const launch = signIn ? { ...found, signIn } : found;
     try {
       const probed = await deps.probe(launch);
       return {
@@ -183,20 +196,21 @@ export interface AgentsReport {
 
 export async function reportAgents(
   deps: DiscoveryDeps,
-  manual: readonly ManualAgent[],
+  settings: AgentSettings,
   notSetUp: () => Promise<string | undefined>,
   tell: (report: AgentsReport, launches: Record<string, AcpLaunch>) => void,
 ): Promise<Discovered> {
   try {
     const why = await notSetUp();
-    return await discoverAgents(deps, manual, (agents, launches) => tell({ agents, ...(why ? { notSetUp: why } : {}) }, launches));
+    return await discoverAgents(deps, settings, (agents, launches) => tell({ agents, ...(why ? { notSetUp: why } : {}) }, launches));
   } catch (err) {
     tell({ agents: [], notSetUp: `Koala could not look for the coding agents here: ${(err as Error).message}` }, {});
     return { agents: [], launches: {} };
   }
 }
 
-export async function discoverAgents(deps: DiscoveryDeps, manual: readonly ManualAgent[], report: (agents: FoundAgent[], launches: Record<string, AcpLaunch>) => void = () => {}): Promise<Discovered> {
+export async function discoverAgents(deps: DiscoveryDeps, settings: AgentSettings, report: (agents: FoundAgent[], launches: Record<string, AcpLaunch>) => void = () => {}): Promise<Discovered> {
+  const { manual, signIns } = settings;
   const byHand = new Set(manual.map((entry) => entry.id));
   const candidates: Candidate[] = [];
   for (const known of KNOWN_AGENTS) {
@@ -211,7 +225,7 @@ export async function discoverAgents(deps: DiscoveryDeps, manual: readonly Manua
   report([...agents], { ...launches });
   await Promise.all(candidates.map(async (candidate, index) => {
     if (candidate.agent.state !== 'checking') return;
-    const settled = await confirm(candidate, deps);
+    const settled = await confirm(candidate, deps, signIns[candidate.agent.id]);
     agents[index] = settled.agent;
     if (settled.launch) launches[candidate.agent.id] = settled.launch;
     report([...agents], { ...launches });

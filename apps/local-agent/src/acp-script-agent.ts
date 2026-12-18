@@ -1,4 +1,4 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, watch, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { Readable, Writable } from 'node:stream';
 import {
@@ -34,6 +34,7 @@ export interface AgentScript {
   modes?: { current: string; available: { id: string; name: string }[] };
   models?: { current: string; available: { id: string; name: string }[] };
   noSession?: { code?: number; message?: string; data?: unknown; stderr?: string; exit?: number };
+  signIn?: { methods: { id: string; name: string }[]; link?: string; waitFor?: string };
   turns: { steps: ScriptStep[]; stop?: StopReason; when?: string | string[] }[];
 }
 
@@ -82,8 +83,21 @@ const pause = (ms: number, signal: AbortSignal) => new Promise<void>((resolve) =
   signal.addEventListener('abort', () => { clearTimeout(timer); resolve(); }, { once: true });
 });
 
+const fileAppears = (file: string) => new Promise<void>((resolve) => {
+  const watcher = watch(path.dirname(file), () => {
+    if (!existsSync(file)) return;
+    watcher.close();
+    resolve();
+  });
+  if (existsSync(file)) {
+    watcher.close();
+    resolve();
+  }
+});
+
 export function scriptedAgent(script: AgentScript, connection: AgentSideConnection): Agent {
   const sessions = new Map<string, { cwd: string; turn: number; abort?: AbortController; mode?: string; model?: string; servers?: { name: string; url: string }[] }>();
+  let signedIn = false;
   const configOptions = (model: string | undefined) => (script.models
     ? [{ id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: model ?? script.models.current, options: script.models.available.map((entry) => ({ value: entry.id, name: entry.name })) }]
     : undefined);
@@ -93,10 +107,16 @@ export function scriptedAgent(script: AgentScript, connection: AgentSideConnecti
       protocolVersion: PROTOCOL_VERSION,
       agentCapabilities: { loadSession: true, mcpCapabilities: { http: true } },
       agentInfo: { name: script.name, version: script.version },
-      authMethods: [],
+      authMethods: script.signIn?.methods ?? [],
     }),
-    authenticate: () => {},
+    authenticate: async ({ methodId }) => {
+      if (!script.signIn?.methods.some((method) => method.id === methodId)) throw RequestError.invalidParams({ methodId }, `${methodId} is not a sign-in method of ${script.name}`);
+      if (script.signIn.link) process.stderr.write(`Open the following link to authenticate the ACP server: ${script.signIn.link}\n`);
+      if (script.signIn.waitFor) await fileAppears(script.signIn.waitFor);
+      signedIn = true;
+    },
     newSession: ({ cwd, mcpServers }) => {
+      if (script.signIn && !signedIn) throw RequestError.authRequired(undefined, 'No authentication method selected. Either call the `authenticate` method first');
       if (script.noSession) {
         if (script.noSession.stderr) process.stderr.write(script.noSession.stderr);
         if (script.noSession.exit !== undefined) process.exit(script.noSession.exit);
@@ -109,6 +129,7 @@ export function scriptedAgent(script: AgentScript, connection: AgentSideConnecti
       return { sessionId, ...(script.modes ? { modes: { currentModeId: script.modes.current, availableModes: script.modes.available } } : {}), ...(options ? { configOptions: options } : {}) };
     },
     loadSession: async ({ sessionId, cwd, mcpServers }) => {
+      if (script.signIn && !signedIn) throw RequestError.authRequired(undefined, 'No authentication method selected. Either call the `authenticate` method first');
       const known = sessions.get(sessionId);
       const servers = mcpServers.flatMap((server) => ('url' in server ? [{ name: server.name, url: server.url }] : []));
       sessions.set(sessionId, known ? { ...known, servers } : { cwd, turn: 0, servers });

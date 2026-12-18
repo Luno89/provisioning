@@ -74,6 +74,17 @@ interface Live {
   program?: string | undefined;
 }
 
+interface Opening {
+  agent: string;
+  live: Pick<Live, 'events'>;
+  started: Promise<Live | ExternalAgentStepResult>;
+  stop: AbortController;
+  workflowId?: string | undefined;
+  program: string;
+}
+
+const isLive = (settled: Live | ExternalAgentStepResult): settled is Live => 'session' in settled;
+
 export interface ExternalAgentSessionsOptions {
   rootDir: string;
   launches?: ExternalAgentLaunches | undefined;
@@ -109,6 +120,7 @@ const within = <T>(promise: Promise<T>, ms: number): Promise<T | undefined> => n
 
 export class ExternalAgentSessions {
   private readonly live = new Map<string, Live>();
+  private readonly opening = new Map<string, Opening>();
   private launches: ExternalAgentLaunches = {};
   private looked = false;
   private found: Promise<string | undefined>;
@@ -140,15 +152,15 @@ export class ExternalAgentSessions {
   }
 
   openKeys(): string[] {
-    return [...this.live.keys()];
+    return [...new Set([...this.live.keys(), ...this.opening.keys()])];
   }
 
   openRuns(): string[] {
-    return [...new Set([...this.live.keys()].map(runOfSession))].sort();
+    return [...new Set(this.openKeys().map(runOfSession))].sort();
   }
 
   async closeRun(runId: string): Promise<number> {
-    const keys = [...this.live.keys()].filter((key) => runOfSession(key) === runId);
+    const keys = this.openKeys().filter((key) => runOfSession(key) === runId);
     await Promise.all(keys.map((key) => this.shut(key)));
     if (keys.length) this.runsChanged();
     return keys.length;
@@ -156,13 +168,19 @@ export class ExternalAgentSessions {
 
   async stopWorkflows(workflowIds: readonly string[]): Promise<string[]> {
     const named = new Set(workflowIds);
-    const keys = [...this.live.entries()].filter(([, live]) => live.workflowId !== undefined && named.has(live.workflowId)).map(([key]) => key);
-    const killed = await Promise.all(keys.map((key) => this.shut(key, 'kill')));
+    const keys = [...this.live.entries(), ...this.opening.entries()].filter(([, held]) => held.workflowId !== undefined && named.has(held.workflowId)).map(([key]) => key);
+    const killed = await Promise.all([...new Set(keys)].map((key) => this.shut(key, 'kill')));
     if (keys.length) this.runsChanged();
-    return [...new Set(killed.flatMap((live) => (live?.program ? [live.program] : [])))];
+    return [...new Set(killed.flatMap((program) => (program ? [program] : [])))];
   }
 
-  private async shut(key: string, ending: 'close' | 'kill' = 'close'): Promise<Live | undefined> {
+  private async shut(key: string, ending: 'close' | 'kill' = 'close'): Promise<string | undefined> {
+    const opening = this.opening.get(key);
+    if (opening) {
+      this.opening.delete(key);
+      opening.stop.abort();
+      if (!isLive(await opening.started)) return opening.program;
+    }
     const live = this.live.get(key);
     if (!live) return undefined;
     this.live.delete(key);
@@ -171,7 +189,7 @@ export class ExternalAgentSessions {
     live.ask = undefined;
     live.mounted?.unmount();
     await (ending === 'kill' ? live.session.kill() : live.session.close()).finally(() => live.release?.());
-    return live;
+    return live.program;
   }
 
   private runsChanged(): void {
@@ -181,6 +199,8 @@ export class ExternalAgentSessions {
   async step(args: ExternalAgentStepArgs, beat: () => void = () => {}, workflowId?: string): Promise<ExternalAgentStepResult> {
     const { op } = args;
     if (op.kind === 'open') return this.open(args.key, args.agent, op, beat, workflowId);
+    const opening = this.opening.get(args.key);
+    if (opening) return this.whileOpening(args, opening, beat);
     const live = this.live.get(args.key);
     if (!live) return { state: 'failed', error: 'that session is no longer open on this machine', events: [] };
     if (op.kind === 'close') {
@@ -219,6 +239,10 @@ export class ExternalAgentSessions {
   }
 
   async closeAll(): Promise<void> {
+    const openings = [...this.opening.values()];
+    this.opening.clear();
+    for (const opening of openings) opening.stop.abort();
+    await Promise.all(openings.map((opening) => opening.started));
     const open = [...this.live.values()];
     this.live.clear();
     for (const live of open) {
@@ -226,11 +250,11 @@ export class ExternalAgentSessions {
       live.mounted?.unmount();
     }
     await Promise.all(open.map((live) => live.session.close().finally(() => live.release?.())));
-    if (open.length) this.runsChanged();
+    if (open.length || openings.length) this.runsChanged();
   }
 
   private async open(key: string, agent: string, op: Extract<ExternalAgentStepArgs['op'], { kind: 'open' }>, beat: () => void, workflowId: string | undefined): Promise<ExternalAgentStepResult> {
-    if (this.live.has(key)) return { state: 'failed', error: 'that session is already open on this machine', events: [] };
+    if (this.live.has(key) || this.opening.has(key)) return { state: 'failed', error: 'that session is already open on this machine', events: [] };
     const notFound = await this.found;
     const launch = this.launches[agent];
     if (!launch && notFound) return { state: 'failed', error: notFound, events: [] };
@@ -244,8 +268,11 @@ export class ExternalAgentSessions {
 
     const live: Partial<Live> & Pick<Live, 'events' | 'wake' | 'calls' | 'held' | 'jobs'> = { events: [], calls: [], held: new Map(), jobs: new Map(), wake: () => {} };
     const strays = new Set<string>();
+    let linkShown: () => void = () => {};
+    const waitsForPerson = new Promise<'waits'>((resolve) => { linkShown = () => resolve('waits'); });
     const watch = (event: ExternalAgentWireEvent) => {
       live.events.push(event);
+      if (event.type === 'sign-in') linkShown();
       if (event.type !== 'tool' || strays.has(event.tool.callId)) return;
       const workingDir = workingDirOf(event.tool);
       if (!workingDir || insideRoot(cwd, workingDir)) return;
@@ -255,74 +282,128 @@ export class ExternalAgentSessions {
     const offered = (op.tools ?? []).map((tool): LocalTool => this.serve(live, tool));
     const served = offered.length ? [...offered, this.waitFor(live)] : offered;
     const mounted = this.options.mcp && served.length ? this.options.mcp.mount(served, KOALA_TOOLS_INSTRUCTIONS) : undefined;
-    let session: AcpSession;
-    try {
-      session = await openAcpSession({
-        launch,
-        cwd,
-        ...(mounted ? { mcpServers: [{ type: 'http', name: KOALA_SERVER, url: mounted.url, headers: [] }] } : {}),
-        ...(op.resume ? { resume: op.resume } : {}),
-        onEvent: watch,
-        onPermission: (ask) => {
-          const allow = ask.options.find((option) => option.kind === 'allow_once');
-          if (allow && servesCall(served, ask.tool)) return Promise.resolve({ optionId: allow.optionId });
-          return new Promise<PermissionAnswer>((resolve) => {
-            live.ask = { ask, answer: resolve };
-            live.wake();
-          });
-        },
-      });
-    } catch (err) {
+    const stop = new AbortController();
+    const release = this.options.gate?.hold(`a session of ${agent}`);
+    const program = basename(launch.command);
+    const given = (error: string): ExternalAgentStepResult => {
       mounted?.unmount();
-      return { state: 'failed', error: (err as Error).message, events: [] };
-    }
-    const opened = Object.assign(live, { session, mounted, workflowId, program: basename(launch.command) }) as Live;
-
-    if (op.model) {
+      release?.();
+      return { state: 'failed', error, events: [] };
+    };
+    const begin = async (): Promise<Live | ExternalAgentStepResult> => {
+      let session: AcpSession;
       try {
-        await session.setModel(op.model);
+        session = await openAcpSession({
+          launch,
+          cwd,
+          signal: stop.signal,
+          ...(mounted ? { mcpServers: [{ type: 'http', name: KOALA_SERVER, url: mounted.url, headers: [] }] } : {}),
+          ...(op.resume ? { resume: op.resume } : {}),
+          onEvent: watch,
+          onPermission: (ask) => {
+            const allow = ask.options.find((option) => option.kind === 'allow_once');
+            if (allow && servesCall(served, ask.tool)) return Promise.resolve({ optionId: allow.optionId });
+            return new Promise<PermissionAnswer>((resolve) => {
+              live.ask = { ask, answer: resolve };
+              live.wake();
+            });
+          },
+        });
       } catch (err) {
-        mounted?.unmount();
-        await session.close();
-        return { state: 'failed', error: (err as Error).message, events: [] };
+        return given((err as Error).message);
       }
-    }
+      const opened = Object.assign(live, { session, mounted, workflowId, program }) as Live;
 
-    if (op.mode && session.modes && op.mode !== session.modes.current) {
-      if (!session.modes.available.some((mode) => mode.id === op.mode)) {
-        mounted?.unmount();
-        await session.close();
-        return { state: 'failed', error: `${agent} has no ${op.mode} mode (it has ${session.modes.available.map((mode) => mode.id).join(', ')})`, events: [] };
+      if (op.model) {
+        try {
+          await session.setModel(op.model);
+        } catch (err) {
+          await session.close();
+          return given((err as Error).message);
+        }
       }
-      await session.setMode(op.mode);
-    }
 
-    this.live.set(key, opened);
-    opened.release = this.options.gate?.hold(`a session of ${agent}`);
+      if (op.mode && session.modes && op.mode !== session.modes.current) {
+        if (!session.modes.available.some((mode) => mode.id === op.mode)) {
+          await session.close();
+          return given(`${agent} has no ${op.mode} mode (it has ${session.modes.available.map((mode) => mode.id).join(', ')})`);
+        }
+        try {
+          await session.setMode(op.mode);
+        } catch (err) {
+          await session.close();
+          return given((err as Error).message);
+        }
+      }
+
+      this.live.set(key, opened);
+      opened.release = release;
+      this.runsChanged();
+      const opening = [workspaceLine(cwd), mounted ? TOOLS_LINE : '', op.context].filter(Boolean).join('\n\n');
+      const text = session.resumed ? op.brief : `${opening}\n\n${op.brief}`;
+      session.prompt(text).then(
+        (reply) => { opened.ended = { stopReason: reply.stopReason }; },
+        (err: unknown) => { opened.ended = { error: (err as Error).message }; },
+      ).finally(() => opened.wake());
+      return opened;
+    };
+    const started = begin();
+
+    const first = await Promise.race([started, waitsForPerson]);
+    if (first !== 'waits') return isLive(first) ? this.segment(first, beat) : first;
+    this.opening.set(key, { agent, live, started, stop, workflowId, program });
     this.runsChanged();
-    const opening = [workspaceLine(cwd), mounted ? TOOLS_LINE : '', op.context].filter(Boolean).join('\n\n');
-    const text = session.resumed ? op.brief : `${opening}\n\n${op.brief}`;
-    session.prompt(text).then(
-      (reply) => { opened.ended = { stopReason: reply.stopReason }; },
-      (err: unknown) => { opened.ended = { error: (err as Error).message }; },
-    ).finally(() => opened.wake());
-    return this.segment(opened, beat);
+    return { state: 'running', events: live.events.splice(0) };
+  }
+
+  private async whileOpening(args: ExternalAgentStepArgs, opening: Opening, beat: () => void): Promise<ExternalAgentStepResult> {
+    const { key, op } = args;
+    if (op.kind === 'cancel' || op.kind === 'close') {
+      opening.stop.abort();
+      const ended = await opening.started;
+      this.opening.delete(key);
+      if (isLive(ended)) return this.step(args, beat);
+      this.runsChanged();
+      return { state: 'failed', error: `the run was stopped while ${opening.agent} waited for the person to sign it in`, events: opening.live.events.splice(0) };
+    }
+    const settled = await this.untilStarted(opening, beat, op.kind === 'continue' ? op.within : undefined);
+    if (!settled) return { state: 'running', events: opening.live.events.splice(0) };
+    this.opening.delete(key);
+    if (isLive(settled)) return this.step(args, beat);
+    this.runsChanged();
+    return { ...settled, events: opening.live.events.splice(0) };
+  }
+
+  private untilStarted(opening: Opening, beat: () => void, within?: number): Promise<Live | ExternalAgentStepResult | undefined> {
+    return this.paced<Live | ExternalAgentStepResult | undefined>(beat, within, (done) => { void opening.started.then(done); }, () => undefined);
   }
 
   private segment(live: Live, beat: () => void, within?: number): Promise<ExternalAgentStepResult> {
+    const ended = (): ExternalAgentStepResult => {
+      live.wake = () => {};
+      return this.result(live);
+    };
+    return this.paced(beat, within, (done) => {
+      const ready = () => Boolean(live.ask || live.calls.length || live.ended);
+      live.wake = () => { if (ready()) done(ended()); };
+      if (ready()) done(ended());
+    }, ended);
+  }
+
+  private paced<T>(beat: () => void, within: number | undefined, waiting: (done: (value: T) => void) => void, timedOut: () => T): Promise<T> {
     const limit = Math.min(this.options.segmentMs ?? EXTERNAL_SEGMENT_MS, within ?? Number.POSITIVE_INFINITY);
     return new Promise((resolve) => {
-      const done = () => {
+      let settled = false;
+      const done = (value: T) => {
+        if (settled) return;
+        settled = true;
         clearTimeout(timer);
         clearInterval(beating);
-        live.wake = () => {};
-        resolve(this.result(live));
+        resolve(value);
       };
-      const ready = () => Boolean(live.ask || live.calls.length || live.ended);
-      const timer = setTimeout(done, limit);
+      const timer = setTimeout(() => done(timedOut()), limit);
       const beating = setInterval(beat, Math.min(HEARTBEAT_EVERY_MS, limit / 2));
-      live.wake = () => { if (ready()) done(); };
-      if (ready()) done();
+      waiting(done);
     });
   }
 

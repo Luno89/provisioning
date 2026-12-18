@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { joinReportingEnded, keyReplacedOf, meshAddress, machineAgentsFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem } from './machines.js';
+import { agentSignInProblem, joinReportingEnded, keyReplacedOf, meshAddress, machineAgentsFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem, recordedMachine } from './machines.js';
 
 describe('what a machine reports about its agents', () => {
   it('keeps well-formed agents, trims what is long, and drops the rest', () => {
@@ -12,6 +12,11 @@ describe('what a machine reports about its agents', () => {
     ]);
     expect(agents).toEqual([{ id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', version: '0.61.0', args: ['--acp'], reason: 'x'.repeat(1000) }]);
     expect(machineAgentsFrom('nonsense')).toEqual([]);
+  });
+
+  it('keeps the ways an agent signs in, each with its id and name, and drops the ones without', () => {
+    expect(machineAgentsFrom([{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key' }, 'Log in with Google', { name: 'no id' }] }]))
+      .toEqual([{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'gemini-api-key' }] }]);
   });
 
   it('keeps the models an agent offers and the one it starts on, without ids a choice cannot carry', () => {
@@ -46,8 +51,20 @@ describe('agents a person adds by hand', () => {
   });
 });
 
+describe('choosing how an agent signs in on a machine', () => {
+  const agy = { id: 'antigravity', title: 'Antigravity', state: 'ready' as const, source: 'found' as const, signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] };
+
+  it('takes only a way the agent itself offers', () => {
+    expect(agentSignInProblem({ name: 'desk', agents: [agy] }, 'antigravity', 'oauth-personal')).toBeUndefined();
+    expect(agentSignInProblem({ name: 'desk', agents: [agy] }, 'antigravity', 'vertex')).toBe('Antigravity on desk does not sign in with vertex (it offers Log in with Google)');
+    expect(agentSignInProblem({ name: 'desk', agents: [agy] }, 'antigravity', 7)).toBe('say which way Antigravity signs in');
+    expect(agentSignInProblem({ name: 'desk', agents: [{ ...agy, signIn: undefined }] }, 'antigravity', 'oauth-personal')).toBe('Antigravity on desk has no way to sign in to choose from');
+    expect(agentSignInProblem({ name: 'desk', agents: [agy] }, 'goose', 'oauth-personal')).toBe('desk has no agent called goose');
+  });
+});
+
 describe('picking an agent on a machine', () => {
-  const machine = { name: 'desk', online: true, agents: [
+  const machine = { name: 'desk', online: true, agentSignIns: {}, agents: [
     { id: 'antigravity', title: 'Antigravity', state: 'ready' as const, source: 'found' as const },
     { id: 'claude-code', title: 'Claude Code', state: 'needs-adapter' as const, source: 'found' as const, reason: 'its ACP adapter is not installed' },
   ] };
@@ -65,6 +82,20 @@ describe('picking an agent on a machine', () => {
     expect(machineChoiceProblem(withModels, 'antigravity', { model: 'g38f' })).toBeUndefined();
     expect(machineChoiceProblem(withModels, 'antigravity', { model: 'g9' })).toBe('Antigravity on desk no longer offers the model g9 (it offers Gemini 3.8 Flash); pick another in the model list');
     expect(machineChoiceProblem({ ...machine, online: false }, 'antigravity', { waitsToConnect: true })).toBeUndefined();
+  });
+
+  it('judges a machine as it is recorded, with the sign-ins chosen on it, when it is not asked whether it is connected', () => {
+    const recorded = { name: 'desk', agents: machine.agents.map((agent) => ({ ...agent, signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] })) };
+    expect(recordedMachine(recorded)).toEqual({ name: 'desk', online: false, agents: recorded.agents, agentSignIns: {} });
+    expect(machineChoiceProblem(recordedMachine(recorded), 'antigravity', { waitsToConnect: true })).toBe('choose how Antigravity signs in on desk, on My Machines');
+    expect(machineChoiceProblem(recordedMachine({ ...recorded, agentSignIns: { antigravity: 'oauth-personal' } }), 'antigravity', { waitsToConnect: true })).toBeUndefined();
+    expect(recordedMachine({ name: 'bare' })).toEqual({ name: 'bare', online: false, agents: [], agentSignIns: {} });
+  });
+
+  it('refuses an agent that signs in until the person chose how, and takes it once they have', () => {
+    const signsIn = { ...machine, agents: machine.agents.map((agent) => ({ ...agent, signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] })) };
+    expect(machineChoiceProblem(signsIn, 'antigravity')).toBe('choose how Antigravity signs in on desk, on My Machines');
+    expect(machineChoiceProblem({ ...signsIn, agentSignIns: { antigravity: 'oauth-personal' } }, 'antigravity')).toBeUndefined();
   });
 });
 

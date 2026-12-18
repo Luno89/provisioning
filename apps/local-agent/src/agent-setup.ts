@@ -1,4 +1,4 @@
-import { KNOWN_AGENTS, discoverAgents, type AgentInstall, type DiscoveryDeps, type FoundAgent } from './agent-discovery.js';
+import { KNOWN_AGENTS, NO_AGENT_SETTINGS, discoverAgents, type AgentInstall, type DiscoveryDeps, type FoundAgent } from './agent-discovery.js';
 import type { InstallOutcome } from './agent-install.js';
 
 export type AdapterChoice = 'ask' | 'all' | 'none';
@@ -32,7 +32,7 @@ async function wanted(agent: FoundAgent, choice: AdapterChoice, io: SetupIo, ask
 }
 
 export async function setUpAgents(choice: AdapterChoice, deps: SetupDeps, io: SetupIo): Promise<FoundAgent[]> {
-  const first = await discoverAgents(deps.discovery, []);
+  const first = await discoverAgents(deps.discovery, NO_AGENT_SETTINGS);
   const asking = { possible: true };
   const installed: string[] = [];
   const declined: FoundAgent[] = [];
@@ -54,7 +54,7 @@ export async function setUpAgents(choice: AdapterChoice, deps: SetupDeps, io: Se
   if (declined.length) io.note(`Install ${declined.map((agent) => agent.title).join(', ')} later with Install adapter on My Machines.`);
   if (!installed.length) return first.agents;
 
-  const after = await discoverAgents(deps.discovery, []);
+  const after = await discoverAgents(deps.discovery, NO_AGENT_SETTINGS);
   for (const id of installed) {
     const agent = after.agents.find((candidate) => candidate.id === id);
     if (agent?.state === 'ready') io.ok(`${described(agent)}, through ${KNOWN_AGENTS.find((known) => known.id === id)?.adapter}`);

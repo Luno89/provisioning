@@ -17,6 +17,22 @@ describe('the scripted ACP agent', () => {
     expect(created.configOptions).toHaveLength(1);
   });
 
+  it('offers its sign-in methods and opens no session until it is signed in with one of them', async () => {
+    const agent = scriptedAgent({
+      name: 'agy',
+      version: '1.5.0',
+      signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }] },
+      turns: [],
+    }, connection);
+    const init = await agent.initialize({ protocolVersion: 1 });
+    expect(init.authMethods).toEqual([{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }]);
+    expect(() => agent.newSession({ cwd: '/work', mcpServers: [] })).toThrow(/Authentication required/);
+    await expect(Promise.resolve().then(() => agent.authenticate({ methodId: 'vertex' }))).rejects.toThrow(/vertex/);
+    expect(() => agent.newSession({ cwd: '/work', mcpServers: [] })).toThrow(/Authentication required/);
+    await agent.authenticate({ methodId: 'oauth-personal' });
+    expect((agent.newSession({ cwd: '/work', mcpServers: [] }) as { sessionId: string }).sessionId).toBe('scripted-1');
+  });
+
   it('refuses newSession with the scripted JSON-RPC error when noSession is set', () => {
     const agent = scriptedAgent({
       name: 'goose',

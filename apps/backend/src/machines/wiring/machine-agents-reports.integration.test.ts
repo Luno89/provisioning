@@ -13,7 +13,7 @@ import { localJoinHost } from '../../../../local-agent/src/join/host.js';
 import { joinPins } from '../../../../local-agent/src/join/pins.js';
 import { joinRootStep, keepAgentsNotSetUp } from '../../../../local-agent/src/join/steps/join-root.js';
 import type { JoinContext } from '../../../../local-agent/src/join/context.js';
-import { reportAgents, type DiscoveryDeps } from '../../../../local-agent/src/agent-discovery.js';
+import { agentSettingsOf, reportAgents, type DiscoveryDeps } from '../../../../local-agent/src/agent-discovery.js';
 import { agentsNotSetUp } from '../../../../local-agent/src/machine-config.js';
 import { testKeys } from '../../platform/testing/keys.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
@@ -66,7 +66,7 @@ async function koala() {
   app.use('/api/machines', machinesRouter({ accounts, bundle: { path: async () => '/nowhere', sha256: async () => 'ab'.repeat(32) } }));
   const machines = onlineMachines(db.machines);
   const koalaUrl = (await wired(db, machines, machineAccessCheckedByServedRoot(rootUrl, 'inst-1'))).url;
-  return { accounts, machines, rootUrl, koalaUrl };
+  return { db, accounts, machines, rootUrl, koalaUrl };
 }
 
 async function machineHome(): Promise<string> {
@@ -88,7 +88,8 @@ async function joined(rootUrl: string, code: string, home: string): Promise<Join
 async function reports(koalaUrl: string, ctx: JoinContext, home: string, deps: DiscoveryDeps): Promise<void> {
   const { rootUrl, deviceId, key } = ctx.joined!;
   const socket = await connected(koalaUrl, await machineClientOf({ rootUrl, deviceId, key }).token(runResourceOf('inst-1')));
-  await reportAgents(deps, [], () => agentsNotSetUp(settingsEnv(home)), (report) => { socket.emit('agents:found', report); });
+  const settings = agentSettingsOf(await socket.emitWithAck('agents:settings', {}));
+  await reportAgents(deps, settings, () => agentsNotSetUp(settingsEnv(home)), (report) => { socket.emit('agents:found', report); });
 }
 
 describe('a machine whose coding agents its join could not set up', () => {
@@ -117,7 +118,7 @@ describe('a machine whose coding agents its join could not set up', () => {
       exists: async () => false,
       probe: async () => ({
         identity: { name: 'goose', version: '1.59.2' },
-        signIn: ['Configure Provider'],
+        signIn: [{ id: 'goose-provider', name: 'Configure Provider' }],
         noSession: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER',
       }),
     };
@@ -133,13 +134,34 @@ describe('a machine whose coding agents its join could not set up', () => {
       ...failedSession,
       probe: async () => ({
         identity: { name: 'goose', version: '1.59.2' },
-        signIn: ['Configure Provider'],
+        signIn: [{ id: 'goose-provider', name: 'Configure Provider' }],
         models: { configId: 'model', current: 'sonnet', available: [{ id: 'sonnet', name: 'Claude Sonnet' }] },
       }),
     };
     await reports(koalaUrl, joinedMachine, home, configured);
     const after = await until(async () => (await machines.list('bo')).find((machine) => machine.agents[0]?.models?.length === 1));
     expect(after.agents[0]).not.toHaveProperty('noSession');
+  });
+
+  it('hands the machine how the person chose each agent signs in, which the machine signs it in with, and shows the ways it offers', async () => {
+    const { db, accounts, machines, rootUrl, koalaUrl } = await koala();
+    const home = await machineHome();
+    const joinedMachine = await joined(rootUrl, (await accounts.createJoinCode('bo')).code, home);
+    const asked: unknown[] = [];
+    const signsIn: DiscoveryDeps = {
+      which: async (command) => (command === 'gemini' ? '/usr/bin/gemini' : undefined),
+      exists: async () => false,
+      probe: async (launch) => {
+        asked.push(launch);
+        return { identity: { name: 'gemini-cli' }, signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] };
+      },
+    };
+    await db.machines.updateLocalAgentDevice(joinedMachine.joined!.deviceId, { set: { agentSignIns: { gemini: 'oauth-personal' } } });
+    await reports(koalaUrl, joinedMachine, home, signsIn);
+    expect(asked).toEqual([{ command: '/usr/bin/gemini', args: ['--acp'], signIn: 'oauth-personal' }]);
+    const shown = await until(async () => (await machines.list('bo')).find((machine) => machine.agents[0]?.state === 'ready'));
+    expect(shown.agentSignIns).toEqual({ gemini: 'oauth-personal' });
+    expect(shown.agents[0]).toMatchObject({ id: 'gemini', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] });
   });
 
   it('records a machine\'s reports in the order it sent them, so an older one never lands over a newer', async () => {
@@ -149,12 +171,12 @@ describe('a machine whose coding agents its join could not set up', () => {
     let releaseFirst: () => void = () => undefined;
     const recorded: unknown[] = [];
     const machines = {
-      seen: async () => undefined, recordAgentBundle: async () => undefined, currentBundle: async () => undefined, recordAgentUpdate: async () => undefined, manualAgents: async () => [],
+      seen: async () => undefined, recordAgentBundle: async () => undefined, currentBundle: async () => undefined, recordAgentUpdate: async () => undefined, agentSettings: async () => ({ manual: [], signIns: {} }),
       recordAgents: async (_deviceId: string, report: unknown) => {
         recorded.push(report);
         if (recorded.length === 1) await new Promise<void>((done) => { releaseFirst = done; });
       },
-    } as unknown as Pick<MachineService, 'seen' | 'recordAgents' | 'manualAgents' | 'recordAgentBundle' | 'recordAgentUpdate' | 'currentBundle'>;
+    } as unknown as Pick<MachineService, 'seen' | 'recordAgents' | 'agentSettings' |'recordAgentBundle' | 'recordAgentUpdate' | 'currentBundle'>;
     const { io, url } = await wired(db, machines, access.machineTokens);
     let arrived = 0;
     io.of('/agent').on('connection', (socket) => { socket.on('agents:found', () => { arrived += 1; }); });

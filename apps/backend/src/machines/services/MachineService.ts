@@ -9,7 +9,7 @@ import {
   type MachineModelsList,
 } from '@koala/engine-core/downloaded-models';
 import {
-  machineAgentsReportFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem,
+  agentSignInProblem, machineAgentsReportFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem,
   type MachineAgent, type ManualMachineAgent,
 } from '../lib/machines.js';
 import {
@@ -71,6 +71,7 @@ export interface MachineView {
   agentsAt?: string | undefined;
   agentsNotSetUp?: string | undefined;
   manualAgents: ManualMachineAgent[];
+  agentSignIns: Record<string, string>;
   agentUpdate?: AgentUpdateView | undefined;
   gpus?: ClusterMetadata['gpus'];
   gpuProblems?: string[] | undefined;
@@ -119,6 +120,7 @@ export class MachineService {
       ...(device.agentsAt ? { agentsAt: device.agentsAt } : {}),
       ...(device.agentsNotSetUp ? { agentsNotSetUp: device.agentsNotSetUp } : {}),
       manualAgents: device.manualAgents ?? [],
+      agentSignIns: device.agentSignIns ?? {},
       ...(agentUpdate ? { agentUpdate } : {}),
     };
   }
@@ -175,9 +177,20 @@ export class MachineService {
     await this.deps.store.updateLocalAgentDevice(deviceId, { set: { agentUpdate: report } });
   }
 
-  async manualAgents(deviceId: string): Promise<ManualMachineAgent[]> {
+  async agentSettings(deviceId: string): Promise<{ manual: ManualMachineAgent[]; signIns: Record<string, string> }> {
     const device = (await this.deps.store.getLocalAgentDevices()).find((candidate) => candidate.id === deviceId);
-    return device?.manualAgents ?? [];
+    return { manual: device?.manualAgents ?? [], signIns: device?.agentSignIns ?? {} };
+  }
+
+  async setAgentSignIn(ownerId: string, deviceId: string, agentId: string, method: unknown): Promise<Outcome<MachineView>> {
+    const device = await this.owned(ownerId, deviceId);
+    if (!device) return { ok: false, status: 404, error: 'no such machine' };
+    const problem = agentSignInProblem({ name: device.name, agents: device.agents ?? [] }, agentId, method);
+    if (problem) return { ok: false, status: 400, error: problem };
+    const next = { ...device, agentSignIns: { ...device.agentSignIns, [agentId]: method as string } };
+    await this.deps.store.updateLocalAgentDevice(device.id, { set: { agentSignIns: next.agentSignIns } });
+    this.deps.devices.tell(deviceId, 'agents:changed');
+    return { ok: true, value: this.view(next, await this.currentBundle()) };
   }
 
   async setManualAgents(ownerId: string, deviceId: string, raw: unknown): Promise<Outcome<MachineView>> {

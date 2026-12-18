@@ -4,11 +4,6 @@
       "count": 2
     }
   },
-  "src/acp-session.ts": {
-    "no-restricted-syntax": {
-      "count": 1
-    }
-  },
   "src/agent-bundle.ts": {
     "no-restricted-syntax": {
       "count": 3

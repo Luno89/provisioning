@@ -152,7 +152,7 @@ describe('the machine agent\'s own program, on a throwaway home and machine', ()
     });
     koala.io.of('/agent').on('connection', (socket) => {
       heard.koalaToken = (socket.handshake.auth as { token?: string }).token;
-      socket.on('agents:manual', (_payload: unknown, ack: (answer: unknown) => void) => ack({ agents: [] }));
+      socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {} }));
       socket.on('agents:found', (found: unknown) => { heard.agents = found; });
       socket.on('machine:cluster', (cluster: unknown) => { heard.cluster = cluster; });
       socket.on('machine:payloads', (_payload: unknown, ack: (answer: unknown) => void) => {

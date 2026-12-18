@@ -157,8 +157,8 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
       const outcome = await machines.setManualAgents('bo', 'mine', [{ id: 'antigravity', title: 'Antigravity', command: '/opt/agy/agy_acp_server.par', args: ['--uid='] }]);
       expect(outcome).toMatchObject({ ok: true, value: { manualAgents: [{ id: 'antigravity', title: 'Antigravity', command: '/opt/agy/agy_acp_server.par', args: ['--uid='] }] } });
       expect(devices.tell).toHaveBeenCalledWith('mine', 'agents:changed');
-      expect(await machines.manualAgents('mine')).toHaveLength(1);
-      expect(await machines.manualAgents('gone')).toEqual([]);
+      expect((await machines.agentSettings('mine')).manual).toHaveLength(1);
+      expect((await machines.agentSettings('gone')).manual).toEqual([]);
     });
 
     it('refuses ones it cannot run, and a machine that is not the person\'s', async () => {
@@ -168,6 +168,36 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
       expect(await machines.setManualAgents('bo', 'mine', [{ id: 'a', command: 'x' }, { id: 'a', command: 'y' }])).toMatchObject({ ok: false, status: 400 });
       expect(await machines.setManualAgents('cy', 'mine', [])).toEqual({ ok: false, status: 404, error: 'no such machine' });
       expect(devices.tell).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('choosing how an agent signs in on a machine', () => {
+    const signsIn = () => device({ id: 'mine', name: 'desk', agents: [
+      { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }] },
+      { id: 'goose', title: 'Goose', state: 'ready', source: 'found' },
+    ] });
+
+    it('keeps the choice on the machine, tells the machine to look again, shows it at once and hands it to the machine', async () => {
+      await db.machines.saveLocalAgentDevice(signsIn());
+      const machines = service();
+      expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'antigravity' })).toBe('choose how Antigravity signs in on desk, on My Machines');
+      expect(await machines.setAgentSignIn('bo', 'mine', 'antigravity', 'oauth-personal')).toMatchObject({ ok: true, value: { agentSignIns: { antigravity: 'oauth-personal' } } });
+      expect(devices.tell).toHaveBeenCalledWith('mine', 'agents:changed');
+      expect((await machines.list('bo'))[0]?.agentSignIns).toEqual({ antigravity: 'oauth-personal' });
+      expect(await machines.agentSettings('mine')).toEqual({ manual: [], signIns: { antigravity: 'oauth-personal' } });
+      expect(await machines.agentSettings('gone')).toEqual({ manual: [], signIns: {} });
+      devices.status.mockReturnValue({ online: true });
+      expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'antigravity' })).toBeUndefined();
+    });
+
+    it('refuses a way the agent does not offer, an agent with none, and a machine that is not the person\'s', async () => {
+      await db.machines.saveLocalAgentDevice(signsIn());
+      const machines = service();
+      expect(await machines.setAgentSignIn('bo', 'mine', 'antigravity', 'vertex')).toEqual({ ok: false, status: 400, error: 'Antigravity on desk does not sign in with vertex (it offers Log in with Google, Use Gemini API key)' });
+      expect(await machines.setAgentSignIn('bo', 'mine', 'goose', 'oauth-personal')).toEqual({ ok: false, status: 400, error: 'Goose on desk has no way to sign in to choose from' });
+      expect(await machines.setAgentSignIn('cy', 'mine', 'antigravity', 'oauth-personal')).toEqual({ ok: false, status: 404, error: 'no such machine' });
+      expect(devices.tell).not.toHaveBeenCalled();
+      expect((await stored('mine'))?.agentSignIns).toBeUndefined();
     });
   });
 

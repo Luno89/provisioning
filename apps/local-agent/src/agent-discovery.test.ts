@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';
-import { manualAnswerOf, reportAgents, systemDeps, type AgentsReport, type DiscoveryDeps } from './agent-discovery.js';
+import { agentSettingsOf, NO_AGENT_SETTINGS, reportAgents, systemDeps, type AgentsReport, type DiscoveryDeps } from './agent-discovery.js';
 
 describe('where a machine looks for its coding agents', () => {
   it('looks only in the folders it is given, not the PATH it runs with, and asks each agent in its folder', async () => {
@@ -16,10 +16,12 @@ describe('where a machine looks for its coding agents', () => {
   });
 });
 
-describe('what Koala answers when asked for the agents added by hand', () => {
-  it('takes the agents it names, and fails with Koala\'s reason when it could not read them', () => {
-    expect(manualAnswerOf([{ id: 'agy', command: '/opt/agy/agy' }])).toEqual([{ id: 'agy', command: '/opt/agy/agy', args: [] }]);
-    expect(() => manualAnswerOf({ error: 'the machines collection could not be read' })).toThrow('Koala could not say which agents were added to this machine by hand: the machines collection could not be read');
+describe('what Koala answers when asked for the agents added by hand and how each signs in', () => {
+  it('takes the agents it names and the sign-in chosen for each, and fails with Koala\'s reason when it could not read them', () => {
+    expect(agentSettingsOf({ manual: [{ id: 'agy', command: '/opt/agy/agy' }], signIns: { antigravity: 'oauth-personal', Bad: 'x', gemini: 3 } }))
+      .toEqual({ manual: [{ id: 'agy', command: '/opt/agy/agy', args: [] }], signIns: { antigravity: 'oauth-personal' } });
+    expect(agentSettingsOf({})).toEqual({ manual: [], signIns: {} });
+    expect(() => agentSettingsOf({ error: 'the machines collection could not be read' })).toThrow('Koala could not say which agents were added to this machine by hand or how they sign in: the machines collection could not be read');
   });
 });
 
@@ -31,7 +33,7 @@ const gemini: DiscoveryDeps = {
 
 async function reported(deps: DiscoveryDeps, notSetUp: () => Promise<string | undefined>): Promise<AgentsReport[]> {
   const told: AgentsReport[] = [];
-  await reportAgents(deps, [], notSetUp, (report) => { told.push(report); });
+  await reportAgents(deps, NO_AGENT_SETTINGS, notSetUp, (report) => { told.push(report); });
   return told;
 }
 
@@ -51,7 +53,7 @@ describe('a machine reporting its coding agents', () => {
       ...gemini,
       probe: async () => ({
         identity: { name: 'gemini-cli', title: 'Gemini CLI', version: '0.61.0' },
-        signIn: ['Log in with Google'],
+        signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }],
         noSession: 'Gemini CLI is no longer supported for individuals',
       }),
     };
@@ -61,6 +63,24 @@ describe('a machine reporting its coding agents', () => {
       state: 'ready',
       noSession: 'Gemini CLI is no longer supported for individuals',
     });
+  });
+
+  it('signs each agent in with the method chosen for it, both when asking it and in what runs it, and reports the methods it offers', async () => {
+    const asked: unknown[] = [];
+    const signsIn: DiscoveryDeps = {
+      ...gemini,
+      probe: async (launch) => {
+        asked.push(launch);
+        return { identity: { name: 'gemini-cli', version: '0.61.0' }, signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] };
+      },
+    };
+    const launches: Record<string, unknown>[] = [];
+    await reportAgents(signsIn, { manual: [], signIns: { gemini: 'oauth-personal' } }, async () => undefined, (_report, launched) => { launches.push(launched); });
+    expect(asked).toEqual([{ command: '/usr/bin/gemini', args: ['--acp'], signIn: 'oauth-personal' }]);
+    expect(launches.at(-1)).toEqual({ gemini: { command: '/usr/bin/gemini', args: ['--acp'], signIn: 'oauth-personal' } });
+    const told = await reported(signsIn, async () => undefined);
+    expect(told.at(-1)?.agents[0]).toMatchObject({ id: 'gemini', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] });
+    expect(asked.at(-1)).toEqual({ command: '/usr/bin/gemini', args: ['--acp'] });
   });
 
   it('reports them as not set up, and why, when it cannot look for them', async () => {

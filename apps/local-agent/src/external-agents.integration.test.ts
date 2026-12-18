@@ -112,6 +112,56 @@ describe('external agents on a machine', () => {
     expect(await machineSessions.stopWorkflows(['workflow-a'])).toEqual([]);
   });
 
+  describe('an agent the person signs in to on the machine', () => {
+    const LINK = 'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A41234%2F';
+    const signingIn = async (gate?: IdleGate, onRunsChanged?: (runIds: string[]) => void) => {
+      const scriptPath = path.join(dir, 'agy.json');
+      const signedIn = path.join(dir, 'signed-in');
+      await writeFile(scriptPath, JSON.stringify({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }], link: LINK, waitFor: signedIn }, turns: [{ steps: [{ say: 'signed in' }] }] } satisfies AgentScript));
+      sessions = new ExternalAgentSessions({ rootDir: path.join(dir, 'root'), launches: { agy: { command: process.execPath, args: ['--import', TSX, AGENT, scriptPath], signIn: 'oauth-personal' } }, segmentMs: 200, gate, onRunsChanged });
+      return { machineSessions: sessions, signIn: () => writeFile(signedIn, 'yes') };
+    };
+
+    it('hands the run the link to open while the agent waits for the person, holds the machine meanwhile, and starts the turn once they signed in', async () => {
+      const gate = new IdleGate();
+      const told: string[][] = [];
+      const { machineSessions, signIn } = await signingIn(gate, (runIds) => told.push(runIds));
+      const key = 'run-1:node:1';
+      expect(await machineSessions.step({ key, agent: 'agy', op: { kind: 'open', brief: 'go' } })).toEqual({ state: 'running', events: [{ type: 'sign-in', url: LINK }] });
+      expect(machineSessions.openRuns()).toEqual(['run-1']);
+      expect(told).toEqual([['run-1']]);
+      expect(gate.busyWith()).toEqual(['a session of agy']);
+      expect(await machineSessions.step({ key, agent: 'agy', op: { kind: 'continue' } })).toEqual({ state: 'running', events: [] });
+      await signIn();
+      const texts: string[] = [];
+      let step = await machineSessions.step({ key, agent: 'agy', op: { kind: 'continue' } });
+      for (; step.state === 'running'; step = await machineSessions.step({ key, agent: 'agy', op: { kind: 'continue' } })) texts.push(...step.events.flatMap((event) => (event.type === 'text' ? [event.delta] : [])));
+      texts.push(...step.events.flatMap((event) => (event.type === 'text' ? [event.delta] : [])));
+      expect(step).toMatchObject({ state: 'ended', stopReason: 'end_turn', identity: { name: 'agy', version: '1.5.0' } });
+      expect(texts.join('')).toBe('signed in');
+      await machineSessions.step({ key, agent: 'agy', op: { kind: 'close' } });
+      expect(gate.idle).toBe(true);
+    });
+
+    it('stops the agent waiting for the person when the run is cancelled, when its run ends and when its workflow is stopped', async () => {
+      const gate = new IdleGate();
+      const { machineSessions } = await signingIn(gate);
+      await machineSessions.step({ key: 'run-1:node:1', agent: 'agy', op: { kind: 'open', brief: 'go' } });
+      expect(await machineSessions.step({ key: 'run-1:node:1', agent: 'agy', op: { kind: 'cancel' } })).toEqual({ state: 'failed', error: 'the run was stopped while agy waited for the person to sign it in', events: [] });
+      expect(machineSessions.openRuns()).toEqual([]);
+      expect(gate.idle).toBe(true);
+
+      await machineSessions.step({ key: 'run-2:node:1', agent: 'agy', op: { kind: 'open', brief: 'go' } });
+      expect(await machineSessions.closeRun('run-2')).toBe(1);
+      expect(gate.idle).toBe(true);
+
+      await machineSessions.step({ key: 'run-3:node:1', agent: 'agy', op: { kind: 'open', brief: 'go' } }, () => undefined, 'workflow-3');
+      expect(await machineSessions.stopWorkflows(['workflow-3'])).toEqual([path.basename(process.execPath)]);
+      expect(machineSessions.openKeys()).toEqual([]);
+      expect(gate.idle).toBe(true);
+    });
+  });
+
   it('pauses on a permission request with what is asked, and carries on with the answer', async () => {
     const machineSessions = await machine({ name: 'scripted', version: '1', turns: [{ steps: [{ tool: { id: 'push', title: 'git push', kind: 'execute', input: { command: 'git push' } }, ask: true, output: 'pushed' }, { say: 'Pushed.' }] }] });
     const asks = await machineSessions.step({ key: 'k', agent: 'scripted', op: { kind: 'open', brief: 'push it' } });

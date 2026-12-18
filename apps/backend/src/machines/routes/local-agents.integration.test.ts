@@ -185,13 +185,32 @@ describe('a machine\'s agents on My Machines', () => {
     expect(saved.status).toBe(200);
     expect((await saved.json() as { manualAgents: unknown[] }).manualAgents).toEqual([{ id: 'antigravity', title: 'Antigravity', command: '/opt/agy/agy_acp_server.par', args: ['--uid='] }]);
     expect(device.emitted.map((entry) => entry.event)).toEqual(['agents:changed']);
-    expect(await service!.manualAgents('dev-hand')).toHaveLength(1);
+    expect((await service!.agentSettings('dev-hand')).manual).toHaveLength(1);
 
     const refused = await put([{ id: 'antigravity', command: '' }]);
     expect(refused.status).toBe(400);
     expect((await refused.json() as { error: string }).error).toBe('antigravity needs the command that starts it');
     expect((await put([{ id: 'a', command: 'x' }, { id: 'a', command: 'y' }])).status).toBe(400);
     expect((await fetch(harness.url('/api/mesh/local-agents/dev-theirs/agents'), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agents: [] }) })).status).toBe(404);
+  });
+
+  it('keeps how an agent signs in on the machine, tells the machine to look again, and refuses a way the agent does not offer', async () => {
+    await harness.db.machines.saveLocalAgentDevice({ id: 'dev-sign', ownerId: TEST_USER.id, name: 'Sign', rootDir: '/x', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' });
+    await service!.recordAgents('dev-sign', { agents: [
+      { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] },
+    ] });
+    const device = connect('dev-sign');
+    const choose = (machine: string, method: unknown) => fetch(harness.url(`/api/mesh/local-agents/${machine}/agents/antigravity/sign-in`), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method }) });
+
+    const chosen = await choose('dev-sign', 'oauth-personal');
+    expect(chosen.status).toBe(200);
+    expect((await chosen.json() as { agentSignIns: unknown }).agentSignIns).toEqual({ antigravity: 'oauth-personal' });
+    expect(device.emitted.map((entry) => entry.event)).toEqual(['agents:changed']);
+
+    const refused = await choose('dev-sign', 'vertex');
+    expect(refused.status).toBe(400);
+    expect((await refused.json() as { error: string }).error).toBe('Antigravity on Sign does not sign in with vertex (it offers Log in with Google)');
+    expect((await choose('dev-theirs', 'oauth-personal')).status).toBe(404);
   });
 
   it('installs an adapter only for an agent that needs one, by asking the machine', async () => {

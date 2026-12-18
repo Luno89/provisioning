@@ -7,7 +7,7 @@ import {
   runCommand, readLocalFile, writeLocalFile, listLocalDir, deleteLocalFile, type ExecResult,
 } from './sandbox-handlers.js';
 import type { MachineConfig } from './machine-config.js';
-import { KNOWN_AGENTS, manualAnswerOf, reportAgents, type AgentInstall, type DiscoveryDeps, type ManualAgent } from './agent-discovery.js';
+import { KNOWN_AGENTS, agentSettingsOf, reportAgents, type AgentInstall, type AgentSettings, type DiscoveryDeps } from './agent-discovery.js';
 import type { InstallOutcome } from './agent-install.js';
 import { ExternalAgentSessions } from './external-agents.js';
 import { LocalMcpServer } from './local-mcp.js';
@@ -42,10 +42,10 @@ export interface AgentPlace {
 const say = agentLog;
 
 
-const manualOver = (socket: Socket) => new Promise<ManualAgent[]>((resolve, reject) => {
-  socket.emit('agents:manual', {}, (answer: unknown) => {
+const settingsOver = (socket: Socket) => new Promise<AgentSettings>((resolve, reject) => {
+  socket.emit('agents:settings', {}, (answer: unknown) => {
     try {
-      resolve(manualAnswerOf(answer));
+      resolve(agentSettingsOf(answer));
     } catch (err) {
       reject(err instanceof Error ? err : new Error(String(err)));
     }
@@ -59,8 +59,8 @@ function watchAgents(place: AgentPlace, socket: Socket, config: MachineConfig, s
     say(`its agents were not reported this time, so Koala keeps the ones it last heard of: ${err.message}`);
   });
   const discovered = async (): Promise<void> => {
-    const manual = await manualOver(socket);
-    const found = await reportAgents(deps, manual, () => place.agentsNotSetUp(), (report, launches) => {
+    const settings = await settingsOver(socket);
+    const found = await reportAgents(deps, settings,() => place.agentsNotSetUp(), (report, launches) => {
       sessions.setLaunches(launches);
       socket.emit('agents:found', report);
     });

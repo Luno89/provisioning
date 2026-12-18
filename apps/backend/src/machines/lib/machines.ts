@@ -81,7 +81,13 @@ export function machineAgentsFrom(raw: unknown): MachineAgent[] {
     const source = candidate.source === 'by-hand' ? 'by-hand' : candidate.source === 'found' ? 'found' : undefined;
     if (!id || !AGENT_ID.test(id) || !title || !state || !source) return [];
     const args = words(candidate.args);
-    const signIn = words(candidate.signIn);
+    const signIn = Array.isArray(candidate.signIn)
+      ? candidate.signIn.slice(0, 20).flatMap((method: unknown) => {
+        const entry = method as Record<string, unknown> | null;
+        const methodId = short(entry?.id, 120);
+        return methodId ? [{ id: methodId, name: short(entry?.name, 120) ?? methodId }] : [];
+      })
+      : [];
     const models = Array.isArray(candidate.models)
       ? candidate.models.slice(0, 40).flatMap((model: unknown) => {
         const entry = model as Record<string, unknown> | null;
@@ -102,7 +108,7 @@ export function machineAgentsFrom(raw: unknown): MachineAgent[] {
       id, title, state, source,
       ...Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined)),
       ...(args ? { args } : {}),
-      ...(signIn?.length ? { signIn } : {}),
+      ...(signIn.length ? { signIn } : {}),
       ...(models.length ? { models } : {}),
     }];
   });
@@ -152,6 +158,20 @@ export interface ChosenMachine {
   name: string;
   online: boolean;
   agents: readonly MachineAgent[];
+  agentSignIns: Readonly<Record<string, string>>;
+}
+
+export const recordedMachine = (device: { name: string; agents?: readonly MachineAgent[] | undefined; agentSignIns?: Readonly<Record<string, string>> | undefined }): ChosenMachine =>
+  ({ name: device.name, online: false, agents: device.agents ?? [], agentSignIns: device.agentSignIns ?? {} });
+
+export function agentSignInProblem(machine: Pick<ChosenMachine, 'name' | 'agents'>, agent: string, method: unknown): string | undefined {
+  const found = machine.agents.find((candidate) => candidate.id === agent);
+  if (!found) return `${machine.name} has no agent called ${agent}`;
+  if (typeof method !== 'string' || !method) return `say which way ${found.title} signs in`;
+  const offered = found.signIn ?? [];
+  if (!offered.length) return `${found.title} on ${machine.name} has no way to sign in to choose from`;
+  if (!offered.some((candidate) => candidate.id === method)) return `${found.title} on ${machine.name} does not sign in with ${method} (it offers ${offered.map((candidate) => candidate.name).join(', ')})`;
+  return undefined;
 }
 
 export function machineChoiceProblem(machine: ChosenMachine | undefined, agent: string, opts: { waitsToConnect?: boolean; model?: string | undefined } = {}): string | undefined {
@@ -159,6 +179,7 @@ export function machineChoiceProblem(machine: ChosenMachine | undefined, agent: 
   const found = machine.agents.find((candidate) => candidate.id === agent);
   if (!found) return `${machine.name} has no agent called ${agent}`;
   if (found.state !== 'ready') return `${found.title} on ${machine.name} is not ready: ${found.reason ?? found.state}`;
+  if (found.signIn?.length && !machine.agentSignIns[agent]) return `choose how ${found.title} signs in on ${machine.name}, on My Machines`;
   if (opts.model && found.models && !found.models.some((model) => model.id === opts.model)) {
     return `${found.title} on ${machine.name} no longer offers the model ${opts.model} (it offers ${found.models.map((model) => model.name).join(', ')}); pick another in the model list`;
   }

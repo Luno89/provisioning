@@ -188,6 +188,81 @@ describe('a session with an ACP agent', () => {
   });
 });
 
+describe('an agent that signs in', () => {
+  const METHODS = [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }];
+  const MODELS = { current: 'g3', available: [{ id: 'g3', name: 'Gemini 3' }] };
+  beforeEach(async () => { await import('node:fs/promises').then((fs) => fs.mkdir(path.join(dir, 'work'))); });
+
+  const launchOf = async (signIn: NonNullable<AgentScript['signIn']>): Promise<AcpLaunch> => {
+    const scriptPath = path.join(dir, 'agy.json');
+    await writeFile(scriptPath, JSON.stringify({ name: 'agy', version: '1.5.0', signIn, models: MODELS, turns: [{ steps: [{ say: 'signed in' }] }] } satisfies AgentScript));
+    return { command: process.execPath, args: ['--import', TSX, AGENT, scriptPath] };
+  };
+
+  it('signs in with the method chosen before it opens a session, and names the methods it offers', async () => {
+    const launch = await launchOf({ methods: METHODS });
+    const unsigned = await probeAcp(launch, path.join(dir, 'work'));
+    expect(unsigned.signIn).toEqual(METHODS);
+    expect(unsigned.models).toBeUndefined();
+    expect(unsigned.noSession).toMatch(/Authentication required/);
+
+    const signed = await probeAcp({ ...launch, signIn: 'oauth-personal' }, path.join(dir, 'work'));
+    expect(signed).toEqual({ identity: { name: 'agy', version: '1.5.0' }, signIn: METHODS, models: { configId: 'model', ...MODELS } });
+
+    const events: AgentEvent[] = [];
+    session = await openAcpSession({ launch: { ...launch, signIn: 'oauth-personal' }, cwd: path.join(dir, 'work'), onEvent: (event) => events.push(event), onPermission: async () => ({ cancelled: true }) });
+    expect(session.models?.current).toBe('g3');
+    expect(await session.prompt('hello')).toEqual({ stopReason: 'end_turn' });
+    expect(events).toContainEqual({ type: 'text', delta: 'signed in' });
+  });
+
+  it('says why when the agent refuses the method chosen', async () => {
+    const launch = await launchOf({ methods: METHODS });
+    await expect(openAcpSession({ launch: { ...launch, signIn: 'vertex' }, cwd: path.join(dir, 'work'), onEvent: () => {}, onPermission: async () => ({ cancelled: true }) }))
+      .rejects.toThrow(/vertex is not a sign-in method of agy/);
+  });
+
+  it('shows the link the agent prints while it waits for the person to sign in, and opens the session once they have', async () => {
+    const signedInFile = path.join(dir, 'signed-in');
+    const link = 'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A41234%2F';
+    const launch = { ...(await launchOf({ methods: METHODS, link, waitFor: signedInFile })), signIn: 'oauth-personal' };
+    const events: AgentEvent[] = [];
+    let linkShown: () => void = () => {};
+    const shown = new Promise<void>((resolve) => { linkShown = resolve; });
+    const opening = openAcpSession({
+      launch, cwd: path.join(dir, 'work'),
+      onEvent: (event) => { events.push(event); if (event.type === 'sign-in') linkShown(); },
+      onPermission: async () => ({ cancelled: true }),
+    });
+    await shown;
+    expect(events).toEqual([{ type: 'sign-in', url: link }]);
+    await writeFile(signedInFile, 'yes');
+    session = await opening;
+    expect(session.models?.current).toBe('g3');
+  });
+
+  it('stops the agent when the run is stopped while it waits for the person to sign in', async () => {
+    const launch = { ...(await launchOf({ methods: METHODS, link: 'https://accounts.google.com/o/oauth2/v2/auth', waitFor: path.join(dir, 'never') })), signIn: 'oauth-personal' };
+    const stop = new AbortController();
+    const opening = openAcpSession({
+      launch, cwd: path.join(dir, 'work'), signal: stop.signal,
+      onEvent: (event) => { if (event.type === 'sign-in') stop.abort(); },
+      onPermission: async () => ({ cancelled: true }),
+    });
+    await expect(opening).rejects.toThrow(`${process.execPath} was stopped before its session opened`);
+  });
+
+  it('reports an agent that would wait for a person to sign in as not signed in here, without waiting', async () => {
+    const launch = { ...(await launchOf({ methods: METHODS, link: 'https://accounts.google.com/o/oauth2/v2/auth', waitFor: path.join(dir, 'never') })), signIn: 'oauth-personal' };
+    const probed = await probeAcp(launch, path.join(dir, 'work'));
+    expect(probed).toEqual({
+      identity: { name: 'agy', version: '1.5.0' },
+      signIn: METHODS,
+      noSession: 'agy is not signed in on this machine yet; the first run shows the link to sign it in, to open on this machine',
+    });
+  });
+});
+
 describe('the session\'s folder', () => {
   it('holds paths inside it and refuses ones that climb out', () => {
     expect(insideRoot('/w/tree', 'addons/a.py')).toBe('/w/tree/addons/a.py');

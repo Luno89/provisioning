@@ -4,11 +4,11 @@ import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { MachineService, MachineView } from '../services/MachineService.js';
 import { localAgentsRouter } from './local-agents.js';
 
-type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
+type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setAgentSignIn' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
 
 let machines: ReturnType<typeof mock<Machines>>;
 
-const view = (id: string): MachineView => ({ id, name: id, rootDir: '/x', createdAt: 't', online: false, agents: [], manualAgents: [] });
+const view = (id: string): MachineView => ({ id, name: id, rootDir: '/x', createdAt: 't', online: false, agents: [], manualAgents: [], agentSignIns: {} });
 
 const PREFIX = '/api/mesh/local-agents';
 
@@ -51,6 +51,16 @@ describe('/api/mesh/local-agents', () => {
     machines.setManualAgents.mockResolvedValueOnce({ ok: false, status: 404, error: 'no such machine' });
     await app.put('/api/mesh/local-agents/dev-theirs/agents');
     expect(machines.setManualAgents).toHaveBeenLastCalledWith(PERSON.id, 'dev-theirs', undefined);
+  });
+
+  it('keeps how the agent the address names signs in on the machine it names, and answers a refusal with its status and words', async () => {
+    machines.setAgentSignIn.mockResolvedValueOnce({ ok: true, value: view('dev-sign') });
+    expect(await app.put('/api/mesh/local-agents/dev-sign/agents/antigravity/sign-in', { method: 'oauth-personal' })).toMatchObject({ status: 200, data: { id: 'dev-sign' } });
+    expect(machines.setAgentSignIn).toHaveBeenCalledWith(PERSON.id, 'dev-sign', 'antigravity', 'oauth-personal');
+    machines.setAgentSignIn.mockResolvedValueOnce({ ok: false, status: 400, error: 'Antigravity on desk does not sign in with vertex (it offers Log in with Google)' });
+    expect(await app.put('/api/mesh/local-agents/dev-sign/agents/antigravity/sign-in', { method: 'vertex' })).toMatchObject({ status: 400, data: { error: 'Antigravity on desk does not sign in with vertex (it offers Log in with Google)' } });
+    await app.put('/api/mesh/local-agents/dev-sign/agents/antigravity/sign-in');
+    expect(machines.setAgentSignIn).toHaveBeenLastCalledWith(PERSON.id, 'dev-sign', 'antigravity', undefined);
   });
 
   it('asks the machine to install an agent\'s adapter and says what came of it, or why it would not', async () => {

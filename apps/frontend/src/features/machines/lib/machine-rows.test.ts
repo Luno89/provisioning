@@ -3,7 +3,7 @@ import { machineChoiceLabel, machineGroups, machineRows } from './machine-rows'
 import type { LocalAgentDevice } from '../api'
 
 const desk: LocalAgentDevice = {
-  id: 'd1', name: 'desk', rootDir: '/home/me/koala', createdAt: 't', online: true, manualAgents: [],
+  id: 'd1', name: 'desk', rootDir: '/home/me/koala', createdAt: 't', online: true, manualAgents: [], agentSignIns: {},
   agents: [
     { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' },
     { id: 'claude-code', title: 'Claude Code', state: 'needs-adapter', source: 'found' },

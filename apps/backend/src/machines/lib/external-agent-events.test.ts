@@ -16,6 +16,13 @@ describe('an external agent\'s events, as a run logs them', () => {
     expect(text).toBe('Built it.');
   });
 
+  it('tells the person the link to sign the agent in with, to open on the machine it runs on', () => {
+    const link = 'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A41234%2F';
+    expect(externalRunEvents('antigravity', 'agent', [{ type: 'sign-in', url: link }], fresh()).events).toEqual([
+      { type: 'notice', level: 'warn', nodeId: 'agent', message: `antigravity waits for you to sign it in: open ${link} in a browser on the machine it runs on (the link answers only there). The run carries on once it is signed in.` },
+    ]);
+  });
+
   it('logs each tool call once when it is first seen and once when it settles, across segments', () => {
     const seen = fresh();
     const first = externalRunEvents('antigravity', 'agent', [

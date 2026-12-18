@@ -16,6 +16,7 @@ export type ExternalAgentWireEvent =
   | { type: 'tool'; tool: ExternalAgentTool }
   | { type: 'plan'; entries: { content: string; status: string }[] }
   | { type: 'mode'; modeId: string }
+  | { type: 'sign-in'; url: string }
   | { type: 'stray'; callId: string; title: string; workingDir: string; folder: string };
 
 export interface ExternalAgentAsk {
@@ -40,7 +41,12 @@ export interface ExternalAgentModel {
   name: string;
 }
 
-export type MachineAgentState = 'checking' | 'ready' | 'needs-adapter' | 'not-answering';
+export interface AgentSignInMethod {
+  id: string;
+  name: string;
+}
+
+export type MachineAgentState ='checking' | 'ready' | 'needs-adapter' | 'not-answering';
 
 export interface MachineAgent {
   id: string;
@@ -51,7 +57,7 @@ export interface MachineAgent {
   args?: string[] | undefined;
   name?: string | undefined;
   version?: string | undefined;
-  signIn?: string[] | undefined;
+  signIn?: AgentSignInMethod[] | undefined;
   reason?: string | undefined;
   adapter?: string | undefined;
   models?: ExternalAgentModel[] | undefined;

@@ -44,7 +44,7 @@ export interface SocketsWiringDeps {
   dataKey: SecretKey;
   auth: Pick<ReturnType<typeof createAuth>, 'sessionOf' | 'sessionHandle' | 'principalFor'>;
   sessionSockets: Pick<SessionSockets, 'track' | 'forget'>;
-  machines: Pick<MachineService, 'seen' | 'recordAgents' | 'manualAgents' | 'recordAgentBundle' | 'recordAgentUpdate' | 'currentBundle'>;
+  machines: Pick<MachineService, 'seen' | 'recordAgents' | 'agentSettings' |'recordAgentBundle' | 'recordAgentUpdate' | 'currentBundle'>;
   machineTokens?: MachineTokens | undefined;
   machineClusters?: Pick<MachineClusters, 'reported' | 'offline'> | undefined;
   clusters: ClusterService;
@@ -134,8 +134,8 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     socket.on('machine:update', (report: unknown) => {
       inTurn(() => deps.machines.recordAgentUpdate(device.id, report), 'how its agent\'s update goes');
     });
-    socket.on('agents:manual', (_request: unknown, ack: (agents: unknown) => void) => {
-      deps.machines.manualAgents(device.id).then(ack, (err: Error) => ack({ error: err.message }));
+    socket.on('agents:settings', (_request: unknown, ack: (settings: unknown) => void) => {
+      deps.machines.agentSettings(device.id).then(ack, (err: Error) => ack({ error: err.message }));
     });
     socket.on('machine:payloads', (_request: unknown, ack: (answer: RingAnswer) => void) => ack(forMachines.ring()));
     socket.on('payloads:put', (request: unknown, ack: (answer: PutAnswer) => void) => { void forMachines.put(device.id, request).then(ack); });

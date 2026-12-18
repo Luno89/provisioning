@@ -11,7 +11,7 @@ const answered = (res: Response, outcome: Outcome<unknown>): Response =>
   (outcome.ok ? res.json(outcome.value) : res.status(outcome.status).json({ error: outcome.error }));
 
 export function localAgentsRouter(deps: {
-  machines: Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
+  machines: Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setAgentSignIn' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
 }): Router {
   const { machines } = deps;
   const router = Router();
@@ -26,6 +26,10 @@ export function localAgentsRouter(deps: {
 
   router.put('/:id/agents', asyncRoute(async (req: Request, res: Response) => {
     answered(res, await machines.setManualAgents(userOf(req).id, param(req, 'id'), ((req.body ?? {}) as { agents?: unknown }).agents));
+  }));
+
+  router.put('/:id/agents/:agentId/sign-in', asyncRoute(async (req: Request, res: Response) => {
+    answered(res, await machines.setAgentSignIn(userOf(req).id, param(req, 'id'), param(req, 'agentId'), ((req.body ?? {}) as { method?: unknown }).method));
   }));
 
   router.post('/:id/agents/:agentId/install', asyncRoute(async (req: Request, res: Response) => {

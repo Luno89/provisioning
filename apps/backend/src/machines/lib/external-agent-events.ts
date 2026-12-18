@@ -44,6 +44,8 @@ export function externalRunEvents(agent: string, nodeId: string, events: readonl
       }
     } else if (event.type === 'stray') {
       out.push({ type: 'notice', level: 'warn', nodeId, message: `${agent} ran \`${event.title}\` in ${event.workingDir}, outside the run's folder ${event.folder}` });
+    } else if (event.type === 'sign-in') {
+      out.push({ type: 'notice', level: 'warn', nodeId, message: `${agent} waits for you to sign it in: open ${event.url} in a browser on the machine it runs on (the link answers only there). The run carries on once it is signed in.` });
     } else if (event.type === 'plan') {
       out.push({ type: 'notice', level: 'info', nodeId, message: `${agent}'s plan:\n${event.entries.map((entry) => `- [${entry.status}] ${entry.content}`).join('\n')}` });
     }

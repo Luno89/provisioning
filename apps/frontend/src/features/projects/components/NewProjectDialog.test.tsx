@@ -15,6 +15,10 @@ vi.mock('../../machines/api.js', async (importOriginal) => ({
   listLocalAgentDevices: vi.fn(),
 }));
 
+const machine = (over: Partial<localAgentsApi.LocalAgentDevice> = {}): localAgentsApi.LocalAgentDevice => ({
+  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, ...over,
+});
+
 function renderDialog(onCreated = vi.fn()) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -24,12 +28,26 @@ function renderDialog(onCreated = vi.fn()) {
   );
 }
 
+async function withLaptop(): Promise<HTMLElement[]> {
+  vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([machine()]);
+  vi.mocked(projectsApi.createProject).mockResolvedValue({ id: 'p1' });
+  renderDialog();
+  await screen.findByRole('option', { name: 'My Laptop' });
+  return screen.getAllByPlaceholderText('e.g. internal-dashboard');
+}
+
+async function namedDemo(): Promise<void> {
+  const [nameInput, giteaRepoInput] = await withLaptop();
+  fireEvent.change(nameInput!, { target: { value: 'demo' } });
+  fireEvent.change(giteaRepoInput!, { target: { value: 'demo' } });
+}
+
 describe('NewProjectDialog — where leaves run', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
   it('offers registered local machines as an execution-target option, alongside the sandboxed default', async () => {
     vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
+      machine(),
     ]);
 
     renderDialog();
@@ -40,7 +58,7 @@ describe('NewProjectDialog — where leaves run', () => {
 
   it('marks an offline device in its option label', async () => {
     vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'Old Desktop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: false, agents: [], manualAgents: [] },
+      machine({ name: 'Old Desktop', online: false }),
     ]);
 
     renderDialog();
@@ -49,16 +67,7 @@ describe('NewProjectDialog — where leaves run', () => {
   });
 
   it('submits the chosen device as executionTargetDeviceId', async () => {
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
-    ]);
-    vi.mocked(projectsApi.createProject).mockResolvedValue({ id: 'p1' });
-
-    renderDialog();
-    await screen.findByRole('option', { name: 'My Laptop' });
-    const [nameInput, giteaRepoInput] = screen.getAllByPlaceholderText('e.g. internal-dashboard');
-    fireEvent.change(nameInput!, { target: { value: 'demo' } });
-    fireEvent.change(giteaRepoInput!, { target: { value: 'demo' } });
+    await namedDemo();
     fireEvent.change(screen.getByDisplayValue('Sandboxed cluster (default)'), { target: { value: 'dev-1' } });
 
     fireEvent.click(screen.getByRole('button', { name: /register project/i }));
@@ -70,16 +79,7 @@ describe('NewProjectDialog — where leaves run', () => {
   });
 
   it('submits auto approval when the "require my approval" box is unchecked', async () => {
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
-    ]);
-    vi.mocked(projectsApi.createProject).mockResolvedValue({ id: 'p1' });
-
-    renderDialog();
-    await screen.findByRole('option', { name: 'My Laptop' });
-    const [nameInput, giteaRepoInput] = screen.getAllByPlaceholderText('e.g. internal-dashboard');
-    fireEvent.change(nameInput!, { target: { value: 'demo' } });
-    fireEvent.change(giteaRepoInput!, { target: { value: 'demo' } });
+    await namedDemo();
     fireEvent.click(screen.getByRole('checkbox', { name: /require my approval/i }));
 
     fireEvent.click(screen.getByRole('button', { name: /register project/i }));
@@ -90,13 +90,7 @@ describe('NewProjectDialog — where leaves run', () => {
   });
 
   it('hides the Gitea repository field once a local machine is chosen', async () => {
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
-    ]);
-
-    renderDialog();
-    await screen.findByRole('option', { name: 'My Laptop' });
-    expect(screen.getAllByPlaceholderText('e.g. internal-dashboard')).toHaveLength(2);
+    expect(await withLaptop()).toHaveLength(2);
 
     fireEvent.change(screen.getByDisplayValue('Sandboxed cluster (default)'), { target: { value: 'dev-1' } });
 
@@ -105,14 +99,7 @@ describe('NewProjectDialog — where leaves run', () => {
   });
 
   it('does not require a Gitea repo when creating a project scoped to a local machine', async () => {
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
-    ]);
-    vi.mocked(projectsApi.createProject).mockResolvedValue({ id: 'p1' });
-
-    renderDialog();
-    await screen.findByRole('option', { name: 'My Laptop' });
-    const [nameInput] = screen.getAllByPlaceholderText('e.g. internal-dashboard');
+    const [nameInput] = await withLaptop();
     fireEvent.change(nameInput!, { target: { value: 'second-thing' } });
     fireEvent.change(screen.getByDisplayValue('Sandboxed cluster (default)'), { target: { value: 'dev-1' } });
     fireEvent.change(screen.getByPlaceholderText(/leave blank for the machine's root/i), { target: { value: 'apps/two' } });

@@ -117,7 +117,7 @@ describe('the machine agent starting its work for its Koala', () => {
       key: 'agent-work-payload-key-0123456789abcdef',
       connected: (socket) => {
         heard.token = (socket.handshake.auth as { token?: string }).token;
-        socket.on('agents:manual', (_payload: unknown, ack: (answer: unknown) => void) => ack({ agents: [] }));
+        socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {} }));
         socket.on('agents:found', (found: unknown) => { heard.agents = found; });
         socket.on('machine:cluster', (state: unknown) => { heard.cluster = state; });
       },
@@ -157,8 +157,8 @@ describe('the machine agent starting its work for its Koala', () => {
         sockets.push(socket);
         handshakes.push((socket.handshake.auth as { token?: string }).token ?? '');
         socket.onAny((event: string, payload: { token?: string } | undefined) => { heard.push(event === MACHINE_CLIENT_TOKEN ? `token ${payload?.token ?? ''}` : event); });
-        socket.on('agents:manual', (_payload: unknown, ack: (answer: unknown) => void) => {
-          ack({ agents: [] });
+        socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => {
+          ack({ manual: [], signIns: {} });
           manualAsked();
         });
       },
@@ -173,7 +173,7 @@ describe('the machine agent starting its work for its Koala', () => {
     const secondAsk = asked();
     sockets[0]!.emit('agents:changed');
     await secondAsk;
-    expect(heard.slice(heard.indexOf('token access-2'))[1]).toBe('agents:manual');
+    expect(heard.slice(heard.indexOf('token access-2'))[1]).toBe('agents:settings');
     const reconnected = asked();
     sockets[0]!.conn.close();
     await reconnected;
@@ -233,7 +233,7 @@ describe('the machine agent starting its work for its Koala', () => {
     const pins = (): AgentPins => ({ ...AGENT_PINS, goose: { ...AGENT_PINS.goose, builds: { 'linux-x64': { url, sha256, unpack: 'tar' } } } });
 
     const { koala, port, connected } = await awaitingSocket('agent-work-install-key-0123456789abcdef', (socket) => {
-      socket.on('agents:manual', (_payload: unknown, ack: (answer: unknown) => void) => ack({ agents: [] }));
+      socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {} }));
     });
     try {
       startWork(placeHere([], pins), { rootUrl: 'http://127.0.0.1:1', rootDir: world.rootDir, deviceId: 'install-desk', key: 'unused-here' }, koalaAt(port), accessFromRoot(), () => undefined);

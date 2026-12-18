@@ -4,7 +4,7 @@ export { accountDefaultOf, MACHINE_DEFAULT_NEEDS_MODEL } from './lib/machine-run
 export type { AccountDefault } from './lib/machine-runs.js';
 export { machineTelemetry } from './lib/machine-telemetry.js';
 export type { MachineTelemetry, TelemetryAnswer } from './lib/machine-telemetry.js';
-export { machineChoiceProblem, meshAddress } from './lib/machines.js';
+export { machineChoiceProblem, meshAddress, recordedMachine } from './lib/machines.js';
 export type { ChosenMachine, MachineAgent, ManualMachineAgent } from './lib/machines.js';
 export { MachineAccounts } from './services/MachineAccounts.js';
 export type { AccountMachine } from './services/MachineAccounts.js';

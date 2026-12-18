@@ -19,8 +19,18 @@ vi.mock('../../../machines/api.js', async (importOriginal) => ({
   listLocalAgentDevices: vi.fn(),
 }))
 
+const laptop: localAgentsApi.LocalAgentDevice = {
+  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {},
+}
+
 const project: LinkedProject = {
   id: 'p1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo',
+}
+
+function withLaptop(projects: Awaited<ReturnType<typeof projectsApi.listProjects>>) {
+  vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([])
+  vi.mocked(projectsApi.listProjects).mockResolvedValue(projects)
+  vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([laptop])
 }
 
 function renderPanel(p: LinkedProject = project) {
@@ -36,11 +46,7 @@ describe('BuildsDeploysPanel — execution target', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
   it('offers registered devices, alongside the sandboxed default', async () => {
-    vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([project])
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
-    ])
+    withLaptop([project])
 
     renderPanel()
 
@@ -59,11 +65,7 @@ describe('BuildsDeploysPanel — execution target', () => {
   })
 
   it('calls patchProject with the chosen device on change', async () => {
-    vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([project])
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
-    ])
+    withLaptop([project])
     vi.mocked(projectsApi.patchProject).mockResolvedValue({})
 
     renderPanel()
@@ -75,13 +77,9 @@ describe('BuildsDeploysPanel — execution target', () => {
   })
 
   it('shows a device already claimed by another project as disabled', async () => {
-    vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([
+    withLaptop([
       project,
       { id: 'p2', name: 'other-project', executionTarget: { kind: 'local-device', deviceId: 'dev-1' } },
-    ])
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
     ])
 
     renderPanel()
@@ -91,13 +89,9 @@ describe('BuildsDeploysPanel — execution target', () => {
   })
 
   it('does not disable a device that is only claimed at a different subfolder', async () => {
-    vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([
+    withLaptop([
       project,
       { id: 'p2', name: 'other-project', executionTarget: { kind: 'local-device', deviceId: 'dev-1', path: 'apps/one' } },
-    ])
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
     ])
 
     renderPanel()
@@ -107,12 +101,8 @@ describe('BuildsDeploysPanel — execution target', () => {
   })
 
   it('reverts to the sandboxed default when cleared', async () => {
-    vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([
+    withLaptop([
       { ...project, executionTarget: { kind: 'local-device', deviceId: 'dev-1' } },
-    ])
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
-      { id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [] },
     ])
     vi.mocked(projectsApi.patchProject).mockResolvedValue({})
 

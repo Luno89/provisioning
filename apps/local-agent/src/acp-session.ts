@@ -2,6 +2,7 @@ import { passedOn, PERSON_SESSION } from '@koala/engine-core/child-env';
 import { ignore } from '@koala/engine-core/failures';
 import { nodeStreams } from '@koala/engine-core/node-processes';
 import { ProcessNotStarted, type Followed, type Streams } from '@koala/engine-core/processes';
+import type { AgentSignInMethod } from '@koala/engine-core/external-agent';
 import { readFile, writeFile, mkdir } from 'node:fs/promises';
 import path from 'node:path';
 import { PassThrough, Readable, Writable } from 'node:stream';
@@ -19,6 +20,7 @@ export interface AcpLaunch {
   command: string;
   args: string[];
   env?: Record<string, string> | undefined;
+  signIn?: string | undefined;
 }
 
 export interface AgentIdentity {
@@ -63,6 +65,7 @@ export interface AcpSessionOptions {
   onEvent: (event: AgentEvent) => void;
   onPermission: (ask: PermissionAsk) => Promise<PermissionAnswer>;
   streams?: Streams | undefined;
+  signal?: AbortSignal | undefined;
 }
 
 export interface AcpSession {
@@ -140,21 +143,45 @@ interface AgentChild {
   exited: Promise<Exit>;
   spawnFailed: Promise<never>;
   stream: ReturnType<typeof ndJsonStream>;
+  listen(line: (said: string) => void): () => void;
   stop(): Promise<void>;
   kill(): Promise<void>;
+}
+
+const SIGN_IN_LINK = /https?:\/\/\S+/;
+
+async function signIn(connection: ClientSideConnection, launch: AcpLaunch, child: Pick<AgentChild, 'listen'>, linked: (url: string) => void): Promise<void> {
+  if (!launch.signIn) return;
+  const shown = new Set<string>();
+  const unlisten = child.listen((said) => {
+    const url = SIGN_IN_LINK.exec(said)?.[0];
+    if (!url || shown.has(url)) return;
+    shown.add(url);
+    linked(url);
+  });
+  try {
+    await connection.authenticate({ methodId: launch.signIn });
+  } catch (err) {
+    throw new Error(`${launch.command} could not sign in with ${launch.signIn}: ${err instanceof RequestError ? requestErrorSaid(err) : (err as Error).message}`);
+  } finally {
+    unlisten();
+  }
 }
 
 function startAgent(streams: Streams, launch: AcpLaunch, cwd: string): AgentChild {
   const toAgent = new PassThrough();
   const fromAgent = new Readable({ read: () => undefined });
   const stderr: string[] = [];
+  const listeners = new Set<(said: string) => void>();
   const running = streams.start({ command: launch.command, args: launch.args, cwd, env: agentEnv(launch) }, {
     input: toAgent,
     heard: {
       stdout: (chunk) => { fromAgent.push(Buffer.from(chunk, 'utf8')); },
       stderr: (chunk) => {
-        stderr.push(...chunk.split('\n').filter(Boolean));
+        const lines = chunk.split('\n').filter(Boolean);
+        stderr.push(...lines);
         if (stderr.length > STDERR_LINES) stderr.splice(0, stderr.length - STDERR_LINES);
+        for (const line of lines) for (const listener of listeners) listener(line);
       },
     },
   });
@@ -183,13 +210,23 @@ function startAgent(streams: Streams, launch: AcpLaunch, cwd: string): AgentChil
     running.stop('SIGKILL');
     await Promise.race([exited, spawnFailed.catch(ignore('a program that never started has nothing to kill'))]);
   };
-  return { running, stderr, exited, spawnFailed, stream, stop, kill };
+  const listen = (line: (said: string) => void): (() => void) => {
+    listeners.add(line);
+    return () => { listeners.delete(line); };
+  };
+  return { running, stderr, exited, spawnFailed, stream, listen, stop, kill };
 }
 
 export async function openAcpSession(options: AcpSessionOptions): Promise<AcpSession> {
-  const { stderr, exited, spawnFailed, stream, stop, kill } = startAgent(options.streams ?? nodeStreams, options.launch, options.cwd);
+  const child = startAgent(options.streams ?? nodeStreams, options.launch, options.cwd);
+  const { stderr, exited, spawnFailed, stream, stop, kill } = child;
   const endedEarly = exited.then(({ code, signal }) => {
     throw new AcpSessionError(`${options.launch.command} exited (${signal ?? code}) before the session opened`, stderr.join('\n'));
+  });
+  const stopped = new Promise<never>((_resolve, reject) => {
+    const refuse = () => reject(new AcpSessionError(`${options.launch.command} was stopped before its session opened`, ''));
+    if (options.signal?.aborted) refuse();
+    options.signal?.addEventListener('abort', refuse, { once: true });
   });
 
   const events = new AgentEvents();
@@ -238,6 +275,7 @@ export async function openAcpSession(options: AcpSessionOptions): Promise<AcpSes
       clientCapabilities: { fs: { readTextFile: true, writeTextFile: true }, terminal: false },
       clientInfo: { name: 'koala-local-agent', version: '1.0.0' },
     });
+    await signIn(connection, options.launch, child, (url) => options.onEvent({ type: 'sign-in', url }));
     const mcp = init.agentCapabilities?.mcpCapabilities;
     const mcpServers = (options.mcpServers ?? []).filter((server) => !('type' in server) || (server.type === 'http' && mcp?.http) || (server.type === 'sse' && mcp?.sse));
     if (options.resume && init.agentCapabilities?.loadSession) {
@@ -253,11 +291,13 @@ export async function openAcpSession(options: AcpSessionOptions): Promise<AcpSes
 
   let opened: Awaited<ReturnType<typeof open>>;
   try {
-    opened = await Promise.race([open(), spawnFailed, endedEarly]);
+    opened = await Promise.race([open(), spawnFailed, endedEarly, stopped]);
   } catch (err) {
-    await stop();
+    await (options.signal?.aborted ? kill() : stop());
     if (err instanceof AcpSessionError) throw err;
     throw new AcpSessionError(err instanceof RequestError ? requestErrorSaid(err) : (err as Error).message, stderr.join('\n'));
+  } finally {
+    void stopped.catch(ignore('only the opening raced it; a run stopped after it opened closes the session itself'));
   }
   void spawnFailed.catch(ignore('only the opening raced it, and the session follows the child through exited from here'));
   void endedEarly.catch(ignore('only the opening raced it, and the session follows the child through exited from here'));
@@ -319,13 +359,14 @@ export async function openAcpSession(options: AcpSessionOptions): Promise<AcpSes
 
 export interface AcpProbe {
   identity: AgentIdentity;
-  signIn: string[];
+  signIn: AgentSignInMethod[];
   models?: AgentModels | undefined;
   noSession?: string | undefined;
 }
 
 export async function probeAcp(launch: AcpLaunch, cwd: string, streams: Streams = nodeStreams): Promise<AcpProbe> {
-  const { stderr, exited, spawnFailed, stream, stop } = startAgent(streams, launch, cwd);
+  const child = startAgent(streams, launch, cwd);
+  const { stderr, exited, spawnFailed, stream, stop } = child;
   const endedEarly = exited.then(({ code, signal }) => {
     throw new AcpSessionError(`${launch.command} exited (${signal ?? code}) without answering as an ACP agent`, stderr.join('\n'));
   });
@@ -340,22 +381,29 @@ export async function probeAcp(launch: AcpLaunch, cwd: string, streams: Streams 
       endedEarly,
     ]);
     const info = init.agentInfo;
+    const name = info?.name ?? path.basename(launch.command);
     let noSession: string | undefined;
     const sessionEnded = exited.then(({ code, signal }) => {
       throw new AcpSessionError(`${launch.command} exited (${signal ?? code}) before opening a session`, stderr.join('\n'));
     });
-    const opened = await Promise.race([connection.newSession({ cwd, mcpServers: [] }), spawnFailed, sessionEnded]).catch((err: unknown) => {
-      noSession = sessionErrorSaid(err, stderr);
-      console.warn(`[koala-local-agent] ${launch.command} answered as an ACP agent but opened no session, so its models are not known: ${noSession}`);
-      return undefined;
-    });
+    const outcome = <T>(work: Promise<T>) => work.then((value): { value: T } | { refused: string } => ({ value }), (err: unknown) => ({ refused: sessionErrorSaid(err, stderr) }));
+    let linked: () => void = () => {};
+    const waitsForPerson = new Promise<'waits'>((resolve) => { linked = () => resolve('waits'); });
+    const signing = signIn(connection, launch, child, () => linked()).then(() => 'signed-in' as const);
+    const signedIn = await outcome(Promise.race([signing, waitsForPerson, spawnFailed, sessionEnded]));
+    void signing.catch(ignore('a sign-in that waits for a person ends with the probe, which reports it as not signed in'));
+    if ('refused' in signedIn) noSession = signedIn.refused;
+    else if (signedIn.value === 'waits') noSession = `${name} is not signed in on this machine yet; the first run shows the link to sign it in, to open on this machine`;
+    const opened = noSession === undefined ? await outcome(Promise.race([connection.newSession({ cwd, mcpServers: [] }), spawnFailed, sessionEnded])) : undefined;
+    if (opened && 'refused' in opened) noSession = opened.refused;
+    if (noSession) console.warn(`[koala-local-agent] ${launch.command} answered as an ACP agent but opened no session, so its models are not known: ${noSession}`);
     void sessionEnded.catch(ignore('the session probe has settled, and the child is stopped next'));
-    const models = modelsOf(opened?.configOptions);
+    const models = modelsOf(opened && 'value' in opened ? opened.value.configOptions : undefined);
     return {
       ...(models ? { models } : {}),
       ...(noSession ? { noSession } : {}),
-      identity: { name: info?.name ?? path.basename(launch.command), ...(info?.title ? { title: info.title } : {}), ...(info?.version ? { version: info.version } : {}) },
-      signIn: (init.authMethods ?? []).map((method) => method.name),
+      identity: { name, ...(info?.title ? { title: info.title } : {}), ...(info?.version ? { version: info.version } : {}) },
+      signIn: (init.authMethods ?? []).map((method) => ({ id: method.id, name: method.name })),
     };
   } catch (err) {
     if (err instanceof AcpSessionError) throw err;

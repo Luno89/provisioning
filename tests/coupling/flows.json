@@ -50,6 +50,31 @@
     ]
   },
   {
+    "name": "choose-agent-sign-in",
+    "title": "Choose how a coding agent signs in on a machine",
+    "entries": [
+      "apps/frontend/src/features/machines/api.ts#setMachineAgentSignIn"
+    ],
+    "concepts": [
+      "store",
+      "work"
+    ],
+    "endings": [
+      {
+        "title": "My Machines shows the choice, and a run of the agent is no longer refused for want of one",
+        "entries": [
+          "apps/frontend/src/features/machines/api.ts#listLocalAgentDevices"
+        ]
+      },
+      {
+        "title": "The machine, told to look again, reads the choice and signs the agent in with it before it lists the agent's models, and in every run of it",
+        "entries": [
+          "apps/local-agent/src/agent-work.ts#watchAgents"
+        ]
+      }
+    ]
+  },
+  {
     "name": "put-koala-here",
     "title": "Put Koala on a machine",
     "entries": [

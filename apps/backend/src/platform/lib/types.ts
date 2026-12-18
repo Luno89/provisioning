@@ -293,6 +293,7 @@ export interface LocalAgentDeviceMetadata {
   agentsAt?: string | undefined;
   agentsNotSetUp?: string | undefined;
   manualAgents?: ManualMachineAgent[] | undefined;
+  agentSignIns?: Record<string, string> | undefined;
   agentBundle?: string | undefined;
   agentUpdate?: AgentUpdateReport | undefined;
   koalaWanted?: { name: string; at?: string | undefined; waiting?: AskWaiting | undefined } | undefined;

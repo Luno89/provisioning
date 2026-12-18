@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Loader2, Plus, X } from 'lucide-react';
 import {
-  installMachineAdapter, localAgentKeys, setMachineAgents,
-  type LocalAgentDevice, type MachineAgent, type MachineAgentState,
+  installMachineAdapter, localAgentKeys, setMachineAgentSignIn, setMachineAgents,
+  type AgentSignInMethod, type LocalAgentDevice, type MachineAgent, type MachineAgentState,
 } from '../api';
 import { errorMessage } from '../../../api/client';
 
@@ -22,6 +22,35 @@ const STATE_STYLE: Record<MachineAgentState, string> = {
 };
 
 const AGENT_ID = /^[a-z][a-z0-9-]{0,39}$/;
+
+function SignInChoice({ device, agent, methods }: { device: LocalAgentDevice; agent: MachineAgent; methods: AgentSignInMethod[] }) {
+  const qc = useQueryClient();
+  const chosen = device.agentSignIns[agent.id];
+  const choose = useMutation({
+    mutationFn: (method: string) => setMachineAgentSignIn(device.id, agent.id, method),
+    onSuccess: () => qc.invalidateQueries({ queryKey: localAgentKeys.list() }),
+  });
+  const title = agent.name ?? agent.title;
+  return (
+    <div className="mt-1">
+      <label className="flex items-center gap-2 text-[11px] text-slate-400">
+        <span>Signs in with</span>
+        <select
+          aria-label={`How ${title} signs in`}
+          value={chosen ?? ''}
+          disabled={choose.isPending}
+          onChange={(e) => { if (e.target.value) choose.mutate(e.target.value); }}
+          className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:border-blue-500"
+        >
+          {!chosen && <option value="">choose…</option>}
+          {methods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}
+        </select>
+      </label>
+      {!chosen && <div className="text-[11px] text-amber-300/90 mt-1">Choose how {title} signs in on {device.name}: it runs nothing until you do.</div>}
+      {choose.isError && <div className="text-[11px] text-red-400 mt-1">{errorMessage(choose.error) || 'Could not keep that choice.'}</div>}
+    </div>
+  );
+}
 
 function AgentRow({ device, agent }: { device: LocalAgentDevice; agent: MachineAgent }) {
   const qc = useQueryClient();
@@ -64,9 +93,7 @@ function AgentRow({ device, agent }: { device: LocalAgentDevice; agent: MachineA
           No models — could not open a session: {agent.noSession}
         </div>
       )}
-      {agent.signIn && agent.signIn.length > 0 && (
-        <div className="text-[11px] text-slate-500 mt-1">Signs in with {agent.signIn.join(', ')}: sign in on {device.name} the first time it runs.</div>
-      )}
+      {agent.signIn && agent.signIn.length > 0 && <SignInChoice device={device} agent={agent} methods={agent.signIn} />}
       {install.data && (
         <pre className={`text-[10px] mt-2 p-2 rounded bg-slate-950 border whitespace-pre-wrap ${install.data.ok ? 'border-slate-800 text-slate-400' : 'border-red-500/30 text-red-300'}`}>
           {install.data.ok ? 'Installed. Looking for it again…\n' : 'The install did not work:\n'}{install.data.output}

@@ -13,6 +13,7 @@ vi.mock('../api', async (importOriginal) => ({
   listLocalAgentDevices: vi.fn(),
   createMachineJoinCode: vi.fn(),
   setMachineAgents: vi.fn(),
+  setMachineAgentSignIn: vi.fn(),
   installMachineAdapter: vi.fn(),
   deleteLocalAgentDevice: vi.fn(),
   listMachineModels: vi.fn(),
@@ -20,7 +21,7 @@ vi.mock('../api', async (importOriginal) => ({
 }));
 
 const machine = (overrides: Record<string, unknown> = {}) => ({
-  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], ...overrides,
+  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, ...overrides,
 });
 
 const renderPanel = (localAgents: unknown[] = []) => {
@@ -70,14 +71,14 @@ describe('My Machines', () => {
     renderPanel([machine({
       agentsAt: '2026-10-15T12:00:00Z',
       agents: [
-        { id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', command: '/usr/bin/gemini', args: ['--acp'], name: 'Gemini CLI', version: '0.61.0', signIn: ['Log in with Google'] },
+        { id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', command: '/usr/bin/gemini', args: ['--acp'], name: 'Gemini CLI', version: '0.61.0', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] },
         { id: 'claude', title: 'Claude Code', state: 'needs-adapter', source: 'found', adapter: '@agentclientprotocol/claude-agent-acp', reason: 'Claude Code is installed, but it speaks ACP through @agentclientprotocol/claude-agent-acp, which is not installed' },
       ],
     })]);
     expect(await screen.findByText('Gemini CLI')).toBeDefined();
     expect(screen.getByText('0.61.0')).toBeDefined();
     expect(screen.getByText('/usr/bin/gemini --acp')).toBeDefined();
-    expect(screen.getByText(/Signs in with Log in with Google/)).toBeDefined();
+    expect(screen.getByRole('option', { name: 'Log in with Google' })).toBeDefined();
     expect(screen.getByText('needs its adapter')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: 'Install Claude Code' }));
     await waitFor(() => expect(localAgentsApi.installMachineAdapter).toHaveBeenCalledWith('dev-1', 'claude'));
@@ -100,6 +101,26 @@ describe('My Machines', () => {
     })]);
     expect(await screen.findByText(/Gemini CLI is no longer supported for individuals; use Antigravity instead/)).toBeDefined();
     expect(screen.getByText(/Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER/)).toBeDefined();
+  });
+
+  it('asks how an agent that signs in signs in on the machine, says it runs only once chosen, and keeps the choice', async () => {
+    vi.mocked(localAgentsApi.setMachineAgentSignIn).mockResolvedValue(machine() as never);
+    const signIn = [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }];
+    renderPanel([machine({ agentsAt: '2026-10-15T12:00:00Z', agentSignIns: {}, agents: [{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn }] })]);
+    expect(await screen.findByText('Choose how Antigravity signs in on My Laptop: it runs nothing until you do.')).toBeDefined();
+    fireEvent.change(screen.getByLabelText('How Antigravity signs in'), { target: { value: 'oauth-personal' } });
+    await waitFor(() => expect(localAgentsApi.setMachineAgentSignIn).toHaveBeenCalledWith('dev-1', 'antigravity', 'oauth-personal'));
+  });
+
+  it('shows the way an agent was chosen to sign in, and nothing to choose for an agent that needs no sign-in', async () => {
+    const signIn = [{ id: 'oauth-personal', name: 'Log in with Google' }];
+    renderPanel([machine({ agentsAt: '2026-10-15T12:00:00Z', agentSignIns: { antigravity: 'oauth-personal' }, agents: [
+      { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn },
+      { id: 'goose', title: 'Goose', state: 'ready', source: 'found' },
+    ] })]);
+    expect((await screen.findByLabelText('How Antigravity signs in') as HTMLSelectElement).value).toBe('oauth-personal');
+    expect(screen.queryByText(/Choose how Antigravity signs in/)).toBeNull();
+    expect(screen.queryByLabelText('How Goose signs in')).toBeNull();
   });
 
   it('cannot install on a machine that is not connected', async () => {

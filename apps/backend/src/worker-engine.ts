@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { DependencyDownError, QUEUES, isOff, reachingMemoryIndex, saidFailures } from './platform/index.js';
 import { dependencyFetch } from '@koala/engine-core/http';
-import { machineChoiceProblem, accountDefaultOf } from './machines/index.js';
+import { machineChoiceProblem, accountDefaultOf, recordedMachine } from './machines/index.js';
 import { catalogueOf, AutoModeService, mcpReachFrom, extensionServiceFor, RunGrantService, RunTokens, revokeRunSignal, WorkspaceBuildService, hostedMcpUrl } from './engine/index.js';
 import { indexerFrom, indexingFrom, indexOnRecovery, indexPendingMemories, searcherFrom } from './memory/index.js';
 import { startOnceQuiet } from './engine-host/grove-launcher.js';
@@ -324,12 +324,12 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     agentOf: treeAgentsFrom(registry),
     machines: async (ownerId) => (await db.machines.getLocalAgentDevices())
       .filter((device) => device.ownerId === ownerId)
-      .map((device) => ({ id: device.id, name: device.name, online: false, agents: device.agents ?? [] })),
+      .map((device) => ({ id: device.id, ...recordedMachine(device) })),
     groups: platformGroups,
   });
   const machineProblem = async (ownerId: string, choice: MachineChoice): Promise<string | undefined> => {
     const device = (await db.machines.getLocalAgentDevices()).find((one) => one.id === choice.deviceId && one.ownerId === ownerId);
-    return machineChoiceProblem(device ? { name: device.name, online: false, agents: device.agents ?? [] } : undefined, choice.agent, { waitsToConnect: true, model: choice.model });
+    return machineChoiceProblem(device ? recordedMachine(device) : undefined, choice.agent, { waitsToConnect: true, model: choice.model });
   };
   let workflowStarter: WorkflowStarter | undefined;
   const principalOfOwner = async (ownerId: string) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(engineRole));
