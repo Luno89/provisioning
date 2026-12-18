@@ -1399,6 +1399,10 @@
   {
    "at": "2026-12-18T19:11:54.754Z",
    "why": "fetching a pinned test tool > downloads it once when several test files ask for it at the same time, and every one of them gets a tool that runs: expected { code: +0, out: '', err: '' } to match object { code: +0, …(1) }\n    (1 matching property omitted from actual)\n    at tests/lib/ci-tools.integration.test.ts:126:22\n    126| expect(result).toMatchObject({ code: 0, out: join(repo, '.ci-tools', 'the-tool') });"
+  },
+  {
+   "at": "2026-12-18T21:58:21.411Z",
+   "why": "fetching a pinned test tool > downloads it once when several test files ask for it at the same time, and every one of them gets a tool that runs: expected { code: +0, out: '', err: '' } to match object { code: +0, …(1) }\n    (1 matching property omitted from actual)\n    at tests/lib/ci-tools.integration.test.ts:126:22\n    126| expect(result).toMatchObject({ code: 0, out: join(repo, '.ci-tools', 'the-tool') });"
   }
  ],
  "apps/backend/src/machines/services/MachineTemporalGateway.integration.test.ts": [
