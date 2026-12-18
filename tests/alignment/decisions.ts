@@ -483,6 +483,16 @@ export const DECISIONS: Decision[] = [
     reading: 'What setup downloads is pinned and cached.',
   },
   {
+    id: 'setup-sets-up-everything',
+    subject: 'What a new computer needs before dev and the tests run on it',
+    terms: ['setup-root', 'new computer', 'QEMU', 'inotify', 'kvm'],
+    words: [
+      { at: '2026-12-18T07:05', text: 'you can install whatever we need' },
+      { at: '2026-12-18T07:06', text: 'shouldn\'t the dev script or the setup scripts be able to setup everything?' },
+    ],
+    reading: 'A fresh Linux computer is made ready for dev, ship and the soak by the setup scripts alone: setup-root installs and sets, once and idempotently, whatever the system needs (Docker and its group, firewalld\'s trust of the pods, enough inotify instances, QEMU and cloud-localds for the VM suites, the person\'s use of /dev/kvm), refusing loudly where it cannot, and npm run setup does the rest as the person. Nothing is set up by hand.',
+  },
+  {
     id: 'tests-are-the-signal',
     subject: 'How Koala is tested',
     terms: ['test', 'integration', 'live suite', 'mock', 'contract'],

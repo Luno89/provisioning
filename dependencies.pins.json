@@ -2167,6 +2167,46 @@
     },
     {
       "kind": "image",
+      "name": "fedora",
+      "version": "44",
+      "sha256": "15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e",
+      "where": "the fresh Fedora computer the setup-root test installs the VM suites' tools on",
+      "source": "docker.io/library/fedora:44",
+      "uses": [
+        {
+          "file": "tests/lib/setup-root.integration.test.ts",
+          "pattern": "FEDORA = 'fedora:([0-9]+)@sha256"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "tests/lib/setup-root.integration.test.ts",
+          "pattern": "fedora:[0-9]+@sha256:([0-9a-f]{64})"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ubuntu",
+      "version": "24.04",
+      "sha256": "b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18",
+      "where": "the fresh Ubuntu computer the setup-root test installs the VM suites' tools on",
+      "source": "docker.io/library/ubuntu:24.04",
+      "uses": [
+        {
+          "file": "tests/lib/setup-root.integration.test.ts",
+          "pattern": "UBUNTU = 'ubuntu:([0-9.]+)@sha256"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "tests/lib/setup-root.integration.test.ts",
+          "pattern": "ubuntu:[0-9.]+@sha256:([0-9a-f]{64})"
+        }
+      ]
+    },
+    {
+      "kind": "image",
       "name": "minio",
       "version": "RELEASE.2026-03-14T12-00-00Z",
       "sha256": "72e9a7386b009a5d068c12775bc4ebcc4a0e1f58022cf06da9f26b6955fb56d3",

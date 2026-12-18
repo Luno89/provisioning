@@ -32,7 +32,7 @@ dynamic DNS.
 Linux with Docker, Node.js 20+ and, for models, an NVIDIA or AMD GPU with its driver.
 
 ```bash
-sudo bash scripts/setup-root.sh   # once: Docker, the docker group, firewalld
+sudo bash scripts/setup-root.sh   # once: Docker and its group, firewalld, inotify instances, QEMU for the VM suites, /dev/kvm
 npm run setup                     # as yourself: binaries, packages, Terraform bindings, the platform keys
 npm run dev                       # root; the first time, this computer joins as a machine and Koala installs on it
 ```

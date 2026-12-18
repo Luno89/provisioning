@@ -85,7 +85,7 @@ secrets; commit as work lands, and push only on the owner's say.
 ## Commands
 
 ```bash
-sudo bash scripts/setup-root.sh  # once, on Linux: Docker, the docker group, firewalld
+sudo bash scripts/setup-root.sh  # once, on Linux: Docker and its group, firewalld, 1024 inotify instances, QEMU and cloud-localds for the VM suites, /dev/kvm for you
 npm run setup        # from a clean clone: binaries, packages, CDKTF bindings, the platform keys
 npm run dev:reset    # starts dev over: this computer's cluster emptied (k3s stays installed), off the mesh (Tailscale keeps you as its operator, so the next join asks no password), dev's databases, Temporal and Headscale; -- --all removes k3s too
 npm run dev          # root and its worker on this computer; this computer joins as a machine (sudo only when something the join installs is missing) and Koala installs on its k3s

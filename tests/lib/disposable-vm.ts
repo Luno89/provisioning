@@ -9,8 +9,6 @@
  *
  * Shells out to `qemu-system-x86_64`/`qemu-img`/`cloud-localds`/`ssh-keygen` — matches this
  * codebase's existing convention of shelling out to CLI tools rather than pulling in SDKs.
- * Requires `qemu-kvm`, `cloud-utils` (cloud-localds), and `genisoimage` to be installed, and
- * /dev/kvm to be accessible — fails fast with a clear message otherwise.
  */
 import { untilFileSays } from '@koala/environments/testing/watch-file';
 import { spawn } from 'child_process';
@@ -91,15 +89,17 @@ function monitorCommand(socketPath: string, command: string): Promise<string> {
   });
 }
 
+export const VM_TOOLS = ['qemu-system-x86_64', 'qemu-img', 'cloud-localds', 'genisoimage', 'ssh-keygen', 'ssh'] as const;
+
 async function checkPrereqs(): Promise<void> {
   const missing: string[] = [];
-  for (const bin of ['qemu-system-x86_64', 'qemu-img', 'cloud-localds', 'ssh-keygen', 'ssh']) {
+  for (const bin of VM_TOOLS) {
     if ((await here.run({ command: 'which', args: [bin] })).code !== 0) missing.push(bin);
   }
   if (missing.length > 0) {
     throw new Error(
       `Missing required tools for disposable-VM testing: ${missing.join(', ')}. ` +
-      `Install with: sudo dnf install -y qemu-kvm cloud-utils genisoimage`,
+      `Install them with: sudo bash scripts/setup-root.sh`,
     );
   }
   if (!fssync.existsSync('/dev/kvm')) {
