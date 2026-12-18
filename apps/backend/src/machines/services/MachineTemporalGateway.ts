@@ -69,7 +69,7 @@ const grpcMessage = (message: string): string =>
 function refuse(stream: http2.ServerHttp2Stream, status: number, message: string): void {
   if (stream.closed || stream.headersSent) return;
   stream.respond({ ':status': 200, 'content-type': 'application/grpc', 'grpc-status': String(status), 'grpc-message': grpcMessage(message) }, { endStream: true });
-  stream.close(http2.constants.NGHTTP2_NO_ERROR);
+  setImmediate(() => { if (!stream.closed) stream.close(http2.constants.NGHTTP2_NO_ERROR); });
 }
 
 export class MachineTemporalGateway {

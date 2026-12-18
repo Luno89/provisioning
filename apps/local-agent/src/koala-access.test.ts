@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
-import { connectAgainIfRefused, keepTokenFresh, koalaSocket, whenRootNamesKoala, type KoalaAccess } from './koala-access.js';
+import { connectAgainIfRefused, followedAccess, keepTokenFresh, koalaSocket, whenRootNamesKoala, type KoalaAccess } from './koala-access.js';
 
 interface OpenedSocket { on(event: string, heard: (...args: unknown[]) => void): void; close(): void; heard: Map<string, (...args: unknown[]) => void>; closes: number; connects: number; disconnects: number; emitted: unknown[][]; connected: boolean }
 const opened = vi.hoisted(() => ({ auth: [] as Array<(answer: (data: Record<string, unknown>) => void) => void>, sockets: [] as OpenedSocket[] }));
@@ -30,22 +30,23 @@ const RESOURCE = 'urn:koala:instance:inst-1';
 function world(answers: Array<string | Error>) {
   let now = 1_000;
   let renewsAt: number | undefined = 61_000;
-  const waits: Array<{ ms: number; then: () => void; cancelled: boolean }> = [];
+  const waits: Array<{ ms: number; then: () => void; cancelled: boolean; fired?: boolean }> = [];
   const applied: string[] = [];
   const said: string[] = [];
   const asked: string[] = [];
-  const access: KoalaAccess = {
-    token: async (resource) => {
-      asked.push(resource);
-      const answer = answers.shift();
-      if (!answer) throw new Error('the test gave no more tokens');
-      if (answer instanceof Error) throw answer;
-      renewsAt = now + 60_000;
-      return answer;
-    },
-    freshToken: async () => { throw new Error('not asked here'); },
-    renewsAt: (resource) => (resource === RESOURCE ? renewsAt : undefined),
+  const minted = async (resource: string) => {
+    asked.push(resource);
+    const answer = answers.shift();
+    if (!answer) throw new Error('the test gave no more tokens');
+    if (answer instanceof Error) throw answer;
+    renewsAt = now + 60_000;
+    return answer;
   };
+  const access = followedAccess({
+    token: minted,
+    freshToken: minted,
+    renewsAt: (resource) => (resource === RESOURCE ? renewsAt : undefined),
+  });
   const fresh = () => keepTokenFresh({
     access,
     resource: RESOURCE,
@@ -62,11 +63,14 @@ function world(answers: Array<string | Error>) {
   const elapse = async () => {
     const wait = waits.at(-1)!;
     now += wait.ms;
+    wait.fired = true;
     wait.then();
     await settle();
   };
   const held = (at: number | undefined) => { renewsAt = at; };
-  return { fresh, held, waits, applied, said, asked, elapse };
+  const pass = (ms: number) => { now += ms; };
+  const pending = () => waits.filter((wait) => !wait.cancelled && !wait.fired).map((wait) => wait.ms);
+  return { fresh, held, waits, applied, said, asked, elapse, pass, pending, access, settle };
 }
 
 describe('a machine keeping its token for its Koala fresh', () => {
@@ -88,7 +92,7 @@ describe('a machine keeping its token for its Koala fresh', () => {
     machine.fresh();
     await machine.elapse();
     expect(machine.applied).toEqual([]);
-    expect(machine.said).toEqual(['this machine could not take a fresh token for its Koala from root (invalid_client); its Koala\'s Temporal stops taking its calls once the one it holds ends, and it takes a fresh one as it starts its work again']);
+    expect(machine.said).toEqual(['this machine could not take a fresh token for its Koala from root (invalid_client); it hands its Koala\'s Temporal the next one it takes, and the one it holds ends meanwhile']);
     expect(machine.waits).toHaveLength(1);
   });
 
@@ -117,6 +121,43 @@ describe('a machine keeping its token for its Koala fresh', () => {
     const stop = machine.fresh();
     stop();
     expect(machine.waits[0]!.cancelled).toBe(true);
+    await machine.access.freshToken(RESOURCE);
+    await machine.settle();
+    expect(machine.applied).toEqual([]);
+  });
+
+  it('hands on at once a fresh token the machine took for its Koala elsewhere, as when it connects to its Koala again once root is back, and renews from that one', async () => {
+    const machine = world(['access-2', 'access-3']);
+    machine.fresh();
+    machine.pass(30_000);
+    expect(await machine.access.freshToken(RESOURCE)).toBe('access-2');
+    await machine.settle();
+    expect(machine.applied).toEqual(['access-2']);
+    expect(machine.pending()).toEqual([60_000]);
+    expect(machine.waits[0]!.cancelled).toBe(true);
+    await machine.elapse();
+    expect(machine.applied).toEqual(['access-2', 'access-3']);
+  });
+
+  it('takes up renewing again once the machine takes a fresh token for its Koala after root refused it one, so its Koala\'s Temporal never holds an ended one', async () => {
+    const machine = world([new Error('invalid_client'), 'access-2']);
+    machine.fresh();
+    await machine.elapse();
+    expect(machine.pending()).toEqual([]);
+    await machine.access.freshToken(RESOURCE);
+    await machine.settle();
+    expect(machine.applied).toEqual(['access-2']);
+    expect(machine.pending()).toEqual([60_000]);
+  });
+
+  it('tells whoever follows a Koala\'s token each new token for that Koala once, and nothing when the machine is given back the one it holds', async () => {
+    const again = followedAccess({ token: async () => 'access-2', freshToken: async () => 'access-2', renewsAt: () => undefined });
+    const heard: string[] = [];
+    again.onToken(RESOURCE, (token) => heard.push(token));
+    await again.token(RESOURCE);
+    await again.freshToken(RESOURCE);
+    await again.token('urn:koala:instance:another');
+    expect(heard).toEqual(['access-2']);
   });
 });
 

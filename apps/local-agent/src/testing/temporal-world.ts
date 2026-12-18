@@ -12,6 +12,7 @@ export interface TemporalWorld {
   rootDir: string;
   certificates: TemporalTrust;
   front: { address: string };
+  plain: { address: string };
 }
 
 interface MachinePayloadsAnswer {
@@ -28,6 +29,7 @@ export function temporalBehindTls(prefix: string): TemporalWorld {
     world.certificates = server.trust;
     world.env = await temporalAt(server.temporal.address());
     world.front = { address: server.temporal.tlsAddress() };
+    world.plain = { address: server.temporal.address() };
   });
   afterAll(async () => {
     await world.env?.teardown();
@@ -37,14 +39,15 @@ export function temporalBehindTls(prefix: string): TemporalWorld {
   return world;
 }
 
-const machinePayloadsAnswer = (world: TemporalWorld, key: string): MachinePayloadsAnswer => ({
+const machinePayloadsAnswer = (world: TemporalWorld, key: string, address: string): MachinePayloadsAnswer => ({
   ring: { current: key },
-  temporal: { address: world.front.address, namespace: 'default', ca: world.certificates.ca, serverName: world.certificates.serverName },
+  temporal: { address, namespace: 'default', ca: world.certificates.ca, serverName: world.certificates.serverName },
 });
 
 export interface KoalaAnswering {
   at: string;
   key: string;
+  temporalAt?: string;
   connected?: (socket: Socket) => void;
   asked?: () => void;
 }
@@ -56,7 +59,7 @@ export async function koalaAnsweringPayloads(world: TemporalWorld, answering: Ko
     answering.connected?.(socket);
     socket.on('machine:payloads', (_payload: unknown, ack: (answer: unknown) => void) => {
       answering.asked?.();
-      ack(machinePayloadsAnswer(world, answering.key));
+      ack(machinePayloadsAnswer(world, answering.key, answering.temporalAt ?? world.front.address));
     });
   });
   await new Promise<void>((done) => http.listen(0, '127.0.0.1', done));

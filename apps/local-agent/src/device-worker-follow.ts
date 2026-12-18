@@ -7,13 +7,13 @@ import type { MachineConfig } from './machine-config.js';
 import type { ExternalAgentSessions } from './external-agents.js';
 import type { IdleGate } from './idle-gate.js';
 import type { DeviceWorker, DeviceWorkerOptions } from './engine-worker.js';
-import { keepTokenFresh, type KoalaAccess } from './koala-access.js';
+import { keepTokenFresh, type FollowedAccess } from './koala-access.js';
 import { agentLog } from './agent-log.js';
 
 export interface KoalaReach {
   url: string;
   resource: string;
-  access: KoalaAccess;
+  access: FollowedAccess;
 }
 
 const say = agentLog;

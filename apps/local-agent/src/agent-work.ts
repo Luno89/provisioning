@@ -1,7 +1,7 @@
 import type { Socket } from 'socket.io-client';
 import { MACHINE_MODELS_LIST, MACHINE_MODELS_REMOVE, type ModelRemoveAnswer, type ModelsListAnswer } from '@koala/engine-core/downloaded-models';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
-import { connectAgainIfRefused, koalaSocket, type KoalaAccess } from './koala-access.js';
+import { connectAgainIfRefused, followedAccess, koalaSocket, type KoalaAccess } from './koala-access.js';
 import type { Koala } from './root-link.js';
 import {
   runCommand, readLocalFile, writeLocalFile, listLocalDir, deleteLocalFile, type ExecResult,
@@ -92,7 +92,8 @@ export function startWork(
   const { rootDir } = config;
   const koalaUrl = koala.url;
   const { gate } = place;
-  const socket = koalaSocket({ url: koalaUrl, resource: koala.resource, access, auth: { bundle: place.ownBundle ?? '' }, say });
+  const followed = followedAccess(access);
+  const socket = koalaSocket({ url: koalaUrl, resource: koala.resource, access: followed, auth: { bundle: place.ownBundle ?? '' }, say });
   const bundlePlace = placeOf(place.agentDir);
   let worker: DeviceWorkerHost | undefined;
   const updates = new SelfUpdate({
@@ -131,7 +132,7 @@ export function startWork(
   });
   place.onStop(() => { void sessions.closeAll().finally(() => place.exit(0)); });
   watchAgents(place, socket, config, sessions, gate);
-  worker = followEngineWorker(socket, config, { url: koalaUrl, resource: koala.resource, access }, sessions, gate, place.cluster, place.startDeviceWorker);
+  worker = followEngineWorker(socket, config, { url: koalaUrl, resource: koala.resource, access: followed }, sessions, gate, place.cluster, place.startDeviceWorker);
 
   socket.on('connect', () => say(`connected to its Koala at ${koalaUrl} — root: ${rootDir}`));
   socket.on('disconnect', (reason) => say(`disconnected from its Koala: ${reason}`));

@@ -145,6 +145,22 @@ export const deviceQueue = (deviceId: string): string => `device-${deviceId}`;
 
 export interface DeviceWorker extends Worker {
   setToken(token: string): Promise<void>;
+  untilFailed(): Promise<void>;
+}
+
+interface WorkerStates {
+  stateSubject: { subscribe(heard: (state: string) => void): { unsubscribe(): void } };
+}
+
+export function untilWorkerFailed(worker: Worker): Promise<void> {
+  const { stateSubject } = worker as unknown as WorkerStates;
+  return new Promise((failed) => {
+    const watching = stateSubject.subscribe((state) => {
+      if (state !== 'FAILED') return;
+      failed();
+      queueMicrotask(() => watching.unsubscribe());
+    });
+  });
 }
 
 export const MACHINE_WORKER_RUNTIME = { workerHeartbeatInterval: 0 } as const;
@@ -179,5 +195,6 @@ export async function startDeviceWorker(options: DeviceWorkerOptions): Promise<D
   });
 
   options.onReady?.(taskQueue);
-  return Object.assign(worker, { setToken: (token: string) => connection.setMetadata(bearerMetadata(token)) });
+  const failed = untilWorkerFailed(worker);
+  return Object.assign(worker, { setToken: (token: string) => connection.setMetadata(bearerMetadata(token)), untilFailed: () => failed });
 }

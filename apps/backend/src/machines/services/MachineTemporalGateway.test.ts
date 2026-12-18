@@ -240,6 +240,8 @@ describe('a machine reaching Temporal through the gateway', () => {
     expect(stranger.refusal()).toBe('16: Unauthorized: the machine\'s token could not be checked: not root\'s');
     expect(none.session.closed).toBe(true);
     expect(stranger.session.closed).toBe(true);
+    expect([...none.closedWith, ...stranger.closedWith], 'the call is reset only after its refusal went out').toEqual([]);
+    await new Promise((settled) => setImmediate(settled));
     expect([...none.closedWith, ...stranger.closedWith]).toEqual([constants.NGHTTP2_NO_ERROR, constants.NGHTTP2_NO_ERROR]);
     expect(session.requests).toEqual([]);
   });
@@ -254,6 +256,7 @@ describe('a machine reaching Temporal through the gateway', () => {
     await handling;
     expect(stream.listenerCount('data')).toBe(0);
     expect(stream.refusal()).toMatch(/^16: /);
+    await new Promise((settled) => setImmediate(settled));
     expect(stream.closedWith).toEqual([constants.NGHTTP2_NO_ERROR]);
     expect(stream.session.closed).toBe(true);
   });
@@ -270,6 +273,7 @@ describe('a machine reaching Temporal through the gateway', () => {
     expect(stream.refusal()).toBe(`8: a message between a machine and Temporal is larger than the ${TEMPORAL_FRONTEND_RECEIVES_AT_MOST_BYTES} bytes Temporal takes`);
     expect(stream.listenerCount('data')).toBe(0);
     expect(stream.paused).toBe(true);
+    await new Promise((settled) => setImmediate(settled));
     expect(stream.closedWith).toEqual([constants.NGHTTP2_NO_ERROR]);
     expect(stream.session.closed).toBe(false);
     expect(session.requests).toEqual([]);
