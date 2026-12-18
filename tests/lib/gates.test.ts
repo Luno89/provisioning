@@ -131,6 +131,11 @@ describe('the gates', () => {
     expect(existsSync(new URL('../../apps/backend/src/infrastructure/services/backup/OvhObjectStorage.dependency.test.ts', import.meta.url))).toBe(false);
   });
 
+  it('deploy a Radiance model and drive Antigravity on this machine by hand alone, never in ship or the soak', () => {
+    expect(GATED_STEPS.map((step) => step.script)).not.toContain('test:radiance-agy-live');
+    expect(existsSync(new URL('../radiance-agy-live.ts', import.meta.url))).toBe(true);
+  });
+
   it('prove sign-in across separate processes before main, not only at release', () => {
     const shipped = SHIP_STEPS.map((step) => step.script);
     expect(shipped).toContain('test:integration:coupled');
