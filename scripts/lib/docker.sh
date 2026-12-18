@@ -9,6 +9,6 @@ docker_as_person() {
     if [ "$(uname -s)" = "Linux" ] && id -nG "$(id -un)" | tr ' ' '\n' | grep -qx docker && [ -z "${KOALA_IN_DOCKER_GROUP:-}" ]; then
         exec sg docker -c "KOALA_IN_DOCKER_GROUP=1 $(printf '%q ' bash "$script" "$@")"
     fi
-    echo "Docker is not running or not yours to use. On Linux: sudo bash scripts/setup-root.sh"
+    echo "Docker is not running or not yours to use. On Linux: npm run setup"
     exit 1
 }

@@ -2,12 +2,17 @@
 set -euo pipefail
 
 if [ "$(id -u)" -eq 0 ]; then
-    echo "Run npm run setup as yourself, not with sudo; on Linux run sudo bash scripts/setup-root.sh first."
+    echo "Run npm run setup as yourself, not with sudo: it asks sudo itself, only for the commands that need root."
     exit 1
 fi
 
 cd "$(dirname "$0")/.."
 DETECTED_OS="$(uname -s)"
+
+if [ "$DETECTED_OS" = "Linux" ] && [ -z "${KOALA_IN_DOCKER_GROUP:-}" ]; then
+    . scripts/lib/system-setup.sh
+    system_set_up
+fi
 
 if [ "$DETECTED_OS" = "Darwin" ] && ! docker info >/dev/null 2>&1; then
     command -v brew >/dev/null 2>&1 || { echo "Install Homebrew (https://brew.sh) or Docker Desktop, then run npm run setup again."; exit 1; }

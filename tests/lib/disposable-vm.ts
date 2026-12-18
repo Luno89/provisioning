@@ -99,7 +99,7 @@ async function checkPrereqs(): Promise<void> {
   if (missing.length > 0) {
     throw new Error(
       `Missing required tools for disposable-VM testing: ${missing.join(', ')}. ` +
-      `Install them with: sudo bash scripts/setup-root.sh`,
+      `Install them with: npm run setup`,
     );
   }
   if (!fssync.existsSync('/dev/kvm')) {
