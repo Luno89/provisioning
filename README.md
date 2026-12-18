@@ -36,10 +36,10 @@ npm run setup                     # as yourself (bash scripts/setup.sh before No
 npm run dev                       # root; the first time, this computer joins as a machine and Koala installs on it
 ```
 
-On Linux, `npm run setup` first checks, as you, what this computer lacks (Node.js, Docker Engine from Docker's own repository and
-its group, firewalld's trust of the pods, inotify instances, QEMU and cloud-localds for the VM suites, `/dev/kvm`), shows the
-exact commands it will run as root and why, and then asks sudo for your password once for them. A computer that has everything
-is never asked.
+On Linux (the Fedora and RedHat families, Debian and Ubuntu), `npm run setup` first checks, as you, what this computer lacks
+(curl, Node.js, Docker Engine from Docker's own repository and its group, firewalld's trust of the pods, inotify instances, QEMU,
+xorriso and ssh for the VM suites, `/dev/kvm`), shows the exact commands it will run as root and why, and then asks sudo for your
+password once for them. A computer that has everything is never asked.
 
 The first `npm run dev` asks for your password once, for the join: k3s and, with an NVIDIA GPU, NVIDIA's container toolkit. Then
 sign in at http://koala.localhost:5175; your Koala is at http://dev.localhost:5173.

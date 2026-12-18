@@ -1691,10 +1691,10 @@
     },
     {
       "kind": "data",
-      "name": "docker-fedora-signing-key",
+      "name": "docker-rpm-repository-key",
       "version": "060A61C51B558A7F742B77AAC52FEB6B621E9F35",
       "sha256": "e6c650e0700b1bf4868b693b30761b926844befc8a0acb7ac0dd9b1faf1b7423",
-      "where": "a person's Fedora-family computer: the key Docker signs its Fedora packages with, checked by its sha256 before setup gives it to dnf",
+      "where": "a person's Fedora or RedHat-family computer: the key Docker signs its Fedora and RHEL packages with (one file at both addresses), checked by its sha256 before setup gives it to dnf",
       "source": "https://download.docker.com/linux/fedora/gpg",
       "shaUses": [
         {
@@ -2209,6 +2209,46 @@
         {
           "file": "tests/lib/system-setup.integration.test.ts",
           "pattern": "ubuntu:[0-9.]+@sha256:([0-9a-f]{64})"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "almalinux",
+      "version": "10",
+      "sha256": "ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375",
+      "where": "the fresh RedHat-family computer the system-setup test runs npm run setup's root part on",
+      "source": "docker.io/library/almalinux:10",
+      "uses": [
+        {
+          "file": "tests/lib/system-setup.integration.test.ts",
+          "pattern": "ALMALINUX = 'almalinux:([0-9]+)@sha256"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "tests/lib/system-setup.integration.test.ts",
+          "pattern": "almalinux:[0-9]+@sha256:([0-9a-f]{64})"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "debian",
+      "version": "13",
+      "sha256": "3cda3ca472ce45507a5109c6a3907093e24d9ae67d55954c9a07a45665dafba2",
+      "where": "the fresh Debian computer the system-setup test runs npm run setup's root part on",
+      "source": "docker.io/library/debian:13",
+      "uses": [
+        {
+          "file": "tests/lib/system-setup.integration.test.ts",
+          "pattern": "DEBIAN = 'debian:([0-9]+)@sha256"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "tests/lib/system-setup.integration.test.ts",
+          "pattern": "debian:[0-9]+@sha256:([0-9a-f]{64})"
         }
       ]
     },

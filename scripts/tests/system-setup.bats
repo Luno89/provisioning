@@ -6,13 +6,14 @@ setup() {
   INOTIFY_LIVE="$BATS_TEST_TMPDIR/live-instances"
   OS_RELEASE="$BATS_TEST_TMPDIR/os-release"
   KVM_DEVICE="$BATS_TEST_TMPDIR/kvm"
+  QEMU_KVM="$BATS_TEST_TMPDIR/libexec/qemu-kvm"
   GROUPS_OF_SOMEONE="$BATS_TEST_TMPDIR/groups-of-someone"
   touch "$KVM_DEVICE" && chmod 660 "$KVM_DEVICE"
   KVM_GROUP="$(stat -c %G "$KVM_DEVICE")"
   printf 'ID=fedora\nVERSION_ID=44\n' > "$OS_RELEASE"
   echo 8192 > "$INOTIFY_LIVE"
   echo "someone wheel docker ${KVM_GROUP}" > "$GROUPS_OF_SOMEONE"
-  printf '%s\n' node docker systemctl firewall-cmd qemu-system-x86_64 qemu-img cloud-localds genisoimage ssh-keygen ssh > "$HERE_TOOLS"
+  printf '%s\n' curl node docker systemctl firewall-cmd qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh > "$HERE_TOOLS"
   found() { grep -qx "$1" "$HERE_TOOLS"; }
   id() {
     case "$1" in
@@ -29,8 +30,9 @@ setup() {
     echo "$*" >> "$SUDO_CALLS"
     [ "$1" = -- ] || return 0
     shift
-    case "$1 $2 $3 $4 $5" in
-      'dnf -y -q --setopt=install_weak_deps=False install') printf '%s\n' qemu-system-x86_64 qemu-img cloud-localds genisoimage ssh-keygen ssh >> "$HERE_TOOLS" ;;
+    case "$*" in
+      'dnf -y -q install curl'|*' apt-get install -y -qq --no-install-recommends curl ca-certificates') echo curl >> "$HERE_TOOLS" ;;
+      'dnf -y -q --setopt=install_weak_deps=False install '*) printf '%s\n' qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh >> "$HERE_TOOLS" ;;
     esac
   }
   fetched() { echo "a unit test reached fetched $*; give it a fake in the test" >&2; return 1; }
@@ -53,14 +55,14 @@ ran() { sed -n 's/^-- //p' "$SUDO_CALLS" | sed 's/ *$//'; }
 }
 
 @test "a computer missing only the VM suites' tools asks sudo once and runs exactly the one install as root" {
-  without qemu-system-x86_64 qemu-img cloud-localds genisoimage ssh-keygen ssh
+  without qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh
   run system_set_up
   assert_success
-  [ "$(ran)" = 'dnf -y -q --setopt=install_weak_deps=False install qemu-system-x86-core qemu-img cloud-utils genisoimage openssh-clients' ]
+  [ "$(ran)" = 'dnf -y -q --setopt=install_weak_deps=False install qemu-system-x86-core qemu-img xorriso openssh-clients' ]
   [ "$(grep -c '^-v ' "$SUDO_CALLS")" = 1 ]
   [ "$(wc -l < "$SUDO_CALLS")" = 2 ]
   [ "$(planned)" = "$(ran)" ]
-  assert_output --partial 'QEMU, cloud-localds and ssh for the VM suites are here'
+  assert_output --partial 'QEMU, xorriso and ssh for the VM suites are here'
 }
 
 @test "the plan it prints before asking for sudo is exactly what then runs as root, in order" {
@@ -97,39 +99,135 @@ ran() { sed -n 's/^-- //p' "$SUDO_CALLS" | sed 's/ *$//'; }
   assert_line --index 10 'firewall-cmd --reload'
   assert_line --index 11 --regexp '^install -D -m 644 .* /etc/sysctl\.d/99-koala-inotify\.conf$'
   assert_line --index 12 'sysctl -q -w fs.inotify.max_user_instances=1024'
-  assert_line --index 13 'dnf -y -q --setopt=install_weak_deps=False install qemu-system-x86-core qemu-img cloud-utils genisoimage openssh-clients'
+  assert_line --index 13 'dnf -y -q --setopt=install_weak_deps=False install qemu-img'
   assert_line --index 14 "usermod -aG ${KVM_GROUP} someone"
   [ "${#lines[@]}" = 15 ]
 }
 
-@test "Docker's Fedora repository is written signed by the key Koala pins, for this computer's release" {
-  STAGE="$BATS_TEST_TMPDIR/stage" && mkdir -p "$STAGE"
+@test "a computer without curl gets it installed as root first, in the same plan, and downloads only once it is there" {
+  without curl docker
   printf 'a key\n' > "$BATS_TEST_TMPDIR/docker.asc"
   DOCKER_RPM_KEY_SHA256="$(sha256sum < "$BATS_TEST_TMPDIR/docker.asc" | cut -d' ' -f1)"
-  fetched() { cp "$BATS_TEST_TMPDIR/docker.asc" "$2"; }
+  fetched() {
+    grep -qx curl "$HERE_TOOLS" || { echo "fetched $1 before curl was installed" >&2; return 1; }
+    echo "fetched $1" >> "$SUDO_CALLS"
+    cp "$BATS_TEST_TMPDIR/docker.asc" "$2"
+  }
+  run system_set_up
+  assert_success
+  [ "$(planned)" = "$(ran)" ]
+  [ "$(grep -c '^-v ' "$SUDO_CALLS")" = 1 ]
+  assert_output --partial 'curl, which setup downloads with'
+  assert_output --partial '    you: https://download.docker.com/linux/fedora/gpg'
+  run ran
+  assert_line --index 0 'dnf -y -q install curl'
+  run grep -n -e '^-- dnf -y -q install curl$' -e '^fetched ' "$SUDO_CALLS"
+  assert_line --index 0 --regexp '^[0-9]+:-- dnf -y -q install curl$'
+  assert_line --index 1 --regexp '^[0-9]+:fetched https://download.docker.com/linux/fedora/gpg$'
+}
+
+@test "a Debian or Ubuntu computer without curl gets it and its certificates from apt" {
+  printf 'ID=ubuntu\nID_LIKE=debian\nVERSION_ID=24.04\nVERSION_CODENAME=noble\n' > "$OS_RELEASE"
+  without curl
+  run system_set_up
+  assert_success
+  run ran
+  assert_line --index 0 'env DEBIAN_FRONTEND=noninteractive apt-get update -qq'
+  assert_line --index 1 'env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates'
+  [ "${#lines[@]}" = 2 ]
+}
+
+@test "a RedHat-family computer without curl gets it from dnf" {
+  printf 'ID="almalinux"\nID_LIKE="rhel centos fedora"\nVERSION_ID="10.3"\nPLATFORM_ID="platform:el10"\n' > "$OS_RELEASE"
+  without curl
+  run system_set_up
+  assert_success
+  [ "$(ran)" = 'dnf -y -q install curl' ]
+}
+
+@test "a computer of another family without curl is refused, naming it, before anything runs as root" {
+  printf 'ID=arch\n' > "$OS_RELEASE"
+  without curl
+  run system_set_up
+  assert_failure
+  assert_output --partial 'setup downloads with curl, which is not installed here'
+  [ ! -e "$SUDO_CALLS" ]
+}
+
+@test "the family is read from the platform os-release names, so Nobara is Fedora and AlmaLinux is RedHat though both say they are like rhel, centos and fedora" {
+  printf 'ID=fedora\nVERSION_ID=44\n' > "$OS_RELEASE"
+  os_read
+  [ "$OS_FAMILY $OS_ID $OS_NUMBER" = 'fedora fedora 44' ]
+  printf 'ID="rhel"\nID_LIKE="fedora"\nVERSION_ID="9.4"\n' > "$OS_RELEASE"
+  os_read
+  [ "$OS_FAMILY $OS_ID $OS_NUMBER" = 'el rhel 9' ]
+  printf 'ID=nobara\nID_LIKE="rhel centos fedora"\nVERSION_ID=44\nPLATFORM_ID="platform:f44"\n' > "$OS_RELEASE"
+  os_read
+  [ "$OS_FAMILY $OS_ID $OS_NUMBER" = 'fedora nobara 44' ]
+  printf 'ID="almalinux"\nID_LIKE="rhel centos fedora"\nVERSION_ID="10.3"\nPLATFORM_ID="platform:el10"\n' > "$OS_RELEASE"
+  os_read
+  [ "$OS_FAMILY $OS_ID $OS_NUMBER" = 'el almalinux 10' ]
+  printf 'ID="rocky"\nID_LIKE="rhel centos fedora"\nVERSION_ID="9.6"\nPLATFORM_ID="platform:el9"\n' > "$OS_RELEASE"
+  os_read
+  [ "$OS_FAMILY $OS_ID $OS_NUMBER" = 'el rocky 9' ]
+  printf 'ID=debian\nVERSION_ID="13"\nVERSION_CODENAME=trixie\n' > "$OS_RELEASE"
+  os_read
+  [ "$OS_FAMILY $OS_ID $OS_NUMBER $OS_CODENAME" = 'debian debian 13 trixie' ]
+  printf 'ID=linuxmint\nID_LIKE="ubuntu debian"\nVERSION_ID="22"\n' > "$OS_RELEASE"
+  os_read
+  [ "$OS_FAMILY $OS_ID" = 'debian linuxmint' ]
+  printf 'ID=arch\n' > "$OS_RELEASE"
+  os_read
+  [ "$OS_FAMILY" = other ]
+}
+
+@test "Docker's Fedora repository is written signed by the key Koala pins, for this computer's release" {
+  STAGE="$BATS_TEST_TMPDIR/stage" && mkdir -p "$STAGE"
   without docker
-  docker_installed_wanted nobara 'rhel centos fedora' 44 ''
+  docker_installed_wanted fedora nobara 44 ''
   grep -qx 'baseurl=https://download.docker.com/linux/fedora/44/$basearch/stable' "$STAGE/koala-docker.repo"
   grep -qx 'gpgcheck=1' "$STAGE/koala-docker.repo"
   grep -qx 'gpgkey=file:///etc/pki/rpm-gpg/koala-docker.asc' "$STAGE/koala-docker.repo"
+  output="$(root_plan_shown)"
+  assert_output --partial '    you: https://download.docker.com/linux/fedora/gpg'
+}
+
+@test "Docker on the RedHat family comes from Docker's RHEL repository for its major release, signed by the same pinned key" {
+  STAGE="$BATS_TEST_TMPDIR/stage" && mkdir -p "$STAGE"
+  without docker
+  docker_installed_wanted el almalinux 10 ''
+  grep -qx 'baseurl=https://download.docker.com/linux/rhel/10/$basearch/stable' "$STAGE/koala-docker.repo"
+  grep -qx 'gpgkey=file:///etc/pki/rpm-gpg/koala-docker.asc' "$STAGE/koala-docker.repo"
+  output="$(root_plan_shown)"
+  assert_output --partial '    you: https://download.docker.com/linux/rhel/gpg'
+  run planned
+  assert_line --index 2 'dnf -y -q --setopt=install_weak_deps=False install docker-ce-29.9.0 docker-ce-cli-29.9.0 containerd.io docker-buildx-plugin docker-compose-plugin'
 }
 
 @test "Docker on Ubuntu comes from Docker's apt repository, signed by the key Koala pins, at the pinned version" {
   STAGE="$BATS_TEST_TMPDIR/stage" && mkdir -p "$STAGE"
-  printf 'an apt key\n' > "$BATS_TEST_TMPDIR/docker.asc"
-  DOCKER_APT_KEY_SHA256="$(sha256sum < "$BATS_TEST_TMPDIR/docker.asc" | cut -d' ' -f1)"
-  fetched() { [ "$1" = https://download.docker.com/linux/ubuntu/gpg ] && cp "$BATS_TEST_TMPDIR/docker.asc" "$2"; }
   dpkg() { [ "$1" = --print-architecture ] && echo amd64; }
   without docker
-  docker_installed_wanted ubuntu debian 24.04 noble
+  docker_installed_wanted debian ubuntu 24.04 noble
   grep -qx 'deb \[arch=amd64 signed-by=/etc/apt/keyrings/koala-docker.asc\] https://download.docker.com/linux/ubuntu noble stable' "$STAGE/koala-docker.list"
-  root_plan_shown > "$BATS_TEST_TMPDIR/plan"
-  output="$(cat "$BATS_TEST_TMPDIR/plan")"
+  output="$(root_plan_shown)"
+  assert_output --partial '    you: https://download.docker.com/linux/ubuntu/gpg'
   run planned
   assert_line --index 0 --regexp '^install -D -m 644 .* /etc/apt/keyrings/koala-docker\.asc$'
   assert_line --index 1 --regexp '^install -D -m 644 .* /etc/apt/sources\.list\.d/koala-docker\.list$'
   assert_line --index 2 'env DEBIAN_FRONTEND=noninteractive apt-get update -qq'
   assert_line --index 3 'env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce=5:29.9.0-1~ubuntu.24.04~noble docker-ce-cli=5:29.9.0-1~ubuntu.24.04~noble containerd.io docker-buildx-plugin docker-compose-plugin'
+}
+
+@test "Docker on Debian comes from Docker's Debian repository at the pinned version for its release" {
+  STAGE="$BATS_TEST_TMPDIR/stage" && mkdir -p "$STAGE"
+  dpkg() { [ "$1" = --print-architecture ] && echo amd64; }
+  without docker
+  docker_installed_wanted debian debian 13 trixie
+  grep -qx 'deb \[arch=amd64 signed-by=/etc/apt/keyrings/koala-docker.asc\] https://download.docker.com/linux/debian trixie stable' "$STAGE/koala-docker.list"
+  output="$(root_plan_shown)"
+  run planned
+  assert_line --index 3 'env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq docker-ce=5:29.9.0-1~debian.13~trixie docker-ce-cli=5:29.9.0-1~debian.13~trixie containerd.io docker-buildx-plugin docker-compose-plugin'
 }
 
 @test "a Docker signing key that is not the one Koala pins is refused before anything runs as root" {
@@ -199,41 +297,68 @@ ran() { sed -n 's/^-- //p' "$SUDO_CALLS" | sed 's/ *$//'; }
 }
 
 @test "the VM suites' tools come from the Fedora family's packages through dnf, Nobara's included" {
-  run vm_packages fedora ''
+  run vm_packages fedora qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh
   assert_success
-  assert_output 'dnf qemu-system-x86-core qemu-img cloud-utils genisoimage openssh-clients'
-  run vm_packages nobara 'rhel centos fedora'
-  assert_output 'dnf qemu-system-x86-core qemu-img cloud-utils genisoimage openssh-clients'
+  assert_output 'dnf qemu-system-x86-core qemu-img xorriso openssh-clients'
+}
+
+@test "the VM suites' tools come from the RedHat family's own packages through dnf, no extra repository needed" {
+  run vm_packages el qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh
+  assert_success
+  assert_output 'dnf qemu-kvm-core qemu-img xorriso openssh-clients'
 }
 
 @test "the VM suites' tools come from Debian's and Ubuntu's packages through apt" {
-  run vm_packages ubuntu debian
+  run vm_packages debian qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh
   assert_success
-  assert_output 'apt-get qemu-system-x86 qemu-utils cloud-image-utils genisoimage openssh-client'
-  run vm_packages debian ''
-  assert_output 'apt-get qemu-system-x86 qemu-utils cloud-image-utils genisoimage openssh-client'
+  assert_output 'apt-get qemu-system-x86 qemu-utils xorriso openssh-client'
+}
+
+@test "only the packages of the tools that are missing are installed" {
+  run vm_packages fedora xorriso ssh
+  assert_output 'dnf xorriso openssh-clients'
 }
 
 @test "the VM suites' tools on Debian and Ubuntu are planned as apt's update then its install" {
   without qemu-img
-  vm_tools_wanted ubuntu debian > /dev/null
+  vm_tools_wanted debian > /dev/null
   output="$(root_plan_shown)"
   run planned
   assert_line --index 0 'env DEBIAN_FRONTEND=noninteractive apt-get update -qq'
-  assert_line --index 1 'env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends qemu-system-x86 qemu-utils cloud-image-utils genisoimage openssh-client'
+  assert_line --index 1 'env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends qemu-utils'
   [ "${#lines[@]}" = 2 ]
+}
+
+@test "on the RedHat family QEMU is qemu-kvm, so qemu-system-x86_64 is linked to it once it is installed" {
+  without qemu-system-x86_64 qemu-img
+  vm_tools_wanted el > /dev/null
+  output="$(root_plan_shown)"
+  assert_output --partial "qemu-system-x86_64 is ${QEMU_KVM} on the RedHat family"
+  run planned
+  assert_line --index 0 'dnf -y -q --setopt=install_weak_deps=False install qemu-kvm-core qemu-img'
+  assert_line --index 1 "ln -sfn ${QEMU_KVM} /usr/local/bin/qemu-system-x86_64"
+  [ "${#lines[@]}" = 2 ]
+}
+
+@test "on the RedHat family with qemu-kvm installed already, only the link is made" {
+  mkdir -p "$(dirname "$QEMU_KVM")" && touch "$QEMU_KVM" && chmod +x "$QEMU_KVM"
+  without qemu-system-x86_64
+  vm_tools_wanted el > /dev/null
+  output="$(root_plan_shown)"
+  run planned
+  assert_output "ln -sfn ${QEMU_KVM} /usr/local/bin/qemu-system-x86_64"
 }
 
 @test "a computer of another family missing the VM suites' tools is refused, naming each tool, installing nothing" {
   printf '%s\n' qemu-img > "$HERE_TOOLS"
-  run vm_tools_wanted arch ''
+  run vm_tools_wanted other
   assert_failure
-  assert_output --partial 'qemu-system-x86_64 cloud-localds genisoimage ssh-keygen ssh'
-  assert_output --partial 'only with dnf (the Fedora family) or apt (Debian and Ubuntu)'
+  assert_output --partial 'qemu-system-x86_64 xorriso ssh-keygen ssh'
+  assert_output --partial 'only with dnf (the Fedora and RedHat families) or apt (Debian and Ubuntu)'
 }
 
 @test "a computer that has every tool the VM suites need installs nothing and says so" {
-  run vm_tools_wanted fedora ''
+  run vm_tools_wanted fedora
   assert_success
   assert_output --partial 'here already'
   [ "${#ROOT_COMMANDS[@]}" = 0 ]
