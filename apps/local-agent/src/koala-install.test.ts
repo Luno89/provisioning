@@ -9,7 +9,8 @@ import { KOALA_INSTALL_PROGRESS, koalaInstallProgressPath } from '@koala/engine-
 import { progressOf } from '@koala/engine-core/machine-progress';
 import { INPUTS_VALUE, SETUP_LABEL } from '@koala/provision';
 import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
-import { K3S_BINARY, K3S_MARKER, type KoalaHeld, type MachineHost } from './machine-cluster.js';
+import { K3S_BINARY, K3S_MARKER, type MachineHost } from './machine-cluster.js';
+import type { KoalaHeld } from '@koala/engine-core/koala-here';
 import { IdleGate } from './idle-gate.js';
 import { AGENT_STOPPED, installKoala, installNoteFile, installNotesAt, koalaPlacements, koalaUrlOf, koalaValues, placedFrom, type InstallNotes, type PlacedKoala } from './koala-install.js';
 

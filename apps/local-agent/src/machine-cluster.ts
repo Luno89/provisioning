@@ -11,6 +11,7 @@ import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH, type Ma
 import type { GpuProbe } from './machine-gpus.js';
 import { configFile, metricsClientFile } from './machine-config.js';
 import { agentLog } from './agent-log.js';
+import { koalaHeldOf, koalaHereFile, type KoalaHeld } from '@koala/engine-core/koala-here';
 
 export const K3S_BINARY = '/usr/local/bin/k3s';
 export const K3S_KUBECONFIG = '/etc/rancher/k3s/k3s.yaml';
@@ -42,21 +43,10 @@ export interface MachineHost extends ClusterHost {
 
 export const METRICS_CLIENT_MISSING = 'this machine holds no sign-in at root for its Prometheus, so its cluster could not send its metrics: run the command from My Machines again';
 
-export interface KoalaHeld {
-  instanceId: string;
-  installId?: string | undefined;
-  readyAt?: string | undefined;
-}
-
-export function koalaHeldOf(text: string): KoalaHeld | undefined {
-  const [instanceId, installId, readyAt] = text.trim().split(/\s+/);
-  return instanceId ? { instanceId, ...(installId ? { installId } : {}), ...(installId && readyAt ? { readyAt } : {}) } : undefined;
-}
 
 
 export const wantedFile = (env: NodeJS.ProcessEnv = process.env): string => path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'koala', 'cluster-wanted');
 
-export const koalaHereFile = (env: NodeJS.ProcessEnv = process.env): string => path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'koala', 'koala-here');
 
 const present = (file: string) => access(file).then(() => true, (err: NodeJS.ErrnoException) => { if (err.code === 'ENOENT') return false; throw err; });
 

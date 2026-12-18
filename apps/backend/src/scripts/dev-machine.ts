@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { childEnv, passedOn, PERSON_SESSION } from '@koala/engine-core/child-env';
 import { ignore } from '@koala/engine-core/failures';
 import { writePrivate } from '@koala/engine-core/files';
+import { koalaHeldOf, koalaHereFile } from '@koala/engine-core/koala-here';
 import { DEV, devKoalaValues, koalaReadinessOf, MY_KOALA_PATH, readEnvFile, readinessForRevision } from '../instances/index.js';
 import { imageMirrorsOnThisComputer } from '../infrastructure/index.js';
 import { signInWithPassword } from '../accounts/index.js';
@@ -19,10 +20,23 @@ const CONFIG = join(process.env.XDG_CONFIG_HOME || join(os.homedir(), '.config')
 const say = (line: string) => console.log(`  ${line}`);
 const pause = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 const SERVICE = join(process.env.XDG_CONFIG_HOME || join(os.homedir(), '.config'), 'systemd', 'user', 'koala-machine.service');
+const K3S_KUBECONFIG = '/etc/rancher/k3s/k3s.yaml';
+
+export interface DevMachineLeft {
+  machineRoot: unknown;
+  service: boolean;
+  k3s: boolean;
+  koalaReady: boolean;
+}
+
+export const devMachineReady = (left: DevMachineLeft, rootUrl: string): boolean => left.machineRoot === rootUrl && left.service && left.k3s && left.koalaReady;
+
 const joinedHere = async (rootUrl: string): Promise<boolean> => {
   const config = await readFile(join(CONFIG, 'machine.json'), 'utf8').then((text) => JSON.parse(text) as { rootUrl?: unknown }).catch(ignore('a computer with no machine file has not joined yet'));
-  const serviceInstalled = (await access(SERVICE).then(() => true).catch(ignore('a computer whose join stopped before its service was installed has not finished joining'))) ?? false;
-  return config?.rootUrl === rootUrl && serviceInstalled;
+  const service = (await access(SERVICE).then(() => true).catch(ignore('a computer whose join stopped before its service was installed has not finished joining'))) ?? false;
+  const k3s = (await access(K3S_KUBECONFIG).then(() => true).catch(ignore('a computer whose join stopped before k3s was installed has not finished joining'))) ?? false;
+  const held = await readFile(koalaHereFile(), 'utf8').then(koalaHeldOf).catch(ignore('a computer whose agent never started putting Koala on it holds no Koala yet'));
+  return devMachineReady({ machineRoot: config?.rootUrl, service, k3s, koalaReady: Boolean(held?.readyAt) }, rootUrl);
 };
 const urlsOfDev = async (): Promise<Record<string, string> | undefined> => readFile(join(DATA, 'urls.env'), 'utf8').then(readEnvFile).catch(ignore('a dev stack with no urls written yet has not started, so nothing joined it'));
 

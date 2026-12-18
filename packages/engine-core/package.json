@@ -55,6 +55,10 @@
       "types": "./src/external-agent.ts",
       "default": "./src/external-agent.ts"
     },
+    "./koala-here": {
+      "types": "./src/koala-here.ts",
+      "default": "./src/koala-here.ts"
+    },
     "./downloaded-models": {
       "types": "./src/downloaded-models.ts",
       "default": "./src/downloaded-models.ts"

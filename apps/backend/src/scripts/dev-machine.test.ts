@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEV } from '../instances/index.js';
-import { devOwner, reportDevFailure, revisionArgOf } from './dev-machine.js';
+import { devOwner, devMachineReady, reportDevFailure, revisionArgOf } from './dev-machine.js';
 
 const ROOT = 'http://root.koala.test';
 
@@ -79,5 +79,27 @@ describe('the chart revision dev-machine waits for', () => {
     reportDevFailure(new Error('root did not answer'), (line) => errors.push(line), (code) => codes.push(code));
     expect(errors).toEqual(['dev: root did not answer']);
     expect(codes).toEqual([1]);
+  });
+});
+
+describe('whether dev finds this computer joined with Koala on it', () => {
+  const done = { machineRoot: ROOT, service: true, k3s: true, koalaReady: true };
+
+  it('is so once its machine file names this root, its agent runs as a service, its k3s is installed and its agent put Koala on it', () => {
+    expect(devMachineReady(done, ROOT)).toBe(true);
+  });
+
+  it('is not so when the join stopped before k3s was installed, so the join runs again and asks for sudo', () => {
+    expect(devMachineReady({ ...done, k3s: false }, ROOT)).toBe(false);
+  });
+
+  it('is not so when its service was never installed or it joined another root', () => {
+    expect(devMachineReady({ ...done, service: false }, ROOT)).toBe(false);
+    expect(devMachineReady({ ...done, machineRoot: 'http://another.root' }, ROOT)).toBe(false);
+    expect(devMachineReady({ ...done, machineRoot: undefined }, ROOT)).toBe(false);
+  });
+
+  it('is not so when the join finished but Koala was never put on it, so dev waits for the install instead of applying a chart with no values', () => {
+    expect(devMachineReady({ ...done, koalaReady: false }, ROOT)).toBe(false);
   });
 });
