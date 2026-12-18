@@ -1,6 +1,5 @@
 import type { Decision } from './decisions.js';
 import type { Flow, Step } from './flow-spec.js';
-import type { Said } from './said.js';
 import type { StepTrace } from './trace.js';
 
 export type FindingKind = 'missing' | 'two-paths' | 'decided-not-done' | 'undecided-branch' | 'misquote' | 'assumption';
@@ -40,7 +39,6 @@ export interface DriftInput {
   traces: ReadonlyMap<string, StepTrace>;
   sourceOf: (file: string) => string | undefined;
   plans: ReadonlyArray<{ file: string; text: string }>;
-  said: readonly Said[];
 }
 
 const meetingPlace = (file: string): boolean => !file.startsWith('apps/frontend/') && !file.includes('/wiring/') && !file.includes('/routes/');
@@ -127,8 +125,8 @@ function undecidedBranches(steps: readonly Step[], traces: ReadonlyMap<string, S
 const flat = (text: string): string => text.replace(/\s+/g, ' ').trim().toLowerCase();
 const OWNER_QUOTES = /\bowner\b[^"\n]{0,60}?(("[^"\n]{12,}")(?:[^"\n]{0,40}?("[^"\n]{12,}"))*)/gi;
 
-function misquotes(plans: DriftInput['plans'], said: readonly Said[]): Finding[] {
-  const spoken = said.map((entry) => flat(entry.text));
+function misquotes(plans: DriftInput['plans'], decisions: readonly Decision[]): Finding[] {
+  const spoken = decisions.flatMap((decision) => [...decision.words, ...(decision.replaced ?? []).map((replaced) => replaced.words)]).map((words) => flat(words.text));
   const findings: Finding[] = [];
   for (const plan of plans) {
     const lines = plan.text.split('\n');
@@ -142,7 +140,7 @@ function misquotes(plans: DriftInput['plans'], said: readonly Said[]): Finding[]
             kind: 'misquote',
             steps: [],
             title: `${plan.file}:${index + 1} quotes the owner with words they did not say`,
-            detail: `${quoted} is in no message of the owner's. Either it was reworded, or it came from somewhere other than this project's sessions.`,
+            detail: `${quoted} is in no decision of the register (tests/alignment/decisions.ts). Either it was reworded, or the owner's words were never recorded there.`,
             where: [`${plan.file}:${index + 1}`],
           });
         }
@@ -169,7 +167,7 @@ export function driftOf(input: DriftInput): Finding[] {
     ...missing(steps, input.traces),
     ...twoPaths(steps, input.traces),
     ...undecidedBranches(steps, input.traces, input.sourceOf),
-    ...misquotes(input.plans, input.said),
+    ...misquotes(input.plans, input.decisions),
     ...assumptions(steps),
   ];
 }

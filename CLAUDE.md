@@ -6,22 +6,19 @@ going to drift if the code changes"). When a change lands, add only the rule a f
 
 ## Where the work stands
 
-- **The plan is `~/.claude/plans/plan.md`** (2026-11-22, one plan from the audit of every plan against `main`; owner: "ok audit
-  the plans and make one plan"). The older plans are reference for detail and set no order. Owner: "I'm looking for structual changes in how we work cause its been like three months and we
-  haven't really gotten anywhere", then "yes, the GPU machine story is v1, and your going to do all the structural changes first
-  right?"
 - **v1 is done (2026-11-17)**: a person joins their GPU machine, Koala runs on it, they deploy TabbyAPI or vLLM and chat with their
   own model, signed in through root. The areas frozen during v1 (the hub, Odoo releases, the pool, the marketplace, payments, checks
-  and the bench, memory, telemetry extras) are open again. The plan's phases 3 to 5 now cover every area, and its deferred list is
-  taken up as each area is worked.
+  and the bench, memory, telemetry extras) are open again.
 - **Staying aligned** (owner, 2026-11-06: "I feel like its important we don't drift from each others understand, and that you ask me
-  about inconsitances before we keep developing any more"; plan `~/.claude/plans/alignment.md`):
+  about inconsitances before we keep developing any more"):
   - Before asking the owner anything, find what they already said with `npm run said -- <words>` and quote it. Never restate a
     decision in other words.
   - Product questions are settled first by "always side with the user and whatever decision makes it easier and less invasive to
     them" (the user being whoever uses Koala).
-  - What we agreed lives in `tests/alignment/`: each decision once, in the owner's words with when, and each v1 step. `npm run
-    decisions` holds every quote to the transcripts.
+  - What we agreed lives in `tests/alignment/`: each decision once, in the owner's words with when, and each v1 step. A quote of
+    the owner's in CLAUDE.md or a plan must be in that register. `npm run decisions` holds the register to the transcripts for the
+    days this computer's transcripts cover, and says how many quotes it could not. Plans live in `docs/plans/`,
+    and drift holds every one there to the register.
   - Before each development step run `npm run drift`. Every finding for the owner is asked before code and recorded as asked, or as
     noted with why. Ship refuses while one is neither. "Decided, not done" findings are the work list, not questions.
 - **A change list comes from the coding tools, never from grep** (owner, 2026-11-08: "grep isn't the right tool most of time why do
@@ -330,7 +327,7 @@ Nothing has a deadline: work ends when it finishes, fails for good, or is stoppe
 ## Releases: every gate before what it protects
 
 Owner, 2026-10-23: "all those checks need to run before it gets to main", which now holds for a release, while main is held by the
-merge lane alone (owner, 2026-12-14: "Yeah I think that your two lane release cycle makes sense"). Plan: `~/.claude/plans/release-pipeline.md`.
+merge lane alone (owner, 2026-12-14: "Yeah I think that your two lane release cycle makes sense").
 - **Two lanes.** Ship, the merge lane, protects main with the tiers and the coupling rules alone; the live and VM suites are the
   soak, which runs unattended each night on the head of main, blocks nothing, and what it finds is fixed forward, each fix proven at
   the cheapest layer that catches it.
@@ -359,8 +356,6 @@ merge lane alone (owner, 2026-12-14: "Yeah I think that your two lane release cy
 - **An upgrade drops no request** (owner, 2026-10-27: drain on events).
 
 ## Tests
-
-Plan: `~/.claude/plans/i-had-qwen-max-steady-whistle.md` (2026-11-20), carrying on `testing-pyramid.md` (2026-10-31).
 
 - **Layers, each with its own command, cheapest first; each runs only once the one below passed** (owner, 2026-10-31;
   2026-11-20: "each layer of testing should have its own command and fast lower level tests should run first"; 2026-12-08: "we

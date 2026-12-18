@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Decision } from './decisions.js';
 import { DECISIONS } from './decisions.js';
-import { registerProblems, sourceOf } from './register.js';
+import { registerProblems, sourceOf, unheardIn } from './register.js';
 import type { Said } from './said.js';
 
 const said: Said[] = [
@@ -36,6 +36,18 @@ describe('the decision register, held to what the owner said', () => {
   it('holds a replaced decision\'s words to the transcripts too', () => {
     const replaced = decision({ replaced: [{ words: { at: '2026-11-04T03:51', asked: 'On a Mac', text: 'Docker Desktop' }, by: 'later words' }] });
     expect(registerProblems([replaced], said)).toEqual(['k3d: "Docker Desktop" is not what the owner said at 2026-11-04T03:51']);
+  });
+
+  it('finds a quote kept with only the day it was said, on that day', () => {
+    expect(sourceOf({ at: '2026-11-06', text: 'we can remove mock cloud mode' }, said)).toBe(said[0]);
+    expect(sourceOf({ at: '2026-11-07', text: 'we can remove mock cloud mode' }, said)).toBeUndefined();
+  });
+
+  it('holds only quotes said since this computer\'s transcripts begin, and counts the rest as not checked here', () => {
+    const before = decision({ words: [{ at: '2026-11-01T10:00', text: 'said on another computer' }, { at: '2026-11-03', text: 'also said elsewhere' }] });
+    expect(registerProblems([before], said)).toEqual([]);
+    expect(unheardIn([before], said).map((words) => words.text)).toEqual(['said on another computer', 'also said elsewhere']);
+    expect(unheardIn([decision({})], said)).toEqual([]);
   });
 
   it('refuses a register with a repeated id, a decision with no words or no terms', () => {

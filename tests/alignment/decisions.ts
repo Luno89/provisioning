@@ -1185,6 +1185,9 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-14T13:42', text: "we can change anything, we can't keep doing this cycle tho, we haven't added a single feature in months" },
       { at: '2026-12-14T13:47', text: 'Yeah I think that your two lane release cycle makes sense' },
     ],
+    replaced: [
+      { words: { at: '2026-10-23', text: 'all those checks need to run before it gets to main' }, by: 'the two lanes on 2026-12-14 for main; it still holds for a release' },
+    ],
     reading: 'Main is protected by the merge lane alone: typecheck, the unit tier, lint and the integration tests a change reaches, in minutes. The live and VM suites are the soak lane: they run unattended on the latest main and block nothing, and what they find is fixed forward as bugs, each fix proven by a test at the cheapest layer and its own suite alone. A release is cut only from a commit on which the soak passed completely, so what people run has passed every gate. Twice-failed audits and coupling ranks are recorded and block a release, not a merge; new code no test runs is still refused at merge. This replaces "all those checks need to run before it gets to main" (2026-10-23) for main, and keeps it for releases.',
   },
   {
@@ -1300,5 +1303,57 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-16T14:25', text: 'once they publish an image they aren\'t going to change the parser, so maybe the nightly job isn\'t needed at all' },
     ],
     reading: 'A server image\'s supported tool parsers are recorded per pinned image digest in dependencies.pins.json and cached in Mongo per image reference/digest (with custom images probed once and cached), never read from an unversioned static file. When a model is picked in the wizard or planned by Koala\'s agent tools, Koala checks its per-model revision cache in Mongo first and otherwise looks up the model\'s Hugging Face card and chat template in one pass: the card\'s explicit parser declaration wins (validated against that image\'s parser list, refusing unsupported parsers plainly), then Koala\'s chat template rules (scoped to that image\'s parsers), then asking the person explicitly with the image\'s valid parser list. Koala says which source decided, offers "Look again" to refresh one model on demand, and runs no nightly scan job.',
+  },
+  {
+    id: 'hooks-hold-to-the-repository',
+    subject: 'What the commit hook and ship hold quotes and plans to',
+    terms: ['misquote', 'docs/plans', 'transcripts'],
+    words: [
+      { at: '2026-12-18T07:31', text: 'those should have been in the repo if we\'re commiting the hooks' },
+      { at: '2026-12-18T13:39', text: 'we\'re going to have to change the hooks so that we can commit work to main and push' },
+      { at: '2026-12-18T13:43', asked: 'Commits and ship both run drift\'s misquote check', text: 'Register is the ledger (Recommended)' },
+      { at: '2026-12-18T13:43', asked: 'Where should plans live?', text: 'docs/plans in the repo (Recommended)' },
+      { at: '2026-12-18T14:01', text: 'you\'re going to have to work around not having those plans' },
+    ],
+    reading: 'The owner quotes in CLAUDE.md and the plans are held to the decision register, which is in the repository, so a commit and ship need nothing from a particular computer. The register is held word for word to the transcripts for the days a computer\'s transcripts cover, and says how many of its quotes it could not hold there. Plans live in docs/plans, and drift holds every plan there to the register. The plans kept in ~/.claude/plans on the owner\'s old computer are not coming over, so CLAUDE.md points at none of them and drift names no plan it expects.',
+  },
+  {
+    id: 'overwrite-and-room-told',
+    subject: 'Overwriting a file, room before an upload, and a drop as one batch',
+    terms: ['overwrite', 'room', 'batch'],
+    words: [
+      { at: '2026-11-07', text: 'make sure the user is aware they would overwrite it' },
+      { at: '2026-11-07', text: 'the size should be calculated before the upload and inform the user if it wouldn\'t fit' },
+      { at: '2026-11-07', text: 'I\'m ok with a batched approach' },
+    ],
+    reading: 'Overwriting a file asks. Room is checked before an upload and the person is told when it would not fit. A drop is one batch, all or nothing.',
+  },
+  {
+    id: 'no-github-token',
+    subject: 'Whether Koala keeps a GitHub token',
+    terms: ['GITHUB_TOKEN', 'mirror'],
+    words: [{ at: '2026-11-08', text: 'yep remove it and track the mirror for later' }],
+    reading: 'A GitHub token is no longer kept; the mirror is tracked for later.',
+  },
+  {
+    id: 'ship-daily',
+    subject: 'How often Claude runs ship',
+    terms: ['ship', '--no-push'],
+    words: [{ at: '2026-12-01', text: 'if we haven\'t run it in a day we need to' }],
+    reading: 'Claude runs ship with --no-push whenever it has not passed in a day, and pushes only on the owner\'s say.',
+  },
+  {
+    id: 'vulnerabilities-never-block',
+    subject: 'Whether known vulnerabilities block ship',
+    terms: ['vulnerabilit', 'npm audit'],
+    words: [{ at: '2026-11-09', text: 'thats a guideline it shouldn\'t block anything' }],
+    reading: 'Known vulnerabilities are listed, never a block.',
+  },
+  {
+    id: 'flaky-tests-are-flaky-code',
+    subject: 'What a test that fails now and then means',
+    terms: ['flaky', 'fails twice'],
+    words: [{ at: '2026-11-02', text: 'if we have flaky tests we have flaky code' }],
+    reading: 'A test that fails now and then is a fault in the code: it gets its audit and a code fix, never a rerun, a longer limit or fewer workers.',
   },
 ];

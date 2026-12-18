@@ -52,7 +52,7 @@ describe('the v1 steps, traced through this repository from the screen the perso
       const path = join(ROOT, file);
       return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
     };
-    const found = driftOf({ flows: V1_FLOWS, decisions: DECISIONS, traces, sourceOf, plans: [], said: [] });
+    const found = driftOf({ flows: V1_FLOWS, decisions: DECISIONS, traces, sourceOf, plans: [] });
     expect(found.some((finding) => finding.id === 'decided-not-done:Docker')).toBe(false);
     expect(found.some((finding) => finding.id === 'decided-not-done:k3d')).toBe(false);
     expect(found.some((finding) => finding.id === 'two-paths:Add a machine')).toBe(false);

@@ -14,7 +14,7 @@
 
 ## Proactive Questioning & Architectural Alignment
 - **Ask Before Assuming**: If you are not 100% confident about requirements, terminology, design trade-offs, or system boundaries, STOP and ask the user directly using `ask_question`. Never guess or assume intent.
-- **Consult Existing Plans**: Cross-reference existing plan documents (`~/.claude/plans/`, `CLAUDE.md`) and project history first so questions are informed and focused on unsettled decisions.
+- **Consult Existing Plans**: Cross-reference existing plan documents (`docs/plans/`, `CLAUDE.md`) and project history first so questions are informed and focused on unsettled decisions.
 - **Surface Architectural Decisions**: Any architectural decision, abstraction boundary, or UX paradigm shift MUST be surfaced to the user for explicit review and sign-off before proceeding with execution.
 
 ## End-to-End Operational Verification Before Declaring Done

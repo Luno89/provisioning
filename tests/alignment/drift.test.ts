@@ -14,7 +14,6 @@ const input = (steps: Step[], traces: StepTrace[], overrides: Partial<DriftInput
   traces: new Map(traces.map((entry) => [entry.step, entry])),
   sourceOf: () => undefined,
   plans: [],
-  said: [],
   ...overrides,
 });
 
@@ -76,11 +75,16 @@ describe('drift between what was agreed and what the code does', () => {
     expect(driftOf(input([step('E1')], [trace('E1', { files: ['apps/backend/src/x/services/A.ts'] })], { sourceOf: () => source }))).toEqual([]);
   });
 
-  it('names a plan quoting the owner with words they never said, and passes quotes they did, elided ones too', () => {
-    const said = [{ at: '2026-10-26T23:10:00.000Z', session: 's', how: 'typed' as const, text: 'Members probably should have access, we can pair it down later, the mcp tools may need to be scope aware' }];
-    const plans = [{ file: 'CLAUDE.md', text: 'members see it all (owner, 2026-10-26: "we can pare it down later").\nkept (owner: "we can pair it down later ... the mcp tools may need to be scope aware").\nmonitoringOwner\'s "renaming of the cluster" goes.' }];
-    const found = driftOf(input([], [], { plans, said }));
+  it('names a plan quoting the owner with words the register does not hold, and passes quotes it does, elided ones and replaced ones too', () => {
+    const decisions = [{
+      id: 'members', subject: 'members', terms: ['members'], reading: 'reading',
+      words: [{ at: '2026-10-26T23:10', text: 'Members probably should have access, we can pair it down later, the mcp tools may need to be scope aware' }],
+      replaced: [{ words: { at: '2026-10-25', text: 'the renaming of the cluster goes away' }, by: 'later words' }],
+    }];
+    const plans = [{ file: 'CLAUDE.md', text: 'members see it all (owner, 2026-10-26: "we can pare it down later").\nkept (owner: "we can pair it down later ... the mcp tools may need to be scope aware").\nrenamed (owner: "the renaming of the cluster goes away").' }];
+    const found = driftOf(input([], [], { plans, decisions }));
     expect(found.map((finding) => finding.id)).toEqual(['misquote:CLAUDE.md:1']);
+    expect(found[0]!.detail).toContain('is in no decision of the register');
   });
 
   it('names each step resting on an assumption, with the assumption', () => {
