@@ -13,7 +13,7 @@ const synth = (build: (scope: never) => unknown): Resources =>
 
 const cases = [
   { app: "vLLM", secret: "hf-token-secret", keys: ["HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"], value: "hf_vllm_token_never_in_a_spec", build: (scope: never) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.7.2", gpuCount: 1, gpuVendor: "nvidia", gpuResource: "nvidia.com/gpu", model: "Qwen/Qwen2.5-0.5B-Instruct", hfToken: "hf_vllm_token_never_in_a_spec" }) },
-  { app: "Radiance", secret: "llama-radiance-api-key", keys: ["RADIANCE_API_KEY"], value: "radiance_key_never_in_a_spec", build: (scope: never) => new RadianceApp(scope, "app", { image: "stilldeadcode/radiance:2.10.0", namespace: "llama", model: "meta-llama/Llama-3.2-3B-Instruct", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", apiKey: "radiance_key_never_in_a_spec" }) },
+  { app: "Radiance", secret: "llama-radiance-api-key", keys: ["RADIANCE_API_KEY"], value: "radiance_key_never_in_a_spec", build: (scope: never) => new RadianceApp(scope, "app", { image: "stilldeadcode/radiance:2.10.0", namespace: "llama", model: "StillDeadcode/minicpm5-2b-iq8r", file: "minicpm5-2b-iq8r.rad", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", apiKey: "radiance_key_never_in_a_spec" }) },
   { app: "Open WebUI", secret: "open-webui-secrets", keys: ["OPENAI_API_KEY"], value: "sk-webui-never-in-a-spec", build: (scope: never) => new OpenWebUiApp(scope, "app", { openaiApiKey: "sk-webui-never-in-a-spec" }) },
   { app: "Hermes", secret: "hermes-secrets", keys: ["HERMES_DASHBOARD_BASIC_AUTH_PASSWORD", "OPENAI_API_KEY"], value: "dashboard-password-never-in-a-spec", build: (scope: never) => new HermesAgentApp(scope, "app", { dashboardAuthPassword: "dashboard-password-never-in-a-spec" }) },
 ];

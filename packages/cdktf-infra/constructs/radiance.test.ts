@@ -23,7 +23,7 @@ interface Synthed {
 }
 
 const PINNED = "stilldeadcode/radiance:2.10.0@sha256:b2faff5c248335e575bbbec60327ccfa6848bce42ab2f016a3abe58795acfa44";
-const GIVEN: RadianceConfig = { image: PINNED, namespace: "llama-1a2b", model: "meta-llama/Llama-3.2-3B-Instruct", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", cachePvc: "/var/lib/rancher/radiance-model-cache", apiKey: "the-key", maxModelLen: 131072, kvCacheDtype: "bf16" };
+const GIVEN: RadianceConfig = { image: PINNED, namespace: "minicpm-1a2b", model: "StillDeadcode/minicpm5-2b-iq8r", file: "minicpm5-2b-iq8r.rad", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", cachePvc: "/var/lib/rancher/radiance-model-cache", apiKey: "the-key", maxModelLen: 131072, kvCacheDtype: "bf16" };
 
 const synth = (config: Partial<RadianceConfig> = {}): Synthed => JSON.parse(Testing.synthScope((scope) => { new RadianceApp(scope, "app", { ...GIVEN, ...config }); })) as Synthed;
 const containerOf = (synthed: Synthed): Container => {
@@ -54,12 +54,12 @@ describe("Radiance's pod", () => {
     expect(volumes.find((volume) => volume.name === "model-cache")?.host_path?.path).toBe("/var/lib/rancher/radiance-model-cache");
   });
 
-  it("serves one model under its Hugging Face name from the downloaded folder, at the context planned, behind the key from its Secret, waiting on its load as long as Radiance allows", () => {
+  it("serves one model under its Hugging Face name from the .rad file downloaded into a folder of its own, at the context planned, behind the key from its Secret, waiting on its load as long as Radiance allows", () => {
     const synthed = synth({ maxNumSeqs: 8, kvCacheDtype: "i8" });
     expect(configOf(synthed)).toEqual({
       server: { host: "::", port: 8000, "api-key-env": "RADIANCE_API_KEY" },
       scheduler: { "load-timeout": "999999999999h" },
-      models: { "meta-llama/Llama-3.2-3B-Instruct": { model: "/models/meta-llama-llama-3-2-3b-instruct", tp: 1, "max-model-len": 131072, "kv-cache-dtype": "i8", "max-num-seqs": 8 } },
+      models: { "StillDeadcode/minicpm5-2b-iq8r": { model: "/models/stilldeadcode-minicpm5-2b-iq8r-minicpm5-2b-iq8r-rad/minicpm5-2b-iq8r.rad", tp: 1, "max-model-len": 131072, "kv-cache-dtype": "i8", "max-num-seqs": 8 } },
     });
     const key = containerOf(synthed).env?.find((entry) => entry.name === "RADIANCE_API_KEY");
     expect(key?.value).toBeUndefined();
@@ -68,8 +68,11 @@ describe("Radiance's pod", () => {
     expect(key?.value_from?.secret_key_ref?.key).toBe("RADIANCE_API_KEY");
   });
 
-  it("leaves Radiance's own sizing alone when nothing more was asked", () => {
-    expect(configOf(synth()).models).toEqual({ "meta-llama/Llama-3.2-3B-Instruct": { model: "/models/meta-llama-llama-3-2-3b-instruct", tp: 1, "max-model-len": 131072, "kv-cache-dtype": "bf16" } });
+  it("leaves Radiance's own sizing alone when nothing more was asked, and asks no context of a model that has none", () => {
+    expect(configOf(synth()).models).toEqual({ "StillDeadcode/minicpm5-2b-iq8r": { model: "/models/stilldeadcode-minicpm5-2b-iq8r-minicpm5-2b-iq8r-rad/minicpm5-2b-iq8r.rad", tp: 1, "max-model-len": 131072, "kv-cache-dtype": "bf16" } });
+    expect(configOf(synth({ model: "StillDeadcode/radiance-qwen-image-2.1-fp8", file: "qwen-image-2.1-fp8.rad", maxModelLen: undefined })).models).toEqual({
+      "StillDeadcode/radiance-qwen-image-2.1-fp8": { model: "/models/stilldeadcode-radiance-qwen-image-2-1-fp8-qwen-image-2-1-fp8-rad/qwen-image-2.1-fp8.rad", tp: 1, "kv-cache-dtype": "bf16" },
+    });
   });
 
   it("runs unconfined by seccomp and may lock memory, which only Radiance's pod may", () => {
@@ -93,6 +96,8 @@ describe("Radiance's pod", () => {
     expect(() => synth({ gpuResource: undefined })).toThrow("Radiance on 1 GPU needs to be told the resource its device plugin offers them under");
     expect(() => synth({ model: "" })).toThrow("Radiance was given no model to serve");
     expect(() => synth({ model: "   " })).toThrow("Radiance was given no model to serve");
+    expect(() => synth({ file: "" })).toThrow("Radiance was given no .rad file of StillDeadcode/minicpm5-2b-iq8r to serve");
+    expect(() => synth({ file: "model.safetensors" })).toThrow("Radiance serves a .rad file, and was given model.safetensors");
     expect(() => synth({ apiKey: "" })).toThrow("Radiance was given no API key, and it refuses to serve without the one its settings name");
   });
 });

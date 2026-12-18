@@ -10,6 +10,7 @@ import type { MachineService } from '../../machines/index.js';
 import { modelsRouter, type ModelsRouterDeps } from '../routes/models.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { reportHuggingFaceTo } from '../../infrastructure/lib/huggingface.js';
+import { MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1, radianceModelsServing } from '../../infrastructure/testing/rad-files.js';
 
 const hf = interceptHttp();
 
@@ -230,6 +231,38 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
         expect(answer.status).toBe(503);
         expect((answer.data as { error: string }).error).toMatch(/^Hugging Face isn't answering since \d\d:\d\d UTC: /);
       }
+    });
+
+    it('offers Radiance StillDeadcode\'s .rad models alone, whatever each does, and says what each does', async () => {
+      const seen: string[] = [];
+      hf.use(...radianceModelsServing([MINICPM5_2B, QWEN_IMAGE_2_1], seen));
+      expect((await call('/search?q=&appType=radiance')).data).toEqual([
+        { id: MINICPM5_2B.repo, downloads: 120, likes: 1, tags: ['text-generation'], pipeline: 'text-generation' },
+        { id: QWEN_IMAGE_2_1.repo, downloads: 40, likes: 1, tags: ['text-to-image'], pipeline: 'text-to-image' },
+      ]);
+      expect(seen).toEqual(['?author=StillDeadcode&full=true&sort=downloads&direction=-1&limit=1000']);
+    });
+
+    it('lists the .rad files of a Radiance model with their sizes, with the person\'s token', async () => {
+      credentials.resolveCredentials.mockResolvedValue({ mode: 'user', env: { HF_TOKEN: 'hf_token' } } as never);
+      let authorization: string | null = null;
+      hf.use(
+        http.get(`https://huggingface.co/api/models/${QWEN3_8_27B_IQR_V4.repo}/tree/main`, ({ request }) => {
+          authorization = request.headers.get('authorization');
+          return HttpResponse.json(QWEN3_8_27B_IQR_V4.files.map((file) => ({ type: 'file', ...file })));
+        }),
+      );
+      expect((await call(`/rad-files?repo=${QWEN3_8_27B_IQR_V4.repo}`)).data).toEqual([
+        { file: 'qwen3.8-27b-iq2r-v4.rad', bytes: 11811160064 },
+        { file: 'qwen3.8-27b-iq4r-v4.rad', bytes: 17179869184 },
+      ]);
+      expect(authorization).toBe('Bearer hf_token');
+    });
+
+    it('needs a repo for its .rad files, and says when it has none', async () => {
+      expect(await call('/rad-files')).toMatchObject({ status: 400, data: { error: 'repo is required' } });
+      hf.use(http.get('https://huggingface.co/api/models/org/model/tree/main', () => HttpResponse.json([{ type: 'file', path: 'model.safetensors', size: 9 }])));
+      expect(await call('/rad-files?repo=org/model')).toMatchObject({ status: 500, data: { error: 'org/model has no .rad file for Radiance to serve' } });
     });
 
     it('lists a model\'s branches, highest bits per weight first', async () => {

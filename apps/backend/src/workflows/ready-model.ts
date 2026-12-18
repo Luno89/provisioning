@@ -23,13 +23,14 @@ export interface ModelToReady {
   tabbyHfToken?: string | undefined;
   downloadImage?: string | undefined;
   radianceModel?: string | undefined;
+  radianceFile?: string | undefined;
   radianceHfToken?: string | undefined;
 }
 
 export async function readyModel(args: ModelToReady): Promise<boolean> {
-  const model = args.appType === 'tabbyapi' ? { repo: args.tabbyModel, revision: args.tabbyRevision, token: args.tabbyHfToken, image: args.modelImage }
-    : args.appType === 'vllm' ? { repo: args.vllmModel, revision: undefined, token: args.vllmHfToken, image: args.modelImage }
-      : args.appType === 'radiance' ? { repo: args.radianceModel, revision: undefined, token: args.radianceHfToken, image: args.downloadImage } : undefined;
+  const model = args.appType === 'tabbyapi' ? { repo: args.tabbyModel, revision: args.tabbyRevision, file: undefined, token: args.tabbyHfToken, image: args.modelImage }
+    : args.appType === 'vllm' ? { repo: args.vllmModel, revision: undefined, file: undefined, token: args.vllmHfToken, image: args.modelImage }
+      : args.appType === 'radiance' ? { repo: args.radianceModel, revision: undefined, file: args.radianceFile, token: args.radianceHfToken, image: args.downloadImage } : undefined;
   if (!model?.repo || !args.modelCacheHostPath || !model.image) return false;
   await DownloadModelActivity({
     clusterId: args.clusterId,
@@ -38,6 +39,7 @@ export async function readyModel(args: ModelToReady): Promise<boolean> {
     image: model.image,
     modelRepo: model.repo,
     revision: model.revision,
+    file: model.file,
     hfToken: model.token,
     cacheHostPath: args.modelCacheHostPath,
     ...(args.modelCacheOwner ? { cacheOwner: args.modelCacheOwner } : {}),

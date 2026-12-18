@@ -36,6 +36,14 @@ describe('downloading a model on the machine that runs it', () => {
     expect(JSON.stringify(applied[1])).toContain('"image":"vllm/vllm-openai:v0.7.2"');
   });
 
+  it('fetches one file of a repository into a folder of that file\'s own, so two files of one repository never share one', async () => {
+    const one = await DownloadModelActivity({ ...args, file: 'tiny-iq8r.rad' }, { access, startups: nobody });
+    expect(one).toEqual({ skipped: false, modelDir: '/var/lib/rancher/vllm-model-cache/acme-tiny-tiny-iq8r-rad' });
+    const job = applied[1] as { spec: { template: { spec: { containers: Array<{ env: Array<{ name: string; value?: string }> }> } } } };
+    expect(job.spec.template.spec.containers[0]?.env).toEqual(expect.arrayContaining([{ name: 'FILE', value: 'tiny-iq8r.rad' }, { name: 'FOLDER', value: 'acme-tiny-tiny-iq8r-rad' }]));
+    expect((await DownloadModelActivity({ ...args, file: 'tiny-fp8.rad' }, { access, startups: nobody })).modelDir).toBe('/var/lib/rancher/vllm-model-cache/acme-tiny-tiny-fp8-rad');
+  });
+
   it('hands cacheOwner to the download job so the cache and model files belong to the machine user', async () => {
     await DownloadModelActivity({ ...args, cacheOwner: { uid: 1000, gid: 1001 } }, { access, startups: nobody });
     const job = applied[1] as { spec: { template: { spec: { containers: Array<{ env: Array<{ name: string; value?: string }> }> } } } };

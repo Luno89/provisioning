@@ -65,6 +65,7 @@ export interface RequestedAppSettings {
   tabbyCpuLimit?: string;
   tabbyExtraEnv?: string;
   radianceModel?: string;
+  radianceFile?: string;
   radianceGpuCount?: number;
   radianceHfToken?: string;
   radianceCachePvc?: string;
@@ -147,6 +148,7 @@ export interface ModelStartup {
 
 export interface DeploymentMetadata extends AppSettings {
   id: string;
+  radiancePipeline?: string;
   startup?: ModelStartup | undefined;
   serverStopped?: boolean | undefined;
   failure?: string | undefined;

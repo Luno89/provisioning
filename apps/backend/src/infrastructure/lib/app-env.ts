@@ -171,6 +171,7 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     TABBYAPI_CPU_LIMIT: a.tabbyCpuLimit || '',
     TABBYAPI_EXTRA_ENV: a.tabbyExtraEnv || '',
     RADIANCE_MODEL: a.radianceModel || '',
+    RADIANCE_FILE: a.radianceFile || '',
     ...(a.radianceGpuCount !== undefined ? { RADIANCE_GPU_COUNT: String(a.radianceGpuCount) } : {}),
     RADIANCE_GPU_RESOURCE: a.gpuResource ?? '',
     RADIANCE_CACHE_PVC: a.radianceCachePvc || '',

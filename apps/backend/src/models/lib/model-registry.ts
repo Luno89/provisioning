@@ -1,4 +1,5 @@
 import type { DeploymentMetadata, ModelEndpointMetadata } from '../../platform/index.js';
+import { CHAT_PIPELINES } from '../../infrastructure/lib/huggingface.js';
 import { llmAppSpec, specFromTag } from './llm-apps.js';
 
 export type ModelKind = 'vllm' | 'tabbyapi' | 'radiance';
@@ -34,9 +35,10 @@ export interface ModelProvider {
 const SERVED_WITHOUT_TOOLS = 'It is served without tool calling, which every Koala chat uses: turn tool calling on in its settings.';
 const TABBY_WITHOUT_TOOLS = 'It is served with no tool call format, which every Koala chat uses: pick one in its settings.';
 
-export function chatProblemOf(dep: Pick<DeploymentMetadata, 'appType' | 'vllmToolCallingEnabled' | 'vllmToolCallParser' | 'tabbyToolFormat'>): string | undefined {
+export function chatProblemOf(dep: Pick<DeploymentMetadata, 'appType' | 'vllmToolCallingEnabled' | 'vllmToolCallParser' | 'tabbyToolFormat' | 'radiancePipeline'>): string | undefined {
   if (dep.appType === 'vllm') return dep.vllmToolCallingEnabled === true && dep.vllmToolCallParser ? undefined : SERVED_WITHOUT_TOOLS;
   if (dep.appType === 'tabbyapi') return dep.tabbyToolFormat ? undefined : TABBY_WITHOUT_TOOLS;
+  if (dep.appType === 'radiance' && dep.radiancePipeline !== undefined && !(CHAT_PIPELINES as readonly string[]).includes(dep.radiancePipeline)) return `It does ${dep.radiancePipeline}, not chat.`;
   return undefined;
 }
 

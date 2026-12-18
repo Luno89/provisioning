@@ -10,7 +10,7 @@ export const EMPTY_CONFIG_INPUTS = {
   tabbyImageTag: '', tabbyCacheMode: '', tabbyMaxSeqLen: '', tabbyMaxBatchSize: '',
   tabbyReasoning: false, tabbyToolFormat: '', tabbyInlineModelLoading: false,
   tabbyDisableAuth: true, tabbyMemoryLimit: '', tabbyShmSize: '', tabbyCpuLimit: '', tabbyExtraEnv: '',
-  radianceModel: '', radianceGpuCount: '1', radianceHfToken: '', radianceMaxModelLen: '', radianceKvCacheDtype: 'bf16', radianceMaxNumSeqs: '',
+  radianceModel: '', radianceFile: '', radianceGpuCount: '1', radianceHfToken: '', radianceMaxModelLen: '', radianceKvCacheDtype: 'bf16', radianceMaxNumSeqs: '',
   openWebuiTargetId: '',
   hermesTargetId: '',
   webuiEnableWebSearch: true, webuiWebSearchEngine: 'duckduckgo', webuiWebSearchApiKey: '',

@@ -98,6 +98,8 @@ export interface Deployment {
   vllmModel?: string
   tabbyModel?: string
   radianceModel?: string
+  radianceFile?: string
+  radiancePipeline?: string
   vpnEnabled?: boolean
   vpnProtocol?: string
   appSettings?: Record<string, string>

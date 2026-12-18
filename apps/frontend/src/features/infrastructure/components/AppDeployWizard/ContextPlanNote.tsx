@@ -11,6 +11,7 @@ export function ContextPlanNote({ plan, failure }: ContextPlanNoteProps) {
   const context = plan?.context;
   if (!context) return null;
   if (!context.fits) return <p className="text-[11px] text-red-400 mt-2" role="alert">{context.reason}</p>;
+  if ('noContext' in context) return <p className="text-[11px] text-blue-400 mt-2">{context.reason}</p>;
   return (
     <div className="text-[11px] text-blue-400 mt-2 space-y-1">
       <p className="font-bold">{`Context: up to ${context.maxContext} tokens, planned for this machine`}</p>

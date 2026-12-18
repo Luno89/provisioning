@@ -22,7 +22,7 @@ vi.mock('../../api/client', () => ({
   errorMessage: (err: unknown) => String(err),
 }))
 
-const { listToolCallParsers, pickToolCallParser, useHfBranches, useHfModelSize, useImageTags, useTabbyImageTags, useToolCallParserPick, TABBY_IMAGE_REPO } = await import('./api')
+const { listToolCallParsers, pickToolCallParser, useHfBranches, useHfModelSize, useImageTags, useRadFiles, useTabbyImageTags, useToolCallParserPick, TABBY_IMAGE_REPO } = await import('./api')
 
 const wrapper = ({ children }: { children: ReactNode }) => (
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>
@@ -37,6 +37,14 @@ describe('what the model wizard asks the backend', () => {
     renderHook(() => useImageTags('vllm/vllm-openai', true, { page: 2, pageSize: 30, sort: 'newest' }), { wrapper })
     await askedFor(1)
     expect(asked[0]).toEqual({ method: 'GET', path: '/registry/tags', body: { repo: 'vllm/vllm-openai', page: 2, pageSize: 30, sort: 'newest' } })
+  })
+
+  it('asks for the .rad files of the StillDeadcode model picked, and nothing before one is picked', async () => {
+    renderHook(() => useRadFiles('', true), { wrapper })
+    renderHook(() => useRadFiles('StillDeadcode/qwen3.8-27b-iqr-v4', false), { wrapper })
+    renderHook(() => useRadFiles('StillDeadcode/qwen3.8-27b-iqr-v4', true), { wrapper })
+    await askedFor(1)
+    expect(asked[0]).toEqual({ method: 'GET', path: '/models/rad-files', body: { repo: 'StillDeadcode/qwen3.8-27b-iqr-v4' } })
   })
 
   it('asks for a model\'s size and leaves out the revision the person left empty', async () => {

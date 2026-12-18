@@ -197,6 +197,7 @@ export class AppStack extends TerraformStack {
         new RadianceApp(this, "radiance-app", {
           namespace: deploymentName,
           model: process.env.RADIANCE_MODEL,
+          file: process.env.RADIANCE_FILE,
           gpuCount: gpuCountFrom('RADIANCE_GPU_COUNT'),
           gpuResource: process.env.RADIANCE_GPU_RESOURCE || undefined,
           cachePvc: process.env.RADIANCE_CACHE_PVC,

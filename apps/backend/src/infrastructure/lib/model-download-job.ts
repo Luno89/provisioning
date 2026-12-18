@@ -21,6 +21,8 @@ os.umask(0o022)
 endpoint = os.environ['HF_ENDPOINT'].rstrip('/')
 repo = os.environ['REPO']
 revision = os.environ.get('REVISION') or 'main'
+wanted_file = os.environ.get('FILE') or None
+needed = wanted_file or 'config.json'
 cache_root = Path(os.environ['CACHE'])
 folder = cache_root / os.environ['FOLDER']
 done = Path(str(folder) + '.complete')
@@ -80,7 +82,7 @@ def kept_whole():
         return all(whole(folder / path, size) for path, size, _ in json.loads(listing.read_text()))
     except (OSError, ValueError):
         return False
-if done.exists() and (folder / 'config.json').exists() and kept_whole():
+if done.exists() and (folder / needed).exists() and kept_whole():
     own_tree()
     print('${ALREADY_HERE}', flush=True)
     sys.exit(0)
@@ -96,6 +98,10 @@ listed = fetched(f"{endpoint}/api/models/{repo}/tree/{commit}?recursive=true", j
 files = [entry for entry in listed if entry.get('type') == 'file']
 if not files:
     sys.exit(f'no files found for {repo}@{revision}: check the model name and revision')
+if wanted_file:
+    files = [entry for entry in files if entry['path'] == wanted_file]
+    if not files:
+        sys.exit(f'{repo}@{revision} has no file {wanted_file}: check the file picked')
 wanted = json.dumps(sorted([entry['path'], entry.get('size'), entry.get('oid')] for entry in files))
 def reset():
     shutil.rmtree(folder, ignore_errors=True)
@@ -162,8 +168,8 @@ for entry in files:
     on_disk(target, lambda: part.replace(target), url)
     give_to_owner(target)
     print(f"fetched {entry['path']}", flush=True)
-if not (folder / 'config.json').exists():
-    sys.exit(f'config.json is missing after downloading {repo}@{revision}: the repository does not have the layout a model server reads')
+if not (folder / needed).exists():
+    sys.exit(f'{needed} is missing after downloading {repo}@{revision}: the repository does not have the layout a model server reads')
 on_disk(done, done.touch, '')
 own_tree()
 progress['file'] = ''
@@ -219,6 +225,7 @@ export interface ModelDownload {
   image: string;
   repo: string;
   revision?: string | undefined;
+  file?: string | undefined;
   folder: string;
   cacheHostPath: string;
   cacheOwner?: CacheOwner | undefined;
@@ -247,6 +254,7 @@ export function modelDownloadJob(job: ModelDownload): Record<string, unknown> {
               { name: 'HF_ENDPOINT', value: job.endpoint },
               { name: 'REPO', value: job.repo },
               { name: 'REVISION', value: job.revision ?? '' },
+              ...(job.file ? [{ name: 'FILE', value: job.file }] : []),
               { name: 'FOLDER', value: job.folder },
               { name: 'CACHE', value: CACHE_MOUNT },
               ...(job.cacheOwner ? [

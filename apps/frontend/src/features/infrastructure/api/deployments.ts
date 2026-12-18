@@ -154,7 +154,7 @@ export const deployApp = <T,>(body: unknown): Promise<T> =>
   api.post<T>('/deployments', body).then((r) => r.data)
 
 /** ── DUPLICATED, KNOWINGLY ── `DeployPlan` in apps/backend/src/infrastructure/services/AppDeploy.ts and `ContextFit` in apps/backend/src/infrastructure/lib/context-fit.ts are the authority. */
-export type ContextFit = { fits: true; maxContext: number; reason: string } | { fits: false; reason: string }
+export type ContextFit = { fits: true; maxContext: number; reason: string } | { fits: true; noContext: true; reason: string } | { fits: false; reason: string }
 
 export interface DeployPlan {
   context?: ContextFit | undefined

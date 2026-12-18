@@ -12,6 +12,7 @@ export interface RadianceConfig {
   readonly image: string;
   readonly namespace: string;
   readonly model?: string;
+  readonly file?: string | undefined;
   readonly gpuCount?: number;
   readonly gpuResource?: string | undefined;
   readonly cachePvc?: string;
@@ -36,6 +37,9 @@ export class RadianceApp extends Construct {
     if (!config.gpuResource) throw new Error(`Radiance on ${gpuCount} GPU${gpuCount === 1 ? "" : "s"} needs to be told the resource its device plugin offers them under`);
     const model = config.model?.trim();
     if (!model) throw new Error("Radiance was given no model to serve");
+    const file = config.file?.trim();
+    if (!file) throw new Error(`Radiance was given no .rad file of ${model} to serve`);
+    if (!file.endsWith(".rad")) throw new Error(`Radiance serves a .rad file, and was given ${file}`);
     if (!config.apiKey) throw new Error("Radiance was given no API key, and it refuses to serve without the one its settings name");
 
     const name = `${workloadNameOf(config.namespace)}-radiance`;
@@ -48,7 +52,7 @@ export class RadianceApp extends Construct {
       scheduler: { "load-timeout": LONGEST_LOAD_TIMEOUT },
       models: {
         [model]: {
-          model: `${MODELS_DIR}/${modelFolderOf(model)}`,
+          model: `${MODELS_DIR}/${modelFolderOf(`${model}/${file}`)}/${file}`,
           tp: gpuCount,
           ...(config.maxModelLen !== undefined ? { "max-model-len": config.maxModelLen } : {}),
           ...(config.kvCacheDtype ? { "kv-cache-dtype": config.kvCacheDtype } : {}),

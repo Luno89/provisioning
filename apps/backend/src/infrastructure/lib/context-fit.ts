@@ -58,23 +58,23 @@ export interface ContextFitInput {
   settings: ServerSettings;
 }
 
-export type ContextFit = { fits: true; maxContext: number; reason: string } | { fits: false; reason: string };
+export type ContextFit = { fits: true; maxContext: number; reason: string } | { fits: true; noContext: true; reason: string } | { fits: false; reason: string };
 
 const positive = (value: unknown): number | undefined => (typeof value === 'number' && value > 0 ? value : undefined);
 
-export function modelShapeOf(served: JsonRecord): ModelShape | { problem: string } {
+export function modelShapeOf(served: JsonRecord, source: string): ModelShape | { problem: string } {
   const config = served.text_config ? { ...served, ...recordAt(served.text_config) } : served;
   let layers: number;
   let cachedLayers: number;
   if (Array.isArray(config.layer_types)) {
     const types = listAt(config, 'layer_types').map(String);
     const unknown = types.find((type) => !PER_TOKEN_LAYERS.has(type) && !STATE_LAYERS.has(type));
-    if (unknown) return { problem: `its config.json names the layer type ${unknown}, whose cache Koala does not know` };
+    if (unknown) return { problem: `its ${source} names the layer type ${unknown}, whose cache Koala does not know` };
     layers = types.length;
     cachedLayers = types.filter((type) => PER_TOKEN_LAYERS.has(type)).length;
   } else {
     const counted = positive(config.num_hidden_layers);
-    if (counted === undefined) return { problem: 'its config.json says neither num_hidden_layers nor layer_types' };
+    if (counted === undefined) return { problem: `its ${source} says neither num_hidden_layers nor layer_types` };
     layers = counted;
     cachedLayers = counted;
   }
@@ -88,16 +88,16 @@ export function modelShapeOf(served: JsonRecord): ModelShape | { problem: string
   } else {
     const attentionHeads = positive(config.num_attention_heads);
     const kvHeads = positive(config.num_key_value_heads) ?? attentionHeads;
-    if (kvHeads === undefined) return { problem: 'its config.json says neither num_key_value_heads nor num_attention_heads' };
+    if (kvHeads === undefined) return { problem: `its ${source} says neither num_key_value_heads nor num_attention_heads` };
     const hiddenSize = positive(config.hidden_size);
     const headDim = positive(config.head_dim) ?? (hiddenSize !== undefined && attentionHeads !== undefined ? hiddenSize / attentionHeads : undefined);
-    if (headDim === undefined) return { problem: 'its config.json says neither head_dim nor hidden_size' };
+    if (headDim === undefined) return { problem: `its ${source} says neither head_dim nor hidden_size` };
     elementsPerTokenPerLayer = 2 * kvHeads * headDim;
     cacheHeadsPerLayer = kvHeads;
   }
 
   const lengths = CONTEXT_KEYS.map((key) => positive(config[key])).filter((length): length is number => length !== undefined);
-  if (lengths.length === 0) return { problem: 'its config.json says no max_position_embeddings' };
+  if (lengths.length === 0) return { problem: `its ${source} says no max_position_embeddings` };
   return { layers, cachedLayers, elementsPerTokenPerLayer, cacheHeadsPerLayer, maxContext: Math.min(...lengths) };
 }
 
@@ -115,6 +115,21 @@ function cacheOf(settings: ServerSettings): { bytes: number; label: string } {
   return settings.dtype === 'float32' ? { bytes: 4, label: '32-bit' } : CACHE_BYTES.FP16;
 }
 
+const INSTEAD = 'Pick a smaller quantisation of the model, or more GPUs.';
+
+const cardsSaid = (gpus: GpuShare): string => `on ${gpus.count} × ${gpus.model} with ${size(gpus.memoryBytes)}${gpus.count > 1 ? ' each' : ''}, `;
+
+const heldSaid = (server: ModelServer, weightBytes: number, reserved: number): string =>
+  `${size(weightBytes)} of weights and the ${size(reserved)} ${MODEL_SERVERS[server].label} keeps for itself${MODEL_SERVERS[server].reserveSaid ?? ''}`;
+
+export function wholeModelFit({ gpus, weightBytes, server, does }: { gpus: GpuShare; weightBytes: number; server: ModelServer; does: string }): ContextFit {
+  const reserved = MODEL_SERVERS[server].reservedBytesPerGpu * gpus.count;
+  const free = gpus.memoryBytes * gpus.count - weightBytes - reserved;
+  const held = heldSaid(server, weightBytes, reserved);
+  if (free <= 0) return { fits: false, reason: `The model does not fit: ${cardsSaid(gpus)}${held} need ${size(weightBytes + reserved)}. ${INSTEAD}` };
+  return { fits: true, noContext: true, reason: `The model fits: ${cardsSaid(gpus)}${held} leave ${size(free)}. It does ${does}, not chat, so it has no context to plan.` };
+}
+
 export function largestContext({ gpus, weightBytes, shape, settings }: ContextFitInput): ContextFit {
   const server = MODEL_SERVERS[settings.server];
   const cache = cacheOf(settings);
@@ -126,14 +141,13 @@ export function largestContext({ gpus, weightBytes, shape, settings }: ContextFi
   const tokenBytes = shape.cachedLayers * (shape.elementsPerTokenPerLayer * cache.bytes + scaleBytes);
   const room = free > 0 ? Math.floor(free / tokenBytes) : 0;
 
-  const cards = `on ${gpus.count} × ${gpus.model} with ${size(gpus.memoryBytes)}${gpus.count > 1 ? ' each' : ''}, `
+  const cards = cardsSaid(gpus)
     + (settings.server === 'vllm' ? `${server.label} may use ${size(usable)} (${Math.round(share * 100)}%), and ` : '');
-  const held = `${size(weightBytes)} of weights and the ${size(reserved)} ${server.label} keeps for itself${server.reserveSaid ?? ''}`;
-  const instead = 'Pick a smaller quantisation of the model, or more GPUs.';
+  const held = heldSaid(settings.server, weightBytes, reserved);
 
-  if (free <= 0) return { fits: false, reason: `The model does not fit: ${cards}${held} need ${size(weightBytes + reserved)}. ${instead}` };
+  if (free <= 0) return { fits: false, reason: `The model does not fit: ${cards}${held} need ${size(weightBytes + reserved)}. ${INSTEAD}` };
   if (room < CONTEXT_STEP) {
-    return { fits: false, reason: `The model does not fit: ${cards}${held} leave ${size(free)}, room for ${room} tokens of context at ${perToken(tokenBytes)} a token. ${instead}` };
+    return { fits: false, reason: `The model does not fit: ${cards}${held} leave ${size(free)}, room for ${room} tokens of context at ${perToken(tokenBytes)} a token. ${INSTEAD}` };
   }
   const left = `${held} leave ${size(free)} for its ${cache.label} cache, ${perToken(tokenBytes)} a token`;
   if (room >= shape.maxContext) {

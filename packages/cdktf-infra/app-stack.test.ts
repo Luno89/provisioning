@@ -92,7 +92,8 @@ describe("an app's stack", () => {
     const radiance = JSON.stringify(stackFor({
       APP_TYPE: "radiance",
       DEPLOYMENT_NAME: "llama",
-      RADIANCE_MODEL: "meta-llama/Llama-3.2-3B-Instruct",
+      RADIANCE_MODEL: "StillDeadcode/minicpm5-2b-iq8r",
+      RADIANCE_FILE: "minicpm5-2b-iq8r.rad",
       RADIANCE_GPU_COUNT: "1",
       RADIANCE_GPU_RESOURCE: "amd.com/gpu-ai-pro-r9700",
       RADIANCE_API_KEY: "radiance-secret-key",
@@ -108,7 +109,8 @@ describe("an app's stack", () => {
     expect(radiance).toContain('\\"max-model-len\\": 65536');
     expect(radiance).toContain('\\"kv-cache-dtype\\": \\"i8\\"');
     expect(radiance).toContain('\\"max-num-seqs\\": 8');
+    expect(radiance).toContain('/models/stilldeadcode-minicpm5-2b-iq8r-minicpm5-2b-iq8r-rad/minicpm5-2b-iq8r.rad');
     vi.unstubAllEnvs();
-    expect(() => stackFor({ APP_TYPE: "radiance", RADIANCE_MODEL: "org/m", RADIANCE_GPU_COUNT: "1", RADIANCE_GPU_RESOURCE: "amd.com/gpu", MODEL_IMAGE: "stilldeadcode/radiance:2.10.0" })).toThrow("RADIANCE_API_KEY");
+    expect(() => stackFor({ APP_TYPE: "radiance", RADIANCE_MODEL: "org/m", RADIANCE_FILE: "m.rad", RADIANCE_GPU_COUNT: "1", RADIANCE_GPU_RESOURCE: "amd.com/gpu", MODEL_IMAGE: "stilldeadcode/radiance:2.10.0" })).toThrow("RADIANCE_API_KEY");
   });
 });

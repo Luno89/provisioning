@@ -1,6 +1,7 @@
 import { type JsonRecord, listAt, recordAt } from '../../platform/lib/json-shapes.js';
 import axios from 'axios';
 import { thrownFor, type DependencyReporter } from '../../platform/lib/dependencies.js';
+import { RAD_HEADER_BYTES, radConfigOf, radLayoutOf } from './rad-header.js';
 
 let reporter: DependencyReporter | undefined;
 
@@ -8,7 +9,7 @@ export function reportHuggingFaceTo(to: DependencyReporter): void {
   reporter = to;
 }
 
-async function fromHuggingFace<T>(url: string, options: { params?: Record<string, string>; headers?: Record<string, string> } = {}): Promise<{ data: T }> {
+async function fromHuggingFace<T>(url: string, options: { params?: Record<string, string>; headers?: Record<string, string>; responseType?: 'arraybuffer'; maxContentLength?: number } = {}): Promise<{ data: T; status: number }> {
   try {
     const answer = await axios.get<T>(url, options);
     reporter?.answered('huggingface');
@@ -23,6 +24,7 @@ export interface HfModelSearchResult {
   downloads: number;
   likes: number;
   tags: string[];
+  pipeline?: string;
 }
 
 const countOf = (value: unknown): number => (typeof value === 'number' && value ? value : 0);
@@ -48,7 +50,7 @@ export async function searchHfModels(
   return listAt(res.data).map((m) => modelFound(m, listAt(m, 'tags').map(String)));
 }
 
-export const VLLM_PIPELINES = ['text-generation', 'image-text-to-text'] as const;
+export const CHAT_PIPELINES = ['text-generation', 'image-text-to-text'] as const;
 
 const FULL_NAME = /^[\w.-]+\/[\w.-]+$/;
 
@@ -72,7 +74,7 @@ export async function searchVllmModels(query: string, limit = 20): Promise<HfMod
   const typed = query.trim();
   const [exact, ...byPipeline] = await Promise.all([
     FULL_NAME.test(typed) ? modelNamed(typed) : Promise.resolve(undefined),
-    ...VLLM_PIPELINES.map((pipelineTag) => searchHfModels(typed, { pipelineTag, limit })),
+    ...CHAT_PIPELINES.map((pipelineTag) => searchHfModels(typed, { pipelineTag, limit })),
   ]);
   return vllmSearchResults(byPipeline as HfModelSearchResult[][], exact as HfModelSearchResult | undefined, limit);
 }
@@ -84,6 +86,64 @@ export async function getExl3ModelCollection(query?: string): Promise<HfModelSea
     ? items.filter((i) => i.id.toLowerCase().includes(query.toLowerCase()))
     : items;
   return filtered.sort((a, b) => b.downloads - a.downloads);
+}
+
+export const RADIANCE_PUBLISHER = 'StillDeadcode';
+const RAD = '.rad';
+
+export async function searchRadianceModels(query: string): Promise<HfModelSearchResult[]> {
+  const typed = query.trim();
+  const params: Record<string, string> = { author: RADIANCE_PUBLISHER, full: 'true', sort: 'downloads', direction: '-1', limit: '1000', ...(typed ? { search: typed } : {}) };
+  const res = await fromHuggingFace<unknown>('https://huggingface.co/api/models', { params });
+  return listAt(res.data)
+    .filter((m) => listAt(m, 'siblings').some((file) => String(recordAt(file).rfilename).endsWith(RAD)))
+    .map((m) => {
+      const pipeline = recordAt(m).pipeline_tag;
+      return { ...modelFound(m, listAt(m, 'tags').map(String)), ...(typeof pipeline === 'string' ? { pipeline } : {}) };
+    })
+    .sort((a, b) => b.downloads - a.downloads);
+}
+
+export interface RadFile {
+  file: string;
+  bytes: number;
+}
+
+export async function getRadFiles(repo: string, token?: string): Promise<RadFile[]> {
+  const files = (await getHfModelFiles(repo, undefined, token)).filter((file) => file.path.endsWith(RAD));
+  if (files.length === 0) throw new Error(`${repo} has no ${RAD} file for Radiance to serve`);
+  return files.map((file) => ({ file: file.path, bytes: file.size })).sort((a, b) => a.file.localeCompare(b.file));
+}
+
+export async function radFileBytes(repo: string, file: string, token?: string): Promise<number> {
+  const found = (await getHfModelFiles(repo, undefined, token)).find((listed) => listed.path === file);
+  if (!found) throw new Error(`${repo} has no file ${file}`);
+  return found.size;
+}
+
+export async function hfPipelineOf(repo: string, token?: string): Promise<string> {
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  const res = await fromHuggingFace<unknown>(`https://huggingface.co/api/models/${repo}`, { headers });
+  const pipeline = recordAt(res.data).pipeline_tag;
+  if (typeof pipeline !== 'string' || !pipeline) throw new Error(`Hugging Face names no pipeline for ${repo}, so what it does is not known`);
+  return pipeline;
+}
+
+async function radBytes(repo: string, file: string, start: number, end: number, token: string | undefined): Promise<Uint8Array> {
+  const path = file.split('/').map(encodeURIComponent).join('/');
+  const res = await fromHuggingFace<ArrayBuffer>(`https://huggingface.co/${repo}/resolve/main/${path}`, {
+    headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), Range: `bytes=${start}-${end}` },
+    responseType: 'arraybuffer',
+    maxContentLength: end - start + 1,
+  });
+  if (res.status !== 206) throw new Error(`Hugging Face answered ${res.status} for bytes ${start} to ${end} of ${repo}/${file}, not that part alone`);
+  return new Uint8Array(res.data);
+}
+
+export async function radConfigOfFile(repo: string, file: string, token?: string): Promise<{ config: JsonRecord } | { problem: string }> {
+  const layout = radLayoutOf(file, await radBytes(repo, file, 0, RAD_HEADER_BYTES - 1, token));
+  if ('problem' in layout) return layout;
+  return { config: radConfigOf(file, layout, await radBytes(repo, file, layout.tablesStart, layout.tablesEnd - 1, token)) };
 }
 
 export async function getHfModelBranches(repo: string, token?: string): Promise<string[]> {

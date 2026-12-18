@@ -5,6 +5,7 @@ import { testDatabase } from '../../platform/lib/test-database.js';
 import { mountRouter, type Harness } from '../../platform/routes/test-harness.js';
 import { testDataDir } from '../../platform/testing/data-dir.js';
 import { huggingFaceServing, LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4 } from '../testing/hugging-face-models.js';
+import { FORMAT_1_MODEL, MINICPM5_2B, radianceModelsServing } from '../testing/rad-files.js';
 import { AppService } from '../services/AppService.js';
 import { ClusterService } from '../services/ClusterService.js';
 import { TemporalBridge } from '../services/TemporalBridge.js';
@@ -19,6 +20,7 @@ const QUIET = { validateStatus: () => true };
 const containing = (text: string): unknown => expect.stringContaining(text);
 interceptHttp(
   ...huggingFaceServing(LLAMA_3_2_3B_INSTRUCT, QWEN3_8_27B_MXFP4),
+  ...radianceModelsServing([MINICPM5_2B, FORMAT_1_MODEL]),
   http.all(/^http:\/\/localhost:\d+\/api\/deployments/, () => passthrough()),
 );
 
@@ -57,19 +59,22 @@ describe('a model server is deployed only with the model it serves named', () =>
     expect(await db.infrastructure.getDeployments()).toEqual([]);
   });
 
-  it('refuses a Radiance deploy with no model, on an NVIDIA-only machine, or with retired weights, and accepts a valid AMD request', async () => {
+  it('refuses a Radiance deploy with no model or no .rad file, on an NVIDIA-only machine, or in a .rad format it does not read, and plans a valid AMD request from its .rad header', async () => {
     const blank = { name: 'rad', clusterId: AMD_CLUSTER, appType: 'radiance', strategy: 'native', radianceGpuCount: 1, radianceModel: '' };
     expect(await axios.post(h.url('/api/deployments'), blank, QUIET)).toMatchObject({ status: 400, data: { error: 'name the model Radiance serves: Koala deploys no model it was not told' } });
     expect(await axios.post(h.url('/api/deployments/plan'), blank, QUIET)).toMatchObject({ status: 400, data: { error: 'name the model Radiance serves: Koala deploys no model it was not told' } });
 
-    const onNvidia = { name: 'rad', clusterId: CLUSTER, appType: 'radiance', strategy: 'native', radianceGpuCount: 1, radianceModel: LLAMA_3_2_3B_INSTRUCT.repo };
-    expect(await axios.post(h.url('/api/deployments'), onNvidia, QUIET)).toMatchObject({ status: 400, data: { error: containing('has no AMD GPU') } });
+    const noFile = { ...blank, radianceModel: MINICPM5_2B.repo };
+    expect(await axios.post(h.url('/api/deployments'), noFile, QUIET)).toMatchObject({ status: 400, data: { error: 'name the .rad file Radiance serves: Koala deploys no model it was not told' } });
+    expect(await axios.post(h.url('/api/deployments/plan'), noFile, QUIET)).toMatchObject({ status: 400, data: { error: 'name the .rad file Radiance serves: Koala deploys no model it was not told' } });
 
-    const retired = { name: 'rad', clusterId: AMD_CLUSTER, appType: 'radiance', strategy: 'native', radianceGpuCount: 1, radianceModel: QWEN3_8_27B_MXFP4.repo };
-    expect(await axios.post(h.url('/api/deployments/plan'), retired, QUIET)).toMatchObject({ status: 200, data: { context: { fits: false, reason: containing('stored as MXFP4') } } });
-    expect(await axios.post(h.url('/api/deployments'), retired, QUIET)).toMatchObject({ status: 400, data: { error: containing('stored as MXFP4') } });
+    const valid = { ...noFile, radianceFile: 'minicpm5-2b-iq8r.rad' };
+    expect(await axios.post(h.url('/api/deployments'), { ...valid, clusterId: CLUSTER }, QUIET)).toMatchObject({ status: 400, data: { error: containing('has no AMD GPU') } });
 
-    const valid = { name: 'rad', clusterId: AMD_CLUSTER, appType: 'radiance', strategy: 'native', radianceGpuCount: 1, radianceModel: LLAMA_3_2_3B_INSTRUCT.repo };
+    const oldFormat = { ...valid, radianceModel: FORMAT_1_MODEL.repo, radianceFile: 'old-format-iq8r.rad' };
+    expect(await axios.post(h.url('/api/deployments/plan'), oldFormat, QUIET)).toMatchObject({ status: 200, data: { context: { fits: false, reason: containing('is .rad format 1') } } });
+    expect(await axios.post(h.url('/api/deployments'), oldFormat, QUIET)).toMatchObject({ status: 400, data: { error: containing('is .rad format 1') } });
+
     expect(await axios.post(h.url('/api/deployments/plan'), valid, QUIET)).toMatchObject({ status: 200, data: { context: { fits: true, maxContext: 131072 } } });
     expect(await db.infrastructure.getDeployments()).toEqual([]);
   });

@@ -53,6 +53,7 @@ function payloadOf(data: WizardData): Payload {
     return {
       ...withoutOtherAppsFields(data),
       radianceModel: data.radianceModel,
+      radianceFile: data.radianceFile,
       radianceGpuCount: Number(data.radianceGpuCount),
       radianceHfToken: data.radianceHfToken || undefined,
       radianceMaxModelLen: whole(data.radianceMaxModelLen),

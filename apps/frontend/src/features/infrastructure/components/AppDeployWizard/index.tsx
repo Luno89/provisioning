@@ -2,7 +2,7 @@ import { TypedTag } from './TypedTag';
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Blocks, Box, Check, ChevronDown, ChevronUp, Database, Layers, Loader2, Package, X, Zap } from 'lucide-react';
-import { useHfModelSize, useModelSearch, useTabbyImageTags, useHfBranches, useToolCallParsers } from '../../../models';
+import { useHfModelSize, useModelSearch, useRadFiles, useTabbyImageTags, useHfBranches, useToolCallParsers } from '../../../models';
 import { TagPicker } from './TagPicker';
 import { VllmToolCalling } from '../VllmToolCalling';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
@@ -10,7 +10,7 @@ import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
 import { useDebounce } from '../../../../shared/lib/use-debounce';
 import { credentialKeys, listProviders } from '../../api/credentials';
 import { useAppCatalogue, useDeployPlan, type AppUiDefaults, type AppImageDefaults } from '../../api/deployments';
-import { contextLimit, contextPlaceholder, contextRefused, planAskOf, planBodyOf } from '../../lib/context-plan';
+import { contextLimit, contextPlaceholder, contextRefused, hasNoContext, planAskOf, planBodyOf } from '../../lib/context-plan';
 import { ContextPlanNote } from './ContextPlanNote';
 import { EMPTY_WIZARD_DATA, type WizardData } from '../../lib/wizard-defaults';
 import { deployPayloadOf } from '../../lib/deploy-payload';
@@ -35,6 +35,10 @@ export interface AppDeployWizardProps {
 const sizeUnread = (failure: unknown): string =>
   `Koala could not read this model's size from Hugging Face: ${errorMessage(failure)}. How much it downloads and how much GPU memory it needs are not known; check the model ID.`;
 
+const radFilesUnreadSaid = (failure: unknown): string => `Koala could not list this model's .rad files on Hugging Face: ${errorMessage(failure)}`;
+
+const gigabytes = (bytes: number): string => `${(bytes / 1e9).toFixed(1)} GB`;
+
 export default function AppDeployWizard({
   clusters, deployments, onClose, onDeploy, preset,
 }: AppDeployWizardProps) {
@@ -52,16 +56,20 @@ export default function AppDeployWizard({
   const vllmGpus = chosenGpus(vllmChoices, { vendor: wizardData.vllmGpuVendor, count: wizardData.vllmGpuCount });
   const tabbyGpus = chosenGpus(tabbyChoices, { vendor: 'nvidia', count: wizardData.tabbyGpuCount });
   const radianceGpus = chosenGpus(radianceChoices, { vendor: 'amd', count: wizardData.radianceGpuCount });
-  const chosen: WizardData = { ...wizardData, vllmGpuVendor: vllmGpus.vendor, vllmGpuCount: vllmGpus.count, tabbyGpuCount: tabbyGpus.count, radianceGpuCount: radianceGpus.count };
-  const modelUnnamed = unnamedModel(wizardData);
-  const vllmParserScope = useMemo(() => ({ appType: 'vllm' as const, ...(chosen.vllmGpuVendor ? { vendor: chosen.vllmGpuVendor } : {}) }), [chosen.vllmGpuVendor]);
+  const vllmParserScope = useMemo(() => ({ appType: 'vllm' as const, ...(vllmGpus.vendor ? { vendor: vllmGpus.vendor } : {}) }), [vllmGpus.vendor]);
+  const {
+    data: radFiles = [], isFetching: loadingRadFiles, isError: radFilesUnread, error: radFilesFailure,
+  } = useRadFiles(wizardData.radianceModel, (wizardStep === 3 || wizardStep === 4) && wizardData.appType === 'radiance');
+  const radianceFile = wizardData.radianceFile || (radFiles.length === 1 ? radFiles[0]!.file : '');
+  const radFileChosen = radFiles.find((f) => f.file === radianceFile);
+  const chosen: WizardData = { ...wizardData, vllmGpuVendor: vllmGpus.vendor, vllmGpuCount: vllmGpus.count, tabbyGpuCount: tabbyGpus.count, radianceGpuCount: radianceGpus.count, radianceFile };
+  const modelUnnamed = unnamedModel(chosen);
   const vllmToolCallingState = useVllmToolCalling(wizardData.vllmModel, wizardData.vllmToolCallingEnabled && wizardData.appType === 'vllm', wizardData.vllmToolCallParser, wizardData.vllmHfToken, vllmParserScope);
   const vllmToolCalling = vllmToolCallingState.calling;
   const tabbyParsers = useToolCallParsers({ appType: 'tabbyapi', ...(wizardData.tabbyImageTag ? { tabbyImageTag: wizardData.tabbyImageTag } : {}) });
   const debouncedTabbyModel = useDebounce(wizardData.tabbyModel);
   const debouncedTabbyRevision = useDebounce(wizardData.tabbyRevision);
   const debouncedVllmModel = useDebounce(wizardData.vllmModel);
-  const debouncedRadianceModel = useDebounce(wizardData.radianceModel);
   const planAsk = planAskOf(chosen);
   const settledPlanAsk = useDebounce(planAsk);
 
@@ -77,12 +85,6 @@ export default function AppDeployWizard({
   } = useHfModelSize({
     repo: debouncedVllmModel,
   }, wizardStep === 4 && wizardData.appType === 'vllm' && chosen.vllmGpuCount !== '');
-
-  const {
-    data: radianceModelSize, isFetching: loadingRadianceModelSize, isError: radianceModelSizeError, error: radianceModelSizeFailure,
-  } = useHfModelSize({
-    repo: debouncedRadianceModel,
-  }, wizardStep === 4 && wizardData.appType === 'radiance' && chosen.radianceGpuCount !== '');
 
   const { data: plan, error: planFailure } = useDeployPlan(planBodyOf(settledPlanAsk), wizardStep === 4 && settledPlanAsk !== '' && settledPlanAsk === planAsk);
 
@@ -209,7 +211,7 @@ export default function AppDeployWizard({
         ) : modelSearchResults.length > 0 ? modelSearchResults.map((m) => (
           <button key={m.id} type="button" onClick={() => onSelect(m.id)} className={`px-4 py-3 rounded-lg text-left text-xs border transition-all ${selectedModel === m.id ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
             <div className="font-bold">{m.id.split('/').pop()}</div>
-            <div className="text-[10px] opacity-70">{m.id} · {m.downloads.toLocaleString()} downloads</div>
+            <div className="text-[10px] opacity-70">{m.pipeline ? `${m.id} · ${m.pipeline}` : m.id} · {m.downloads.toLocaleString()} downloads</div>
           </button>
         )) : (
           <div className="text-[10px] text-slate-600 italic text-center py-4">No matches — try a different search term.</div>
@@ -343,17 +345,42 @@ export default function AppDeployWizard({
                 <p className="text-slate-400 text-sm">
                   {wizardData.appType === 'tabbyapi'
                     ? "TabbyAPI's exllamav3 backend only runs EXL3 quants, so this is turboderp's curated EXL3 model collection — the closest thing to an authoritative \"this will actually load\" list."
-                    : "Search Hugging Face for a model to serve — you'll fine-tune the configuration on the next step."}
+                    : wizardData.appType === 'radiance'
+                      ? "Radiance serves StillDeadcode's .rad models, each converted for it: chat, vision, image, speech and the rest. Pick a model, then the .rad file of it to serve."
+                      : "Search Hugging Face for a model to serve — you'll fine-tune the configuration on the next step."}
                 </p>
               </div>
               {renderModelSearchPicker(
                 wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.appType === 'radiance' ? wizardData.radianceModel : wizardData.vllmModel,
-                (id) => setWizardData(wizardData.appType === 'tabbyapi' ? {...wizardData, tabbyModel: id, tabbyRevision: ''} : wizardData.appType === 'radiance' ? {...wizardData, radianceModel: id} : {...wizardData, vllmModel: id}),
+                (id) => setWizardData(wizardData.appType === 'tabbyapi' ? {...wizardData, tabbyModel: id, tabbyRevision: ''} : wizardData.appType === 'radiance' ? {...wizardData, radianceModel: id, radianceFile: ''} : {...wizardData, vllmModel: id}),
                 wizardData.appType === 'tabbyapi' ? 'e.g. qwen, llama, gemma... (filters the exl3 collection)' : undefined,
               )}
-              {(wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.appType === 'radiance' ? wizardData.radianceModel : wizardData.vllmModel) && (
+              {wizardData.appType === 'radiance' && wizardData.radianceModel && (
+                <div>
+                  <p className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">The .rad file to serve</p>
+                  {loadingRadFiles ? (
+                    <div className="flex items-center gap-2 text-slate-500 text-xs py-3"><Loader2 size={14} className="animate-spin" /> Listing its .rad files...</div>
+                  ) : radFilesUnread ? (
+                    <p className="text-[11px] text-amber-400/90" role="alert">{radFilesUnreadSaid(radFilesFailure)}</p>
+                  ) : (
+                    <div className="grid grid-cols-1 gap-2">
+                      {radFiles.map((f) => (
+                        <button key={f.file} type="button" onClick={() => setWizardData({...wizardData, radianceFile: f.file})} className={`px-4 py-3 rounded-lg text-left text-xs border font-mono transition-all ${radianceFile === f.file ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
+                          {`${f.file} · ${gigabytes(f.bytes)}`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+              {wizardData.appType === 'radiance' && wizardData.radianceModel && radianceFile && (
                 <div className="p-4 bg-blue-500/5 border border-blue-500/20 rounded-xl text-xs text-blue-300 flex items-center gap-2">
-                  <Check size={14} /> Selected: <span className="font-mono">{wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.appType === 'radiance' ? wizardData.radianceModel : wizardData.vllmModel}</span>
+                  <Check size={14} /> <span className="font-mono">{`Selected: ${wizardData.radianceModel}, ${radianceFile}`}</span>
+                </div>
+              )}
+              {wizardData.appType !== 'radiance' && (wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.vllmModel) && (
+                <div className="p-4 bg-blue-500/5 border border-blue-500/20 rounded-xl text-xs text-blue-300 flex items-center gap-2">
+                  <Check size={14} /> Selected: <span className="font-mono">{wizardData.appType === 'tabbyapi' ? wizardData.tabbyModel : wizardData.vllmModel}</span>
                 </div>
               )}
               {wizardData.appType === 'tabbyapi' && wizardData.tabbyModel && (
@@ -602,27 +629,16 @@ export default function AppDeployWizard({
                   {currentUiDefaults.pinned ? `Runs ${currentUiDefaults.pinned}, the build Koala pins.` : 'Runs the pinned Radiance release.'} Its pod runs with seccomp=unconfined and unlimited memlock on AMD GPUs; Koala sets a per-deploy API key and uses the model&apos;s own chat template for tool calling.
                 </p>
               </div>
-              <div>
-                <label htmlFor="wizard-radiance-model-id" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Model ID</label>
-                <input id="wizard-radiance-model-id" value={wizardData.radianceModel} onChange={e => setWizardData({...wizardData, radianceModel: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm" placeholder="e.g. meta-llama/Llama-3.2-3B-Instruct" />
-              </div>
+              {radFileChosen && (
+                <p className="text-sm text-slate-300 font-mono">{`Serves ${radFileChosen.file} of ${wizardData.radianceModel}, a ${gigabytes(radFileChosen.bytes)} download`}</p>
+              )}
+              {radFilesUnread && <p className="text-[11px] text-amber-400/90" role="alert">{radFilesUnreadSaid(radFilesFailure)}</p>}
               <div>
                 <label htmlFor="wizard-radiance-gpu-count" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label>
                 <select id="wizard-radiance-gpu-count" value={chosen.radianceGpuCount} onChange={e => setWizardData({...wizardData, radianceGpuCount: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
                   {(radianceChoices.vendors[0]?.counts ?? []).map((count) => <option key={count} value={count}>{count} GPU{count === '1' ? '' : 's'}</option>)}
                 </select>
                 {radianceChoices.problem && <p className="text-[11px] text-amber-400/90 mt-2">{radianceChoices.problem}</p>}
-                {loadingRadianceModelSize && (
-                  <p className="text-[11px] text-slate-500 mt-2 flex items-center gap-1.5"><Loader2 size={11} className="animate-spin" /> Checking model size on Hugging Face...</p>
-                )}
-                {!loadingRadianceModelSize && radianceModelSize?.totalBytes && (
-                  <div className="text-[11px] text-blue-400 mt-2 space-y-1">
-                    <p>~{(radianceModelSize.totalBytes / 1e9).toFixed(1)} GB download ({radianceModelSize.fileCount} files)</p>
-                  </div>
-                )}
-                {!loadingRadianceModelSize && radianceModelSizeError && (
-                  <p className="text-[11px] text-amber-400/90 mt-2" role="alert">{sizeUnread(radianceModelSizeFailure)}</p>
-                )}
                 <ContextPlanNote plan={plan} failure={planFailure} />
                 <p className="text-[11px] text-slate-500 mt-1">Radiance runs on AMD GPUs only.</p>
               </div>
@@ -648,11 +664,11 @@ export default function AppDeployWizard({
                 </button>
                 {showRadianceAdvanced && (
                   <div className="mt-4 space-y-4 animate-in fade-in slide-in-from-top-2 duration-200">
-                    <div>
+                    {!hasNoContext(plan) && <div>
                       <label htmlFor="wizard-radiance-max-model-len" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Model Length (max-model-len)</label>
                       <input id="wizard-radiance-max-model-len" type="number" min="1" max={contextLimit(plan)} value={wizardData.radianceMaxModelLen} onChange={e => setWizardData({...wizardData, radianceMaxModelLen: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={contextPlaceholder(plan, 'Leave blank for the most that fits')} />
                       <p className="text-[11px] text-slate-500 mt-1">Blank deploys the most that fits on this machine&apos;s AMD GPUs; Radiance sizes GPU memory and prefix caching automatically.</p>
-                    </div>
+                    </div>}
                     <div>
                       <label htmlFor="wizard-radiance-kv-cache-dtype" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">KV Cache Dtype (kv-cache-dtype)</label>
                       <select id="wizard-radiance-kv-cache-dtype" value={wizardData.radianceKvCacheDtype} onChange={e => setWizardData({...wizardData, radianceKvCacheDtype: e.target.value as 'bf16' | 'i8'})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
@@ -747,7 +763,7 @@ export default function AppDeployWizard({
                 ) : (
                   <>
                     <div className="flex justify-between border-b border-slate-800 pb-3"><span>Strategy</span><span className="font-bold text-blue-400 uppercase tracking-widest text-[10px]">{wizardData.strategy}</span></div>
-                    <div className="flex justify-between border-b border-slate-800 pb-3"><span>{wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</span><span className="font-mono text-xs text-slate-300">{wizardData.appType === 'tabbyapi' ? `${wizardData.tabbyModel}${wizardData.tabbyRevision ? '@' + wizardData.tabbyRevision : ''} (${chosen.tabbyGpuCount} GPU)` : wizardData.appType === 'vllm' ? `${wizardData.vllmModel} (${chosen.vllmGpuCount} GPU)` : wizardData.appType === 'radiance' ? `${wizardData.radianceModel} (${chosen.radianceGpuCount} GPU)` : currentUiDefaults.pinned ?? `${wizardData.odooRepo}:${wizardData.odooTag}`}</span></div>
+                    <div className="flex justify-between border-b border-slate-800 pb-3"><span>{wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</span><span className="font-mono text-xs text-slate-300">{wizardData.appType === 'tabbyapi' ? `${wizardData.tabbyModel}${wizardData.tabbyRevision ? '@' + wizardData.tabbyRevision : ''} (${chosen.tabbyGpuCount} GPU)` : wizardData.appType === 'vllm' ? `${wizardData.vllmModel} (${chosen.vllmGpuCount} GPU)` : wizardData.appType === 'radiance' ? `${wizardData.radianceModel}, ${chosen.radianceFile} (${chosen.radianceGpuCount} GPU)` : currentUiDefaults.pinned ?? `${wizardData.odooRepo}:${wizardData.odooTag}`}</span></div>
                     {currentUiDefaults.hasDatabase && (
                       <div className="flex justify-between"><span>Database</span><span className="font-mono text-xs text-slate-300">{wizardData.pgRepo}:{wizardData.pgTag}</span></div>
                     )}

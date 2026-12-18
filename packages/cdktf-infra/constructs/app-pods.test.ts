@@ -129,7 +129,7 @@ describe("an app's pods run as nothing of Koala's", () => {
     expect(rightsProblems((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuResource: "nvidia.com/gpu", gpuCount: 1, model: "Qwen/Qwen2.5-0.5B-Instruct", cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
     expect(rightsProblems((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai-rocm:v0.32.0", gpuVendor: "amd", gpuResource: "amd.com/gpu-ai-pro-r9700", gpuCount: 1, model: "Qwen/Qwen2.5-0.5B-Instruct", cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
     expect(rightsProblems((scope) => new TabbyApiApp(scope, "app", { image: "ghcr.io/theroyallab/tabbyapi:latest", gpuCount: 1, model: "turboderp/Qwen3-27B-exl3", modelSizeBytes: 20e9, cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
-    expect(rightsProblems((scope) => new RadianceApp(scope, "app", { image: "stilldeadcode/radiance:2.10.0", namespace: "llama", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", model: "meta-llama/Llama-3.2-3B-Instruct", apiKey: "k", cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
+    expect(rightsProblems((scope) => new RadianceApp(scope, "app", { image: "stilldeadcode/radiance:2.10.0", namespace: "llama", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", model: "StillDeadcode/minicpm5-2b-iq8r", file: "minicpm5-2b-iq8r.rad", apiKey: "k", cachePvc: MODEL_CACHE }), MODEL_CACHE)).toEqual([]);
   });
 });
 
@@ -167,7 +167,7 @@ describe("an app's pods say how much memory and CPU they need, so its machine pl
   it("a model server: every container says its memory and CPU", () => {
     expect(undeclaredMemory((scope) => new VllmApp(scope, "app", { image: "vllm/vllm-openai:v0.32.0", gpuVendor: "nvidia", gpuResource: "nvidia.com/gpu", gpuCount: 1, model: "Qwen/Qwen2.5-0.5B-Instruct", cachePvc: MODEL_CACHE }))).toEqual([]);
     expect(undeclaredMemory((scope) => new TabbyApiApp(scope, "app", { image: "ghcr.io/theroyallab/tabbyapi:latest", gpuCount: 1, model: "turboderp/Qwen3-27B-exl3", modelSizeBytes: 20e9, cachePvc: MODEL_CACHE }))).toEqual([]);
-    expect(undeclaredMemory((scope) => new RadianceApp(scope, "app", { image: "stilldeadcode/radiance:2.10.0", namespace: "llama", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", model: "meta-llama/Llama-3.2-3B-Instruct", apiKey: "k", cachePvc: MODEL_CACHE }))).toEqual([]);
+    expect(undeclaredMemory((scope) => new RadianceApp(scope, "app", { image: "stilldeadcode/radiance:2.10.0", namespace: "llama", gpuCount: 1, gpuResource: "amd.com/gpu-ai-pro-r9700", model: "StillDeadcode/minicpm5-2b-iq8r", file: "minicpm5-2b-iq8r.rad", apiKey: "k", cachePvc: MODEL_CACHE }))).toEqual([]);
   });
 });
 

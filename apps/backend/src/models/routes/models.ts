@@ -5,7 +5,7 @@ import type { CredentialService } from '../../infrastructure/index.js';
 import type { MachineService } from '../../machines/index.js';
 import {
   getHfModelSize, searchHfModels,
-  getExl3ModelCollection, getHfModelBranches, searchVllmModels,
+  getExl3ModelCollection, getHfModelBranches, getRadFiles, searchRadianceModels, searchVllmModels,
 } from '../../infrastructure/lib/huggingface.js';
 import { cannotChat, type ModelProvider } from '../lib/model-registry.js';
 
@@ -146,25 +146,28 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
       const appType = queryText(req, 'appType');
       const results = appType === 'tabbyapi'
         ? await getExl3ModelCollection(q)
-        : appType === 'vllm' || appType === 'radiance' ? await searchVllmModels(q) : await searchHfModels(q, { limit: 20 });
+        : appType === 'radiance' ? await searchRadianceModels(q)
+          : appType === 'vllm' ? await searchVllmModels(q) : await searchHfModels(q, { limit: 20 });
       res.json(results);
     } catch (err) {
       res.status(failedWith(err)).json({ error: messageOf(err) });
     }
   }));
 
-  router.get('/hf-branches', asyncRoute(async (req, res) => {
+  const ofModelRepo = (read: (repo: string, token: string | undefined) => Promise<unknown>) => asyncRoute(async (req, res) => {
     try {
       const repo = queryText(req, 'repo');
       if (!repo) return res.status(400).json({ error: 'repo is required' });
-      const user = userOf(req);
-      const resolved = await credentialService.resolveCredentials(user.id, 'huggingface');
-      const branches = await getHfModelBranches(repo, resolved.env.HF_TOKEN);
-      res.json(branches);
+      const resolved = await credentialService.resolveCredentials(userOf(req).id, 'huggingface');
+      res.json(await read(repo, resolved.env.HF_TOKEN));
     } catch (err) {
       res.status(failedWith(err)).json({ error: statusOf(err) === 404 ? `Model not found: ${queryText(req, 'repo') ?? ''}` : messageOf(err) });
     }
-  }));
+  });
+
+  router.get('/rad-files', ofModelRepo(getRadFiles));
+
+  router.get('/hf-branches', ofModelRepo(getHfModelBranches));
 
   return router;
 }

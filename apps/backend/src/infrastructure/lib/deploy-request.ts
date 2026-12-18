@@ -45,7 +45,7 @@ const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } 
   tabbyImageTag: 'text', tabbyCacheMode: CACHE_MODES, tabbyMaxSeqLen: 'number', tabbyMaxBatchSize: 'number',
   tabbyReasoning: 'flag', tabbyToolFormat: TOOL_FORMATS, tabbyInlineModelLoading: 'flag', tabbyDisableAuth: 'flag',
   tabbyMemoryLimit: 'text', tabbyShmSize: 'text', tabbyCpuLimit: 'text', tabbyExtraEnv: 'text',
-  radianceModel: 'text', radianceGpuCount: 'number', radianceHfToken: 'text', radianceCachePvc: 'text', radianceMaxModelLen: 'number',
+  radianceModel: 'text', radianceFile: 'text', radianceGpuCount: 'number', radianceHfToken: 'text', radianceCachePvc: 'text', radianceMaxModelLen: 'number',
   radianceKvCacheDtype: RADIANCE_KV_DTYPES, radianceMaxNumSeqs: 'number',
   searxngSecretKey: 'text', searxngEngines: 'text', crawl4aiApiToken: 'text', crawl4aiMemoryLimit: 'text', crawl4aiShmSize: 'text',
   gitappEnv: 'text', webuiEnableWebSearch: 'flag', webuiWebSearchEngine: SEARCH_ENGINES, webuiWebSearchApiKey: 'text', appSettings: 'textRecord',
@@ -125,13 +125,15 @@ export function pinnedBuildRefusal(appType: unknown, fields: Record<string, unkn
   return undefined;
 }
 
-const SERVED_MODEL: Record<string, { field: string; label: string }> = { vllm: { field: 'vllmModel', label: 'vLLM' }, tabbyapi: { field: 'tabbyModel', label: 'TabbyAPI' }, radiance: { field: 'radianceModel', label: 'Radiance' } };
+const SERVED_MODEL: Record<string, { field: string; label: string; file?: string }> = { vllm: { field: 'vllmModel', label: 'vLLM' }, tabbyapi: { field: 'tabbyModel', label: 'TabbyAPI' }, radiance: { field: 'radianceModel', label: 'Radiance', file: 'radianceFile' } };
 
 export function unnamedModelRefusal(appType: unknown, fields: Record<string, unknown>): string | undefined {
   const served = typeof appType === 'string' ? SERVED_MODEL[appType] : undefined;
   if (!served) return undefined;
-  const model = fields[served.field];
-  return typeof model === 'string' && model.trim() !== '' ? undefined : `name the model ${served.label} serves: Koala deploys no model it was not told`;
+  const named = (field: string) => typeof fields[field] === 'string' && (fields[field] as string).trim() !== '';
+  if (!named(served.field)) return `name the model ${served.label} serves: Koala deploys no model it was not told`;
+  if (served.file && !named(served.file)) return `name the .rad file ${served.label} serves: Koala deploys no model it was not told`;
+  return undefined;
 }
 
 export function deployRequestOf(fields: Record<string, unknown>): DeployRequest {

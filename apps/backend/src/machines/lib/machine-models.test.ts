@@ -73,7 +73,12 @@ describe('machine model cache helpers', () => {
       dep({ id: 'd3', name: 'qwen-gone', goneFromCluster: '2026-12-15T00:00:00Z' }),
       dep({ id: 'd4', name: 'other-box', clusterId: 'machine-other' }),
       dep({ id: 'd5', name: 'rad-qwen', appType: 'radiance', vllmModel: '', radianceModel: 'Qwen/Qwen3-32B-FP8' }),
+      dep({ id: 'd6', name: 'rad-iq2', appType: 'radiance', vllmModel: '', radianceModel: 'StillDeadcode/qwen3.8-27b-iqr-v4', radianceFile: 'qwen3.8-27b-iq2r-v4.rad' }),
+      dep({ id: 'd7', name: 'rad-iq4', appType: 'radiance', vllmModel: '', radianceModel: 'StillDeadcode/qwen3.8-27b-iqr-v4', radianceFile: 'qwen3.8-27b-iq4r-v4.rad' }),
     ];
+    expect(appsUsingModel(deployments, 'desk', 'radiance-model-cache', 'stilldeadcode-qwen3-8-27b-iqr-v4-qwen3-8-27b-iq2r-v4-rad')).toEqual([
+      { id: 'd6', name: 'rad-iq2', appType: 'radiance', model: 'StillDeadcode/qwen3.8-27b-iqr-v4' },
+    ]);
     expect(appsUsingModel(deployments, 'desk', 'vllm-model-cache', 'amd-qwen3-8-27b-quark-awq-mxfp4')).toEqual([
       { id: 'd1', name: 'qwen-a', appType: 'vllm', model: 'amd/Qwen3.8-27B-Quark-AWQ-MXFP4' },
       { id: 'd2', name: 'qwen-b', appType: 'vllm', model: 'amd/Qwen3.8-27B-Quark-AWQ-MXFP4' },
