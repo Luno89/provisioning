@@ -35,6 +35,8 @@ MONGOMS_DOWNLOAD_DIR="$HOME/.cache/mongodb-binaries" MONGOMS_VERSION=8.0.38 node
 echo "Generating CDKTF's provider bindings"
 (cd packages/cdktf-infra && npx cdktf get)
 
+git config core.hooksPath .githooks
+
 mkdir -p apps/backend/data
 [ -f apps/backend/.env ] || cp apps/backend/.env.example apps/backend/.env
 echo "Writing the platform keys apps/backend/.env lacks"

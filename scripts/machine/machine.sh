@@ -1,6 +1,7 @@
 #!/bin/sh
 
 KOALA_URL="__KOALA_URL__"
+# ── DUPLICATED, KNOWINGLY ── scripts/lib/node.sh installs the same pinned Node.js on a dev box; this file is fetched and run on its own. This file wins.
 NODE_VERSION=22.23.4
 NODE_SHA256_LINUX_X64=b8492284c76a54baf58d61668dd0e41ee0fc98adabf9503d30f05d08f55b4406
 NODE_SHA256_LINUX_ARM64=f7a1e486dbc8b286847815b477d4fb5e9fb963ed4489c3e1588853d685f589f9

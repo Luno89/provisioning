@@ -2104,6 +2104,10 @@
         {
           "file": "scripts/machine/machine.sh",
           "pattern": "NODE_VERSION=([0-9.]+)"
+        },
+        {
+          "file": "scripts/lib/node.sh",
+          "pattern": "NODE_VERSION=([0-9.]+)"
         }
       ],
       "shaUses": [
@@ -2126,6 +2130,16 @@
           "file": "scripts/machine/machine.sh",
           "pattern": "NODE_SHA256_DARWIN_X64=([0-9a-f]{64})",
           "arch": "darwin-x64"
+        },
+        {
+          "file": "scripts/lib/node.sh",
+          "pattern": "NODE_SHA256_LINUX_X64=([0-9a-f]{64})",
+          "arch": "linux-x64"
+        },
+        {
+          "file": "scripts/lib/node.sh",
+          "pattern": "NODE_SHA256_LINUX_ARM64=([0-9a-f]{64})",
+          "arch": "linux-arm64"
         }
       ],
       "released": "2026-10-21T10:02:31Z"
