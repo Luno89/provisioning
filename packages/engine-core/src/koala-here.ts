@@ -12,4 +12,7 @@ export function koalaHeldOf(text: string): KoalaHeld | undefined {
   return instanceId ? { instanceId, ...(installId ? { installId } : {}), ...(installId && readyAt ? { readyAt } : {}) } : undefined;
 }
 
+export const koalaHereText = (held: KoalaHeld): string =>
+  `${[held.instanceId, ...(held.installId ? [held.installId, ...(held.readyAt ? [held.readyAt] : [])] : [])].join(' ')}\n`;
+
 export const koalaHereFile = (env: NodeJS.ProcessEnv = process.env): string => path.join(env.XDG_DATA_HOME || path.join(os.homedir(), '.local', 'share'), 'koala', 'koala-here');

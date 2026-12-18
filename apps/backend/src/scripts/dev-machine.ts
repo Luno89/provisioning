@@ -31,13 +31,22 @@ export interface DevMachineLeft {
 
 export const devMachineReady = (left: DevMachineLeft, rootUrl: string): boolean => left.machineRoot === rootUrl && left.service && left.k3s && left.koalaReady;
 
-const joinedHere = async (rootUrl: string): Promise<boolean> => {
-  const config = await readFile(join(CONFIG, 'machine.json'), 'utf8').then((text) => JSON.parse(text) as { rootUrl?: unknown }).catch(ignore('a computer with no machine file has not joined yet'));
-  const service = (await access(SERVICE).then(() => true).catch(ignore('a computer whose join stopped before its service was installed has not finished joining'))) ?? false;
-  const k3s = (await access(K3S_KUBECONFIG).then(() => true).catch(ignore('a computer whose join stopped before k3s was installed has not finished joining'))) ?? false;
-  const held = await readFile(koalaHereFile(), 'utf8').then(koalaHeldOf).catch(ignore('a computer whose agent never started putting Koala on it holds no Koala yet'));
+export interface JoinPlaces {
+  machineFile: string;
+  service: string;
+  kubeconfig: string;
+  koalaHere: string;
+}
+
+export const joinedAt = (places: JoinPlaces) => async (rootUrl: string): Promise<boolean> => {
+  const config = await readFile(places.machineFile, 'utf8').then((text) => JSON.parse(text) as { rootUrl?: unknown }).catch(ignore('a computer with no machine file has not joined yet'));
+  const service = (await access(places.service).then(() => true).catch(ignore('a computer whose join stopped before its service was installed has not finished joining'))) ?? false;
+  const k3s = (await access(places.kubeconfig).then(() => true).catch(ignore('a computer whose join stopped before k3s was installed has not finished joining'))) ?? false;
+  const held = await readFile(places.koalaHere, 'utf8').then(koalaHeldOf).catch(ignore('a computer whose agent never started putting Koala on it holds no Koala yet'));
   return devMachineReady({ machineRoot: config?.rootUrl, service, k3s, koalaReady: Boolean(held?.readyAt) }, rootUrl);
 };
+
+const joinedHere = joinedAt({ machineFile: join(CONFIG, 'machine.json'), service: SERVICE, kubeconfig: K3S_KUBECONFIG, koalaHere: koalaHereFile() });
 const urlsOfDev = async (): Promise<Record<string, string> | undefined> => readFile(join(DATA, 'urls.env'), 'utf8').then(readEnvFile).catch(ignore('a dev stack with no urls written yet has not started, so nothing joined it'));
 
 export interface RootAsked {
