@@ -1,11 +1,11 @@
 export const SHARED_MODEL = {
-  app: 'TabbyAPI',
-  appType: 'tabbyapi',
+  app: 'Radiance',
+  appType: 'radiance',
   name: 'shared-model',
-  model: 'turboderp/Qwen3.5-9B-exl3',
-  revision: '4.00bpw',
+  model: 'StillDeadcode/minicpm5-2b-iq8r',
+  file: 'minicpm5-2b-iq8r.rad',
   gpus: 1,
-  gpuVendor: 'nvidia',
+  gpuVendor: 'amd',
   provisionedBy: 'test:model-live',
 } as const;
 

@@ -11,6 +11,7 @@ import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { noAppHoldsAGpu } from './lib/gpus-free.js';
 import { tabbyTokens } from './lib/tabby-tokens.js';
+import { forwardedServer, generationTokensOf, servedMetrics } from './lib/served-tokens.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { liveSteps, type LiveSteps } from './lib/live-steps.js';
 import { destroyFailed, leftByV1Live, v1LiveName } from './lib/v1-live-apps.js';
@@ -48,11 +49,6 @@ async function destroyLeftovers(api: AxiosInstance, clusterId: string): Promise<
   return left.map((app) => app.name);
 }
 
-async function vllmTokens(port: number): Promise<number> {
-  const metrics = await axios.get(`http://127.0.0.1:${port}/metrics`, { proxy: false, responseType: 'text' });
-  return String(metrics.data).split('\n').filter((line) => line.startsWith('vllm:generation_tokens_total')).reduce((sum, line) => sum + Number(line.split(' ').at(-1)), 0);
-}
-
 interface Served {
   app: 'vLLM' | 'TabbyAPI';
   appType: 'vllm' | 'tabbyapi';
@@ -88,11 +84,8 @@ const VLLM: Served = {
     await page.getByLabel(/^GPU Memory Utilization/).fill('0.5');
   },
   generated: async (namespace) => {
-    const services = JSON.parse(await devKubectl(namespace, 'get', 'services', '-o', 'json')) as { items: { metadata: { name: string }; spec: { ports: { port: number }[] } }[] };
-    const service = services.items.find((entry) => entry.spec.ports.some((port) => port.port === 8000));
-    assert.ok(service, `no service on port 8000 in ${namespace}`);
-    const forward = await devPortForward(namespace, `svc/${service.metadata.name}`, `${LOCAL_PORT}:8000`);
-    return { tokens: () => vllmTokens(LOCAL_PORT), stop: () => { forward.stop(); } };
+    const forward = await forwardedServer(namespace, 8000, LOCAL_PORT);
+    return { tokens: async () => generationTokensOf(await servedMetrics(LOCAL_PORT)), stop: forward.stop };
   },
   window: async () => ((await axios.get(`http://127.0.0.1:${LOCAL_PORT}/v1/models`, { proxy: false })).data as { data: { max_model_len?: number }[] }).data[0]?.max_model_len,
 };

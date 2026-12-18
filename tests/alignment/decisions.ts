@@ -840,7 +840,16 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-05T00:04', text: 'no sorry 2 is what I was intending' },
       { at: '2026-12-10T17:05', text: 'Sounds like we don\'t need it, so thats fine' },
     ],
-    reading: 'model-live provisions the shared model from nothing: TabbyAPI serving the pinned model on this machine\'s GPU, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why. While no suite on ship needs a model, model-live is off ship (owner, 2026-12-10), since v1-live already deploys vLLM and TabbyAPI on the GPU, makes the model the default and has a Koala chat answer from it; the first suite that declares it needs a model brings model-live back onto ship ahead of it.',
+    reading: 'model-live provisions the shared model from nothing: the model server and model shared-model-radiance names, on this machine\'s GPU, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why. While no suite on ship needs a model, model-live is off ship (owner, 2026-12-10), since v1-live already deploys vLLM and TabbyAPI on the GPU, makes the model the default and has a Koala chat answer from it; the first suite that declares it needs a model brings model-live back onto ship ahead of it.',
+  },
+  {
+    id: 'shared-model-radiance',
+    subject: 'Which model server and model the shared model is, on a machine with AMD GPUs',
+    terms: ['shared model', 'radiance', 'minicpm'],
+    words: [
+      { at: '2026-12-18T16:43', answering: 'For the soak\'s shared model on AMD, should it be Radiance with MiniCPM5 2B, or vLLM on ROCm?', text: 'use radiance with minicpm for the shared model, and that all sounds alright, we should probably run through dev locally and make sure we don\'t see anything breaking,' },
+    ],
+    reading: 'The shared model model-live provisions is Radiance serving StillDeadcode/minicpm5-2b-iq8r (its minicpm5-2b-iq8r.rad file) on one AMD GPU, deployed with what the wizard sends, made the default, and proven to answer by Radiance\'s own count of the tokens it generated. It replaces TabbyAPI, which runs only on NVIDIA GPUs.',
   },
   {
     id: 'empty-turn-asked-again',
