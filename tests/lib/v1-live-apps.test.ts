@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { destroyFailed, leftByV1Live, v1LiveName } from './v1-live-apps.js';
+import { destroyFailed, leftByV1Live, notFresh, v1LiveName } from './v1-live-apps.js';
 
 const NOW = Date.UTC(2026, 11, 16, 12);
 const MACHINE = 'machine-m1';
@@ -35,6 +35,32 @@ describe('the apps an earlier v1-live run left on this machine', () => {
       app(`v1-0${(NOW - 60_000).toString(36)}`, 'vllm'),
     ];
     expect(leftByV1Live(owners, MACHINE, NOW)).toEqual([]);
+  });
+});
+
+describe('whether the Koala v1-live signs in to is fresh, as npm run dev:reset leaves it', () => {
+  const shared = { id: 'd-shared', name: 'shared-model', model: 'StillDeadcode/minicpm5-2b-iq8r' };
+
+  it('is fresh with no default model and no app of the owner\'s on this machine but what an earlier v1-live run left', () => {
+    const leftover = app(v1LiveName('vllm', NOW - 60_000), 'vllm');
+    expect(notFresh({ defaultModelId: null, models: [], apps: [leftover, app('elsewhere', 'odoo', 'machine-other')], clusterId: MACHINE, now: NOW })).toBeUndefined();
+  });
+
+  it('is not fresh with a default model, naming it and how to start over', () => {
+    expect(notFresh({ defaultModelId: 'd-shared', models: [shared], apps: [], clusterId: MACHINE, now: NOW }))
+      .toBe('this Koala already has a default model (shared-model, serving StillDeadcode/minicpm5-2b-iq8r), so it never asks for a first model; v1 starts from a fresh Koala: npm run dev:reset');
+    expect(notFresh({ defaultModelId: 'openrouter:gone', models: [], apps: [], clusterId: MACHINE, now: NOW }))
+      .toBe('this Koala already has a default model (openrouter:gone), so it never asks for a first model; v1 starts from a fresh Koala: npm run dev:reset');
+  });
+
+  it('is not fresh with apps of the owner\'s on this machine, naming them', () => {
+    expect(notFresh({ defaultModelId: null, models: [], apps: [{ ...app('shared-model', 'radiance'), status: 'running' }, app('my-odoo', 'odoo')], clusterId: MACHINE, now: NOW }))
+      .toBe(`this Koala already has apps of the owner's on ${MACHINE} (shared-model, running; my-odoo, running); v1 starts from a fresh Koala: npm run dev:reset`);
+  });
+
+  it('names both when both are there', () => {
+    expect(notFresh({ defaultModelId: 'd-shared', models: [shared], apps: [app('shared-model', 'radiance')], clusterId: MACHINE, now: NOW }))
+      .toBe(`this Koala already has a default model (shared-model, serving StillDeadcode/minicpm5-2b-iq8r), so it never asks for a first model, and apps of the owner's on ${MACHINE} (shared-model, running); v1 starts from a fresh Koala: npm run dev:reset`);
   });
 });
 

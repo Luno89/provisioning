@@ -1,4 +1,4 @@
-import { usableVendors, type GpuVendor, type MachineGpu } from '@koala/engine-core/machine-gpus';
+import { GPU_VENDOR_LABELS, usableVendors, type GpuVendor, type MachineGpu } from '@koala/engine-core/machine-gpus';
 import type { WizardData } from '../../apps/frontend/src/features/infrastructure/lib/wizard-defaults';
 
 export const SHARED_MODEL_NAME = 'shared-model';
@@ -34,9 +34,16 @@ const RUNS_ON = 'the shared model runs on an NVIDIA GPU (TabbyAPI) or an AMD GPU
 export function sharedModelOf(gpus: readonly MachineGpu[] | undefined): SharedModel | { why: string } {
   if (!gpus) return { why: 'the machine has not reported its GPUs, so which model server runs on them is not known: its agent is from before GPUs were reported, or it has not connected since' };
   if (gpus.length === 0) return { why: `the machine reports no GPU, and ${RUNS_ON}` };
-  const [vendor] = usableVendors(gpus);
-  if (!vendor) return { why: `the machine reports no GPU a pod can be given (${gpus.map((gpu) => `${gpu.count} × ${gpu.model}, not usable yet`).join('; ')}), and ${RUNS_ON}` };
-  return SHARED_MODELS[vendor];
+  const vendors = usableVendors(gpus);
+  const [first] = vendors;
+  if (!first) return { why: `the machine reports no GPU a pod can be given (${gpus.map((gpu) => `${gpu.count} × ${gpu.model}, not usable yet`).join('; ')}), and ${RUNS_ON}` };
+  if (vendors.length === 1) return SHARED_MODELS[first];
+  const usable = gpus.filter((gpu) => gpu.runtime && gpu.count > 0);
+  const unmeasured = usable.find((gpu) => !(gpu.memoryMiB > 0));
+  if (unmeasured) return { why: `the machine reports usable ${vendors.map((vendor) => GPU_VENDOR_LABELS[vendor]).join(' and ')} GPUs, and the shared model runs on the vendor whose GPUs have the most memory, but its ${unmeasured.model} reports none` };
+  const memoryOf = (vendor: GpuVendor): number => usable.filter((gpu) => gpu.vendor === vendor).reduce((sum, gpu) => sum + gpu.memoryMiB * gpu.count, 0);
+  const most = vendors.reduce((best, next) => (memoryOf(next) > memoryOf(best) ? next : best));
+  return SHARED_MODELS[most];
 }
 
 export function sharedModelWizard(shared: SharedModel): Partial<WizardData> {

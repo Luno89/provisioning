@@ -14,7 +14,7 @@ import { forwardedServer, generationTokensOf, servedMetrics, sharedModelGenerate
 import { SHARED_MODELS, sharedModelOf, type SharedModel } from './lib/shared-model.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { liveSteps, type LiveSteps } from './lib/live-steps.js';
-import { destroyFailed, leftByV1Live, v1LiveName } from './lib/v1-live-apps.js';
+import { destroyFailed, leftByV1Live, notFresh, v1LiveName } from './lib/v1-live-apps.js';
 
 const BEGAN = Date.now();
 const LOCAL_PORT = 19124;
@@ -335,6 +335,14 @@ async function main(): Promise<void> {
     const { page } = watching;
 
     steps.dependent('signs-in', 'the owner signs in on root\'s page and lands on their own Koala, signed in through root', async () => {
+      const stale = notFresh({
+        defaultModelId: ((await api.get('/api/models/default')).data as { defaultModelId: string | null }).defaultModelId,
+        models: (await api.get('/api/models')).data as { id: string; name: string; model: string }[],
+        apps: await mine(api),
+        clusterId,
+        now: Date.now(),
+      });
+      assert.equal(stale, undefined, stale);
       const signIn = devOwnerSignIn();
       email = signIn.email;
       const { password } = signIn;
