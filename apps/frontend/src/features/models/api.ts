@@ -10,9 +10,10 @@ export interface HfModelSize {
 
 export interface ModelSearchResult {
   id: string
-  downloads: number
+  downloads?: number
   likes?: number
   pipeline?: string
+  lastModified?: string
 }
 
 /** ── DUPLICATED, KNOWINGLY ── `RadFile` in apps/backend/src/infrastructure/lib/huggingface.ts is the authority. */

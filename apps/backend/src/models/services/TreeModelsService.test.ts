@@ -1,25 +1,9 @@
 import { describe, it, expect, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import type { PlacedNode, Procedure } from '@koala/agent-engine/procedure';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { seedTreeTypes } from '../../projects/lib/tree-types.js';
-import type { ModelProvider } from '../lib/model-registry.js';
-import type { TreeAgent } from '../lib/tree-models.js';
 import { TreeModelsService, treeAgentsFrom, type TreeModelsDeps } from './TreeModelsService.js';
-
-const node = (id: string, kind: string, settings: Record<string, unknown> = {}): PlacedNode =>
-  ({ id, kind, settings, position: [0, 0] }) as unknown as PlacedNode;
-const proc = (nodes: PlacedNode[]): Procedure => ({ id: 'p', name: 'p', describe: '', nodes, groups: [] }) as unknown as Procedure;
-
-const agents: Record<string, TreeAgent> = {
-  grove: { slug: 'grove', name: 'Grove', procedure: proc([node('work', 'fan-out', { agent: 'grove-leaf' }), node('judge', 'fan-out', { agent: 'leaf-judge' }), node('plan', 'fan-out', { agent: 'planner' })]) },
-  'grove-leaf': { slug: 'grove-leaf', name: 'Grove leaf', procedure: proc([node('do', 'delegate', { agent: 'executor' })]) },
-  executor: { slug: 'executor', name: 'Executor', describe: 'Does the tasks', endpointId: 'tabby', procedure: proc([node('where', 'where-it-runs'), node('m', 'call-model')]) },
-  'leaf-judge': { slug: 'leaf-judge', name: 'Leaf judge', procedure: proc([node('m', 'choose-model'), node('c', 'call-model')]) },
-  planner: { slug: 'planner', name: 'Planner', endpointId: 'machine:dev-1:gemini', procedure: proc([node('m', 'call-model')]) },
-};
-
-const providers = [{ id: 'tabby', name: 'Tabby' }, { id: 'vllm', name: 'vLLM' }] as ModelProvider[];
+import { proc, treeAgents as agents, treeMachinesOf, treeProviders as providers } from '../testing/tree-models-fixtures.js';
 
 const setUp = async (extra: Partial<TreeModelsDeps> = {}) => {
   const db = memoryDatabase();
@@ -36,15 +20,7 @@ const setUp = async (extra: Partial<TreeModelsDeps> = {}) => {
     store: db.projects,
     models,
     agentOf: async (_owner, slug) => agents[slug],
-    machines: async (owner) => owner === 'u1' ? [{
-      id: 'dev-1',
-      name: 'OZ-001',
-      online: false,
-      agents: [
-        { id: 'antigravity', title: 'Antigravity', state: 'ready' },
-        { id: 'gemini', title: 'Gemini CLI', state: 'missing', reason: 'Google refuses personal sign-ins' },
-      ],
-    }] as never : [],
+    machines: treeMachinesOf,
     now: () => 'now',
     ...extra,
   });

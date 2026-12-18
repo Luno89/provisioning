@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { getModelRateLimiterSnapshot, type ModelRateLimitBucketSnapshot } from '@koala/agent-engine'
-import type { HfModelSearchResult, RadFile as BackendRadFile } from '../../../../backend/src/infrastructure/lib/huggingface'
+import type { HfModelSearchResult, RadianceModelFound, RadFile as BackendRadFile } from '../../../../backend/src/infrastructure/lib/huggingface'
 import { type ModelProvider, type ModelSearchResult, type ModelTraffic, type RadFile,type ToolCallParserChoice, type ToolCallParserPick, getDefaultModel, getModelTraffic, listModels, listToolCallParsers, pickToolCallParser, setDefaultModel, setGlobalModelOverride } from './api'
 import { toolCallParsersOn } from '../../test/backend/tool-calling'
 import { toolCallParsersRouter } from '../../../../backend/src/models/routes/tool-call-parsers'
@@ -47,6 +47,7 @@ expectTypeOf<Wire<ModelRateLimitBucketSnapshot>>().toExtend<ModelTraffic>()
 expectTypeOf<Wire<ParserPick>>().toExtend<ToolCallParserPick>()
 expectTypeOf<Wire<BackendRadFile>>().toExtend<RadFile>()
 expectTypeOf<Wire<HfModelSearchResult>>().toExtend<ModelSearchResult>()
+expectTypeOf<Wire<RadianceModelFound>>().toExtend<ModelSearchResult>()
 
 describe('the tool call parsers the deploy wizard and an app\'s settings show, against the real routes', () => {
   it('lists every parser Koala seeded for the target server image, each with its label', async () => {

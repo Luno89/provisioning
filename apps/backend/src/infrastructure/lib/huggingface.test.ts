@@ -25,12 +25,12 @@ describe('the bytes of a model\'s weights', () => {
 });
 
 describe('the models Radiance serves, StillDeadcode\'s .rad files', () => {
-  it('lists every StillDeadcode repository holding a .rad file, whatever it does, most downloaded first, with what it does', async () => {
+  it('lists every StillDeadcode repository holding a .rad file, whatever it does, last updated first, with what it does and when, and no download count Hugging Face does not keep for them', async () => {
     huggingFace.use(...radianceModelsServing([MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1]));
     expect(await searchRadianceModels('')).toEqual([
-      { id: QWEN3_8_27B_IQR_V4.repo, downloads: 900, likes: 1, tags: ['image-text-to-text'], pipeline: 'image-text-to-text' },
-      { id: MINICPM5_2B.repo, downloads: 120, likes: 1, tags: ['text-generation'], pipeline: 'text-generation' },
-      { id: QWEN_IMAGE_2_1.repo, downloads: 40, likes: 1, tags: ['text-to-image'], pipeline: 'text-to-image' },
+      { id: QWEN3_8_27B_IQR_V4.repo, likes: 1, tags: ['image-text-to-text'], pipeline: 'image-text-to-text', lastModified: '2026-12-14T17:03:21.000Z' },
+      { id: QWEN_IMAGE_2_1.repo, likes: 1, tags: ['text-to-image'], pipeline: 'text-to-image', lastModified: '2026-12-10T08:40:00.000Z' },
+      { id: MINICPM5_2B.repo, likes: 1, tags: ['text-generation'], pipeline: 'text-generation', lastModified: '2026-11-30T09:12:44.000Z' },
     ]);
   });
 

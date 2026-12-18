@@ -233,14 +233,14 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
       }
     });
 
-    it('offers Radiance StillDeadcode\'s .rad models alone, whatever each does, and says what each does', async () => {
+    it('offers Radiance StillDeadcode\'s .rad models alone, whatever each does, last updated first, with what each does and when it was updated and no download count', async () => {
       const seen: string[] = [];
       hf.use(...radianceModelsServing([MINICPM5_2B, QWEN_IMAGE_2_1], seen));
       expect((await call('/search?q=&appType=radiance')).data).toEqual([
-        { id: MINICPM5_2B.repo, downloads: 120, likes: 1, tags: ['text-generation'], pipeline: 'text-generation' },
-        { id: QWEN_IMAGE_2_1.repo, downloads: 40, likes: 1, tags: ['text-to-image'], pipeline: 'text-to-image' },
+        { id: QWEN_IMAGE_2_1.repo, likes: 1, tags: ['text-to-image'], pipeline: 'text-to-image', lastModified: QWEN_IMAGE_2_1.lastModified },
+        { id: MINICPM5_2B.repo, likes: 1, tags: ['text-generation'], pipeline: 'text-generation', lastModified: MINICPM5_2B.lastModified },
       ]);
-      expect(seen).toEqual(['?author=StillDeadcode&full=true&sort=downloads&direction=-1&limit=1000']);
+      expect(seen).toEqual(['?author=StillDeadcode&full=true&sort=lastModified&direction=-1&limit=1000']);
     });
 
     it('lists the .rad files of a Radiance model with their sizes, with the person\'s token', async () => {

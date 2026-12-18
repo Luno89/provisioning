@@ -128,23 +128,12 @@ async function main(): Promise<void> {
     assert.ok(agent, `this machine reports no Antigravity among ${here.agents.map((entry) => entry.id).join(', ') || 'no agents'}`);
     const method = agent.signIn?.find((entry) => entry.name === ANTIGRAVITY.signIn);
     assert.ok(method, `Antigravity offers no "${ANTIGRAVITY.signIn}" among ${JSON.stringify(agent.signIn ?? [])}`);
-    const chosenAt = Date.now();
     const chose = await api.put(`/api/mesh/local-agents/${encodeURIComponent(machineId)}/agents/${ANTIGRAVITY.id}/sign-in`, { method: method.id });
     assert.equal(chose.status, 200, `choosing the sign-in answered ${chose.status}: ${JSON.stringify(chose.data)}`);
-    await until('Antigravity ready, checked with the chosen sign-in', async () => {
-      const now = (await devices(api)).find((device) => device.id === machineId);
-      const found = now?.agents.find((entry) => entry.id === ANTIGRAVITY.id);
-      if (now?.agentSignIns[ANTIGRAVITY.id] !== method.id) return waiting('the machine has not recorded the choice');
-      if (!now.agentsAt || Date.parse(now.agentsAt) <= chosenAt) return waiting('the machine has not reported its agents since the choice');
-      if (found?.state === 'ready' && !found.noSession) return true;
-      return waiting(`Antigravity is ${found?.state ?? 'gone'}${found?.noSession ? `: ${found.noSession}` : ''}`);
-    }, async () => {
-      const found = (await devices(api)).find((device) => device.id === machineId)?.agents.find((entry) => entry.id === ANTIGRAVITY.id);
-      return found?.state === 'not-answering' ? `Antigravity does not answer: ${found.reason ?? 'no reason given'}` : undefined;
-    });
-    console.log(`    the machine signs Antigravity in with ${method.id}`);
+    assert.equal((chose.data as Device).agentSignIns[ANTIGRAVITY.id], method.id, `the choice was not recorded: ${JSON.stringify(chose.data)}`);
+    console.log(`    the machine checks Antigravity again with ${method.id}; the run below starts at once and waits for that check`);
 
-    console.log('[5] a chat run by Antigravity on this machine, in auto mode, gets an answer');
+    console.log('[5] a chat run by Antigravity on this machine, started right after the choice and in auto mode, waits for its check and gets an answer');
     const agyChat = await api.post('/api/conversations', { title: 'radiance-agy-live asks Antigravity' });
     assert.ok(agyChat.status < 300, `making a chat answered ${agyChat.status}: ${JSON.stringify(agyChat.data)}`);
     const agyChatId = (agyChat.data as { id: string }).id;

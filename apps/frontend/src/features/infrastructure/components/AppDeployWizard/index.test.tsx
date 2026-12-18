@@ -295,7 +295,7 @@ describe('picking a StillDeadcode .rad model for Radiance', () => {
 
   beforeEach(() => {
     vi.mocked(modelsApi.useModelSearch).mockReturnValue({
-      data: [{ id: QWEN, downloads: 0, pipeline: 'image-text-to-text' }, { id: IMAGE, downloads: 0, pipeline: 'text-to-image' }], isFetching: false,
+      data: [{ id: QWEN, likes: 1, pipeline: 'image-text-to-text', lastModified: '2026-12-14T17:03:21.000Z' }, { id: IMAGE, likes: 1, pipeline: 'text-to-image', lastModified: '2026-12-10T08:40:00.000Z' }], isFetching: false,
     } as unknown as ReturnType<typeof modelsApi.useModelSearch>);
     useRadFiles.mockImplementation((repo: string) => ({
       data: repo === QWEN
@@ -315,8 +315,9 @@ describe('picking a StillDeadcode .rad model for Radiance', () => {
     const { user, onDeploy } = setup(radeon);
     await walkToModels(user);
     expect(screen.getByText(/Radiance serves StillDeadcode's \.rad models/)).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`${QWEN} · image-text-to-text`))).toBeInTheDocument();
-    expect(screen.getByText(new RegExp(`${IMAGE} · text-to-image`))).toBeInTheDocument();
+    expect(screen.getByText(`${QWEN} · image-text-to-text · updated 2026-12-14`)).toBeInTheDocument();
+    expect(screen.getByText(`${IMAGE} · text-to-image · updated 2026-12-10`)).toBeInTheDocument();
+    expect(screen.queryByText(/downloads/)).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /qwen3\.8-27b-iqr-v4/ }));
     expect(useRadFiles).toHaveBeenLastCalledWith(QWEN, true);
     await user.click(screen.getByRole('button', { name: /qwen3\.8-27b-iq4r-v4\.rad.*17\.2 GB/ }));

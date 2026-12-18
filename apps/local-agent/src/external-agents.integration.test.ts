@@ -7,7 +7,7 @@ import { ExternalAgentSessions, TOOLS_LINE, runOfSession, WAIT_FOR, servesCall, 
 import { LocalMcpServer } from './local-mcp.js';
 import type { AgentScript } from './acp-script-agent.js';
 import { IdleGate } from './idle-gate.js';
-import type { ExternalAgentStepResult } from '@koala/engine-core';
+import type { ExternalAgentStepResult, MachineAgent } from '@koala/engine-core';
 
 const failure = (step: ExternalAgentStepResult): string => (step.state === 'failed' ? step.error : `it did not fail: ${step.state}`);
 
@@ -34,7 +34,7 @@ describe('external agents on a machine', () => {
   it('runs only the agents it was last given', async () => {
     const machineSessions = await machine({ name: 'scripted', version: '1', turns: [{ steps: [{ say: 'ok' }] }] });
     expect(machineSessions.agents()).toEqual(['scripted']);
-    machineSessions.setLaunches({});
+    machineSessions.setLaunches({}, []);
     expect(await machineSessions.step({ key: 'k', agent: 'scripted', op: { kind: 'open', brief: 'go' } })).toEqual({ state: 'failed', error: 'this machine has no agent called scripted', events: [] });
   });
 
@@ -46,8 +46,69 @@ describe('external agents on a machine', () => {
     const opening = sessions.step({ key: 'k', agent: 'scripted', op: { kind: 'open', brief: 'go' } }).finally(() => { answered = true; });
     await new Promise((resolve) => setImmediate(resolve));
     expect(answered).toBe(false);
-    sessions.setLaunches({ scripted: { command: process.execPath, args: ['--import', TSX, AGENT, scriptPath] } });
+    const launch = { command: process.execPath, args: ['--import', TSX, AGENT, scriptPath] };
+    sessions.setLaunches({ scripted: launch }, [{ id: 'scripted', title: 'Scripted', state: 'ready', source: 'by-hand', ...launch }]);
     expect(await opening).toMatchObject({ state: 'ended', events: [{ type: 'text', delta: 'found it' }] });
+  });
+
+  it('waits for an agent being checked, and runs the turn once the check finds it ready', async () => {
+    const scriptPath = path.join(dir, 'script.json');
+    await writeFile(scriptPath, JSON.stringify({ name: 'scripted', version: '1', turns: [{ steps: [{ say: 'checked' }] }] }));
+    const launch = { command: process.execPath, args: ['--import', TSX, AGENT, scriptPath] };
+    sessions = new ExternalAgentSessions({ rootDir: path.join(dir, 'root'), segmentMs: 200 });
+    sessions.setLaunches({}, [{ id: 'scripted', title: 'Scripted', state: 'checking', source: 'by-hand', ...launch }]);
+    const key = 'run-1:node:1';
+    expect(await sessions.step({ key, agent: 'scripted', op: { kind: 'open', brief: 'go' } })).toEqual({ state: 'running', events: [] });
+    sessions.setLaunches({ scripted: launch }, [{ id: 'scripted', title: 'Scripted', state: 'ready', source: 'by-hand', ...launch }]);
+    const texts: string[] = [];
+    let step = await sessions.step({ key, agent: 'scripted', op: { kind: 'continue' } });
+    for (; step.state === 'running'; step = await sessions.step({ key, agent: 'scripted', op: { kind: 'continue' } })) texts.push(...step.events.flatMap((event) => (event.type === 'text' ? [event.delta] : [])));
+    texts.push(...step.events.flatMap((event) => (event.type === 'text' ? [event.delta] : [])));
+    expect(step).toMatchObject({ state: 'ended', stopReason: 'end_turn' });
+    expect(texts.join('')).toBe('checked');
+  });
+
+  describe('a run that reaches the machine while its agent is being checked', () => {
+    const CHECKING: MachineAgent = { id: 'antigravity', title: 'Antigravity', state: 'checking', source: 'found', command: '/usr/bin/antigravity' };
+    const key = 'run-1:node:1';
+    const waiting = async () => {
+      const gate = new IdleGate();
+      sessions = new ExternalAgentSessions({ rootDir: path.join(dir, 'root'), segmentMs: 50, gate });
+      sessions.setLaunches({}, [CHECKING]);
+      expect(await sessions.step({ key, agent: 'antigravity', op: { kind: 'open', brief: 'go' } })).toEqual({ state: 'running', events: [] });
+      expect(sessions.openRuns()).toEqual(['run-1']);
+      expect(gate.busyWith()).toEqual(['a session of antigravity']);
+      return { machineSessions: sessions, gate };
+    };
+    const next = (machineSessions: ExternalAgentSessions) => machineSessions.step({ key, agent: 'antigravity', op: { kind: 'continue' } });
+
+    it('waits for the check, and ends with the reason when the agent the check found cannot run', async () => {
+      const { machineSessions, gate } = await waiting();
+      expect(await next(machineSessions)).toEqual({ state: 'running', events: [] });
+      machineSessions.setLaunches({}, [{ ...CHECKING, state: 'not-answering', reason: 'it exited before it answered' }]);
+      expect(failure(await next(machineSessions))).toBe('Antigravity on this machine is not ready: it exited before it answered');
+      expect(machineSessions.openRuns()).toEqual([]);
+      expect(gate.idle).toBe(true);
+    });
+
+    it('ends asking the person to choose how the agent signs in, when the check found it offers ways and none was chosen', async () => {
+      const { machineSessions } = await waiting();
+      machineSessions.setLaunches({ antigravity: { command: '/usr/bin/antigravity', args: [] } }, [{ ...CHECKING, state: 'ready', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] }]);
+      expect(failure(await next(machineSessions))).toBe('choose how Antigravity signs in on this machine, on My Machines');
+    });
+
+    it('ends saying the agent is gone when the check no longer finds it', async () => {
+      const { machineSessions } = await waiting();
+      machineSessions.setLaunches({}, []);
+      expect(failure(await next(machineSessions))).toBe('this machine has no agent called antigravity');
+    });
+
+    it('stops waiting when the run is cancelled, and lets go of the machine', async () => {
+      const { machineSessions, gate } = await waiting();
+      expect(await machineSessions.step({ key, agent: 'antigravity', op: { kind: 'cancel' } })).toEqual({ state: 'failed', error: 'the run was stopped while antigravity waited for its check to end', events: [] });
+      expect(machineSessions.openRuns()).toEqual([]);
+      expect(gate.idle).toBe(true);
+    });
   });
 
   it('runs a turn in the folder it is given, telling the agent the context once, until the turn ends', async () => {

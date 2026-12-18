@@ -1315,6 +1315,33 @@ export const DECISIONS: Decision[] = [
     reading: 'Radiance\'s picker offers StillDeadcode\'s Hugging Face models, every one with a .rad file whatever it does (chat, images, video, speech, embeddings), and the person picks the file where a repository has several. Koala downloads only that file and points Radiance at it. Its weights are the file\'s size; a chat model\'s context is planned from the config its .rad header carries, and any other model is checked only to fit in its GPUs\' memory. A file in a .rad format the pinned Radiance does not read is refused; a newer Radiance is taken by moving the pin.',
   },
   {
+    id: 'radiance-models-last-updated',
+    subject: 'How Radiance\'s model list is ordered',
+    terms: ['lastModified', 'last updated', 'searchRadianceModels'],
+    words: [
+      { at: '2026-12-18T16:37', answering: 'Hugging Face reports 0 downloads for every StillDeadcode .rad repository, so ordering Radiance\'s model list by downloads means nothing: how should it be ordered?', text: '4- last updated, we should probably look into why the downloads aren\'t showing up' },
+    ],
+    reading: 'Radiance\'s picker lists StillDeadcode\'s .rad models by when each was last updated, newest first, and shows no download count for them. Why Hugging Face reports no downloads for them is to be looked into.',
+  },
+  {
+    id: 'radiance-chat-models-only-for-koala',
+    subject: 'Which Radiance models Koala\'s chats may run on',
+    terms: ['cannotChat', 'translation', 'chat model'],
+    words: [
+      { at: '2026-12-18T16:37', answering: 'Translation models, and every other Radiance model that is not a chat model, are not offered for Koala\'s chats: is that right?', text: '5- yeah if we can\'t use them as koala' },
+    ],
+    reading: 'A Radiance model Koala cannot chat with (translation, images, speech, embeddings and the rest) is deployed and served like any other but is not offered for Koala\'s chats.',
+  },
+  {
+    id: 'run-waits-for-agent-check',
+    subject: 'A run started while its machine agent is being checked',
+    terms: ['checking', 'untilChecked', 'being checked'],
+    words: [
+      { at: '2026-12-18T16:37', answering: 'A run started while its machine agent is being checked (in the seconds after the person chooses a sign-in method on My Machines) is refused with "Antigravity on <machine> is not ready: checking." Should it wait for the check, as a run already waits for an offline machine?', text: 'yeah runs should wait while it\'s checking' },
+    ],
+    reading: 'A run sent to a machine agent that is being checked is taken and waits on the machine until the check ends, with no clock and no count of tries: it goes on when the check finds the agent ready, and ends with the reason when the check finds it cannot run (no adapter, not answering, gone, or a sign-in still to choose). Cancelling the run ends the wait.',
+  },
+  {
     id: 'dynamic-tool-parsers',
     subject: 'How Koala knows a server image\'s tool parsers and picks one for a model',
     terms: ['tool parser', 'cache it once we find it', 'trigger a scan', 'nightly job'],

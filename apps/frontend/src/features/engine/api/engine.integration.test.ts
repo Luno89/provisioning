@@ -167,6 +167,15 @@ describe('a chat, as the chat surface asks for it', () => {
       .rejects.toMatchObject({ response: { status: 409, data: { error: 'This run cannot go to that machine: desk is not connected, so Claude Code cannot answer.', code: 'MACHINE_UNAVAILABLE' } } })
   })
 
+  it('starts a turn on a machine whose agent is still being checked, which waits there for the check to end', async () => {
+    const deviceId = await side!.join('lab', (await side!.accounts.createJoinCode(owner.id)).code)
+    await side!.connect(deviceId)
+    await side!.agents(deviceId, [{ id: 'antigravity', title: 'Antigravity', state: 'checking', source: 'found' }])
+    const conversation = await createChatConversation('While it is checked')
+    const run = await startRun({ agent: 'koala', message: 'hi', conversationId: conversation.id, modelId: `machine:${deviceId}:antigravity` })
+    expect(started).toContainEqual(objectWith({ workflowId: workflowOfRun(run.runId) }))
+  })
+
   it('answers 503 while the engine cannot be reached, with the reason', async () => {
     engine.reachable = false
     await expect(startRun({ agent: 'koala', message: 'hi' })).rejects.toMatchObject({ response: { status: 503, data: { error: anyOf(String) } } })

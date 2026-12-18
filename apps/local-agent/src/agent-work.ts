@@ -61,10 +61,10 @@ function watchAgents(place: AgentPlace, socket: Socket, config: MachineConfig, s
   const discovered = async (): Promise<void> => {
     const settings = await settingsOver(socket);
     const found = await reportAgents(deps, settings,() => place.agentsNotSetUp(), (report, launches) => {
-      sessions.setLaunches(launches);
+      sessions.setLaunches(launches, report.agents);
       socket.emit('agents:found', report);
     });
-    sessions.setLaunches(found.launches);
+    sessions.setLaunches(found.launches, found.agents);
     const ready = found.agents.filter((agent) => agent.state === 'ready').map((agent) => agent.id);
     console.log(`[koala-local-agent] external agents: ${ready.length ? ready.join(', ') : 'none ready'}`);
   };

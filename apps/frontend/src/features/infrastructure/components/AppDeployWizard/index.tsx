@@ -2,7 +2,7 @@ import { TypedTag } from './TypedTag';
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Blocks, Box, Check, ChevronDown, ChevronUp, Database, Layers, Loader2, Package, X, Zap } from 'lucide-react';
-import { useHfModelSize, useModelSearch, useRadFiles, useTabbyImageTags, useHfBranches, useToolCallParsers } from '../../../models';
+import { searchResultLine, useHfModelSize, useModelSearch, useRadFiles, useTabbyImageTags, useHfBranches, useToolCallParsers } from '../../../models';
 import { TagPicker } from './TagPicker';
 import { VllmToolCalling } from '../VllmToolCalling';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
@@ -211,7 +211,7 @@ export default function AppDeployWizard({
         ) : modelSearchResults.length > 0 ? modelSearchResults.map((m) => (
           <button key={m.id} type="button" onClick={() => onSelect(m.id)} className={`px-4 py-3 rounded-lg text-left text-xs border transition-all ${selectedModel === m.id ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
             <div className="font-bold">{m.id.split('/').pop()}</div>
-            <div className="text-[10px] opacity-70">{m.pipeline ? `${m.id} · ${m.pipeline}` : m.id} · {m.downloads.toLocaleString()} downloads</div>
+            <div className="text-[10px] opacity-70">{searchResultLine(m)}</div>
           </button>
         )) : (
           <div className="text-[10px] text-slate-600 italic text-center py-4">No matches — try a different search term.</div>

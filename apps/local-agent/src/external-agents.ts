@@ -1,8 +1,8 @@
 import { mkdir } from 'node:fs/promises';
 import { basename } from 'node:path';
 import {
-  EXTERNAL_SEGMENT_MS,
-  type ExternalAgentAsk, type ExternalAgentStepArgs, type ExternalAgentStepResult, type ExternalAgentWireEvent, type ExternalServedTool, type ExternalToolCall,
+  EXTERNAL_SEGMENT_MS, machineAgentProblem,
+  type ExternalAgentAsk, type MachineAgent, type ExternalAgentStepArgs, type ExternalAgentStepResult, type ExternalAgentWireEvent, type ExternalServedTool, type ExternalToolCall,
 } from '@koala/engine-core';
 import { randomUUID } from 'node:crypto';
 import { insideRoot, modelName, openAcpSession, type AcpLaunch, type AcpSession, type PermissionAnswer } from './acp-session.js';
@@ -81,6 +81,7 @@ interface Opening {
   stop: AbortController;
   workflowId?: string | undefined;
   program: string;
+  waitsFor: () => string;
 }
 
 const isLive = (settled: Live | ExternalAgentStepResult): settled is Live => 'session' in settled;
@@ -122,23 +123,56 @@ export class ExternalAgentSessions {
   private readonly live = new Map<string, Live>();
   private readonly opening = new Map<string, Opening>();
   private launches: ExternalAgentLaunches = {};
+  private reported: readonly MachineAgent[] = [];
+  private readonly reports = new Set<() => void>();
   private looked = false;
   private found: Promise<string | undefined>;
   private find: (failure: string | undefined) => void = () => {};
 
   constructor(private readonly options: ExternalAgentSessionsOptions) {
     this.found = new Promise((resolve) => { this.find = resolve; });
-    if (options.launches) this.setLaunches(options.launches);
+    if (options.launches) this.setLaunches(options.launches, []);
   }
 
   agents(): string[] {
     return Object.keys(this.launches).sort();
   }
 
-  setLaunches(launches: ExternalAgentLaunches): void {
+  setLaunches(launches: ExternalAgentLaunches, agents: readonly MachineAgent[]): void {
     this.launches = { ...launches };
+    this.reported = [...agents];
     this.looked = true;
     this.settle(undefined);
+    for (const heard of [...this.reports]) heard();
+  }
+
+  private checking(agent: string): boolean {
+    return this.reported.some((reported) => reported.id === agent && reported.state === 'checking');
+  }
+
+  private untilChecked(agent: string, signal: AbortSignal): Promise<boolean> {
+    return new Promise((resolve) => {
+      const heard = (): void => {
+        if (!signal.aborted && this.checking(agent)) return;
+        this.reports.delete(heard);
+        signal.removeEventListener('abort', heard);
+        resolve(!signal.aborted);
+      };
+      this.reports.add(heard);
+      signal.addEventListener('abort', heard);
+      heard();
+    });
+  }
+
+  private launchProblem(agent: string, notFound: string | undefined): string | undefined {
+    const reported = this.reported.find((candidate) => candidate.id === agent);
+    const launch = this.launches[agent];
+    const problem = reported ? machineAgentProblem(reported, 'this machine', Boolean(launch?.signIn)) : undefined;
+    if (problem) return problem;
+    if (launch) return undefined;
+    if (notFound) return notFound;
+    const known = this.agents();
+    return `this machine has no agent called ${agent}${known.length ? ` (it has ${known.join(', ')})` : ''}`;
   }
 
   notFound(why: string): void {
@@ -256,12 +290,10 @@ export class ExternalAgentSessions {
   private async open(key: string, agent: string, op: Extract<ExternalAgentStepArgs['op'], { kind: 'open' }>, beat: () => void, workflowId: string | undefined): Promise<ExternalAgentStepResult> {
     if (this.live.has(key) || this.opening.has(key)) return { state: 'failed', error: 'that session is already open on this machine', events: [] };
     const notFound = await this.found;
-    const launch = this.launches[agent];
-    if (!launch && notFound) return { state: 'failed', error: notFound, events: [] };
-    if (!launch) {
-      const known = this.agents();
-      return { state: 'failed', error: `this machine has no agent called ${agent}${known.length ? ` (it has ${known.join(', ')})` : ''}`, events: [] };
-    }
+    const checked = !this.checking(agent);
+    const refused = checked ? this.launchProblem(agent, notFound) : undefined;
+    if (refused) return { state: 'failed', error: refused, events: [] };
+    let waitsFor = checked ? 'the person to sign it in' : 'its check to end';
     const cwd = insideRoot(this.options.rootDir, op.path ?? '.');
     if (!cwd) return { state: 'failed', error: `${op.path} is outside this machine's folder`, events: [] };
     await mkdir(cwd, { recursive: true });
@@ -284,13 +316,20 @@ export class ExternalAgentSessions {
     const mounted = this.options.mcp && served.length ? this.options.mcp.mount(served, KOALA_TOOLS_INSTRUCTIONS) : undefined;
     const stop = new AbortController();
     const release = this.options.gate?.hold(`a session of ${agent}`);
-    const program = basename(launch.command);
+    const program = basename(this.launches[agent]?.command ?? this.reported.find((reported) => reported.id === agent)?.command ?? agent);
     const given = (error: string): ExternalAgentStepResult => {
       mounted?.unmount();
       release?.();
       return { state: 'failed', error, events: [] };
     };
     const begin = async (): Promise<Live | ExternalAgentStepResult> => {
+      if (!checked) {
+        if (!(await this.untilChecked(agent, stop.signal))) return given(`the run was stopped while ${agent} waited for its check to end`);
+        const problem = this.launchProblem(agent, undefined);
+        if (problem) return given(problem);
+        waitsFor = 'the person to sign it in';
+      }
+      const launch = this.launches[agent]!;
       let session: AcpSession;
       try {
         session = await openAcpSession({
@@ -349,9 +388,9 @@ export class ExternalAgentSessions {
     };
     const started = begin();
 
-    const first = await Promise.race([started, waitsForPerson]);
+    const first = checked ? await Promise.race([started, waitsForPerson]) : 'waits';
     if (first !== 'waits') return isLive(first) ? this.segment(first, beat) : first;
-    this.opening.set(key, { agent, live, started, stop, workflowId, program });
+    this.opening.set(key, { agent, live, started, stop, workflowId, program, waitsFor: () => waitsFor });
     this.runsChanged();
     return { state: 'running', events: live.events.splice(0) };
   }
@@ -364,7 +403,7 @@ export class ExternalAgentSessions {
       this.opening.delete(key);
       if (isLive(ended)) return this.step(args, beat);
       this.runsChanged();
-      return { state: 'failed', error: `the run was stopped while ${opening.agent} waited for the person to sign it in`, events: opening.live.events.splice(0) };
+      return { state: 'failed', error: `the run was stopped while ${opening.agent} waited for ${opening.waitsFor()}`, events: opening.live.events.splice(0) };
     }
     const settled = await this.untilStarted(opening, beat, op.kind === 'continue' ? op.within : undefined);
     if (!settled) return { state: 'running', events: opening.live.events.splice(0) };
