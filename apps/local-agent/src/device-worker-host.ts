@@ -12,11 +12,14 @@ export interface TemporalWorkerLike {
   run(): Promise<void>;
   shutdown(): void;
   getState(): string;
+  untilFailed(): Promise<void>;
 }
+
+const FAILED_UNFINISHED = 'its Temporal worker failed and could not finish stopping';
 
 export function runningWorkerOf(worker: TemporalWorkerLike, stop: () => void): RunningWorker {
   return {
-    run: () => worker.run().finally(stop),
+    run: () => Promise.race([worker.run(), worker.untilFailed().then(() => { throw new Error(FAILED_UNFINISHED); })]).finally(stop),
     shutdown: () => {
       stop();
       if (worker.getState() === 'RUNNING') worker.shutdown();

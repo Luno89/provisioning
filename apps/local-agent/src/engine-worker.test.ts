@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NativeConnection, Runtime, Worker } from '@temporalio/worker';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '@koala/engine-core/workflow-owner';
-import { startDeviceWorker, startMachineWorker, type DeviceWorkerOptions } from './engine-worker.js';
+import { startDeviceWorker, startMachineWorker, untilWorkerFailed, type DeviceWorkerOptions } from './engine-worker.js';
 
 interface FakeConnection {
   metadata: Array<Record<string, string>>;
@@ -16,7 +16,7 @@ const temporal = vi.hoisted(() => ({ namespace: async (): Promise<unknown> => ({
 
 vi.mock('@temporalio/worker', () => ({
   Runtime: { install: vi.fn() },
-  Worker: { create: vi.fn(async (options: unknown) => ({ options })) },
+  Worker: { create: vi.fn(async (options: unknown) => ({ options, stateSubject: { subscribe: () => ({ unsubscribe: () => undefined }) } })) },
   NativeConnection: { connect: vi.fn() },
 }));
 
@@ -88,5 +88,28 @@ describe('a machine taking work from its Koala\'s Temporal', () => {
     expect(Runtime.install).toHaveBeenCalledTimes(1);
     expect(Runtime.install).toHaveBeenCalledWith({ workerHeartbeatInterval: 0 });
     expect(order).toEqual(['install:0', 'connect', 'connect']);
+  });
+});
+
+describe('a machine\'s worker failing', () => {
+  const states = () => {
+    const heard: Array<(state: string) => void> = [];
+    let unsubscribed = 0;
+    const worker = { stateSubject: { subscribe: (listener: (state: string) => void) => { heard.push(listener); return { unsubscribe: () => { unsubscribed += 1; } }; } } } as unknown as Worker;
+    return { worker, change: (state: string) => { for (const listener of heard) listener(state); }, unsubscribed: () => unsubscribed };
+  };
+
+  it('is told once the worker turns FAILED, and not for the states before it', async () => {
+    const { worker, change, unsubscribed } = states();
+    let failed = false;
+    const watching = untilWorkerFailed(worker).then(() => { failed = true; });
+    change('RUNNING');
+    change('STOPPING');
+    await new Promise((settled) => setImmediate(settled));
+    expect(failed).toBe(false);
+    change('FAILED');
+    await watching;
+    expect(failed).toBe(true);
+    expect(unsubscribed()).toBe(1);
   });
 });

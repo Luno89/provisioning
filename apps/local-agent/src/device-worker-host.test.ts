@@ -167,8 +167,48 @@ describe('the machine\'s engine worker follows the payload key it is given', () 
 describe('a Temporal worker as the host runs it', () => {
   const temporalWorker = (state: string) => {
     const calls: string[] = [];
-    return { calls, worker: { run: async () => { calls.push('run'); }, shutdown: () => { calls.push('shutdown'); }, getState: () => state } };
+    return { calls, worker: { run: async () => { calls.push('run'); }, shutdown: () => { calls.push('shutdown'); }, getState: () => state, untilFailed: () => new Promise<void>(() => undefined) } };
   };
+
+  const failingWorker = () => {
+    const calls: string[] = [];
+    let state = 'RUNNING';
+    let fail: () => void = () => undefined;
+    const failed = new Promise<void>((done) => { fail = done; });
+    const worker = { run: () => new Promise<void>(() => undefined), shutdown: () => { calls.push('shutdown'); }, getState: () => state, untilFailed: () => failed };
+    return { calls, worker, fail: () => { state = 'FAILED'; fail(); } };
+  };
+
+  it('ends its run once the worker fails, though the SDK never finishes stopping it, as when its token ended', async () => {
+    const { calls, worker, fail } = failingWorker();
+    const running = runningWorkerOf(worker, () => calls.push('stop'));
+    const ran = running.run();
+    fail();
+    await expect(ran).rejects.toThrow('its Temporal worker failed and could not finish stopping');
+    expect(calls).toEqual(['stop']);
+    expect(running.failed()).toBe(true);
+  });
+
+  it('starts a fresh worker on the layer\'s backoff once the one it had failed, with no word from Koala', async () => {
+    const pending: { ms: number; then: () => void }[] = [];
+    const after: After = (ms, then) => { const entry = { ms, then }; pending.push(entry); return () => { pending.splice(pending.indexOf(entry), 1); }; };
+    const workers: ReturnType<typeof failingWorker>[] = [];
+    const lines: string[] = [];
+    const host = new DeviceWorkerHost(async () => {
+      const made = failingWorker();
+      workers.push(made);
+      return runningWorkerOf(made.worker, () => undefined);
+    }, (line) => lines.push(line), after);
+    await host.connected(async () => ({ ring: { current: 'a'.repeat(64) } }));
+    workers[0]!.fail();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(lines).toEqual(['the engine worker stopped: its Temporal worker failed and could not finish stopping', 'the engine worker starts again in 5s']);
+    expect(host.fingerprint).toBeUndefined();
+    pending.shift()!.then();
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(workers).toHaveLength(2);
+    expect(host.fingerprint).toBeDefined();
+  });
 
   it('stops keeping its token fresh when its run ends, and asks a running worker to drain', async () => {
     const { calls, worker } = temporalWorker('RUNNING');
