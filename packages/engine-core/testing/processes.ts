@@ -1,4 +1,5 @@
 import { writeSync } from 'node:fs';
+import { Readable } from 'node:stream';
 import { ignore } from '../src/failures.js';
 import { ProcessNotStarted, SIGNALLED, type Followed, type Heard, type Io, type ProcessResult, type ProcessRun, type Processes, type Streams } from '../src/processes.js';
 
@@ -8,6 +9,13 @@ export interface Answer {
   stderr?: string;
   signal?: string;
   runsUntilStopped?: boolean;
+  converses?: (program: Conversation) => Promise<number>;
+}
+
+export interface Conversation {
+  input: Readable;
+  print(said: string): void;
+  printErr(said: string): void;
 }
 
 export type Script = (run: ProcessRun) => Answer | undefined;
@@ -34,6 +42,30 @@ const drained = (input: NodeJS.ReadableStream): Promise<string> =>
     input.on('error', failed);
   });
 
+async function conversing(converses: NonNullable<Answer['converses']>, given: Io['input'], io: Io, stop: Promise<string>, stoppedWith: (signal: string) => void): Promise<ProcessResult> {
+  const said = { stdout: '', stderr: '' };
+  let over = false;
+  const talking = converses({
+    input: Readable.from(given ?? []),
+    print: (chunk) => {
+      if (over) return;
+      if (io.output) io.output.write(chunk);
+      else said.stdout += chunk;
+      io.heard?.stdout?.(chunk);
+    },
+    printErr: (chunk) => {
+      if (over) return;
+      said.stderr += chunk;
+      io.heard?.stderr?.(chunk);
+    },
+  });
+  const ended = await Promise.race([talking.then((code) => ({ code })), stop.then((signal) => ({ signal }))]);
+  over = true;
+  if ('code' in ended) return { code: ended.code, ...said };
+  stoppedWith(ended.signal);
+  return { code: SIGNALLED, signal: ended.signal, ...said };
+}
+
 const FIRST_PID = 100_000;
 
 const asText = (said: string | Buffer | undefined): string => (said === undefined ? '' : said.toString());
@@ -52,9 +84,10 @@ export function recordingProcesses(script: Script): RecordingProcesses {
       const given = io.input ?? run.input;
       const asked: ProcessRun = given === undefined || streamed(given) ? { ...run } : { ...run, input: given };
       ran.push(asked);
-      const read = streamed(given) ? drained(given).then((text) => { asked.input = text; return text; }) : Promise.resolve(asText(asked.input));
       const answer = script(asked);
       if (!answer) throw new ProcessNotStarted(run, Object.assign(new Error(`spawn ${run.command} ENOENT`), { code: 'ENOENT' }));
+      if (answer.converses) return conversing(answer.converses, given, io, stop, (signal) => { entry.stoppedWith = signal; });
+      const read = streamed(given) ? drained(given).then((text) => { asked.input = text; return text; }) : Promise.resolve(asText(asked.input));
       const stdout = typeof answer.stdout === 'function' ? answer.stdout(await read) : answer.stdout;
       if (io.output && stdout !== undefined) await new Promise<void>((done, failed) => {
         io.output!.on('error', failed);

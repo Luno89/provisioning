@@ -3,9 +3,10 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { RequestError, type AgentSideConnection } from '@agentclientprotocol/sdk';
-import { scriptedAgent } from './acp-script-agent.js';
+import { scriptedAgent, type ScriptHost } from './acp-script-agent.js';
 
 const connection = {} as AgentSideConnection;
+const host: ScriptHost = { printErr: () => undefined, exit: () => new Promise<never>(() => undefined) };
 
 describe('the scripted ACP agent', () => {
   it('opens a session with its configured models when no session error is scripted', () => {
@@ -14,7 +15,7 @@ describe('the scripted ACP agent', () => {
       version: '1.0.0',
       models: { current: 'flash', available: [{ id: 'flash', name: 'Flash' }] },
       turns: [],
-    }, connection);
+    }, connection, host);
     const created = agent.newSession({ cwd: '/work', mcpServers: [] }) as { sessionId: string; configOptions?: unknown[] };
     expect(created.sessionId).toBe('scripted-1');
     expect(created.configOptions).toHaveLength(1);
@@ -26,7 +27,7 @@ describe('the scripted ACP agent', () => {
       version: '1.5.0',
       signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }] },
       turns: [],
-    }, connection);
+    }, connection, host);
     const init = await agent.initialize({ protocolVersion: 1 });
     expect(init.authMethods).toEqual([{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }]);
     expect(() => agent.newSession({ cwd: '/work', mcpServers: [] })).toThrow(/Authentication required/);
@@ -81,7 +82,7 @@ describe('the scripted ACP agent', () => {
       version: '1.59.2',
       noSession: { code: -32603, message: 'Internal error', data: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER' },
       turns: [],
-    }, connection);
+    }, connection, host);
     let thrown: unknown;
     try {
       void agent.newSession({ cwd: '/work', mcpServers: [] });

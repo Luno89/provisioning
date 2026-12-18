@@ -17,6 +17,7 @@ export const CONTRACT = {
   waits: { command: 'sleep', args: ['100000'] },
   family: { command: 'sh', args: ['-c', 'sleep 100000 & wait'] },
   leavesFamily: { command: 'sh', args: ['-c', 'sleep 100000 & exit 4'] },
+  answers: { command: 'sh', args: ['-c', 'while read line; do echo "heard $line"; done'] },
 } as const satisfies Record<string, ProcessRun>;
 
 const sink = (): { stream: Writable; bytes: () => Buffer } => {
@@ -122,6 +123,33 @@ export function processesContract(name: string, make: () => Processes & Streams)
       expect(await running.exited).toEqual({ code: 4 });
       running.stop('SIGTERM');
       expect(await running.ended).toMatchObject({ code: 4 });
+    });
+
+    it('lets a program answer each thing it reads while it runs, before its input ends', async () => {
+      const input = new PassThrough();
+      let said = '';
+      let check: () => void = () => undefined;
+      const running = make().start(CONTRACT.answers, { input, heard: { stdout: (chunk) => { said += chunk; check(); } } });
+      const hears = (wanted: string) => Promise.race([
+        new Promise<void>((done) => {
+          check = () => { if (said.endsWith(wanted)) done(); };
+          check();
+        }),
+        running.ended.then(() => { throw new Error(`the program ended before it said ${wanted.trim()}`); }),
+      ]);
+      input.write('one\n');
+      await hears('heard one\n');
+      input.write('two\n');
+      await hears('heard two\n');
+      input.end();
+      expect(await running.ended).toEqual({ code: 0, stdout: 'heard one\nheard two\n', stderr: '' });
+    });
+
+    it('stops a program that is still answering, with the signal asked for', async () => {
+      const input = new PassThrough();
+      const running = make().start(CONTRACT.answers, { input });
+      running.stop('SIGTERM');
+      expect(await running.ended).toMatchObject({ code: 128, signal: 'SIGTERM' });
     });
 
     it('rejects a started program that is not there', async () => {

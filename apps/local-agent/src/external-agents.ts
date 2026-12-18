@@ -5,6 +5,7 @@ import {
   type ExternalAgentAsk, type MachineAgent, type ExternalAgentStepArgs, type ExternalAgentStepResult, type ExternalAgentWireEvent, type ExternalServedTool, type ExternalToolCall,
 } from '@koala/engine-core';
 import { randomUUID } from 'node:crypto';
+import type { Streams } from '@koala/engine-core/processes';
 import { insideRoot, modelName, openAcpSession, type AcpLaunch, type AcpSession, type PermissionAnswer } from './acp-session.js';
 import type { LocalMcpServer, LocalTool, Mounted } from './local-mcp.js';
 import type { IdleGate, Release } from './idle-gate.js';
@@ -95,6 +96,7 @@ export interface ExternalAgentSessionsOptions {
   jobWaitMs?: number | undefined;
   gate?: IdleGate | undefined;
   onRunsChanged?: ((runIds: string[]) => void) | undefined;
+  streams?: Streams | undefined;
 }
 
 const NOT_ANSWERED = 'the run that offered this tool stopped before it answered';
@@ -335,6 +337,7 @@ export class ExternalAgentSessions {
         session = await openAcpSession({
           launch,
           cwd,
+          streams: this.options.streams,
           signal: stop.signal,
           ...(mounted ? { mcpServers: [{ type: 'http', name: KOALA_SERVER, url: mounted.url, headers: [] }] } : {}),
           ...(op.resume ? { resume: op.resume } : {}),
