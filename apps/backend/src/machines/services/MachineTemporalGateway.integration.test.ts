@@ -226,6 +226,23 @@ const compressedFrame = (message: Buffer): Buffer => {
   return Buffer.concat([head, zipped]);
 };
 
+describe('what a refused caller hears', () => {
+  it('hears the status and why before its call is reset, though it was still sending', async () => {
+    const client = http2.connect(`https://${address}`, { ca: CA, servername: 'temporal' });
+    client.on('error', () => undefined);
+    const asked = client.request({ ':method': 'POST', ':path': '/temporal.api.workflowservice.v1.WorkflowService/GetSystemInfo', 'content-type': 'application/grpc', te: 'trailers' });
+    const heard = await new Promise<{ status: unknown; message: unknown }>((done) => {
+      let answer = { status: undefined as unknown, message: undefined as unknown };
+      asked.on('response', (headers) => { answer = { status: headers['grpc-status'], message: headers['grpc-message'] }; });
+      asked.on('error', () => undefined);
+      asked.on('close', () => done(answer));
+      asked.write(frame(Buffer.alloc(1024)));
+    });
+    client.destroy();
+    expect(heard).toEqual({ status: '16', message: 'Unauthorized: send a token root gave this machine for this Koala' });
+  });
+});
+
 describe('what the gateway reads from a caller', () => {
   it('answers a machine\'s ordinary call as before', async () => {
     expect(await rawCall('token-d1', frame(Buffer.alloc(0)))).toMatchObject({ status: '0', connectionCut: false });
