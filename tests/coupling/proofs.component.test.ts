@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
-import { join, relative, resolve } from 'node:path';
+import { basename, join, relative, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { judge } from '@koala/coupling';
+import { aliveNow } from '@koala/environments/run';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { here } from '../lib/processes.js';
 import { innerRunEnv } from '../tiers/inner-run.js';
@@ -9,6 +10,7 @@ import type { Ran } from './collect.js';
 import { buildGraph, isTest } from './graph.js';
 import { linesNowIn } from './impact.js';
 import { stagedIn } from './proof-store.js';
+import { ownerOfTag } from './staged.js';
 import { blobHash, chosenProofs, foldRuns, runsFromProofs, type StagedRun } from './proofs.js';
 import { codebaseOf } from './v2.js';
 
@@ -36,6 +38,10 @@ describe('proofs from a real run of test files, one of them failing', () => {
 
     const found = stagedIn(staged);
     expect(found.going).toEqual([]);
+    expect(found.neverEnded).toEqual([]);
+    const owners = found.ended.map((folder) => ownerOfTag(basename(folder)));
+    expect(owners).toHaveLength(1);
+    expect(owners.map((owner) => owner !== undefined && !aliveNow(owner))).toEqual([true]);
     const graph = buildGraph({ projects: [{ tsconfig: join(FIXTURE, 'tsconfig.json'), owns: () => true }], root: FIXTURE, calledFrom: (file) => !isTest(file) });
     const now = Object.fromEntries(readdirSync(join(FIXTURE, 'src')).map((name) => [`src/${name}`, blobHash(readFileSync(join(FIXTURE, 'src', name)))]));
     const kept = foldRuns(graph, found.runs.map(rebased), now);

@@ -1,14 +1,14 @@
-import { randomUUID } from 'node:crypto';
 import { join, relative, resolve } from 'node:path';
 import type { Reporter, TestModule } from 'vitest/node';
+import { thisProcess } from '@koala/environments/run';
 import { writeRunEnded } from './proof-store.js';
-import { collecting, RUN_TAG } from './staged.js';
+import { collecting, RUN_TAG, runTag } from './staged.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
 export default class ProofReporter implements Reporter {
   onInit(): void {
-    process.env[RUN_TAG] = randomUUID();
+    process.env[RUN_TAG] = runTag(thisProcess());
   }
 
   onTestRunEnd(modules: ReadonlyArray<TestModule>): void {

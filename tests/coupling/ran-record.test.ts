@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -28,6 +28,15 @@ describe('what one test file ran, kept on disk', () => {
 
     const lines = readFileSync(path, 'utf8').split('\n').filter((line) => line !== '');
     expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([{ testFile: 't.test.ts' }, ['a.ts', ran.files['a.ts']], ['b.ts', ran.files['b.ts']], ['c.ts', []]]);
+  });
+
+  it('leaves nothing under a part\'s name until the whole of it is written, so a run killed while writing one leaves no part that cannot be read', () => {
+    const ran = { testFile: 't.test.ts', files: { 'a.ts': [range(1, 1, 'a')], 'b.ts': [{ ...range(1, 2), count: 1n }] } } as unknown as Ran;
+    const path = join(dir, 'stopped.json');
+
+    expect(() => writeRan(path, ran)).toThrow(TypeError);
+
+    expect(readdirSync(dir).filter((name) => name.startsWith('stopped.json'))).toEqual([]);
   });
 
   it('keeps what the run was measured against: each file\'s content as it ran, the lockfile it ran with and what the run says of itself', () => {

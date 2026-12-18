@@ -1,9 +1,9 @@
-import { closeSync, openSync, readFileSync, writeSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, renameSync, rmSync, writeSync } from 'node:fs';
 import type { Ran, RanRange } from './collect.js';
 
 const NEWLINE = 10;
 
-export function writeRan(path: string, ran: Ran): void {
+function writeLines(path: string, ran: Ran): void {
   const fd = openSync(path, 'w');
   try {
     const { files: _files, ...head } = ran;
@@ -12,6 +12,17 @@ export function writeRan(path: string, ran: Ran): void {
   } finally {
     closeSync(fd);
   }
+}
+
+export function writeRan(path: string, ran: Ran): void {
+  const writing = `${path}.${process.pid}.writing`;
+  try {
+    writeLines(writing, ran);
+  } catch (err) {
+    rmSync(writing, { force: true });
+    throw err;
+  }
+  renameSync(writing, path);
 }
 
 function* linesOf(bytes: Buffer): Generator<string> {

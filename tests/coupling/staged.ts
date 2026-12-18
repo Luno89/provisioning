@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
+import type { ProcessId } from '@koala/environments/run';
 import type { Ran, RanRange, Reached } from './collect.js';
 
 export const STAGED = join(resolve(import.meta.dirname, '..', '..'), 'tests', '.coupling', 'staged');
@@ -20,6 +21,15 @@ export function collectUnlessGiven(env: NodeJS.ProcessEnv): void {
 }
 
 export interface RunEnded { at: string; results: Record<string, string> }
+
+export const runTag = (owner: ProcessId): string => `${owner.pid}-${owner.started}-${randomUUID()}`;
+
+const NAMED_TAG = /^(\d+)-(\d+)-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function ownerOfTag(tag: string): ProcessId | undefined {
+  const named = NAMED_TAG.exec(tag);
+  return named ? { pid: Number(named[1]), started: named[2]! } : undefined;
+}
 
 const NUL = String.fromCharCode(0);
 

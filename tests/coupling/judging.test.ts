@@ -1,13 +1,13 @@
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { HELP, ran, SAVE, SAVE_CALLS_HELP, STORE, STORE_INSERTS, unit } from './code-fixture.js';
 import type { Graph } from './graph.js';
-import { foldStaged, judgeWith, NO_EVIDENCE, type Evidence } from './judging.js';
+import { foldedSaid, foldStaged, judgeWith, NO_EVIDENCE, type Evidence } from './judging.js';
 import { proofsIn } from './proof-store.js';
 import { writeRan } from './ran-record.js';
-import { RUN_ENDED } from './staged.js';
+import { RUN_ENDED, runTag } from './staged.js';
 
 const graph: Graph = {
   units: {
@@ -51,6 +51,8 @@ describe('one judging, for the repository and for named functions', () => {
 describe('the runs staged since the last judging', () => {
   const aPlace = freshPlaces('koala-judging-');
   const NOW = { [SAVE]: 's1', [HELP]: 'h1' };
+  const LIVE = { pid: 101, started: '5' };
+  const running = (owner: { pid: number; started: string }): boolean => owner.pid === LIVE.pid && owner.started === LIVE.started;
   const ranSave = (folder: string, name: string, test: string): void =>
     writeRan(join(folder, name), { testFile: test, files: { [SAVE]: [ran(1, 'save')] }, hashes: { [SAVE]: 's1', [test]: 't1' } });
   const ended = (folder: string, at: string, results: Record<string, string>): void => writeFileSync(join(folder, RUN_ENDED), JSON.stringify({ at, results }));
@@ -83,15 +85,29 @@ describe('the runs staged since the last judging', () => {
     const second = aRun(staged, 'r2');
     ranSave(second, 'save.json', 'save.test.ts');
     ended(second, '2026-12-13T10:00:00.000Z', { 'save.test.ts': 'failed' });
-    const going = aRun(staged, 'r3');
+    const going = aRun(staged, runTag(LIVE));
     ranSave(going, 'save.json', 'save.test.ts');
+    const killed = aRun(staged, runTag({ pid: 202, started: '7' }));
+    ranSave(killed, 'store.json', 'store.test.ts');
+    const killedAt = statSync(killed).mtime.toISOString();
 
-    expect(foldStaged(staged, store, graph, NOW)).toEqual({ runs: 3, ended: 2, unfinished: ['help.test.ts'], going: [going] });
+    expect(foldStaged(staged, store, graph, NOW, running)).toEqual({ runs: 4, ended: 2, unfinished: ['help.test.ts', 'store.test.ts'], going: [going], neverEnded: [{ folder: killed, pid: 202 }] });
 
     expect(kept(store)).toEqual([
       { test: 'help.test.ts', at: '2026-12-13T09:00:00.000Z', passed: false, files: { [SAVE]: 's1' } },
       { test: 'save.test.ts', at: '2026-12-13T10:00:00.000Z', passed: false, files: { [SAVE]: 's1' } },
+      { test: 'store.test.ts', at: killedAt, passed: false, files: { [SAVE]: 's1' } },
     ]);
-    expect([existsSync(first), existsSync(second), existsSync(going)]).toEqual([false, false, true]);
+    expect([existsSync(first), existsSync(second), existsSync(going), existsSync(killed)]).toEqual([false, false, true, false]);
+  });
+
+  it('says by name each run that never ended and why, apart from the runs still going and the test files a stopped run left unsaid', () => {
+    expect(foldedSaid({ runs: 3, ended: 1, unfinished: ['a.test.ts', 'b.test.ts'], going: ['/staged/101-5-r'], neverEnded: [{ folder: '/staged/202-7-r', pid: 202 }, { folder: '/staged/d0e5e6e1' }] })).toEqual([
+      '1 runs still going, judged once they end: /staged/101-5-r',
+      '/staged/202-7-r never ended: its process 202 is gone, so what it ran is kept as not passed, never as proof',
+      '/staged/d0e5e6e1 never ended: it names no process, as only runs staged before runs named theirs do, so what it ran is kept as not passed, never as proof',
+      '2 test files their run never said passed or failed (the run was stopped), kept as not passed: a.test.ts, b.test.ts',
+    ]);
+    expect(foldedSaid({ runs: 1, ended: 1, unfinished: [], going: [], neverEnded: [] })).toEqual([]);
   });
 });

@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { aliveNow, type ProcessId } from '@koala/environments/run';
 import type { Ran } from './collect.js';
 import type { KeptProof, StagedRun } from './proofs.js';
 import { readRan } from './ran-record.js';
-import { LOCKS, RUN_ENDED, type RunEnded } from './staged.js';
+import { LOCKS, ownerOfTag, RUN_ENDED, type RunEnded } from './staged.js';
 import { versionsOf } from './versions.js';
 
 export const KEPT_PER_TEST = 8;
@@ -53,7 +54,9 @@ export function keepProofs(store: string, proofs: readonly KeptProof[], keep = K
   }
 }
 
-export interface Staging { runs: StagedRun[]; ended: string[]; going: string[] }
+export interface NeverEnded { folder: string; pid?: number }
+
+export interface Staging { runs: StagedRun[]; ended: string[]; going: string[]; neverEnded: NeverEnded[] }
 
 function versionsRan(dir: string, test: string, parts: readonly Ran[]): Record<string, string> {
   const lock = parts.map((part) => part.lock).find((one) => one !== undefined);
@@ -65,18 +68,30 @@ function versionsRan(dir: string, test: string, parts: readonly Ran[]): Record<s
 
 export type StagedFolders = Omit<Staging, 'runs'>;
 
-export function stagedFolders(dir: string): StagedFolders {
-  const found: StagedFolders = { ended: [], going: [] };
+export type Running = (owner: ProcessId) => boolean;
+
+export function stagedFolders(dir: string, running: Running = aliveNow): StagedFolders {
+  const found: StagedFolders = { ended: [], going: [], neverEnded: [] };
   if (!existsSync(dir)) return found;
   for (const tag of readdirSync(dir, { withFileTypes: true }).filter((entry) => entry.isDirectory() && entry.name !== LOCKS).map((entry) => entry.name).sort()) {
     const folder = join(dir, tag);
-    (existsSync(join(folder, RUN_ENDED)) ? found.ended : found.going).push(folder);
+    const owner = ownerOfTag(tag);
+    const saidEnded = (): boolean => existsSync(join(folder, RUN_ENDED));
+    if (saidEnded()) found.ended.push(folder);
+    else if (owner !== undefined && running(owner)) found.going.push(folder);
+    else if (saidEnded()) found.ended.push(folder);
+    else found.neverEnded.push(owner === undefined ? { folder } : { folder, pid: owner.pid });
   }
   return found;
 }
 
-export function runsEnded(dir: string, folder: string): StagedRun[] {
-  const ended = JSON.parse(readFileSync(join(folder, RUN_ENDED), 'utf8')) as RunEnded;
+export const runsEnded = (dir: string, folder: string): StagedRun[] =>
+  runsIn(dir, folder, JSON.parse(readFileSync(join(folder, RUN_ENDED), 'utf8')) as RunEnded);
+
+export const runsNeverEnded = (dir: string, folder: string): StagedRun[] =>
+  runsIn(dir, folder, { at: statSync(folder).mtime.toISOString(), results: {} });
+
+function runsIn(dir: string, folder: string, ended: RunEnded): StagedRun[] {
   const parts = new Map<string, Ran[]>();
   for (const name of readdirSync(folder).filter((one) => one.endsWith('.json')).sort()) {
     const part = readRan(join(folder, name));
@@ -93,9 +108,9 @@ export function runsEnded(dir: string, folder: string): StagedRun[] {
   return runs;
 }
 
-export function stagedIn(dir: string): Staging {
-  const { ended, going } = stagedFolders(dir);
-  return { runs: ended.flatMap((folder) => runsEnded(dir, folder)), ended, going };
+export function stagedIn(dir: string, running: Running = aliveNow): Staging {
+  const { ended, going, neverEnded } = stagedFolders(dir, running);
+  return { runs: [...ended.flatMap((folder) => runsEnded(dir, folder)), ...neverEnded.flatMap(({ folder }) => runsNeverEnded(dir, folder))], ended, going, neverEnded };
 }
 
 export function writeRunEnded(dir: string, ended: RunEnded): void {
