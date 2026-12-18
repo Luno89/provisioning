@@ -485,12 +485,14 @@ export const DECISIONS: Decision[] = [
   {
     id: 'setup-sets-up-everything',
     subject: 'What a new computer needs before dev and the tests run on it',
-    terms: ['setup-root', 'new computer', 'QEMU', 'inotify', 'kvm'],
+    terms: ['npm run setup', 'new computer', 'sudo', 'QEMU', 'inotify', 'kvm'],
     words: [
       { at: '2026-12-18T07:05', text: 'you can install whatever we need' },
       { at: '2026-12-18T07:06', text: 'shouldn\'t the dev script or the setup scripts be able to setup everything?' },
+      { at: '2026-12-18T19:51', text: 'are you sure we should do that? doesn\'t it ask for my sudo password at some point? I don\'t want to run the whole thing as sudo' },
+      { at: '2026-12-18T19:52', text: 'yeah lets do that' },
     ],
-    reading: 'A fresh Linux computer is made ready for dev, ship and the soak by the setup scripts alone: setup-root installs and sets, once and idempotently, whatever the system needs (Docker and its group, firewalld\'s trust of the pods, enough inotify instances, QEMU and cloud-localds for the VM suites, the person\'s use of /dev/kvm), refusing loudly where it cannot, and npm run setup does the rest as the person. Nothing is set up by hand.',
+    reading: 'The second pair answers the proposal that setup run as the person and call sudo only for the exact commands that need it, only when something is missing, saying first what it will do as root. A fresh Linux computer is made ready for dev, ship and the soak by npm run setup alone, run as the person. It checks each thing unprivileged (Node.js, Docker Engine from Docker\'s own signed repository and its group, firewalld\'s trust of the pods, enough inotify instances, QEMU and cloud-localds for the VM suites, the person\'s use of /dev/kvm), shows the exact commands it will run as root and why, then runs only those under sudo, which asks once; a computer that has everything never calls sudo, and nothing runs a whole script or a third party\'s script as root. It refuses loudly where it cannot. Nothing is set up by hand.',
   },
   {
     id: 'tests-are-the-signal',

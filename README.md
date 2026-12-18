@@ -32,10 +32,14 @@ dynamic DNS.
 Linux with Docker, Node.js 20+ and, for models, an NVIDIA or AMD GPU with its driver.
 
 ```bash
-sudo bash scripts/setup-root.sh   # once: Docker and its group, firewalld, inotify instances, QEMU for the VM suites, /dev/kvm
-npm run setup                     # as yourself: binaries, packages, Terraform bindings, the platform keys
+npm run setup                     # as yourself (bash scripts/setup.sh before Node.js is here): what this computer lacks, then binaries, packages, Terraform bindings, the platform keys
 npm run dev                       # root; the first time, this computer joins as a machine and Koala installs on it
 ```
+
+On Linux, `npm run setup` first checks, as you, what this computer lacks (Node.js, Docker Engine from Docker's own repository and
+its group, firewalld's trust of the pods, inotify instances, QEMU and cloud-localds for the VM suites, `/dev/kvm`), shows the
+exact commands it will run as root and why, and then asks sudo for your password once for them. A computer that has everything
+is never asked.
 
 The first `npm run dev` asks for your password once, for the join: k3s and, with an NVIDIA GPU, NVIDIA's container toolkit. Then
 sign in at http://koala.localhost:5175; your Koala is at http://dev.localhost:5173.
