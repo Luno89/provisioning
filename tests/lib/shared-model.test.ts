@@ -29,8 +29,18 @@ describe('the shared model the live suites that need a model run on', () => {
     expect(chosen([gpu('nvidia', 1, false), gpu('amd', 2)])).toBe(SHARED_MODELS.amd);
   });
 
-  it('is TabbyAPI on NVIDIA when the machine reports GPUs of both vendors, as v1-live deploys vLLM on the first vendor it reports', () => {
-    expect(chosen([gpu('amd', 2), gpu('nvidia', 1)])).toBe(SHARED_MODELS.nvidia);
+  it('is the server of the vendor whose usable GPUs have the most memory in all, when the machine reports GPUs of both vendors', () => {
+    expect(chosen([gpu('nvidia', 1), gpu('amd', 2)])).toBe(SHARED_MODELS.amd);
+    expect(chosen([{ ...gpu('nvidia', 1), memoryMiB: 81920 }, gpu('amd', 2)])).toBe(SHARED_MODELS.nvidia);
+    expect(chosen([gpu('nvidia', 1), gpu('amd', 2, false), gpu('amd', 1)])).toBe(SHARED_MODELS.nvidia);
+  });
+
+  it('is TabbyAPI on NVIDIA when both vendors\' usable GPUs have the same memory in all', () => {
+    expect(chosen([gpu('amd', 1), gpu('nvidia', 1)])).toBe(SHARED_MODELS.nvidia);
+  });
+
+  it('is none when both vendors\' GPUs are usable and one reports no memory, so their memory cannot be compared', () => {
+    expect(sharedModelOf([gpu('nvidia', 1), { ...gpu('amd', 2), memoryMiB: 0 }])).toEqual({ why: 'the machine reports usable NVIDIA and AMD GPUs, and the shared model runs on the vendor whose GPUs have the most memory, but its AMD Radeon AI PRO R9700 reports none' });
   });
 
   it('is none on a machine that has not reported its GPUs, or reports none a pod can be given, saying which', () => {
