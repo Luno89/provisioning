@@ -23,7 +23,7 @@ describe('the image a model app runs, and its model download with it', () => {
   });
 
   it('is Radiance\'s pinned release, named by its version and digest', () => {
-    expect(modelImageOf({ appType: 'radiance' })).toBe('stilldeadcode/radiance:2.10.0@sha256:b2faff5c248335e575bbbec60327ccfa6848bce42ab2f016a3abe58795acfa44');
+    expect(modelImageOf({ appType: 'radiance' })).toBe('stilldeadcode/radiance:2.10.1@sha256:50b818f14d8e54b01948386863575f2a17ca12cd9d0cc19d6ed13c1cdc3f5a85');
   });
 });
 

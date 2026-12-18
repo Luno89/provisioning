@@ -2452,10 +2452,10 @@
     {
       "kind": "image",
       "name": "stilldeadcode/radiance",
-      "version": "2.10.0",
-      "sha256": "b2faff5c248335e575bbbec60327ccfa6848bce42ab2f016a3abe58795acfa44",
-      "source": "docker.io/stilldeadcode/radiance:2.10.0",
-      "commit": "666dc20247b65154abd6723297995c761be7164f",
+      "version": "2.10.1",
+      "sha256": "50b818f14d8e54b01948386863575f2a17ca12cd9d0cc19d6ed13c1cdc3f5a85",
+      "source": "docker.io/stilldeadcode/radiance:2.10.1",
+      "commit": "fb0b4a3cfdf4f810592f1bdb3d02dd1f10fa8949",
       "toolParsers": [],
       "uses": [
         {

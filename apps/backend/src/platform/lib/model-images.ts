@@ -6,9 +6,9 @@ export const VLLM_ROCM_IMAGE = 'vllm/vllm-openai-rocm:v0.32.0@sha256:14f6a575e1f
 
 export const TABBYAPI_IMAGE = 'ghcr.io/theroyallab/tabbyapi@sha256:6c21534292cc4d1393ab3e39e843f7949d01ddadeea051984db09367e328d1d7';
 
-export const RADIANCE_VERSION = '2.10.0';
+export const RADIANCE_VERSION = '2.10.1';
 
-export const RADIANCE_IMAGE = 'stilldeadcode/radiance:2.10.0@sha256:b2faff5c248335e575bbbec60327ccfa6848bce42ab2f016a3abe58795acfa44';
+export const RADIANCE_IMAGE = 'stilldeadcode/radiance:2.10.1@sha256:50b818f14d8e54b01948386863575f2a17ca12cd9d0cc19d6ed13c1cdc3f5a85';
 
 export const VLLM_PINNED_TOOL_PARSERS: readonly string[] = ["hermes","qwen3_json","granite4","qwen3_coder","qwen3_xml","step3p5","mimo","seed_oss","llama3_json","llama4_json","llama4_pythonic","pythonic","mistral","granite","granite-20b-fc","internlm","jamba","xlam","deepseek_v3","deepseek_v31","deepseek_v32","deepseek_v4","deepseek_v41","openai","kimi_k2","kimi_k3","k2_horizon","hunyuan_a13b","hy_v3","hy_v4","cohere_command3","cohere_command4","longcat","glm45","glm47","functiongemma","gemma4","olmo3","gigachat3","apertus","lfm2","minimax_m2","minimax_m3","ernie45","step3","dots","ling3","poolside_v1","minicpm5","plamo3","muse_glimmer","phi4_mini_json","inkling","hf"];
 

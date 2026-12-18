@@ -335,7 +335,7 @@ describe('a Radiance deploy', () => {
 
   it('is refused before any download for weights stored in a form Radiance does not serve, saying which', async () => {
     const { deps: d, workflow } = await deps(amdDesk);
-    await expect(startAppDeploy(d, { ...llama, radianceModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).rejects.toThrow(new CapacityError('Radiance cannot serve amd/Qwen3.8-27B-Quark-AWQ-MXFP4: its weights are stored as MXFP4, which Radiance 2.10.0 refuses at startup. Pick the model\'s unquantised (BF16) checkpoint.'));
+    await expect(startAppDeploy(d, { ...llama, radianceModel: QWEN3_8_27B_MXFP4.repo }, 'ann')).rejects.toThrow(new CapacityError('Radiance cannot serve amd/Qwen3.8-27B-Quark-AWQ-MXFP4: its weights are stored as MXFP4, which Radiance 2.10.1 refuses at startup. Pick the model\'s unquantised (BF16) checkpoint.'));
     expect(workflow.start).not.toHaveBeenCalled();
   });
 });

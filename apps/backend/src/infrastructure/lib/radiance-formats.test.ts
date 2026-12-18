@@ -10,7 +10,7 @@ describe('the weights Radiance refuses to serve, told before anything is downloa
   });
 
   it('refuses an MXFP4 trunk, naming it and what to pick instead', () => {
-    expect(radianceFormatRefusal(QWEN3_8_27B_MXFP4.repo, QWEN3_8_27B_MXFP4.config)).toBe('Radiance cannot serve amd/Qwen3.8-27B-Quark-AWQ-MXFP4: its weights are stored as MXFP4, which Radiance 2.10.0 refuses at startup. Pick the model\'s unquantised (BF16) checkpoint.');
+    expect(radianceFormatRefusal(QWEN3_8_27B_MXFP4.repo, QWEN3_8_27B_MXFP4.config)).toBe('Radiance cannot serve amd/Qwen3.8-27B-Quark-AWQ-MXFP4: its weights are stored as MXFP4, which Radiance 2.10.1 refuses at startup. Pick the model\'s unquantised (BF16) checkpoint.');
     expect(refusalOf({ quant_method: 'mxfp4' })).toContain('stored as MXFP4,');
   });
 
