@@ -309,10 +309,9 @@ export const DECISIONS: Decision[] = [
   },
   {
     id: 'sharing',
-    subject: 'Shared projects and the hub',
-    terms: ['hub', 'shared project', 'sharing', 'project invite', 'group address'],
+    subject: 'The hub, and sharing a project through it',
+    terms: ['hub', 'shared project', 'group address'],
     words: [
-      { at: '2026-11-21T01:11', text: 'alrighty, then we can shelve sharing a project functionality and address it then' },
       { at: '2026-11-21T01:13', text: 'archive it like the pool' },
       { at: '2026-11-21T01:40', text: 'So the hub is probably where we would put the pool as well, and it should be its own image, so yeah I think that makes sense to archive it, I don\'t really like it just being the same thing with a flag that seems like a bad pattern and we didn\'t think that one out' },
       { at: '2026-11-21T01:36', asked: 'Root\'s admin page has \'Project invites\' limits', text: 'Keep them' },
@@ -321,13 +320,28 @@ export const DECISIONS: Decision[] = [
       { at: '2026-10-25T04:29', asked: 'anyone who shares a project can create unlimited root accounts', text: 'Quota + rate limit (Recommended)' },
       { at: '2026-10-27T02:23', asked: 'how many project invites may one person send per hour?', text: 'a setting somewhere, 20 per hour sounds reasonable' },
     ],
-    reading: 'Sharing a project, and the hub that held shared projects, are shelved and archived on 2026-11-20 like the pool, to be addressed again later. A future hub is an image of its own, never the backend started with a role flag, so ROLE is root or instance. Root\'s project invite limits stay with their admin page. Records the hub left in databases stay, with no migration. Group addresses (<group>.<domain>) keep working.',
+    reading: 'The hub that held shared projects, and sharing a project through it, are archived on 2026-11-20 like the pool. A future hub is an image of its own, never the backend started with a role flag, so ROLE is root or instance. Root\'s project invite limits stay with their admin page. Records the hub left in databases stay, with no migration. Group addresses (<group>.<domain>) keep working. Sharing a project came back on 2026-12-18 without the hub, as collaborators signed in to the owner\'s own Koala: the decision collaborators.',
     replaced: [
+      { words: { at: '2026-11-21T01:11', text: 'alrighty, then we can shelve sharing a project functionality and address it then' }, by: 'addressed on 2026-12-18 as the decision collaborators: "I think the colaborator role is the most important right now"' },
       { words: { at: '2026-10-21T19:59', asked: 'What roles should invited people have?', text: 'Owner, Collaborator, Client' }, by: 'archived with sharing on 2026-11-20: "archive it like the pool"' },
       { words: { at: '2026-10-26T23:10', text: 'Members probably should have access to whatever is in the project, I don\'t really see any reason not to let them, we can pair it down later' }, by: 'archived with sharing on 2026-11-20: "archive it like the pool"' },
       { words: { at: '2026-10-27T15:20', text: 'I don\'t think thats what I intended for shared projects, I believe we talked about contributors able to pull a copy of the project to be able to work right?' }, by: 'archived with sharing on 2026-11-20: "archive it like the pool"' },
       { words: { at: '2026-11-20T10:21', asked: 'refusedOn (frontend, hub-waiting.ts:27) looks like half a feature', text: 'Wire it up (Recommended)' }, by: 'tabled with sharing on 2026-11-20: "we can shelve sharing a project functionality and address it then"' },
     ],
+  },
+  {
+    id: 'collaborators',
+    subject: 'Inviting people to a project: the collaborator role',
+    terms: ['collaborator', 'invite people to projects', 'project invite', 'sharing', 'acting for'],
+    words: [
+      { at: '2026-12-18T19:17', text: 'lets start working on features, I want to be able to invite people to projects, so if I make a custom odoo project I want to invite the owner to the project and have them be able to message and see progress' },
+      { at: '2026-12-18T19:31', text: 'I think the colaborator role is the most important right now, you can audit what was done before and see how that was going' },
+      { at: '2026-12-18T19:36', text: 'Yeah I think your recomendations and first pass are exactly what I was looking for' },
+      { at: '2026-12-18T19:36', asked: 'Is the Odoo business owner in your example a collaborator, or should a lighter \'client\' role come with this first pass?', text: 'Collaborator only (Recommended)' },
+      { at: '2026-12-18T19:36', asked: 'When a collaborator asks Koala in your project, may that run use the model on your own machine', text: 'Yes, my default model (Recommended)' },
+      { at: '2026-12-18T19:36', asked: 'Should a collaborator also be able to sign in to the project\'s deployed apps', text: 'Yes, the project\'s apps (Recommended)' },
+    ],
+    reading: 'A project\'s owner invites people by email as collaborators, the one role of this first pass. Collaborators sign in to the owner\'s own Koala through root, limited to the projects they are on: no hub, no sync, one copy of the truth. Root sends a one-use invite link that expires and makes the account, under root\'s project invite limits; root signs the collaborator in to the owner\'s Koala with a claim naming the project and the role, and the Koala shows them only that project: its channel, board, progress, files and chats. They message in the channel and ask Koala, which acts for them with tools narrowed to the project and memory kept within it, on the owner\'s default model, the model on the owner\'s machine included (replacing the archived rule that kept members off the owner\'s machines). They work the board and plans, their work merged under the rule every agent\'s work is. They sign in to the project\'s deployed apps through root. Removing someone or deleting the project ends their sessions and grants at once and tells them. While the owner\'s Koala is offline they are shown that it is offline. Cloning the project\'s repository for a collaborator\'s own Koala comes later. The change list is docs/plans/collaborators.md.',
   },
   {
     id: 'project-removal',
