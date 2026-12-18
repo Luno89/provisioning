@@ -22,7 +22,7 @@ const KEEP = process.argv.includes('--keep');
 interface Deployment { id: string; name: string; status: string; failure?: string }
 interface Gpu { vendor: string; count: number; runtime: boolean }
 interface Cluster { id: string; gpus?: Gpu[]; gpuProblems?: string[] }
-interface Device { id: string; name: string; online: boolean; agents: MachineAgent[]; agentSignIns: Record<string, string> }
+interface Device { id: string; name: string; online: boolean; agents: MachineAgent[]; agentsAt?: string; agentSignIns: Record<string, string> }
 interface TurnEvent { type: string; runId: string; outcome?: string; reason?: string; url?: string }
 
 const listed = async (api: AxiosInstance): Promise<Deployment[]> => (await api.get('/api/deployments')).data as Deployment[];
@@ -128,12 +128,14 @@ async function main(): Promise<void> {
     assert.ok(agent, `this machine reports no Antigravity among ${here.agents.map((entry) => entry.id).join(', ') || 'no agents'}`);
     const method = agent.signIn?.find((entry) => entry.name === ANTIGRAVITY.signIn);
     assert.ok(method, `Antigravity offers no "${ANTIGRAVITY.signIn}" among ${JSON.stringify(agent.signIn ?? [])}`);
+    const chosenAt = Date.now();
     const chose = await api.put(`/api/mesh/local-agents/${encodeURIComponent(machineId)}/agents/${ANTIGRAVITY.id}/sign-in`, { method: method.id });
     assert.equal(chose.status, 200, `choosing the sign-in answered ${chose.status}: ${JSON.stringify(chose.data)}`);
-    await until('Antigravity ready with the chosen sign-in', async () => {
+    await until('Antigravity ready, checked with the chosen sign-in', async () => {
       const now = (await devices(api)).find((device) => device.id === machineId);
       const found = now?.agents.find((entry) => entry.id === ANTIGRAVITY.id);
       if (now?.agentSignIns[ANTIGRAVITY.id] !== method.id) return waiting('the machine has not recorded the choice');
+      if (!now.agentsAt || Date.parse(now.agentsAt) <= chosenAt) return waiting('the machine has not reported its agents since the choice');
       if (found?.state === 'ready' && !found.noSession) return true;
       return waiting(`Antigravity is ${found?.state ?? 'gone'}${found?.noSession ? `: ${found.noSession}` : ''}`);
     }, async () => {

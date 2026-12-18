@@ -1368,5 +1368,11 @@
    "at": "2026-12-18T03:05:41.784Z",
    "why": "nothing-mxsd79zw picked in the instance's Settings: the instance starts its check-in at once, its image cannot be pulled, it rolls itself back, tells root, and stays at its addresses: AssertionError [ERR_ASSERTION]: root did not hear installing then failed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-18T02-24-13-234Z/run.log"
   }
+ ],
+ "tests/radiance-agy-live.ts": [
+  {
+   "at": "2026-12-18T16:15:59.970Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/radiance-agy-live-2026-12-18T16-14-03-954Z"
+  }
  ]
 }
