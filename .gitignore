@@ -123,3 +123,4 @@ tests/.gate-checks.json
 
 # Generated codebase knowledge graph (kept locally, not tracked in git)
 /graphify-out/
+.claude/worktrees/
