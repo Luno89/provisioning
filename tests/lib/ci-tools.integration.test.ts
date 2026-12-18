@@ -1,4 +1,5 @@
-import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import type { Followed } from '@koala/engine-core/processes';
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
@@ -7,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { afterEach, describe, expect, it } from 'vitest';
+import { here } from './processes.js';
 import { until, waiting } from './until.js';
 
 const run = promisify(execFile);
@@ -62,13 +64,9 @@ async function descendantsOf(roots: readonly number[]): Promise<string[]> {
   return rows.filter((row) => inTree.has(row.pid) && !roots.includes(row.pid)).map((row) => row.comm);
 }
 
-function aCaller(repo: string): { child: ChildProcess; ended: Promise<{ code: number | null; out: string; err: string }> } {
-  const child = spawn('bash', [join(repo, 'scripts', 'ci-tools.sh'), 'the-tool'], { cwd: repo, env: { ...process.env, CI_TOOLS: join(repo, '.ci-tools') } });
-  let out = '';
-  let err = '';
-  child.stdout!.on('data', (chunk: Buffer) => { out += String(chunk); });
-  child.stderr!.on('data', (chunk: Buffer) => { err += String(chunk); });
-  return { child, ended: new Promise((done) => child.on('exit', (code) => done({ code, out: out.trim(), err }))) };
+function aCaller(repo: string): { caller: Followed; ended: Promise<{ code: number; out: string; err: string }> } {
+  const caller = here.start({ command: 'bash', args: [join(repo, 'scripts', 'ci-tools.sh'), 'the-tool'], cwd: repo, env: { CI_TOOLS: join(repo, '.ci-tools') } });
+  return { caller, ended: caller.ended.then(({ code, stdout, stderr }) => ({ code, out: stdout.trim(), err: stderr })) };
 }
 
 async function aServerOf(body: Buffer): Promise<string> {
@@ -109,8 +107,8 @@ describe('fetching a pinned test tool', () => {
     const server = await aServerHoldingTheFirstDownload();
     const repo = await aRepoPinning(server.url);
     const callers = Array.from({ length: 4 }, () => aCaller(repo));
-    cleanups.push(async () => { for (const { child } of callers) child.kill(); });
-    const pids = callers.map(({ child }) => child.pid!);
+    cleanups.push(async () => { for (const { caller } of callers) caller.stop(); });
+    const pids = callers.map(({ caller }) => caller.pid!);
 
     const exited: string[] = [];
     for (const { ended } of callers) void ended.then((result) => { exited.push(`a caller exited ${result.code} before the download was let go: ${result.err.trim()}`); });

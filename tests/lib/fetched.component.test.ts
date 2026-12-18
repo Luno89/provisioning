@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawnedProcesses, withEnvironment } from '@koala/engine-core/node-processes';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { createServer as createTcpServer, type AddressInfo, type Server as TcpServer } from 'node:net';
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -47,15 +47,16 @@ async function cutHalfway(answerResumed: (req: IncomingMessage, res: ServerRespo
   return { url: `http://127.0.0.1:${await listening(server)}/node.tar.gz`, ranges };
 }
 
-const fetch = (url: string, out: string, env: NodeJS.ProcessEnv = process.env): Promise<{ code: number | null; said: string }> => new Promise((done) => {
-  const child = spawn('sh', ['-c', `. "${FETCHED}" && fetched "$0" "$1"`, url, out], { stdio: ['ignore', 'pipe', 'pipe'], env });
-  let said = '';
-  child.stdout.on('data', (chunk: Buffer) => { said += chunk.toString(); });
-  child.stderr.on('data', (chunk: Buffer) => { said += chunk.toString(); });
-  child.on('exit', (code) => done({ code, said }));
-});
+const withOnly = spawnedProcesses(withEnvironment({}));
 
-async function fetchedWhole(url: string, into: string): Promise<{ code: number | null; said: string }> {
+const fetch = async (url: string, out: string, env: NodeJS.ProcessEnv = process.env): Promise<{ code: number; said: string }> => {
+  let said = '';
+  const hear = (chunk: string): void => { said += chunk; };
+  const { code } = await withOnly.run({ command: 'sh', args: ['-c', `. "${FETCHED}" && fetched "$0" "$1"`, url, out], env }, { stdout: hear, stderr: hear });
+  return { code, said };
+};
+
+async function fetchedWhole(url: string, into: string): Promise<{ code: number; said: string }> {
   const out = join(into, 'node.tar.gz');
   const ran = await fetch(url, out);
   expect(ran.code, ran.said).toBe(0);
