@@ -91,17 +91,28 @@ export async function getExl3ModelCollection(query?: string): Promise<HfModelSea
 export const RADIANCE_PUBLISHER = 'StillDeadcode';
 const RAD = '.rad';
 
-export async function searchRadianceModels(query: string): Promise<HfModelSearchResult[]> {
+export interface RadianceModelFound {
+  id: string;
+  likes: number;
+  tags: string[];
+  pipeline?: string;
+  lastModified?: string;
+}
+
+export async function searchRadianceModels(query: string): Promise<RadianceModelFound[]> {
   const typed = query.trim();
-  const params: Record<string, string> = { author: RADIANCE_PUBLISHER, full: 'true', sort: 'downloads', direction: '-1', limit: '1000', ...(typed ? { search: typed } : {}) };
+  const params: Record<string, string> = { author: RADIANCE_PUBLISHER, full: 'true', sort: 'lastModified', direction: '-1', limit: '1000', ...(typed ? { search: typed } : {}) };
   const res = await fromHuggingFace<unknown>('https://huggingface.co/api/models', { params });
   return listAt(res.data)
     .filter((m) => listAt(m, 'siblings').some((file) => String(recordAt(file).rfilename).endsWith(RAD)))
     .map((m) => {
-      const pipeline = recordAt(m).pipeline_tag;
-      return { ...modelFound(m, listAt(m, 'tags').map(String)), ...(typeof pipeline === 'string' ? { pipeline } : {}) };
-    })
-    .sort((a, b) => b.downloads - a.downloads);
+      const { id, likes, pipeline_tag: pipeline, lastModified } = recordAt(m);
+      return {
+        id: String(id), likes: countOf(likes), tags: listAt(m, 'tags').map(String),
+        ...(typeof pipeline === 'string' ? { pipeline } : {}),
+        ...(typeof lastModified === 'string' ? { lastModified } : {}),
+      };
+    });
 }
 
 export interface RadFile {

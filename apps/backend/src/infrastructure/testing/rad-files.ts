@@ -54,7 +54,7 @@ export function radHeaderBytes(asked: RadHeaderAsked): Uint8Array {
 export interface RadModel {
   repo: string;
   pipeline: string;
-  downloads: number;
+  lastModified: string;
   files: readonly { path: string; size: number }[];
   headers: Readonly<Record<string, Uint8Array>>;
 }
@@ -84,7 +84,7 @@ export const MINICPM5_2B_CONFIG: Readonly<Record<string, string>> = {
 export const MINICPM5_2B: RadModel = {
   repo: 'StillDeadcode/minicpm5-2b-iq8r',
   pipeline: 'text-generation',
-  downloads: 120,
+  lastModified: '2026-11-30T09:12:44.000Z',
   files: [
     { path: '.gitattributes', size: 1570 },
     { path: 'README.md', size: 2048 },
@@ -112,7 +112,7 @@ export const QWEN3_8_27B_HYBRID_CONFIG: Readonly<Record<string, string>> = {
 export const QWEN3_8_27B_IQR_V4: RadModel = {
   repo: 'StillDeadcode/qwen3.8-27b-iqr-v4',
   pipeline: 'image-text-to-text',
-  downloads: 900,
+  lastModified: '2026-12-14T17:03:21.000Z',
   files: [
     { path: 'README.md', size: 4096 },
     { path: 'qwen3.8-27b-iq2r-v4.rad', size: 11811160064 },
@@ -129,7 +129,7 @@ export const QWEN3_8_27B_IQR_V4: RadModel = {
 export const QWEN_IMAGE_2_1: RadModel = {
   repo: 'StillDeadcode/radiance-qwen-image-2.1-fp8',
   pipeline: 'text-to-image',
-  downloads: 40,
+  lastModified: '2026-12-10T08:40:00.000Z',
   files: [{ path: 'qwen-image-2.1-fp8.rad', size: 21474836480 }],
   headers: {
     'qwen-image-2.1-fp8.rad': radHeaderBytes({ config: { 'pipeline._class_name': 'QwenImage21Pipeline', architectures: 'Qwen3VLForConditionalGeneration' } }),
@@ -139,7 +139,7 @@ export const QWEN_IMAGE_2_1: RadModel = {
 export const FORMAT_1_MODEL: RadModel = {
   repo: 'StillDeadcode/old-format-iq8r',
   pipeline: 'text-generation',
-  downloads: 2,
+  lastModified: '2026-09-01T12:00:00.000Z',
   files: [{ path: 'old-format-iq8r.rad', size: 4294967296 }],
   headers: { 'old-format-iq8r.rad': radHeaderBytes({ version: 1, config: MINICPM5_2B_CONFIG }) },
 };
@@ -157,18 +157,20 @@ const rangeOf = (header: string | null, length: number): { start: number; end: n
 };
 
 export function radianceModelsServing(models: readonly RadModel[], seen: string[] = []): ReturnType<typeof http.get>[] {
-  const listed = [...models.map((model) => ({ id: model.repo, downloads: model.downloads, likes: 1, pipeline_tag: model.pipeline, tags: [model.pipeline], siblings: model.files.map((file) => ({ rfilename: file.path })) })),
-    { id: RADIANCE_VECTORS.repo, downloads: 3, likes: 0, tags: [], siblings: RADIANCE_VECTORS.files.map((file) => ({ rfilename: file.path })) }];
+  const listed = [...models.map((model) => ({ id: model.repo, downloads: 0, likes: 1, lastModified: model.lastModified, pipeline_tag: model.pipeline, tags: [model.pipeline], siblings: model.files.map((file) => ({ rfilename: file.path })) })),
+    { id: RADIANCE_VECTORS.repo, downloads: 0, likes: 0, lastModified: '2026-12-16T10:00:00.000Z', tags: [], siblings: RADIANCE_VECTORS.files.map((file) => ({ rfilename: file.path })) }];
   return [
     http.get('https://huggingface.co/api/models', ({ request }) => {
       const url = new URL(request.url);
       seen.push(url.search);
       if (url.searchParams.get('author') !== 'StillDeadcode') return HttpResponse.json([], { headers: ANY_PAGE });
       const search = url.searchParams.get('search')?.toLowerCase();
-      return HttpResponse.json(listed.filter((model) => !search || model.id.toLowerCase().includes(search)), { headers: ANY_PAGE });
+      const found = listed.filter((model) => !search || model.id.toLowerCase().includes(search));
+      const newestFirst = url.searchParams.get('sort') === 'lastModified' && url.searchParams.get('direction') === '-1';
+      return HttpResponse.json(newestFirst ? found.sort((a, b) => b.lastModified.localeCompare(a.lastModified)) : found, { headers: ANY_PAGE });
     }),
     ...models.flatMap((model) => [
-      http.get(`https://huggingface.co/api/models/${model.repo}`, () => HttpResponse.json({ id: model.repo, pipeline_tag: model.pipeline, downloads: model.downloads, likes: 1, tags: [model.pipeline] }, { headers: ANY_PAGE })),
+      http.get(`https://huggingface.co/api/models/${model.repo}`, () => HttpResponse.json({ id: model.repo, pipeline_tag: model.pipeline, downloads: 0, likes: 1, lastModified: model.lastModified, tags: [model.pipeline] }, { headers: ANY_PAGE })),
       http.get(`https://huggingface.co/api/models/${model.repo}/tree/:revision`, () =>
         HttpResponse.json(model.files.map((file) => ({ type: 'file', ...file })), { headers: ANY_PAGE })),
       ...Object.entries(model.headers).map(([file, bytes]) => http.get(`https://huggingface.co/${model.repo}/resolve/:revision/${file}`, ({ request }) => {
