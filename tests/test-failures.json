@@ -366,6 +366,14 @@
   {
    "at": "2026-12-16T09:16:55.481Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-16T09-11-14-555Z"
+  },
+  {
+   "at": "2026-12-18T17:44:46.764Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-18T17-44-34-654Z"
+  },
+  {
+   "at": "2026-12-18T17:56:47.214Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-18T17-56-45-181Z"
   }
  ],
  "apps/backend/src/engine-host/release-runs.integration.test.ts": [
@@ -1373,6 +1381,18 @@
   {
    "at": "2026-12-18T16:15:59.970Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/radiance-agy-live-2026-12-18T16-14-03-954Z"
+  }
+ ],
+ "tests/model-live.ts": [
+  {
+   "at": "2026-12-18T17:30:24.279Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/model-live-2026-12-18T17-30-22-473Z"
+  }
+ ],
+ "tests/v1-live.ts#signs-in": [
+  {
+   "at": "2026-12-18T17:44:46.767Z",
+   "why": "the owner signs in on root's page and lands on their own Koala, signed in through root: Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-18T17-44-34-654Z/run.log"
   }
  ]
 }
