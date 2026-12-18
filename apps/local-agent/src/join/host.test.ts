@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { recordingProcesses, type RecordingProcesses } from '@koala/engine-core/testing/processes';
-import { localJoinHost, stopsOnSignals } from './host.js';
+import { commandsOver } from '@koala/provision';
+import { accountGroup, localJoinHost, stopsOnSignals } from './host.js';
 
 describe('the agent stopping on a signal', () => {
   const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -76,5 +77,15 @@ describe('the files the join keeps on the person\'s own machine', () => {
     const watch = await following(processes).follow('tailscale', ['debug', 'watch-ipn'], () => undefined);
     watch.stop();
     expect((await watch.ended).code).not.toBe(0);
+  });
+});
+
+describe('the group the join gives this machine\'s kubeconfig', () => {
+  it('is the person\'s own account group, not the group the shell that ran the join was switched to', async () => {
+    const processes = recordingProcesses((run) => {
+      if (run.command !== 'id') return undefined;
+      return { stdout: (run.args ?? []).join(' ') === '-gn luno' ? 'luno\n' : 'docker\n' };
+    });
+    expect(await accountGroup(commandsOver(processes), 'luno')).toBe('luno');
   });
 });

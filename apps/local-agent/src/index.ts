@@ -11,7 +11,7 @@ import { installAgent } from './agent-install.js';
 import { setUpAgents, type AdapterChoice } from './agent-setup.js';
 import { askFolder, askNoByDefault, askOnTerminal } from './terminal-ask.js';
 import { localCommands } from '@koala/provision';
-import { localJoinHost, stopsOnCtrlC, stopsOnSignals } from './join/host.js';
+import { accountGroup, localJoinHost, stopsOnCtrlC, stopsOnSignals } from './join/host.js';
 import { runJoin } from './join/join.js';
 import { ExternalAgentSessions } from './external-agents.js';
 import { startWork, type AgentPlace } from './agent-work.js';
@@ -115,7 +115,7 @@ async function joinHere(args: string[]): Promise<number> {
   const env = process.env;
   const commands = localCommands(env);
   const user = os.userInfo();
-  const group = (await commands.run({ command: 'id', args: ['-gn'] }, { line: () => undefined })).stdout.trim();
+  const group = await accountGroup(commands, user.username);
   return runJoin(args, {
     host: localJoinHost({ env, machineRoot: env.KOALA_MACHINE_ROOT || '/', user: { uid: user.uid, name: user.username, group, home: os.homedir() }, hostname: os.hostname() }),
     commands,

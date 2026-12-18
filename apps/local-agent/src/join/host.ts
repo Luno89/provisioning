@@ -4,8 +4,11 @@ import path from 'node:path';
 import { scratchFolder, writeWhole } from '@koala/engine-core/files';
 import { spawnedProcesses, withEnvironment } from '@koala/engine-core/node-processes';
 import type { Streams } from '@koala/engine-core/processes';
-import { downloadChecked, watchOf, type Watch } from '@koala/provision';
+import { downloadChecked, watchOf, type CommandRunner, type Watch } from '@koala/provision';
 import { onMachine } from '../machine-cluster.js';
+
+export const accountGroup = async (commands: CommandRunner, name: string): Promise<string> =>
+  (await commands.run({ command: 'id', args: ['-gn', name] }, { line: () => undefined })).stdout.trim();
 
 export interface Scratch {
   dir: string;
