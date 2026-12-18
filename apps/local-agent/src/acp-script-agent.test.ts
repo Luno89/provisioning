@@ -40,7 +40,7 @@ describe('the scripted ACP agent', () => {
   it('signs in through a link only once the file the person\'s sign-in makes appears, and at once when it is already there', async () => {
     const folder = mkdtempSync(path.join(tmpdir(), 'acp-script-sign-in-'));
     const done = path.join(folder, 'signed-in');
-    const agent = scriptedAgent({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }], waitFor: done }, turns: [] }, connection);
+    const agent = scriptedAgent({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }], waitFor: done }, turns: [] }, connection, host);
     let signedIn = false;
     const signing = Promise.resolve(agent.authenticate({ methodId: 'oauth-personal' })).then(() => { signedIn = true; });
     await new Promise((settle) => setImmediate(settle));
@@ -50,7 +50,7 @@ describe('the scripted ACP agent', () => {
     await signing;
     expect((agent.newSession({ cwd: '/work', mcpServers: [] }) as { sessionId: string }).sessionId).toBe('scripted-1');
 
-    const again = scriptedAgent({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }], waitFor: done }, turns: [] }, connection);
+    const again = scriptedAgent({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }], waitFor: done }, turns: [] }, connection, host);
     await again.authenticate({ methodId: 'oauth-personal' });
     expect((again.newSession({ cwd: '/work', mcpServers: [] }) as { sessionId: string }).sessionId).toBe('scripted-1');
   });
@@ -59,7 +59,7 @@ describe('the scripted ACP agent', () => {
     const updates: unknown[] = [];
     const told = { sessionUpdate: async (update: unknown) => { updates.push(update); } } as unknown as AgentSideConnection;
     const models = { current: 'flash', available: [{ id: 'flash', name: 'Flash' }, { id: 'pro', name: 'Pro' }] };
-    const agent = scriptedAgent({ name: 'scripted', version: '1.0.0', models, turns: [] }, told);
+    const agent = scriptedAgent({ name: 'scripted', version: '1.0.0', models, turns: [] }, told, host);
     const { sessionId } = agent.newSession({ cwd: '/work', mcpServers: [] }) as { sessionId: string };
     await agent.setSessionConfigOption!({ sessionId, configId: 'model', value: 'pro' });
 
@@ -72,7 +72,7 @@ describe('the scripted ACP agent', () => {
   });
 
   it('loads no session before it is signed in', async () => {
-    const agent = scriptedAgent({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }] }, turns: [] }, connection);
+    const agent = scriptedAgent({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }] }, turns: [] }, connection, host);
     await expect(Promise.resolve().then(() => agent.loadSession!({ sessionId: 'scripted-1', cwd: '/work', mcpServers: [] }))).rejects.toThrow(/Authentication required/);
   });
 
