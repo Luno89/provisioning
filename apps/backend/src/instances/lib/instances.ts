@@ -24,8 +24,6 @@ export const inService = (instance: ServiceState): boolean =>
   || instance.status === 'ready'
   || (Boolean(instance.servedAt) && (instance.status === 'installing' || instance.status === 'failed')));
 
-export const servingOf = <T extends ServiceState>(instances: readonly T[]): T | undefined => instances.find(inService);
-
 export interface MachinesKoalaState extends ServiceState {
   url: string;
   install?: Pick<KoalaInstallRecord, 'state' | 'revision'> | undefined;
