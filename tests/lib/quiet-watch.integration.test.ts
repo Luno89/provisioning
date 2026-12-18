@@ -4,14 +4,16 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { startHeldRun } from '../tiers/fixture-run/start.js';
 import { here } from './processes.js';
-import { watchQuiet } from './quiet-watch.js';
+import { type QuietWatch, watchQuiet } from './quiet-watch.js';
 import { until, waiting } from './until.js';
 
 const dirs: string[] = [];
 const fds: number[] = [];
-const stops: (() => void)[] = [];
-afterEach(() => {
-  for (const stop of stops.splice(0)) stop();
+const watches: QuietWatch[] = [];
+afterEach(async () => {
+  const stopping = watches.splice(0);
+  for (const watch of stopping) watch.stop();
+  await Promise.all(stopping.map((watch) => watch.ended));
   for (const fd of fds.splice(0)) closeSync(fd);
   for (const dir of dirs.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
@@ -25,7 +27,7 @@ function aPlace(): string {
 function watchedHeldRun(place: string, out: number): { runs: string; run: ReturnType<typeof startHeldRun> } {
   const runs = join(place, 'runs');
   const watch = watchQuiet({ after: 1500, out, env: { KOALA_TEST_RUNS: runs } });
-  stops.push(watch.stop);
+  watches.push(watch);
   return { runs, run: startHeldRun(runs, watch.env) };
 }
 
