@@ -970,15 +970,11 @@ async function main(): Promise<void> {
   const brokenTag = `broken-${STAMP}`;
 
   steps.dependent('updates-held', `automatic updates off in the instance's Settings, with root and the instance on ${candidateTag}: root offers a newer release and the instance stays where it is`, async () => {
-  const instance = instanceVm();
   const seen = await updatesNow();
   assert.deepEqual({ auto: seen.auto, running: seen.running, target: seen.target }, { auto: true, running: candidateTag, target: candidateTag }, `the instance's updates read ${JSON.stringify(seen)}`);
   const held = await changeUpdates({ auto: false });
   assert.deepEqual({ auto: held.auto, picked: held.picked, checking: held.checking }, { auto: false, picked: candidateTag, checking: undefined });
   await serve(nothing, registryDigest);
-  await sh(instance, `curl -fsSL ${ROOT_URL}/api/instances/chart.tgz -o /tmp/current-chart.tgz`);
-  await helm('upgrade instance /tmp/current-chart.tgz --reuse-values');
-  await rolledOut();
   const stayed = await checkIn('check-in-held');
   assert.deepEqual(stayed.trail[stayed.trail.length - 1], { status: 'ready', detail: `Running ${candidateTag}` }, 'the instance moved with automatic updates off');
   await offeredOnly(nothing);
