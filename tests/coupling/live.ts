@@ -2,11 +2,11 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameS
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
-import { randomUUID } from 'node:crypto';
+import { thisProcess } from '@koala/environments/run';
 import { OUT, ROOT } from './artifacts.js';
 import type { Position, RanRange } from './collect.js';
 import { stageLock, writeRunEnded } from './proof-store.js';
-import { measuredRun, STAGED } from './staged.js';
+import { measuredRun, runTag, STAGED } from './staged.js';
 import { mappedFunctions, type V8Function } from './mapped.js';
 import { writeRan } from './ran-record.js';
 
@@ -205,7 +205,7 @@ export interface MeasuredSuite { dir?: string; root?: string; read?: CmdlineOf; 
 
 export async function afterMeasuredSuite(label: string, passed: boolean, measured: MeasuredSuite = {}): Promise<string> {
   const { dir = LIVE, root = ROOT, read = cmdlineOf, staged = STAGED, at = new Date().toISOString() } = measured;
-  const folder = join(staged, randomUUID());
+  const folder = join(staged, runTag(thisProcess()));
   if (!passed) {
     await sample(undefined, dir, read);
     rmSync(browserFolder(dir), { recursive: true, force: true });

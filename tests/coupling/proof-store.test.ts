@@ -5,7 +5,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import type { KeptProof } from './proofs.js';
 import { keepProofs, proofsIn, stagedIn } from './proof-store.js';
 import { versionsOf } from './versions.js';
-import { RUN_ENDED } from './staged.js';
+import { RUN_ENDED, runTag } from './staged.js';
 import { writeRan } from './ran-record.js';
 
 const dir = mkdtempSync(join(tmpdir(), 'koala-proof-store-'));
@@ -69,18 +69,57 @@ describe('the runs waiting to be judged', () => {
     ]);
   });
 
-  it('leaves a run still going for a later judging, and counts a file its ended run said nothing of as not passed', () => {
+  it('leaves a run whose process still runs for a later judging, and counts a file its ended run said nothing of as not passed', () => {
     const place = staged();
-    mkdirSync(join(place, 'going'));
-    writeRan(join(place, 'going', 'a.json'), { testFile: 'a.test.ts', files: {}, hashes: {}, lock: 'l1' });
+    const going = join(place, runTag({ pid: 101, started: '5' }));
+    mkdirSync(going);
+    writeRan(join(going, 'a.json'), { testFile: 'a.test.ts', files: {}, hashes: {}, lock: 'l1' });
     mkdirSync(join(place, 'r2'));
     writeRan(join(place, 'r2', 'a.json'), { testFile: 'a.test.ts', files: {}, hashes: {}, lock: 'l1' });
     writeFileSync(join(place, 'r2', RUN_ENDED), JSON.stringify({ at: '2026-12-11T10:00:00.000Z', results: {} }));
 
-    const found = stagedIn(place);
+    const found = stagedIn(place, (owner) => owner.pid === 101 && owner.started === '5');
 
-    expect(found.going).toEqual([join(place, 'going')]);
+    expect(found.going).toEqual([going]);
+    expect(found.neverEnded).toEqual([]);
     expect(found.runs).toMatchObject([{ test: 'a.test.ts', passed: false, unfinished: true }]);
+  });
+
+  it('takes as ended a run whose process said it ended and went while it was being looked at', () => {
+    const place = staged();
+    const ending = join(place, runTag({ pid: 303, started: '9' }));
+    mkdirSync(ending);
+    writeRan(join(ending, 'a.json'), { testFile: 'a.test.ts', files: {}, hashes: {}, lock: 'l1' });
+    const endsAsAsked = (): boolean => {
+      writeFileSync(join(ending, RUN_ENDED), JSON.stringify({ at: '2026-12-11T10:00:00.000Z', results: { 'a.test.ts': 'passed' } }));
+      return false;
+    };
+
+    const found = stagedIn(place, endsAsAsked);
+
+    expect(found.ended).toEqual([ending]);
+    expect(found.neverEnded).toEqual([]);
+    expect(found.runs).toMatchObject([{ test: 'a.test.ts', passed: true }]);
+  });
+
+  it('sets apart as never ended a run whose process is gone without saying it ended, and one that names no process, keeping their test files as not passed', () => {
+    const place = staged();
+    const killed = join(place, runTag({ pid: 202, started: '7' }));
+    mkdirSync(killed);
+    writeRan(join(killed, 'a.json'), { testFile: 'a.test.ts', files: { 'a.ts': [] }, hashes: { 'a.ts': '1' }, lock: 'l1' });
+    const unnamed = join(place, 'd0e5e6e1-4baa-4a35-bfa1-ffe59f22ab5d');
+    mkdirSync(unnamed);
+    writeRan(join(unnamed, 'b.json'), { testFile: 'b.test.ts', files: {}, hashes: {}, lock: 'l1' });
+
+    const found = stagedIn(place, (owner) => owner.pid === 202 && owner.started === '8');
+
+    expect(found.going).toEqual([]);
+    expect(found.ended).toEqual([]);
+    expect(found.neverEnded).toEqual([{ folder: killed, pid: 202 }, { folder: unnamed }]);
+    expect(found.runs.map(({ test, passed, unfinished, parts }) => ({ test, passed, unfinished, parts: parts.length }))).toEqual([
+      { test: 'a.test.ts', passed: false, unfinished: true, parts: 1 },
+      { test: 'b.test.ts', passed: false, unfinished: true, parts: 1 },
+    ]);
   });
 
   it('takes a run another test file carried out, as the scripts\' bats runner carries out each bats file, as passed or failed by that file', () => {

@@ -68,11 +68,27 @@ export async function statOf(pid: number): Promise<Stat | undefined> {
   return text === undefined ? undefined : statFrom(text);
 }
 
-export async function alive(pid: number, started?: string): Promise<boolean> {
-  const stat = await statOf(pid);
-  if (!stat || stat.state === 'Z') return false;
-  return started === undefined || stat.started === started;
+function statNow(pid: number): Stat | undefined {
+  try {
+    return statFrom(readFileSync(`/proc/${pid}/stat`, 'utf8'));
+  } catch (err) {
+    if (gone(err)) return undefined;
+    throw err;
+  }
 }
+
+const living = (stat: Stat | undefined, started: string | undefined): boolean =>
+  stat !== undefined && stat.state !== 'Z' && (started === undefined || stat.started === started);
+
+export async function alive(pid: number, started?: string): Promise<boolean> {
+  return living(await statOf(pid), started);
+}
+
+export interface ProcessId { pid: number; started: string }
+
+export const aliveNow = (id: ProcessId): boolean => living(statNow(id.pid), id.started);
+
+export const thisProcess = (): ProcessId => ({ pid: process.pid, started: statFrom(readFileSync('/proc/self/stat', 'utf8')).started });
 
 const withParent = (run: TestRun, parent: string | undefined): TestRun => (parent === undefined ? run : { ...run, parent });
 
@@ -83,7 +99,7 @@ export async function runOf(pid: number, root: string, checkout: string, parent?
 }
 
 export const thisProcessRun = (root: string, checkout: string, parent?: string): TestRun =>
-  withParent({ root, checkout, pid: process.pid, started: statFrom(readFileSync('/proc/self/stat', 'utf8')).started }, parent);
+  withParent({ root, checkout, ...thisProcess() }, parent);
 
 export function ranBy(environ: string): { pid: number; started: string; checkout: string } | undefined {
   const entry = environ.split('\0').find((one) => one.startsWith(`${RUN_VARIABLE}=`));

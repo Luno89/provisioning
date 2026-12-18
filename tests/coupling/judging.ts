@@ -5,8 +5,8 @@ import { join } from 'node:path';
 import { judge, learnedWeights, type Codebase, type Judgement, type Learned, type Run, type Score, type Weights } from '@koala/coupling';
 import { HASHED_PATHS, proofStore } from './artifacts.js';
 import { fileHashes, linesNowIn } from './impact.js';
-import { keepProofs, proofsIn, runsEnded, stagedFolders } from './proof-store.js';
-import { chosenProofs, foldRuns, runsFromProofs } from './proofs.js';
+import { keepProofs, proofsIn, runsEnded, runsNeverEnded, stagedFolders, type NeverEnded, type Running } from './proof-store.js';
+import { chosenProofs, foldRuns, runsFromProofs, type StagedRun } from './proofs.js';
 import { STAGED } from './staged.js';
 import { builtGraph } from './repo-graph.js';
 import { WORKSPACES } from './workspaces.js';
@@ -71,21 +71,34 @@ export function judgeRepo(root: string, changed: () => Changed, say: (line: stri
   return judgeWith(graph, evidenceIn(root, graph, say), changed());
 }
 
-export interface Folded { runs: number; ended: number; unfinished: string[]; going: string[] }
+export interface Folded { runs: number; ended: number; unfinished: string[]; going: string[]; neverEnded: NeverEnded[] }
 
-export function foldStaged(staged: string, store: string, graph: Graph, now: Readonly<Record<string, string>>): Folded {
-  const { ended, going } = stagedFolders(staged);
-  const folded: Folded = { runs: 0, ended: 0, unfinished: [], going };
-  for (const folder of ended) {
-    const runs = runsEnded(staged, folder);
+export function foldStaged(staged: string, store: string, graph: Graph, now: Readonly<Record<string, string>>, running?: Running): Folded {
+  const { ended, going, neverEnded } = stagedFolders(staged, running);
+  const folded: Folded = { runs: 0, ended: 0, unfinished: [], going, neverEnded };
+  const fold = (folder: string, runs: StagedRun[]): void => {
     keepProofs(store, foldRuns(graph, runs, now));
     rmSync(folder, { recursive: true, force: true });
     folded.runs += runs.length;
-    folded.ended += 1;
     folded.unfinished.push(...runs.filter((run) => run.unfinished).map((run) => run.test));
+  };
+  for (const folder of ended) {
+    fold(folder, runsEnded(staged, folder));
+    folded.ended += 1;
   }
+  for (const { folder } of neverEnded) fold(folder, runsNeverEnded(staged, folder));
   return folded;
 }
+
+const NOT_PROOF = 'so what it ran is kept as not passed, never as proof';
+
+export const foldedSaid = (folded: Folded): string[] => [
+  ...(folded.going.length > 0 ? [`${folded.going.length} runs still going, judged once they end: ${folded.going.join(', ')}`] : []),
+  ...folded.neverEnded.map(({ folder, pid }) => (pid === undefined
+    ? `${folder} never ended: it names no process, as only runs staged before runs named theirs do, ${NOT_PROOF}`
+    : `${folder} never ended: its process ${pid} is gone, ${NOT_PROOF}`)),
+  ...(folded.unfinished.length > 0 ? [`${folded.unfinished.length} test files their run never said passed or failed (the run was stopped), kept as not passed: ${folded.unfinished.join(', ')}`] : []),
+];
 
 export const foldStagedIn = (root: string, graph: Graph = judgingGraph(root), now: Readonly<Record<string, string>> = fileHashes(root, HASHED_PATHS)): Folded =>
   foldStaged(STAGED, proofStore(root), graph, now);
@@ -98,8 +111,7 @@ export function evidenceIn(root: string, graph: Graph, say: (line: string) => vo
   const now = fileHashes(root, HASHED_PATHS);
   const store = proofStore(root);
   const folded = foldStagedIn(root, graph, now);
-  if (folded.going.length > 0) say(`${folded.going.length} runs still going, judged once they end: ${folded.going.join(', ')}`);
-  if (folded.unfinished.length > 0) say(`${folded.unfinished.length} test files their run never said passed or failed (the run was stopped), kept as not passed: ${folded.unfinished.join(', ')}`);
+  foldedSaid(folded).forEach(say);
   const kept = proofsIn(store);
   if (kept.length === 0) throw new Error(`no proofs kept in ${store}: every vitest run through the tiers keeps what its tests prove, so run the tests the change affects (npm run coverage:gaps) or the tiers`);
   const { runs, failed }: { runs: Run[]; failed: string[] } = runsFromProofs(chosenProofs(kept, now), graph, now, linesNowIn(root));

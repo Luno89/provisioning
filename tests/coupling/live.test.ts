@@ -1,9 +1,11 @@
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
+import { thisProcess } from '@koala/environments/run';
 import type { Ran } from './collect.js';
 import { stagedIn } from './proof-store.js';
+import { ownerOfTag } from './staged.js';
 import { afterMeasuredSuite, beforeMeasuredSuite, browserFolder, checkoutPathOf, cmdlineOf, entriesOf, liveProcesses, measuringProblem, ranIn, resolvedArgs, sample, type CmdlineOf, type RawCoverage } from './live.js';
 import { layerOfRun, pathTaken } from './v2.js';
 
@@ -178,8 +180,9 @@ describe('a live suite run against a measuring dev stack, recorded for the coupl
 
   it('keeps what the stack ran during a suite that passed as that suite\'s run, apart from what it ran before, staged for the coupler as the vm layer', async () => {
     expect(await measuredSuite(true)).toContain('tests/v1-live.ts');
-    const { runs, going } = stagedIn(join(out, 'staged'));
+    const { runs, going, ended } = stagedIn(join(out, 'staged'));
     expect(going).toEqual([]);
+    expect(ended.map((folder) => ownerOfTag(basename(folder)))).toEqual([thisProcess()]);
     expect(runs.map(({ test, at, passed, versions }) => ({ test, at, passed, versions }))).toEqual([
       { test: 'startup', at: AT, passed: true, versions: { mongodb: '6.21.0 mongo@8.0.38' } },
       { test: 'tests/v1-live.ts', at: AT, passed: true, versions: { mongodb: '6.21.0 mongo@8.0.38' } },
@@ -209,7 +212,9 @@ describe('a live suite run against a measuring dev stack, recorded for the coupl
 
   it('keeps a suite that failed as failed, so the edges it last proved are unproven, and keeps none of what the stack ran during it', async () => {
     expect(await measuredSuite(false)).toMatch(/failed/);
-    expect(stagedIn(join(out, 'staged')).runs.map(({ test, passed, parts }) => ({ test, passed, parts }))).toEqual([{ test: 'tests/v1-live.ts', passed: false, parts: [] }]);
+    const { runs, ended } = stagedIn(join(out, 'staged'));
+    expect(runs.map(({ test, passed, parts }) => ({ test, passed, parts }))).toEqual([{ test: 'tests/v1-live.ts', passed: false, parts: [] }]);
+    expect(ended.map((folder) => ownerOfTag(basename(folder)))).toEqual([thisProcess()]);
     expect(readdirSync(join(dir, 'raw')).filter((name) => !name.endsWith('.json'))).toEqual(['startup']);
   });
 });
