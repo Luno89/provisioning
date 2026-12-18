@@ -24,7 +24,7 @@ export const INTEGRATION_STEPS: GateStep[] = [
 export const E2E_STEPS: GateStep[] = [
   { name: 'a person in a browser: sign-in, a first model and a chat, Infrastructure, Settings, sign-out', script: 'test:browser-live', ownKoala: true, runnersCanary: true },
   { name: 'the mechanics checks', script: 'test:checks-live' },
-  { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and TabbyAPI deployed through the wizard and chatted with', script: 'test:v1-live' },
+  { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and then TabbyAPI on NVIDIA or Radiance on AMD deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'an Odoo release cut over and rolled back, its story played by a scripted model', script: 'test:odoo-release-live' },
 ];
 

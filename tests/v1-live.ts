@@ -4,14 +4,14 @@ import { chromium, expect, type BrowserContext, type Locator, type Page } from '
 import { workflowOfRun } from '../apps/backend/src/engine-host/temporal/contracts.js';
 import { GPU_PLUGINS, gpuVendorsOf } from '../apps/backend/src/infrastructure/lib/cluster-gpus.js';
 import { modelImageOf } from '../apps/backend/src/infrastructure/lib/model-images.js';
-import { gpuCountOf, usableVendors, type GpuVendor, type MachineGpu } from '@koala/engine-core/machine-gpus';
+import { gpuCountOf, type GpuVendor, type MachineGpu } from '@koala/engine-core/machine-gpus';
 import { DEV_NAMESPACE, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devOwnerSignIn, devPortForward, devRootPage, type DevPortForward } from './lib/dev-stack.js';
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { noAppHoldsAGpu } from './lib/gpus-free.js';
-import { tabbyTokens } from './lib/tabby-tokens.js';
-import { forwardedServer, generationTokensOf, servedMetrics } from './lib/served-tokens.js';
+import { forwardedServer, generationTokensOf, servedMetrics, sharedModelGenerated } from './lib/served-tokens.js';
+import { SHARED_MODELS, sharedModelOf, type SharedModel } from './lib/shared-model.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { liveSteps, type LiveSteps } from './lib/live-steps.js';
 import { destroyFailed, leftByV1Live, v1LiveName } from './lib/v1-live-apps.js';
@@ -50,12 +50,12 @@ async function destroyLeftovers(api: AxiosInstance, clusterId: string): Promise<
 }
 
 interface Served {
-  app: 'vLLM' | 'TabbyAPI';
-  appType: 'vllm' | 'tabbyapi';
+  app: 'vLLM' | SharedModel['app'];
+  appType: 'vllm' | SharedModel['appType'];
   name: string;
   model: string;
   wizard: (page: Page, name: string, clusterId: string, vendor: GpuVendor) => Promise<void>;
-  generated: (namespace: string) => Promise<{ tokens: () => Promise<number>; stop: () => void }>;
+  generated: (deployed: { api: AxiosInstance; deploymentId: string; namespace: string }) => Promise<{ tokens: () => Promise<number>; stop: () => void }>;
   window?: () => Promise<number | undefined>;
 }
 
@@ -83,18 +83,20 @@ const VLLM: Served = {
     await page.getByLabel(/^Max Model Length/).fill('32768');
     await page.getByLabel(/^GPU Memory Utilization/).fill('0.5');
   },
-  generated: async (namespace) => {
+  generated: async ({ namespace }) => {
     const forward = await forwardedServer(namespace, 8000, LOCAL_PORT);
     return { tokens: async () => generationTokensOf(await servedMetrics(LOCAL_PORT)), stop: forward.stop };
   },
   window: async () => ((await axios.get(`http://127.0.0.1:${LOCAL_PORT}/v1/models`, { proxy: false })).data as { data: { max_model_len?: number }[] }).data[0]?.max_model_len,
 };
 
+const TABBY_SHARED = SHARED_MODELS.nvidia;
+
 const TABBY: Served = {
-  app: 'TabbyAPI',
-  appType: 'tabbyapi',
+  app: TABBY_SHARED.app,
+  appType: TABBY_SHARED.appType,
   name: v1LiveName('tabbyapi', BEGAN),
-  model: 'turboderp/Qwen3.5-9B-exl3',
+  model: TABBY_SHARED.model,
   wizard: async (page, name, clusterId) => {
     await page.getByLabel('Application Type').selectOption('tabbyapi');
     await page.getByLabel('Instance Name').fill(name);
@@ -102,19 +104,46 @@ const TABBY: Served = {
     await page.getByRole('button', { name: /^Next/ }).click();
     await page.getByRole('button', { name: /Native K8s/ }).click();
     await page.getByRole('button', { name: /^Next/ }).click();
-    await page.getByLabel('Search Hugging Face Models').fill(TABBY.model);
-    await page.getByRole('button', { name: new RegExp(`${literally(TABBY.model)} ·`) }).click();
-    await page.getByRole('button', { name: '4.00bpw', exact: true }).click();
+    await page.getByLabel('Search Hugging Face Models').fill(TABBY_SHARED.model);
+    await page.getByRole('button', { name: new RegExp(`${literally(TABBY_SHARED.model)} ·`) }).click();
+    await page.getByRole('button', { name: TABBY_SHARED.revision, exact: true }).click();
     await page.getByRole('button', { name: /^Next/ }).click();
-    await expect(page.getByLabel('HuggingFace Model ID')).toHaveValue(TABBY.model);
-    await expect(page.getByLabel(/^Revision/)).toHaveValue('4.00bpw');
-    await page.getByLabel('GPU Count').selectOption('1');
+    await expect(page.getByLabel('HuggingFace Model ID')).toHaveValue(TABBY_SHARED.model);
+    await expect(page.getByLabel(/^Revision/)).toHaveValue(TABBY_SHARED.revision);
+    await page.getByLabel('GPU Count').selectOption(String(TABBY_SHARED.gpus));
     await page.getByRole('button', { name: /Advanced TabbyAPI Arguments/ }).click();
     await page.getByLabel(/^Max Sequence Length/).fill('32768');
     await expect(page.getByLabel('Tool Call Format').locator('option:checked')).toHaveText('qwen3_coder');
   },
-  generated: async (namespace) => ({ tokens: () => tabbyTokens(namespace), stop: () => undefined }),
+  generated: ({ api, deploymentId, namespace }) => sharedModelGenerated(TABBY_SHARED, api, deploymentId, namespace, LOCAL_PORT),
 };
+
+const RADIANCE_SHARED = SHARED_MODELS.amd;
+
+const RADIANCE: Served = {
+  app: RADIANCE_SHARED.app,
+  appType: RADIANCE_SHARED.appType,
+  name: v1LiveName('radiance', BEGAN),
+  model: RADIANCE_SHARED.model,
+  wizard: async (page, name, clusterId) => {
+    await page.getByLabel('Application Type').selectOption('radiance');
+    await page.getByLabel('Instance Name').fill(name);
+    await page.getByLabel('Target Cluster').selectOption(clusterId);
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await page.getByRole('button', { name: /Native K8s/ }).click();
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await page.getByLabel('Search Hugging Face Models').fill(RADIANCE_SHARED.model);
+    await page.getByRole('button', { name: new RegExp(`${literally(RADIANCE_SHARED.model)} ·`) }).click();
+    await page.getByRole('button', { name: new RegExp(`^${literally(RADIANCE_SHARED.file)} ·`) }).click();
+    await expect(page.getByText(`Selected: ${RADIANCE_SHARED.model}, ${RADIANCE_SHARED.file}`)).toBeVisible();
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await expect(page.getByText(new RegExp(`^Serves ${literally(RADIANCE_SHARED.file)} of ${literally(RADIANCE_SHARED.model)}, a .* download$`))).toBeVisible();
+    await page.getByLabel('GPU Count').selectOption(String(RADIANCE_SHARED.gpus));
+  },
+  generated: ({ api, deploymentId, namespace }) => sharedModelGenerated(RADIANCE_SHARED, api, deploymentId, namespace, LOCAL_PORT),
+};
+
+const SECOND_SERVER: Record<SharedModel['appType'], Served> = { tabbyapi: TABBY, radiance: RADIANCE };
 
 interface OnGpus { vendor: GpuVendor; resource: string }
 
@@ -138,13 +167,13 @@ async function main(): Promise<void> {
   let watching: Watched | undefined;
   let email = '';
   let reported: MachineGpu[] | undefined;
-  let vendorFound: GpuVendor | undefined;
+  let sharedFound: SharedModel | undefined;
   let servers: Served[] | undefined;
   let products: Map<string, number> | undefined;
   let onGpus: OnGpus | undefined;
-  const gpusFound = (): { reported: MachineGpu[]; vendor: GpuVendor } => {
-    if (!reported || !vendorFound) throw new Error('My Machines never said which GPUs this computer reports');
-    return { reported, vendor: vendorFound };
+  const gpusFound = (): { reported: MachineGpu[]; vendor: GpuVendor; second: Served } => {
+    if (!reported || !sharedFound) throw new Error('My Machines never said which GPUs this computer reports');
+    return { reported, vendor: sharedFound.gpuVendor, second: SECOND_SERVER[sharedFound.appType] };
   };
   const serversFound = (): { servers: Served[]; products: Map<string, number>; onGpus: OnGpus } => {
     if (!servers || !products || !onGpus) throw new Error('which model servers run on this computer\'s GPUs, and under which resource, was never worked out');
@@ -161,17 +190,11 @@ async function main(): Promise<void> {
       if (!served || !appRow || !generation) throw new Error(`the ${position} model server was never deployed`);
       return { served, seen: watching!, page: watching!.page, appRow, generation };
     };
-    const none = (): boolean => {
-      served = serversFound().servers[at];
-      if (served) return false;
-      console.log(`  no ${position} model server Koala offers runs on ${GPU_PLUGINS[serversFound().onGpus.vendor].label} GPUs`);
-      return true;
-    };
-
     steps.dependent(`${position}-server-deploys`, `Deploy an app: the ${position} model server that runs on this machine's GPUs, serving its model on one GPU, through the wizard`, async () => {
-      if (none()) return;
       const { vendor, resource } = serversFound().onGpus;
-      const app = served!;
+      const app = serversFound().servers[at];
+      assert.ok(app, `no ${position} model server was chosen for this machine's GPUs`);
+      served = app;
       NAME = app.name;
       const seen = watching!;
       const page = seen.page;
@@ -214,7 +237,7 @@ async function main(): Promise<void> {
       console.log(`  its pod holds one ${label} GPU, as ${resource}`);
       nothingWentWrong(seen, 'deploying');
 
-      generation = await app.generated(running.namespace ?? NAME);
+      generation = await app.generated({ api, deploymentId: running.id, namespace: running.namespace ?? NAME });
       stopWatching = generation.stop;
       if (app.window) {
         const window = await until(`${app.app} saying the window it serves`, async () => (await app.window!()) ?? waiting('its /v1/models names no max_model_len yet'));
@@ -230,7 +253,6 @@ async function main(): Promise<void> {
     });
 
     steps.dependent(`${position}-server-default`, `Studio → Models offers the ${position} model server's running model by itself, and the owner makes it the default`, async () => {
-      if (none()) return;
       const { served, seen, page } = serving();
       await page.goto(`${devKoalaPage}/#/studio/models`);
       await page.getByLabel('Filter models').first().fill(served.model);
@@ -245,7 +267,6 @@ async function main(): Promise<void> {
     });
 
     steps.independent(`${position}-server-chat`, `a Koala chat answers from the ${position} model server's model, on this machine's GPU`, async () => {
-      if (none()) return;
       const { seen, page, generation: counting } = serving();
       await page.goto(`${devKoalaPage}/#/chat`);
       const [opened] = await Promise.all([
@@ -280,7 +301,6 @@ async function main(): Promise<void> {
     });
 
     steps.dependent(`${position}-server-destroyed`, `Infrastructure: the owner destroys the ${position} model server's app, and it is gone`, async () => {
-      if (none()) return;
       const { seen, page, appRow: row } = serving();
       console.log(`  destroying ${NAME}`);
       const before = (await mine(api)).find((entry) => entry.id === deploymentId);
@@ -342,9 +362,9 @@ async function main(): Promise<void> {
       assert.ok(cluster, `${clusterId} is not among the owner's clusters`);
       assert.deepEqual(cluster.gpuProblems ?? [], [], `this computer reports problems reading its GPUs: ${(cluster.gpuProblems ?? []).join('; ')}`);
       reported = cluster.gpus ?? [];
-      const vendor = usableVendors(reported)[0];
-      assert.ok(vendor, `this computer reports no GPU a pod can be given (${JSON.stringify(reported)}), and v1 deploys a model on one`);
-      vendorFound = vendor;
+      const shared = sharedModelOf(cluster.gpus);
+      assert.ok(!('why' in shared), `v1 deploys its model servers on this computer's GPUs, and ${'why' in shared ? shared.why : ''}`);
+      sharedFound = shared;
       const shown = reported.map((gpu) => new RegExp(`^GPUs: ${gpu.count} × ${literally(gpu.model)}, ${Math.round(gpu.memoryMiB / 1024)} GiB each$`));
       await page.goto(`${devKoalaPage}/#/mesh`);
       const row = page.locator('div.rounded-2xl', { hasText: device.name }).first();
@@ -373,14 +393,13 @@ async function main(): Promise<void> {
     });
 
     steps.dependent('no-app-holds-gpu', 'no app on this machine asks for its GPUs before the suite deploys, as a reset leaves it', async () => {
-      const { reported: gpus, vendor } = gpusFound();
+      const { reported: gpus, vendor, second } = gpusFound();
       await noAppHoldsAGpu(api, clusterId);
       console.log('  none does');
 
-      const offered = [VLLM, TABBY].filter((served) => gpuVendorsOf(served.appType).includes(vendor));
-      console.log(`  the model servers that run on ${GPU_PLUGINS[vendor].label} GPUs: ${offered.map((served) => served.app).join(', ')}`);
-      const [first] = offered;
-      assert.ok(first, `no model server Koala offers runs on ${GPU_PLUGINS[vendor].label} GPUs`);
+      const offered = [VLLM, second];
+      for (const served of offered) assert.ok(gpuVendorsOf(served.appType).includes(vendor), `${served.app} does not run on ${GPU_PLUGINS[vendor].label} GPUs`);
+      console.log(`  the model servers deployed on its ${GPU_PLUGINS[vendor].label} GPUs: ${offered.map((served) => served.app).join(', ')}`);
 
       const cards = gpus.filter((gpu) => gpu.vendor === vendor && gpu.runtime);
       const byResource = new Map<string, number>();

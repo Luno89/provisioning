@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import axios, { type AxiosInstance } from 'axios';
 import { devKubectl, devPortForward } from './dev-stack.js';
+import type { SharedModel } from './shared-model.js';
+import { tabbyTokens } from './tabby-tokens.js';
 
 export interface GenerationCount { tokens: () => Promise<number>; stop: () => void }
 
@@ -27,4 +29,9 @@ export async function radianceGenerated(api: AxiosInstance, deploymentId: string
   assert.ok(key, 'Koala shows no API key for Radiance on asking');
   const forward = await forwardedServer(namespace, 8000, localPort);
   return { tokens: async () => generationTokensOf(await servedMetrics(localPort, key.password)), stop: forward.stop };
+}
+
+export async function sharedModelGenerated(shared: SharedModel, api: AxiosInstance, deploymentId: string, namespace: string, localPort: number): Promise<GenerationCount> {
+  if (shared.appType === 'radiance') return radianceGenerated(api, deploymentId, namespace, localPort);
+  return { tokens: () => tabbyTokens(namespace), stop: () => undefined };
 }

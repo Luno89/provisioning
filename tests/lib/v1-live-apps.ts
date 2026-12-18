@@ -1,6 +1,6 @@
-export type ModelServer = 'vllm' | 'tabbyapi';
+export type ModelServer = 'vllm' | 'tabbyapi' | 'radiance';
 
-const PREFIX: Record<ModelServer, string> = { vllm: 'v1', tabbyapi: 'v1t' };
+const PREFIX: Record<ModelServer, string> = { vllm: 'v1', tabbyapi: 'v1t', radiance: 'v1r' };
 const FIRST_RUN = Date.UTC(2026, 10, 1);
 
 export const v1LiveName = (server: ModelServer, began: number): string => `${PREFIX[server]}-${began.toString(36)}`;

@@ -207,10 +207,10 @@ Still owed by v2, from what this took: a report page, and naming where a new gap
 
 ## model-live, off ship (2026-12-10)
 
-- **What it does for a person:** provisions the shared model (Radiance serving MiniCPM5 2B on this machine's AMD GPU, since 2026-12-18), makes it the Koala's default and
+- **What it does for a person:** provisions the shared model (chosen from the GPUs this machine reports since 2026-12-18: TabbyAPI serving Qwen3.5 9B on NVIDIA, Radiance serving MiniCPM5 2B on AMD), makes it the Koala's default and
   proves a chat answers from it, for the live suites that declare they need a real model.
 - **Why it is off ship:** no suite on ship needs a model since the agent suites run on the scripted model, and v1-live already
-  deploys vLLM and TabbyAPI on the GPU, makes the model the default and has a Koala chat answer from it. Taken off in 27a745128;
+  deploys vLLM and the shared model's server on the GPU, makes the model the default and has a Koala chat answer from it. Taken off in 27a745128;
   owner, 2026-12-10: "Sounds like we don't need it, so thats fine".
 - **Where it is:** `tests/model-live.ts` and `test:model-live` stay, and `tests/lib/shared-model.ts` still names it as the suite
   that provisions the shared model. The first suite on ship that declares it needs a model brings model-live back ahead of it.

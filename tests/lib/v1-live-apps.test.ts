@@ -9,13 +9,15 @@ describe('the apps an earlier v1-live run left on this machine', () => {
   it('names each model server by the server and the moment the run began', () => {
     expect(v1LiveName('vllm', NOW)).toBe(`v1-${NOW.toString(36)}`);
     expect(v1LiveName('tabbyapi', NOW)).toBe(`v1t-${NOW.toString(36)}`);
+    expect(v1LiveName('radiance', NOW)).toBe(`v1r-${NOW.toString(36)}`);
   });
 
-  it('picks the vLLM and TabbyAPI apps v1-live named on this machine, earlier runs and this one alike', () => {
+  it('picks the vLLM, TabbyAPI and Radiance apps v1-live named on this machine, earlier runs and this one alike', () => {
     const earlier = app(v1LiveName('vllm', NOW - 3_600_000), 'vllm');
     const tabby = app(v1LiveName('tabbyapi', NOW - 60_000), 'tabbyapi');
+    const radiance = app(v1LiveName('radiance', NOW - 60_000), 'radiance');
     const thisRun = app(v1LiveName('vllm', NOW), 'vllm');
-    expect(leftByV1Live([earlier, tabby, thisRun], MACHINE, NOW)).toEqual([earlier, tabby, thisRun]);
+    expect(leftByV1Live([earlier, tabby, radiance, thisRun], MACHINE, NOW)).toEqual([earlier, tabby, radiance, thisRun]);
   });
 
   it('leaves every app of the owner\'s own alone, however close its name', () => {
@@ -26,6 +28,7 @@ describe('the apps an earlier v1-live run left on this machine', () => {
       app(`${v1LiveName('vllm', NOW)}-copy`, 'vllm'),
       app(v1LiveName('vllm', NOW - 60_000), 'tabbyapi'),
       app(v1LiveName('tabbyapi', NOW - 60_000), 'vllm'),
+      app(v1LiveName('radiance', NOW - 60_000), 'tabbyapi'),
       app(v1LiveName('vllm', NOW - 60_000), 'odoo'),
       app(v1LiveName('vllm', NOW - 60_000), 'vllm', 'machine-other'),
       app(v1LiveName('vllm', NOW + 3_600_000), 'vllm'),

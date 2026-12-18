@@ -840,16 +840,17 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-05T00:04', text: 'no sorry 2 is what I was intending' },
       { at: '2026-12-10T17:05', text: 'Sounds like we don\'t need it, so thats fine' },
     ],
-    reading: 'model-live provisions the shared model from nothing: the model server and model shared-model-radiance names, on this machine\'s GPU, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why. While no suite on ship needs a model, model-live is off ship (owner, 2026-12-10), since v1-live already deploys vLLM and TabbyAPI on the GPU, makes the model the default and has a Koala chat answer from it; the first suite that declares it needs a model brings model-live back onto ship ahead of it.',
+    reading: 'model-live provisions the shared model from nothing: the model server and model shared-model-server names for this machine\'s GPUs, made the Koala\'s default and proven to answer. The live suites that need a model declare it and run after that suite, which ship reruns whenever one of them reruns; a suite that finds no ready shared model fails at once saying why. While no suite on ship needs a model, model-live is off ship (owner, 2026-12-10), since v1-live already deploys vLLM and the shared model\'s server on the GPU, makes the model the default and has a Koala chat answer from it; the first suite that declares it needs a model brings model-live back onto ship ahead of it.',
   },
   {
-    id: 'shared-model-radiance',
-    subject: 'Which model server and model the shared model is, on a machine with AMD GPUs',
-    terms: ['shared model', 'radiance', 'minicpm'],
+    id: 'shared-model-server',
+    subject: 'Which model server and model the shared model is, and v1-live\'s second model server',
+    terms: ['shared model', 'radiance', 'minicpm', 'tabby or radiance', 'second model server'],
     words: [
       { at: '2026-12-18T16:43', answering: 'For the soak\'s shared model on AMD, should it be Radiance with MiniCPM5 2B, or vLLM on ROCm?', text: 'use radiance with minicpm for the shared model, and that all sounds alright, we should probably run through dev locally and make sure we don\'t see anything breaking,' },
+      { at: '2026-12-18T17:11', answering: 'Should v1-live deploy Radiance as the second model server on a machine with AMD GPUs, and should model-live go back on the soak?', text: 'the tests should probably check what is there to test and pick tabby or radiance' },
     ],
-    reading: 'The shared model model-live provisions is Radiance serving StillDeadcode/minicpm5-2b-iq8r (its minicpm5-2b-iq8r.rad file) on one AMD GPU, deployed with what the wizard sends, made the default, and proven to answer by Radiance\'s own count of the tokens it generated. It replaces TabbyAPI, which runs only on NVIDIA GPUs.',
+    reading: 'The shared model is chosen from the GPUs the machine running the suite reports a pod can be given: on NVIDIA it is TabbyAPI serving turboderp/Qwen3.5-9B-exl3 at 4.00bpw, on AMD Radiance serving StillDeadcode/minicpm5-2b-iq8r (its minicpm5-2b-iq8r.rad file), each on one GPU. model-live provisions it with what the wizard sends, makes it the default, and proves it answered by the server\'s own count of the tokens it generated (TabbyAPI\'s log, Radiance\'s metrics). v1-live deploys vLLM first and then the same server and model through the wizard in the browser, chatted with and its tokens proven. A machine that has not reported its GPUs, or reports none a pod can be given, stops either suite saying so.',
   },
   {
     id: 'empty-turn-asked-again',
