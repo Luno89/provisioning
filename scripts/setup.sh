@@ -14,13 +14,8 @@ if [ "$DETECTED_OS" = "Darwin" ] && ! docker info >/dev/null 2>&1; then
     command -v colima >/dev/null 2>&1 || brew install colima docker
     colima status >/dev/null 2>&1 || colima start
 fi
-if ! docker info >/dev/null 2>&1; then
-    if [ "$DETECTED_OS" = "Linux" ] && id -nG "$(id -un)" | tr ' ' '\n' | grep -qx docker && [ -z "${KOALA_SETUP_IN_DOCKER_GROUP:-}" ]; then
-        exec sg docker -c "KOALA_SETUP_IN_DOCKER_GROUP=1 bash '$(pwd)/scripts/setup.sh'"
-    fi
-    echo "Docker is not running or not yours to use. On Linux: sudo bash scripts/setup-root.sh"
-    exit 1
-fi
+. scripts/lib/docker.sh
+docker_as_person "$(pwd)/scripts/setup.sh" "$@"
 echo "Docker runs"
 
 bash scripts/setup-binaries.sh
@@ -31,6 +26,9 @@ npm ci
 
 echo "Fetching the Mongo the tests run, the version production pins"
 MONGOMS_DOWNLOAD_DIR="$HOME/.cache/mongodb-binaries" MONGOMS_VERSION=8.0.38 node node_modules/mongodb-memory-server/postinstall.js
+
+echo "Fetching the Chromium the browser tests run, the one this Playwright pins"
+npx playwright install chromium
 
 echo "Generating CDKTF's provider bindings"
 (cd packages/cdktf-infra && npx cdktf get)

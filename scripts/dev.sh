@@ -11,6 +11,9 @@ if [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 
+. "${ROOT}/scripts/lib/docker.sh"
+docker_as_person "${ROOT}/scripts/dev.sh" "$@"
+
 STEP=0
 say() { STEP=$((STEP + 1)); printf '\n\033[1m[%s] %s\033[0m\n' "${STEP}" "$1"; }
 . "${ROOT}/scripts/quietly.sh"

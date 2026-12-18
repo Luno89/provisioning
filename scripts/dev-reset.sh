@@ -11,6 +11,9 @@ if [ "$(id -u)" -eq 0 ]; then
   exit 1
 fi
 
+. "${ROOT}/scripts/lib/docker.sh"
+docker_as_person "${ROOT}/scripts/dev-reset.sh" "$@"
+
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
 say "Stopping dev's root and web servers"
