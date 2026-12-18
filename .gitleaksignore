@@ -22,3 +22,5 @@ eba2ca52bc1f39d65d7bd7a49dbefb25ec32df5d:apps/backend/src/infrastructure/service
 eca1c6017db89c7a04f183c4a750204e9fc54293:apps/backend/src/platform/lib/key-rotation.test.ts:private-key:93
 262810a85d0391a9c3153cea02cea1fe369e1d5e:scripts/root-node/headscale-key.sh:generic-api-key:7
 1e24ebfd86448eed22c0037c0a3a1212b64c8ab3:apps/backend/src/scripts/seed-all.app-access.integration.test.ts:generic-api-key:42
+cfa17c355baa7547dc9f17ff26116a09749fd28d:scripts/lib/system-setup.sh:generic-api-key:5
+cfa17c355baa7547dc9f17ff26116a09749fd28d:scripts/lib/system-setup.sh:generic-api-key:6
