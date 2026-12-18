@@ -19,7 +19,7 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `odoo-customizations-live` | 2026-11-02 06:53 | 2026-12-03 12:00 |
 | `odoo-release-live` | 2026-12-18 01:41 | 2026-12-05 05:57 |
 | `ovh-live` | — | 2026-12-13 03:28 |
-| `release-live` | 2026-12-17 19:31 | 2026-12-18 03:05 |
+| `release-live` | 2026-12-18 04:32 | 2026-12-18 03:05 |
 | `restore-live` | 2026-12-18 03:19 | 2026-12-17 06:39 |
 | `root-metrics-live` | 2026-12-18 02:13 | 2026-12-05 15:59 |
 | `routing-live` | 2026-12-18 02:11 | 2026-12-05 21:15 |
