@@ -4,8 +4,8 @@ import {
 } from '../../platform/index.js';
 import { randomUUID } from 'node:crypto';
 import {
-  APP_CHARTS, APP_QUESTIONS, CLUSTER_CHARTS, CLUSTER_QUESTIONS, KOALA_QUESTIONS, RANGE_SECONDS, stepFor,
-  type AppChart, type AppSubject, type ClusterChart, type Range,
+  APP_CHARTS, APP_QUESTIONS, CLUSTER_CHARTS, CLUSTER_QUESTIONS, isPressure, KOALA_QUESTIONS, RANGE_SECONDS, stepFor,
+  type AppChart, type AppSubject, type ClusterChart, type ClusterList, type Pressure, type Range,
 } from '../lib/monitoring-questions.js';
 import { TELEMETRY_SERVICES, type TelemetrySeen } from '../lib/cluster-monitoring.js';
 import { askQuery, type MonitoringAsk, type RangeAsk } from '../lib/monitoring-asks.js';
@@ -219,7 +219,10 @@ export class MonitoringError extends Error {
 
 const first = (samples: Sample[]): number | undefined => (samples[0] && Number.isFinite(samples[0].value) ? samples[0].value : undefined);
 
-const COUNTED: ReadonlySet<string> = new Set(['probed', 'podsRunning', 'podsBroken', 'nodesNotReady', 'podsPending']);
+const COUNTED: ReadonlySet<string> = new Set(['probed', 'podsRunning', 'podsBroken', 'nodesNotReady', 'podsWaiting']);
+
+const pressed = (samples: Sample[] | undefined): Pressure[] | undefined =>
+  samples?.length ? samples.flatMap((sample) => (sample.value >= 1 && isPressure(sample.metric.condition) ? [sample.metric.condition] : [])) : undefined;
 
 export class MonitoringService {
   private readonly now: () => Date;
@@ -347,10 +350,18 @@ export class MonitoringService {
 
   async clusterNumbers(metrics: MetricsClient): Promise<ClusterNumbers> {
     const numbers: ClusterNumbers = {};
-    await Promise.all(CLUSTER_QUESTIONS.map(async (question) => {
-      const samples = await metrics.ask({ kind: 'cluster', question }).catch(ignore('a question Prometheus could not answer is shown as not measured'));
-      numbers[question] = samples && (first(samples) ?? (COUNTED.has(question) ? 0 : undefined));
-    }));
+    const list = (name: ClusterList) => metrics.ask({ kind: 'clusterList', list: name }).catch(ignore('a question Prometheus could not answer is shown as not measured'));
+    await Promise.all([
+      ...CLUSTER_QUESTIONS.map(async (question) => {
+        const samples = await metrics.ask({ kind: 'cluster', question }).catch(ignore('a question Prometheus could not answer is shown as not measured'));
+        numbers[question] = samples && (first(samples) ?? (COUNTED.has(question) ? 0 : undefined));
+      }),
+      list('pressure').then((samples) => { numbers.pressure = pressed(samples); }),
+      list('pressureDay').then((samples) => { numbers.pressureDay = pressed(samples); }),
+      list('evictedDay').then((samples) => {
+        numbers.evictedDay = samples?.flatMap((sample) => (sample.metric.namespace && Number.isFinite(sample.value) ? [{ namespace: sample.metric.namespace, pods: sample.value }] : []));
+      }),
+    ]);
     return numbers;
   }
 

@@ -1,5 +1,6 @@
 import { CLUSTER_LABEL } from './cluster-scope.js';
-import { appQuery, appWindowQuery, KOALA_UP, trafficSelector, type AppSubject, type PoolPlace } from './monitoring-questions.js';
+import { appQuery, appWindowQuery, isPressure, KOALA_UP, trafficSelector, type AppSubject, type PoolPlace } from './monitoring-questions.js';
+import { pressureReason } from './monitoring-summary.js';
 
 export interface PromAlert {
   labels: Record<string, string>;
@@ -56,7 +57,14 @@ const CLUSTER_ALERTS: Record<string, string> = {
   KubeNodeUnreachable: 'A machine cannot be reached',
 };
 
-const KEY_LABELS = ['alertname', RULE_LABEL, 'namespace', 'instance', 'pod', 'container', 'persistentvolumeclaim', 'node', 'device', 'mountpoint'];
+const clusterSummary = (alert: PromAlert): string | undefined => {
+  const name = alert.labels.alertname ?? '';
+  if (name !== 'KubeNodePressure') return CLUSTER_ALERTS[name];
+  const condition = alert.labels.condition;
+  return isPressure(condition) ? pressureReason(condition) : undefined;
+};
+
+const KEY_LABELS = ['alertname', RULE_LABEL, 'namespace', 'instance', 'pod', 'container', 'persistentvolumeclaim', 'node', 'condition', 'device', 'mountpoint'];
 
 export const alertKey = (labels: Record<string, string>): string =>
   KEY_LABELS.filter((name) => labels[name]).map((name) => `${name}=${labels[name]}`).join(',');
@@ -78,8 +86,9 @@ export function visibleAlerts(alerts: readonly PromAlert[], scope: AlertScope): 
       seen.push({ ...base, ruleId, summary: alert.annotations?.summary ?? `${app.name}: ${name}`, about: { kind: 'app', deploymentId: app.deploymentId } });
     } else if (app && APP_ALERTS[name]) {
       seen.push({ ...base, summary: `${app.name} ${APP_ALERTS[name]}`, about: { kind: 'app', deploymentId: app.deploymentId } });
-    } else if (scope.ownsCluster && CLUSTER_ALERTS[name]) {
-      seen.push({ ...base, summary: CLUSTER_ALERTS[name]!, about: { kind: 'cluster' } });
+    } else if (scope.ownsCluster) {
+      const summary = clusterSummary(alert);
+      if (summary) seen.push({ ...base, summary, about: { kind: 'cluster' } });
     }
   }
   return seen;
