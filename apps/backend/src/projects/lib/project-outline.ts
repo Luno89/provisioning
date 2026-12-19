@@ -20,6 +20,7 @@ export function projectOutline(project: StatusProject, releases: readonly Status
   const preview = newest(releases.filter((release) => release.state === 'preview'));
   const preparing = newest(releases.filter((release) => PREPARING.has(release.state)));
   const build = newest(runs);
+  const earlier = releases.filter((release) => release !== live && release !== preview && release !== preparing).length;
 
   const lines = [
     `Project "${project.name}" (${project.id}).`,
@@ -36,7 +37,7 @@ export function projectOutline(project: StatusProject, releases: readonly Status
       ? `Last build: ${build.status}, ${short(build.commitSha)}, ${when(build.finishedAt ?? build.startedAt)}${build.errorMessage ? `: ${build.errorMessage}` : ''}${build.releaseSkipped ? `; not released: ${build.releaseSkipped}` : ''}${build.releaseRefused ? `; release refused: ${build.releaseRefused}` : ''}${build.releaseHeld ? `; held: ${build.releaseHeld}` : ''}.`
       : 'Last build: none yet.',
     importLine(project.clientImport),
-    'Earlier releases: project_releases.',
+    earlier ? `Earlier releases: ${earlier}; the project_releases tool lists them.` : 'Earlier releases: none.',
   ];
   return lines.filter(Boolean).join('\n');
 }

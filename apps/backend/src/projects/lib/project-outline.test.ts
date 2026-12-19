@@ -11,7 +11,7 @@ describe('a project\'s status as Koala is handed it', () => {
       'Project "Shop" (p1).',
       'Live: nothing yet.',
       'Last build: none yet.',
-      'Earlier releases: project_releases.',
+      'Earlier releases: none.',
     ].join('\n'));
   });
 
@@ -31,7 +31,7 @@ describe('a project\'s status as Koala is handed it', () => {
       'Waiting for the person: prev0000 is ready to preview in slot b. Cutting over or discarding it is theirs, on the project\'s board; tell them it is there rather than doing it.',
       'In progress: next0000 is cutting-over.',
       'Last build: succeeded, docs0000, 2026-10-05 00:04 UTC; not released: only docs changed.',
-      'Earlier releases: project_releases.',
+      'Earlier releases: 1; the project_releases tool lists them.',
     ]);
   });
 
