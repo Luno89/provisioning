@@ -15,6 +15,7 @@ describe('root\'s services, as steps', () => {
     expect(services.mongo).toEqual({ files: ['/opt/nowrinkles/docker-compose.mongo.yml'], address: '127.0.0.1:27017' });
     expect(services.headscale).toEqual({ files: ['/opt/nowrinkles/docker-compose.headscale.yml'], url: 'http://127.0.0.1:8080' });
     expect(services.registry).toEqual({ files: ['/opt/nowrinkles/docker-compose.registry.yml'], push: '127.0.0.1:5000' });
+    expect(services.mailpit).toEqual({ files: ['/opt/nowrinkles/docker-compose.mailpit.yml'], smtp: '127.0.0.1:1025', api: 'http://127.0.0.1:8025' });
     expect(services.caddy).toEqual({
       files: ['/opt/nowrinkles/docker-compose.caddy.yml'],
       admin: { socket: '/run/koala-caddy/admin.sock' },
@@ -29,7 +30,8 @@ describe('root\'s services, as steps', () => {
     expect(rootServiceSteps(services, ['temporal-keys', 'temporal']).map((step) => step.id)).toEqual(['temporal-tls', 'temporal-jwks', 'temporal', 'temporal-setup']);
     expect(rootServiceSteps(services, ['registry']).map((step) => step.id)).toEqual(['registry']);
     expect(rootServiceSteps(services, ['caddy']).map((step) => step.id)).toEqual(['caddy']);
-    expect(ROOT_SERVICE_NAMES).toEqual(['temporal-keys', 'temporal', 'mongo', 'headscale', 'registry', 'caddy']);
+    expect(rootServiceSteps(services, ['mailpit']).map((step) => step.id)).toEqual(['mailpit']);
+    expect(ROOT_SERVICE_NAMES).toEqual(['temporal-keys', 'temporal', 'mongo', 'headscale', 'registry', 'caddy', 'mailpit']);
   });
 });
 
@@ -40,7 +42,7 @@ describe('what the entry is asked to start', () => {
   });
 
   it('refuses a service it does not know, no compose program or no service, saying what it takes', () => {
-    const usage = 'usage: root-services.ts --compose <compose program> <temporal-keys|temporal|mongo|headscale|registry|caddy>...';
+    const usage = 'usage: root-services.ts --compose <compose program> <temporal-keys|temporal|mongo|headscale|registry|caddy|mailpit>...';
     expect(() => rootServicesAsked(['--compose', 'docker compose', 'mail'])).toThrow(`mail is not one of root's services; ${usage}`);
     expect(() => rootServicesAsked(['temporal'])).toThrow(`name the compose program to run them with; ${usage}`);
     expect(() => rootServicesAsked(['--compose', 'docker compose'])).toThrow(`name at least one service; ${usage}`);

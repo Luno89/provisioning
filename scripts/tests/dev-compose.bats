@@ -31,6 +31,14 @@ setup() {
   assert_output "$DEV_ROOT npx tsx scripts/compose-remove.ts $DEV_ROOT/docker-compose.temporal.yml $DEV_ROOT/docker-compose.headscale.yml"
 }
 
+@test "dev's reset empties root's Temporal, Headscale and Mailpit, so the next start has no workflows, mesh nodes or mail of the last" {
+  npx() { echo "$PWD npx $*" >> "$BATS_TEST_TMPDIR/calls"; }
+  run dev_compose_empty "$DEV_ROOT"
+  assert_success
+  run cat "$BATS_TEST_TMPDIR/calls"
+  assert_output "$DEV_ROOT npx tsx scripts/compose-remove.ts $DEV_ROOT/docker-compose.temporal.yml $DEV_ROOT/docker-compose.headscale.yml $DEV_ROOT/docker-compose.mailpit.yml"
+}
+
 @test "a removal of dev's compose services that fails fails the reset" {
   npx() { echo "docker could not say whether dev-temporal-1 is there" >&2; return 1; }
   run dev_compose_remove "$DEV_ROOT" "$DEV_ROOT/docker-compose.temporal.yml"

@@ -16,7 +16,7 @@ describe('npm run dev writing root\'s settings', () => {
     const at = await places();
     await writeDevRootSettings(at, () => 'fresh-code');
     const root = readEnvFile(await readFile(join(at.out, 'root.env'), 'utf8'));
-    expect(root).toMatchObject({ ROLE: 'root', ADMIN_SETUP_CODE: 'fresh-code', TEMPORAL_TLS_CA: join(at.dataDir, 'temporal-tls/ca.crt'), DATA_DIR: at.dataDir });
+    expect(root).toMatchObject({ ROLE: 'root', ADMIN_SETUP_CODE: 'fresh-code', TEMPORAL_TLS_CA: join(at.dataDir, 'temporal-tls/ca.crt'), DATA_DIR: at.dataDir, MAIL_SMTP_URL: 'smtp://127.0.0.1:1025', MAIL_FROM: 'koala@koala.localhost' });
     expect((await stat(join(at.out, 'root.env'))).mode & 0o777).toBe(0o600);
     expect(readEnvFile(await readFile(join(at.out, 'urls.env'), 'utf8'))).toEqual({ ROOT_WEB: 'http://koala.localhost:5175', INSTANCE_WEB: 'http://dev.localhost:5173' });
   });

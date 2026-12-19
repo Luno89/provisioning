@@ -7,7 +7,9 @@ import protos from '@temporalio/proto';
 import { afterEach, describe, expect, it } from 'vitest';
 import { connectTemporal } from '@koala/engine-core/temporal';
 import { readyNamespace } from '@koala/engine-core/temporal-setup';
-import { composeCommand, localCommands, runSteps, wipeSteps } from '@koala/provision';
+import { composeCommand, localCommands, runSteps, untilFound, waiting, wipeSteps } from '@koala/provision';
+import { emailWayFrom } from '../lib/email-way.js';
+import { MailService } from '../services/MailService.js';
 import { memoryReporter } from '@koala/provision/testing';
 import { caddyAdminAnswer, loadCaddyfile, ROOT_CADDY_ADMIN_SOCKET } from '@koala/environments/caddy';
 import { caddyHostsServed } from '@koala/environments/testing';
@@ -177,6 +179,18 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
     const { services } = await world();
     expect(await provisioned(services, ['headscale'])).toEqual(['headscale done']);
     expect((await fetch(`${services.headscale.url}/health`)).status).toBe(200);
+  });
+
+  it('Mailpit starts, and mail root sends to its SMTP port is listed on its API, as dev\'s root sends its mail', async () => {
+    const { services } = await world();
+    expect(await provisioned(services, ['mailpit'])).toEqual(['mailpit done']);
+    const subject = `Your Koala sign-up code ${randomUUID()}`;
+    await new MailService({ way: emailWayFrom({ MAIL_SMTP_URL: `smtp://${services.mailpit.smtp}`, MAIL_FROM: 'koala@koala.localhost' }, { role: 'root' }), emailOf: async () => undefined }).toAddress('invited@example.com', { subject, text: 'Your code is 123456' });
+    const listed = await untilFound('the email in Mailpit', async () => {
+      const answer = await (await fetch(`${services.mailpit.api}/api/v1/messages`)).json() as { messages: Array<{ Subject: string; To: Array<{ Address: string }> }> };
+      return answer.messages.find((message) => message.Subject === subject) ?? waiting(`${answer.messages.length} messages, none titled ${subject}`);
+    }, async () => fetch(`${services.mailpit.api}/api/v1/info`).then(() => undefined, (err: Error) => `Mailpit at ${services.mailpit.api} stopped answering: ${err.message}`));
+    expect(listed.To.map((to) => to.Address)).toEqual(['invited@example.com']);
   });
 
   it('the registry starts, its writer answering for pushes', async () => {

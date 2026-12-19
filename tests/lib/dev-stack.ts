@@ -20,6 +20,7 @@ export const DEV_RELEASE = 'instance';
 
 export const devRootApi = `http://localhost:${DEV.rootApiPort}`;
 export const devKoalaApi = `http://127.0.0.1:${DEV.instanceNodePort}`;
+export const devMailpitApi = DEV.mailpitApi;
 
 const DEV_CLUSTER = 'this computer\'s k3s';
 
