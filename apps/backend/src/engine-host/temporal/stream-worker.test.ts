@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createTurnLogBus, notifyProjectDeletion, notifyTurnLog, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
+import { collaboratorsRoom, createTurnLogBus, GROVE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, projectRoom, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
 import { PROJECT_DELETION } from '../../projects/index.js';
 import type { EngineEvent } from '@koala/agent-engine';
 import type { TurnLogEntry } from '../../engine/lib/turn-log.js';
@@ -14,11 +14,25 @@ const rooms = () => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('telling browsers where a project\'s deletion stands', () => {
-  it('sends it to its owner\'s browsers only', () => {
+  it('sends it to its owner\'s browsers and to those of the people on the project, and nobody else', () => {
     const { io, sent } = rooms();
     const event = { projectId: 'p1', progress: { seq: 1, phase: 'deleting' as const, work: [], parts: {} } };
     notifyProjectDeletion(io)('u1', event);
-    expect(sent).toEqual([{ room: userRoom('u1'), channel: PROJECT_DELETION, payload: event }]);
+    expect(sent).toEqual([
+      { room: userRoom('u1'), channel: PROJECT_DELETION, payload: event },
+      { room: projectRoom('p1'), channel: PROJECT_DELETION, payload: event },
+    ]);
+  });
+});
+
+describe('telling browsers that an owner\'s trees changed', () => {
+  it('tells the owner\'s browsers and those of the people on the owner\'s projects', () => {
+    const { io, sent } = rooms();
+    notifyGroveChanged(io)('u1');
+    expect(sent).toEqual([
+      { room: userRoom('u1'), channel: GROVE_CHANGED, payload: {} },
+      { room: collaboratorsRoom('u1'), channel: GROVE_CHANGED, payload: {} },
+    ]);
   });
 });
 

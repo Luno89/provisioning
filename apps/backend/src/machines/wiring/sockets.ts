@@ -9,7 +9,7 @@ import { localAgentStatus, registerDevice, unregisterDevice } from '../lib/local
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { machinePayloads, type GetAnswer, type MachineTemporal, type PutAnswer, type RingAnswer } from '../lib/machine-payloads.js';
 import type { MachineTelemetry, TelemetryAnswer } from '../lib/machine-telemetry.js';
-import { projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { collaboratorsRoom, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
 import type { MachineService } from '../services/MachineService.js';
 import { MachineRunWatch, type RunLiveness } from '../services/MachineRunWatch.js';
 import { podLogTarget, PodLogTails, type ClusterService, type AppService } from '../../infrastructure/index.js';
@@ -165,7 +165,9 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     const principal = principalOfSocket(socket);
     const connectedUser = user?.id;
     if (connectedUser) void socket.join(userRoom(connectedUser));
-    if (principal) for (const project of collaboratingOn(principal)) void socket.join(projectRoom(project));
+    const onProjects = principal ? collaboratingOn(principal) : [];
+    for (const project of onProjects) void socket.join(projectRoom(project));
+    if (onProjects.length > 0 && deps.role.instance) void socket.join(collaboratorsRoom(deps.role.instance.ownerId));
     const socketTails = new Map<string, Followed>();
 
     const joinRoom = async (id: unknown) => {

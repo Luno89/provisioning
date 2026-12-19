@@ -16,6 +16,7 @@ export interface SocketLike {
 }
 
 export const userRoom = (ownerId: string): string => `user:${ownerId}`;
+export const collaboratorsRoom = (ownerId: string): string => `collaborators-of:${ownerId}`;
 export const projectRoom = (projectId: string): string => `project:${projectId}`;
 
 export interface StreamWorkerOptions {
@@ -32,10 +33,12 @@ export const GROVE_CHANGED = 'grove-changed';
 
 export const notifyGroveChanged = (io: SocketLike) => (ownerId: string): void => {
   io.to(userRoom(ownerId)).emit(GROVE_CHANGED, {});
+  io.to(collaboratorsRoom(ownerId)).emit(GROVE_CHANGED, {});
 };
 
 export const notifyProjectDeletion = (io: SocketLike) => (ownerId: string, event: ProjectDeletionEvent): void => {
   io.to(userRoom(ownerId)).emit(PROJECT_DELETION, event);
+  io.to(projectRoom(event.projectId)).emit(PROJECT_DELETION, event);
 };
 
 export const notifyTurnLog =(io: SocketLike) => (entry: TurnLogEntry): void => {

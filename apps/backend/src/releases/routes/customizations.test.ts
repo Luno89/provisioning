@@ -1,21 +1,31 @@
 import { describe, expect, it } from 'vitest';
-import { any, mock } from 'vitest-mock-extended';
+import { mock } from 'vitest-mock-extended';
 import type { ProjectMetadata } from '../../platform/lib/types.js';
-import { TEST_USER } from '../../platform/routes/test-harness.js';
+import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
+import { projectReachIn } from '../../projects/index.js';
+import { ANNS_SHOP, collaboratorOn } from '../../projects/testing/collaborator.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
 import { equalTo } from '../../platform/testing/matchers.js';
 import { customizationsRouter, type CustomizationsRouterDeps } from './customizations.js';
 
 const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id } as ProjectMetadata;
 
-async function setUp() {
+async function setUp(user: HarnessUser = TEST_USER) {
   const customizations = mock<CustomizationsRouterDeps['customizations']>();
-  const deps = mock<CustomizationsRouterDeps>({ customizations });
-  deps.getOwnedProject.calledWith('p1', any()).mockResolvedValue(project);
-  deps.getOwnedProject.calledWith('p2', any()).mockResolvedValue(undefined);
-  const routes = await routesInProcess({ prefix: '/', router: () => customizationsRouter(deps) });
+  const deps = mock<CustomizationsRouterDeps>({ customizations, projectReach: projectReachIn(async () => [project, ANNS_SHOP]) });
+  const routes = await routesInProcess({ prefix: '/', router: () => customizationsRouter(deps), user });
   return { deps, customizations, routes };
 }
+
+describe('what was made in a project\'s live app, for someone the owner put on the project', () => {
+  it('stays the owner\'s: it is neither read nor adopted by them', async () => {
+    const { customizations, routes } = await setUp(collaboratorOn(ANNS_SHOP.id));
+    expect(await routes.get('/p-ann/customizations')).toMatchObject({ status: 403, data: { error: 'Only the owner can change this project.' } });
+    expect(await routes.post('/p-ann/customizations/adopt', { refs: ['view:7'] })).toMatchObject({ status: 403, data: { error: 'Only the owner can propose changes to this project.' } });
+    expect(customizations.drift).not.toHaveBeenCalled();
+    expect(customizations.propose).not.toHaveBeenCalled();
+  });
+});
 
 describe('what was made in a project\'s live app', () => {
   it('lists it for a project the person owns, and says so for one they do not', async () => {

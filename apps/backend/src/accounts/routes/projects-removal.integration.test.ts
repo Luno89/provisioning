@@ -30,7 +30,7 @@ beforeEach(async () => {
       });
       const unused = (): never => { throw new Error('not used by this test'); };
       return projectsRouter({
-        db, removal, getOwnedProject: async () => undefined,
+        db, removal, projectReach: unused,
         projectRepoService: { createProject: unused }, temporalBridge: { promoteProjectBuild: unused, askBuildAgain: unused, withdrawBuild: unused },
         giteaService: { getCommit: unused }, clusterService: { getById: unused },
       });

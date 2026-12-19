@@ -1,32 +1,32 @@
-import { Router, type Request, type Response } from 'express';
-import { asyncRoute, type ProjectMetadata, principalFrom, type Principal } from '../../platform/index.js';
+import { Router, type Response } from 'express';
+import { asyncRoute, type ProjectMetadata } from '../../platform/index.js';
+import { reachedIn, type ProjectReach } from '../../projects/index.js';
 import type { CustomizationsOutcome, CustomizationsService } from '../services/CustomizationsService.js';
 
 export interface CustomizationsRouterDeps {
   customizations: Pick<CustomizationsService, 'drift' | 'propose'>;
   channelOf(project: ProjectMetadata): Promise<string | undefined>;
-  getOwnedProject(id: string, principal: Principal): Promise<ProjectMetadata | undefined>;
+  projectReach: ProjectReach;
 }
-
-const userOf = (req: Request): { id: string } => (req as unknown as { user: { id: string } }).user;
 
 const answer = <T>(res: Response, outcome: CustomizationsOutcome<T>, status = 200) =>
   (outcome.ok ? res.status(status).json(outcome.value) : res.status(outcome.status).json({ error: outcome.error }));
 
 export function customizationsRouter(deps: CustomizationsRouterDeps): Router {
   const router = Router();
+  const reached = reachedIn(deps.projectReach, 'You have no project with that id');
 
   router.get('/:id/customizations', asyncRoute(async (req, res) => {
-    const project = await deps.getOwnedProject(String(req.params.id), principalFrom(req));
-    if (!project) return res.status(404).json({ error: 'You have no project with that id' });
-    return answer(res, await deps.customizations.drift(project.ownerId ?? userOf(req).id, project.id));
+    const project = await reached(req, res, 'change');
+    if (!project) return;
+    return answer(res, await deps.customizations.drift(project.ownerId, project.id));
   }));
 
   router.post('/:id/customizations/adopt', asyncRoute(async (req, res) => {
-    const project = await deps.getOwnedProject(String(req.params.id), principalFrom(req));
-    if (!project) return res.status(404).json({ error: 'You have no project with that id' });
+    const project = await reached(req, res, 'propose');
+    if (!project) return;
     const channel = await deps.channelOf(project);
-    return answer(res, await deps.customizations.propose(project.ownerId ?? userOf(req).id, project.id, req.body, channel ? { conversationId: channel } : {}), 201);
+    return answer(res, await deps.customizations.propose(project.ownerId, project.id, req.body, channel ? { conversationId: channel } : {}), 201);
   }));
 
   return router;

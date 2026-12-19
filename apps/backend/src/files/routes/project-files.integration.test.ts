@@ -5,7 +5,7 @@ import crypto from 'crypto';
 import type { Socket } from 'socket.io';
 import { projectFilesRouter } from './project-files.js';
 import { mountRouter, type Harness, TEST_USER } from '../../platform/routes/test-harness.js';
-import { allowed, type Principal } from '../../platform/lib/permissions.js';
+import { projectReachIn } from '../../projects/index.js';
 import { GiteaService } from '../../projects/services/GiteaService.js';
 import { startRealGitea, type RealGitea } from '../../projects/testing/real-gitea.js';
 import { RepositoryDropService } from '../services/RepositoryDropService.js';
@@ -89,10 +89,7 @@ const headOf = async (repo: string, branch: string): Promise<string> => {
 
 const notCalled = (what: string) => (): never => { throw new Error(`${what} was not expected here`); };
 
-const ownedBy = (db: Database) => async (id: string, principal: Principal) => {
-  const p = (await db.projects.getProjects()).find((x) => x.id === id);
-  return p && allowed(principal, 'see', { kind: 'project', ownerId: p.ownerId }) ? p : undefined;
-};
+const reachIn =(db: Database) => projectReachIn(() => db.projects.getProjects());
 
 async function mount(repo: string, storyDrop?: StoryDropService['drop']) {
   const editorCredential = vi.fn(async () => credential());
@@ -116,7 +113,7 @@ async function mount(repo: string, storyDrop?: StoryDropService['drop']) {
           writeOnDevice: vi.fn(),
         }),
         storyDrops: { drop: storyDrop ?? notCalled('storyDrop') },
-        getOwnedProject: ownedBy(db),
+        projectReach: reachIn(db),
       });
     },
   });
@@ -144,7 +141,7 @@ async function mountForDevice(): Promise<Harness> {
         giteaService: { listDirectory: notCalled('listDirectory'), getFileContent: notCalled('getFileContent'), updateFile: notCalled('updateFile'), deleteFile: notCalled('deleteFile') },
         drops: { drop: notCalled('drop') },
         storyDrops: { drop: notCalled('storyDrop') },
-        getOwnedProject: ownedBy(db),
+        projectReach: reachIn(db),
       });
     },
   });

@@ -12,23 +12,40 @@ const koala = async (user: typeof OWNER) => routesInProcess({
   claims: { role: 'instance', instanceOwnerId: 'ann' },
   router: () => {
     const router = Router();
-    router.use(projectsOnly(['/auth/me', '/auth/sessions']));
+    router.use(projectsOnly([{ path: '/auth', under: true }, { method: 'GET', path: '/projects/:id/runs' }]));
     router.get('/auth/me', (_req, res) => { res.json({ me: true }); });
+    router.post('/auth/logout', (_req, res) => { res.json({ out: true }); });
+    router.get('/projects/:id/runs', (_req, res) => { res.json([]); });
+    router.post('/projects/:id/runs', (_req, res) => { res.status(201).json({ made: true }); });
+    router.get('/projects/:id/runs/:run', (_req, res) => { res.json({}); });
     router.post('/conversations', (_req, res) => { res.status(201).json({ made: true }); });
     return router;
   },
 });
 
+const REFUSED = [403, { error: 'Only the owner of this Koala uses it beyond the projects they share.' }];
+
 describe('a Koala for anyone signed in who is not its owner', () => {
   it('lets them reach only what is theirs to reach, and says so for the rest', async () => {
     const other = await koala(OTHER);
     expect((await other.get('/api/auth/me')).status).toBe(200);
+    expect((await other.post('/api/auth/logout', {})).status).toBe(200);
     const refused = await other.post('/api/conversations', {});
-    expect([refused.status, refused.data]).toEqual([403, { error: 'Only the owner of this Koala uses it beyond the projects they share.' }]);
+    expect([refused.status, refused.data]).toEqual(REFUSED);
+  });
+
+  it('lets them read a project\'s address only in the way it is listed, never write to it or reach beneath it', async () => {
+    const other = await koala(OTHER);
+    expect((await other.get('/api/projects/p1/runs')).status).toBe(200);
+    const written = await other.post('/api/projects/p1/runs', {});
+    expect([written.status, written.data]).toEqual(REFUSED);
+    const beneath = await other.get('/api/projects/p1/runs/r1');
+    expect([beneath.status, beneath.data]).toEqual(REFUSED);
   });
 
   it('leaves its owner every address', async () => {
     const owner = await koala(OWNER);
     expect((await owner.post('/api/conversations', {})).status).toBe(201);
+    expect((await owner.post('/api/projects/p1/runs', {})).status).toBe(201);
   });
 });

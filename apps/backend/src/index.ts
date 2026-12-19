@@ -1,6 +1,4 @@
 import { memoryIndexOf, nodeRunner, projectsOnly, QUEUES, reportingFetch } from './platform/index.js';
-
-const COLLABORATOR_REACHES: readonly string[] = ['/auth'];
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -21,7 +19,7 @@ import helmet from 'helmet';
 import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor, countedAgainst,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,
   TEMPORAL_JWKS_PATH, temporalTls, temporalTlsProblem, temporalKeysRouter, readinessRouter,
-  authorize, claimSettingsFrom, type Principal, createDatabase, sharedPayloadBlobs, type Database, migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects, decryptValue,
+  claimSettingsFrom, createDatabase, sharedPayloadBlobs, type Database, migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects, decryptValue,
   AccessRevocations, browserSessionsFor, SessionSockets, signsInThroughRoot, servesTenants, holdsAccounts, MailService, telemetrySettings, firstAdminSetup, inClusterSlices, runOnce, fenceRecordsDropped,
   backendSettingsFrom, connectTemporalAs, isOff, keepPayloadsIn, SettingsError, type BackendSettings } from './platform/index.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
@@ -61,7 +59,7 @@ import {
 } from './infrastructure/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
-import { GiteaService, pushToBuild } from './projects/index.js';
+import { COLLABORATOR_REACHES, GiteaService, projectReachIn, pushToBuild } from './projects/index.js';
 
 import { seedAll } from './scripts/seed-all.js';
 import { collectorEndpoint, collectorSink, freeCpuThrough, NotificationService, PushService, vapidKeysFrom, vapidSubject, webPushSend } from './monitoring/index.js';
@@ -437,16 +435,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     modelsChanged: engine.modelsChanged,
   });
 
-  const getOwnedProject = async (id: string, principal: Principal) => {
-    const project = (await db.projects.getProjects()).find((p) => p.id === id);
-    return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined;
-  };
+  const projectReach = projectReachIn(() => db.projects.getProjects());
 
-  const files = instanceFiles ? wireFiles({ tenant, db, files: instanceFiles, projectRepos: projectRepoService, gitea: giteaService, getOwnedProject }) : undefined;
+  const files = instanceFiles ? wireFiles({ tenant, db, files: instanceFiles, projectRepos: projectRepoService, gitea: giteaService, projectReach }) : undefined;
   const releases = wireReleases({
     tenant, db, database: { mongo: settings.mongo, dataKey: keys.data }, io, gitea: giteaService, infisical: infisicalService, clusters: clusterService, projectRepos: projectRepoService, temporalBridge, dependencies,
     runs: engineRuns, notices, postNotice, secrets: projectSecrets, agents: agentDirectory, registry: engineRegistry,
-    exposure: appExposureService, channels, getOwnedProject,
+    exposure: appExposureService, channels, projectReach,
   });
   const { odooReleases, releaseSettings, customizations } = releases;
   signInFollowing.followWith({ deployments: db.infrastructure, signIn: appSignIn, releases: odooReleases, configs: temporalBridge });
@@ -509,7 +504,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { treeModels, groveRuns } = wireProjects({
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
     temporalBridge, models: modelService, machines: machineService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
-    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, getOwnedProject, rootToken,
+    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken,
   });
   const { egress } = await wireActions({
     tenant, db, role, egressKey: keys.egress, temporalBridge, monitoring, releaseSettings,

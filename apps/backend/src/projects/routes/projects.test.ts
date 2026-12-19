@@ -9,7 +9,11 @@ import type { GiteaService } from '../services/GiteaService.js';
 import type { ProjectChannelService } from '../services/ProjectChannelService.js';
 import type { ProjectRemovalService } from '../services/ProjectRemovalService.js';
 import type { NewProject, ProjectRepoService } from '../services/ProjectRepoService.js';
-import { TEST_USER } from '../../platform/routes/test-harness.js';
+import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
+import { projectReachIn } from '../lib/project-reach.js';
+import { COLLABORATOR_REACHES } from '../lib/collaborator-reaches.js';
+import { projectsOnly } from '../../platform/middleware/projects-only.js';
+import { Router } from 'express';
 import { routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
 import { projectsRouter } from './projects.js';
 
@@ -19,7 +23,9 @@ const koalasCluster: ClusterMetadata = { id: 'machine-koala', name: 'koala', mac
 
 const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });
 
-async function setUp(withRemoval = true, seesAll = false) {
+const COLLABORATOR: HarnessUser = { ...TEST_USER, collaboratesOn: [project.id] };
+
+async function setUp(withRemoval = true, user: HarnessUser = TEST_USER) {
   const db = memoryDatabase();
   const repos = mock<Pick<ProjectRepoService, 'createProject'>>();
   const bridge = mock<Pick<TemporalBridge, 'promoteProjectBuild' | 'askBuildAgain' | 'withdrawBuild'>>();
@@ -38,10 +44,7 @@ async function setUp(withRemoval = true, seesAll = false) {
   });
   const router = projectsRouter({
     db,
-    getOwnedProject: async (id, principal) => {
-      const found = (await db.projects.getProjects()).find((entry) => entry.id === id);
-      return found && (seesAll || allowed(principal, 'see', { kind: 'project', ownerId: found.ownerId })) ? found : undefined;
-    },
+    projectReach: projectReachIn(() => db.projects.getProjects()),
     projectRepoService: repos,
     temporalBridge: bridge,
     giteaService: gitea,
@@ -49,9 +52,25 @@ async function setUp(withRemoval = true, seesAll = false) {
     channels,
     ...(withRemoval ? { removal } : {}),
   });
-  const routes = await routesInProcess({ prefix: '/', router: () => router, db });
-  return { db, repos, bridge, gitea, clusters, channels, removal, routes };
+  const routes = await routesInProcess({ prefix: '/', router: () => router, db, user });
+  return { db, repos, bridge, gitea, clusters, channels, removal, routes, router };
 }
+
+describe('the owner\'s Koala, for someone the owner put on one project', () => {
+  it('lets them read that project and its builds, and nothing else of the Koala', async () => {
+    const { db, router, repos } = await setUp(true, COLLABORATOR);
+    await db.projects.saveProjectInfo({ ...project, ownerId: 'ann' });
+    await db.releases.savePipelineRunInfo(run());
+    const koala = await routesInProcess({
+      prefix: '/api', db, user: COLLABORATOR, claims: { role: 'instance', instanceOwnerId: 'ann' },
+      router: () => Router().use(projectsOnly(COLLABORATOR_REACHES)).use('/projects', router),
+    });
+    expect(((await koala.get('/api/projects')).data as ProjectMetadata[]).map((entry) => entry.id)).toEqual(['proj-1']);
+    expect((await koala.get('/api/projects/proj-1/runs')).status).toBe(200);
+    expect(plain(await koala.post('/api/projects', { name: 'mine', repo: 'mine' }))).toEqual({ status: 403, body: { error: 'Only the owner of this Koala uses it beyond the projects they share.' } });
+    expect(repos.createProject).not.toHaveBeenCalled();
+  });
+});
 
 const run = (over: Partial<PipelineRunMetadata> = {}): PipelineRunMetadata => ({ id: 'run-1', projectId: project.id, commitSha: 'abc123', ref: 'main', status: 'succeeded', startedAt: '2026-01-01T00:00:00Z', ...over });
 
@@ -84,7 +103,7 @@ describe('a project\'s runs', () => {
     await mine.db.projects.saveProjectInfo(project);
     await mine.db.releases.savePipelineRunInfo(run());
     expect(((await mine.routes.get('/proj-1/runs')).data as { can?: string[] }[])[0]?.can).toEqual(['build', 'promote']);
-    const theirs = await setUp(true, true);
+    const theirs = await setUp(true, COLLABORATOR);
     await theirs.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
     await theirs.db.releases.savePipelineRunInfo(run());
     expect(((await theirs.routes.get('/proj-1/runs')).data as { can?: string[] }[])[0]?.can).toEqual([]);
@@ -261,8 +280,19 @@ describe('changing a project', () => {
 });
 
 describe('a project someone may see but not act on', () => {
+  it('is listed with its builds for a collaborator on it, and for nobody on another project', async () => {
+    const { db, routes } = await setUp(true, COLLABORATOR);
+    await db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
+    await db.projects.saveProjectInfo({ ...project, id: 'proj-2', giteaRepo: 'other', ownerId: 'someone-else' });
+    await db.releases.savePipelineRunInfo(run());
+    expect(((await routes.get('/')).data as ProjectMetadata[]).map((entry) => entry.id)).toEqual(['proj-1']);
+    expect(((await routes.get('/proj-1/runs')).data as PipelineRunMetadata[]).map((entry) => entry.id)).toEqual(['run-1']);
+    expect(plain(await routes.get('/proj-2/runs'))).toEqual({ status: 404, body: { error: 'Project not found' } });
+    expect(plain(await routes.patch('/proj-2', { autoDeployOnBuild: true }))).toEqual({ status: 404, body: { error: 'Project not found' } });
+  });
+
   it('is neither changed nor has a build put live by them', async () => {
-    const { db, bridge, routes } = await setUp(true, true);
+    const { db, bridge, routes } = await setUp(true, COLLABORATOR);
     await db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
     await db.releases.savePipelineRunInfo(run());
     expect(plain(await routes.post('/proj-1/runs/run-1/promote'))).toEqual({ status: 403, body: { error: 'Only the owner can put this project\'s builds live.' } });
@@ -274,7 +304,7 @@ describe('a project someone may see but not act on', () => {
 
 describe('a build Temporal refused', () => {
   it('is asked again or withdrawn only by whoever may build the project, even by someone who may see it', async () => {
-    const { db, bridge, routes } = await setUp(true, true);
+    const { db, bridge, routes } = await setUp(true, COLLABORATOR);
     await db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
     await db.releases.savePipelineRunInfo(run());
     expect(plain(await routes.post('/proj-1/runs/run-1/ask'))).toEqual({ status: 403, body: { error: 'Only the owner can build this project.' } });

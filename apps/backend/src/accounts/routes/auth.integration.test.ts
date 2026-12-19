@@ -296,6 +296,15 @@ describe('auth router', () => {
     expect(((await late.json()) as { error: string }).error).toBe('This invite has expired; ask whoever sent it for a new one');
   });
 
+  it('refuses an invite its sender withdrew', async () => {
+    await registerAndLogin('first@example.com', 'hunter2hunter2');
+    await db.accounts.saveInvite({ id: 'inv-gone', codeHash: inviteCodeHash('GONE'), createdBy: 'first', createdAt: new Date().toISOString(), withdrawnAt: new Date().toISOString() });
+    const late = await fetch(ctx.url('/api/auth/register'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email: 'gone@example.com', password: 'hunter2hunter2', inviteCode: 'GONE' }) });
+    expect(late.status).toBe(403);
+    expect(((await late.json()) as { error: string }).error).toBe('This invite was withdrawn; ask whoever sent it for a new one');
+    expect(await db.accounts.getUserByEmail('gone@example.com')).toBeFalsy();
+  });
+
   it('lets only one of two sign-ups at the same moment use an invite', async () => {
     await registerAndLogin('first@example.com', 'hunter2hunter2');
     await db.accounts.saveInvite({ id: 'inv-once', codeHash: inviteCodeHash('ONCE'), createdBy: 'first', createdAt: new Date().toISOString() });

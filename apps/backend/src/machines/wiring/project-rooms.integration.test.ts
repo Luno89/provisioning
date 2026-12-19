@@ -4,7 +4,7 @@ import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import type { Claim, Principal } from '../../platform/lib/permissions.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
-import { projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { collaboratorsRoom, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
 import { closedAfterEach, servedBrowserSockets } from '../testing/wiring-world.js';
 
 const fresh = await emptiedEachTime();
@@ -52,10 +52,12 @@ describe('what a browser hears about a project', () => {
     io.to(projectRoom('p1')).emit('changed', 'the board of p1');
     io.to(userRoom('ann')).emit('changed', 'the owner alone');
     io.to(projectRoom('p2')).emit('changed', 'the board of p2');
+    io.to(collaboratorsRoom('ann')).emit('changed', 'the owner\'s trees');
+    io.to(collaboratorsRoom('someone-else')).emit('changed', 'another owner\'s trees');
     io.emit('changed', LAST);
     await Promise.all([owner.done, collaborator.done, elsewhere.done]);
-    expect(collaborator.heard).toEqual(['the board of p1']);
+    expect(collaborator.heard).toEqual(['the board of p1', 'the owner\'s trees']);
     expect(owner.heard).toEqual(['the owner alone']);
-    expect(elsewhere.heard).toEqual(['the board of p2']);
+    expect(elsewhere.heard).toEqual(['the board of p2', 'the owner\'s trees']);
   });
 });

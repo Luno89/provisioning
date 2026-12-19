@@ -61,7 +61,8 @@ import { releaseSettingsRouter } from '../../releases/routes/release-settings.js
 import { releasesRouter } from '../../releases/routes/releases.js';
 import { clientImportRouter } from '../../releases/routes/client-import.js';
 import { errorResponder } from '../../platform/middleware/async-route.js';
-import { asPerson, authorize, type Principal } from '../../platform/lib/permissions.js';
+import { asPerson } from '../../platform/lib/permissions.js';
+import { projectReachIn } from '../../projects/lib/project-reach.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import { AccessRevocations } from '../../platform/services/AccessRevocations.js';
@@ -193,10 +194,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
   await signInThroughRoot(rootServer.url, server.url, await throughRoot.signInAtRoot({ id: CHECKING_PERSON, email: `${CHECKING_PERSON}@example.com` }));
   await grantsOver(db.engine).issue({ ownerId: CHECKING_PERSON, runId: CHECK_RUN, principal: asPerson(CHECKING_PERSON), startedBy: 'person' });
   const runTokens = new RunTokens({ store: db.engine, root: throughRoot.signIn, dataKey: DATA_KEY, log: () => undefined, holder: 'check-api', refusals: refusalsFail });
-  const getOwnedProject = async (id: string, principal: Principal) => {
-    const project = (await db.projects.getProjects()).find((candidate) => candidate.id === id);
-    return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined;
-  };
+  const projectReach = projectReachIn(() => db.projects.getProjects());
   const channels = new ProjectChannelService({
     conversation: (ownerId, id) => db.engine.getConversation(ownerId, id),
     save: (conversation) => db.engine.saveConversation(conversation),
@@ -257,11 +255,11 @@ export async function mountCheckApi(): Promise<CheckApi> {
   }));
   app.use('/api/tree-types', treeTypesRouter({ db, agents: async () => [], ownNamespaces: async () => new Set<string>() }));
   const projects = Router();
-  projects.use(projectChannelRouter({ channels, conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId), getOwnedProject }));
-  projects.use(releasesRouter({ releases: ports.releases, getOwnedProject, signIns: async () => [] }));
-  projects.use(projectFilesRouter({ projectRepoService: ports.repos, giteaService: ports.gitea, getOwnedProject, drops: ports.repositoryDrops, storyDrops: ports.storyDrops }));
-  projects.use(clientImportRouter({ imports: ports.imports, getOwnedProject }));
-  projects.use(projectsRouter({ db, getOwnedProject, projectRepoService: ports.repos, temporalBridge: ports.bridge, giteaService: ports.gitea, clusterService: ports.clusters, channels, removal: ports.removal }));
+  projects.use(projectChannelRouter({ channels, conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId), projectReach }));
+  projects.use(releasesRouter({ releases: ports.releases, projectReach, signIns: async () => [] }));
+  projects.use(projectFilesRouter({ projectRepoService: ports.repos, giteaService: ports.gitea, projectReach, drops: ports.repositoryDrops, storyDrops: ports.storyDrops }));
+  projects.use(clientImportRouter({ imports: ports.imports, projectReach }));
+  projects.use(projectsRouter({ db, projectReach, projectRepoService: ports.repos, temporalBridge: ports.bridge, giteaService: ports.gitea, clusterService: ports.clusters, channels, removal: ports.removal }));
   app.use('/api/projects', projects);
   app.use('/api/release-settings', releaseSettingsRouter({ settings: ports.releaseSettings }));
   app.use('/api/deployments', deploymentsRouter({ appService: ports.appService, clusterService: ports.clusters, appExposureService: ports.exposure, temporalBridge: ports.bridge, toolCalling: ports.toolCalling, db, io: mock<SocketServer>() }));

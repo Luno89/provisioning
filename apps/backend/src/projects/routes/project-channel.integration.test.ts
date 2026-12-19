@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Router } from 'express';
 import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test-harness.js';
 import { projectChannelRouter } from './project-channel.js';
+import { projectReachIn } from '../lib/project-reach.js';
 import { conversationsRouter } from '../../engine/routes/conversations.js';
 import { ProjectChannelService } from '../services/ProjectChannelService.js';
 
@@ -24,7 +25,7 @@ describe('a project\'s channel over HTTP', () => {
         });
         const mine = async (ownerId: string) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId);
         const both = Router();
-        both.use(projectChannelRouter({ channels, conversations: mine, getOwnedProject: async (id) => (await db.projects.getProjects()).find((project) => project.id === id) ?? undefined }));
+        both.use(projectChannelRouter({ channels, conversations: mine, projectReach: projectReachIn(() => db.projects.getProjects()) }));
         both.use(conversationsRouter({ db, ownedConversations: mine, posted: (ownerId, id) => { posted.push(`${ownerId} ${id}`); } }));
         return both;
       },

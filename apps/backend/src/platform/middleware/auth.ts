@@ -240,6 +240,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   const inviteRefusal = (invite: InviteMetadata | undefined, email: string | undefined): string | null => {
     if (!invite) return 'Invalid invite code';
     if (invite.usedBy) return 'This invite code has already been used';
+    if (invite.withdrawnAt) return 'This invite was withdrawn; ask whoever sent it for a new one';
     if (inviteExpired(invite, new Date())) return 'This invite has expired; ask whoever sent it for a new one';
     if (invite.email && (!email || invite.email.trim().toLowerCase() !== email.trim().toLowerCase())) return `This invite is for ${invite.email}; sign up with that address`;
     return null;

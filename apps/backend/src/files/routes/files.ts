@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute, at, type Principal, principalFrom, type ProjectMetadata, type OpenRoute } from '../../platform/index.js';
+import { asyncRoute, at, principalFrom, type OpenRoute } from '../../platform/index.js';
+import type { ProjectReach } from '../../projects/index.js';
 import { DROP_TYPE } from '../lib/drops.js';
 import { cleanPath } from '../lib/file-places.js';
 import type { FileScope, FileService, FilesOutcome } from '../services/FileService.js';
@@ -10,7 +11,7 @@ export const FILE_TYPE_HEADER = 'x-file-type';
 
 export interface FilesRouterDeps {
   files: FileService;
-  getOwnedProject: (id: string, principal: Principal) => Promise<ProjectMetadata | undefined>;
+  projectReach: ProjectReach;
   getOwnedConversation: (ownerId: string, id: string) => Promise<{ id: string; projectId?: string | undefined } | undefined>;
 }
 
@@ -30,17 +31,19 @@ const lengthOf = (req: Request): number | undefined => {
 export function filesRouter(deps: FilesRouterDeps): Router {
   const router = Router();
 
-  const scopeOf = async (req: Request, res: Response, scope = req.params.scope): Promise<FileScope | undefined> => {
-    if (scope === 'mine') return { kind: 'person' };
+  const placeOf = async (req: Request, res: Response): Promise<{ ownerId: string; scope: FileScope } | undefined> => {
+    const scope = req.params.scope;
+    const asker = userOf(req).id;
+    if (scope === 'mine') return { ownerId: asker, scope: { kind: 'person' } };
     if (scope === 'conversations') {
-      const conversation = await deps.getOwnedConversation(userOf(req).id, String(req.params.id ?? ''));
+      const conversation = await deps.getOwnedConversation(asker, String(req.params.id ?? ''));
       if (!conversation) { res.status(404).json({ error: 'Conversation not found' }); return undefined; }
-      return { kind: 'conversation', conversationId: conversation.id, ...(conversation.projectId ? { projectId: conversation.projectId } : {}) };
+      return { ownerId: asker, scope: { kind: 'conversation', conversationId: conversation.id, ...(conversation.projectId ? { projectId: conversation.projectId } : {}) } };
     }
     if (scope !== 'projects') { res.status(404).json({ error: 'Not found' }); return undefined; }
-    const project = await deps.getOwnedProject(String(req.params.id ?? ''), principalFrom(req));
-    if (!project) { res.status(404).json({ error: 'Project not found' }); return undefined; }
-    return { kind: 'project', project };
+    const reach = await deps.projectReach(String(req.params.id ?? ''), principalFrom(req), req.method === 'GET' ? 'see' : 'change');
+    if (!reach.ok) { res.status(reach.status).json({ error: reach.error }); return undefined; }
+    return { ownerId: reach.project.ownerId, scope: { kind: 'project', project: reach.project } };
   };
 
   const pathOf = (req: Request, res: Response, key: string, allowRoot = false): string | undefined => {
@@ -50,6 +53,13 @@ export function filesRouter(deps: FilesRouterDeps): Router {
     const cleaned = cleanPath(raw, { allowRoot });
     if (!cleaned.ok) { res.status(400).json({ error: cleaned.why }); return undefined; }
     return cleaned.path;
+  };
+
+  const placedAt = async (req: Request, res: Response, key: string, allowRoot = false) => {
+    const place = await placeOf(req, res);
+    if (!place) return undefined;
+    const path = pathOf(req, res, key, allowRoot);
+    return path === undefined ? undefined : { ...place, path };
   };
 
   router.get('/room', asyncRoute(async (_req, res) => {
@@ -73,81 +83,64 @@ export function filesRouter(deps: FilesRouterDeps): Router {
   }));
 
   router.get('/:scope/:id?/list', asyncRoute(async (req, res) => {
-    const scope = await scopeOf(req, res);
-    if (!scope) return;
-    const dir = pathOf(req, res, 'dir', true);
-    if (dir === undefined) return;
-    answer(res, await deps.files.list(userOf(req).id, scope, dir));
+    const spot = await placedAt(req, res, 'dir', true);
+    if (spot) answer(res, await deps.files.list(spot.ownerId, spot.scope, spot.path));
   }));
 
   router.get('/:scope/:id?/search', asyncRoute(async (req, res) => {
-    const scope = await scopeOf(req, res);
-    if (!scope) return;
-    answer(res, await deps.files.search(userOf(req).id, scope, typeof req.query.q === 'string' ? req.query.q : ''));
+    const place = await placeOf(req, res);
+    if (!place) return;
+    answer(res, await deps.files.search(place.ownerId, place.scope, typeof req.query.q === 'string' ? req.query.q : ''));
   }));
 
   router.post('/:scope/:id?/folder', asyncRoute(async (req, res) => {
-    const scope = await scopeOf(req, res);
-    if (!scope) return;
-    const path = pathOf(req, res, 'path');
-    if (path === undefined) return;
-    answer(res, await deps.files.makeFolder(userOf(req).id, scope, path), 201);
+    const spot = await placedAt(req, res, 'path');
+    if (spot) answer(res, await deps.files.makeFolder(spot.ownerId, spot.scope, spot.path), 201);
   }));
 
   router.post('/:scope/:id?/shares', asyncRoute(async (req, res) => {
-    const scope = await scopeOf(req, res);
-    if (!scope) return;
-    const path = pathOf(req, res, 'path');
-    if (path === undefined) return;
+    const spot = await placedAt(req, res, 'path');
+    if (!spot) return;
     const days = at(req.body, 'days');
     if (!isShareDays(days)) return res.status(400).json({ error: `a link lasts ${SHARE_DAYS.join(', ')} days` });
-    answer(res, await deps.files.share(userOf(req).id, scope, path, days), 201);
+    answer(res, await deps.files.share(spot.ownerId, spot.scope, spot.path, days), 201);
   }));
 
   router.put('/:scope/:id?/content', asyncRoute(async (req, res) => {
-    const scope = await scopeOf(req, res);
-    if (!scope) return;
-    const path = pathOf(req, res, 'path');
-    if (path === undefined) return;
+    const spot = await placedAt(req, res, 'path');
+    if (!spot) return;
     const type = String(req.headers[FILE_TYPE_HEADER] ?? 'application/octet-stream');
-    answer(res, await deps.files.upload(userOf(req).id, scope, path, req, lengthOf(req), type, { replace: req.query.replace === '1' }), 201);
+    answer(res, await deps.files.upload(spot.ownerId, spot.scope, spot.path, req, lengthOf(req), type, { replace: req.query.replace === '1' }), 201);
   }));
 
   router.post('/:scope/:id?/drop', asyncRoute(async (req, res) => {
     if (!req.is(DROP_TYPE)) return res.status(415).json({ error: `Send a drop as ${DROP_TYPE}.` });
-    const scope = await scopeOf(req, res);
-    if (!scope) return;
-    answer(res, await deps.files.drop(userOf(req).id, scope, req, lengthOf(req)), 201);
+    const place = await placeOf(req, res);
+    if (!place) return;
+    answer(res, await deps.files.drop(place.ownerId, place.scope, req, lengthOf(req)), 201);
   }));
 
   router.get('/:scope/:id?/content', asyncRoute(async (req, res) => {
-    const scope = await scopeOf(req, res);
-    if (!scope) return;
-    const path = pathOf(req, res, 'path');
-    if (path === undefined) return;
-    const found = await deps.files.download(userOf(req).id, scope, path);
+    const spot = await placedAt(req, res, 'path');
+    if (!spot) return;
+    const found = await deps.files.download(spot.ownerId, spot.scope, spot.path);
     if (!found.ok) return answer(res, found);
-    res.set(servingHeaders(found.value.contentType, path.split('/').pop() ?? path, req.query.inline === '1'));
+    res.set(servingHeaders(found.value.contentType, spot.path.split('/').pop() ?? spot.path, req.query.inline === '1'));
     if (found.value.size !== undefined) res.setHeader('Content-Length', String(found.value.size));
     found.value.stream.pipe(res);
   }));
 
   router.delete('/:scope/:id?/content', asyncRoute(async (req, res) => {
-    const scope = await scopeOf(req, res);
-    if (!scope) return;
-    const path = pathOf(req, res, 'path');
-    if (path === undefined) return;
-    answer(res, await deps.files.remove(userOf(req).id, scope, path));
+    const spot = await placedAt(req, res, 'path');
+    if (spot) answer(res, await deps.files.remove(spot.ownerId, spot.scope, spot.path));
   }));
 
   router.post('/:scope/:id?/move', asyncRoute(async (req, res) => {
-    const scope = await scopeOf(req, res);
-    if (!scope) return;
-    const from = pathOf(req, res, 'from');
-    if (from === undefined) return;
+    const from = await placedAt(req, res, 'from');
+    if (!from) return;
     const to = pathOf(req, res, 'to');
     if (to === undefined) return;
-    answer(res, await deps.files.move(userOf(req).id, scope, from, to));
+    answer(res, await deps.files.move(from.ownerId, from.scope, from.path, to));
   }));
 
   return router;

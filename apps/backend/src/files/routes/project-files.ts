@@ -1,16 +1,15 @@
 import { Router, type Request } from 'express';
 import crypto from 'crypto';
 import path from 'path';
-import { asyncRoute, at, type Principal, principalFrom, type ProjectMetadata } from '../../platform/index.js';
+import { asyncRoute, at, type ProjectMetadata } from '../../platform/index.js';
 import { isSafeRepoDir, isSafeRepoFilePath } from '../lib/project-file-paths.js';
 import { DROP_TYPE } from '../lib/drops.js';
 import { withReceivedDrop } from '../services/drop-receiver.js';
-import { GiteaConflictError, type GiteaService, type ProjectRepoService } from '../../projects/index.js';
+import { GiteaConflictError, reachedIn, type GiteaService, type ProjectReach, type ProjectRepoService } from '../../projects/index.js';
 import type { RepositoryDropService } from '../services/RepositoryDropService.js';
 import type { StoryDropService } from '../services/StoryDropService.js';
 import { listDirOnDevice, readFileOnDevice, writeFileOnDevice, deleteFileOnDevice } from '../../machines/index.js';
 
-const idOf = (req: Request): string => String(req.params.id ?? '');
 
 const userOf = (req: Request): { id: string; email: string } =>
   (req as unknown as { user: { id: string; email: string } }).user;
@@ -21,8 +20,6 @@ const queryString = (req: Request, key: string): string | undefined => {
 };
 
 const localSha = (content: string): string => crypto.createHash('sha256').update(content).digest('hex');
-
-type OwnedProject = ProjectMetadata & { ownerId: string };
 
 const repositoryOf = (project: ProjectMetadata): { owner: string; repo: string } | undefined =>
   project.giteaOwner && project.giteaRepo ? { owner: project.giteaOwner, repo: project.giteaRepo } : undefined;
@@ -46,7 +43,7 @@ async function readLocalContent(deviceId: string, ownerId: string, target: strin
 export interface ProjectFilesRouterDeps {
   projectRepoService: Pick<ProjectRepoService, 'editorCredential'>;
   giteaService: Pick<GiteaService, 'listDirectory' | 'getFileContent' | 'updateFile' | 'deleteFile'>;
-  getOwnedProject: (id: string, principal: Principal) => Promise<ProjectMetadata | undefined>;
+  projectReach: ProjectReach;
   drops: Pick<RepositoryDropService, 'drop'>;
   storyDrops: Pick<StoryDropService, 'drop'>;
 }
@@ -55,15 +52,12 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
   const { projectRepoService, giteaService, drops, storyDrops } = deps;
   const router = Router();
 
-  const ownedProject = async (req: Request): Promise<OwnedProject | undefined> => {
-    const project = await deps.getOwnedProject(idOf(req), principalFrom(req));
-    return project?.ownerId ? { ...project, ownerId: project.ownerId } : undefined;
-  };
+  const reachedProject = reachedIn(deps.projectReach);
 
   router.post('/:id/files/drop', asyncRoute(async (req, res) => {
     if (!req.is(DROP_TYPE)) return res.status(415).json({ error: `Send a drop as ${DROP_TYPE}.` });
-    const project = await ownedProject(req);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const project = await reachedProject(req, res, 'change');
+    if (!project) return;
     await withReceivedDrop(req, async (read) => {
       if (!read.ok) return res.status(400).json({ error: read.why });
       const { ref, message, leafId } = read.settings;
@@ -84,8 +78,8 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
   }));
 
   router.get('/:id/files', asyncRoute(async (req, res) => {
-    const project = await ownedProject(req);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const project = await reachedProject(req, res, 'see');
+    if (!project) return;
 
     const dirPath = queryString(req, 'path') ?? '';
     if (!isSafeRepoDir(dirPath)) return res.status(400).json({ error: 'path must stay inside the repository.' });
@@ -103,8 +97,8 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
   }));
 
   router.get('/:id/files/content', asyncRoute(async (req, res) => {
-    const project = await ownedProject(req);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const project = await reachedProject(req, res, 'see');
+    if (!project) return;
 
     const filePath = queryString(req, 'path') ?? '';
     if (!isSafeRepoFilePath(filePath)) return res.status(400).json({ error: 'path must name a file inside the repository.' });
@@ -124,8 +118,8 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
   }));
 
   router.put('/:id/files/content', asyncRoute(async (req, res) => {
-    const project = await ownedProject(req);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const project = await reachedProject(req, res, 'change');
+    if (!project) return;
 
     const filePath = at(req.body, 'path');
     const content = at(req.body, 'content');
@@ -168,8 +162,8 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
   }));
 
   router.delete('/:id/files/content', asyncRoute(async (req, res) => {
-    const project = await ownedProject(req);
-    if (!project) return res.status(404).json({ error: 'Project not found' });
+    const project = await reachedProject(req, res, 'change');
+    if (!project) return;
 
     const filePath = queryString(req, 'path') ?? '';
     const sha = queryString(req, 'sha') ?? '';

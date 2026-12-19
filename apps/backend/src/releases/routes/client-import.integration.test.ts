@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import axios from 'axios';
 import { mock } from 'vitest-mock-extended';
 import { mountRouter, TEST_USER } from '../../platform/routes/test-harness.js';
-import { authorize, type Principal } from '../../platform/lib/permissions.js';
+import { projectReachIn } from '../../projects/index.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import type { ClusterMetadata, PipelineRunMetadata } from '../../platform/lib/types.js';
 import type { ClusterAccess } from '../../infrastructure/index.js';
@@ -27,10 +27,7 @@ let temporal: ReleaseRunsOnTemporal;
 beforeAll(async () => { temporal = await releaseRunsOnTemporal(); });
 afterAll(async () => { await temporal?.close(); });
 
-const ownedProject = (db: Database) => async (id: string, principal: Principal) => {
-  const project = (await db.projects.getProjects()).find((entry) => entry.id === id);
-  return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined;
-};
+const ownedProject = (db: Database) => projectReachIn(() => db.projects.getProjects());
 
 function cluster() {
   const received: number[] = [];
@@ -90,7 +87,7 @@ async function harness() {
         releases,
         now: () => NOW,
       });
-      return clientImportRouter({ imports, getOwnedProject: ownedProject(db) });
+      return clientImportRouter({ imports, projectReach: ownedProject(db) });
     },
   });
   await h.db.infrastructure.saveCluster({ id: 'c1', name: 'shop-machine', machineId: 'shop-machine', status: 'healthy', ownerId: TEST_USER.id } as ClusterMetadata);
