@@ -6,6 +6,7 @@ import { Box, Server } from 'lucide-react';
 import Sidebar from './Sidebar';
 import * as chatPackApi from '../features/engine/api/chat-pack.js';
 import * as groveApi from '../features/projects/api/grove.js';
+import * as platformApi from '../features/platform/api';
 
 vi.mock('../features/engine/api/chat-pack.js', async (importOriginal) => ({
   ...(await importOriginal<typeof chatPackApi>()),
@@ -16,6 +17,11 @@ vi.mock('../features/engine/api/chat-pack.js', async (importOriginal) => ({
 vi.mock('../features/projects/api/grove.js', async (importOriginal) => ({
   ...(await importOriginal<typeof groveApi>()),
   listTrees: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('../features/platform/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof platformApi>()),
+  projectsOnPlace: vi.fn().mockResolvedValue(null),
 }));
 
 afterEach(() => {
@@ -56,6 +62,21 @@ const setup = (init: {
     projectsOpen: () => useShellStore.getState().projectsOpen,
   };
 };
+
+describe('the projects its person is on elsewhere', () => {
+  it('links to root\'s list of the projects they are on, when this Koala signs in through root', async () => {
+    vi.mocked(platformApi.projectsOnPlace).mockResolvedValue('https://app.example.com/#/projects-on');
+    setup();
+    expect((await screen.findByRole('link', { name: 'Projects you\'re on' })).getAttribute('href')).toBe('https://app.example.com/#/projects-on');
+  });
+
+  it('offers no such link where there is no root to keep them', async () => {
+    vi.mocked(platformApi.projectsOnPlace).mockResolvedValue(null);
+    setup();
+    await waitFor(() => expect(platformApi.projectsOnPlace).toHaveBeenCalled());
+    expect(screen.queryByRole('link', { name: 'Projects you\'re on' })).toBeNull();
+  });
+});
 
 describe('what the nav offers', () => {
   it('renders the Koala entries', () => {

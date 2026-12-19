@@ -70,7 +70,7 @@ export function rootClientRouter(deps: RootClientRouterDeps): Router {
 
 export function signInRouter(deps: RootClientRouterDeps & {
   signIn: Pick<RootSignIn, 'backchannel'>;
-  identity: Pick<IdentityService, 'removalUrl'>;
+  identity: Pick<IdentityService, 'rootPageUrl'>;
 }): Router {
   const router = Router();
 
@@ -80,7 +80,11 @@ export function signInRouter(deps: RootClientRouterDeps & {
   });
 
   router.get('/account-removal', (_req: Request, res: Response) => {
-    res.json({ url: deps.identity.removalUrl() ?? null });
+    res.json({ url: deps.identity.rootPageUrl('remove-account') ?? null });
+  });
+
+  router.get('/projects-on', (_req: Request, res: Response) => {
+    res.json({ url: deps.identity.rootPageUrl('projects-on') ?? null });
   });
 
   router.use(rootClientRouter(deps));

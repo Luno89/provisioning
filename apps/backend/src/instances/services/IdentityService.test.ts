@@ -19,10 +19,11 @@ describe('what root and an instance say about each other', () => {
     expect(new IdentityService({ role: 'instance' } as RoleConfig, rootDb).publicKeys()).toEqual([]);
   });
 
-  it('hands an instance the address at root for removing an account', () => {
+  it('hands an instance the addresses at root for removing an account and for the projects its person is on', () => {
     const instance = new IdentityService({ role: 'instance', instance: { id: 'inst-u1', ownerId: 'u1', rootUrl: 'https://app.example.com', rootPublicKeys: [] } } as unknown as RoleConfig, rootDb);
-    expect(instance.removalUrl()).toBe('https://app.example.com/#/remove-account');
-    expect(new IdentityService(rootRole, rootDb).removalUrl()).toBeUndefined();
+    expect(instance.rootPageUrl('remove-account')).toBe('https://app.example.com/#/remove-account');
+    expect(instance.rootPageUrl('projects-on')).toBe('https://app.example.com/#/projects-on');
+    expect(new IdentityService(rootRole, rootDb).rootPageUrl('remove-account')).toBeUndefined();
   });
 
   it('sends someone on a project to the Koala that holds it, to land on the project, and nobody else there', async () => {

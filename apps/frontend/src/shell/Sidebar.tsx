@@ -1,6 +1,6 @@
 import React, { useState, useEffect, startTransition } from 'react';
 import { useRouter, type NavigateOptions } from '@tanstack/react-router';
-import { useShellStore, type ViewName } from '../features/platform';
+import { projectsOnPlace, useShellStore, type ViewName } from '../features/platform';
 import {
   Trees as TreesIcon, ChevronDown, ChevronRight,
   Plus, Trash2, GitBranch, Layers, Bot, Wrench, Network, Puzzle, Server, Cpu, 
@@ -57,6 +57,7 @@ export default function Sidebar({ pages, onLogout }: {
   const setProjectsOpen = useShellStore((s) => s.setProjectsOpen);
 
   const { pathname: routerPath, navigate } = useSafeRouter();
+  const projectsOn = useQuery({ queryKey: ['auth', 'projects-on'], queryFn: projectsOnPlace, staleTime: Infinity });
 
   const [currentHash, setCurrentHash] = useState(() => (typeof window !== 'undefined' ? window.location.hash : ''));
 
@@ -338,6 +339,9 @@ export default function Sidebar({ pages, onLogout }: {
       </nav>
 
       <div className="pt-3 border-t border-[var(--bark-600)] space-y-2">
+        {projectsOn.data && (
+          <a href={projectsOn.data} className="block px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-slate-100">Projects you&apos;re on</a>
+        )}
         <button
           type="button"
           onClick={onLogout}

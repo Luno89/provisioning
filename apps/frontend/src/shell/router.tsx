@@ -44,6 +44,18 @@ export const adminRoute = createRoute({
   component: () => <Navigate to="/chat" replace />,
 });
 
+export const joinRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/join',
+  component: () => <Navigate to="/chat" replace />,
+});
+
+export const projectsOnRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects-on',
+  component: () => <Navigate to="/chat" replace />,
+});
+
 export const removeAccountRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/remove-account',
@@ -366,6 +378,8 @@ export const boardRedirect = createRoute({
 export const routeTree = rootRoute.addChildren([
   adminRoute,
   removeAccountRoute,
+  joinRoute,
+  projectsOnRoute,
   indexRoute,
   chatRoute,
   chatConvRoute,

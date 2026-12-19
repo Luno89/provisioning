@@ -10,6 +10,8 @@ export type GoTo = { url: string } | { waiting: string };
 
 export const projectPath = (projectId: string): string => `/projects/project/${projectId}`;
 
+export type RootPage = 'remove-account' | 'projects-on';
+
 export class IdentityService {
   constructor(
     private readonly role: RoleConfig,
@@ -48,7 +50,7 @@ export class IdentityService {
     return { open: true };
   }
 
-  removalUrl(): string | undefined {
-    return this.role.instance ? `${this.role.instance.rootUrl}/#/remove-account` : undefined;
+  rootPageUrl(page: RootPage): string | undefined {
+    return this.role.instance ? `${this.role.instance.rootUrl}/#/${page}` : undefined;
   }
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import { HardDrive, Loader2, LogOut, RotateCcw } from 'lucide-react'
 import { useInstanceReady, useMySetup, useNameCheck, useSetMyKoalaUpAgain, type InstanceStatus, type MySetup } from '../api/instances'
 import { errorMessage } from '../../../api/client'
@@ -13,6 +13,7 @@ export interface NoInstanceProps {
   unreachableSince?: string | undefined
   signInWaiting?: string | undefined
   onLogout: () => void
+  projectsOn?: ReactNode
 }
 
 const STEPS: { status: InstanceStatus; label: string }[] = [
@@ -68,7 +69,7 @@ function SetupStopped({ mine }: { mine: MySetup }) {
   )
 }
 
-export default function NoInstance({ hasInstance, unreachableSince, signInWaiting, onLogout }: NoInstanceProps) {
+export default function NoInstance({ hasInstance, unreachableSince, signInWaiting, onLogout, projectsOn }: NoInstanceProps) {
   const operator = useCan()('manage-accounts')
   const [ownMachine, setOwnMachine] = useState(false)
   const [placing, setPlacing] = useState(false)
@@ -106,7 +107,8 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
           <p className="flex items-center justify-center gap-2 text-sm text-slate-300"><Loader2 size={16} className="animate-spin" /> Taking you to your instance…</p>
         ) : (
           <>
-            <p className="text-sm font-semibold">You don't have an instance yet</p>
+            {projectsOn}
+            <p className="text-sm font-semibold" data-testid="add-a-machine">You don't have an instance yet</p>
             <p className="text-xs leading-relaxed text-slate-400">Your work runs on an instance of your own, on a machine you choose. Nothing about it is visible to anyone else.</p>
             {!following && (
               <div className="space-y-1">
