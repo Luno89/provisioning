@@ -1,9 +1,35 @@
 import { describe, expect, it } from 'vitest';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { RequestError } from '@agentclientprotocol/sdk';
+import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { AcpSessionError, openAcpSession, probeAcp, requestErrorSaid, sessionErrorSaid } from './acp-session.js';
+import type { AgentEvent } from './acp-events.js';
+import { scriptedProgram } from './testing/scripted-agent.js';
 
 const launch = { command: 'claude-code-acp', args: ['--stdio'], env: { CLAUDE_CONFIG_DIR: '/home/person/.claude' } };
+
+describe('a coding agent waiting for the person to sign it in', () => {
+  it('shows the link to open once, and when the run stops before its session opened, kills it and says so', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'acp-session-unit-'));
+    const signedIn = path.join(dir, 'signed-in');
+    const LINK = 'https://accounts.google.com/o/oauth2/v2/auth?state=1';
+    const streams = recordingProcesses(() => ({ converses: scriptedProgram({ name: 'agy', version: '1', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }], link: LINK, waitFor: signedIn }, turns: [] }) }));
+    const stop = new AbortController();
+    const events: AgentEvent[] = [];
+    const onEvent = (event: AgentEvent) => {
+      events.push(event);
+      if (event.type === 'sign-in') stop.abort();
+    };
+    const opening = openAcpSession({ launch: { command: 'agy', args: [], signIn: 'oauth-personal' }, cwd: dir, streams, signal: stop.signal, onEvent, onPermission: async () => ({ cancelled: true }) });
+    await expect(opening).rejects.toThrow('agy was stopped before its session opened');
+    expect(events).toEqual([{ type: 'sign-in', url: LINK }]);
+    expect(streams.recorded.map((recorded) => recorded.stoppedWith)).toEqual(['SIGKILL']);
+    await writeFile(signedIn, 'yes');
+    await rm(dir, { recursive: true, force: true });
+  });
+});
 
 describe('a coding agent that is not on the machine', () => {
   it('is said to be missing when probed, and was asked for in the folder with its own environment', async () => {

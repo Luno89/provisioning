@@ -9,7 +9,9 @@ DOCKER_RPM_REPO=/etc/yum.repos.d/koala-docker.repo
 DOCKER_APT_KEY=/etc/apt/keyrings/koala-docker.asc
 DOCKER_APT_LIST=/etc/apt/sources.list.d/koala-docker.list
 DOCKER_INSTALL_DOCS=https://docs.docker.com/engine/install/
-VM_TOOLS=(qemu-system-x86_64 qemu-img cloud-localds genisoimage ssh-keygen ssh)
+VM_TOOLS=(qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh)
+QEMU_KVM=/usr/libexec/qemu-kvm
+QEMU_LINK=/usr/local/bin/qemu-system-x86_64
 INOTIFY_INSTANCES=1024
 INOTIFY_CONF=/etc/sysctl.d/99-koala-inotify.conf
 INOTIFY_LIVE=/proc/sys/fs/inotify/max_user_instances
@@ -17,6 +19,9 @@ OS_RELEASE=/etc/os-release
 KVM_DEVICE=/dev/kvm
 PODS=10.42.0.0/16
 SUDO_PROMPT='  [sudo] your password, asked once for all of this: '
+DOWNLOADS_WHY="Downloads, as you, each checked against the sha256 Koala pins before root is given it"
+ROOT_STAGES=(first you root)
+ROOT_STAGE=()
 ROOT_WHY=()
 ROOT_COMMANDS=()
 
@@ -29,14 +34,24 @@ found() {
   type -P "$1" >/dev/null
 }
 
-as_root() {
-  local why="$1" planned IFS=$'\x1f'
-  shift
-  for planned in "${ROOT_COMMANDS[@]}"; do
-    [ "$planned" = "$*" ] && return 0
-  done
+planned_as() {
+  local stage="$1" why="$2" IFS=$'\x1f'
+  shift 2
+  ROOT_STAGE+=("$stage")
   ROOT_WHY+=("$why")
   ROOT_COMMANDS+=("$*")
+}
+
+as_root_first() {
+  planned_as first "$@"
+}
+
+as_root() {
+  planned_as root "$@"
+}
+
+downloaded_as_you() {
+  planned_as you "$DOWNLOADS_WHY" fetched_checked "$@"
 }
 
 root_words() {
@@ -47,47 +62,80 @@ root_words() {
 root_line() {
   root_words "$1"
   local quoted
+  if [ "${ROOT_WORDS[0]}" = fetched_checked ]; then
+    echo "you: ${ROOT_WORDS[1]}"
+    return 0
+  fi
   quoted="$(printf '%q ' "${ROOT_WORDS[@]}")"
   echo "sudo ${quoted% }"
 }
 
 root_plan_shown() {
-  local i said=""
+  local stage i said=""
   if [ "${#ROOT_COMMANDS[@]}" -eq 0 ]; then
     echo "Nothing on this computer needs root, so sudo is not asked"
     return 0
   fi
-  echo "These run as root, with sudo, which asks your password once for all of them:"
-  for i in "${!ROOT_COMMANDS[@]}"; do
-    if [ "${ROOT_WHY[$i]}" != "$said" ]; then
-      said="${ROOT_WHY[$i]}"
-      echo "  ${said}"
-    fi
-    echo "    $(root_line "${ROOT_COMMANDS[$i]}")"
+  echo "These run as root, with sudo, which asks your password once for all of them; what says you: runs as you:"
+  for stage in "${ROOT_STAGES[@]}"; do
+    for i in "${!ROOT_COMMANDS[@]}"; do
+      [ "${ROOT_STAGE[$i]}" = "$stage" ] || continue
+      if [ "${ROOT_WHY[$i]}" != "$said" ]; then
+        said="${ROOT_WHY[$i]}"
+        echo "  ${said}"
+      fi
+      echo "    $(root_line "${ROOT_COMMANDS[$i]}")"
+    done
   done
+}
+
+fetched_checked() {
+  local url="$1" sha="$2" file="$3" what="$4"
+  fetched "$url" "$file" || die "${what} could not be fetched from ${url}, so nothing that needs it was installed"
+  echo "${sha}  ${file}" | sha256sum -c --quiet - >/dev/null 2>&1 \
+    || die "${what} at ${url} is not the one Koala pins (its sha256 differs), so nothing that needs it was installed"
+}
+
+sudo_asked() {
+  [ -n "${SUDO_KEEPER:-}" ] && return 0
+  sudo -v -p "$SUDO_PROMPT" || die "sudo did not let setup run these as root, so nothing was run as root; run npm run setup again to be asked again"
+  ( while sleep 60; do sudo -n -v || exit 0; done ) >/dev/null 2>&1 3>&- &
+  SUDO_KEEPER=$!
+}
+
+sudo_kept_no_longer() {
+  [ -n "${SUDO_KEEPER:-}" ] || return 0
+  kill "$SUDO_KEEPER"
+  SUDO_KEEPER=""
 }
 
 root_plan_run() {
-  local i keeper
-  [ "${#ROOT_COMMANDS[@]}" -eq 0 ] && return 0
-  sudo -v -p "$SUDO_PROMPT" || die "sudo did not let setup run these as root, so nothing was run as root; run npm run setup again to be asked again"
-  ( while sleep 60; do sudo -n -v || exit 0; done ) >/dev/null 2>&1 3>&- &
-  keeper=$!
-  for i in "${!ROOT_COMMANDS[@]}"; do
-    root_words "${ROOT_COMMANDS[$i]}"
-    if ! sudo -- "${ROOT_WORDS[@]}"; then
-      kill "$keeper"
-      die "$(root_line "${ROOT_COMMANDS[$i]}") failed, so this did not finish: ${ROOT_WHY[$i]}. Fix what it said, then run npm run setup again."
-    fi
+  local stage i
+  for stage in "${ROOT_STAGES[@]}"; do
+    for i in "${!ROOT_COMMANDS[@]}"; do
+      [ "${ROOT_STAGE[$i]}" = "$stage" ] || continue
+      root_words "${ROOT_COMMANDS[$i]}"
+      if [ "$stage" = you ]; then
+        "${ROOT_WORDS[@]}"
+        continue
+      fi
+      sudo_asked
+      if ! sudo -- "${ROOT_WORDS[@]}"; then
+        sudo_kept_no_longer
+        die "$(root_line "${ROOT_COMMANDS[$i]}") failed, so this did not finish: ${ROOT_WHY[$i]}. Fix what it said, then run npm run setup again."
+      fi
+    done
   done
-  kill "$keeper"
+  sudo_kept_no_longer
 }
 
 root_plan_begun() {
+  ROOT_STAGE=()
   ROOT_WHY=()
   ROOT_COMMANDS=()
+  SUDO_KEEPER=""
   STAGE="$(mktemp -d)"
-  trap 'rm -rf "$STAGE"' EXIT
+  trap 'sudo_kept_no_longer; rm -rf "$STAGE"' EXIT
 }
 
 root_plan_carried_out() {
@@ -101,17 +149,60 @@ os_field() {
   ( . "$OS_RELEASE" && echo "${!1:-}" )
 }
 
+os_read() {
+  local platform like
+  platform="$(os_field PLATFORM_ID)"
+  like="$(os_field ID_LIKE)"
+  OS_ID="$(os_field ID)"
+  OS_CODENAME="$(os_field VERSION_CODENAME)"
+  OS_NUMBER="$(os_field VERSION_ID)"
+  if [ "$OS_ID" = fedora ]; then
+    OS_FAMILY=fedora
+  elif [[ "$platform" == platform:f[0-9]* ]]; then
+    OS_FAMILY=fedora
+    OS_NUMBER="${platform#platform:f}"
+  elif [[ "$platform" == platform:el[0-9]* ]]; then
+    OS_FAMILY=el
+    OS_NUMBER="${platform#platform:el}"
+  elif [ "$OS_ID" = rhel ] || [[ " $like " == *" rhel "* ]]; then
+    OS_FAMILY=el
+    OS_NUMBER="${OS_NUMBER%%.*}"
+  elif [[ " $like " == *" fedora "* ]]; then
+    OS_FAMILY=fedora
+  elif [ "$OS_ID" = debian ] || [[ " $like " == *" debian "* ]]; then
+    OS_FAMILY=debian
+  else
+    OS_FAMILY=other
+  fi
+}
+
+curl_wanted() {
+  local family="$1" why="curl, which setup downloads with"
+  if found curl; then
+    return 0
+  fi
+  case "$family" in
+    fedora|el) as_root_first "$why" dnf -y -q install curl ;;
+    debian)
+      as_root_first "$why" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+      as_root_first "$why" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates ;;
+    *) die "setup downloads with curl, which is not installed here, and setup installs it only with dnf (the Fedora and RedHat families) or apt (Debian and Ubuntu). Install curl on ${OS_ID:-this computer} yourself, then run npm run setup again." ;;
+  esac
+}
+
 node_wanted() {
-  local dir tool
+  local dir tool why
   if found node; then
     echo "Node.js $(node -v) is yours already and is left as it is"
     return 0
   fi
-  pinned_node_fetched "$STAGE" >&2 || exit 1
+  pinned_node_platform >&2 || exit 1
   dir="/usr/local/lib/node-v${NODE_VERSION}-${NODE_PLATFORM}"
-  as_root "Node.js ${NODE_VERSION}, the version Koala pins, into ${dir}" tar -xzf "$NODE_TARBALL" -C /usr/local/lib --no-same-owner
+  why="Node.js ${NODE_VERSION}, the version Koala pins, into ${dir}"
+  downloaded_as_you "$NODE_URL" "$NODE_SHA256" "$STAGE/node.tar.gz" "Node.js ${NODE_VERSION}"
+  as_root "$why" tar -xzf "$STAGE/node.tar.gz" -C /usr/local/lib --no-same-owner
   for tool in node npm npx; do
-    as_root "Node.js ${NODE_VERSION}, the version Koala pins, into ${dir}" ln -sfn "${dir}/bin/${tool}" "/usr/local/bin/${tool}"
+    as_root "$why" ln -sfn "${dir}/bin/${tool}" "/usr/local/bin/${tool}"
   done
 }
 
@@ -128,44 +219,46 @@ docker_engine_checked() {
   exit 1
 }
 
-docker_key_staged() {
-  local url="$1" sha="$2" key="$STAGE/koala-docker.asc"
-  fetched "$url" "$key" || die "Docker's signing key could not be fetched from ${url}; nothing was installed"
-  echo "${sha}  ${key}" | sha256sum -c --quiet - >/dev/null 2>&1 \
-    || die "Docker's signing key at ${url} is not the one Koala pins (its sha256 differs); nothing was installed"
-}
-
-docker_installed_wanted() {
-  local id="$1" like="$2" release="$3" codename="$4" why distro version
-  found docker && return 0
-  if [ "$id" = fedora ] || [[ " $like " == *" fedora "* ]]; then
-    why="Docker Engine ${DOCKER_VERSION}, from Docker's own repository for Fedora ${release}, signed by the key Koala pins"
-    docker_key_staged https://download.docker.com/linux/fedora/gpg "$DOCKER_RPM_KEY_SHA256"
-    cat > "$STAGE/koala-docker.repo" <<REPO
+docker_rpm_wanted() {
+  local repo="$1" release="$2" label="$3" why
+  why="Docker Engine ${DOCKER_VERSION}, from Docker's own repository for ${label} ${release}, signed by the key Koala pins"
+  downloaded_as_you "https://download.docker.com/linux/${repo}/gpg" "$DOCKER_RPM_KEY_SHA256" "$STAGE/koala-docker.asc" "Docker's signing key"
+  cat > "$STAGE/koala-docker.repo" <<REPO
 [koala-docker]
-name=Docker CE for Fedora ${release}, signed by the key Koala pins
-baseurl=https://download.docker.com/linux/fedora/${release}/\$basearch/stable
+name=Docker CE for ${label} ${release}, signed by the key Koala pins
+baseurl=https://download.docker.com/linux/${repo}/${release}/\$basearch/stable
 enabled=1
 gpgcheck=1
 gpgkey=file://${DOCKER_RPM_KEY}
 REPO
-    as_root "$why" install -D -m 644 "$STAGE/koala-docker.asc" "$DOCKER_RPM_KEY"
-    as_root "$why" install -D -m 644 "$STAGE/koala-docker.repo" "$DOCKER_RPM_REPO"
-    as_root "$why" dnf -y -q --setopt=install_weak_deps=False install \
-      "docker-ce-${DOCKER_VERSION}" "docker-ce-cli-${DOCKER_VERSION}" containerd.io docker-buildx-plugin docker-compose-plugin
-  elif [ "$id" = ubuntu ] || [ "$id" = debian ]; then
-    why="Docker Engine ${DOCKER_VERSION}, from Docker's own repository for ${id} ${codename}, signed by the key Koala pins"
-    docker_key_staged "https://download.docker.com/linux/${id}/gpg" "$DOCKER_APT_KEY_SHA256"
-    echo "deb [arch=$(dpkg --print-architecture) signed-by=${DOCKER_APT_KEY}] https://download.docker.com/linux/${id} ${codename} stable" > "$STAGE/koala-docker.list"
-    version="5:${DOCKER_VERSION}-1~${id}.${release}~${codename}"
-    as_root "$why" install -D -m 644 "$STAGE/koala-docker.asc" "$DOCKER_APT_KEY"
-    as_root "$why" install -D -m 644 "$STAGE/koala-docker.list" "$DOCKER_APT_LIST"
-    as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-    as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
-      "docker-ce=${version}" "docker-ce-cli=${version}" containerd.io docker-buildx-plugin docker-compose-plugin
-  else
-    die "Docker Engine is not installed here, and setup installs it only from Docker's own repositories for the Fedora family, Debian and Ubuntu. Install it on ${id} as ${DOCKER_INSTALL_DOCS} says, then run npm run setup again."
-  fi
+  as_root "$why" install -D -m 644 "$STAGE/koala-docker.asc" "$DOCKER_RPM_KEY"
+  as_root "$why" install -D -m 644 "$STAGE/koala-docker.repo" "$DOCKER_RPM_REPO"
+  as_root "$why" dnf -y -q --setopt=install_weak_deps=False install \
+    "docker-ce-${DOCKER_VERSION}" "docker-ce-cli-${DOCKER_VERSION}" containerd.io docker-buildx-plugin docker-compose-plugin
+}
+
+docker_apt_wanted() {
+  local id="$1" release="$2" codename="$3" why version
+  why="Docker Engine ${DOCKER_VERSION}, from Docker's own repository for ${id} ${codename}, signed by the key Koala pins"
+  downloaded_as_you "https://download.docker.com/linux/${id}/gpg" "$DOCKER_APT_KEY_SHA256" "$STAGE/koala-docker.asc" "Docker's signing key"
+  echo "deb [arch=$(dpkg --print-architecture) signed-by=${DOCKER_APT_KEY}] https://download.docker.com/linux/${id} ${codename} stable" > "$STAGE/koala-docker.list"
+  version="5:${DOCKER_VERSION}-1~${id}.${release}~${codename}"
+  as_root "$why" install -D -m 644 "$STAGE/koala-docker.asc" "$DOCKER_APT_KEY"
+  as_root "$why" install -D -m 644 "$STAGE/koala-docker.list" "$DOCKER_APT_LIST"
+  as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+  as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq \
+    "docker-ce=${version}" "docker-ce-cli=${version}" containerd.io docker-buildx-plugin docker-compose-plugin
+}
+
+docker_installed_wanted() {
+  local family="$1" id="$2" release="$3" codename="$4"
+  found docker && return 0
+  case "$family:$id" in
+    fedora:*) docker_rpm_wanted fedora "$release" Fedora ;;
+    el:*) docker_rpm_wanted rhel "$release" "RHEL and its rebuilds" ;;
+    debian:ubuntu|debian:debian) docker_apt_wanted "$id" "$release" "$codename" ;;
+    *) die "Docker Engine is not installed here, and setup installs it only from Docker's own repositories for the Fedora and RedHat families, Debian and Ubuntu. Install it on ${id} as ${DOCKER_INSTALL_DOCS} says, then run npm run setup again." ;;
+  esac
 }
 
 docker_started_wanted() {
@@ -220,33 +313,59 @@ vm_tools_missing() {
   echo "${missing[*]}"
 }
 
+vm_package() {
+  case "$1:$2" in
+    fedora:qemu-system-x86_64) echo qemu-system-x86-core ;;
+    el:qemu-system-x86_64) echo qemu-kvm-core ;;
+    debian:qemu-system-x86_64) echo qemu-system-x86 ;;
+    fedora:qemu-img|el:qemu-img) echo qemu-img ;;
+    debian:qemu-img) echo qemu-utils ;;
+    *:xorriso) echo xorriso ;;
+    fedora:ssh*|el:ssh*) echo openssh-clients ;;
+    debian:ssh*) echo openssh-client ;;
+  esac
+}
+
 vm_packages() {
-  local id="$1" like="$2"
-  if [ "$id" = fedora ] || [[ " $like " == *" fedora "* ]]; then
-    echo "dnf qemu-system-x86-core qemu-img cloud-utils genisoimage openssh-clients"
-  elif [ "$id" = debian ] || [[ " $like " == *" debian "* ]]; then
-    echo "apt-get qemu-system-x86 qemu-utils cloud-image-utils genisoimage openssh-client"
-  else
-    return 1
-  fi
+  local family="$1" tool package packages=()
+  shift
+  case "$family" in
+    fedora|el) packages=(dnf) ;;
+    debian) packages=(apt-get) ;;
+    *) return 1 ;;
+  esac
+  for tool in "$@"; do
+    package="$(vm_package "$family" "$tool")"
+    [[ " ${packages[*]} " == *" ${package} "* ]] || packages+=("$package")
+  done
+  echo "${packages[*]}"
 }
 
 vm_tools_wanted() {
-  local id="$1" like="$2" missing chosen installer packages why
+  local family="$1" missing to_install=() tool chosen installer packages why
   missing="$(vm_tools_missing)"
   if [ -z "$missing" ]; then
-    echo "QEMU, cloud-localds and ssh for the VM suites are here already"
+    echo "QEMU, xorriso and ssh for the VM suites are here already"
     return 0
   fi
-  chosen="$(vm_packages "$id" "$like")" \
-    || die "The VM suites need ${missing}, and setup installs them only with dnf (the Fedora family) or apt (Debian and Ubuntu). Install them on ${id} yourself, then run npm run setup again."
-  read -r installer packages <<< "$chosen"
-  why="QEMU, cloud-localds and ssh for the VM suites (${missing} missing)"
-  if [ "$installer" = dnf ]; then
-    as_root "$why" dnf -y -q --setopt=install_weak_deps=False install $packages
-  else
-    as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
-    as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $packages
+  for tool in $missing; do
+    [ "$family:$tool" = el:qemu-system-x86_64 ] && [ -x "$QEMU_KVM" ] && continue
+    to_install+=("$tool")
+  done
+  why="QEMU, xorriso and ssh for the VM suites (${missing} missing)"
+  if [ "${#to_install[@]}" -gt 0 ]; then
+    chosen="$(vm_packages "$family" "${to_install[@]}")" \
+      || die "The VM suites need ${missing}, and setup installs them only with dnf (the Fedora and RedHat families) or apt (Debian and Ubuntu). Install them on ${OS_ID:-this computer} yourself, then run npm run setup again."
+    read -r installer packages <<< "$chosen"
+    if [ "$installer" = dnf ]; then
+      as_root "$why" dnf -y -q --setopt=install_weak_deps=False install $packages
+    else
+      as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+      as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends $packages
+    fi
+  fi
+  if [ "$family" = el ] && [[ " $missing " == *" qemu-system-x86_64 "* ]]; then
+    as_root "qemu-system-x86_64 is ${QEMU_KVM} on the RedHat family, where the VM suites call it by its usual name" ln -sfn "$QEMU_KVM" "$QEMU_LINK"
   fi
 }
 
@@ -254,7 +373,7 @@ vm_tools_checked() {
   local missing
   missing="$(vm_tools_missing)"
   [ -z "$missing" ] || die "the VM suites' packages are installed but ${missing} is still not on the PATH"
-  echo "QEMU, cloud-localds and ssh for the VM suites are here"
+  echo "QEMU, xorriso and ssh for the VM suites are here"
 }
 
 kvm_wanted() {
@@ -275,21 +394,19 @@ kvm_wanted() {
 }
 
 system_set_up() {
-  local person os_id os_like os_release os_codename
+  local person
   person="$(id -un)"
-  os_id="$(os_field ID)"
-  os_like="$(os_field ID_LIKE)"
-  os_release="$(os_field VERSION_ID)"
-  os_codename="$(os_field VERSION_CODENAME)"
+  os_read
   root_plan_begun
+  curl_wanted "$OS_FAMILY"
   node_wanted
   docker_engine_checked
-  docker_installed_wanted "$os_id" "$os_like" "$os_release" "$os_codename"
+  docker_installed_wanted "$OS_FAMILY" "$OS_ID" "$OS_NUMBER" "$OS_CODENAME"
   docker_started_wanted
   docker_group_wanted "$person"
   firewall_wanted
   inotify_wanted
-  vm_tools_wanted "$os_id" "$os_like"
+  vm_tools_wanted "$OS_FAMILY"
   kvm_wanted "$person" "$KVM_DEVICE"
   root_plan_carried_out
   vm_tools_checked

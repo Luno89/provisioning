@@ -1,5 +1,6 @@
 import type { SignalView } from '../../engine'
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { HealthState, Overview } from '../../monitoring'
 import type { RunningItem, RunningKind } from './running'
 
@@ -200,7 +201,7 @@ export async function getKoala(): Promise<KoalaView> {
 }
 
 export async function getClusterContents(id: string): Promise<ClusterContents> {
-  return (await api.get<ClusterContents>(`/infrastructure/clusters/${encodeURIComponent(id)}`)).data
+  return (await api.get<ClusterContents>(apiPath`/infrastructure/clusters/${id}`)).data
 }
 
 export async function clearFailures(ids?: string[]): Promise<number> {

@@ -3,9 +3,11 @@ import type { Ran } from './collect.js';
 import type { Graph } from './graph.js';
 import { layerOfRun, linkPaths, pathTaken, runsOf } from './v2.js';
 
+import { STARTUP } from './staged.js';
+
 export { blobHash } from './staged.js';
 
-export interface StagedRun { test: string; at: string; passed: boolean; parts: Ran[]; versions: Record<string, string>; unfinished?: true }
+export interface StagedRun { test: string; at: string; passed: boolean; parts: Ran[]; versions: Record<string, string>; testHash?: string; unfinished?: true }
 
 export interface KeptProof {
   test: string;
@@ -42,7 +44,7 @@ export function foldRuns(graph: Graph, staged: readonly StagedRun[], now: Hashes
     const ran: Record<string, string> = {};
     for (const part of run.parts) for (const file of Object.keys(part.files)) if (part.hashes?.[file] !== undefined) ran[file] = part.hashes[file];
     const modules = new Set(links.map((link) => (paths.get(link)?.[0] ?? '').replace(/!fails$/, '')).filter(Boolean));
-    const testHash = run.parts.map((part) => part.hashes?.[run.test]).find((hash) => hash !== undefined);
+    const { testHash } = run;
     return {
       test: run.test,
       at: run.at,
@@ -58,16 +60,24 @@ export function foldRuns(graph: Graph, staged: readonly StagedRun[], now: Hashes
   });
 }
 
-const fullyCurrent = (proof: KeptProof, now: Hashes): boolean =>
-  (proof.testHash === undefined || now[proof.test] === proof.testHash) && Object.entries(proof.files).every(([file, hash]) => now[file] === hash);
+export type InHistory = (file: string, hash: string) => boolean;
+
+const sidesOf = (proof: KeptProof): Array<[string, string | undefined]> =>
+  [...(proof.test === STARTUP ? [] : [[proof.test, proof.testHash] as [string, string | undefined]]), ...Object.entries(proof.files)];
+
+const fullyCurrent = (proof: KeptProof, now: Hashes): boolean => sidesOf(proof).every(([file, hash]) => now[file] === hash);
+
+const ofThisTree = (proof: KeptProof, now: Hashes, inHistory: InHistory): boolean =>
+  (proof.test === STARTUP || now[proof.test] !== undefined)
+  && sidesOf(proof).every(([file, hash]) => hash !== undefined && (now[file] === hash || inHistory(file, hash)));
 
 const newestOf = (proofs: readonly KeptProof[]): KeptProof | undefined =>
   proofs.reduce<KeptProof | undefined>((best, proof) => (best === undefined || proof.at > best.at ? proof : best), undefined);
 
-export function chosenProofs(kept: readonly KeptProof[], now: Hashes): KeptProof[] {
+export function chosenProofs(kept: readonly KeptProof[], now: Hashes, inHistory: InHistory): KeptProof[] {
   const byTest = new Map<string, KeptProof[]>();
   for (const proof of kept) {
-    if (proof.testHash !== undefined && now[proof.test] === undefined) continue;
+    if (!ofThisTree(proof, now, inHistory)) continue;
     byTest.set(proof.test, [...(byTest.get(proof.test) ?? []), proof]);
   }
   return [...byTest.keys()].sort().map((test) => {

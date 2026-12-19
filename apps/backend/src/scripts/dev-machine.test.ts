@@ -3,7 +3,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEV } from '../instances/index.js';
-import { devOwner, devMachineReady, reportDevFailure, revisionArgOf } from './dev-machine.js';
+import { koalaHereText } from '@koala/engine-core/koala-here';
+import { devOwner, devMachineReady, joinedAt, reportDevFailure, revisionArgOf, type JoinPlaces } from './dev-machine.js';
 
 const ROOT = 'http://root.koala.test';
 
@@ -101,5 +102,41 @@ describe('whether dev finds this computer joined with Koala on it', () => {
 
   it('is not so when the join finished but Koala was never put on it, so dev waits for the install instead of applying a chart with no values', () => {
     expect(devMachineReady({ ...done, koalaReady: false }, ROOT)).toBe(false);
+  });
+});
+
+describe('what dev reads on this computer to tell whether it joined', () => {
+  async function aComputer(): Promise<{ places: JoinPlaces; joined: (left: { root?: string; service?: boolean; k3s?: boolean; held?: string }) => Promise<boolean> }> {
+    const folder = await mkdtemp(join(tmpdir(), 'koala-dev-joined-'));
+    const places: JoinPlaces = { machineFile: join(folder, 'machine.json'), service: join(folder, 'koala-machine.service'), kubeconfig: join(folder, 'k3s.yaml'), koalaHere: join(folder, 'koala-here') };
+    return {
+      places,
+      joined: async (left) => {
+        if (left.root) await writeFile(places.machineFile, JSON.stringify({ rootUrl: left.root, deviceId: 'd1' }));
+        if (left.service) await writeFile(places.service, '[Unit]\n');
+        if (left.k3s) await writeFile(places.kubeconfig, 'apiVersion: v1\n');
+        if (left.held) await writeFile(places.koalaHere, left.held);
+        return joinedAt(places)(ROOT);
+      },
+    };
+  }
+  const ready = koalaHereText({ instanceId: 'inst-1', installId: 'install-1', readyAt: '2026-12-18T10:00:00.000Z' });
+
+  it('finds it joined once its machine file names this root, its service and k3s are installed and its agent says the Koala it put on is ready', async () => {
+    expect(await (await aComputer()).joined({ root: ROOT, service: true, k3s: true, held: ready })).toBe(true);
+  });
+
+  it('finds it not joined while its agent is still putting Koala on it', async () => {
+    expect(await (await aComputer()).joined({ root: ROOT, service: true, k3s: true, held: koalaHereText({ instanceId: 'inst-1', installId: 'install-1' }) })).toBe(false);
+  });
+
+  it('finds it not joined when the join stopped before k3s or the service were installed', async () => {
+    expect(await (await aComputer()).joined({ root: ROOT, service: true, held: ready })).toBe(false);
+    expect(await (await aComputer()).joined({ root: ROOT, k3s: true, held: ready })).toBe(false);
+  });
+
+  it('finds a computer that never joined, or joined another root, not joined', async () => {
+    expect(await (await aComputer()).joined({})).toBe(false);
+    expect(await (await aComputer()).joined({ root: 'http://another.root', service: true, k3s: true, held: ready })).toBe(false);
   });
 });

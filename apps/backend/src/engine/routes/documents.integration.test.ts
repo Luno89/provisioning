@@ -62,7 +62,7 @@ beforeAll(async () => {
   owner = (await new ProjectRepoService(db, giteaService, KEY, undefined, { refusals: unexpectedRefusals }).ensureAccountFor(TEST_USER.id)).username;
 
   await giteaService.createRepoForUser(owner, 'research-c1');
-  await giteaService.commitFiles(owner, 'research-c1', [{ path: 'research/r1/findings.md', content: '# Findings' }], 'Research findings');
+  await giteaService.commitFiles(owner, 'research-c1', [{ path: 'research/r1/findings.md', content: '# Findings' }, { path: 'research/r 2/50% done #2?.md', content: '# Half' }], 'Research findings');
   await giteaService.createRepoForUser(owner, 'research-c2');
   await giteaService.commitFiles(owner, 'research-c2', [{ path: 'findings.md', content: 'not theirs to read' }], 'Elsewhere');
 
@@ -87,6 +87,12 @@ describe('opening a document', () => {
     const res = await open('conversation-c1', 'research/r1/findings.md');
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ workspace: 'conversation-c1', path: 'research/r1/findings.md', owner, repo: 'research-c1', ref: 'main', content: '# Findings' });
+  });
+
+  it('reads a file whose name carries a space, %, # and ?, by that name', async () => {
+    const res = await open('conversation-c1', 'research/r 2/50% done #2?.md');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ path: 'research/r 2/50% done #2?.md', content: '# Half' });
   });
 
   it('reads a leaf\'s file at the commit it claimed, and from main once that commit is gone', async () => {

@@ -243,6 +243,40 @@ describe('DELETE /:id/files/content', () => {
   });
 });
 
+describe('a file whose name carries #, %, ? and a space', () => {
+  const NOTES = 'notes #1.md';
+  const HALF = 'half done/50% ready?.md';
+  const NOTES_AT = 'notes%20%231.md';
+  const HALF_AT = 'half%20done/50%25%20ready%3F.md';
+
+  it('is listed, opened, saved and deleted by its own name', async () => {
+    const { harness, repo } = await mount(await seeded({ [NOTES]: 'one', [HALF]: 'two' }));
+    const files = harness.url('/api/projects/proj-1/files');
+    const content = harness.url('/api/projects/proj-1/files/content');
+
+    expect((await axios.get<{ entries: unknown }>(files)).data.entries).toEqual(expect.arrayContaining([
+      { path: NOTES, name: NOTES, type: 'file', size: 3 },
+      { path: 'half done', name: 'half done', type: 'dir', size: 0 },
+    ]));
+    expect((await axios.get<{ entries: unknown }>(files, { params: { path: 'half done' } })).data.entries).toEqual([
+      { path: HALF, name: '50% ready?.md', type: 'file', size: 3 },
+    ]);
+
+    expect((await axios.get(content, { params: { path: NOTES } })).data).toEqual({ path: NOTES, content: 'one', sha: blobSha('one') });
+    expect((await axios.get(content, { params: { path: HALF } })).data).toEqual({ path: HALF, content: 'two', sha: blobSha('two') });
+
+    expect((await axios.put(content, { path: NOTES, content: 'one, again', sha: blobSha('one') })).data).toEqual({ sha: blobSha('one, again') });
+    expect((await axios.put(content, { path: HALF, content: 'two, again', sha: blobSha('two') })).data).toEqual({ sha: blobSha('two, again') });
+    expect((await raw(repo, NOTES_AT, 'main')).bytes.toString()).toBe('one, again');
+    expect((await raw(repo, HALF_AT, 'main')).bytes.toString()).toBe('two, again');
+
+    expect((await axios.delete(content, { params: { path: NOTES, sha: blobSha('one, again') } })).data).toEqual({ success: true });
+    expect((await axios.delete(content, { params: { path: HALF, sha: blobSha('two, again') } })).data).toEqual({ success: true });
+    expect((await raw(repo, NOTES_AT, 'main')).status).toBe(404);
+    expect((await raw(repo, HALF_AT, 'main')).status).toBe(404);
+  });
+});
+
 describe('a project scoped to a local machine', () => {
   it('lists a directory over the local-agent connection, not Gitea', async () => {
     registerDevice('dev-1', TEST_USER.id, '/x', fakeSocket((event, payload, ack) => {

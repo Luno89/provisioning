@@ -6,6 +6,7 @@ import { ago } from '../../projects'
 import { EpisodeList, FiringList, RuleList, Section, StateBadge } from '../../monitoring'
 import { useAlerts } from '../../monitoring'
 import { hashFor } from '../lib/opens'
+import { formatHash } from '../../platform'
 import { dependencyLines, dependencyTestId, egressBehindLine, memoryKeepingLine } from '../lib/dependency-lines'
 import { AppsSection } from './AppsSection'
 import { ClustersSection } from './ClustersSection'
@@ -72,7 +73,7 @@ function NeedsAttention() {
           ))}
           {unreadClusters.map((cluster) => (
             <li key={cluster.clusterId}>
-              <a href={`#/infrastructure/cluster/${encodeURIComponent(cluster.clusterId)}`} className={`${row} hover:bg-[var(--bark-800)]`}>
+              <a href={formatHash('infrastructure', ['cluster', cluster.clusterId])} className={`${row} hover:bg-[var(--bark-800)]`}>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-300"><XCircle size={11} /> Cluster unavailable</span>
                 <span className="font-semibold text-slate-100">{cluster.clusterName}</span>
                 <span className="text-slate-400">What runs on it could not be read: {cluster.problem}.</span>

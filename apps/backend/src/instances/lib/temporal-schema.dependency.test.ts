@@ -4,6 +4,8 @@ import { resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
+import { localCommands } from '@koala/provision';
+import { containersOn } from '@koala/provision/testing';
 import { localKube } from '../../infrastructure/testing/cluster-access.js';
 
 const REPO = resolve(import.meta.dirname, '../../../../..');
@@ -19,6 +21,7 @@ interface Container { name: string; image: string; command: string[]; env: Env[]
 interface Doc { kind: string; metadata: { name: string }; spec?: { strategy?: { type: string }; template: { spec: { initContainers: Container[]; containers: Container[] } } } }
 
 const docker = (...args: string[]): string => execFileSync('docker', args, { encoding: 'utf8' });
+const containers = containersOn(localCommands(process.env));
 const made: string[] = [];
 
 const logsOf = (container: string): string => {
@@ -68,12 +71,12 @@ async function setUpBy(image: string, db: string): Promise<void> {
     '-e', `POSTGRES_SEEDS=${db}`, '-e', 'BIND_ON_IP=127.0.0.1', image);
   made.push(old);
   await healthy(old);
-  docker('rm', '-f', old);
+  await containers.remove(old);
 }
 
 beforeAll(() => { docker('network', 'create', NETWORK); });
-afterAll(() => {
-  for (const name of made.reverse()) spawnSync('docker', ['rm', '-f', name]);
+afterAll(async () => {
+  for (const name of made.reverse()) await containers.remove(name);
   spawnSync('docker', ['network', 'rm', NETWORK]);
 });
 

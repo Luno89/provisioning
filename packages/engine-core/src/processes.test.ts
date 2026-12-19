@@ -1,11 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import type { ProcessRun } from './processes.js';
 import { CONTRACT, processesContract } from '../testing/processes-contract.js';
-import { recordingProcesses, type Answer } from '../testing/processes.js';
+import { createInterface } from 'node:readline';
+import { recordingProcesses, type Answer, type Conversation } from '../testing/processes.js';
 
 const same = (a: ProcessRun, b: ProcessRun): boolean => a.command === b.command && JSON.stringify(a.args) === JSON.stringify(b.args);
 
-const asShWould = (run: ProcessRun): Answer | undefined => {
+const answersEachLine = async (program: Conversation): Promise<number> => {
+  for await (const line of createInterface({ input: program.input })) program.print(`heard ${line}\n`);
+  return 0;
+};
+
+const asShWould =(run: ProcessRun): Answer | undefined => {
   if (same(run, CONTRACT.bothStreams)) return { stdout: 'one\ntwo\n', stderr: 'three\n' };
   if (same(run, CONTRACT.failing)) return { stdout: 'before\n', stderr: 'nope\n', code: 3 };
   if (same(run, CONTRACT.echoed)) return { stdout: (input) => input };
@@ -15,6 +21,7 @@ const asShWould = (run: ProcessRun): Answer | undefined => {
   if (same(run, CONTRACT.killed)) return { signal: 'SIGKILL' };
   if (same(run, CONTRACT.bytes)) return { stdout: Buffer.from([0, 200, 10, 255]) };
   if (same(run, CONTRACT.waits) || same(run, CONTRACT.family)) return { runsUntilStopped: true };
+  if (same(run, CONTRACT.answers)) return { converses: answersEachLine };
   return undefined;
 };
 

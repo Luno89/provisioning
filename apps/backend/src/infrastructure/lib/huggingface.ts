@@ -2,6 +2,9 @@ import { type JsonRecord, listAt, recordAt } from '../../platform/lib/json-shape
 import axios from 'axios';
 import { thrownFor, type DependencyReporter } from '../../platform/lib/dependencies.js';
 import { RAD_HEADER_BYTES, radConfigOf, radLayoutOf } from './rad-header.js';
+import { apiPath, nestedPath } from '@koala/engine-core/url-path';
+
+const HUGGING_FACE = 'https://huggingface.co';
 
 let reporter: DependencyReporter | undefined;
 
@@ -46,7 +49,7 @@ export async function searchHfModels(
     limit: String(options?.limit || 20),
   };
   if (options?.pipelineTag) params.filter = options.pipelineTag;
-  const res = await fromHuggingFace<unknown>('https://huggingface.co/api/models', { params });
+  const res = await fromHuggingFace<unknown>(`${HUGGING_FACE}/api/models`, { params });
   return listAt(res.data).map((m) => modelFound(m, listAt(m, 'tags').map(String)));
 }
 
@@ -62,7 +65,7 @@ export function vllmSearchResults(byPipeline: readonly HfModelSearchResult[][], 
 
 async function modelNamed(repo: string): Promise<HfModelSearchResult | undefined> {
   try {
-    const res = await fromHuggingFace<unknown>(`https://huggingface.co/api/models/${repo}`);
+    const res = await fromHuggingFace<unknown>(HUGGING_FACE + apiPath`/api/models/${nestedPath(repo)}`);
     return modelFound(res.data, listAt(res.data, 'tags').map(String));
   } catch (err) {
     if (recordAt(recordAt(err).response).status === 404) return undefined;
@@ -80,7 +83,7 @@ export async function searchVllmModels(query: string, limit = 20): Promise<HfMod
 }
 
 export async function getExl3ModelCollection(query?: string): Promise<HfModelSearchResult[]> {
-  const res = await fromHuggingFace<unknown>('https://huggingface.co/api/collections/turboderp/exl3-models');
+  const res = await fromHuggingFace<unknown>(`${HUGGING_FACE}/api/collections/turboderp/exl3-models`);
   const items = listAt(res.data, 'items').filter((i) => recordAt(i).repoType === 'model').map((i) => modelFound(i, []));
   const filtered = query
     ? items.filter((i) => i.id.toLowerCase().includes(query.toLowerCase()))
@@ -102,7 +105,7 @@ export interface RadianceModelFound {
 export async function searchRadianceModels(query: string): Promise<RadianceModelFound[]> {
   const typed = query.trim();
   const params: Record<string, string> = { author: RADIANCE_PUBLISHER, full: 'true', sort: 'lastModified', direction: '-1', limit: '1000', ...(typed ? { search: typed } : {}) };
-  const res = await fromHuggingFace<unknown>('https://huggingface.co/api/models', { params });
+  const res = await fromHuggingFace<unknown>(`${HUGGING_FACE}/api/models`, { params });
   return listAt(res.data)
     .filter((m) => listAt(m, 'siblings').some((file) => String(recordAt(file).rfilename).endsWith(RAD)))
     .map((m) => {
@@ -134,15 +137,14 @@ export async function radFileBytes(repo: string, file: string, token?: string): 
 
 export async function hfPipelineOf(repo: string, token?: string): Promise<string> {
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await fromHuggingFace<unknown>(`https://huggingface.co/api/models/${repo}`, { headers });
+  const res = await fromHuggingFace<unknown>(HUGGING_FACE + apiPath`/api/models/${nestedPath(repo)}`, { headers });
   const pipeline = recordAt(res.data).pipeline_tag;
   if (typeof pipeline !== 'string' || !pipeline) throw new Error(`Hugging Face names no pipeline for ${repo}, so what it does is not known`);
   return pipeline;
 }
 
 async function radBytes(repo: string, file: string, start: number, end: number, token: string | undefined): Promise<Uint8Array> {
-  const path = file.split('/').map(encodeURIComponent).join('/');
-  const res = await fromHuggingFace<ArrayBuffer>(`https://huggingface.co/${repo}/resolve/main/${path}`, {
+  const res = await fromHuggingFace<ArrayBuffer>(HUGGING_FACE + apiPath`/${nestedPath(repo)}/resolve/main/${nestedPath(file)}`, {
     headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), Range: `bytes=${start}-${end}` },
     responseType: 'arraybuffer',
     maxContentLength: end - start + 1,
@@ -159,7 +161,7 @@ export async function radConfigOfFile(repo: string, file: string, token?: string
 
 export async function getHfModelBranches(repo: string, token?: string): Promise<string[]> {
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-  const res = await fromHuggingFace<unknown>(`https://huggingface.co/api/models/${repo}/refs`, { headers });
+  const res = await fromHuggingFace<unknown>(HUGGING_FACE + apiPath`/api/models/${nestedPath(repo)}/refs`, { headers });
   const names = listAt(res.data, 'branches').map((b) => String(recordAt(b).name));
   const bpwOf = (name: string) => {
     const m = name.match(/(\d+(?:\.\d+)?)\s*bpw/i);
@@ -177,7 +179,6 @@ export async function getHfModelBranches(repo: string, token?: string): Promise<
 interface HfFile {
   path: string;
   size: number;
-  url: string;
 }
 
 async function getHfModelFiles(
@@ -188,17 +189,13 @@ async function getHfModelFiles(
   const rev = revision || 'main';
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const res = await fromHuggingFace<unknown>(
-    `https://huggingface.co/api/models/${repo}/tree/${encodeURIComponent(rev)}?recursive=true`,
+    HUGGING_FACE + apiPath`/api/models/${nestedPath(repo)}/tree/${rev}?recursive=true`,
     { headers },
   );
   return listAt(res.data)
     .map((raw) => recordAt(raw))
     .filter((item) => item.type === 'file')
-    .map((item) => ({
-      path: String(item.path),
-      size: countOf(item.size),
-      url: `https://huggingface.co/${repo}/resolve/${rev}/${String(item.path)}`,
-    }));
+    .map((item) => ({ path: String(item.path), size: countOf(item.size) }));
 }
 
 export async function getHfModelSize(
@@ -218,7 +215,7 @@ export async function getHfModelConfig(
   const rev = revision || 'main';
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   const res = await fromHuggingFace<unknown>(
-    `https://huggingface.co/${repo}/raw/${encodeURIComponent(rev)}/config.json`,
+    HUGGING_FACE + apiPath`/${nestedPath(repo)}/raw/${rev}/config.json`,
     { headers },
   );
   return recordAt(res.data);

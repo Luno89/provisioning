@@ -1,4 +1,5 @@
 import { api, site, SITE_BASE } from '../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { SessionPermissions } from './lib/permissions'
 
 export type ConfirmWith = 'two-factor' | 'password' | 'email-code' | 'root-sign-in'
@@ -86,7 +87,7 @@ export const signInPlace = (): Promise<SignInPlace> =>
   api.get<SignInPlace>('/auth/sign-in').then((r) => r.data)
 
 export const providerSignInUrl = (resume: InteractionPath, id: string, invite?: string): string =>
-  `${SITE_BASE}${resume}/provider/${encodeURIComponent(id)}${invite ? `?invite=${encodeURIComponent(invite)}` : ''}`
+  SITE_BASE + resume + (invite ? apiPath`/provider/${id}?invite=${invite}` : apiPath`/provider/${id}`)
 
 export const confirmAgainUrl = (next: string): string =>
   `${SITE_BASE}/api/auth/oidc/start?${new URLSearchParams({ confirm: '1', next }).toString()}`

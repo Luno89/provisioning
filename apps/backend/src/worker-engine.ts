@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { DependencyDownError, QUEUES, isOff, reachingMemoryIndex, saidFailures } from './platform/index.js';
 import { dependencyFetch } from '@koala/engine-core/http';
-import { machineChoiceProblem, accountDefaultOf, recordedMachine } from './machines/index.js';
+import { accountDefaultOf, OwnersMachines } from './machines/index.js';
 import { catalogueOf, AutoModeService, mcpReachFrom, extensionServiceFor, RunGrantService, RunTokens, revokeRunSignal, WorkspaceBuildService, hostedMcpUrl } from './engine/index.js';
 import { indexerFrom, indexingFrom, indexOnRecovery, indexPendingMemories, searcherFrom } from './memory/index.js';
 import { startOnceQuiet } from './engine-host/grove-launcher.js';
@@ -49,7 +49,6 @@ import { runCancelledVia, runEndedVia } from './engine-host/temporal/run-cancell
 import { createKubeRunner, onKoalasCluster } from './engine-host/sandboxes/kube.js';
 
 import { createEventBus } from '@koala/agent-engine';
-import type { MachineChoice } from '@koala/agent-engine/procedure';
 import { createEngineActivities, createEffortTracker, createEngineHost, PoisoningWatch, storesFromDatabase, DEFAULT_ENGINE_TASK_QUEUE, type Task, type MergeArgs, type RecordTracesArgs } from './engine-host/index.js';
 import { createHostNodes, hostNodesFor } from './engine-host/nodes/index.js';
 import { buildWebTools } from './engine/wiring/web-tools.js';
@@ -322,19 +321,14 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   });
   const { registry, endpoints, environments, tools } = host;
   const autoMode = new AutoModeService({ store: db, agentExists: async (ownerId, slug) => Boolean(await registry.agent(ownerId, slug)) });
+  const ownersMachines = new OwnersMachines(db.machines);
   const treeModels = new TreeModelsService({
     store: db.projects,
     models,
     agentOf: treeAgentsFrom(registry),
-    machines: async (ownerId) => (await db.machines.getLocalAgentDevices())
-      .filter((device) => device.ownerId === ownerId)
-      .map((device) => ({ id: device.id, ...recordedMachine(device) })),
+    machineProblems: ownersMachines.problems,
     groups: platformGroups,
   });
-  const machineProblem = async (ownerId: string, choice: MachineChoice): Promise<string | undefined> => {
-    const device = (await db.machines.getLocalAgentDevices()).find((one) => one.id === choice.deviceId && one.ownerId === ownerId);
-    return machineChoiceProblem(device ? recordedMachine(device) : undefined, choice.agent, { waitsToConnect: true, model: choice.model });
-  };
   let workflowStarter: WorkflowStarter | undefined;
   const principalOfOwner = async (ownerId: string) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(engineRole));
   const runStarter = createRunStarter({
@@ -343,7 +337,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     registry,
     workflows: () => workflowStarter,
     binding: conversationBinding(db),
-    machines: machineProblem,
+    machines: ownersMachines.problem,
     models,
   });
   builders.service = new WorkspaceBuildService({ runs: runStarter, trees: () => db.projects.getTrees(), hidden: (ownerId: string) => extensions.hidden(ownerId) });
@@ -391,12 +385,12 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     },
     treeWorkspaces: host.treeWorkspaces,
     ...(host.machineWork ? { machineWork: host.machineWork } : {}),
-    machineName: async (ownerId, deviceId) => (await db.machines.getLocalAgentDevices()).find((device) => device.id === deviceId && device.ownerId === ownerId)?.name,
+    machineName: ownersMachines.name,
     conversationWorkspaces: host.conversationWorkspaces,
     conversationAgent: async (ownerId, conversationId) => (await db.engine.getConversation(ownerId, conversationId))?.agentSlug,
     allowedTools: async (ownerId, conversationId) => (await db.engine.getConversation(ownerId, conversationId))?.allowedTools ?? [],
     autoMode: (args) => autoMode.unasked({ ...args, treeId: args.workspaceRunId ? treeOfWorkspace(args.workspaceRunId) : undefined }),
-    machineProblem,
+    machineProblem: ownersMachines.problem,
     treeModel: async (ownerId, turnId, agentSlug) => {
       const treeId = treeOfGroveRun(turnId);
       return treeId ? treeModels.modelFor(ownerId, treeId, agentSlug) : undefined;

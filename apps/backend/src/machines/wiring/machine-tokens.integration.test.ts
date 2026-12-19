@@ -43,7 +43,7 @@ import { roleFromEnv } from '../../platform/lib/platform-role.js';
 const fresh = await emptiedEachTime();
 
 const DAY = 24 * 60 * 60 * 1000;
-const ISSUED = new Date(Date.now() - 65 * DAY);
+let ISSUED: Date;
 const OLD_TOKEN = 'the-token-the-machine-joined-with-0123456789';
 const POLL_PATH = '/temporal.api.workflowservice.v1.WorkflowService/PollActivityTaskQueue';
 
@@ -153,7 +153,8 @@ const gitAnswer = async (token: string) => (await git().serve({ token, repo: 'no
 
 beforeEach(async () => {
   db = await fresh();
-  clock = new Date(ISSUED.getTime() + 65 * DAY);
+  clock = new Date();
+  ISSUED = new Date(clock.getTime() - 65 * DAY);
   const forgotten = { listener: (_deviceId: string) => undefined as void };
   machines = new MachineService({
     store: db.machines,
@@ -316,7 +317,7 @@ describe('a machine\'s token from root for its Koala, at the Koala\'s socket', (
   const saveDesk = () => db.machines.saveLocalAgentDevice(device({ issuedAt: ISSUED, expiresAt: new Date(ISSUED.getTime() + 90 * DAY) }));
   const answeredOrCut = (socket: ClientSocket) => new Promise<string>((done) => {
     socket.once('disconnect', (reason) => done(`cut: ${reason}`));
-    socket.emitWithAck('agents:manual', {}).then(() => done('answered'), (err: Error) => done(`cut: ${err.message}`));
+    socket.emitWithAck('agents:settings', {}).then(() => done('answered'), (err: Error) => done(`cut: ${err.message}`));
   });
 
   it('lets the machine in with a token root gave it for this Koala, and refuses none, one for another Koala, one another key signed, one that ran out, and one of a machine this Koala does not have', async () => {
@@ -650,7 +651,7 @@ describe('a machine root removed, at its Koala', () => {
     await db.machines.saveLocalAgentDevice(device({ issuedAt: ISSUED, expiresAt: new Date(ISSUED.getTime() + 90 * DAY) }));
     const { socket, error } = await work(await access());
     expect(error).toBeUndefined();
-    const cut = cutOrStill(socket, () => socket.emitWithAck('agents:manual', {}).then(() => undefined));
+    const cut = cutOrStill(socket, () => socket.emitWithAck('agents:settings', {}).then(() => undefined));
     await until(async () => (localAgentStatus('desk').online ? true : undefined));
     await db.machines.deleteLocalAgentDevice('desk');
     await machines.forget({ id: 'desk', ownerId: 'owner-1', name: 'desk', rootDir: '/x', createdAt: 'then' });

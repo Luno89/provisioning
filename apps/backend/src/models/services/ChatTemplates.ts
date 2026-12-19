@@ -1,4 +1,5 @@
 import { dependencyFetch } from '@koala/engine-core/http';
+import { apiPath, nestedPath } from '@koala/engine-core/url-path';
 import { DependencyDownError, reportingFetch, thrownFor, type DependencyReporter } from '../../platform/index.js';
 import { CHAT_TEMPLATE_FILES, chatTemplateIn, modelIdProblem } from '../lib/chat-templates.js';
 import type { ChatTemplate } from '../lib/tool-call-parsers.js';
@@ -35,7 +36,7 @@ export function chatTemplatesOverHttp(huggingFace: string, options: ChatTemplate
   async function fetchFile(model: string, revision: string, file: string, headers: Record<string, string>): Promise<{ status: number; body?: string; commit?: string }> {
     let answer: Response;
     try {
-      answer = await doFetch(`${base}/${model}/resolve/${encodeURIComponent(revision)}/${file}`, { headers });
+      answer = await doFetch(base + apiPath`/${nestedPath(model)}/resolve/${revision}/${file}`, { headers });
     } catch (err) {
       if (err instanceof DependencyDownError) throw err;
       throw new ChatTemplateUnread(`Koala could not reach Hugging Face for ${model}: ${err instanceof Error ? err.message : String(err)}`);

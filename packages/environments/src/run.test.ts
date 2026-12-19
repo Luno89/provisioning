@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { checkoutKey, isCheckoutKey, notOurs, RUN_VARIABLE, runFolder, runOwnedEnv, sweeps, vmFolderOf, whoseGoneRun } from './run.js';
+import { aliveNow, checkoutKey, isCheckoutKey, notOurs, RUN_VARIABLE, runFolder, runOwnedEnv, sweeps, thisProcess, vmFolderOf, whoseGoneRun } from './run.js';
 
 const errorCoded = (code: string): NodeJS.ErrnoException => Object.assign(new Error(code), { code });
 
@@ -66,6 +66,22 @@ describe('a process whose environment cannot be read', () => {
   it('is a failure on anything else, never quietly taken as another\'s', () => {
     expect(notOurs(errorCoded('EIO'))).toBe(false);
     expect(notOurs(new Error('no code'))).toBe(false);
+  });
+});
+
+describe('whether a process a run named is still the one running', () => {
+  const NEVER_A_PID = 2 ** 31 - 1;
+
+  it('is so for a process running since the start it was named with', () => {
+    expect(aliveNow(thisProcess())).toBe(true);
+  });
+
+  it('is not so for a process of that id that started at another time, as when its id was given to another', () => {
+    expect(aliveNow({ ...thisProcess(), started: '1' })).toBe(false);
+  });
+
+  it('is not so for a process that is gone', () => {
+    expect(aliveNow({ pid: NEVER_A_PID, started: '1' })).toBe(false);
   });
 });
 

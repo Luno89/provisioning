@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { nodeRunner } from '@koala/engine-core/node-processes';
-import { composeCommand, composeStep, kube, KUBE_TOOLS, kubectlAt, runSteps, type CommandRunner, type ComposeProject, type Kubectl, type Progress, type Provider, type Reporter } from '@koala/provision';
-import { throwawayLabels } from '@koala/provision/testing';
+import { composeStep, kube, KUBE_TOOLS, kubectlAt, runSteps, type CommandRunner, type ComposeProject, type Kubectl, type Progress, type Provider, type Reporter } from '@koala/provision';
+import { containersOn, throwawayLabels } from '@koala/provision/testing';
 import { defineDependency, type DependencyStep } from '../src/dependency.js';
 import type { WorldContext } from '../src/registry.js';
 import { gone, readOr } from '../src/run.js';
@@ -151,9 +151,10 @@ export function k3sContainer(place: K3sPlace): K3sProvider<WorldContext> & Requi
       return `k3s's container ${place.name} exited with ${state.code}${said.length > 0 ? `: ${said.slice(-LAST_SAID).join(' | ')}` : ''}`;
     },
     async remove(ctx, progress) {
-      if (await readOr(() => readFile(composeFileOf(place), 'utf8'), gone) !== undefined) await ctx.commands.run(composeCommand(composeOf(place), ['down', '--volumes', '--remove-orphans']), quiet);
+      const containers = containersOn(ctx.commands, quiet);
       const made = await madeFor(place, ctx.commands);
-      for (const name of made) await docker(ctx.commands, ['rm', '--force', '--volumes', name]);
+      for (const name of made) await containers.remove(name);
+      await containers.removeProject(place.name);
       await rm(place.folder, { recursive: true, force: true });
       progress.line(made.length > 0 ? `removed k3s's container ${made.join(', ')} and ${place.folder}; the image caches are kept for the next run` : `no k3s container was made for ${place.folder}; removed the folder`);
     },
@@ -167,4 +168,4 @@ export function k3sContainerStep(place: K3sPlace): DependencyStep {
 
 export const K3S_DESCRIPTION = 'k3s';
 
-export const k3s = defineDependency<K3sPlace>({ id: K3S_DESCRIPTION, module: '@koala/environments/k3s', title: K3S_TITLE, placeOf: k3sPlaceOf, step: k3sContainerStep });
+export const k3s = defineDependency<K3sPlace>({ id: K3S_DESCRIPTION, module: '@koala/environments/testing', title: K3S_TITLE, placeOf: k3sPlaceOf, step: k3sContainerStep });

@@ -1,5 +1,6 @@
 import { ApplicationFailure } from '@temporalio/common';
 import { Hopeless, until, type Judged, type Source } from '@koala/engine-core/until';
+import { apiPath } from '@koala/engine-core/url-path';
 import { informers, podsWhy, previousLogs, rolledOut, rolloutAcross, rolloutOfOne, stuckHook, withWhy, workloadResources, type CrashTries, type Item, type Listed, type Resource, type Rollout } from '@koala/provision';
 import type { ClusterAccess, ExecuteOptions, Target } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
@@ -29,7 +30,7 @@ const UNWATCHED = 'what it made could not be watched';
 
 const resourcesOf = (namespaces: readonly string[]): Resource[] => namespaces.flatMap((namespace) => [
   ...workloadResources(namespace, ''),
-  { kind: 'Event', path: `/api/v1/namespaces/${encodeURIComponent(namespace)}/events`, fieldSelector: 'involvedObject.kind=Pod' },
+  { kind: 'Event', path: apiPath`/api/v1/namespaces/${namespace}/events`, fieldSelector: 'involvedObject.kind=Pod' },
 ]);
 
 const explained = <T>(line: string, why: string | Promise<string>, then: (told: string) => T): T | Promise<T> =>

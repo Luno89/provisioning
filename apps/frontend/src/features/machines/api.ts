@@ -12,6 +12,7 @@ import {
   type ModelUsage,
 } from '@koala/engine-core/downloaded-models'
 import { api } from '../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import { machineChoiceLabel } from './lib/machine-rows'
 import type { ReportedGpus } from '../../shared/lib/gpu-lines'
 import { heardChange, useSocketEvent } from '../platform'
@@ -85,22 +86,22 @@ export const createMachineJoinCode = (): Promise<MachineJoinCode> =>
   api.post<MachineJoinCode>('/mesh/local-agents/join-code', {}).then((r) => r.data)
 
 export const setMachineAgents = (id: string, agents: ManualMachineAgent[]): Promise<LocalAgentDevice> =>
-  api.put<LocalAgentDevice>(`/mesh/local-agents/${id}/agents`, { agents }).then((r) => r.data)
+  api.put<LocalAgentDevice>(apiPath`/mesh/local-agents/${id}/agents`, { agents }).then((r) => r.data)
 
 export const setMachineAgentSignIn = (id: string, agentId: string, method: string): Promise<LocalAgentDevice> =>
-  api.put<LocalAgentDevice>(`/mesh/local-agents/${encodeURIComponent(id)}/agents/${encodeURIComponent(agentId)}/sign-in`, { method }).then((r) => r.data)
+  api.put<LocalAgentDevice>(apiPath`/mesh/local-agents/${id}/agents/${agentId}/sign-in`, { method }).then((r) => r.data)
 
-export const installMachineAdapter =(id: string, agentId: string): Promise<AdapterInstall> =>
-  api.post<AdapterInstall>(`/mesh/local-agents/${id}/agents/${agentId}/install`, {}).then((r) => r.data)
+export const installMachineAdapter = (id: string, agentId: string): Promise<AdapterInstall> =>
+  api.post<AdapterInstall>(apiPath`/mesh/local-agents/${id}/agents/${agentId}/install`, {}).then((r) => r.data)
 
 export const deleteLocalAgentDevice = (id: string) =>
-  api.delete<unknown>(`/mesh/local-agents/${id}`).then((r) => r.data)
+  api.delete<unknown>(apiPath`/mesh/local-agents/${id}`).then((r) => r.data)
 
 export const listMachineModels = (id: string): Promise<MachineModelsList> =>
-  api.get<MachineModelsList>(`/mesh/local-agents/${encodeURIComponent(id)}/models`).then((r) => r.data)
+  api.get<MachineModelsList>(apiPath`/mesh/local-agents/${id}/models`).then((r) => r.data)
 
 export const removeMachineModel = (id: string, cache: string, folder: string): Promise<{ removed: true }> =>
-  api.delete<{ removed: true }>(`/mesh/local-agents/${encodeURIComponent(id)}/models/${encodeURIComponent(cache)}/${encodeURIComponent(folder)}`).then((r) => r.data)
+  api.delete<{ removed: true }>(apiPath`/mesh/local-agents/${id}/models/${cache}/${folder}`).then((r) => r.data)
 
 export function useMachineModelsLive(): void {
   const queries = useQueryClient()
@@ -154,10 +155,10 @@ export const createMyJoinCode = (koalaName?: string): Promise<MachineJoinCode> =
   api.post<MachineJoinCode>('/my-machines/join-code', koalaName ? { koalaName } : {}).then((r) => r.data)
 
 export const putKoalaOn = (machineId: string, name: string): Promise<{ placing: boolean }> =>
-  api.post<{ placing: boolean }>(`/my-machines/${machineId}/koala`, { name }).then((r) => r.data)
+  api.post<{ placing: boolean }>(apiPath`/my-machines/${machineId}/koala`, { name }).then((r) => r.data)
 
 export const dismissMachineJoin = (id: string): Promise<{ dismissed: true }> =>
-  api.delete<{ dismissed: true }>(`/my-machines/joins/${id}`).then((r) => r.data)
+  api.delete<{ dismissed: true }>(apiPath`/my-machines/joins/${id}`).then((r) => r.data)
 
 export function useMyMachinesLive(): void {
   const queries = useQueryClient()

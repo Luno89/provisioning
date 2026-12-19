@@ -1,5 +1,6 @@
 import type { ImageContent } from '../types/image'
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export interface AgentImage {
   state: 'ready' | 'building' | 'failed' | 'unbuilt'
@@ -94,16 +95,16 @@ export async function listAgents(): Promise<Agent[]> {
 }
 
 export async function getAgent(slug: string): Promise<Agent> {
-  const { data } = await api.get<{ agent: Agent }>(`/agents/${encodeURIComponent(slug)}`)
+  const { data } = await api.get<{ agent: Agent }>(apiPath`/agents/${slug}`)
   return data.agent
 }
 
 export async function saveAgent(agent: Agent): Promise<Agent> {
   const { mine: _mine, image: _image, ...body } = agent
-  const { data } = await api.put<{ agent: Agent }>(`/agents/${encodeURIComponent(agent.slug)}`, body)
+  const { data } = await api.put<{ agent: Agent }>(apiPath`/agents/${agent.slug}`, body)
   return data.agent
 }
 
 export async function deleteAgent(slug: string): Promise<void> {
-  await api.delete(`/agents/${encodeURIComponent(slug)}`)
+  await api.delete(apiPath`/agents/${slug}`)
 }

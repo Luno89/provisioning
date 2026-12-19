@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export type DependencyInstall =
   | { via: 'dnf' | 'apt' | 'pip' | 'npm'; packages: string[] }
@@ -35,10 +36,10 @@ export const listDependencies = (): Promise<DependencyView[]> =>
   api.get<{ dependencies: DependencyView[] }>('/workspace-dependencies').then((r) => r.data.dependencies)
 
 export const saveDependency = (dependency: WorkspaceDependency): Promise<DependencyView> =>
-  api.put<{ dependency: DependencyView }>(`/workspace-dependencies/${encodeURIComponent(dependency.name)}`, dependency).then((r) => r.data.dependency)
+  api.put<{ dependency: DependencyView }>(apiPath`/workspace-dependencies/${dependency.name}`, dependency).then((r) => r.data.dependency)
 
 export const removeDependency = (name: string): Promise<void> =>
-  api.delete(`/workspace-dependencies/${encodeURIComponent(name)}`).then(() => undefined)
+  api.delete(apiPath`/workspace-dependencies/${name}`).then(() => undefined)
 
 export function useDependencies() {
   return useQuery({ queryKey: dependencyKeys.all, queryFn: listDependencies })

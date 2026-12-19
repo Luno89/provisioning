@@ -215,10 +215,12 @@ export function SignInChoices({ providers, values, onValue }: {
   )
 }
 
+const OVH_PLANS = new URLSearchParams({ provider: 'ovh', sort: 'price' })
+
 export function HostKoala() {
   const can = useCan()
   const orders = useServerOrders()
-  const plans = useQuery({ queryKey: vpsKeys.catalog('provider=ovh&sort=price'), queryFn: () => getVpsCatalog('provider=ovh&sort=price') })
+  const plans = useQuery({ queryKey: vpsKeys.catalog(OVH_PLANS.toString()), queryFn: () => getVpsCatalog(OVH_PLANS) })
   const quote = useQuoteServer()
   const takeOver = useTakeOverServer()
   const [start, setStart] = useState<'buy' | 'take-over'>('buy')

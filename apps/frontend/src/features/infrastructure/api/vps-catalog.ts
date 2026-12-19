@@ -24,8 +24,8 @@ export const vpsKeys = {
   catalog: (query: string) => ['vps-catalog', query] as const,
 }
 
-export const getVpsCatalog = (query: string): Promise<CatalogResult> =>
-  api.get<CatalogResult>(`/vps-catalog?${query}`).then((r) => r.data)
+export const getVpsCatalog = (filters: URLSearchParams): Promise<CatalogResult> =>
+  api.get<CatalogResult>('/vps-catalog', { params: filters }).then((r) => r.data)
 
 export const refreshVpsCatalog = () =>
   api.post<unknown>('/vps-catalog/refresh', {}).then((r) => r.data)

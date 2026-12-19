@@ -3,12 +3,14 @@ import { mock } from 'vitest-mock-extended';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { seedTreeTypes } from '../../projects/lib/tree-types.js';
 import { TreeModelsService, treeAgentsFrom, type TreeModelsDeps } from './TreeModelsService.js';
-import { proc, treeAgents as agents, treeMachinesOf, treeProviders as providers } from '../testing/tree-models-fixtures.js';
+import { OwnersMachines } from '../../machines/index.js';
+import { proc, treeAgents as agents, treeMachine, treeProviders as providers } from '../testing/tree-models-fixtures.js';
 
 const setUp = async (extra: Partial<TreeModelsDeps> = {}) => {
   const db = memoryDatabase();
   await seedTreeTypes(db.projects);
   await db.projects.saveTree({ id: 't1', ownerId: 'u1', name: 'shop', type: 'api-service', createdAt: 'x', updatedAt: 'x' } as never);
+  await db.machines.saveLocalAgentDevice(treeMachine);
   const models = mock<TreeModelsDeps['models']>();
   models.list.mockResolvedValue(providers);
   models.route.mockImplementation(async (_owner, _model, endpointId) => {
@@ -20,7 +22,7 @@ const setUp = async (extra: Partial<TreeModelsDeps> = {}) => {
     store: db.projects,
     models,
     agentOf: async (_owner, slug) => agents[slug],
-    machines: treeMachinesOf,
+    machineProblems: new OwnersMachines(db.machines).problems,
     now: () => 'now',
     ...extra,
   });
@@ -139,7 +141,7 @@ describe('what a choice changes', () => {
   });
 
   it('cannot check a machine where it is given no way to ask for them', async () => {
-    const { service } = await setUp({ machines: undefined });
+    const { service } = await setUp({ machineProblems: undefined });
     expect(await service.set('u1', 't1', { agent: 'executor', modelId: 'machine:dev-1:antigravity' })).toEqual({ ok: false, status: 400, error: 'machines cannot be checked here' });
   });
 });

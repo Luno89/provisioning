@@ -85,6 +85,31 @@ function parameterNamed(node: ts.Identifier): ts.ParameterDeclaration | undefine
   return undefined;
 }
 
+const PATH_BUILDER = 'apiPath';
+const NESTED_PART = 'nestedPath';
+
+const builtPath = (node: ts.Expression): ts.TemplateLiteral | undefined => {
+  if (ts.isTemplateExpression(node)) return node;
+  return ts.isTaggedTemplateExpression(node) && ts.isIdentifier(node.tag) && node.tag.text === PATH_BUILDER ? node.template : undefined;
+};
+
+const partOfPath = (expression: ts.Expression): ts.Expression => {
+  const nested = ts.isCallExpression(expression) && ts.isIdentifier(expression.expression) && expression.expression.text === NESTED_PART ? expression.arguments[0] : undefined;
+  return nested ?? expression;
+};
+
+export function templatePathsOf(node: ts.Expression, partPaths: (part: ts.Expression) => string[] | undefined): string[] | undefined {
+  const template = builtPath(node);
+  if (!template) return undefined;
+  if (ts.isNoSubstitutionTemplateLiteral(template)) return [template.text];
+  let paths = [template.head.text];
+  for (const span of template.templateSpans) {
+    const parts = partPaths(partOfPath(span.expression)) ?? [':*'];
+    paths = paths.flatMap((before) => parts.map((part) => `${before}${part}${span.literal.text}`));
+  }
+  return paths;
+}
+
 export function pathsOf(node: ts.Expression, locals: Locals, depth = 0): string[] | undefined {
   if (depth > 4) return undefined;
   if (ts.isParenthesizedExpression(node)) return pathsOf(node.expression, locals, depth);
@@ -104,15 +129,7 @@ export function pathsOf(node: ts.Expression, locals: Locals, depth = 0): string[
     if (value && ts.isArrowFunction(value) && !ts.isBlock(value.body)) return pathsOf(value.body, locals, depth + 1);
     return undefined;
   }
-  if (ts.isTemplateExpression(node)) {
-    let paths = [node.head.text];
-    for (const span of node.templateSpans) {
-      const parts = pathsOf(span.expression, locals, depth + 1) ?? [':*'];
-      paths = paths.flatMap((before) => parts.map((part) => `${before}${part}${span.literal.text}`));
-    }
-    return paths;
-  }
-  return undefined;
+  return templatePathsOf(node, (part) => pathsOf(part, locals, depth + 1));
 }
 
 function sourceFiles(dir: string): string[] {

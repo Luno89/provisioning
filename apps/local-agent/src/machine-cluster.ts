@@ -11,7 +11,7 @@ import { MACHINE_CLUSTER_ABSENT, MACHINE_CLUSTER_KEPT, MACHINE_OFF_MESH, type Ma
 import type { GpuProbe } from './machine-gpus.js';
 import { configFile, metricsClientFile } from './machine-config.js';
 import { agentLog } from './agent-log.js';
-import { koalaHeldOf, koalaHereFile, type KoalaHeld } from '@koala/engine-core/koala-here';
+import { koalaHeldOf, koalaHereFile, koalaHereText, type KoalaHeld } from '@koala/engine-core/koala-here';
 
 export const K3S_BINARY = '/usr/local/bin/k3s';
 export const K3S_KUBECONFIG = '/etc/rancher/k3s/k3s.yaml';
@@ -71,7 +71,7 @@ export const hostCluster = (meshIp: () => Promise<string | undefined>, { wantedA
   isWanted: () => present(wantedAt),
   holdKoala: async (instanceId, installId, readyAt) => {
     await mkdir(path.dirname(koalaHere), { recursive: true });
-    await writeFile(koalaHere, `${[instanceId, installId, ...(readyAt ? [readyAt] : [])].join(' ')}\n`);
+    await writeFile(koalaHere, koalaHereText({ instanceId, installId, ...(readyAt ? { readyAt } : {}) }));
   },
   holdsKoala: () => present(koalaHere),
   heldKoala: async () => (await present(koalaHere) ? koalaHeldOf(await readFile(koalaHere, 'utf8')) : undefined),

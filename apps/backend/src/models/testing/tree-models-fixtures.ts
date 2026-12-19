@@ -1,5 +1,5 @@
 import type { PlacedNode, Procedure } from '@koala/agent-engine/procedure';
-import type { ChosenMachine } from '../../machines/index.js';
+import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
 import type { ModelProvider } from '../lib/model-registry.js';
 import type { TreeAgent } from '../lib/tree-models.js';
 
@@ -17,13 +17,14 @@ export const treeAgents: Record<string, TreeAgent> = {
 
 export const treeProviders = [{ id: 'tabby', name: 'Tabby' }, { id: 'vllm', name: 'vLLM' }] as ModelProvider[];
 
-export const treeMachinesOf = async (owner: string): Promise<readonly (ChosenMachine & { id: string })[]> => (owner === 'u1' ? [{
+export const treeMachine: LocalAgentDeviceMetadata = {
   id: 'dev-1',
+  ownerId: 'u1',
   name: 'OZ-001',
-  online: false,
-  agentSignIns: {},
+  rootDir: '/home/u1',
+  createdAt: '2026-12-01T00:00:00.000Z',
   agents: [
     { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' },
     { id: 'gemini', title: 'Gemini CLI', state: 'not-answering', source: 'found', reason: 'Google refuses personal sign-ins' },
   ],
-}] : []);
+};

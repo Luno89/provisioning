@@ -1,5 +1,5 @@
 import { testAppSigningKey, testIdentityKey, testKeyEnv } from './platform/testing/keys.js';
-import { spawn } from 'node:child_process';
+import { spawnedProcesses, withEnvironment } from '@koala/engine-core/node-processes';
 import { generateKeyPairSync } from 'node:crypto';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -37,17 +37,15 @@ const INSTANCE = {
   SEARXNG_URL: 'http://127.0.0.1:1', CRAWL4AI_URL: 'http://127.0.0.1:1', CRAWL4AI_API_TOKEN: 'crawl-token', QUICKWIT_URL: 'http://127.0.0.1:1', QDRANT_URL: 'http://127.0.0.1:1', QDRANT_API_KEY: 'qdrantKey40', TEI_URL: 'http://127.0.0.1:1', CHECKS_API_URL: 'http://127.0.0.1:1/api', TERRAFORM_STATE: 'local',
 };
 
-async function stopsAt(entry: string, env: Record<string, string>): Promise<{ code: number | null; said: string }> {
+const withOnly = spawnedProcesses(withEnvironment({}));
+
+async function stopsAt(entry: string, env: Record<string, string>): Promise<{ code: number; said: string }> {
   const home = await mkdtemp(join(tmpdir(), 'koala-settings-boot-'));
   homes.push(home);
-  return new Promise((done, failed) => {
-    const child = spawn(process.execPath, ['--import', TSX, join(BACKEND, entry)], { cwd: home, env: { PATH: process.env.PATH ?? '', HOME: home, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
-    let said = '';
-    child.stdout.on('data', (chunk: Buffer) => { said += chunk.toString('utf8'); });
-    child.stderr.on('data', (chunk: Buffer) => { said += chunk.toString('utf8'); });
-    child.on('error', failed);
-    child.on('exit', (code) => done({ code, said }));
-  });
+  let said = '';
+  const hear = (chunk: string): void => { said += chunk; };
+  const { code } = await withOnly.run({ command: process.execPath, args: ['--import', TSX, join(BACKEND, entry)], cwd: home, env: { PATH: process.env.PATH ?? '', HOME: home, ...env } }, { stdout: hear, stderr: hear });
+  return { code, said };
 }
 
 describe('a process started without a setting its role requires', () => {

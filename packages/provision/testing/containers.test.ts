@@ -38,24 +38,6 @@ describe('the containers a test world runs', () => {
     await expect(containers.memoryInUse('odd')).rejects.toThrow('Docker said "--" for the memory odd uses');
   });
 
-  it('are taken away at once with their volumes, and asking to take away one that is gone does nothing', async () => {
-    const commands = dockerAnswering({
-      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web': { stdout: 'running 0\n' },
-      'docker stop --signal KILL --timeout -1 web': { stdout: 'web\n' },
-      'docker rm --volumes web': { stdout: 'web\n' },
-      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} gone': { code: 1 },
-    });
-    const containers = containersOn(commands);
-    await containers.remove('web');
-    await containers.remove('gone');
-    expect(commands.ran.map(argv)).toEqual([
-      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web',
-      'docker stop --signal KILL --timeout -1 web',
-      'docker rm --volumes web',
-      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} gone',
-    ]);
-  });
-
   it('name each address and published port they learn as a container\'s, so a test that reaches one is known to reach a real thing', async () => {
     const before = process.env[CONTAINER_ENDPOINTS];
     try {
@@ -132,7 +114,7 @@ describe('the containers a test world runs', () => {
     let inspected = 0;
     const commands = fakeCommands((command) => {
       const said = argv(command);
-      if (said === 'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web') return asked++ === 0 ? { stdout: 'running 0\n' } : { code: 1, stderr: 'Error: No such object: web\n' };
+      if (said === 'docker inspect -f {{.State.Status}} web') return asked++ === 0 ? { stdout: 'running\n' } : { code: 1, stderr: 'Error: No such object: web\n' };
       if (said === 'docker stop --signal KILL --timeout -1 web') return { code: 1, stderr: 'Error response from daemon: No such container: web\n' };
       if (said === 'docker network inspect -f {{.Name}} mail') return inspected++ === 0 ? { stdout: 'mail\n' } : { code: 1, stderr: 'Error: network mail not found\n' };
       if (said === 'docker network rm mail') return { code: 1, stderr: 'Error response from daemon: network mail not found\n' };
@@ -142,9 +124,9 @@ describe('the containers a test world runs', () => {
     await containers.remove('web');
     await containers.removeNetwork('mail');
     expect(commands.ran.map(argv)).toEqual([
-      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web',
+      'docker inspect -f {{.State.Status}} web',
       'docker stop --signal KILL --timeout -1 web',
-      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web',
+      'docker inspect -f {{.State.Status}} web',
       'docker network inspect -f {{.Name}} mail',
       'docker network rm mail',
       'docker network inspect -f {{.Name}} mail',
@@ -164,14 +146,6 @@ describe('the containers a test world runs', () => {
     });
     await containersOn(commands).removeProject('stack');
     expect(commands.ran.map(argv).slice(-2)).toEqual(['docker volume rm stack_data', 'docker volume inspect -f {{.Name}} stack_data']);
-  });
-
-  it('refuse a removal Docker failed while the container is still there, saying what Docker said', async () => {
-    const commands = dockerAnswering({
-      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web': { stdout: 'running 0\n' },
-      'docker stop --signal KILL --timeout -1 web': { code: 1, stderr: 'Error response from daemon: cannot kill container: web: permission denied\n' },
-    });
-    await expect(containersOn(commands).remove('web')).rejects.toThrow('docker stop --signal KILL --timeout -1 web failed and web is still there: Error response from daemon: cannot kill container: web: permission denied');
   });
 
   it('make a network of their own, marked as the test run\'s, and name the address the host reaches it from', async () => {

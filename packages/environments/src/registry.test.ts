@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it } from 'vitest';
-import { describedBy, descriptionOf, registerDescription, stepOf } from './index.js';
+import { describe, expect, it, vi } from 'vitest';
+import { describedBy, descriptionOf, registerDescription, stepOf, type Description } from './index.js';
 
 const MUST_NOT_LOAD = join(import.meta.dirname, '..', 'testing', 'fixtures', 'must-not-load.ts');
 
@@ -10,6 +10,26 @@ describe('the registry of dependency descriptions', () => {
     registerDescription('registry-test', (place) => ({ id: `registry-test-${place.name ?? ''}`, title: 'a described step', check: async () => ({ done: true }), apply: async () => undefined, remove: async () => undefined }));
     expect((await stepOf({ description: 'registry-test', module: '@koala/environments/testing', place: { name: 'one' } })).id).toBe('registry-test-one');
     expect(() => registerDescription('registry-test', () => { throw new Error('never described'); })).toThrow('a description registry-test is registered already; each description is registered once');
+  });
+
+  it('takes a second load of a dependency\'s module as the same description, and refuses another module under its id', () => {
+    const describe: Description = (place) => ({ id: `registry-loaded-twice-${place.name ?? ''}`, title: 'a step loaded twice', check: async () => ({ done: true }), apply: async () => undefined, remove: async () => undefined });
+    registerDescription('registry-loaded-twice', describe, '@koala/environments/one');
+    registerDescription('registry-loaded-twice', (place) => describe(place), '@koala/environments/one');
+    expect(descriptionOf('registry-loaded-twice')).toBe(describe);
+    expect(() => registerDescription('registry-loaded-twice', (place) => describe(place), '@koala/environments/other')).toThrow('a description registry-loaded-twice is registered already; each description is registered once');
+  });
+
+  it('keeps one registry for every copy of this module a process loads', async () => {
+    registerDescription('registry-one-of-two', () => { throw new Error('never described'); }, '@koala/environments/one');
+    vi.resetModules();
+    const another = await import('./registry.js');
+    expect(another.descriptionOf('registry-one-of-two')).toBeDefined();
+  });
+
+  it('describes a record of a dependency this process had not loaded, by loading the module the record names', async () => {
+    expect(descriptionOf('mongo')).toBeUndefined();
+    expect((await stepOf({ description: 'mongo', module: '@koala/environments/mongo', place: { binary: '/nowhere/mongod', dbPath: '/nowhere/db', port: '1' } })).title).toMatch(/mongo/i);
   });
 
   it('refuses a record whose description no one registered, naming it and its place', async () => {

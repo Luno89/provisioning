@@ -27,6 +27,7 @@ import type { AlertEpisode, MonitoringSetting } from '../lib/monitoring-records.
 import { namespaceOf } from '../../infrastructure/index.js';
 import { firstRange, instantSamples, promAlerts, promAnswer } from '../lib/prometheus-answers.js';
 import { ignore } from '@koala/engine-core/failures';
+import { apiPath } from '@koala/engine-core/url-path';
 
 export interface Sample {
   metric: Record<string, string>;
@@ -82,10 +83,10 @@ export function prometheusAt(base: string, fetchImpl: typeof fetch = fetch): Pro
   };
   return {
     async query(query) {
-      return instantSamples(await get(`query?query=${encodeURIComponent(query)}`));
+      return instantSamples(await get(apiPath`query?query=${query}`));
     },
     async range(query, start, end, step) {
-      return firstRange(await get(`query_range?query=${encodeURIComponent(query)}&start=${start}&end=${end}&step=${step}`));
+      return firstRange(await get(apiPath`query_range?query=${query}&start=${start}&end=${end}&step=${step}`));
     },
     async alerts() {
       return promAlerts(await get('alerts'));

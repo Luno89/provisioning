@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -31,7 +32,7 @@ export const runningKeys = {
 export const getRunning = (): Promise<RunningView> => api.get<RunningView>('/running').then((r) => r.data)
 
 export const cancelRunning = (workflowId: string): Promise<void> =>
-  api.post(`/running/${encodeURIComponent(workflowId)}/cancel`, {}).then(() => undefined)
+  api.post(apiPath`/running/${workflowId}/cancel`, {}).then(() => undefined)
 
 export const pauseBench = (paused: boolean): Promise<{ paused: boolean }> =>
   api.put<{ paused: boolean }>('/running/bench', { paused }).then((r) => r.data)

@@ -1,5 +1,6 @@
 import type { McpRequest } from '@koala/harness-types'
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export type McpToolKind = 'read-only' | 'safe-write' | 'destructive'
 
@@ -103,22 +104,22 @@ export const addMcpServer = (server: { template: string } | { name: string; runs
   api.post<McpServer>('/mcp/catalogue', server).then((r) => r.data)
 
 export const saveMcpServer = (id: string, change: McpServerChange): Promise<McpServer> =>
-  api.put<McpServer>(`/mcp/catalogue/${encodeURIComponent(id)}`, change).then((r) => r.data)
+  api.put<McpServer>(apiPath`/mcp/catalogue/${id}`, change).then((r) => r.data)
 
 export const captureMcpServer = (id: string): Promise<McpServer> =>
-  api.post<McpServer>(`/mcp/catalogue/${encodeURIComponent(id)}/capture`).then((r) => r.data)
+  api.post<McpServer>(apiPath`/mcp/catalogue/${id}/capture`).then((r) => r.data)
 
 export const removeMcpServer = (id: string): Promise<{ removed: true }> =>
-  api.delete<{ removed: true }>(`/mcp/catalogue/${encodeURIComponent(id)}`).then((r) => r.data)
+  api.delete<{ removed: true }>(apiPath`/mcp/catalogue/${id}`).then((r) => r.data)
 
 export const listMcpRequests = (conversationId: string): Promise<McpRequest[]> =>
   api.get<McpRequest[]>('/mcp/requests', { params: { conversationId } }).then((r) => r.data)
 
 export const enableMcpRequest = (id: string): Promise<{ request: McpRequest }> =>
-  api.post<{ request: McpRequest }>(`/mcp/requests/${id}/enable`).then((r) => r.data)
+  api.post<{ request: McpRequest }>(apiPath`/mcp/requests/${id}/enable`).then((r) => r.data)
 
 export const dismissMcpRequest = (id: string): Promise<{ request: McpRequest }> =>
-  api.post<{ request: McpRequest }>(`/mcp/requests/${id}/dismiss`).then((r) => r.data)
+  api.post<{ request: McpRequest }>(apiPath`/mcp/requests/${id}/dismiss`).then((r) => r.data)
 
 export const setConversationServers = (conversationId: string, servers: string[]): Promise<unknown> =>
-  api.put<unknown>(`/mcp/conversations/${conversationId}/servers`, { servers }).then((r) => r.data)
+  api.put<unknown>(apiPath`/mcp/conversations/${conversationId}/servers`, { servers }).then((r) => r.data)

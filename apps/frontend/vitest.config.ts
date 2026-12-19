@@ -17,7 +17,7 @@ const thePageSocketsAsABrowserDoes: Plugin = {
 
 const backendInProcess = {
   globalSetup: ['../backend/vitest.global-setup.ts'],
-  setupFiles: ['../backend/vitest.setup.ts'],
+  setupFiles: ['../backend/vitest.setup.ts', './src/test/backend/page-waits.ts'],
   env: { VITE_API_BASE: '/api', VITE_SOCKET_URL: '/' },
   environment: './src/test/backend/page-environment.ts',
   plugins: [thePageSocketsAsABrowserDoes],

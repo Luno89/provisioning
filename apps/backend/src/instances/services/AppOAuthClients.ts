@@ -1,6 +1,7 @@
 import { answerFailure, reportingFetch, temporaryStatus, thrownFor, type DependencyReporter } from '../../platform/index.js';
 import { appResourceOf, OIDC_PATH, type AppOAuthClientView } from '../lib/oidc.js';
 import { rootAnswer } from '../lib/root-answer.js';
+import { apiPath } from '@koala/engine-core/url-path';
 import type { EdgeRevocations } from './EdgeRevocations.js';
 
 export interface AppOAuthClientsSettings {
@@ -67,7 +68,7 @@ export class AppOAuthClients {
   }
 
   async list(deploymentId?: string): Promise<AppOAuthClientView[]> {
-    const query = deploymentId ? `?deploymentId=${encodeURIComponent(deploymentId)}` : '';
+    const query = deploymentId ? apiPath`?deploymentId=${deploymentId}` : '';
     const answer = await this.request<{ clients: AppOAuthClientView[] }>('GET', `/api/instances/app-clients${query}`);
     return answer.clients;
   }
@@ -77,17 +78,17 @@ export class AppOAuthClients {
   }
 
   async updateHosts(clientId: string, hosts: string[]): Promise<AppOAuthClientView> {
-    return this.request<AppOAuthClientView>('PUT', `/api/instances/app-clients/${encodeURIComponent(clientId)}/hosts`, { hosts });
+    return this.request<AppOAuthClientView>('PUT', apiPath`/api/instances/app-clients/${clientId}/hosts`, { hosts });
   }
 
   async revoke(clientId: string): Promise<void> {
-    await this.request<{ revoked: true }>('DELETE', `/api/instances/app-clients/${encodeURIComponent(clientId)}`);
+    await this.request<{ revoked: true }>('DELETE', apiPath`/api/instances/app-clients/${clientId}`);
     await this.edge.recordClientRevocation(clientId);
   }
 
   async revokeForDeployment(deploymentId: string): Promise<void> {
     const existing = await this.list(deploymentId);
-    await this.request<{ deleted: number }>('DELETE', `/api/instances/app-clients/deployment/${encodeURIComponent(deploymentId)}`);
+    await this.request<{ deleted: number }>('DELETE', apiPath`/api/instances/app-clients/deployment/${deploymentId}`);
     for (const client of existing) await this.edge.recordClientRevocation(client.clientId);
   }
 }

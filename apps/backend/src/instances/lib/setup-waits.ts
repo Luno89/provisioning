@@ -1,4 +1,5 @@
 import { until, type Judged, type Source } from '@koala/engine-core/until';
+import { apiPath } from '@koala/engine-core/url-path';
 import { rolledOut, type ClusterWatch, type Listed } from '@koala/provision';
 
 export type MongoHeard = { answered: true } | { failed: { code?: unknown; message: string } };
@@ -38,7 +39,7 @@ export async function setupWaits(step: string, after: readonly string[], deps: S
   const sayOf = (what: string) => (waiting: string) => deps.say?.(what, waiting);
   const mongo = `the instance's Mongo to answer before ${step}`;
   await until(mongo, deps.mongo, mongoAnswered, sayOf(mongo));
-  const jobs = { kind: 'Job', path: `/apis/batch/v1/namespaces/${encodeURIComponent(deps.namespace)}/jobs` };
+  const jobs = { kind: 'Job', path: apiPath`/apis/batch/v1/namespaces/${deps.namespace}/jobs` };
   for (const name of after) {
     const what = `${name} to finish before ${step}`;
     await rolledOut(deps.cluster, what, [jobs], jobFinished(name, step), sayOf(what));

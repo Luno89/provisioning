@@ -1,3 +1,5 @@
+import { apiPath } from '@koala/engine-core/url-path';
+
 export class RootClient {
   constructor(private readonly root: { url: string }, private readonly fetchImpl: typeof fetch = fetch) {}
 
@@ -7,7 +9,7 @@ export class RootClient {
   }
 
   async decide(id: string, kind: 'cut-over' | 'discard'): Promise<void> {
-    const url = `${this.root.url}/api/items/${id}/${kind}`;
+    const url = `${this.root.url}${apiPath`/api/items/${id}/${kind}`}`;
     await this.fetchImpl(url, { method: 'POST' });
   }
 

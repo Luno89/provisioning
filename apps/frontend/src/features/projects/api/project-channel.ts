@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { SentAttachment } from '../../files'
 
 /**
@@ -16,10 +17,10 @@ export const projectChannelKeys = {
 }
 
 export const getProjectChannel = (projectId: string): Promise<ProjectChannel> =>
-  api.get<ProjectChannel>(`/projects/${encodeURIComponent(projectId)}/channel`).then((r) => r.data)
+  api.get<ProjectChannel>(apiPath`/projects/${projectId}/channel`).then((r) => r.data)
 
 export const postChannelMessage = (conversationId: string, content: string, attachments: SentAttachment[] = []): Promise<void> =>
-  api.post(`/conversations/${encodeURIComponent(conversationId)}/messages`, { content, ...(attachments.length ? { attachments } : {}) }).then(() => undefined)
+  api.post(apiPath`/conversations/${conversationId}/messages`, { content, ...(attachments.length ? { attachments } : {}) }).then(() => undefined)
 
 /** Mirrors `mentionsKoala` in apps/backend/src/engine/lib/conversations.ts. */
 export const mentionsKoala = (text: string): boolean => /(^|\s)@koala\b/i.test(text)

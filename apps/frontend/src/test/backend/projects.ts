@@ -41,6 +41,7 @@ import { directoryFromDatabase } from '../../../../backend/src/engine-host/regis
 import { conversationBinding } from '../../../../backend/src/engine-host/conversation-binding'
 import { createGroveLauncher } from '../../../../backend/src/engine-host/grove-launcher'
 import { accountDefaultOf } from '../../../../backend/src/machines/lib/machine-runs'
+import { OwnersMachines } from '../../../../backend/src/machines/services/OwnersMachines'
 import { TemporalBridge } from '../../../../backend/src/infrastructure/services/TemporalBridge'
 import { ClusterService } from '../../../../backend/src/infrastructure/services/ClusterService'
 import type { AppService } from '../../../../backend/src/infrastructure/services/AppService'
@@ -239,7 +240,7 @@ export async function projectsOf(site: Site): Promise<ProjectsSide> {
   }))
   const unreached = {} as never
   const models = new ModelService(db, { getAll: async () => [] } as unknown as AppService, unreached, unreached, { read: async () => undefined }, DATA_KEY)
-  const treeModels = new TreeModelsService({ store: db.projects, models, agentOf: treeAgentsFrom(registry), machines: (ownerId) => machines.machines.list(ownerId), groups: platformGroups })
+  const treeModels = new TreeModelsService({ store: db.projects, models, agentOf: treeAgentsFrom(registry), machineProblems: new OwnersMachines(db.machines).problems, groups: platformGroups })
   const groveRuns = new GroveRunService({
     store: db,
     launcher: createGroveLauncher({

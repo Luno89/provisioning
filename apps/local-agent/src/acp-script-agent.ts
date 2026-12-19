@@ -95,7 +95,17 @@ const fileAppears = (file: string) => new Promise<void>((resolve) => {
   }
 });
 
-export function scriptedAgent(script: AgentScript, connection: AgentSideConnection): Agent {
+export interface ScriptHost {
+  printErr(said: string): void;
+  exit(code: number): Promise<never>;
+}
+
+export const processHost: ScriptHost = {
+  printErr: (said) => { process.stderr.write(said); },
+  exit: async (code) => process.exit(code),
+};
+
+export function scriptedAgent(script: AgentScript, connection: AgentSideConnection, host: ScriptHost): Agent {
   const sessions = new Map<string, { cwd: string; turn: number; abort?: AbortController; mode?: string; model?: string; servers?: { name: string; url: string }[] }>();
   let signedIn = false;
   const configOptions = (model: string | undefined) => (script.models
@@ -111,15 +121,15 @@ export function scriptedAgent(script: AgentScript, connection: AgentSideConnecti
     }),
     authenticate: async ({ methodId }) => {
       if (!script.signIn?.methods.some((method) => method.id === methodId)) throw RequestError.invalidParams({ methodId }, `${methodId} is not a sign-in method of ${script.name}`);
-      if (script.signIn.link) process.stderr.write(`Open the following link to authenticate the ACP server: ${script.signIn.link}\n`);
+      if (script.signIn.link) host.printErr(`Open the following link to authenticate the ACP server: ${script.signIn.link}\n`);
       if (script.signIn.waitFor) await fileAppears(script.signIn.waitFor);
       signedIn = true;
     },
     newSession: ({ cwd, mcpServers }) => {
       if (script.signIn && !signedIn) throw RequestError.authRequired(undefined, 'No authentication method selected. Either call the `authenticate` method first');
       if (script.noSession) {
-        if (script.noSession.stderr) process.stderr.write(script.noSession.stderr);
-        if (script.noSession.exit !== undefined) process.exit(script.noSession.exit);
+        if (script.noSession.stderr) host.printErr(script.noSession.stderr);
+        if (script.noSession.exit !== undefined) return host.exit(script.noSession.exit);
         throw new RequestError(script.noSession.code ?? -32603, script.noSession.message ?? 'Internal error', script.noSession.data);
       }
       const sessionId = `scripted-${sessions.size + 1}`;
@@ -174,7 +184,7 @@ export function scriptedAgent(script: AgentScript, connection: AgentSideConnecti
           const said = await Promise.all((Array.isArray(step.mcp) ? step.mcp : [step.mcp]).map((call, index) => callMcp(session.servers ?? [], call, index + 1)));
           for (const text of said) await send({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text } });
         }
-        else if ('exit' in step) process.exit(step.exit);
+        else if ('exit' in step) return host.exit(step.exit);
         else if ('fail' in step) throw new Error(step.fail);
         else if ('record' in step) {
           const listed = await Promise.all((session.servers ?? []).map(async (server) => {
@@ -216,13 +226,16 @@ export function scriptedAgent(script: AgentScript, connection: AgentSideConnecti
   };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
-  const scriptPath = process.argv[2];
+export function serveScript(scriptPath: string | undefined, stdio: { input: Readable; output: Writable }, host: ScriptHost): AgentSideConnection {
   if (!scriptPath) throw new Error('usage: acp-script-agent <script.json>');
   const script = JSON.parse(readFileSync(scriptPath, 'utf8')) as AgentScript;
   const stream = ndJsonStream(
-    Writable.toWeb(process.stdout) as WritableStream<Uint8Array>,
-    Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>,
+    Writable.toWeb(stdio.output) as WritableStream<Uint8Array>,
+    Readable.toWeb(stdio.input) as ReadableStream<Uint8Array>,
   );
-  new AgentSideConnection((connection) => scriptedAgent(script, connection), stream);
+  return new AgentSideConnection((connection) => scriptedAgent(script, connection, host), stream);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+  serveScript(process.argv[2], { input: process.stdin, output: process.stdout }, processHost);
 }

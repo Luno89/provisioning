@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -177,17 +178,17 @@ export async function getAlerts(): Promise<AlertsView> {
 }
 
 export async function getAppHealth(id: string, range: Range): Promise<AppHealthView> {
-  return (await api.get<AppHealthView>(`/monitoring/apps/${encodeURIComponent(id)}`, { params: { range } })).data
+  return (await api.get<AppHealthView>(apiPath`/monitoring/apps/${id}`, { params: { range } })).data
 }
 
 export async function getClusterHealth(id: string, range: Range): Promise<ClusterHealthView> {
-  return (await api.get<ClusterHealthView>(`/monitoring/clusters/${encodeURIComponent(id)}`, { params: { range } })).data
+  return (await api.get<ClusterHealthView>(apiPath`/monitoring/clusters/${id}`, { params: { range } })).data
 }
 
 export async function setHistoryDays(clusterId: string, days: number): Promise<HistoryState> {
-  return (await api.put<HistoryState>(`/monitoring/clusters/${encodeURIComponent(clusterId)}/history`, { days })).data
+  return (await api.put<HistoryState>(apiPath`/monitoring/clusters/${clusterId}/history`, { days })).data
 }
 
 export async function removeAlertRule(id: string): Promise<void> {
-  await api.delete(`/monitoring/rules/${encodeURIComponent(id)}`)
+  await api.delete(apiPath`/monitoring/rules/${id}`)
 }

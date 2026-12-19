@@ -510,8 +510,9 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-18T07:06', text: 'shouldn\'t the dev script or the setup scripts be able to setup everything?' },
       { at: '2026-12-18T19:51', text: 'are you sure we should do that? doesn\'t it ask for my sudo password at some point? I don\'t want to run the whole thing as sudo' },
       { at: '2026-12-18T19:52', text: 'yeah lets do that' },
+      { at: '2026-12-18T20:53', text: 'Yeah thats fine, yeah refuse, there are no other boxes, we should support debian and redhat based distros so yeah thats fine' },
     ],
-    reading: 'The second pair answers the proposal that setup run as the person and call sudo only for the exact commands that need it, only when something is missing, saying first what it will do as root. A fresh Linux computer is made ready for dev, ship and the soak by npm run setup alone, run as the person. It checks each thing unprivileged (Node.js, Docker Engine from Docker\'s own signed repository and its group, firewalld\'s trust of the pods, enough inotify instances, QEMU and cloud-localds for the VM suites, the person\'s use of /dev/kvm), shows the exact commands it will run as root and why, then runs only those under sudo, which asks once; a computer that has everything never calls sudo, and nothing runs a whole script or a third party\'s script as root. It refuses loudly where it cannot. Nothing is set up by hand.',
+    reading: 'The second pair answers the proposal that setup run as the person and call sudo only for the exact commands that need it, only when something is missing, saying first what it will do as root. A fresh Linux computer is made ready for dev, ship and the soak by npm run setup alone, run as the person (bash scripts/setup.sh before Node.js is there). It checks each thing unprivileged (curl, Node.js, Docker Engine from Docker\'s own signed repository and its group, firewalld\'s trust of the pods, enough inotify instances, QEMU, xorriso and ssh for the VM suites, the person\'s use of /dev/kvm, from the next login), shows the exact commands it will run as root and why, then runs only those under sudo, which asks once; a computer that has everything never calls sudo, and nothing runs a whole script or a third party\'s script as root. The last quote answers the questions that followed: the Debian and RedHat families are supported (Fedora, RHEL and its rebuilds, Debian, Ubuntu); Docker on a distribution Docker\'s repositories do not name is refused rather than mapped; no older computer carries the old passwordless sudo rule, so setup does nothing about it. It refuses loudly where it cannot. Nothing is set up by hand.',
   },
   {
     id: 'tests-are-the-signal',
@@ -1427,8 +1428,12 @@ export const DECISIONS: Decision[] = [
     id: 'vulnerabilities-never-block',
     subject: 'Whether known vulnerabilities block ship',
     terms: ['vulnerabilit', 'npm audit'],
-    words: [{ at: '2026-11-09', text: 'thats a guideline it shouldn\'t block anything' }],
-    reading: 'Known vulnerabilities are listed, never a block.',
+    words: [
+      { at: '2026-11-09', text: 'thats a guideline it shouldn\'t block anything' },
+      { at: '2026-12-18T21:24', text: 'is there anything actually fixing the package issues?' },
+      { at: '2026-12-18T21:26', answering: 'A worker takes each one through npm run deps:update, one package per commit, each run through the tiers it reaches; one whose fix needs a major bump or a parent upgrade comes back to you rather than forced.', text: 'Yeah lets do it' },
+    ],
+    reading: 'Known vulnerabilities are listed, never a block. Each fix that is due is taken, one package per commit through the tiers it reaches; one that needs a major bump or a parent upgrade goes to the owner rather than being forced.',
   },
   {
     id: 'flaky-tests-are-flaky-code',

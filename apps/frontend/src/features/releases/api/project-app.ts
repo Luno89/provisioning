@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -24,7 +25,7 @@ export const projectAppKeys = {
 }
 
 export const getProjectApp = (projectId: string): Promise<ProjectApp | null> =>
-  api.get<{ app: ProjectApp | null }>(`/projects/${encodeURIComponent(projectId)}/app`).then((r) => r.data.app)
+  api.get<{ app: ProjectApp | null }>(apiPath`/projects/${projectId}/app`).then((r) => r.data.app)
 
 export const openProjectApp = (projectId: string, mode: ExposureMode): Promise<ProjectApp> =>
-  api.post<{ app: ProjectApp }>(`/projects/${encodeURIComponent(projectId)}/app/open`, { mode }).then((r) => r.data.app)
+  api.post<{ app: ProjectApp }>(apiPath`/projects/${projectId}/app/open`, { mode }).then((r) => r.data.app)

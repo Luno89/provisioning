@@ -40,7 +40,7 @@ export default function VpsCatalog({ embedded = false }: VpsCatalogProps) {
 
   const { data, isFetching, refetch, error } = useQuery<CatalogResult>({
     queryKey: vpsKeys.catalog(params.toString()),
-    queryFn: () => getVpsCatalog(params.toString()),
+    queryFn: () => getVpsCatalog(params),
     staleTime: 5 * 60 * 1000,
   });
 

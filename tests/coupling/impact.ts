@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { RanRange } from './collect.js';
 import type { Graph, Unit } from './graph.js';
-import { linesAcross, type LineNow, type LinesNow } from './proofs.js';
+import { linesAcross, type InHistory, type LineNow, type LinesNow } from './proofs.js';
 import { LIVE_SUITE, ONLY_NAMES, readByGather, scriptReaders, SHELL_SCRIPT } from '../lib/gates.js';
 import { npmRuns } from '../lib/script-runs.js';
 import { changedBase, changedLinesIn, JUDGED_FROM, type LineSpan } from './v2.js';
@@ -207,6 +207,15 @@ export function fileHashes(root: string, paths: readonly string[]): Record<strin
     present.forEach((file, index) => { hashes[file] = kept[index]!; });
   }
   return hashes;
+}
+
+export function historyIn(root: string, paths: readonly string[]): InHistory {
+  const held = new Map<string, Set<string>>();
+  for (const line of git(root, ['log', '--raw', '--no-abbrev', '--no-renames', '--diff-merges=first-parent', '--format=', 'HEAD', '--', ...paths]).split('\n')) {
+    const change = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\t(.+)$/.exec(line);
+    if (change) held.set(change[2]!, (held.get(change[2]!) ?? new Set()).add(change[1]!));
+  }
+  return (file, hash) => held.get(file)?.has(hash) ?? false;
 }
 
 export function linesNowIn(root: string): LinesNow {

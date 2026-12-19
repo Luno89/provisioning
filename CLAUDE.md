@@ -134,7 +134,7 @@ on this computer's GPUs. `tests/LAST-PASSED.md` shows when each last passed.
   this checkout under a watcher, its backend on :30320 and its web at http://dev.localhost:5173. Port 3001 is not used.
 - **Setting up a computer runs as the person.** Only the exact commands that need root run under sudo, only for what is
   missing, each shown with why before sudo asks; a computer that has everything is never asked. No third party's script runs
-  as root.
+  as root. Setup supports the Fedora and RedHat families, Debian and Ubuntu, each proven in its own container.
 - **Everything hot-reloads, and a reload kills what is running.** Saving a file a worker imports restarts it, and a step that is not
   idempotent gets one attempt, so a save during a live run can fail the run. Wait for it to finish.
 - Never touch `apps/backend/.env` or `apps/backend/data/`, and never drop the old `provisioning` database.

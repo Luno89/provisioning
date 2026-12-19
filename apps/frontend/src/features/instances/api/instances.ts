@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install'
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import { heardChange, useSocketEvent, type Permitted } from '../../platform'
 import { getMyInstance, identityKeys } from './identity'
 import type { WatchView } from './instance-watch'
@@ -35,7 +36,7 @@ export const getMySetup = (): Promise<MySetup | null> =>
   api.get<{ instance: MySetup | null; can?: MySetup['can'] }>('/instances/mine').then((r) => (r.data.instance ? { ...r.data.instance, can: r.data.can } : null))
 
 export const setMyKoalaUpAgain = (instanceId: string): Promise<MySetup> =>
-  api.post<MySetup>(`/instances/${encodeURIComponent(instanceId)}/setup-again`).then((r) => r.data)
+  api.post<MySetup>(apiPath`/instances/${instanceId}/setup-again`).then((r) => r.data)
 
 export const checkName = (name: string): Promise<NameCheck> =>
   api.get<NameCheck>('/instances/name-check', { params: { name } }).then((r) => r.data)
