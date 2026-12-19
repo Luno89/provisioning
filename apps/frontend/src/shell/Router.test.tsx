@@ -31,7 +31,7 @@ const createTestQueryClient = () =>
 describe('TanStack Router configuration and route matching', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'test-user', email: 'test@example.com' });
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'test-user', email: 'test@example.com', permissions: { use: true } });
   });
 
   it('opens Infrastructure from the sidebar', async () => {

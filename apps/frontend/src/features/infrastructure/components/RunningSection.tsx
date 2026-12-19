@@ -76,7 +76,7 @@ function Row({ item }: { item: RunningItem }) {
 
 export default function RunningSection() {
   const qc = useQueryClient()
-  const { data, error } = useRunning()
+  const { data, error } = useRunning({ enabled: true })
   const refresh = () => void qc.invalidateQueries({ queryKey: runningKeys.view() })
   const bench = useMutation({ mutationFn: pauseBench, onSuccess: () => { refresh(); void qc.invalidateQueries({ queryKey: evalKeys.bench }) } })
   const keeper = useMutation({ mutationFn: pauseKeeper, onSuccess: refresh })

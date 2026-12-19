@@ -1,6 +1,6 @@
 import React, { useState, useEffect, startTransition } from 'react';
 import { useRouter, type NavigateOptions } from '@tanstack/react-router';
-import { projectsOnPlace, useShellStore, type ViewName } from '../features/platform';
+import { projectsOnPlace, useCan, useShellStore, type ViewName } from '../features/platform';
 import {
   Trees as TreesIcon, ChevronDown, ChevronRight,
   Plus, Trash2, GitBranch, Layers, Bot, Wrench, Network, Puzzle, Server, Cpu, 
@@ -57,6 +57,7 @@ export default function Sidebar({ pages, onLogout }: {
   const setProjectsOpen = useShellStore((s) => s.setProjectsOpen);
 
   const { pathname: routerPath, navigate } = useSafeRouter();
+  const uses = useCan()('use');
   const projectsOn = useQuery({ queryKey: ['auth', 'projects-on'], queryFn: projectsOnPlace, staleTime: Infinity });
 
   const [currentHash, setCurrentHash] = useState(() => (typeof window !== 'undefined' ? window.location.hash : ''));
@@ -96,6 +97,7 @@ export default function Sidebar({ pages, onLogout }: {
     queryKey: chatPackKeys.conversations(),
     queryFn: listChatConversations,
     staleTime: 30_000,
+    enabled: uses,
   });
 
   const { data: trees = [] } = useQuery({
@@ -112,7 +114,7 @@ export default function Sidebar({ pages, onLogout }: {
     enabled: recent.some((conversation) => conversation.kind === 'item' && Boolean(conversation.leafId)),
   });
 
-  const running = useRunning().data?.items.length ?? 0
+  const running = useRunning({ enabled: uses }).data?.items.length ?? 0
 
   const navigateTo = (targetView: ViewName, hashOrPath?: string) => {
     startTransition(() => {
@@ -159,7 +161,7 @@ export default function Sidebar({ pages, onLogout }: {
       </div>
 
       <nav className="space-y-1 flex-1 overflow-y-auto">
-        <button
+        {uses && <button
           type="button"
           onClick={() => {
             if (isCurrentView('chat')) {
@@ -197,9 +199,9 @@ export default function Sidebar({ pages, onLogout }: {
           {koalaOpen
             ? <ChevronDown size={13} className="text-slate-400" />
             : <ChevronRight size={13} className="text-slate-400" />}
-        </button>
+        </button>}
 
-        {koalaOpen && conversations.length > 0 && (
+        {uses && koalaOpen && conversations.length > 0 && (
           <div className="ml-3 pl-3 border-l border-[var(--bark-600)] space-y-0.5 my-1.5 animate-in fade-in duration-200">
             <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
               Recent Chats
@@ -289,6 +291,7 @@ export default function Sidebar({ pages, onLogout }: {
           </div>
         )}
 
+        {uses && <>
         <button
           type="button"
           onClick={() => navigateTo('studio', '#/studio/agents')}
@@ -336,6 +339,7 @@ export default function Sidebar({ pages, onLogout }: {
             <span className="flex-1 text-left">{page.label}</span>
           </button>
         ))}
+        </>}
       </nav>
 
       <div className="pt-3 border-t border-[var(--bark-600)] space-y-2">

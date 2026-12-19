@@ -206,7 +206,7 @@ export const allowed = <R extends Resource>(principal: Principal, action: Action
 export const clusterResource = (cluster: { id: string; ownerId?: string | undefined }): Resource =>
   ({ kind: 'cluster', id: cluster.id, ownerId: cluster.ownerId });
 
-export const SESSION_PERMISSIONS = ['administer', 'manage-accounts', 'see-all-work', 'open-platform-namespaces', 'change-instance-settings', 'manage-own-account', 'set-up-again'] as const;
+export const SESSION_PERMISSIONS = ['administer', 'manage-accounts', 'see-all-work', 'open-platform-namespaces', 'change-instance-settings', 'manage-own-account', 'set-up-again', 'use'] as const;
 
 export type SessionPermission = typeof SESSION_PERMISSIONS[number];
 
@@ -224,6 +224,7 @@ export function sessionPermissions(principal: Principal, place: SessionPlace): R
     'change-instance-settings': allowed(principal, 'change', { kind: 'instance-settings' }),
     'manage-own-account': place.holdsAccounts && allowed(principal, 'remove', { kind: 'account', id: principal.id }),
     'set-up-again': allowed(principal, 'set-up-again', install),
+    use: allowed(principal, 'use', install),
   };
 }
 

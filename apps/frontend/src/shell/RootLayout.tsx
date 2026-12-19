@@ -129,7 +129,13 @@ export function RootLayout() {
     if (placement.data && !placement.data.servesTenants && placement.data.instance && !placement.data.instance.unreachableSince && !placement.data.instance.signInWaiting && !adminPage && !removalPage && !projectsOnPage && !joining && !pendingJoin()) window.location.assign(INSTANCE_GO_URL);
   }, [placement.data, adminPage, removalPage, projectsOnPage, joining]);
 
-  const tenant = Boolean(user) && placement.isSuccess && placement.data.servesTenants;
+  const onKoala = Boolean(user) && placement.isSuccess && placement.data.servesTenants;
+  const tenant = onKoala && can('use');
+  const projectsOnly = onKoala && !can('use');
+  const inProjects = location.pathname === '/projects' || location.pathname.startsWith('/projects/');
+  useEffect(() => {
+    if (projectsOnly && !inProjects) void navigate({ to: '/projects', replace: true });
+  }, [projectsOnly, inProjects, navigate]);
   const { data: clusters = [] } = useQuery({ queryKey: clusterKeys.list(), queryFn: listClusters, refetchInterval: 3000, enabled: tenant });
   const { data: deployments = [] } = useQuery({ queryKey: deploymentKeys.list(), queryFn: listDeployments, enabled: tenant });
   const { data: providers = [] } = useQuery({ queryKey: credentialKeys.list(), queryFn: listProviders, enabled: tenant });
@@ -336,7 +342,7 @@ export function RootLayout() {
   return (
     <div className="h-screen max-h-screen bg-[var(--bark-900)] canopy text-slate-100 flex font-sans overflow-hidden">
       <Sidebar pages={SIDEBAR_PAGES} onLogout={handleLogout} />
-      <PendingApprovals />
+      {tenant && <PendingApprovals />}
 
       <main className={`flex-1 min-w-0 h-full min-h-0 ${isFullBleed ? 'p-0 overflow-hidden' : 'p-10 overflow-y-auto'} relative flex flex-col`}>
         <div className="fixed top-6 right-6 z-[60] space-y-3">
@@ -358,7 +364,7 @@ export function RootLayout() {
           })}
         </div>
 
-        <FirstModel />
+        {tenant && <FirstModel />}
         <ShellContextInstance.Provider value={shellContext}>
           <Outlet />
         </ShellContextInstance.Provider>

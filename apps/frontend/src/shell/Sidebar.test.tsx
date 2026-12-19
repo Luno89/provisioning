@@ -19,6 +19,13 @@ vi.mock('../features/projects/api/grove.js', async (importOriginal) => ({
   listTrees: vi.fn().mockResolvedValue([]),
 }));
 
+const { fetchedRunning } = vi.hoisted(() => ({ fetchedRunning: vi.fn() }));
+
+vi.mock('../features/infrastructure/api/running', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getRunning: fetchedRunning,
+}));
+
 vi.mock('../features/platform/api', async (importOriginal) => ({
   ...(await importOriginal<typeof platformApi>()),
   projectsOnPlace: vi.fn().mockResolvedValue(null),
@@ -41,8 +48,9 @@ const createTestQueryClient = () =>
   });
 
 const setup = (init: {
-  view?: ViewName; koalaOpen?: boolean; projectsOpen?: boolean;
+  view?: ViewName; koalaOpen?: boolean; projectsOpen?: boolean; uses?: boolean;
 } = {}) => {
+  useShellStore.getState().setUser({ id: 'u1', email: 'u@example.com', permissions: { use: init.uses ?? true } });
   useShellStore.setState({
     view: init.view ?? 'chat',
     koalaOpen: init.koalaOpen ?? true,
@@ -75,6 +83,21 @@ describe('the projects its person is on elsewhere', () => {
     setup();
     await waitFor(() => expect(platformApi.projectsOnPlace).toHaveBeenCalled());
     expect(screen.queryByRole('link', { name: 'Projects you\'re on' })).toBeNull();
+  });
+});
+
+describe('what a collaborator\'s nav offers', () => {
+  it('offers only the projects they are on, and asks this Koala for nothing else', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'Shop', branchCount: 2 } as Awaited<ReturnType<typeof groveApi.listTrees>>[number]]);
+    vi.mocked(chatPackApi.listChatConversations).mockClear();
+    fetchedRunning.mockClear();
+    setup({ uses: false, view: 'projects' });
+    expect(await screen.findByRole('button', { name: /Shop/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Projects/ })).toBeInTheDocument();
+    for (const owners of [/Koala/, /Studio/, /Infrastructure/, /My Machines/, /Cloud providers/]) expect(screen.queryByRole('button', { name: owners })).toBeNull();
+    expect(chatPackApi.listChatConversations).not.toHaveBeenCalled();
+    expect(fetchedRunning).not.toHaveBeenCalled();
+    vi.mocked(groveApi.listTrees).mockResolvedValue([]);
   });
 });
 

@@ -146,14 +146,19 @@ describe('what the session says a person may do', () => {
 
   it('gives an instance\'s owner its settings and the operator\'s powers there, but no accounts to manage', () => {
     expect(sessionPermissions(on('instance'), { holdsAccounts: false })).toEqual({
-      administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-own-account': false, 'set-up-again': true,
+      administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-own-account': false, 'set-up-again': true, use: true,
     });
+  });
+
+  it('tells a collaborator they use this Koala only through the projects they are on', () => {
+    const collaborator = person('cy', [{ role: 'collaborator', project: 'p1' }]);
+    expect(sessionPermissions(collaborator, { holdsAccounts: false }).use).toBe(false);
   });
 
   it('lets root\'s operator manage accounts and anyone remove their own account where accounts are held', () => {
     expect(sessionPermissions(on('root', ['operator']), { holdsAccounts: true })['manage-accounts']).toBe(true);
     expect(sessionPermissions(on('root'), { holdsAccounts: true })).toEqual({
-      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-own-account': true, 'set-up-again': false,
+      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-own-account': true, 'set-up-again': false, use: false,
     });
   });
 

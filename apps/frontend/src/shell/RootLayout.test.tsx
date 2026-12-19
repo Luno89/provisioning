@@ -315,6 +315,27 @@ describe('signing out of a Koala', () => {
   });
 });
 
+describe('a collaborator on the owner\'s Koala', () => {
+  beforeEach(() => {
+    signedInShell();
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use: false } });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+  });
+
+  it('lands on the projects they are on from anywhere else, and reads nothing that is only the owner\'s', async () => {
+    show();
+    act(() => { router.history.push('/infrastructure'); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects'));
+    expect(screen.queryByRole('button', { name: /Infrastructure/ })).toBeNull();
+    expect(clustersApi.listClusters).not.toHaveBeenCalled();
+    expect(deploymentsApi.listDeployments).not.toHaveBeenCalled();
+    expect(credentialsApi.listProviders).not.toHaveBeenCalled();
+    act(() => { router.history.push('/projects/tree/t1'); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/tree/t1'));
+    act(() => { router.history.push('/'); });
+  });
+});
+
 describe('confirming app destruction', () => {
   const openDestroy = async (deployment: Record<string, unknown>) => {
     vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([deployment] as never);
