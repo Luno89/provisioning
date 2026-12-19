@@ -23,6 +23,21 @@ setup() {
   assert_output kept
 }
 
+@test "dev's compose services are removed through Koala's one container removal, from the checkout, each file named" {
+  npx() { echo "$PWD npx $*" >> "$BATS_TEST_TMPDIR/calls"; }
+  run dev_compose_remove "$DEV_ROOT" "$DEV_ROOT/docker-compose.temporal.yml" "$DEV_ROOT/docker-compose.headscale.yml"
+  assert_success
+  run cat "$BATS_TEST_TMPDIR/calls"
+  assert_output "$DEV_ROOT npx tsx scripts/compose-remove.ts $DEV_ROOT/docker-compose.temporal.yml $DEV_ROOT/docker-compose.headscale.yml"
+}
+
+@test "a removal of dev's compose services that fails fails the reset" {
+  npx() { echo "docker could not say whether dev-temporal-1 is there" >&2; return 1; }
+  run dev_compose_remove "$DEV_ROOT" "$DEV_ROOT/docker-compose.temporal.yml"
+  assert_failure
+  assert_output --partial "docker could not say whether dev-temporal-1 is there"
+}
+
 @test "the admin's password of dev's compose settings is made first when dev never ran" {
   run dev_mongo_password "$DEV_ROOT"
   assert_success

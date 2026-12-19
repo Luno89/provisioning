@@ -1,6 +1,7 @@
 export { removeSteps, runSteps, StepFailed, TAIL_LINES, wipeSteps, type Progress, type Reporter, type Step, type StepName, type StepState, type WipeScope } from './steps.js';
 export { argvOf, CommandFailed, commandOutput, shown, type Command, type CommandOutput, type CommandRunner, type Ending, type Ran } from './commands.js';
 export { commandsOver, localCommands } from './local-commands.js';
+export { removeComposed, removeDockerContainer, type DockerEnv } from './container-removal.js';
 export { lineSplitter, type LineSplitter } from './lines.js';
 export { allReporters } from './reporters.js';
 export { keptSudo, SUDO_REFRESH_MS, type Every, type KeptSudo, type KeptSudoOptions } from './kept-sudo.js';

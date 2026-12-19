@@ -23,7 +23,7 @@ describe('removing k3s run in a container for a test layer', () => {
       const said = argv(command);
       if (said.includes(' down ')) return { code: 1, stderr: `Error response from daemon: cannot stop container: 8729: tried to kill container, but did not receive an exit event\n` };
       if (said === `docker ps -a --filter label=${K3S_FOLDER_LABEL}=${place.folder} --format {{.Names}}`) return { stdout: `${place.name}\n` };
-      if (said === `docker inspect -f {{.State.Status}} {{.State.ExitCode}} ${place.name}`) return inspected++ === 0 ? { stdout: 'running 0\n' } : { code: 1, stderr: `Error: No such object: ${place.name}\n` };
+      if (said === `docker inspect -f {{.State.Status}} ${place.name}`) return inspected++ === 0 ? { stdout: 'running\n' } : { code: 1, stderr: `Error: No such object: ${place.name}\n` };
       if (said === `docker stop --signal KILL --timeout -1 ${place.name}`) return { code: 1, stderr: 'Error response from daemon: cannot stop container: 8729: tried to kill container, but did not receive an exit event\n' };
       if (said === `docker wait ${place.name}`) return { stdout: '137\n' };
       if (said === `docker rm --volumes ${place.name}`) return { stdout: `${place.name}\n` };
@@ -34,7 +34,7 @@ describe('removing k3s run in a container for a test layer', () => {
     await k3sContainer(place).remove({ commands }, { line: (line) => { told.push(line); } });
     const asked = commands.ran.map(argv);
     expect(asked.filter((one) => one.endsWith(` ${place.name}`))).toEqual([
-      `docker inspect -f {{.State.Status}} {{.State.ExitCode}} ${place.name}`,
+      `docker inspect -f {{.State.Status}} ${place.name}`,
       `docker stop --signal KILL --timeout -1 ${place.name}`,
       `docker wait ${place.name}`,
       `docker rm --volumes ${place.name}`,

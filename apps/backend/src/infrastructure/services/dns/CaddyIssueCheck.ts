@@ -6,7 +6,7 @@ import {
   caddyEvent, certificatePathIn, namesFromSubjectAltName, stagingOnlyProblem, withoutSecrets, type IssuedCertificate,
 } from '../../lib/dns-issue-check.js';
 import { ProcessNotStarted, type Processes, type Streams } from '@koala/engine-core/processes';
-import { lineSplitter } from '@koala/provision';
+import { commandsOver, lineSplitter, removeDockerContainer } from '@koala/provision';
 import { nodeRunner, DOCKER_CLIENT, passedOn, succeeded } from '../../../platform/index.js';
 
 
@@ -30,8 +30,6 @@ export interface CaddyIssueResult {
 
 const dockerEnv = (): Record<string, string> => passedOn(DOCKER_CLIENT);
 
-const NO_SUCH_CONTAINER = /No such container/i;
-
 const READ_ENV_THEN_RUN = 'while IFS= read -r line && [ -n "$line" ]; do export "$line"; done; exec caddy run --config /etc/caddy/Caddyfile --adapter caddyfile';
 
 export async function issueWithCaddy(request: CaddyIssueRequest, docker: Processes & Streams = nodeRunner): Promise<CaddyIssueResult> {
@@ -39,10 +37,10 @@ export async function issueWithCaddy(request: CaddyIssueRequest, docker: Process
   const container = `koala-dns-issue-check-${request.zone.replace(/[^a-z0-9]/gi, '-')}-${process.pid}`;
   let caddy: { stop(): void } | undefined;
   const removeAll = async (): Promise<void> => {
-    const removed = await docker.run({ command: 'docker', args: ['rm', '-f', container], env: dockerEnv() });
+    const removed = await removeDockerContainer(commandsOver(docker), container, dockerEnv()).then(() => undefined, (err: unknown) => (err as Error).message);
     caddy?.stop();
     rmSync(folder, { recursive: true, force: true });
-    if (removed.code !== 0 && !NO_SUCH_CONTAINER.test(removed.stderr)) throw new Error(`the check's container ${container} could not be removed: ${removed.stderr.trim()}`);
+    if (removed !== undefined) throw new Error(`the check's container ${container} could not be removed: ${removed}`);
   };
   const onSignal = (signal: NodeJS.Signals): void => {
     const exit = (): never => process.exit(signal === 'SIGINT' ? 130 : 143);
@@ -95,7 +93,7 @@ export async function issueWithCaddy(request: CaddyIssueRequest, docker: Process
       const running = docker.start({
         command: 'docker',
         args: [
-          'run', '-i', '--rm', '--name', container, '--user', user,
+          'run', '-i', '--name', container, '--user', user,
           '--sysctl', 'net.ipv4.ip_unprivileged_port_start=0',
           ...mounts, '--entrypoint', 'sh', request.image, '-c', READ_ENV_THEN_RUN,
         ],
