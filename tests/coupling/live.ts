@@ -6,7 +6,7 @@ import { thisProcess } from '@koala/environments/run';
 import { OUT, ROOT } from './artifacts.js';
 import type { Position, RanRange } from './collect.js';
 import { stageLock, writeRunEnded } from './proof-store.js';
-import { measuredRun, runTag, STAGED } from './staged.js';
+import { hashesOf, measuredRun, runTag, STAGED, STARTUP } from './staged.js';
 import { mappedFunctions, type V8Function } from './mapped.js';
 import { writeRan } from './ran-record.js';
 
@@ -16,7 +16,6 @@ export const POD_SOURCE = '/app';
 export const checkoutPathOf = (path: string, root: string): string =>
   path === POD_SOURCE || path.startsWith(`${POD_SOURCE}/`) ? join(root, path.slice(POD_SOURCE.length)) : path;
 
-export const STARTUP = 'startup';
 
 export const runsInPod = (entry: string): boolean => entry.startsWith(`${POD_SOURCE}/`);
 
@@ -209,7 +208,7 @@ export async function afterMeasuredSuite(label: string, passed: boolean, measure
   if (!passed) {
     await sample(undefined, dir, read);
     rmSync(browserFolder(dir), { recursive: true, force: true });
-    writeRunEnded(folder, { at, results: { [label]: 'failed' } });
+    writeRunEnded(folder, { at, results: { [label]: 'failed' }, hashes: hashesOf(root, [label]) });
     return `${label} failed, so its kept proofs are failed and what the dev stack ran during it is not kept`;
   }
   await sample(label, dir, read);
@@ -226,7 +225,7 @@ export async function afterMeasuredSuite(label: string, passed: boolean, measure
     writeRan(join(folder, `${labelFile(name)}.json`), measuredRun(root, name, ranInFolder(from, root), { lock, tags: ['vm'] }));
   }
   rmSync(suite, { recursive: true, force: true });
-  writeRunEnded(folder, { at, results: { [STARTUP]: 'passed', [label]: 'passed' } });
+  writeRunEnded(folder, { at, results: { [STARTUP]: 'passed', [label]: 'passed' }, hashes: hashesOf(root, [label]) });
   return `what the dev stack ran during ${label} is kept for the coupler at the vm layer; npm run test:coupling judges it`;
 }
 

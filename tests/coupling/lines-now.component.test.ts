@@ -3,7 +3,7 @@ import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { freshPlaces } from '../lib/fresh-places.js';
-import { fileHashes, linesNowIn } from './impact.js';
+import { fileHashes, historyIn, linesNowIn } from './impact.js';
 import { blobHash } from './proofs.js';
 
 const aPlace = freshPlaces('lines-now-');
@@ -33,5 +33,24 @@ describe('where a line of the content a proof ran is in the file as it is now', 
     const now = fileHashes(repo, ['w.ts']);
 
     expect(linesNowIn(repo)('w.ts', blobHash('never kept\n'), now['w.ts']!)).toBeUndefined();
+  });
+});
+
+describe('the contents a checkout\'s history held', () => {
+  it('names every content a commit of the checkout gave a file, and not one only another branch or the checkout\'s own edit has', () => {
+    const git = (repo: string, ...args: string[]) => execFileSync('git', args, { cwd: repo, env: { ...process.env, ...AUTHOR } });
+    const repo = committedWith('first\n');
+    writeFileSync(join(repo, 'w.ts'), 'second\n');
+    git(repo, 'commit', '-qam', 'second');
+    git(repo, 'checkout', '-qb', 'elsewhere');
+    writeFileSync(join(repo, 'w.ts'), 'on another branch\n');
+    git(repo, 'commit', '-qam', 'elsewhere');
+    git(repo, 'checkout', '-q', '-');
+    writeFileSync(join(repo, 'w.ts'), 'edited, not committed\n');
+
+    const held = historyIn(repo, ['w.ts']);
+
+    expect(['first\n', 'second\n', 'on another branch\n', 'edited, not committed\n'].map((text) => held('w.ts', blobHash(text)))).toEqual([true, true, false, false]);
+    expect(held('other.ts', blobHash('first\n'))).toBe(false);
   });
 });

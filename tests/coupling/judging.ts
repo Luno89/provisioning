@@ -4,7 +4,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { judge, learnedWeights, type Codebase, type Judgement, type Learned, type Run, type Score, type Weights } from '@koala/coupling';
 import { HASHED_PATHS, proofStore } from './artifacts.js';
-import { fileHashes, linesNowIn } from './impact.js';
+import { fileHashes, historyIn, linesNowIn } from './impact.js';
 import { keepProofs, proofsIn, runsEnded, runsNeverEnded, stagedFolders, type NeverEnded, type Running } from './proof-store.js';
 import { chosenProofs, foldRuns, runsFromProofs, type StagedRun } from './proofs.js';
 import { STAGED } from './staged.js';
@@ -114,7 +114,7 @@ export function evidenceIn(root: string, graph: Graph, say: (line: string) => vo
   foldedSaid(folded).forEach(say);
   const kept = proofsIn(store);
   if (kept.length === 0) throw new Error(`no proofs kept in ${store}: every vitest run through the tiers keeps what its tests prove, so run the tests the change affects (npm run coverage:gaps) or the tiers`);
-  const { runs, failed }: { runs: Run[]; failed: string[] } = runsFromProofs(chosenProofs(kept, now), graph, now, linesNowIn(root));
+  const { runs, failed }: { runs: Run[]; failed: string[] } = runsFromProofs(chosenProofs(kept, now, historyIn(root, HASHED_PATHS)), graph, now, linesNowIn(root));
   say(`judged from ${runs.length + failed.length} test files' kept proofs, ${folded.runs} of them new from ${folded.ended} runs`);
   if (failed.length > 0) say(`${failed.length} test files failed their last run of this code, so their edges are unproven: ${failed.join(', ')}`);
 
