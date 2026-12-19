@@ -5,7 +5,7 @@ import { type ModelProvider } from '../api';
 import { listLlmProviders, credentialKeys, type LlmProviderStatus } from '../../infrastructure';
 import { listClusters, clusterKeys } from '../../infrastructure';
 import { modelOptionLabel } from '../lib/model-label';
-import { MachineChoices } from '../../machines';
+import { MachineChoices, machineRows, useLocalAgentDevices, type LocalAgentDevice } from '../../machines';
 import {
   tierModels, modelRowLabel, formatPrice, formatContext, formatIntelligence, sourceOf,
   type ModelGroup,
@@ -41,9 +41,18 @@ const Tier = ({ label, children }: { label: string; children: React.ReactNode })
  * you actually stood up. Collapsed, a gateway is a single line whatever its size, and inside it the
  * free models are collected ahead of the vendors.
  */
-export function ModelPicker({
-  models, selectedId, onSelect, defaultModelId, inheritOption, onConfigure, autoFocus = false, machines,
-}: ModelPickerProps) {
+export function ModelPicker(props: ModelPickerProps) {
+  return props.machines ? <PickerWithMachines {...props} /> : <Picker {...props} devices={[]} />;
+}
+
+function PickerWithMachines(props: ModelPickerProps) {
+  const { data: devices = [] } = useLocalAgentDevices();
+  return <Picker {...props} devices={devices} />;
+}
+
+function Picker({
+  models, selectedId, onSelect, defaultModelId, inheritOption, onConfigure, autoFocus = false, machines, devices,
+}: ModelPickerProps & { devices: readonly LocalAgentDevice[] }) {
   const [filter, setFilter] = useState('');
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const query = filter.trim().toLowerCase();
@@ -69,7 +78,8 @@ export function ModelPicker({
     [gateways],
   );
 
-  const matchCount = [...local, ...provisioned].reduce((n, g) => n + g.models.length, 0);
+  const offered = models.length + machineRows(devices).length;
+  const matchCount = [...local, ...provisioned].reduce((n, g) => n + g.models.length, 0) + machineRows(devices, query).length;
   const toggle = (key: string) => setOpened((prev) => {
     const next = new Set(prev);
     if (next.has(key)) next.delete(key); else next.add(key);
@@ -180,7 +190,7 @@ export function ModelPicker({
           autoFocus={autoFocus}
           value={filter}
           onChange={(e) => setFilter(e.target.value)}
-          placeholder={`Filter ${models.length} models...`}
+          placeholder={`Filter ${offered} models...`}
           aria-label="Filter models"
           className="w-full bg-[var(--bark-950,#090d0b)] border border-[var(--bark-700,#24332b)] focus:border-emerald-500/80 rounded-md pl-7 pr-2.5 py-1.5 text-xs text-slate-100 focus:outline-none"
         />
@@ -262,18 +272,18 @@ export function ModelPicker({
           </Tier>
         )}
 
-        {models.length === 0 && unconfigured.length === 0 && (
+        {offered === 0 && unconfigured.length === 0 && (
           <p className="text-[11px] text-amber-400/80 px-3 py-4">
             No models connected — add one in Cloud Accounts.
           </p>
         )}
-        {models.length > 0 && matchCount === 0 && (
+        {offered > 0 && matchCount === 0 && (
           <p className="text-[11px] text-slate-500 px-3 py-4">No model matches "{filter}".</p>
         )}
       </div>
 
       {query && matchCount > 0 && (
-        <p className="text-[10px] text-slate-600">{matchCount} of {models.length} match.</p>
+        <p className="text-[10px] text-slate-600">{matchCount} of {offered} match.</p>
       )}
     </div>
   );

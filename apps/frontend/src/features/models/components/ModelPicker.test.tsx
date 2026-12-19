@@ -290,6 +290,23 @@ describe('ModelPicker — agents on your machines', () => {
     expect(screen.getByLabelText('Collapse desk')).toBeInTheDocument();
   });
 
+  it('counts the choices on your machines among the models it offers to filter', async () => {
+    useLocalAgentDevices.mockReturnValue({ data: [{
+      id: 'd1', name: 'desk', rootDir: '/home/me/koala', createdAt: 't', online: true, manualAgents: [],
+      agents: [
+        { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', model: 'flash', models: [{ id: 'flash', name: 'Gemini 3.8 Flash' }, { id: 'argon', name: 'Gemini 4 Argon' }] },
+        { id: 'claude-code', title: 'Claude Code', state: 'ready', source: 'found' },
+      ],
+    }] } as unknown as ReturnType<typeof localAgentsApi.useLocalAgentDevices>);
+    setup({ machines: {} });
+    expect(await screen.findByPlaceholderText(`Filter ${models.length + 3} models...`)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Filter models'), { target: { value: 'argon' } });
+    expect(screen.getByText('Gemini 4 Argon')).toBeInTheDocument();
+    expect(screen.queryByText(/No model matches/)).toBeNull();
+    expect(screen.getByText(`1 of ${models.length + 3} match.`)).toBeInTheDocument();
+  });
+
   it('lists no machines where a machine cannot answer', async () => {
     setup();
     await screen.findByText('Local');
