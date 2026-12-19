@@ -104,7 +104,7 @@ export const liveProofSaid = (runs: readonly Run[], store: string): string[] => 
   ? []
   : [`no live suite has kept a proof in ${store}, so code only the live suites run counts as no test running it until the soak runs them measured (COUPLING_LIVE=1)`]);
 
-export const foldStagedIn =(root: string, graph: Graph = judgingGraph(root), now: Readonly<Record<string, string>> = fileHashes(root, HASHED_PATHS)): Folded =>
+export const foldStagedIn = (root: string, graph: Graph = judgingGraph(root), now: Readonly<Record<string, string>> = fileHashes(root, HASHED_PATHS)): Folded =>
   foldStaged(STAGED, proofStore(root), graph, now);
 
 export function evidenceIn(root: string, graph: Graph, say: (line: string) => void): Evidence {
