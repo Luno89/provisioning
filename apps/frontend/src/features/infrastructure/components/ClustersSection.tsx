@@ -42,7 +42,7 @@ export function ClustersSection() {
                 </a>
                 <div className="text-[10px] uppercase tracking-wide text-slate-500">{[cluster.machineId !== undefined ? 'machine' : undefined, health?.own ? 'this Koala runs here' : undefined].filter(Boolean).join(' · ')}</div>
               </div>
-              {health ? <StateBadge state={health.state} /> : <span className="text-[11px] text-slate-400">{cluster.status}</span>}
+              {health ? <StateBadge state={health.state} /> : <span className="text-[11px] text-slate-400">{view.isPending ? 'being read' : cluster.status}</span>}
             </div>
             {health && health.reasons.length > 0 && <p className="text-[11px] text-slate-400">{health.reasons.join('; ')}</p>}
             {gpuLines(cluster).map((line) => <p key={line} className="text-[11px] text-slate-400">{line}</p>)}
