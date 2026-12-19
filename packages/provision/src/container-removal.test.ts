@@ -102,4 +102,16 @@ describe('removing the containers of compose files', () => {
       'docker-compose -f /dev/temporal.yml down --volumes',
     ]);
   });
+
+  it('fails a take-down Compose refuses with what Compose said about it', async () => {
+    const compose: ComposeProject = { program: ['docker-compose'], files: ['/dev/temporal.yml'] };
+    const commands = answering({
+      'docker-compose -f /dev/temporal.yml ps --all --orphans=false --format {{.Name}}': { stdout: '' },
+      'docker-compose -f /dev/temporal.yml down --volumes': { code: 1, stderr: ' Network dev_default  Removing\nError response from daemon: error while removing network: network dev_default has active endpoints\n' },
+    });
+    await expect(removeComposed(commands, compose)).rejects.toMatchObject({
+      message: expect.stringContaining('down --volumes exited with 1') as unknown,
+      tail: [' Network dev_default  Removing', 'Error response from daemon: error while removing network: network dev_default has active endpoints'],
+    });
+  });
 });

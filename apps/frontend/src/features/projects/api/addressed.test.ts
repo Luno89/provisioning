@@ -2,20 +2,27 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'put', 'get', 'post', 'patch', 'delete'))
 import {
   cancelLeaf, deleteBranch, deleteLeaf, deleteTree, getTreeModels, getTreeRun, getTreeWorkspace, getTreeWorkspaceFile, orderFeatures, orderStories,
-  releaseTreeWorkspace, retryLeaf, runTree, saveTreeWorkspaceFile, setTreeModel, settleLeaf, stopTreeRun, updateTreeType,
+  getTreeTypeDescription, releaseTreeWorkspace, retryLeaf, runTree, saveTreeWorkspaceFile, setTreeModel, settleLeaf, stopTreeRun, updateTreeType,
 } from './grove'
+import { openItemChat } from './item-chats'
 import { approvePlan, rejectPlan } from './plans'
+import { getProjectChannel, postChannelMessage } from './project-channel'
 import { deleteProjectFile, dropIntoRepository, getProjectFileContent, listProjectFiles, saveProjectFileContent } from './project-files'
-import { askBuildAgain, getPipelineLog, listProjectRuns, patchProject, promoteRun, withdrawBuild } from './projects'
+import {
+  askBuildAgain, deleteProject, getPipelineLog, getProjectRemoval, listProjectRuns, patchProject, promoteRun, purgeProject, restoreProject, withdrawBuild,
+} from './projects'
 import { dismissSecretRequest, submitSecret } from './secret-requests'
 import { api } from '../../../api/client'
+import { itAddresses } from '../../../test/addressed'
 import { answeringApi } from '../../../test/answering-api'
 import { AWKWARD_ID, AWKWARD_SEGMENT } from '../../../test/awkward-id'
 
 const TREE = `/trees/${AWKWARD_SEGMENT}`
 const PROJECT = `/projects/${AWKWARD_SEGMENT}`
 
-const { get, post, put, patch, delete: del } = answeringApi(api, { rows: [] })
+const verbs = answeringApi(api, { rows: [] })
+const { get, post, put, patch, delete: del } = verbs
+const ATTACHMENT = { fileId: 'f1', name: 'a.png', type: 'image/png' }
 
 describe('a tree and its work, asked about by an id whatever it carries', () => {
   it('reads and changes the tree it names', async () => {
@@ -100,4 +107,18 @@ describe('a project, asked about by an id whatever it carries', () => {
     expect(del).toHaveBeenCalledWith(`${PROJECT}/files/content`, { params: { path: 'a.ts', sha: 's' } })
     expect(post.mock.calls.at(-1)?.[0]).toBe(`${PROJECT}/files/drop`)
   })
+})
+
+describe('a project\'s removal, channel and chats, reached by an id whatever it carries', () => {
+  itAddresses(verbs, [
+    { does: 'reads what removing the project it names would remove', call: () => getProjectRemoval(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/removal`], answer: { trees: 1 }, gives: { trees: 1 } },
+    { does: 'restores the project it names', call: () => restoreProject(AWKWARD_ID), verb: 'post', sent: [`${PROJECT}/restore`], answer: { id: AWKWARD_ID }, gives: { id: AWKWARD_ID } },
+    { does: 'purges the project it names once its name is confirmed', call: () => purgeProject(AWKWARD_ID, 'my project'), verb: 'post', sent: [`${PROJECT}/purge`, { confirm: 'my project' }], gives: undefined },
+    { does: 'deletes the project it names in the way the person chose', call: () => deleteProject(AWKWARD_ID, 'my project', 'archive'), verb: 'delete', sent: [PROJECT, { data: { confirm: 'my project', mode: 'archive' } }], answer: { deletion: { state: 'archived' } }, gives: { state: 'archived' } },
+    { does: 'reads the channel of the project it names', call: () => getProjectChannel(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/channel`], answer: { conversationId: 'c' }, gives: { conversationId: 'c' } },
+    { does: 'posts to the conversation it names', call: () => postChannelMessage(AWKWARD_ID, 'hello'), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/messages`, { content: 'hello' }], gives: undefined },
+    { does: 'posts to the conversation it names with what the person attached', call: () => postChannelMessage(AWKWARD_ID, 'see', [ATTACHMENT]), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/messages`, { content: 'see', attachments: [ATTACHMENT] }] },
+    { does: 'opens the chat of the story it names', call: () => openItemChat('story', AWKWARD_ID), verb: 'post', sent: [`/items/story/${AWKWARD_SEGMENT}/chat`, {}], answer: { id: 'c', title: 't' }, gives: { id: 'c', title: 't' } },
+    { does: 'reads the description of the tree type it names', call: () => getTreeTypeDescription(AWKWARD_ID), verb: 'get', sent: [`/tree-types/${AWKWARD_SEGMENT}/description`], answer: { text: 'how it grows' }, gives: 'how it grows' },
+  ])
 })

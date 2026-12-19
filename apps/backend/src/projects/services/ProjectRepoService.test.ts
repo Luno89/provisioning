@@ -328,6 +328,19 @@ describe('the other things done through a person\'s Gitea account', () => {
     expect(await repos.writeDocument({ giteaOwner: 'koala-u1', giteaRepo: 'shop' }, 'PLAN.md', '# plan', 'Add plan')).toBe(true);
     await expect(repos.writeDocument({}, 'PLAN.md', 'x', 'm')).rejects.toThrow('This project has no repository to write a document to.');
   });
+
+  it('reads a document of a person\'s own repository at the commit asked, and nothing from a repository or a file they lack', async () => {
+    const { gitea, repos } = setUp();
+    gitea.findRepo.calledWith('koala-u1', 'shop').mockResolvedValue({ owner: 'koala-u1', name: 'shop' });
+    gitea.findRepo.calledWith('koala-u1', 'missing').mockResolvedValue(null);
+    gitea.getRawFile.calledWith('koala-u1', 'shop', 'docs/PLAN.md', 'c1').mockResolvedValue('# plan');
+    gitea.getRawFile.calledWith('koala-u1', 'shop', 'gone.md', 'main').mockResolvedValue(null);
+
+    expect(await repos.readDocument('u1', 'shop', 'docs/PLAN.md', 'c1')).toEqual({ owner: 'koala-u1', repo: 'shop', content: '# plan' });
+    expect(await repos.readDocument('u1', 'shop', 'gone.md', 'main')).toBeNull();
+    expect(await repos.readDocument('u1', 'missing', 'docs/PLAN.md', 'main')).toBeNull();
+    expect(gitea.getRawFile).toHaveBeenCalledTimes(2);
+  });
 });
 
 documentsThroughAnAccountBehaviour(async () => memoryDatabase());

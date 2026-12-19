@@ -10,14 +10,21 @@ import {
   setPublicAccess, setSignInUpAgain, unexposeDeployment, withdrawAsk,
 } from './deployments'
 import { allowEgress, dismissEgress, revokeEgress } from './egress'
+import { getClusterContents } from './infrastructure'
+import { cancelRunning } from './running'
+import { buyServer, cancelServerOrder, getServerOrder, revealSetupCode, revealSshKey } from './server-orders'
+import { cancelWorkflow, getWorkflow } from './temporal'
 import { getVpsCatalog } from './vps-catalog'
 import { api, API_BASE } from '../../../api/client'
+import { itAddresses } from '../../../test/addressed'
 import { answeringApi } from '../../../test/answering-api'
 import { AWKWARD_ID, AWKWARD_SEGMENT } from '../../../test/awkward-id'
 
 const AT = `/deployments/${AWKWARD_SEGMENT}`
+const ORDER = `/server-orders/${AWKWARD_SEGMENT}`
 
-const { get, post, put, patch, delete: del } = answeringApi(api)
+const verbs = answeringApi(api)
+const { get, post, put, patch, delete: del } = verbs
 
 describe('a deployment, asked about by an id whatever it carries', () => {
   it('reads what the page shows of it', async () => {
@@ -110,4 +117,19 @@ describe('the rest of infrastructure, asked about by a name whatever it carries'
     await getVpsCatalog(filters)
     expect(get).toHaveBeenCalledWith('/vps-catalog', { params: filters })
   })
+})
+
+describe('clusters, server orders and running work, acted on by an id whatever it carries', () => {
+  itAddresses(verbs, [
+    { does: 'reads what runs on the cluster it names', call: () => getClusterContents(AWKWARD_ID), verb: 'get', sent: [`/infrastructure/clusters/${AWKWARD_SEGMENT}`], answer: { apps: [] }, gives: { apps: [] } },
+    { does: 'cancels the running work it names', call: () => cancelRunning(AWKWARD_ID), verb: 'post', sent: [`/running/${AWKWARD_SEGMENT}/cancel`, {}], gives: undefined },
+    { does: 'reads the server order it names', call: () => getServerOrder(AWKWARD_ID), verb: 'get', sent: [ORDER], answer: { id: AWKWARD_ID }, gives: { id: AWKWARD_ID } },
+    { does: 'buys the server of the order it names at the total the person confirmed', call: () => buyServer(AWKWARD_ID, 42), verb: 'post', sent: [`${ORDER}/buy`, { confirmedTotal: 42 }], answer: { id: AWKWARD_ID }, gives: { id: AWKWARD_ID } },
+    { does: 'cancels the server order it names', call: () => cancelServerOrder(AWKWARD_ID), verb: 'delete', sent: [ORDER], answer: { id: AWKWARD_ID }, gives: { id: AWKWARD_ID } },
+    { does: 'reveals the setup code of the order it names', call: () => revealSetupCode(AWKWARD_ID), verb: 'post', sent: [`${ORDER}/setup-code`, {}], answer: { setupCode: 'S-1' }, gives: 'S-1' },
+    { does: 'reveals the SSH key of the order it names', call: () => revealSshKey(AWKWARD_ID), verb: 'post', sent: [`${ORDER}/ssh-key`, {}], answer: { privateKey: 'k', host: 'h' }, gives: { privateKey: 'k', host: 'h' } },
+    { does: 'reads the workflow it names', call: () => getWorkflow(AWKWARD_ID), verb: 'get', sent: [`/temporal/workflows/${AWKWARD_SEGMENT}`], answer: { workflow: { id: AWKWARD_ID } }, gives: { id: AWKWARD_ID } },
+    { does: 'says a workflow Temporal no longer knows is none', call: () => getWorkflow(AWKWARD_ID), verb: 'get', sent: [`/temporal/workflows/${AWKWARD_SEGMENT}`], answer: {}, gives: null },
+    { does: 'cancels the workflow it names', call: () => cancelWorkflow(AWKWARD_ID), verb: 'post', sent: [`/temporal/workflows/${AWKWARD_SEGMENT}/cancel`, {}], gives: undefined },
+  ])
 })

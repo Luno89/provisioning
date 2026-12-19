@@ -256,6 +256,42 @@ describe('InfisicalService', () => {
     expect(post.mock.calls.map(([url]) => String(url)).filter((url) => url.includes('/identity-memberships/')).at(-1)).toContain('/workspace/ws2/');
   });
 
+  it('removes a project\'s readers and its workspace, and only that project\'s, addressing each by an id whatever it carries', async () => {
+    files.set(IDENTITY_FILE, JSON.stringify({ clientId: 'cid', clientSecret: 'cs', orgId: 'org/1 #' }));
+    post.mockResolvedValue({ data: { accessToken: 'tok' } });
+    get.mockImplementation(async (url: string) => {
+      if (url.includes('/identity-memberships')) return { data: { identityMemberships: [
+        { identity: { id: 'id/1?', name: 'reader-p1-0000abcd' } },
+        { identity: { id: 'id2', name: 'reader-p10-0000abcd' } },
+        { identity: { name: 'reader-p1-0000ffff' } },
+      ] } };
+      return { data: { workspaces: [{ id: 'ws/9', name: 'provisioning-p1' }, { id: 'ws10', name: 'provisioning-p10' }] } };
+    });
+    del.mockResolvedValue({ data: {} });
+
+    expect(await service.removeProject('p1')).toEqual({ workspace: true, readers: 1 });
+
+    expect(get.mock.calls.map(([url]) => String(url))).toEqual([
+      'http://vault:8080/api/v2/organizations/org%2F1%20%23/identity-memberships',
+      'http://vault:8080/api/v1/workspace',
+    ]);
+    expect(del.mock.calls.map(([url]) => String(url))).toEqual([
+      'http://vault:8080/api/v1/identities/id%2F1%3F',
+      'http://vault:8080/api/v1/workspace/ws%2F9',
+    ]);
+    expect(del.mock.calls[0]?.[1]).toMatchObject({ headers: { Authorization: 'Bearer tok' } });
+  });
+
+  it('removes nothing more of a project Infisical holds no workspace for, and says so', async () => {
+    post.mockResolvedValue({ data: { accessToken: 'tok' } });
+    get.mockImplementation(async (url: string) => (url.includes('/identity-memberships')
+      ? { data: { identityMemberships: [] } }
+      : { data: { workspaces: [{ id: 'ws10', name: 'provisioning-p10' }] } }));
+
+    expect(await service.removeProject('p1')).toEqual({ workspace: false, readers: 0 });
+    expect(del).not.toHaveBeenCalled();
+  });
+
   it('names the request Infisical refused and what it said, never only the status', async () => {
     post.mockResolvedValueOnce({ data: { accessToken: 'tok' } });
     workspaceFound();
