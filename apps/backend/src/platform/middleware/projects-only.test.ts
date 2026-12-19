@@ -2,17 +2,18 @@ import { Router } from 'express';
 import { describe, expect, it } from 'vitest';
 import { routesInProcess } from '../testing/routes.js';
 import { projectsOnly } from './projects-only.js';
+import type { HarnessUser } from '../routes/test-harness.js';
 
 const OWNER = { id: 'ann', email: 'ann@example.com' };
 const OTHER = { id: 'bo', email: 'bo@example.com' };
 
-const koala = async (user: typeof OWNER) => routesInProcess({
+const koala = async (user: HarnessUser) => routesInProcess({
   prefix: '/api',
   user,
   claims: { role: 'instance', instanceOwnerId: 'ann' },
   router: () => {
     const router = Router();
-    router.use(projectsOnly([{ path: '/auth', under: true }, { method: 'GET', path: '/projects/:id/runs' }]));
+    router.use(projectsOnly([{ path: '/auth', under: true }, { method: 'GET', path: '/projects/:id/runs' }], 'ann'));
     router.get('/auth/me', (_req, res) => { res.json({ me: true }); });
     router.post('/auth/logout', (_req, res) => { res.json({ out: true }); });
     router.get('/projects/:id/runs', (_req, res) => { res.json([]); });
@@ -47,5 +48,13 @@ describe('a Koala for anyone signed in who is not its owner', () => {
     const owner = await koala(OWNER);
     expect((await owner.post('/api/conversations', {})).status).toBe(201);
     expect((await owner.post('/api/projects/p1/runs', {})).status).toBe(201);
+  });
+
+  it('leaves every address to a space of its owner, where a check runs as them, and to no space of anyone else', async () => {
+    const space = await koala({ id: 'check-space', email: 'check-space@koala.invalid', space: { person: 'ann', checkRunId: 'run-1', scenarioId: 'hello' } });
+    expect((await space.post('/api/conversations', {})).status).toBe(201);
+    const othersSpace = await koala({ id: 'bo-space', email: 'bo-space@koala.invalid', space: { person: 'bo', checkRunId: 'run-2', scenarioId: 'hello' } });
+    const refused = await othersSpace.post('/api/conversations', {});
+    expect([refused.status, refused.data]).toEqual(REFUSED);
   });
 });

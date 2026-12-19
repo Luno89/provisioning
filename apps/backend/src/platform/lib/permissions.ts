@@ -63,7 +63,7 @@ export interface Actions {
 export type ResourceKind = keyof Actions;
 
 export type Resource =
-  | { kind: 'install' }
+  | { kind: 'install'; ownerId?: string | undefined }
   | { kind: 'instance-settings' }
   | { kind: 'koala'; ownerId: string | undefined }
   | { kind: 'account'; id: string }
@@ -95,7 +95,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
     'open-platform-namespaces': OPERATOR('Only the operator of this server can open the platform\'s own namespaces.'),
     'see-platform-dependencies': { who: ['operator', 'instance-owner'], hidden: false, said: 'Only whoever runs this Koala sees whether the services it depends on answer.' },
     'set-up-again': { who: ['operator', 'instance-owner'], hidden: false, said: 'Only whoever runs this Koala sets it up again.' },
-    use: { who: ['operator', 'instance-owner'], hidden: false, said: 'Only the owner of this Koala uses it beyond the projects they share.' },
+    use: { who: ['operator', 'instance-owner', 'owners-space'], hidden: false, said: 'Only the owner of this Koala uses it beyond the projects they share.' },
   },
   'instance-settings': {
     change: { who: ['instance-owner'], hidden: false, said: 'Only the owner of this instance changes its settings.' },
@@ -152,6 +152,7 @@ export type Decision = { allowed: true } | { allowed: false; status: 403 | 404; 
 
 const ownerOf = (resource: Resource): string | undefined => {
   switch (resource.kind) {
+    case 'install':
     case 'cluster':
     case 'koala':
     case 'deployment':

@@ -366,7 +366,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { requireOperator } = auth;
 
   app.use('/api', auth.requireAuth);
-  if (signsInThroughRoot(role.role)) app.use('/api', projectsOnly(COLLABORATOR_REACHES));
+  if (role.instance) app.use('/api', projectsOnly(COLLABORATOR_REACHES, role.instance.ownerId));
   const jsonParsers = { signedIn: express.json({ limit: JSON_LIMITS.signedIn }), signedOut: express.json({ limit: JSON_LIMITS.signedOut }) };
   app.use((req, res, next) => jsonParsers[jsonLimitFor(req.path, Boolean((req as { user?: unknown }).user))](req, res, next));
   refuseWorkOfDeletingProjects(tenant, db);

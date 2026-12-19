@@ -29,7 +29,7 @@ async function annsKoala() {
   const order = mock<GroveOrderService>();
   const routes = await routesInProcess({
     prefix: '/api', db, user: collaboratorOn('p1'), claims: { role: 'instance', instanceOwnerId: 'ann' },
-    router: () => Router().use(projectsOnly(COLLABORATOR_REACHES))
+    router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'ann'))
       .use('/trees', treesRouter({ db, workspaces: mock<Pick<TreeWorkspaces, 'state' | 'release'>>(), runs, deletion, order, home: mock<Pick<TreeHomeService, 'home'>>(), models: mock<Pick<TreeModelsService, 'view' | 'set'>>() }))
       .use('/branches', branchesRouter({ db: db.projects, deletion, order }))
       .use('/leaves', leavesRouter({ db: db.projects, runs, deletion })),

@@ -17,11 +17,11 @@ function reaches(entry: Reachable, method: string, path: string): boolean {
   return pattern.every((segment, at) => segment.startsWith(':') || segment === asked[at]);
 }
 
-export function projectsOnly(reachable: readonly Reachable[]): RequestHandler {
+export function projectsOnly(reachable: readonly Reachable[], ownerId: string): RequestHandler {
   return (req, res, next) => {
     const principal = (req as { principal?: Principal }).principal;
     if (!principal || reachable.some((entry) => reaches(entry, req.method, req.path))) return next();
-    const decision = authorize(principal, 'use', { kind: 'install' });
+    const decision = authorize(principal, 'use', { kind: 'install', ownerId });
     if (!decision.allowed) return res.status(decision.status).json({ error: decision.error });
     return next();
   };

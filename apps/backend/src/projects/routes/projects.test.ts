@@ -63,7 +63,7 @@ describe('the owner\'s Koala, for someone the owner put on one project', () => {
     await db.releases.savePipelineRunInfo(run());
     const koala = await routesInProcess({
       prefix: '/api', db, user: COLLABORATOR, claims: { role: 'instance', instanceOwnerId: 'ann' },
-      router: () => Router().use(projectsOnly(COLLABORATOR_REACHES)).use('/projects', router),
+      router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'ann')).use('/projects', router),
     });
     expect(((await koala.get('/api/projects')).data as ProjectMetadata[]).map((entry) => entry.id)).toEqual(['proj-1']);
     expect((await koala.get('/api/projects/proj-1/runs')).status).toBe(200);
