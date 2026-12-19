@@ -56,14 +56,15 @@ export async function servedBrowserSockets(
   signedIn: (cookie: string | undefined) => Awaited<ReturnType<SocketAuth['sessionOf']>>,
   ownerId: string,
   closers: Array<() => Promise<void> | void>,
+  seen: Partial<Pick<SocketsWiringDeps, 'clusters' | 'apps'>> = {},
 ): Promise<{ io: SocketServer; url: string }> {
   const served = await servedAgentSockets({
     db, payloadKey: BROWSER_KEYS.payload, dataKey: BROWSER_KEYS.data,
     role: { role: 'instance', instance: { id: 'inst-1', ownerId, rootUrl: 'http://root.test' } },
     auth: socketAuth({ signedIn }),
     machines: onlineMachines(db.machines),
-    clusters: { access: {}, getById: async () => undefined } as never,
-    apps: { getById: async () => undefined } as never,
+    clusters: seen.clusters ?? ({ access: {}, getById: async () => undefined } as never),
+    apps: seen.apps ?? ({ getById: async () => undefined } as never),
   });
   closers.push(served.close);
   return { io: served.io, url: served.url };
@@ -91,6 +92,13 @@ export function closedAfterEach(): Array<() => Promise<void> | void> {
 
 export async function connectedSocket(url: string, closers: Array<() => Promise<void> | void>, auth?: Record<string, unknown>): Promise<Socket> {
   const socket = connect(url, { ...(auth ? { auth } : {}), transports: ['websocket'], reconnection: false, forceNew: true });
+  closers.push(async () => { socket.close(); });
+  await new Promise<void>((resolve, reject) => { socket.once('connect', () => resolve()); socket.once('connect_error', reject); });
+  return socket;
+}
+
+export async function browserSocket(url: string, cookie: string, closers: Array<() => Promise<void> | void>): Promise<Socket> {
+  const socket = connect(url, { extraHeaders: { cookie }, transports: ['websocket'], reconnection: false, forceNew: true });
   closers.push(async () => { socket.close(); });
   await new Promise<void>((resolve, reject) => { socket.once('connect', () => resolve()); socket.once('connect_error', reject); });
   return socket;

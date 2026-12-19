@@ -298,6 +298,18 @@ describe('signing out of a Koala', () => {
     expect(authApi.signInPlace).not.toHaveBeenCalled();
   });
 
+  it('signs out at root someone who opened an invite for another address and chose to sign out', async () => {
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue({ projectName: 'Shop', inviterEmail: 'ann@example.com', email: 'bo@example.com', state: 'open' });
+    show();
+    act(() => { router.history.push('/join?code=abc'); });
+    expect(await screen.findByText('This invite is for bo@example.com, and you are signed in as u@example.com.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('Signing you out of Koala…')).toBeInTheDocument();
+    expect(assign.mock.calls).toEqual([[END]]);
+    act(() => { router.history.push('/'); });
+  });
+
   it('asks a signed-in person to sign in again when root wants a fresh sign-in, and goes nowhere by itself', async () => {
     window.history.replaceState({}, '', `/?resume=${encodeURIComponent('/oidc/interaction/u1')}&again=1`);
     show();

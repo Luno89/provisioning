@@ -1,11 +1,10 @@
-import { io as connect } from 'socket.io-client';
 import { describe, expect, it } from 'vitest';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import type { Claim, Principal } from '../../platform/lib/permissions.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, notifyConversationMessage, notifyConversationNotice, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
-import { closedAfterEach, servedBrowserSockets } from '../testing/wiring-world.js';
+import { browserSocket, closedAfterEach, servedBrowserSockets } from '../testing/wiring-world.js';
 
 const fresh = await emptiedEachTime();
 const closers = closedAfterEach();
@@ -29,8 +28,7 @@ const koalaServing = (db: MongoDB) => servedBrowserSockets(db, (cookie) => {
 const LAST = 'everyone, last';
 
 async function browserOf(url: string, cookie: string): Promise<{ heard: string[]; done: Promise<void> }> {
-  const socket = connect(url, { extraHeaders: { cookie }, transports: ['websocket'], reconnection: false, forceNew: true });
-  closers.push(() => { socket.close(); });
+  const socket = await browserSocket(url, cookie, closers);
   const heard: string[] = [];
   const done = new Promise<void>((ended) => {
     for (const event of [CONVERSATION_MESSAGE, CONVERSATION_NOTICE]) socket.on(event, ({ conversationId }: { conversationId: string }) => { heard.push(`${event} ${conversationId}`); });
@@ -39,7 +37,6 @@ async function browserOf(url: string, cookie: string): Promise<{ heard: string[]
       else heard.push(what);
     });
   });
-  await new Promise<void>((resolve, reject) => { socket.once('connect', () => resolve()); socket.once('connect_error', reject); });
   return { heard, done };
 }
 

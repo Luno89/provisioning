@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
@@ -41,6 +41,7 @@ vi.mock('../api/mcp', async (orig) => ({
 vi.mock('../../files/api/files', async (orig) => ({
   ...(await orig<typeof filesApi>()),
   listStoredFiles: vi.fn().mockResolvedValue([{ name: 'notes.txt', path: 'notes.txt', type: 'file', size: 4 }]),
+  uploadStoredFile: vi.fn(),
 }));
 
 vi.mock('../api/auto-mode', async (orig) => ({
@@ -345,6 +346,24 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
       { type: 'run.finished', outcome: 'ok' },
     );
     await waitFor(() => expect(screen.getByText('Hello world')).toBeInTheDocument());
+  });
+
+  it('keeps a file attached in a project\'s chat among that project\'s files, named for it on the message sent', async () => {
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop' }] as never);
+    vi.mocked(filesApi.uploadStoredFile).mockResolvedValue({ id: 'f-1' } as never);
+    renderWithProviders(<ChatSurface conversationId="c1" binding={{ projectId: 'p1' }} />);
+    await waitFor(() => expect(projectsApi.listProjects).toHaveBeenCalled());
+    await act(async () => { await vi.mocked(projectsApi.listProjects).mock.results[0]!.value; });
+
+    fireEvent.change(screen.getByLabelText('Files to attach'), { target: { files: [new File(['menu'], 'menu.txt', { type: 'text/plain' })] } });
+    await waitFor(() => expect(filesApi.uploadStoredFile).toHaveBeenCalled());
+    expect(vi.mocked(filesApi.uploadStoredFile).mock.calls[0]!.slice(0, 2)).toEqual([{ kind: 'project', projectId: 'p1' }, 'chats/c1/menu.txt']);
+    fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'here is the menu' } });
+    await waitFor(() => expect(screen.getByRole('button', { name: /send/i })).toBeEnabled());
+    fireEvent.click(screen.getByRole('button', { name: /send/i }));
+
+    await waitForRunStarted();
+    expect(within(await screen.findByTestId('message-attachments')).getByRole('link', { name: /menu\.txt/ })).toHaveAttribute('title', 'chats/c1/menu.txt in Shop\'s files');
   });
 
   it('keeps a streaming run alive across an unmount and remount (navigating away and back)', async () => {

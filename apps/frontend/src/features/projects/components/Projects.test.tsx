@@ -15,11 +15,30 @@ vi.mock('../api/grove.js', async (importOriginal) => ({
 }))
 
 vi.mock('./ProjectList.js', () => ({
-  ProjectList: ({ onOpenTree, onOpenProject, making }: { onOpenTree: (id: string) => void; onOpenProject: (id: string) => void; making?: { onNewProject: () => void } }) => (
+  ProjectList: ({ onOpenTree, onOpenProject, making }: { onOpenTree: (id: string) => void; onOpenProject: (id: string) => void; making?: { onNewTree: () => void; onNewProject: () => void } }) => (
     <div data-testid="project-list">
       <button onClick={() => onOpenTree('tree-1')}>open-tree-1</button>
       <button onClick={() => onOpenProject('proj-1')}>open-proj-1</button>
+      {making && <button onClick={making.onNewTree}>new-tree</button>}
       {making && <button onClick={making.onNewProject}>new-project</button>}
+    </div>
+  ),
+}))
+
+vi.mock('./NewTreeDialog.js', () => ({
+  default: ({ onClose, onCreated }: { onClose: () => void; onCreated: (id?: string) => void }) => (
+    <div role="dialog" aria-label="New tree">
+      <button type="button" onClick={() => onCreated('tree-7')}>plant-tree-7</button>
+      <button type="button" onClick={onClose}>close-tree</button>
+    </div>
+  ),
+}))
+
+vi.mock('./NewProjectDialog.js', () => ({
+  NewProjectDialog: ({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) => (
+    <div role="dialog" aria-label="New project">
+      <button type="button" onClick={() => onCreated('proj-7')}>register-proj-7</button>
+      <button type="button" onClick={onClose}>close-project</button>
     </div>
   ),
 }))
@@ -221,6 +240,29 @@ describe('Projects component routing and hash synchronization', () => {
 
     expect(window.location.hash).toBe('#/projects')
     expect(await screen.findByTestId('project-list')).toBeInTheDocument()
+  })
+
+  it('opens the new tree dialog from the list, and the tree it planted once made', async () => {
+    window.location.hash = '#/projects'
+    renderProjects()
+
+    fireEvent.click(screen.getByText('new-tree'))
+    fireEvent.click(screen.getByText('plant-tree-7'))
+
+    expect(screen.queryByRole('dialog', { name: 'New tree' })).toBeNull()
+    expect(window.location.hash).toBe('#/projects/tree/tree-7')
+  })
+
+  it('opens the new project dialog from the list, and closes it when the person closes it', () => {
+    window.location.hash = '#/projects'
+    renderProjects()
+
+    fireEvent.click(screen.getByText('new-project'))
+    expect(screen.getByRole('dialog', { name: 'New project' })).toBeInTheDocument()
+    fireEvent.click(screen.getByText('close-project'))
+
+    expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull()
+    expect(window.location.hash).toBe('#/projects')
   })
 
   it('navigates to workspace when ProjectList triggers openTree', async () => {

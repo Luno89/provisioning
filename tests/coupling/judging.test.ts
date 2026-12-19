@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { freshPlaces } from '../lib/fresh-places.js';
 import { HELP, ran, SAVE, SAVE_CALLS_HELP, STORE, STORE_INSERTS, unit } from './code-fixture.js';
 import type { Graph } from './graph.js';
-import { foldedSaid, foldStaged, judgeWith, NO_EVIDENCE, type Evidence } from './judging.js';
+import { foldedSaid, foldStaged, judgeWith, liveProofSaid, NO_EVIDENCE, type Evidence } from './judging.js';
 import { proofsIn } from './proof-store.js';
 import { writeRan } from './ran-record.js';
 import { RUN_ENDED, runTag } from './staged.js';
@@ -124,5 +124,19 @@ describe('the runs staged since the last judging', () => {
       '2 test files their run never said passed or failed (the run was stopped), kept as not passed: a.test.ts, b.test.ts',
     ]);
     expect(foldedSaid({ runs: 1, ended: 1, unfinished: [], going: [], neverEnded: [] })).toEqual([]);
+  });
+});
+
+describe('what the kept proofs hold of the live suites', () => {
+  const run = (test: string, layer: 'unit' | 'vm') => ({ test, layer, units: [], links: [] });
+
+  it('says when no live suite has kept a proof, so code only the live suites run counts as untested until the soak runs measured', () => {
+    expect(liveProofSaid([run('save.test.ts', 'unit')], '/repo/.git/koala-coupling/proofs')).toEqual([
+      'no live suite has kept a proof in /repo/.git/koala-coupling/proofs, so code only the live suites run counts as no test running it until the soak runs them measured (COUPLING_LIVE=1)',
+    ]);
+  });
+
+  it('says nothing once a live suite has kept one', () => {
+    expect(liveProofSaid([run('save.test.ts', 'unit'), run('tests/v1-live.ts', 'vm')], '/repo/.git/koala-coupling/proofs')).toEqual([]);
   });
 });

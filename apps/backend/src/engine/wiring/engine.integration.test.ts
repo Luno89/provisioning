@@ -66,6 +66,14 @@ describe('the engine as an instance wires it, for its owner', () => {
     expect(saved.body.agent).toMatchObject({ slug: 'scout', mine: true });
   });
 
+  it('a run that attaches a file the owner does not keep is refused, naming the file, and starts nothing', async () => {
+    const at = roles.instance.url;
+    const refused = await call<{ error: string }>(`${at}/api/engine/runs`, { method: 'POST', cookie: session, body: { agent: 'koala', message: 'Read this.', attachments: [{ fileId: 'not-a-kept-file' }] } });
+
+    expect(refused.status, JSON.stringify(refused.body)).toBe(400);
+    expect(refused.body.error).toBe('not-a-kept-file is not a file you keep');
+  });
+
   it('a run waiting for the owner\'s answer shows on Running as waiting for it, and leaves once they answer', async () => {
     const at = roles.instance.url;
     const procedure = await call(`${at}/api/procedures/${ASKS_A_PERSON.id}`, { method: 'PUT', cookie: session, body: ASKS_A_PERSON });

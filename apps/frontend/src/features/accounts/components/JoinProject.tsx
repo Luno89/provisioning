@@ -17,12 +17,12 @@ const sameAddress = (a: string, b: string): boolean => a.trim().toLowerCase() ==
 
 const button = 'rounded-md border border-[var(--bark-600)] px-3 py-1.5 text-[13px] text-slate-200 hover:bg-[var(--bark-700)] disabled:opacity-50'
 
-export function JoinProject({ code, user, onSignIn, onSignOut }: {
-  code: string
-  user: { id: string; email: string } | null
-  onSignIn: () => void
-  onSignOut: () => void
-}) {
+type JoinViewer =
+  | { user: null; onSignIn: () => void }
+  | { user: { id: string; email: string }; onSignOut: () => void }
+
+export function JoinProject(props: { code: string } & JoinViewer) {
+  const { code, user } = props
   const invitation = useQuery({ queryKey: joinKeys.invitation(code), queryFn: () => getInvitation(code) })
   const join = useMutation({ mutationFn: () => joinProject(code), onSuccess: () => { forgetJoin() } })
 
@@ -39,7 +39,8 @@ export function JoinProject({ code, user, onSignIn, onSignOut }: {
     const spentOnTheirAccount = invited.state === 'used' && user !== null && sameAddress(invited.email, user.email)
     if (invited.state !== 'open' && !spentOnTheirAccount) return <>{intro}<p role="alert" className="text-[13px] text-amber-200">{ENDED[invited.state]}</p></>
     if (join.data) return <>{intro}<a href={openProjectUrl(join.data.projectId)} className="inline-block rounded-md bg-[var(--leaf-stem)] px-3 py-1.5 text-[13px] font-medium text-white">Open {join.data.projectName}</a></>
-    if (!user) {
+    if (props.user === null) {
+      const { onSignIn } = props
       return (
         <>
           {intro}
@@ -47,12 +48,12 @@ export function JoinProject({ code, user, onSignIn, onSignOut }: {
         </>
       )
     }
-    if (!sameAddress(invited.email, user.email)) {
+    if (!sameAddress(invited.email, props.user.email)) {
       return (
         <>
           {intro}
-          <p className="text-[13px] text-amber-200">This invite is for {invited.email}, and you are signed in as {user.email}.</p>
-          <button type="button" className={button} onClick={onSignOut}>Sign out</button>
+          <p className="text-[13px] text-amber-200">This invite is for {invited.email}, and you are signed in as {props.user.email}.</p>
+          <button type="button" className={button} onClick={props.onSignOut}>Sign out</button>
         </>
       )
     }
