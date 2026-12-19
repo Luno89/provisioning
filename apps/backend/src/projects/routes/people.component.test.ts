@@ -1,36 +1,21 @@
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
-import express from 'express';
 import { mock } from 'vitest-mock-extended';
 import { afterEach, describe, expect, it } from 'vitest';
-import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
-import { peopleAtRoot, type PeopleAtRoot } from '../../accounts/testing/project-people.js';
-import { instancesRouter } from '../../instances/routes/instances.js';
-import type { InstanceService } from '../../instances/services/InstanceService.js';
 import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import { projectPeopleRouter } from './people.js';
 import { createProjectDeletionActivities, type ProjectArchive, type ProjectRemovalSteps, type ProjectWork } from '../../activities/DeleteProjectActivities.js';
 import { DependencyDownError } from '../../platform/index.js';
+import { rootServingPeople, type RootServingPeople } from '../testing/root-people.js';
 
 const OWNER = { id: 'ann', email: 'ann@example.com' };
 const COLLABORATOR = { id: 'bo', email: 'bo@example.com' };
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of closers.splice(0)) await close(); });
 
-async function rootServing(): Promise<{ url: string; sent: PeopleAtRoot['sent'] }> {
-  const rootDb = memoryDatabase();
-  await rootDb.accounts.saveUser({ ...OWNER, twoFactorEnabled: false, createdAt: 't', emailVerified: true });
-  const { people, sent } = peopleAtRoot(rootDb);
-  const instances = mock<Pick<InstanceService, 'ownerOf'>>();
-  instances.ownerOf.calledWith('inst-ann', 'service-token').mockResolvedValue({ ok: true, value: { ownerId: 'ann' } });
-  const app = express();
-  app.use(express.json());
-  app.use('/api/instances', instancesRouter({ instances: instances as never, chart: async () => '', people }));
-  const server = http.createServer(app);
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
-  closers.push(() => new Promise<void>((done) => { server.close(() => done()); }));
-  return { url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, sent };
+async function rootServing(): Promise<RootServingPeople> {
+  const root = await rootServingPeople(OWNER);
+  closers.push(root.close);
+  return root;
 }
 
 async function koala(rootUrl: string, user = OWNER) {

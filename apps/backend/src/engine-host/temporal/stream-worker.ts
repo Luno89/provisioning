@@ -8,6 +8,7 @@ import type { PlatformKeys } from '../../platform/index.js';
 import { connectTemporalWorker } from '../../platform/lib/temporal-connection.js';
 import type { TemporalPlace } from '@koala/engine-core/temporal-dial';
 import { givenDeletingMarks } from '../../platform/lib/temporal-client.js';
+import { PROJECT_PEOPLE_CHANGED } from '../../instances/index.js';
 import { TurnLogWriter, type TurnLogEntry } from '../../engine/index.js';
 import { PROJECT_DELETION, ProjectDeletionNotices, type ProjectDeletionEvent, type ProjectDeletionNoticesDeps } from '../../projects/index.js';
 
@@ -34,6 +35,12 @@ export const GROVE_CHANGED = 'grove-changed';
 export const notifyGroveChanged = (io: SocketLike) => (ownerId: string): void => {
   io.to(userRoom(ownerId)).emit(GROVE_CHANGED, {});
   io.to(collaboratorsRoom(ownerId)).emit(GROVE_CHANGED, {});
+};
+
+export { PROJECT_PEOPLE_CHANGED };
+
+export const notifyPeopleChanged = (io: SocketLike) => (ownerId: string): void => {
+  io.to(userRoom(ownerId)).emit(PROJECT_PEOPLE_CHANGED, {});
 };
 
 export const CONVERSATION_MESSAGE = 'conversation-message';

@@ -40,6 +40,7 @@ const localTarget = (deviceId: string, path: string | undefined, egress: unknown
 });
 
 const BUILD_ACTIONS = ['build', 'promote'] as const;
+const PROJECT_ACTIONS = ['propose', 'change', 'invite', 'build', 'promote', 'see-secrets', 'see-env'] as const;
 
 const idOf = (req: Request): string => String(req.params.id ?? '');
 
@@ -85,11 +86,13 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
 
   router.get('/', asyncRoute(async (req, res) => {
     const projects = await db.projects.getProjects();
-    const mine = projects.filter((p) => !p.removal && allowed(principalFrom(req), 'see', { kind: 'project', id: p.id, ownerId: p.ownerId }));
+    const principal = principalFrom(req);
+    const mine = projects.filter((p) => !p.removal && allowed(principal, 'see', { kind: 'project', id: p.id, ownerId: p.ownerId }));
     const [runs, deployments] = await Promise.all([db.releases.getPipelineRuns(), db.infrastructure.getDeployments()]);
     res.json(mine.map((p) => ({
       ...p,
       ...rollupProjectStatus(p, runs, deploymentForProject(p, deployments)),
+      can: PROJECT_ACTIONS.filter((action) => allowed(principal, action, { kind: 'project', id: p.id, ownerId: p.ownerId })),
     })));
   }));
 

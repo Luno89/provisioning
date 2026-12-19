@@ -84,6 +84,15 @@ describe('listing projects', () => {
     expect(listed.map((entry) => entry.id)).toEqual(['proj-1']);
   });
 
+  it('says on each project what the person may do with it, as the routes that do it decide', async () => {
+    const mine = await setUp();
+    await mine.db.projects.saveProjectInfo(project);
+    expect(((await mine.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['propose', 'change', 'invite', 'build', 'promote', 'see-secrets', 'see-env']);
+    const theirs = await setUp(true, COLLABORATOR);
+    await theirs.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
+    expect(((await theirs.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual([]);
+  });
+
   it('leaves out a project the moment its deletion is asked for, and one kept under Deleted projects', async () => {
     const { db, routes } = await setUp();
     await db.projects.saveProjectInfo(project);

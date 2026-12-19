@@ -17,7 +17,10 @@ export interface ProjectListProject {
   autoDeployOnBuild?: boolean
   executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string }
   executionApproval?: 'plan' | 'auto'
+  can?: readonly ProjectAction[]
 }
+
+export type ProjectAction = 'propose' | 'change' | 'invite' | 'build' | 'promote' | 'see-secrets' | 'see-env'
 
 export interface ProjectRow {
   id: string

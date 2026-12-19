@@ -1,4 +1,7 @@
+import { afterAll } from 'vitest'
 import type { Client, WorkflowHandle } from '@temporalio/client'
+import { projectPeopleRouter } from '../../../../backend/src/projects/routes/people'
+import { rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
 import { WorkflowNotFoundError } from '@temporalio/common'
 import type { ProjectMetadata } from '../../../../backend/src/platform/lib/types'
 import { projectReachIn, type ProjectReach } from '../../../../backend/src/projects/lib/project-reach'
@@ -154,6 +157,7 @@ export interface ProjectsSide {
   agents: ReturnType<typeof directoryFromDatabase>
   channels: ProjectChannelService
   projectReach: ProjectReach
+  root: RootServingPeople
 }
 
 export async function projectsOf(site: Site): Promise<ProjectsSide> {
@@ -216,6 +220,9 @@ export async function projectsOf(site: Site): Promise<ProjectsSide> {
   const projectRepos = outsideThisTier<ProjectRepoService>('Gitea')
   api.use('/projects', projectsRouter({ db, projectRepoService: projectRepos, temporalBridge: bridge, projectReach, giteaService: gitea, clusterService: clusters, removal, channels }))
   api.use('/items', itemChatsRouter({ items: itemChats }))
+  const root = await rootServingPeople()
+  afterAll(() => root.close())
+  api.use('/projects', projectPeopleRouter({ db, people: root.koala() }))
   api.use('/projects', projectChannelRouter({
     channels,
     conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),
@@ -266,7 +273,7 @@ export async function projectsOf(site: Site): Promise<ProjectsSide> {
     ownNamespaces: ownNamespacesFrom(db.infrastructure),
   }))
   api.use('/secret-requests', secretRequestsRouter({ secrets: new SecretRequestService({ store: db.projects, vault: outsideThisTier('Infisical') }) }))
-  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, projectReach }
+  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, projectReach, root }
 }
 
 export interface ReleasesSide {
