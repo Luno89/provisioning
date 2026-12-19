@@ -121,6 +121,7 @@ export function mountEngine({ api, db }: Site): EngineSite {
 
   api.use('/engine', engineRouter({
     runs,
+    conversations: () => db.engine.getConversations(),
     registry,
     approvals: new ApprovalService({ store: db.engine, runs, autoMode }),
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
@@ -172,7 +173,7 @@ export function mountEngine({ api, db }: Site): EngineSite {
       unseal: (sealed) => decryptValue(sealed, DATA_KEY),
     }),
   }))
-  api.use('/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit) } }))
+  api.use('/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) } }))
   api.use('/documents', documentsRouter({
     documents: new DocumentService({
       repoFor: createWorkspaceRepoResolver({ trees: () => db.projects.getTrees(), projects: () => db.projects.getProjects(), accountOf: async (ownerId) => (await db.projects.getGiteaAccount(ownerId))?.username }),

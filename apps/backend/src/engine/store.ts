@@ -8,7 +8,7 @@ import type { Collection, Db } from 'mongodb';
 import type { Conversation, ConversationMessage } from './lib/conversations.js';
 import type { PersonaRecord as EnginePersona, ToolDefinition as EngineTool, GrantKind, ToolGrant, WorkspaceDependency } from '@koala/agent-engine';
 import type { ExtensionSettings } from './lib/extension-settings.js';
-import { MARK_MESSAGE_CHARS, type RunMark, TURN_LOG_RETENTION_SECONDS, type TurnLogEntry } from './lib/turn-log.js';
+import { MARK_MESSAGE_CHARS, type RunMark, TURN_LOG_RETENTION_SECONDS, type TurnLogEntry, type TurnPlace } from './lib/turn-log.js';
 import type { McpServerRecord } from './lib/mcp-servers.js';
 import { type McpToolHint, hintKey } from './lib/mcp-tool-hints.js';
 import { type ProcedureSource, procedureKey } from './lib/procedure-source.js';
@@ -31,7 +31,8 @@ export interface EngineStore extends AreaStore {
   bindConversation(ownerId: string, conversationId: string, binding: { treeId: string; projectId?: string | undefined }, tx?: Tx): Promise<boolean>;
   appendNotice(ownerId: string, conversationId: string, message: ConversationMessage): Promise<boolean>;
   appendMessage(ownerId: string, conversationId: string, message: ConversationMessage): Promise<boolean>;
-  ownsRun(ownerId: string, runId: string): Promise<boolean>;
+  whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined>;
+  turnPlace(turnId: string): Promise<TurnPlace | undefined>;
   runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined>;
   saveConversation(conversation: Conversation): Promise<void>;
   deleteConversation(id: string): Promise<void>;
@@ -236,6 +237,7 @@ export class MongoEngineStore implements EngineStore {
     await this.turnLogs.createIndex({ turnId: 1, seq: 1 }, { unique: true });
     await this.turnLogs.createIndex({ at: 1 }, { expireAfterSeconds: TURN_LOG_RETENTION_SECONDS });
     await this.turnLogs.createIndex({ ownerId: 1, seq: 1, at: -1 });
+    await this.turnLogs.createIndex({ 'events.runId': 1 });
     await this.toolGrants.createIndex({ ownerId: 1, agent: 1 });
     await this.runEffort.createIndex({ ownerId: 1, procedureId: 1, modelKey: 1, finishedAt: -1 });
     await this.runGrants.createIndex({ personId: 1, state: 1 });
@@ -413,8 +415,19 @@ export class MongoEngineStore implements EngineStore {
     return result.modifiedCount > 0;
   }
 
-  async ownsRun(ownerId: string, runId: string): Promise<boolean> {
-    return (await this.turnLogs.countDocuments({ ownerId, $or: [{ turnId: runId }, { 'events.runId': runId }] }, { limit: 1 })) > 0;
+  async turnPlace(turnId: string): Promise<TurnPlace | undefined> {
+    const grant = await this.runGrants.findOne({ runId: turnId }, { projection: { ownerId: 1, scope: 1 } }) as { ownerId?: string; scope?: { conversationId?: string } } | null;
+    if (!grant?.ownerId) return undefined;
+    const conversationId = grant.scope?.conversationId;
+    const conversation = conversationId ? await this.conversations.findOne({ _id: conversationId, ownerId: grant.ownerId }, { projection: { projectId: 1 } }) as { projectId?: string } | null : null;
+    return { ownerId: grant.ownerId, ...(conversationId ? { conversationId } : {}), ...(conversation?.projectId ? { projectId: conversation.projectId } : {}) };
+  }
+
+  async whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined> {
+    const turn = await this.turnLogs.findOne({ $or: [{ turnId: runId }, { 'events.runId': runId }] }, { projection: { ownerId: 1, turnId: 1 } }) as { ownerId?: string; turnId?: string } | null;
+    if (!turn?.ownerId || !turn.turnId) return undefined;
+    const grant = await this.runGrants.findOne({ runId: turn.turnId, ownerId: turn.ownerId }, { projection: { personId: 1 } }) as { personId?: string } | null;
+    return grant?.personId ? { ownerId: turn.ownerId, askerId: grant.personId } : undefined;
   }
 
   async runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined> {

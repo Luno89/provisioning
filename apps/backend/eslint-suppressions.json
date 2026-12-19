@@ -219,11 +219,6 @@
       "count": 1
     }
   },
-  "src/engine-host/temporal/stream-worker.ts": {
-    "failures/no-warn-and-carry-on": {
-      "count": 1
-    }
-  },
   "src/engine-host/tools/check-tools.ts": {
     "polling/no-polling": {
       "count": 1

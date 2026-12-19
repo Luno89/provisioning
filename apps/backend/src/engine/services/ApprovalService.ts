@@ -6,12 +6,14 @@ export interface ApprovalRequest {
   auto?: 'agent' | 'tree' | undefined;
 }
 
+const OWNERS_SETTINGS = 'allowing a tool for the whole chat and auto mode are the project owner\'s to set';
+
 export type ApprovalOutcome = 'sent' | 'not-yours' | 'no-such-conversation' | { refused: string };
 
 export class ApprovalService {
   constructor(private readonly deps: {
     store: {
-      ownsRun(ownerId: string, runId: string): Promise<boolean>;
+      whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined>;
       runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined>;
       allowToolInConversation(ownerId: string, conversationId: string, tool: string): Promise<boolean>;
     };
@@ -23,8 +25,11 @@ export class ApprovalService {
     treeOfRun?: ((turnId: string) => string | undefined) | undefined;
   }) {}
 
-  async approve(ownerId: string, runId: string, request: ApprovalRequest): Promise<ApprovalOutcome> {
-    if (!(await this.deps.store.ownsRun(ownerId, runId))) return 'not-yours';
+  async approve(personId: string, runId: string, request: ApprovalRequest): Promise<ApprovalOutcome> {
+    const run = await this.deps.store.whoseRun(runId);
+    if (run?.askerId !== personId) return 'not-yours';
+    const { ownerId } = run;
+    if (request.allowed && (request.conversation || request.auto) && personId !== ownerId) return { refused: OWNERS_SETTINGS };
     if (request.allowed && request.conversation) {
       if (!(await this.deps.store.allowToolInConversation(ownerId, request.conversation.id, request.conversation.tool))) return 'no-such-conversation';
     }
@@ -36,14 +41,15 @@ export class ApprovalService {
     return 'sent';
   }
 
-  async answer(ownerId: string, runId: string, nodeId: string, value: unknown): Promise<'sent' | 'not-yours'> {
-    if (!(await this.deps.store.ownsRun(ownerId, runId))) return 'not-yours';
+  async answer(personId: string, runId: string, nodeId: string, value: unknown): Promise<'sent' | 'not-yours'> {
+    if ((await this.deps.store.whoseRun(runId))?.askerId !== personId) return 'not-yours';
     await this.deps.runs.answer(runId, nodeId, value);
     return 'sent';
   }
 
-  async cancel(ownerId: string, runId: string, by?: string): Promise<'sent' | 'not-yours'> {
-    if (!(await this.deps.store.ownsRun(ownerId, runId))) return 'not-yours';
+  async cancel(personId: string, runId: string, by?: string): Promise<'sent' | 'not-yours'> {
+    const run = await this.deps.store.whoseRun(runId);
+    if (!run || (run.askerId !== personId && run.ownerId !== personId)) return 'not-yours';
     await this.deps.runs.cancel(runId, by);
     return 'sent';
   }

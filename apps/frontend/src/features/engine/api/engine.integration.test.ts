@@ -57,6 +57,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
   })
   api.use('/engine', engineRouter({
     runs,
+    conversations: () => db.engine.getConversations(),
     registry,
     approvals: new ApprovalService({ store: db.engine, runs }),
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },

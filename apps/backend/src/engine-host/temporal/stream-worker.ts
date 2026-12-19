@@ -1,4 +1,5 @@
 import type { Worker } from '@temporalio/worker';
+import { ignore } from '@koala/engine-core/failures';
 import { createWorker } from '@koala/engine-core/temporal';
 import { createEventBus, type EngineEvent, type EventBus } from '@koala/agent-engine';
 import { createStreamActivities, type StreamServices } from './activities.js';
@@ -9,7 +10,7 @@ import { connectTemporalWorker } from '../../platform/lib/temporal-connection.js
 import type { TemporalPlace } from '@koala/engine-core/temporal-dial';
 import { givenDeletingMarks } from '../../platform/lib/temporal-client.js';
 import { PROJECT_PEOPLE_CHANGED } from '../../instances/index.js';
-import { TurnLogWriter, type TurnLogEntry } from '../../engine/index.js';
+import { TurnLogWriter, type TurnLogEntry, type TurnPlace } from '../../engine/index.js';
 import { PROJECT_DELETION, ProjectDeletionNotices, type ProjectDeletionEvent, type ProjectDeletionNoticesDeps } from '../../projects/index.js';
 
 export interface SocketLike {
@@ -23,7 +24,7 @@ export const projectRoom = (projectId: string): string => `project:${projectId}`
 export interface StreamWorkerOptions {
   services: Omit<StreamServices, 'bus'>;
   io: SocketLike;
-  turnLogs: { appendTurnLog(entry: TurnLogEntry): Promise<void>; lastTurnLogSeq(turnId: string): Promise<number> };
+  turnLogs: { appendTurnLog(entry: TurnLogEntry): Promise<void>; lastTurnLogSeq(turnId: string): Promise<number>; turnPlace(turnId: string): Promise<TurnPlace | undefined> };
   deletions: Omit<ProjectDeletionNoticesDeps, 'emit'>;
   connection: { temporal: TemporalPlace; keys: Pick<PlatformKeys, 'temporal' | 'payload'> };
   taskQueue?: string | undefined;
@@ -59,18 +60,35 @@ export const notifyProjectDeletion = (io: SocketLike) => (ownerId: string, event
   io.to(projectRoom(event.projectId)).emit(PROJECT_DELETION, event);
 };
 
-export const notifyTurnLog =(io: SocketLike) => (entry: TurnLogEntry): void => {
-  const { ownerId, ...rest } = entry;
-  try {
-    io.to(userRoom(ownerId)).emit(TURN_LOG_CHANNEL, rest);
-  } catch (err) {
-    console.warn(`[turn-log] could not tell ${ownerId}'s browsers about turn ${entry.turnId}: ${(err as Error).message}`);
-  }
+const WRITTEN_FIRST = 'the entry is in the turn\'s log before any browser hears of it, and a browser that missed it reads the log when it opens the turn';
+
+const endsTurn =(entry: TurnLogEntry): boolean =>
+  entry.events.some((event) => event.runId === entry.turnId && (event.type === 'run.finished' || event.type === 'interrupted'));
+
+export const notifyTurnLog = (io: SocketLike, places: (turnId: string) => Promise<TurnPlace | undefined>) => {
+  const projects = new Map<string, Promise<string | undefined>>();
+  const tell = (room: string, rest: Omit<TurnLogEntry, 'ownerId'>): void => {
+    try {
+      io.to(room).emit(TURN_LOG_CHANNEL, rest);
+    } catch (err) {
+      ignore(WRITTEN_FIRST)(err);
+    }
+  };
+  return async (entry: TurnLogEntry): Promise<void> => {
+    const { ownerId, ...rest } = entry;
+    tell(userRoom(ownerId), rest);
+    const project = projects.get(entry.turnId) ?? places(entry.turnId).then((place) => place?.projectId, ignore(WRITTEN_FIRST));
+    projects.set(entry.turnId, project);
+    if (endsTurn(entry)) projects.delete(entry.turnId);
+    const projectId = await project;
+    if (projectId) tell(projectRoom(projectId), rest);
+  };
 };
 
 export function createTurnLogBus(options: Pick<StreamWorkerOptions, 'io' | 'turnLogs'>): EventBus {
   const bus = createEventBus({ retain: 0 });
-  const writer = new TurnLogWriter({ store: options.turnLogs, notify: notifyTurnLog(options.io) });
+  const notify = notifyTurnLog(options.io, (turnId) => options.turnLogs.turnPlace(turnId));
+  const writer = new TurnLogWriter({ store: options.turnLogs, notify: (entry) => { void notify(entry); } });
   bus.subscribe((event: EngineEvent) => writer.accept(event));
   return bus;
 }

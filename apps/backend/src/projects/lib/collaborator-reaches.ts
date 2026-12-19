@@ -17,4 +17,9 @@ export const COLLABORATOR_REACHES: readonly Reachable[] = [
   { method: 'GET', path: '/leaves' },
   { method: 'GET', path: '/conversations/:id' },
   { method: 'POST', path: '/conversations/:id/messages' },
+  { method: 'POST', path: '/engine/runs' },
+  { method: 'POST', path: '/engine/runs/:runId/answer' },
+  { method: 'POST', path: '/engine/runs/:runId/approve' },
+  { method: 'POST', path: '/engine/runs/:runId/cancel' },
+  { method: 'GET', path: '/turns/:turnId' },
 ];
