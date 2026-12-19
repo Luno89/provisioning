@@ -118,6 +118,15 @@ describe('an owner held back from their Koala', () => {
     expect(open.compareDocumentPosition(await screen.findByTestId('add-a-machine')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it('tells someone a Koala sent back, with no Koala of their own, that it did not let them in, and keeps adding a machine below', async () => {
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+    show();
+    act(() => { router.history.push('/projects-on?refused=1'); });
+    expect((await screen.findByRole('status')).textContent).toBe('That Koala did not let you in: you are not on any of its projects.');
+    expect(await screen.findByTestId('add-a-machine')).toBeInTheDocument();
+    act(() => { router.history.push('/'); });
+  });
+
   it('keeps someone with a Koala of their own at root to see the projects they are on, and sends them on from anywhere else', async () => {
     vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }] });
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false });

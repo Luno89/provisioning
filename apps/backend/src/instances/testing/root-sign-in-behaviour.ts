@@ -342,8 +342,7 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(early.landed.status).toBeGreaterThanOrEqual(400);
     await world.signIn.register();
     const stranger = await world.signInAs('u2');
-    expect(stranger.landed.status).toBe(403);
-    expect(await stranger.landed.text()).toMatch(/belongs to someone else/);
+    expect([stranger.landed.status, stranger.landed.headers.get('location')]).toEqual([302, `${world.root.url}/#/projects-on?refused=1`]);
     expect(await world.heldPerson(stranger.instanceJar)).toBeUndefined();
     expect((await world.whoami(stranger.instanceJar)).status).toBe(401);
   });
@@ -366,7 +365,8 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect((await world.whoami(instanceJar)).status).toBe(401);
     expect(await world.instanceDb.accounts.getUserById('u2')).toBeFalsy();
     const again = await world.signInAs('u2');
-    expect(again.landed.status).toBe(403);
+    expect([again.landed.status, again.landed.headers.get('location')]).toEqual([302, `${world.root.url}/#/projects-on?refused=1`]);
+    expect(await world.heldPerson(again.instanceJar)).toBeUndefined();
   });
 
   it('keeps someone here while they are on another project of this Koala, and forgets them once they are on none', async () => {

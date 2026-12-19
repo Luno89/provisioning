@@ -122,6 +122,13 @@ describe('signing in on an instance through root', () => {
     expect(answer.text).toContain('href="/api/auth/oidc/start"');
   });
 
+  it('sends a person root refused here, as on none of this Koala\'s projects, to root\'s list of the projects they are on, saying so', async () => {
+    const { signIn, router } = rig({ removalUrl: 'https://app.example.com/#/remove-account' });
+    signIn.callback.mockResolvedValue({ ok: false, status: 403, error: 'this instance belongs to someone else', notOnThisKoala: true });
+    const answer = await (await on(router)).get(`${prefix}/oidc/callback?error=access_denied`);
+    expect([answer.status, answer.headers.location, answer.headers['cache-control']]).toEqual([302, 'https://app.example.com/#/projects-on?refused=1', 'no-store']);
+  });
+
   it('takes root\'s logout token, and refuses one that is not', async () => {
     const { signIn, router } = rig();
     signIn.backchannel.calledWith('good').mockResolvedValue({ ok: true });

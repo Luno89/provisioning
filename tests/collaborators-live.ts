@@ -178,7 +178,8 @@ async function main(): Promise<void> {
       await reached(pages().theirs, 'their page leaving the Koala for root', (url) => url.origin === ROOT, settled(pages().theirs));
       const on = await theirPage.request.get(`${ROOT}/api/people/projects`);
       assert.deepEqual(((await on.json()) as { projects: unknown[] }).projects, [], 'root still lists the project for them');
-      console.log('  the Koala answers 401, their page is back on root, and root lists nothing for them');
+      await seen(pages().theirs, 'root saying the Koala did not let them in', theirPage.getByRole('status').filter({ hasText: 'That Koala did not let you in: you are not on any of its projects.' }), settled(pages().theirs));
+      console.log('  the Koala answers 401, their page is back on root saying the Koala did not let them in, and root lists nothing for them');
     });
 
     await steps.run();

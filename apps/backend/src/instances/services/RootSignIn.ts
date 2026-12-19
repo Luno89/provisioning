@@ -7,7 +7,7 @@ import {
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import type { RunToken, RunTokenRoot } from '../../engine/index.js';
 import {
-  ACCESS_JWT_TYP, admittedTo, APP_SCOPE, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
+  ACCESS_JWT_TYP, admittedTo, APP_SCOPE, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, INSTANCE_OF_ANOTHER, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
   SIGN_IN_SCOPES, SIGNING_ALG, type ClientKind,
 } from '../lib/oidc.js';
 import { RootClient } from './RootClient.js';
@@ -41,7 +41,7 @@ export interface Started {
 
 export type SignedIn =
   | { ok: true; person: BrowserPerson; next?: string | undefined; confirming?: true | undefined }
-  | { ok: false; status: 400 | 401 | 403; error: string };
+  | { ok: false; status: 400 | 401 | 403; error: string; notOnThisKoala?: true | undefined };
 
 export type Freshened = BrowserPerson | 'kept' | 'ended';
 
@@ -57,6 +57,11 @@ const causesOf = (err: unknown): string[] => {
   const said: string[] = [];
   for (let cause = (err as { cause?: unknown }).cause; cause instanceof Error; cause = cause.cause) said.push(cause.message);
   return said;
+};
+
+const refusedHere = (error: string): SignedIn => {
+  if (error === INSTANCE_OF_ANOTHER) return { ok: false, status: 403, error, notOnThisKoala: true };
+  return { ok: false, status: error.includes('someone else') ? 403 : 401, error };
 };
 
 const reasonOf = (err: unknown): string => {
@@ -172,10 +177,10 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
         pkceCodeVerifier: started.verifier, expectedState: started.state, expectedNonce: started.nonce, idTokenExpected: true, ...(confirming === undefined ? {} : { maxAge: CONFIRMING_MAX_AGE }),
       });
     } catch (err) {
-      return { ok: false, status: reasonOf(err).includes('someone else') ? 403 : 401, error: reasonOf(err) };
+      return refusedHere(reasonOf(err));
     }
     const person = this.personOf(tokens, this.now());
-    if (typeof person === 'string') return { ok: false, status: person.includes('someone else') ? 403 : 401, error: person };
+    if (typeof person === 'string') return refusedHere(person);
     if (confirming !== undefined) {
       const refused = confirmationProblem(confirming, tokens.claims()?.auth_time, person.sub, held?.sub);
       if (refused) return { ok: false, status: refused.status, error: refused.error };
