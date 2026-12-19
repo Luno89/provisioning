@@ -1442,4 +1442,14 @@ export const DECISIONS: Decision[] = [
     words: [{ at: '2026-11-02', text: 'if we have flaky tests we have flaky code' }],
     reading: 'A test that fails now and then is a fault in the code: it gets its audit and a code fix, never a rerun, a longer limit or fewer workers.',
   },
+  {
+    id: 'one-mongo-driver',
+    subject: 'Which MongoDB driver Koala installs',
+    terms: ['mongodb', 'mongodb-memory-server', 'GHSA-qmhq-mh7j-xr7c'],
+    words: [
+      { at: '2026-12-19T17:11', text: 'yeah that sounds like a bad one, we should update it' },
+      { at: '2026-12-19T17:11', text: 'and we should use one package for mongo' },
+    ],
+    reading: 'Koala installs exactly one MongoDB driver, at the version the pins file names, used by every workspace and connect-mongo alike, and moves it past the critical SRV advisory though Koala never connects with mongodb+srv. The tests\' mongod is a pinned binary checked by its sha256, at the version the pinned mongo image runs, never fetched by a second driver.',
+  },
 ];

@@ -1,5 +1,4 @@
 import type { Tx } from '../platform/index.js';
-import { ignore } from '@koala/engine-core/failures';
 import { randomUUID } from 'node:crypto';
 import { type AreaStore, fromDoc } from '../platform/lib/collection.js';
 import { decryptValue, encryptValue, type SecretKey } from '../platform/lib/crypto.js';
@@ -134,10 +133,11 @@ export class MongoFilesStore implements FilesStore {
 
   async commitStoredFiles(commits: readonly StoredFileCommit[], options: { replace: boolean; holdOpen: HoldOpen }, at: string): Promise<CommitPlan> {
     return this.inTransaction(async (session) => {
-      const uploading = await Promise.all(commits.map(async (commit) => {
+      const uploading: Array<StoredFileRecord | undefined> = [];
+      for (const commit of commits) {
         const doc = await this.stored.findOne({ _id: commit.id }, { session }) ?? await this.stored.findOne({ objectId: commit.id }, { session });
-        return doc ? this.recordOf(doc) : undefined;
-      }));
+        uploading.push(doc ? this.recordOf(doc) : undefined);
+      }
       for (const projectId of projectsOf(uploading)) {
         if (!(await options.holdOpen({ session }, projectId))) throw new HeldClosed(DELETING_SAID);
       }
@@ -259,8 +259,8 @@ export class MongoFilesStore implements FilesStore {
 
   async forgetOldArtifacts(): Promise<number> {
     const gone = await this.db().collection('artifacts').countDocuments();
-    await this.db().collection('artifacts').drop().catch(ignore('there were no old artifacts to forget'));
-    await this.db().collection('artifactChunks').drop().catch(ignore('there were no old artifact pieces to forget'));
+    await this.db().collection('artifacts').drop();
+    await this.db().collection('artifactChunks').drop();
     return gone;
   }
 }
