@@ -68,7 +68,7 @@ function aCaller(repo: string): { child: ChildProcess; ended: Promise<{ code: nu
   let err = '';
   child.stdout!.on('data', (chunk: Buffer) => { out += String(chunk); });
   child.stderr!.on('data', (chunk: Buffer) => { err += String(chunk); });
-  return { child, ended: new Promise((done) => child.on('exit', (code) => done({ code, out: out.trim(), err }))) };
+  return { child, ended: new Promise((done) => child.on('close', (code) => done({ code, out: out.trim(), err }))) };
 }
 
 async function aServerOf(body: Buffer): Promise<string> {
