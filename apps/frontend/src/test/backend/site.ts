@@ -8,6 +8,8 @@ import type { Auth } from '../../../../backend/src/platform/middleware/auth'
 import { rootAuthOver } from '../../../../backend/src/platform/testing/root-auth'
 import { errorResponder } from '../../../../backend/src/platform/middleware/async-route'
 import { refuseWorkOfDeletingProjects } from '../../../../backend/src/projects/wiring/deleting-refusals'
+import { projectsOnly } from '../../../../backend/src/platform/middleware/projects-only'
+import { COLLABORATOR_REACHES } from '../../../../backend/src/projects/lib/collaborator-reaches'
 import { AccessRevocations } from '../../../../backend/src/platform/services/AccessRevocations'
 import { testDatabase } from '../../../../backend/src/platform/lib/test-database'
 import { JSON_LIMITS } from '../../../../backend/src/platform/lib/http-limits'
@@ -57,6 +59,7 @@ export interface Backend {
   rootUrl: string
   mailbox: Mail[]
   signIn: (email?: string) => Promise<SessionUser>
+  signInOn: (project: { id: string; name: string }, email: string) => Promise<SessionUser>
   signInAnother: (email: string) => Promise<SessionUser>
   turnedAway: (email: string) => Promise<string>
   invite: () => Promise<string>
@@ -130,6 +133,7 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
   const devices = devicesFor({ auth, store: db.accounts, authService, place: { holdsAccounts: !asInstance }, ...(asInstance ? {} : { revocations }) })
 
   if (!throughRoot) app.use('/api', auth.requireAuth)
+  if (asInstance) app.use('/api', projectsOnly(COLLABORATOR_REACHES, INSTANCE_OWNER))
   app.use(express.json({ limit: JSON_LIMITS.signedIn }))
   if (world) world.mount(app, { authService, codeKey: CODE_KEY, devices })
   app.use('/api/auth', authRouter({ db, authService, auth, devices, codeKey: CODE_KEY, appUrl: origin, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: !asInstance, instanceOwnerId: asInstance ? INSTANCE_OWNER : undefined, revocations, passwords, apiClients: new OwnerApiClients(db.instances) }))
@@ -142,18 +146,31 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
 
   moveThePageTo(origin)
 
+  const heldThroughRoot = async (person: { id: string; email: string }, before: (rootDb: Database) => Promise<void> = async () => undefined): Promise<SessionUser> => {
+    if (!root || !throughRoot) throw new Error(`only an instance signs ${person.email} in through root`)
+    await root.db.accounts.saveUser({ ...person, emailVerified: true, twoFactorEnabled: false, createdAt: new Date().toISOString() })
+    await before(root.db)
+    const { instanceJar, landed } = await signInThroughRoot(root.url, origin, await throughRoot.signInAtRoot(person))
+    const held = instanceJar.get(SESSION_ID_COOKIE)
+    if (!held) throw new Error(`signing ${person.email} in through root ended on ${landed.status} at ${landed.url}: ${await landed.text()}`)
+    thePage().cookieJar.setCookieSync(`${SESSION_ID_COOKIE}=${held}; Path=/; HttpOnly; SameSite=Lax`, `${origin}/`)
+    const me = await getMe()
+    if (!me) throw new Error(`the instance did not take ${person.email}'s session from root`)
+    return me
+  }
+
+  const signInOn = async (project: { id: string; name: string }, email: string): Promise<SessionUser> => {
+    const person = { id: `person-${(people += 1)}`, email }
+    return heldThroughRoot(person, async (rootDb) => {
+      const codeHash = inviteCodeHash(newInviteCode())
+      const now = new Date()
+      await rootDb.accounts.saveInvite({ id: randomUUID(), codeHash, createdBy: INSTANCE_OWNER, createdAt: now.toISOString(), expiresAt: inviteExpiry(now), email, project: { instanceId: INSTANCE_ID, projectId: project.id, name: project.name, role: 'collaborator' } })
+      if (!(await rootDb.accounts.joinByInvite(codeHash, person.id, now.toISOString()))) throw new Error(`root did not put ${email} on ${project.name}`)
+    })
+  }
+
   const signIn = async (email = 'owner@koala.test'): Promise<SessionUser> => {
-    if (root && throughRoot) {
-      const person = { id: email === 'owner@koala.test' ? INSTANCE_OWNER : `person-${(people += 1)}`, email }
-      await root.db.accounts.saveUser({ ...person, emailVerified: true, twoFactorEnabled: false, createdAt: new Date().toISOString() })
-      const { instanceJar, landed } = await signInThroughRoot(root.url, origin, await throughRoot.signInAtRoot(person))
-      const held = instanceJar.get(SESSION_ID_COOKIE)
-      if (!held) throw new Error(`signing ${email} in through root ended on ${landed.status} at ${landed.url}: ${await landed.text()}`)
-      thePage().cookieJar.setCookieSync(`${SESSION_ID_COOKIE}=${held}; Path=/; HttpOnly; SameSite=Lax`, `${origin}/`)
-      const me = await getMe()
-      if (!me) throw new Error(`the instance did not take ${email}'s session from root`)
-      return me
-    }
+    if (root && throughRoot) return heldThroughRoot({ id: email === 'owner@koala.test' ? INSTANCE_OWNER : `person-${(people += 1)}`, email })
     if ((await db.accounts.getUsers()).length === 0) await register({ email, password: PASSWORD, inviteCode: SETUP_CODE })
     await signedOutHere()
     const signedIn = await signInAt(await resumeAt(), { email, password: PASSWORD })
@@ -255,5 +272,5 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
     return signedInAfter(made.next, email)
   }
 
-  return { db, origin, rootUrl: root?.url ?? origin, mailbox, signIn, signInAnother, turnedAway, invite, codeMailedTo, resumeAt, landedFrom, signedOutAtRoot, signOut: signedOutHere }
+  return { db, origin, rootUrl: root?.url ?? origin, mailbox, signIn, signInOn, signInAnother, turnedAway, invite, codeMailedTo, resumeAt, landedFrom, signedOutAtRoot, signOut: signedOutHere }
 }
