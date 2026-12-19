@@ -1,8 +1,13 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import http from 'node:http';
+import https from 'node:https';
 import type { AddressInfo } from 'node:net';
-import { describe, expect, it, vi } from 'vitest';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 import { reopening } from '@koala/engine-core/reopening';
-import { drainThenStop, PROXIES_CATCH_UP_MS } from './drain.js';
+import { drainThenStop, inClusterSlices, PROXIES_CATCH_UP_MS } from './drain.js';
 
 interface Answer { status: number | string; connection?: string | undefined }
 
@@ -82,5 +87,39 @@ describe('a backend told to stop in its pod', () => {
       expect(refused).toBe(place ? 2 : 0);
       if (place) expect(lines).toContain('[drain] the endpoints could not be read (forbidden), so it keeps serving and reads them again');
     }
+  });
+});
+
+describe('a backend in its pod reading its namespace\'s endpoints from the cluster', () => {
+  const folder = mkdtempSync(join(tmpdir(), 'drain-endpoints-'));
+  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+  execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1',
+    '-subj', '/CN=kubernetes', '-addext', 'subjectAltName=IP:127.0.0.1,IP:::1', '-keyout', join(folder, 'key.pem'), '-out', join(folder, 'ca.pem')], { stdio: 'ignore' });
+  writeFileSync(join(folder, 'token'), 'pod-token\n');
+  const SLICES = { items: [{ endpoints: [{ addresses: ['10.42.0.9'], conditions: { ready: true } }] }] };
+
+  const kubeApi = async (host: string, status: number) => {
+    const heard: Array<{ path: string | undefined; authorization: string | undefined }> = [];
+    const server = https.createServer({ key: readFileSync(join(folder, 'key.pem')), cert: readFileSync(join(folder, 'ca.pem')) }, (request, answer) => {
+      heard.push({ path: request.url, authorization: request.headers.authorization });
+      answer.writeHead(status, { 'content-type': 'application/json' });
+      answer.end(JSON.stringify(status === 200 ? SLICES : { reason: 'Forbidden' }));
+    });
+    await new Promise<void>((done) => server.listen(0, host, done));
+    const account = { host, port: String((server.address() as AddressInfo).port), caFile: join(folder, 'ca.pem'), tokenFile: join(folder, 'token') };
+    return { heard, account, close: () => new Promise<void>((done) => server.close(() => done())) };
+  };
+
+  it.each(['127.0.0.1', '::1'])('reads them at %s with the pod\'s own token, trusting only the cluster\'s CA, for a namespace whatever it is called', async (host) => {
+    const api = await kubeApi(host, 200);
+    expect(await inClusterSlices(api.account)('name/space x')).toEqual(SLICES);
+    expect(api.heard).toEqual([{ path: '/apis/discovery.k8s.io/v1/namespaces/name%2Fspace%20x/endpointslices', authorization: 'Bearer pod-token' }]);
+    await api.close();
+  });
+
+  it('says what the cluster answered when it refuses', async () => {
+    const api = await kubeApi('127.0.0.1', 403);
+    await expect(inClusterSlices(api.account)('nowrinkles')).rejects.toThrow('the cluster answered 403 when asked for this namespace\'s endpoints');
+    await api.close();
   });
 });
