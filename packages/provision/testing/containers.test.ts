@@ -166,6 +166,35 @@ describe('the containers a test world runs', () => {
     expect(commands.ran.map(argv).slice(-2)).toEqual(['docker volume rm stack_data', 'docker volume inspect -f {{.Name}} stack_data']);
   });
 
+  it('are still ending when Docker gives up on a kill for want of an exit event, so the removal waits on the container\'s own exit and then takes it away', async () => {
+    const commands = dockerAnswering({
+      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} k3s': { stdout: 'running 0\n' },
+      'docker stop --signal KILL --timeout -1 k3s': { code: 1, stderr: 'Error response from daemon: cannot stop container: 8729: tried to kill container, but did not receive an exit event\n' },
+      'docker wait k3s': { stdout: '137\n' },
+      'docker rm --volumes k3s': { stdout: 'k3s\n' },
+    });
+    await containersOn(commands).remove('k3s');
+    expect(commands.ran.map(argv)).toEqual([
+      'docker inspect -f {{.State.Status}} {{.State.ExitCode}} k3s',
+      'docker stop --signal KILL --timeout -1 k3s',
+      'docker wait k3s',
+      'docker rm --volumes k3s',
+    ]);
+  });
+
+  it('are gone when the container ended and went while Docker was giving up on its kill', async () => {
+    let inspected = 0;
+    const commands = fakeCommands((command) => {
+      const said = argv(command);
+      if (said === 'docker inspect -f {{.State.Status}} {{.State.ExitCode}} k3s') return inspected++ === 0 ? { stdout: 'running 0\n' } : { code: 1, stderr: 'Error: No such object: k3s\n' };
+      if (said === 'docker stop --signal KILL --timeout -1 k3s') return { code: 1, stderr: 'Error response from daemon: cannot stop container: 8729: tried to kill container, but did not receive an exit event\n' };
+      if (said === 'docker wait k3s') return { code: 1, stderr: 'Error response from daemon: No such container: k3s\n' };
+      return undefined;
+    });
+    await containersOn(commands).remove('k3s');
+    expect(commands.ran.map(argv).slice(2)).toEqual(['docker wait k3s', 'docker inspect -f {{.State.Status}} {{.State.ExitCode}} k3s']);
+  });
+
   it('refuse a removal Docker failed while the container is still there, saying what Docker said', async () => {
     const commands = dockerAnswering({
       'docker inspect -f {{.State.Status}} {{.State.ExitCode}} web': { stdout: 'running 0\n' },
