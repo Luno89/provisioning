@@ -26,7 +26,7 @@ export interface RootServicesOptions {
 
 export async function rootServicesWorld(options: RootServicesOptions = {}): Promise<RootServicesWorld> {
   const folder = mkdtempSync(join(tmpdir(), 'koala-root-services-'));
-  const [temporal, mongo, headscale, writer, reader] = await Promise.all(Array.from({ length: 5 }, () => portToHandOn())) as [number, number, number, number, number];
+  const [temporal, mongo, headscale, writer, reader, smtp, mailApi] = await Promise.all(Array.from({ length: 7 }, () => portToHandOn())) as [number, number, number, number, number, number, number];
   const id = randomUUID().slice(0, 8);
   const override = (name: string, yaml: string): string => {
     const file = join(folder, `${name}.yml`);
@@ -99,6 +99,11 @@ export async function rootServicesWorld(options: RootServicesOptions = {}): Prom
       admin: { socket: join(caddyFolder, 'admin', 'admin.sock') },
       caddyfile: join(caddyFolder, 'Caddyfile'),
       routes: ['apps', 'instances', 'instance-sites'].map((inner) => join(caddyFolder, inner)),
+    },
+    mailpit: {
+      files: [join(REPO, 'docker-compose.mailpit.yml'), override('mailpit', `services:\n  mailpit:\n    container_name: koala-mailpit-${id}\n    ports: !override ["127.0.0.1:${smtp}:1025", "127.0.0.1:${mailApi}:8025"]\n`), labelled('mailpit', ['mailpit'])],
+      smtp: `127.0.0.1:${smtp}`,
+      api: `http://127.0.0.1:${mailApi}`,
     },
   };
   if (options.headscalePolicy !== undefined) {

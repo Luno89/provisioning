@@ -478,7 +478,7 @@ export const DECISIONS: Decision[] = [
   {
     id: 'dev-runs-like-prod',
     subject: 'The dev setup',
-    terms: ['dev', 'npm run dev', 'watchers', 'Headscale'],
+    terms: ['dev', 'npm run dev', 'watchers', 'Headscale', 'Mailpit'],
     words: [
       { at: '2026-11-05T17:42', text: 'I mean we need to run dev how it would run in prod' },
       { at: '2026-11-05T17:44', text: 'you need to define what the root node is and separate that from whatever your thinking a machine/instance is, dev should run whatever needs to run at the root, there shouldn\'t be anything special about running it here, that being said we need dev to be fast and be able to iterate quickly and see changes from the watchers' },
@@ -490,8 +490,9 @@ export const DECISIONS: Decision[] = [
       { at: '2026-11-06T00:22', text: 'yes wire it into the local collector' },
       { at: '2026-11-06T00:24', text: 'ok wire it up' },
       { at: '2026-11-06T22:41', text: 'we can have dev\'s monitoring going through the local collector' },
+      { at: '2026-12-19T17:00', asked: 'Dev\'s root has no mail server, so invite emails are never sent there and the collaborators test takes the link from Settings → People instead. Add Mailpit to dev root?', text: 'Add Mailpit (Recommended)' },
     ],
-    reading: 'Dev runs production\'s shape (root, this computer joined to the dev mesh as a machine, Koala on it) and stays fast with watchers. The old dev database is kept, not migrated. Dev\'s output is quiet, showing a short tail of what it is doing; dev\'s monitoring goes to the local collector.',
+    reading: 'Dev runs production\'s shape (root, this computer joined to the dev mesh as a machine, Koala on it) and stays fast with watchers. The old dev database is kept, not migrated. Dev\'s output is quiet, showing a short tail of what it is doing; dev\'s monitoring goes to the local collector. Dev\'s root sends its mail, as production\'s does, to a local Mailpit from the pinned image that dev starts beside its other services and its reset removes, so invites, sign-up codes and alerts arrive by email in dev and the collaborators suite reads the invite and the sign-up code from that mailbox.',
   },
   {
     id: 'pins',

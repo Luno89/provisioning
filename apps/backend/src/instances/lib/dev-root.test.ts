@@ -40,6 +40,8 @@ describe('dev, run as production runs on this computer', () => {
     const root = backendSettingsFrom({ ...keys, ...plan.rootEnv });
     expect(root).toMatchObject({ port: 3002, publicUrl: 'http://koala.localhost:5175', trustProxy: 'loopback', temporal: { address: '127.0.0.1:7233', namespace: 'default', caPath: '/repo/apps/backend/data/temporal-tls/ca.crt' }, terraform: { kind: 'local' }, mesh: { loginServer: 'http://127.0.0.1:8080', headscaleUrl: 'http://127.0.0.1:8080' } });
     expect(root.root).toMatchObject({ imageTag: 'dev', registry: '127.0.0.1:5001', routing: { off: saying('INGRESS_DOMAIN') } });
+    expect(root.mail).toEqual({ kind: 'smtp', url: 'smtp://127.0.0.1:1025', from: 'koala@koala.localhost' });
+    expect(hostWorkerSettingsFrom({ ...keys, ...plan.rootEnv }).mail).toEqual(root.mail);
     expect(hostWorkerSettingsFrom({ ...keys, ...plan.rootEnv })).toMatchObject({ healthPort: 0, temporalMetricsPort: 9465, publicUrl: 'http://koala.localhost:5175' });
     expect(hostWorkerSettingsFrom({ ...keys, ...plan.rootEnv, COUPLING_LIVE_DIR: '/repo/tests/.coupling/live' }).koalaProcess).toBe('worker-host');
   });

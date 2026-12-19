@@ -35,8 +35,8 @@ MONGO_PASSWORD="$(dev_mongo_password "${ROOT}")"
   mongosh --quiet -u admin -p "${MONGO_PASSWORD}" --authenticationDatabase admin \
   --eval 'db.getSiblingDB("koala_dev_root").dropDatabase()'
 
-say "Emptying root's Temporal and Headscale"
-dev_compose_remove "${ROOT}" "${ROOT}/docker-compose.temporal.yml" "${ROOT}/docker-compose.headscale.yml"
+say "Emptying root's Temporal, Headscale and Mailpit"
+dev_compose_empty "${ROOT}"
 
 say "Forgetting what dev wrote for root, and dev's logs"
 rm -rf "${ROOT}/apps/backend/data/dev"

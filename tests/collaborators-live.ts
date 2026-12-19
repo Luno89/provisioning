@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium, type Browser } from '@playwright/test';
-import { devKoalaApi, devKoalaPage, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
+import { devKoalaApi, devKoalaPage, devMailpitApi, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
+import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, reached, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
@@ -98,22 +99,22 @@ async function main(): Promise<void> {
       console.log(`  project ${projectId}, its channel ${channel.id} holding the owner's message`);
     });
 
-    steps.dependent('invited', 'the owner invites an address from the project\'s People, which list it waiting and hand over the link the email would carry', async () => {
+    steps.dependent('invited', 'the owner invites an address from the project\'s People, which list it waiting, and root emails it the link', async () => {
       const { page } = pages().owners;
       const id = got(projectId, 'the project');
       await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
       await (await seen(pages().owners, 'People\'s address box', page.getByLabel('Email address to invite'), settled(pages().owners))).fill(EMAIL);
+      const asked = Date.now();
       await page.getByRole('button', { name: 'Invite' }).click();
       await seen(pages().owners, `the invite to ${EMAIL} waiting`, page.getByRole('button', { name: `Withdraw the invite to ${EMAIL}` }), settled(pages().owners));
-      const emailed: Ended = async () => (await settled(pages().owners)()) ?? (
-        (await page.getByRole('button', { name: `Withdraw the invite to ${EMAIL}` }).isVisible()) && !(await page.getByText(/^The email did not go/).isVisible())
-          ? 'the invite was emailed, so People hand over no link: this suite takes the link from People because dev\'s root sends no mail'
-          : undefined);
-      const handed = await seen(pages().owners, 'the link People hands over, since dev\'s root sends no mail', page.locator('code').filter({ hasText: '/#/join?code=' }), emailed);
-      link = (await handed.innerText()).trim();
+      const notSent: Ended = async () => (await settled(pages().owners)()) ?? (
+        (await page.getByText(/^The email did not go/).isVisible()) ? `People say the invite was not emailed: ${await page.getByText(/^The email did not go/).innerText()}` : undefined);
+      const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: asked, subject: new RegExp(` invited you to ${NAME} on Koala$`), ended: notSent });
+      link = /(\S+\/#\/join\?code=\S+)/.exec(mail)?.[1];
+      assert.ok(link, `the invite email holds no link to join: ${mail}`);
       assert.equal(new URL(link).origin, ROOT, `the invite's link is not root's: ${link}`);
       nothingWentWrong(pages().owners, 'inviting');
-      console.log(`  ${EMAIL} invited; the link is ${link}`);
+      console.log(`  ${EMAIL} invited; the email in Mailpit carries ${link}`);
     });
 
     steps.dependent('joins', 'the invited person opens the link, makes their account at root with it, and joins the project', async () => {
@@ -125,11 +126,10 @@ async function main(): Promise<void> {
       const password = await seen(watching, 'root\'s sign-up form, the invite filled in', page.getByLabel('Password'), settled(watching));
       assert.equal(await page.getByLabel('Email Address').inputValue(), EMAIL, 'root\'s sign-up form does not hold the invited address');
       await password.fill(PASSWORD);
+      const asked = Date.now();
       await page.getByRole('button', { name: 'Create Account' }).click();
-      const given = await seen(watching, 'the sign-up code dev\'s root shows, since it sends no mail', page.getByText(/^This server sends no email, so here is the code: \d{6}$/), settled(watching));
-      const code = /(\d{6})$/.exec(await given.innerText())?.[1];
-      assert.ok(code, 'the sign-up page showed no code');
-      await page.getByLabel('Code from the email').fill(code);
+      const codeBox = await seen(watching, 'root asking for the code it emailed', page.getByLabel('Code from the email'), settled(watching));
+      await codeBox.fill(await codeFromMailpit(devMailpitApi, EMAIL, asked, settled(watching)));
       await page.getByRole('button', { name: 'Verify' }).click();
       await (await seen(watching, 'the invite again, now to join', page.getByRole('button', { name: 'Join' }), settled(watching))).click();
       await seen(watching, `the way into ${NAME}`, page.getByRole('link', { name: `Open ${NAME}` }), settled(watching));
