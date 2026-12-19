@@ -41,7 +41,7 @@ async function mountWithGitea(gitea: Pick<GiteaService, 'getCommit'>): Promise<H
       projectRepoService: { createProject: unused },
       temporalBridge: { promoteProjectBuild: unused, askBuildAgain: unused, withdrawBuild: unused },
       clusterService: { getById: unused },
-      projectReach: projectReachIn(() => db.projects.getProjects()),
+      projectReach: projectReachIn(db.projects),
     }),
   });
 }
@@ -66,7 +66,7 @@ async function mountForCreate(defaultCluster?: string): Promise<Harness> {
           return found && allowed(principal, action, clusterResource(found)) ? found : undefined;
         },
       },
-      projectReach: projectReachIn(() => db.projects.getProjects()),
+      projectReach: projectReachIn(db.projects),
     }),
   });
 }

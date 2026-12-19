@@ -1,3 +1,4 @@
+import { apiPath } from '@koala/engine-core/url-path';
 import { rootAnswer } from '../../instances/index.js';
 
 export type AtRoot<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
@@ -39,22 +40,22 @@ export class ProjectPeopleAtRoot {
   }
 
   list<T>(projectId: string): Promise<AtRoot<T>> {
-    return this.root('GET', `/${encodeURIComponent(projectId)}/people`);
+    return this.root('GET', apiPath`/${projectId}/people`);
   }
 
   invite<T>(projectId: string, projectName: string, email: unknown): Promise<AtRoot<T>> {
-    return this.root('POST', `/${encodeURIComponent(projectId)}/people`, { email, projectName });
+    return this.root('POST', apiPath`/${projectId}/people`, { email, projectName });
   }
 
   withdraw<T>(projectId: string, inviteId: string): Promise<AtRoot<T>> {
-    return this.root('DELETE', `/${encodeURIComponent(projectId)}/invites/${encodeURIComponent(inviteId)}`);
+    return this.root('DELETE', apiPath`/${projectId}/invites/${inviteId}`);
   }
 
   remove<T>(projectId: string, personId: string): Promise<AtRoot<T>> {
-    return this.root('DELETE', `/${encodeURIComponent(projectId)}/people/${encodeURIComponent(personId)}`);
+    return this.root('DELETE', apiPath`/${projectId}/people/${personId}`);
   }
 
   deleted<T>(projectId: string): Promise<AtRoot<T>> {
-    return this.root('POST', `/${encodeURIComponent(projectId)}/deleted`, {});
+    return this.root('POST', apiPath`/${projectId}/deleted`, {});
   }
 }

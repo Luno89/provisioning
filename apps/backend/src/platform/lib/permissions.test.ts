@@ -145,27 +145,27 @@ describe('what the session says a person may do', () => {
     principalOf({ id: 'me', roles }, { role, instanceOwnerId: role === 'instance' ? 'me' : undefined });
 
   it('gives an instance\'s owner its settings and the operator\'s powers there, but no accounts to manage', () => {
-    expect(sessionPermissions(on('instance'), { holdsAccounts: false })).toEqual({
+    expect(sessionPermissions(on('instance'), { holdsAccounts: false, instanceOwnerId: 'me' })).toEqual({
       administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-own-account': false, 'set-up-again': true, use: true,
     });
   });
 
   it('tells a collaborator they use this Koala only through the projects they are on', () => {
     const collaborator = person('cy', [{ role: 'collaborator', project: 'p1' }]);
-    expect(sessionPermissions(collaborator, { holdsAccounts: false }).use).toBe(false);
+    expect(sessionPermissions(collaborator, { holdsAccounts: false, instanceOwnerId: 'me' }).use).toBe(false);
   });
 
   it('lets root\'s operator manage accounts and anyone remove their own account where accounts are held', () => {
-    expect(sessionPermissions(on('root', ['operator']), { holdsAccounts: true })['manage-accounts']).toBe(true);
-    expect(sessionPermissions(on('root'), { holdsAccounts: true })).toEqual({
+    expect(sessionPermissions(on('root', ['operator']), { holdsAccounts: true, instanceOwnerId: undefined })['manage-accounts']).toBe(true);
+    expect(sessionPermissions(on('root'), { holdsAccounts: true, instanceOwnerId: undefined })).toEqual({
       administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-own-account': true, 'set-up-again': false, use: false,
     });
   });
 
   it('names the projects a collaborator is on, and none for the owner, who reaches them all', () => {
     const collaborator = person('cy', [{ role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2' }]);
-    expect(sessionView({ id: 'cy', email: 'cy@example.com' }, collaborator, { holdsAccounts: false }).projects).toEqual([{ id: 'p1', role: 'collaborator' }, { id: 'p2', role: 'collaborator' }]);
-    expect(sessionView({ id: 'me', email: 'me@example.com' }, on('instance'), { holdsAccounts: false }).projects).toEqual([]);
+    expect(sessionView({ id: 'cy', email: 'cy@example.com' }, collaborator, { holdsAccounts: false, instanceOwnerId: 'me' }).projects).toEqual([{ id: 'p1', role: 'collaborator' }, { id: 'p2', role: 'collaborator' }]);
+    expect(sessionView({ id: 'me', email: 'me@example.com' }, on('instance'), { holdsAccounts: false, instanceOwnerId: 'me' }).projects).toEqual([]);
   });
 });
 

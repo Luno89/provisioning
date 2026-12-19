@@ -10,7 +10,7 @@ import { projectAppRouter } from './project-app.js';
 let h: Harness | undefined;
 afterEach(async () => { await h?.close(); h = undefined; });
 
-const ownedProject = (db: Database) => projectReachIn(() => db.projects.getProjects());
+const ownedProject = (db: Database) => projectReachIn(db.projects);
 
 const exposedAt = (mode: 'local' | 'public'): Partial<DeploymentMetadata> => (mode === 'local'
   ? { localExposureUrl: 'http://shop.localhost:8000' }

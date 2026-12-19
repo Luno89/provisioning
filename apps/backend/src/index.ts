@@ -386,7 +386,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   for (const problem of [...signInWith.problems, ...(signInReturn.problem ? [signInReturn.problem] : [])]) console.warn(`[sign-in] ${problem}`);
   const signInProviders = new SignInProviders({ providers: signInWith.providers, publicUrl: PUBLIC_URL, returnUrl: signInReturn.url, accounts: authService });
   app.use('/api/auth', authRouter({
-    db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: holdsAccounts(role), revocations,
+    db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: holdsAccounts(role), instanceOwnerId: claimSettings.instanceOwnerId, revocations,
     providers: signInProviders, passwords, apiClients: new OwnerApiClients(db.instances),
   }));
   const interactions = rootProvider ? interactionRouter({ db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, interactions: rootProvider, providers: signInProviders }) : undefined;
@@ -438,7 +438,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     modelsChanged: engine.modelsChanged,
   });
 
-  const projectReach = projectReachIn(() => db.projects.getProjects());
+  const projectReach = projectReachIn(db.projects);
 
   const files = instanceFiles ? wireFiles({ tenant, db, files: instanceFiles, projectRepos: projectRepoService, gitea: giteaService, projectReach }) : undefined;
   const releases = wireReleases({

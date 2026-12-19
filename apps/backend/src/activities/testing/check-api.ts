@@ -194,7 +194,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
   await signInThroughRoot(rootServer.url, server.url, await throughRoot.signInAtRoot({ id: CHECKING_PERSON, email: `${CHECKING_PERSON}@example.com` }));
   await grantsOver(db.engine).issue({ ownerId: CHECKING_PERSON, runId: CHECK_RUN, principal: asPerson(CHECKING_PERSON), startedBy: 'person' });
   const runTokens = new RunTokens({ store: db.engine, root: throughRoot.signIn, dataKey: DATA_KEY, log: () => undefined, holder: 'check-api', refusals: refusalsFail });
-  const projectReach = projectReachIn(() => db.projects.getProjects());
+  const projectReach = projectReachIn(db.projects);
   const channels = new ProjectChannelService({
     conversation: (ownerId, id) => db.engine.getConversation(ownerId, id),
     save: (conversation) => db.engine.saveConversation(conversation),

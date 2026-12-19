@@ -89,7 +89,7 @@ const headOf = async (repo: string, branch: string): Promise<string> => {
 
 const notCalled = (what: string) => (): never => { throw new Error(`${what} was not expected here`); };
 
-const reachIn =(db: Database) => projectReachIn(() => db.projects.getProjects());
+const reachIn =(db: Database) => projectReachIn(db.projects);
 
 async function mount(repo: string, storyDrop?: StoryDropService['drop']) {
   const editorCredential = vi.fn(async () => credential());

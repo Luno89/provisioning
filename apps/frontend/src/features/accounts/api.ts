@@ -80,7 +80,7 @@ export const joinKeys = {
 }
 
 export const getInvitation = (code: string): Promise<Invitation> =>
-  api.get<Invitation>(`/people/invitation/${encodeURIComponent(code)}`).then((r) => r.data)
+  api.get<Invitation>(apiPath`/people/invitation/${code}`).then((r) => r.data)
 
 export const joinProject = (code: string): Promise<Joined> =>
   api.post<Joined>('/people/join', { code }).then((r) => r.data)

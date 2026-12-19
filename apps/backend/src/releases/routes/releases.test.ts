@@ -13,7 +13,7 @@ const release = (state: OdooRelease['state']): OdooRelease => ({ id: 'r1', owner
 
 async function setUp(user: HarnessUser = TEST_USER) {
   const releases = mock<ReleasesRouterDeps['releases']>();
-  const deps = mock<ReleasesRouterDeps>({ releases, projectReach: projectReachIn(async () => [project, ANNS_SHOP]) });
+  const deps = mock<ReleasesRouterDeps>({ releases, projectReach: projectReachIn({ getProjects: async () => [project, ANNS_SHOP] }) });
   const routes = await routesInProcess({ prefix: '/', router: () => releasesRouter(deps), user });
   return { deps, releases, routes };
 }

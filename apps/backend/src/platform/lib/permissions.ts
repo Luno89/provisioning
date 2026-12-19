@@ -213,6 +213,7 @@ export type SessionPermission = typeof SESSION_PERMISSIONS[number];
 
 export interface SessionPlace {
   holdsAccounts: boolean;
+  instanceOwnerId: string | undefined;
 }
 
 export function sessionPermissions(principal: Principal, place: SessionPlace): Record<SessionPermission, boolean> {
@@ -225,7 +226,7 @@ export function sessionPermissions(principal: Principal, place: SessionPlace): R
     'change-instance-settings': allowed(principal, 'change', { kind: 'instance-settings' }),
     'manage-own-account': place.holdsAccounts && allowed(principal, 'remove', { kind: 'account', id: principal.id }),
     'set-up-again': allowed(principal, 'set-up-again', install),
-    use: allowed(principal, 'use', install),
+    use: allowed(principal, 'use', { kind: 'install', ownerId: place.instanceOwnerId }),
   };
 }
 

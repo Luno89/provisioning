@@ -90,6 +90,7 @@ async function serve(db: Database, { server, url }: { server: http.Server; url: 
   root.mount(app, { authService, codeKey: CODE_KEY, appUrl: APP_URL, providers: signInProviders, devices });
   app.use('/api/auth', authRouter({
     db, authService, auth, devices, codeKey: CODE_KEY, appUrl: APP_URL, start: START_PATH, interactionPath: INTERACTION_PATH,
+    instanceOwnerId: undefined,
     revocations: root.revocations,
     providers: signInProviders,
     apiClients: new OwnerApiClients(db.instances),

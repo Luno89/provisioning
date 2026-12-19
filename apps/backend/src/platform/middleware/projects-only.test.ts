@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { routesInProcess } from '../testing/routes.js';
 import { projectsOnly } from './projects-only.js';
 import type { HarnessUser } from '../routes/test-harness.js';
+import { principalOf, sessionPermissions } from '../lib/permissions.js';
 
 const OWNER = { id: 'ann', email: 'ann@example.com' };
 const OTHER = { id: 'bo', email: 'bo@example.com' };
@@ -56,5 +57,19 @@ describe('a Koala for anyone signed in who is not its owner', () => {
     const othersSpace = await koala({ id: 'bo-space', email: 'bo-space@koala.invalid', space: { person: 'bo', checkRunId: 'run-2', scenarioId: 'hello' } });
     const refused = await othersSpace.post('/api/conversations', {});
     expect([refused.status, refused.data]).toEqual(REFUSED);
+  });
+
+  it('tells the browser the same as it answers, for its owner, a space of theirs, a space of someone else\'s and anyone else', async () => {
+    const people: HarnessUser[] = [
+      OWNER,
+      { id: 'check-space', email: 'check-space@koala.invalid', space: { person: 'ann', checkRunId: 'run-1', scenarioId: 'hello' } },
+      { id: 'bo-space', email: 'bo-space@koala.invalid', space: { person: 'bo', checkRunId: 'run-2', scenarioId: 'hello' } },
+      OTHER,
+    ];
+    for (const person of people) {
+      const answered = (await (await koala(person)).post('/api/conversations', {})).status === 201;
+      const told = sessionPermissions(principalOf(person, { role: 'instance', instanceOwnerId: 'ann' }), { holdsAccounts: false, instanceOwnerId: 'ann' }).use;
+      expect(told, person.id).toBe(answered);
+    }
   });
 });

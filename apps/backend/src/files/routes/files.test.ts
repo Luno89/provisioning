@@ -23,7 +23,7 @@ const inAnnsShop = equalTo({ kind: 'project' as const, project: annsShop });
 
 async function setUp(user: HarnessUser = TEST_USER) {
   const files = mock<FileService>();
-  const deps = mock<FilesRouterDeps>({ files, projectReach: projectReachIn(async () => [project, annsShop]) });
+  const deps = mock<FilesRouterDeps>({ files, projectReach: projectReachIn({ getProjects: async () => [project, annsShop] }) });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'c1').mockResolvedValue({ id: 'c1' });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'channel-p1').mockResolvedValue({ id: 'channel-p1', projectId: 'p1' });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'theirs').mockResolvedValue(undefined);

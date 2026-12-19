@@ -27,7 +27,7 @@ let temporal: ReleaseRunsOnTemporal;
 beforeAll(async () => { temporal = await releaseRunsOnTemporal(); });
 afterAll(async () => { await temporal?.close(); });
 
-const ownedProject = (db: Database) => projectReachIn(() => db.projects.getProjects());
+const ownedProject = (db: Database) => projectReachIn(db.projects);
 
 function cluster() {
   const received: number[] = [];

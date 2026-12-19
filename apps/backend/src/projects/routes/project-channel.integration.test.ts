@@ -25,7 +25,7 @@ describe('a project\'s channel over HTTP', () => {
         });
         const mine = async (ownerId: string) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId);
         const both = Router();
-        both.use(projectChannelRouter({ channels, conversations: mine, projectReach: projectReachIn(() => db.projects.getProjects()) }));
+        both.use(projectChannelRouter({ channels, conversations: mine, projectReach: projectReachIn(db.projects) }));
         both.use(conversationsRouter({ db, ownedConversations: mine, posted: (ownerId, id) => { posted.push(`${ownerId} ${id}`); } }));
         return both;
       },

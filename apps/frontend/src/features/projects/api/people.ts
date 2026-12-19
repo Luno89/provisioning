@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -24,16 +25,14 @@ export const peopleKeys = {
   of: (projectId: string) => ['project-people', projectId] as const,
 }
 
-const peoplePath = (projectId: string) => `/projects/${encodeURIComponent(projectId)}`
-
 export const listProjectPeople = (projectId: string): Promise<PeopleOnProject> =>
-  api.get<PeopleOnProject>(`${peoplePath(projectId)}/people`).then((r) => r.data)
+  api.get<PeopleOnProject>(apiPath`/projects/${projectId}/people`).then((r) => r.data)
 
 export const inviteToProject = (projectId: string, email: string): Promise<InviteSent> =>
-  api.post<InviteSent>(`${peoplePath(projectId)}/people`, { email }).then((r) => r.data)
+  api.post<InviteSent>(apiPath`/projects/${projectId}/people`, { email }).then((r) => r.data)
 
 export const withdrawInvite = (projectId: string, inviteId: string): Promise<void> =>
-  api.delete(`${peoplePath(projectId)}/invites/${encodeURIComponent(inviteId)}`).then(() => undefined)
+  api.delete(apiPath`/projects/${projectId}/invites/${inviteId}`).then(() => undefined)
 
 export const removeFromProject = (projectId: string, personId: string): Promise<void> =>
-  api.delete(`${peoplePath(projectId)}/people/${encodeURIComponent(personId)}`).then(() => undefined)
+  api.delete(apiPath`/projects/${projectId}/people/${personId}`).then(() => undefined)

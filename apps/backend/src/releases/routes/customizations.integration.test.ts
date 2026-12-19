@@ -19,7 +19,7 @@ async function mount(world: Parameters<typeof customizationsOver>[1] = {}, chann
       return customizationsRouter({
         customizations: placed.service,
         channelOf: async () => channel ?? undefined,
-        projectReach: projectReachIn(() => db.projects.getProjects()),
+        projectReach: projectReachIn(db.projects),
       });
     },
   });

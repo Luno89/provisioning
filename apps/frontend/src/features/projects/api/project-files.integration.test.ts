@@ -15,7 +15,7 @@ const backend = await startBackend(({ api, db }) => {
   api.use('/projects', projectFilesRouter({
     projectRepoService: repos,
     giteaService: gitea,
-    projectReach: projectReachIn(() => db.projects.getProjects()),
+    projectReach: projectReachIn(db.projects),
     drops: new RepositoryDropService({
       credential: (ownerId) => repos.editorCredential(ownerId),
       commit: (credential, owner, repo, files, message, branch) => gitea.commitDropFromDisk(credential, owner, repo, files, message, branch),

@@ -44,7 +44,7 @@ async function setUp(withRemoval = true, user: HarnessUser = TEST_USER) {
   });
   const router = projectsRouter({
     db,
-    projectReach: projectReachIn(() => db.projects.getProjects()),
+    projectReach: projectReachIn(db.projects),
     projectRepoService: repos,
     temporalBridge: bridge,
     giteaService: gitea,

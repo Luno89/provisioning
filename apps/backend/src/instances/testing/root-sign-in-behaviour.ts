@@ -121,7 +121,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     }));
     instance.app.get('/api/whoami', (req, res) => {
       const signed = req as unknown as { user: { id: string; email: string }; principal: Principal };
-      const { id, claims, permissions } = sessionView(signed.user, signed.principal, { holdsAccounts: false });
+      const { id, claims, permissions } = sessionView(signed.user, signed.principal, { holdsAccounts: false, instanceOwnerId: 'u1' });
       res.json({ id, claims, permissions });
     });
 

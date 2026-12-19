@@ -13,7 +13,7 @@ const uploaded: ClientImport = { state: 'uploaded', mode: 'copy', bytes: 10, at:
 
 async function setUp(user: HarnessUser = TEST_USER) {
   const imports = mock<ClientImportRouterDeps['imports']>();
-  const deps = mock<ClientImportRouterDeps>({ imports, projectReach: projectReachIn(async () => [project, ANNS_SHOP]) });
+  const deps = mock<ClientImportRouterDeps>({ imports, projectReach: projectReachIn({ getProjects: async () => [project, ANNS_SHOP] }) });
   const routes = await routesInProcess({ prefix: '/', router: () => clientImportRouter(deps), user });
   return { imports, routes };
 }

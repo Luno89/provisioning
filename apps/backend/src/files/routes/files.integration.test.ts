@@ -30,7 +30,7 @@ async function mount(): Promise<{ harness: Harness; objects: () => MemoryObjectS
       shared = files;
       return filesRouter({
         files,
-        projectReach: projectReachIn(() => db.projects.getProjects()),
+        projectReach: projectReachIn(db.projects),
         getOwnedConversation: async (ownerId, id) => db.engine.getConversation(ownerId, id),
       });
     },

@@ -1,3 +1,4 @@
+import { apiPath } from '@koala/engine-core/url-path';
 import type { Database, RoleConfig } from '../../platform/index.js';
 import type { KoalaStanding } from '../../accounts/index.js';
 import { publicKeyPem } from '../lib/identity-token.js';
@@ -8,7 +9,7 @@ type Store = Pick<Database, 'instances' | 'accounts'>;
 
 export type GoTo = { url: string } | { waiting: string };
 
-export const projectPath = (projectId: string): string => `/projects/project/${projectId}`;
+export const projectPath = (projectId: string): string => apiPath`/projects/project/${projectId}`;
 
 export type RootPage = 'remove-account' | 'projects-on';
 

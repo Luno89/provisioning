@@ -16,7 +16,7 @@ const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });
 async function setUp(conversations: Conversation[], user: HarnessUser = TEST_USER, held: ProjectMetadata = project) {
   const channels = mock<ProjectChannelService>();
   channels.ensure.mockResolvedValue(conversation({ id: 'channel-p1', title: 'Shop', kind: 'channel', projectId: 'p1', treeId: 't1' }));
-  const router = projectChannelRouter({ channels, conversations: async () => conversations, projectReach: projectReachIn(async () => [held]) });
+  const router = projectChannelRouter({ channels, conversations: async () => conversations, projectReach: projectReachIn({ getProjects: async () => [held] }) });
   const routes = await routesInProcess({ prefix: '/', router: () => router, user });
   return { channels, routes };
 }

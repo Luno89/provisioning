@@ -28,7 +28,7 @@ async function setUp(user: HarnessUser = TEST_USER) {
   const giteaService = mock<ProjectFilesRouterDeps['giteaService']>();
   const drops = mock<ProjectFilesRouterDeps['drops']>();
   const storyDrops = mock<ProjectFilesRouterDeps['storyDrops']>();
-  const projectReach = projectReachIn(async () => [repoProject, deviceProject, inFolder, bare, ownerless, annsRepo]);
+  const projectReach = projectReachIn({ getProjects: async () => [repoProject, deviceProject, inFolder, bare, ownerless, annsRepo] });
   const deps = mock<ProjectFilesRouterDeps>({ projectRepoService, giteaService, drops, storyDrops, projectReach });
   projectRepoService.editorCredential.calledWith(TEST_USER.id).mockResolvedValue({ token: 'tok-1', username: 'acme' });
   projectRepoService.editorCredential.calledWith('ann').mockResolvedValue({ token: 'tok-ann', username: 'ann' });

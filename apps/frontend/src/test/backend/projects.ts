@@ -187,7 +187,7 @@ export async function projectsOf(site: Site): Promise<ProjectsSide> {
     binding: conversationBinding(db),
     machines: (ownerId, choice) => machines.machines.choiceProblem(ownerId, choice),
   })
-  const projectReach = projectReachIn(() => db.projects.getProjects())
+  const projectReach = projectReachIn(db.projects)
   const channels = new ProjectChannelService({
     conversation: (ownerId, id) => db.engine.getConversation(ownerId, id),
     save: (conversation) => db.engine.saveConversation(conversation),

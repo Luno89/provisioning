@@ -53,6 +53,7 @@ async function serve(db: Database, options: { mail?: CodeMail; production?: bool
     appUrl: 'http://localhost:5173',
     start: START_PATH,
     interactionPath: INTERACTION_PATH,
+    instanceOwnerId: undefined,
     revocations,
     passwords,
     apiClients: new OwnerApiClients(db.instances),

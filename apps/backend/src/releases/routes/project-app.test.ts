@@ -13,7 +13,7 @@ const app: ProjectApp = { id: 'd1', name: 'Shop', status: 'running', local: {}, 
 
 async function setUp(user: HarnessUser = TEST_USER) {
   const apps = mock<ProjectAppRouterDeps['apps']>();
-  const deps = mock<ProjectAppRouterDeps>({ apps, projectReach: projectReachIn(async () => [project, ANNS_SHOP]) });
+  const deps = mock<ProjectAppRouterDeps>({ apps, projectReach: projectReachIn({ getProjects: async () => [project, ANNS_SHOP] }) });
   const routes = await routesInProcess({ prefix: '/', router: () => projectAppRouter(deps), user });
   return { apps, routes };
 }

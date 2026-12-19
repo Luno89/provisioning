@@ -12,7 +12,7 @@ const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id } as ProjectMeta
 
 async function setUp(user: HarnessUser = TEST_USER) {
   const customizations = mock<CustomizationsRouterDeps['customizations']>();
-  const deps = mock<CustomizationsRouterDeps>({ customizations, projectReach: projectReachIn(async () => [project, ANNS_SHOP]) });
+  const deps = mock<CustomizationsRouterDeps>({ customizations, projectReach: projectReachIn({ getProjects: async () => [project, ANNS_SHOP] }) });
   const routes = await routesInProcess({ prefix: '/', router: () => customizationsRouter(deps), user });
   return { deps, customizations, routes };
 }

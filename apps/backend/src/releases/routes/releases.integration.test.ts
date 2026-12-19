@@ -69,7 +69,7 @@ afterAll(async () => {
   await temporal?.close();
 });
 
-const ownedProject = (db: Database) => projectReachIn(() => db.projects.getProjects());
+const ownedProject = (db: Database) => projectReachIn(db.projects);
 
 const release = (over: Partial<OdooRelease> & Pick<OdooRelease, 'id' | 'state'>): OdooRelease => ({
   ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: after, image: 'reg/shop:two', host: 'shop-1a2b3c.apps.local', previewHost: 'shop-1a2b3c-preview.apps.local',

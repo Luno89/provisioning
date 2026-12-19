@@ -1,5 +1,5 @@
 import { authorize } from '../../platform/lib/permissions.js';
-import type { Actions, Principal, ProjectMetadata } from '../../platform/index.js';
+import type { Actions, Database, Principal, ProjectMetadata } from '../../platform/index.js';
 
 export type ProjectAction = Actions['project'];
 
@@ -21,5 +21,5 @@ export function reachOf(project: ProjectMetadata | undefined, principal: Princip
   return decision.allowed ? { ok: true, project } : { ok: false, status: decision.status, error: decision.error };
 }
 
-export const projectReachIn = (projects: () => Promise<ProjectMetadata[]>): ProjectReach =>
-  async (id, principal, action) => reachOf((await projects()).find((project) => project.id === id), principal, action);
+export const projectReachIn = (store: Pick<Database['projects'], 'getProjects'>): ProjectReach =>
+  async (id, principal, action) => reachOf((await store.getProjects()).find((project) => project.id === id), principal, action);

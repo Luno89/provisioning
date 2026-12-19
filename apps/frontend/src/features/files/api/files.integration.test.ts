@@ -21,7 +21,7 @@ const backend = await startBackend(async ({ api, db }) => {
   const files = new FileService({ files: await storedFilesOnMinio(db, async () => free), shares: db.files })
   api.use('/files', filesRouter({
     files,
-    projectReach: projectReachIn(() => db.projects.getProjects()),
+    projectReach: projectReachIn(db.projects),
     getOwnedConversation: (ownerId, id) => db.engine.getConversation(ownerId, id),
   }))
   api.use('/share', shareRouter({ files }))

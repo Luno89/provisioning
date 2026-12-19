@@ -35,6 +35,10 @@ describe('what root and an instance say about each other', () => {
     const identity = new IdentityService(rootRole, db);
     expect(await identity.goUrl({ id: 'bo', email: 'bo@example.com' }, 'p1')).toEqual({ url: 'https://ann.example.com/api/auth/oidc/start?next=%2Fprojects%2Fproject%2Fp1' });
     expect(await identity.goUrl({ id: 'cy', email: 'cy@example.com' }, 'p1')).toBeUndefined();
+    await db.accounts.saveInvite({ id: 'i2', codeHash: 'h2', createdBy: 'ann', createdAt: 'x', email: 'bo@example.com', project: { instanceId: 'inst-ann', projectId: 'a/b?c#d e%f', name: 'Odd', role: 'collaborator' } });
+    await db.accounts.joinByInvite('h2', 'bo', '2026-12-18T00:00:00.000Z');
+    const landing = await identity.goUrl({ id: 'bo', email: 'bo@example.com' }, 'a/b?c#d e%f');
+    expect(landing && 'url' in landing ? new URL(landing.url).searchParams.get('next') : landing).toBe('/projects/project/a%2Fb%3Fc%23d%20e%25f');
     expect(await identity.standingOf('inst-ann')).toEqual({ open: true });
     await db.instances.saveReach({ id: 'inst-ann', ownerId: 'ann' }, { reachable: false, unreachableSince: '2026-12-18T09:00:00.000Z' });
     expect(await identity.standingOf('inst-ann')).toEqual({ open: false, offlineSince: '2026-12-18T09:00:00.000Z' });

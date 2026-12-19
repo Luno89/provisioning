@@ -22,9 +22,16 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
       return undefined;
     }
     const project = (await deps.db.projects.getProjects()).find((held) => held.id === String(req.params.id ?? '') && !held.removal);
-    const decision = project ? authorize(principalFrom(req), 'invite', { kind: 'project', id: project.id, ownerId: project.ownerId }) : undefined;
-    if (!project || !decision?.allowed) {
+    if (!project) {
       res.status(404).json({ error: 'Project not found' });
+      return undefined;
+    }
+    const resource = { kind: 'project', id: project.id, ownerId: project.ownerId } as const;
+    const principal = principalFrom(req);
+    const seen = authorize(principal, 'see', resource);
+    const decision = seen.allowed ? authorize(principal, 'invite', resource) : seen;
+    if (!decision.allowed) {
+      res.status(decision.status).json({ error: decision.error });
       return undefined;
     }
     return { id: project.id, name: project.name, people };
