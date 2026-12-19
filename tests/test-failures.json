@@ -1442,5 +1442,11 @@
    "at": "2026-12-19T03:06:40.661Z",
    "why": "the flow maps of this repository > are drawn for every v1 flow, from entries that exist: expected 1 to be +0 // Object.is equality\n    at tests/coupling/flows.component.test.ts:30:24\n    30| expect(run.status).toBe(0);\nthe flow maps of this repository > follow a deploy from the browser through the workflow it starts to where it reaches a cluster: Cannot read properties of undefined (reading 'flows')\n    at tests/coupling/flows.component.test.ts:42:29\n    42| const deploy = snapshot.flows['deploy-model']!;\nthe flow maps of this repository > follow putting Koala on a machine across the socket to the machine agent: Cannot read properties of undefined (reading 'flows')\n    at tests/coupling/flows.component.test.ts:49:21\n    49| expect(snapshot.flows['put-koala-here']!.files.files.some((node) => node.file.startsWith('apps/local-agent/'))).toBe(true);\nthe flow maps of this repository > index every implementation of each concept: Cannot read properties of undefined (reading 'concepts')\n    at tests/coupling/flows.component.test.ts:53:21\n    53| expect(snapshot.concepts.kubeconfig!.length).toBeGreaterThan(0);\nthe flow maps of this repository > name no change when nothing changed since the snapshot they are compared with: expected 1 to be +0 // Object.is equality\n    at tests/coupling/flows.component.test.ts:59:24\n    59| expect(run.status).toBe(0);"
   }
+ ],
+ "tests/lib/system-setup.integration.test.ts": [
+  {
+   "at": "2026-12-19T05:10:00.203Z",
+   "why": "npm run setup on a fresh 'Fedora' computer, as a person who may use sudo > runs as root exactly the commands it showed, only for what is missing, and nothing at all once everything is there: Test timed out in 300000ms.\n    If this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n    at tests/lib/system-setup.integration.test.ts:94:3\n    94| it('runs as root exactly the commands it showed, only for what is missing, and nothing at all once everything is there', async () => {"
+  }
  ]
 }
