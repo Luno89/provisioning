@@ -7,6 +7,7 @@ import { fakeCall } from '../testing/fake-call.js';
 import { rootAuthOver } from '../testing/root-auth.js';
 import { openRoutesOf } from '../../open-routes.js';
 import { serveInProcess } from '../../instances/testing/serve-in-process.js';
+import { inviteCodeHash } from '../lib/invite-codes.js';
 
 describe('the session guard, when what it asks fails', () => {
   it('hands the failure on to the error responder rather than leaving the request unanswered', async () => {
@@ -24,6 +25,21 @@ describe('the session guard, when what it asks fails', () => {
       Promise.resolve(auth.requireAuth(req, res, resolve)).catch(reject);
     });
     await expect(handed).resolves.toBe(failure);
+  });
+});
+
+describe('a sign-up that spends a project invite', () => {
+  it('tells the project\'s Koala who is on it changed, and tells no Koala of an invite to root alone', async () => {
+    const db = memoryDatabase();
+    const changes: unknown[] = [];
+    const { auth } = rootAuthOver(db, { open: openRoutesOf('root'), peopleChanged: (change) => changes.push(change) });
+    const made = { createdBy: 'ann', createdAt: '2026-12-18T10:00:00.000Z', expiresAt: '2030-01-01T00:00:00.000Z' };
+    await db.accounts.saveInvite({ ...made, id: 'i1', codeHash: inviteCodeHash('code-1'), email: 'cy@example.com', project: { instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', role: 'collaborator' } });
+    await db.accounts.saveInvite({ ...made, id: 'i2', codeHash: inviteCodeHash('code-2'), email: 'dee@example.com' });
+    expect(await auth.claimHeldInvite(inviteCodeHash('code-1'), 'cy', 'cy@example.com')).toBeNull();
+    expect(await auth.claimHeldInvite(inviteCodeHash('code-2'), 'dee', 'dee@example.com')).toBeNull();
+    expect(await auth.claimHeldInvite(inviteCodeHash('code-1'), 'eve', 'cy@example.com')).toBe('This invite code has already been used');
+    expect(changes).toEqual([{ instanceId: 'inst-ann', projectId: 'p1' }]);
   });
 });
 

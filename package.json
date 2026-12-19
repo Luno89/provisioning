@@ -64,6 +64,7 @@
     "decisions": "tsx tests/alignment/decisions-cli.ts",
     "drift": "tsx tests/alignment/drift-cli.ts",
     "test:checks-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts checks-live",
+    "test:collaborators-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts collaborators-live",
     "test:model-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts model-live",
     "test:odoo-release-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts odoo-release-live",
     "test:restore-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts restore-live",
