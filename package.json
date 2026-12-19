@@ -109,6 +109,8 @@
     "decode-uri-component@^0.2": "$decode-uri-component",
     "fast-xml-parser@^5": "~5.12.1",
     "engine.io@^6": "~6.6.13",
-    "terser@^5": "~5.51.4"
+    "terser@^5": "~5.51.4",
+    "ws@^7": "~7.5.14",
+    "ws@^8": "~8.23.1"
   }
 }
