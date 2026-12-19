@@ -17,6 +17,12 @@ import { SWEEP_CHECKOUT, sweepFixture, TSX } from './sweep-fixtures.js';
 const aPlace = freshPlaces('sweep-component-');
 
 describe('the runner\'s sweep, in a process that loaded no dependency', () => {
+  it('loads the registry once, whether a root file imports it or import() loads a dependency\'s module', async () => {
+    const ran = await here.run({ command: TSX, args: [sweepFixture('one-registry.ts')], cwd: SWEEP_CHECKOUT, env: innerRunEnv() });
+    expect(ran.code, ran.stdout + ran.stderr).toBe(0);
+    expect(JSON.parse(ran.stdout)).toEqual({ sameModule: true, seesImported: true });
+  });
+
   it('describes a record of every dependency by the module the record names', async () => {
     const records = [mongo, temporal, caddy, k3s].map((one) => ({ description: one.id, module: one.module }));
     const ran = await here.run({ command: TSX, args: [sweepFixture('describes.ts'), JSON.stringify(records)], cwd: SWEEP_CHECKOUT, env: innerRunEnv() });

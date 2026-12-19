@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { describedBy, descriptionOf, registerDescription, stepOf, type Description } from './index.js';
 
 const MUST_NOT_LOAD = join(import.meta.dirname, '..', 'testing', 'fixtures', 'must-not-load.ts');
@@ -18,13 +18,6 @@ describe('the registry of dependency descriptions', () => {
     registerDescription('registry-loaded-twice', (place) => describe(place), '@koala/environments/one');
     expect(descriptionOf('registry-loaded-twice')).toBe(describe);
     expect(() => registerDescription('registry-loaded-twice', (place) => describe(place), '@koala/environments/other')).toThrow('a description registry-loaded-twice is registered already; each description is registered once');
-  });
-
-  it('keeps one registry for every copy of this module a process loads', async () => {
-    registerDescription('registry-one-of-two', () => { throw new Error('never described'); }, '@koala/environments/one');
-    vi.resetModules();
-    const another = await import('./registry.js');
-    expect(another.descriptionOf('registry-one-of-two')).toBeDefined();
   });
 
   it('describes a record of a dependency this process had not loaded, by loading the module the record names', async () => {
