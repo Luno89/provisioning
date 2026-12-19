@@ -325,7 +325,7 @@ export class ProjectRepoService {
   async readDocument(ownerId: string, repo: string, path: string, ref: string): Promise<{ owner: string; repo: string; content: string } | null> {
     const { username } = await this.ensureAccount(ownerId);
     if (!(await this.gitea.findRepo(username, repo))) return null;
-    const content = await this.gitea.getRawFile(username, repo, path.split('/').map(encodeURIComponent).join('/'), ref);
+    const content = await this.gitea.getRawFile(username, repo, path, ref);
     return content === null ? null : { owner: username, repo, content };
   }
 

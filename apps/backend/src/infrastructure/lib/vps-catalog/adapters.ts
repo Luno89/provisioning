@@ -1,5 +1,6 @@
 import { at, listAt, recordAt } from '../../../platform/lib/json-shapes.js';
 import { OVH_API_HOSTS } from '../../../platform/lib/dependencies.js';
+import { apiPath } from '@koala/engine-core/url-path';
 import { withDerived, type AdapterResult, type VpsArch, type VpsCatalogAdapter, type VpsCpuType, type VpsOffer, type VpsPricePart } from './types.js';
 
 async function getJson(url: string, headers: Record<string, string> = {}): Promise<unknown> {
@@ -116,7 +117,7 @@ export const scalewayAdapter: VpsCatalogAdapter = {
     const results = await Promise.allSettled(
       SCALEWAY_ZONES.map(async (z) => ({
         zone: z,
-        data: await getJson(`https://api.scaleway.com/instance/v1/zones/${z}/products/servers`),
+        data: await getJson('https://api.scaleway.com' + apiPath`/instance/v1/zones/${z}/products/servers`),
       })),
     );
 
@@ -193,7 +194,7 @@ export const ovhOrderable = (plan: { blobs?: { tags?: unknown } } | undefined): 
   Array.isArray(plan?.blobs?.tags) && plan.blobs.tags.includes(OVH_ORDERABLE_TAG);
 
 export function ovhCatalogUrl(subsidiary: string): string {
-  return `${ovhHostFor(subsidiary)}/order/catalog/public/vps?ovhSubsidiary=${encodeURIComponent(subsidiary.trim().toUpperCase())}`;
+  return ovhHostFor(subsidiary) + apiPath`/order/catalog/public/vps?ovhSubsidiary=${subsidiary.trim().toUpperCase()}`;
 }
 
 const OVH_FAMILY_LABELS: Record<string, string> = {

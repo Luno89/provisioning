@@ -1,3 +1,5 @@
+import { apiPath } from '@koala/engine-core/url-path';
+
 export type ReverseDnsState = 'set' | 'already' | 'waiting' | 'refused' | 'yours';
 
 export interface ServerReverseDns {
@@ -20,7 +22,7 @@ export function ipBlockFor(blocks: unknown, ip: string): string | undefined {
 }
 
 export const reverseDnsPath = (block: string, ip?: string): string =>
-  `/ip/${encodeURIComponent(block)}/reverse${ip ? `/${encodeURIComponent(ip)}` : ''}`;
+  ip ? apiPath`/ip/${block}/reverse/${ip}` : apiPath`/ip/${block}/reverse`;
 
 export const forwardNotSeen = (ovhMessage: string): boolean => /resolv|does not point|doesn't point/i.test(ovhMessage);
 

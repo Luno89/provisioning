@@ -1,6 +1,6 @@
 import type { ImageContent } from '../../engine'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { Tree, Branch, Leaf, TreeType } from '../types/grove'
 
 /**

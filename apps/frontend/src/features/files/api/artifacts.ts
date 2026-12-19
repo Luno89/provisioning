@@ -1,5 +1,5 @@
 import { API_BASE } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export const artifactUrl = (id: string): string => API_BASE + apiPath`/artifacts/${id}`
 

@@ -1,6 +1,6 @@
 import type { ImageContent } from '../types/image'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export interface AgentImage {
   state: 'ready' | 'building' | 'failed' | 'unbuilt'

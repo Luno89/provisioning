@@ -1,4 +1,5 @@
 import { ignore } from '@koala/engine-core/failures';
+import { apiPath } from '@koala/engine-core/url-path';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { addressProblem, decryptValue, encryptValue, IRREPLACEABLE_ROOT_SETTINGS, mailCheckFrom, mailHostOf, mailReport, type DependencyReporter, type SecretKey } from '../../platform/index.js';
 import type { InfrastructureStore } from '../store.js';
@@ -169,19 +170,19 @@ export class ServerOrderService {
   async priceCart(client: OvhClient, planCode: string, datacenter: string): Promise<{ cartId: string; quote: ServerQuote }> {
     const cart = await client.post<{ cartId: string }>('/order/cart', { ovhSubsidiary: client.subsidiary, description: 'Koala root' });
     try {
-      await client.post(`/order/cart/${cart.cartId}/assign`);
-      const item = await client.post<{ itemId: number }>(`/order/cart/${cart.cartId}/vps`, { planCode, duration: 'P1M', pricingMode: 'default', quantity: 1 });
-      const required = await client.get<unknown>(`/order/cart/${cart.cartId}/item/${item.itemId}/requiredConfiguration`);
+      await client.post(apiPath`/order/cart/${cart.cartId}/assign`);
+      const item = await client.post<{ itemId: number }>(apiPath`/order/cart/${cart.cartId}/vps`, { planCode, duration: 'P1M', pricingMode: 'default', quantity: 1 });
+      const required = await client.get<unknown>(apiPath`/order/cart/${cart.cartId}/item/${item.itemId}/requiredConfiguration`);
       for (const entry of configurationFor(required, { vps_datacenter: datacenter, vps_os: ROOT_OS })) {
-        await client.post(`/order/cart/${cart.cartId}/item/${item.itemId}/configuration`, entry);
+        await client.post(apiPath`/order/cart/${cart.cartId}/item/${item.itemId}/configuration`, entry);
       }
-      const options = mandatoryOptions(await client.get<unknown>(`/order/cart/${cart.cartId}/vps/options?planCode=${encodeURIComponent(planCode)}`));
+      const options = mandatoryOptions(await client.get<unknown>(apiPath`/order/cart/${cart.cartId}/vps/options?planCode=${planCode}`));
       for (const option of options) {
-        await client.post(`/order/cart/${cart.cartId}/vps/options`, { itemId: item.itemId, planCode: option.planCode, duration: 'P1M', pricingMode: 'default', quantity: 1 });
+        await client.post(apiPath`/order/cart/${cart.cartId}/vps/options`, { itemId: item.itemId, planCode: option.planCode, duration: 'P1M', pricingMode: 'default', quantity: 1 });
       }
-      return { cartId: cart.cartId, quote: quoteFromCheckout(await client.get<unknown>(`/order/cart/${cart.cartId}/checkout`)) };
+      return { cartId: cart.cartId, quote: quoteFromCheckout(await client.get<unknown>(apiPath`/order/cart/${cart.cartId}/checkout`)) };
     } catch (error) {
-      await client.delete(`/order/cart/${cart.cartId}`).catch(ignore('a cart that is never checked out buys nothing, and OVHcloud lets it expire'));
+      await client.delete(apiPath`/order/cart/${cart.cartId}`).catch(ignore('a cart that is never checked out buys nothing, and OVHcloud lets it expire'));
       throw error;
     }
   }
@@ -189,7 +190,7 @@ export class ServerOrderService {
   async quoteAndDiscard(ownerId: string, planCode: string, datacenter: string): Promise<ServerQuote> {
     const client = await this.ovh(ownerId);
     const { cartId, quote } = await this.priceCart(client, planCode, datacenter);
-    await client.delete(`/order/cart/${cartId}`);
+    await client.delete(apiPath`/order/cart/${cartId}`);
     return quote;
   }
 
@@ -323,10 +324,10 @@ export class ServerOrderService {
     if (order.state !== 'quoted' || !order.cartId || !order.quote) throw new ServerOrderProblem(409, `This order is ${STATE_SAID[order.state].toLowerCase()}, so it cannot be bought.`);
     if (typeof confirmedTotal !== 'number' || !Number.isFinite(confirmedTotal)) throw new ServerOrderProblem(400, 'Send the total you confirmed as "confirmedTotal".');
     const client = await this.ovh(ownerId);
-    const now = quoteFromCheckout(await client.get<unknown>(`/order/cart/${order.cartId}/checkout`));
+    const now = quoteFromCheckout(await client.get<unknown>(apiPath`/order/cart/${order.cartId}/checkout`));
     const changed = priceChangeProblem(order.quote, now, confirmedTotal);
     if (changed) throw new ServerOrderProblem(409, changed);
-    const bought = await client.post<{ orderId: number }>(`/order/cart/${order.cartId}/checkout`, { autoPayWithPreferredPaymentMethod: true, waiveRetractationPeriod: true });
+    const bought = await client.post<{ orderId: number }>(apiPath`/order/cart/${order.cartId}/checkout`, { autoPayWithPreferredPaymentMethod: true, waiveRetractationPeriod: true });
     const saved = await this.deps.store.patchServerOrder(id, { state: 'bought', orderId: bought.orderId, boughtAt: this.now().toISOString(), cartId: undefined, detail: undefined });
     await this.deps.store.appendServerOrderLog(id, [`bought: OVHcloud order ${bought.orderId}, ${order.quote.withTax} ${order.quote.currency} charged to your OVHcloud account's payment method`]);
     if (this.deps.startFollowing && saved) {
@@ -339,7 +340,7 @@ export class ServerOrderService {
   async cancel(ownerId: string, id: string): Promise<ServerOrderView> {
     const order = await this.owned(ownerId, id);
     if (order.state === 'quoted') {
-      if (order.cartId) await (await this.ovh(ownerId)).delete(`/order/cart/${order.cartId}`).catch(ignore('a cart that is never checked out buys nothing, and OVHcloud lets it expire'));
+      if (order.cartId) await (await this.ovh(ownerId)).delete(apiPath`/order/cart/${order.cartId}`).catch(ignore('a cart that is never checked out buys nothing, and OVHcloud lets it expire'));
       await this.deps.store.patchServerOrder(id, { state: 'quote-cancelled', cartId: undefined, detail: undefined });
       return viewOf((await this.deps.store.getServerOrder(id))!);
     }
@@ -387,11 +388,11 @@ export class ServerOrderService {
     const order = await this.order(id);
     if (!order.orderId) throw new Error('this order was never bought');
     const client = await this.ovh(order.ownerId);
-    const status = await client.get<string>(`/me/order/${order.orderId}/status`);
+    const status = await client.get<string>(apiPath`/me/order/${order.orderId}/status`);
     const state = orderStateOf(status);
     if (state === 'failed') throw new ServerOrderProblem(409, `OVHcloud ${status === 'cancelled' ? 'cancelled' : 'is cancelling'} order ${order.orderId}; nothing more will happen here.`);
     if (state === 'installing-key') {
-      const object = await client.get<{ id?: string; type?: string }>(`/me/order/${order.orderId}/associatedObject`);
+      const object = await client.get<{ id?: string; type?: string }>(apiPath`/me/order/${order.orderId}/associatedObject`);
       if (!object.id) return { delivered: false };
       if (order.state !== 'installing-key' || order.serviceName !== object.id) await this.mark(id, 'installing-key', undefined, { serviceName: object.id });
       return { delivered: true };
@@ -405,17 +406,17 @@ export class ServerOrderService {
     const order = await this.order(id);
     if (!order.serviceName) throw new Error('the server is not delivered yet');
     const client = await this.ovh(order.ownerId);
-    const images = await client.get<string[]>(`/vps/${order.serviceName}/images/available`);
+    const images = await client.get<string[]>(apiPath`/vps/${order.serviceName}/images/available`);
     const offered: { id: string; name: string }[] = [];
     for (const candidate of images) {
-      const image = await client.get<{ id?: string; name?: string }>(`/vps/${order.serviceName}/images/available/${candidate}`);
+      const image = await client.get<{ id?: string; name?: string }>(apiPath`/vps/${order.serviceName}/images/available/${candidate}`);
       if (typeof image.name === 'string') offered.push({ id: image.id ?? candidate, name: image.name });
     }
     const chosen = matchingRootOs(offered.map((image) => image.name));
     const imageId = chosen ? offered.find((image) => image.name === chosen)?.id : undefined;
     if (!imageId) throw new ServerOrderProblem(409, `OVHcloud offers no ${ROOT_OS} image for ${order.serviceName}.`);
-    await client.post(`/vps/${order.serviceName}/rebuild`, { imageId, publicSshKey: keypair.publicKey.trim(), doNotSendPassword: true });
-    const ips = await client.get<string[]>(`/vps/${order.serviceName}/ips`);
+    await client.post(apiPath`/vps/${order.serviceName}/rebuild`, { imageId, publicSshKey: keypair.publicKey.trim(), doNotSendPassword: true });
+    const ips = await client.get<string[]>(apiPath`/vps/${order.serviceName}/ips`);
     const ip = ips.find((address) => /^\d+\.\d+\.\d+\.\d+$/.test(address));
     if (!ip) throw new ServerOrderProblem(409, `OVHcloud lists no IPv4 address for ${order.serviceName}.`);
     await this.mark(id, 'waiting-ssh', undefined, {
@@ -654,7 +655,7 @@ export class ServerOrderService {
     if (order.takeOver && !account) return this.noteReverseDns(order, 'yours', 'no OVHcloud keys are saved under Cloud providers to set it with');
     const client = account ? new OvhClient(account, this.fetchImpl, this.deps.reporter) : await this.ovh(order.ownerId);
     try {
-      const listed = await client.get<unknown>(`/ip?ip=${encodeURIComponent(order.ip)}`);
+      const listed = await client.get<unknown>(apiPath`/ip?ip=${order.ip}`);
       const held = Array.isArray(listed) && listed.length > 0;
       if (order.takeOver && !held) return this.noteReverseDns(order, 'yours', `your OVHcloud account holds no IP block with ${order.ip}`);
       const block = ipBlockFor(listed, order.ip);

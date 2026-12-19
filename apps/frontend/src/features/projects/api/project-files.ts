@@ -1,5 +1,5 @@
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { StoryDrop } from '../lib/leaf-types'
 import { DROP_TYPE, dropBody, type DropSettings, type DroppedCode } from '../../../shared/lib/drop-body'
 

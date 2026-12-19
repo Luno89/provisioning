@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import { heardChange, useSocketEvent, type Permitted } from '../../platform'
 import { getMyInstance, identityKeys } from './identity'
 import type { WatchView } from './instance-watch'

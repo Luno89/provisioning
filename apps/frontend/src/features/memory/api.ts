@@ -1,5 +1,5 @@
 import { api } from '../../api/client'
-import { apiPath } from '../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { ConsolidationReport, MemoryItem } from './types'
 
 export const memoryKeys = {

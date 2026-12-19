@@ -1,11 +1,12 @@
 import type { RunningItem } from '../api/running'
+import { formatHash } from '../../platform'
 
 export function hashFor(opens: RunningItem['opens']): string {
   switch (opens.kind) {
-    case 'chat': return `#/chat/${opens.id ?? ''}`
-    case 'tree': return `#/projects/tree/${opens.id ?? ''}`
-    case 'project': return `#/projects/project/${opens.id ?? ''}`
-    case 'checks': return '#/evals'
-    case 'temporal': return '#/temporal'
+    case 'chat': return formatHash('chat', [opens.id ?? ''])
+    case 'tree': return formatHash('projects', ['tree', opens.id ?? ''])
+    case 'project': return formatHash('projects', ['project', opens.id ?? ''])
+    case 'checks': return formatHash('evals')
+    case 'temporal': return formatHash('temporal')
   }
 }

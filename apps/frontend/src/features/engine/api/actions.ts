@@ -1,6 +1,6 @@
 import type { ActionProposal, ProposalProgress } from '@koala/harness-types'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export const actionKeys = {
   all: ['actions'] as const,

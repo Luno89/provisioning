@@ -1,5 +1,5 @@
 import { api } from '../../api/client'
-import { apiPath } from '../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { SessionListed, Invite, MintedInvite, MyRemovalProgress, PasswordReset, PersonEntry, ProjectInviteLimits, ProjectInvitePerson, Proof, RemovalPreview, RemovalStarted, RemovalState, TwoFactorChange, TwoFactorSaved } from './types'
 
 export const accountKeys = {

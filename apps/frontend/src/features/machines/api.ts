@@ -12,7 +12,7 @@ import {
   type ModelUsage,
 } from '@koala/engine-core/downloaded-models'
 import { api } from '../../api/client'
-import { apiPath } from '../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import { machineChoiceLabel } from './lib/machine-rows'
 import type { ReportedGpus } from '../../shared/lib/gpu-lines'
 import { heardChange, useSocketEvent } from '../platform'

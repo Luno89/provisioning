@@ -1,6 +1,6 @@
 import type { Procedure, ProcedureProblem, TrackRecord } from '@koala/agent-engine/procedure'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export interface RequiredGrant {
   name: string

@@ -1,4 +1,5 @@
 import { parse } from 'yaml';
+import { apiPath } from '@koala/engine-core/url-path';
 
 export interface KubeAccess {
   server: string;
@@ -35,5 +36,5 @@ export function kubeAccessFrom(text: string): KubeAccess {
 }
 
 export function serviceProxyPath(namespace: string, service: string, port: number, path: string): string {
-  return `/api/v1/namespaces/${encodeURIComponent(namespace)}/services/http:${encodeURIComponent(service)}:${port}/proxy${path.startsWith('/') ? path : `/${path}`}`;
+  return apiPath`/api/v1/namespaces/${namespace}/services/http:${service}:${port}/proxy` + (path.startsWith('/') ? path : `/${path}`);
 }

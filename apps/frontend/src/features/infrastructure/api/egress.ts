@@ -1,6 +1,6 @@
 import type { EgressGrantRecord, EgressRequest } from '@koala/harness-types'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export const egressKeys = {
   all: ['egress'] as const,

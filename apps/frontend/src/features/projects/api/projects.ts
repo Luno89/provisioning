@@ -1,6 +1,6 @@
 import type { DeletedProject, ProjectDeletion, ProjectDeletionMode, ProjectRemovalPreview, RestoredProject } from '../types/project-removal'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export const projectKeys = {
   list: () => ['projects'] as const,

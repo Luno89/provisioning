@@ -1,3 +1,4 @@
+import { apiPath } from '@koala/engine-core/url-path';
 import { rootAnswer } from '../lib/root-answer.js';
 
 export interface RootMachinesSettings {
@@ -48,6 +49,6 @@ export class RootMachines {
   }
 
   async remove(_ownerId: string, deviceId: string): Promise<boolean> {
-    return (await this.call('DELETE', `/${encodeURIComponent(deviceId)}`, 'remove the machine')).ok;
+    return (await this.call('DELETE', apiPath`/${deviceId}`, 'remove the machine')).ok;
   }
 }

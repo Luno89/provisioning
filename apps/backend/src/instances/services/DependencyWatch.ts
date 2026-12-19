@@ -3,6 +3,7 @@ import {
   componentOf, findingKey, fixFor, fixingRelease, mergeFindings, runtimeFindings, tellingMessage,
   type CheckedRelease, type DependencyCheck, type DependencyFinding, type ListedComponent, type Sighting,
 } from '../lib/dependency-findings.js';
+import { apiPath, nestedPath } from '@koala/engine-core/url-path';
 import type { InstanceRelease } from '../lib/instance-updates.js';
 import { goneImages, goneMessage, manifestAnswer, MANIFESTS, pinnedImageOf, registryReachOf, shortDigest, type DigestSeen, type PinnedImage } from '../lib/pinned-images.js';
 import { trackedBuilds, trackedImageOf, type SeenBuild, type TrackedImage } from '../lib/tracked-builds.js';
@@ -78,7 +79,7 @@ export class DependencyWatch {
 
   private async githubRelease(repo: string, version: string): Promise<string | undefined> {
     for (const tag of version.startsWith('v') ? [version] : [`v${version}`, version]) {
-      const found = await this.json(`${this.deps.sources.github}/repos/${repo}/releases/tags/${encodeURIComponent(tag)}`).catch((err: Error) => {
+      const found = await this.json(this.deps.sources.github + apiPath`/repos/${nestedPath(repo)}/releases/tags/${tag}`).catch((err: Error) => {
         console.warn(`[dependencies] when ${repo} released ${tag} could not be read, so it stays unknown until the next check: ${err.message}`);
         return undefined;
       }) as { published_at?: string } | undefined;
@@ -195,7 +196,7 @@ export class DependencyWatch {
     const ids = await this.advisoryIds(asked.map((entry) => entry.query));
 
     const records = new Map<string, unknown>();
-    for (const id of new Set(ids.flat())) records.set(id, await this.json(`${this.deps.sources.osv}/vulns/${encodeURIComponent(id)}`));
+    for (const id of new Set(ids.flat())) records.set(id, await this.json(this.deps.sources.osv + apiPath`/vulns/${id}`));
 
     const instancesOf = new Map(watched.map((release) => [release.release, release.instances]));
     const labelOfRelease = new Map(watched.map((release) => [release.release, release.label]));

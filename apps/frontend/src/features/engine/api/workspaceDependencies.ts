@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export type DependencyInstall =
   | { via: 'dnf' | 'apt' | 'pip' | 'npm'; packages: string[] }

@@ -1,6 +1,6 @@
 import { isAxiosError } from 'axios'
 import { api, API_BASE } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import { DROP_TYPE, dropBody } from '../../../shared/lib/drop-body'
 import type { PickedFile } from '../lib/file-drop'
 import type { FileScope, FileShare, ShareDays, StoredFile } from '../types'

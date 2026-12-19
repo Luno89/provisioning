@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { isAxiosError } from 'axios'
 import { api, API_BASE } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { Cluster, GpuStatus } from '../types/cluster'
 
 export const clusterKeys = {

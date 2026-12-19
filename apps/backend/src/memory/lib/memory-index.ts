@@ -1,4 +1,5 @@
 import { at, listAt } from '../../platform/lib/json-shapes.js';
+import { apiPath } from '@koala/engine-core/url-path';
 import { pointId } from '../../engine/lib/corpus-backend.js';
 import { embed, ensureCollection, ensureIndex } from '../../engine/lib/corpus-client.js';
 import { answered, bothOf } from '../../engine/lib/corpus-stores.js';
@@ -148,7 +149,7 @@ export async function searchMemoryIndex(
   limit = MEMORY_SEARCH_LIMIT,
 ): Promise<string[]> {
   const q = buildMemoryQuery(query, scope);
-  const url = `${index.base}/api/v1/${MEMORY_INDEX}/search?query=${encodeURIComponent(q)}&max_hits=${limit}`;
+  const url = index.base + apiPath`/api/v1/${MEMORY_INDEX}/search?query=${q}&max_hits=${limit}`;
   const body = await answered(await index.fetch(url), 'Quickwit', index);
   const seen = new Set<string>();
   for (const h of listAt(body, 'hits')) {

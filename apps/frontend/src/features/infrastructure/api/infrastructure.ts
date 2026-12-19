@@ -1,6 +1,6 @@
 import type { SignalView } from '../../engine'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { HealthState, Overview } from '../../monitoring'
 import type { RunningItem, RunningKind } from './running'
 

@@ -1,5 +1,6 @@
 import { fieldsOf } from '../../platform/lib/request-fields.js';
 import { dependencyFetch } from '@koala/engine-core/http';
+import { apiPath } from '@koala/engine-core/url-path';
 
 export interface SearchHit {
   title: string;
@@ -80,7 +81,7 @@ async function bodyJson(res: Response): Promise<{ json: unknown } | { failed: st
 }
 
 async function searxng(doFetch: typeof fetch, base: string, query: string, signal?: AbortSignal): Promise<SearchHit[] | { failed: string }> {
-  const url = `${base.replace(/\/$/, '')}/search?q=${encodeURIComponent(query)}&format=json`;
+  const url = base.replace(/\/$/, '') + apiPath`/search?q=${query}&format=json`;
   const asked = await ask(doFetch, url, { headers: { accept: 'application/json' } }, signal);
   if ('failed' in asked) return asked;
   if (!asked.res.ok) return { failed: `SearXNG answered ${asked.res.status}` };

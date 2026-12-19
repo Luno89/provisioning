@@ -1,7 +1,7 @@
 import type { ModelReach } from '@koala/harness-types'
 import type { Artifact, ChildSteps, GroupDefinition, HostOperation, NodeTrace } from '@koala/agent-engine/procedure'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { SentAttachment } from '../../files'
 import type { RunEnding } from '../lib/run-endings'
 

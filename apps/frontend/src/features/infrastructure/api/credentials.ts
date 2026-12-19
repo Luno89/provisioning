@@ -1,5 +1,5 @@
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import type {
   ProviderStatus, GoogleDriveStatus, ValidationResult, BackupResult, DnsProviderInfo,
 } from '../types/credentials'

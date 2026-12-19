@@ -1,8 +1,8 @@
 import type { ModelReach } from '@koala/harness-types'
 import type { Artifact, ChildSteps } from '@koala/agent-engine/procedure';
 
-import { api } from '../../../api/client.js';
-import { apiPath } from '../../../api/path';
+import { api } from '../../../api/client';
+import { apiPath } from '@koala/engine-core/url-path';
 
 export const chatPackKeys = {
   conversations: () => ['chat-pack-conversations'] as const,

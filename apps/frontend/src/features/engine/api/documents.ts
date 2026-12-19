@@ -1,5 +1,5 @@
-import { api } from '../../../api/client.js';
-import { apiPath } from '../../../api/path';
+import { api } from '../../../api/client';
+import { apiPath } from '@koala/engine-core/url-path';
 import type { DocumentAddress, OpenedDocument } from '../types/documents';
 
 export const documentKeys = {

@@ -1,5 +1,5 @@
 import { api, site, SITE_BASE } from '../../api/client'
-import { apiPath } from '../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { SessionPermissions } from './lib/permissions'
 
 export type ConfirmWith = 'two-factor' | 'password' | 'email-code' | 'root-sign-in'

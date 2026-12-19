@@ -1,5 +1,5 @@
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export const appSchemaKeys = {
   schema: (appType: string) => ['app-schema', appType] as const,

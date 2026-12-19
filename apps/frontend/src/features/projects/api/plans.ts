@@ -1,6 +1,6 @@
 import type { PlanProposal } from '@koala/harness-types'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export const planKeys = {
   all: ['plans'] as const,

@@ -1,6 +1,6 @@
 import type { McpRequest } from '@koala/harness-types'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export type McpToolKind = 'read-only' | 'safe-write' | 'destructive'
 

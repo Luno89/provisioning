@@ -1,6 +1,7 @@
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import { nodeProcesses } from '@koala/engine-core/node-processes';
+import { apiPath } from '@koala/engine-core/url-path';
 import { ProcessNotStarted, type Named, type ProcessResult, type Processes } from '@koala/engine-core/processes';
 import { MACHINE_TREES, type MachineGitOp, type MachineGitResult } from '@koala/engine-core';
 import { insideRoot } from './acp-session.js';
@@ -50,7 +51,7 @@ function configured(env: Named, settings: Readonly<Record<string, string>>): Nam
 }
 
 export const remoteFor =(backendUrl: string, repo: string): string =>
-  `${backendUrl.replace(/\/$/, '')}/api/machines/git/${encodeURIComponent(repo)}.git`;
+  backendUrl.replace(/\/$/, '') + apiPath`/api/machines/git/${repo}.git`;
 
 export function createMachineGit(options: MachineGitOptions): (op: MachineGitOp) => Promise<MachineGitResult> {
   const git = gitOver(options.processes ?? nodeProcesses);

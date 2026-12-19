@@ -1,6 +1,6 @@
 import type { AccessRequest } from '@koala/harness-types'
 import { api } from '../../../api/client'
-import { apiPath } from '../../../api/path'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export const accessKeys = {
   all: ['cluster-access'] as const,

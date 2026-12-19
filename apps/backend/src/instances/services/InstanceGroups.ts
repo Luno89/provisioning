@@ -1,3 +1,4 @@
+import { apiPath } from '@koala/engine-core/url-path';
 import { rootAnswer } from '../lib/root-answer.js';
 
 export interface InstanceGroupsSettings {
@@ -21,7 +22,7 @@ export class InstanceGroups {
   }
 
   async check(name: string): Promise<string | null> {
-    const answer = await this.call<{ ok: boolean; problem?: string }>('GET', `/check?name=${encodeURIComponent(name)}`);
+    const answer = await this.call<{ ok: boolean; problem?: string }>('GET', apiPath`/check?name=${name}`);
     return answer.ok ? null : answer.problem ?? `"${name}" cannot be used`;
   }
 
@@ -30,6 +31,6 @@ export class InstanceGroups {
   }
 
   async release(projectId: string): Promise<void> {
-    await this.call('DELETE', `/${encodeURIComponent(projectId)}`);
+    await this.call('DELETE', apiPath`/${projectId}`);
   }
 }
