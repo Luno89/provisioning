@@ -409,6 +409,24 @@ describe('the Infrastructure page', () => {
     expect(screen.getByTestId('app-waits-for-machine')).toHaveTextContent('The deploy waits for edge to come online. It goes on when edge connects.')
   })
 
+  it('says a cluster nothing measured is not measured, never a dash', async () => {
+    show()
+    await waitFor(() => expect(within(screen.getAllByTestId('cluster-card')[0]!).getByRole('meter', { name: 'Disk' })).toHaveAttribute('aria-valuenow', '95'))
+    const edge = screen.getAllByTestId('cluster-card')[1]!
+    for (const label of ['CPU', 'Memory', 'Disk']) expect(within(edge).getByRole('meter', { name: label }).parentElement).toHaveTextContent(`${label}not measured`)
+    expect(edge).not.toHaveTextContent('—')
+  })
+
+  it('says a cluster\'s measurements are being read while they are, rather than showing them empty', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockReturnValue(new Promise(() => {}))
+    show()
+    const cards = screen.getAllByTestId('cluster-card')
+    for (const card of cards) {
+      expect(card).toHaveTextContent('Reading its measurements…')
+      expect(within(card).queryByRole('meter')).toBeNull()
+    }
+  })
+
   it('lists every cluster, the one Koala runs in first, sends you to My Machines for a new one, and offers no way to destroy any', async () => {
     show()
     await waitFor(() => expect(screen.getAllByTestId('cluster-card').map((card) => within(card).getAllByRole('link')[0]?.textContent)).toEqual(['machine-koala', 'edge']))

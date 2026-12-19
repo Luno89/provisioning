@@ -40,7 +40,7 @@ export function Bar({ label, share }: { label: string; share: number | undefined
   const tone = share === undefined ? 'bg-slate-600' : share >= 0.9 ? 'bg-rose-500' : share >= 0.75 ? 'bg-amber-400' : 'bg-emerald-400'
   return (
     <div className="text-[11px]">
-      <div className="flex justify-between text-slate-400"><span>{label}</span><span>{share === undefined ? '—' : `${width}%`}</span></div>
+      <div className="flex justify-between text-slate-400"><span>{label}</span><span>{share === undefined ? 'not measured' : `${width}%`}</span></div>
       <div className="mt-0.5 h-1.5 rounded bg-[var(--bark-700)]" role="meter" aria-label={label} aria-valuenow={width} aria-valuemin={0} aria-valuemax={100}>
         <div className={`h-1.5 rounded ${tone}`} style={{ width: `${width}%` }} />
       </div>

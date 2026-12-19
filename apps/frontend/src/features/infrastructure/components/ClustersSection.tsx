@@ -46,9 +46,15 @@ export function ClustersSection() {
             </div>
             {health && health.reasons.length > 0 && <p className="text-[11px] text-slate-400">{health.reasons.join('; ')}</p>}
             {gpuLines(cluster).map((line) => <p key={line} className="text-[11px] text-slate-400">{line}</p>)}
-            <Bar label="CPU" share={health?.numbers.cpuShare} />
-            <Bar label="Memory" share={health?.numbers.memoryShare} />
-            <Bar label="Disk" share={health?.numbers.diskShare} />
+            {view.isPending
+              ? <p className="text-[11px] text-slate-500">Reading its measurements…</p>
+              : (
+                <>
+                  <Bar label="CPU" share={health?.numbers.cpuShare} />
+                  <Bar label="Memory" share={health?.numbers.memoryShare} />
+                  <Bar label="Disk" share={health?.numbers.diskShare} />
+                </>
+              )}
             <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
               <span>{health ? `${health.apps} app${health.apps === 1 ? '' : 's'} · ${health.history.kept ?? health.history.days} days kept` : ''}</span>
               {!health?.own && (
