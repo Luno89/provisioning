@@ -1436,6 +1436,15 @@ export const DECISIONS: Decision[] = [
     reading: 'Known vulnerabilities are listed, never a block. Each fix that is due is taken, one package per commit through the tiers it reaches; one that needs a major bump or a parent upgrade goes to the owner rather than being forced.',
   },
   {
+    id: 'dependencies-kept-up-to-date',
+    subject: 'Keeping Koala\'s npm dependencies up to date',
+    terms: ['deps:update', 'up to date'],
+    words: [
+      { at: '2026-12-19T17:14', text: 'Yep that sounds good, we need to keep them up to date, we should maybe implement something that does the updates async' },
+    ],
+    reading: 'Dependencies are kept up to date through npm run deps:update, fixed first: it takes only releases published before a day, an override holds one line to the fixed release and moves with its patches, and no override moves a package onto another major. Every audit fix inside the same major is taken; what comes only through cdktf or cdktf-cli, minio\'s stream-json and stryker\'s minimatch are listed as known with why. CDKTF\'s deprecation is raised separately, and updating asynchronously is a design question still open.',
+  },
+  {
     id: 'flaky-tests-are-flaky-code',
     subject: 'What a test that fails now and then means',
     terms: ['flaky', 'fails twice'],
