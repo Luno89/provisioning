@@ -40,6 +40,8 @@ import { instanceUpdatesRouter } from '../routes/instance-updates.js';
 import type { Routes } from '../../machines/index.js';
 import { DependencyWatchWorkflow } from '../../workflows/DependencyWatchWorkflow.js';
 import { QUEUES, principalOf } from '../../platform/index.js';
+import { userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
 import { peopleRouter, ProjectPeople } from '../../accounts/index.js';
 import { PROJECT_PEOPLE_CHANGED } from '../lib/instance-watch.js';
 
@@ -259,6 +261,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     const presence = new InstancePresence({
       store: db.instances,
       tellOwner: (ownerId, message) => deps.mail.toOwner(ownerId, message),
+      reachChanged: (instance) => { deps.io.to(userRoom(instance.ownerId)).emit(KOALA_INSTALL_CHANGED, {}); },
       afterMs: settings.tests.unreachableAfterMs,
     });
     presenceOf = (instanceId) => presence.connected(instanceId);

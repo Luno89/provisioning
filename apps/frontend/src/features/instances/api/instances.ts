@@ -45,15 +45,10 @@ export function useNameCheck(name: string) {
   return useQuery({ queryKey: instanceKeys.name(name), queryFn: () => checkName(name), staleTime: 5000 })
 }
 
-export function useMySetup(watchingReach: boolean) {
+export function useMySetup() {
   const client = useQueryClient()
   useSocketEvent(KOALA_INSTALL_CHANGED, () => { void heardChange(client, { queryKey: instanceKeys.mine() }) })
-  return useQuery({
-    queryKey: instanceKeys.mine(),
-    queryFn: getMySetup,
-    refetchInterval: watchingReach ? 3000 : false,
-    refetchIntervalInBackground: true,
-  })
+  return useQuery({ queryKey: instanceKeys.mine(), queryFn: getMySetup })
 }
 
 export function useMyInstance(enabled: boolean) {
@@ -70,7 +65,3 @@ export function useSetMyKoalaUpAgain() {
   })
 }
 
-export function useInstanceReady() {
-  const client = useQueryClient()
-  return () => { void client.invalidateQueries({ queryKey: identityKeys.mine() }) }
-}

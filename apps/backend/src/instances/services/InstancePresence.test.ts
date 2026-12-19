@@ -13,10 +13,12 @@ let db: Database;
 let mailed: Array<{ to: string; subject: string }>;
 let logged: string[];
 let presence: InstancePresence;
+let heard: Array<{ ownerId: string; reachable: boolean | undefined }>;
 
 const make = (over: Partial<InstancePresenceDeps> = {}): InstancePresence => new InstancePresence({
   store: db.instances,
   tellOwner: async (to, message) => { mailed.push({ to, subject: message.subject }); },
+  reachChanged: (instance) => { heard.push({ ownerId: instance.ownerId, reachable: undefined }); void db.instances.getWatch(instance.id).then((watch) => { heard[heard.length - 1]!.reachable = watch?.reach?.reachable; }); },
   afterMs: GRACE,
   log: (message) => logged.push(message),
   ...over,
@@ -30,6 +32,7 @@ beforeEach(async () => {
   db = memoryDatabase();
   mailed = [];
   logged = [];
+  heard = [];
   await db.instances.saveInstance(own);
   await db.instances.saveInstance(second);
   presence = make();
@@ -61,6 +64,21 @@ describe('an instance holding a connection to root', () => {
     await presence.arrived(own, 'b');
     expect(mailed[1]).toEqual({ to: 'person', subject: 'Your instance own (inst-own) answers again' });
     expect((await db.instances.getWatch(own.id))?.reach).toMatchObject({ reachable: true });
+  });
+
+  it('tells the owner\'s pages each time root\'s reading of whether their Koala answers turns, once it is saved, and not while it stays', async () => {
+    await presence.arrived(own, 'a');
+    await presence.arrived(own, 'b');
+    await presence.left(own.id, 'a');
+    await presence.left(own.id, 'b');
+    await pass(GRACE * 2);
+    await presence.arrived(own, 'c');
+    await pass(0);
+    expect(heard).toEqual([
+      { ownerId: 'person', reachable: true },
+      { ownerId: 'person', reachable: false },
+      { ownerId: 'person', reachable: true },
+    ]);
   });
 
   it('stays present while any of its connections is open, as when an upgrade\'s new pod connects before the old one drains', async () => {
@@ -166,6 +184,7 @@ describe('an instance holding a connection to root', () => {
       const quiet = new InstancePresence({
         store: { ...db.instances, getWatch: async () => { throw new Error('boom'); } },
         tellOwner: async () => undefined,
+        reachChanged: () => undefined,
         afterMs: GRACE,
       });
       await quiet.arrived(own, 'a');

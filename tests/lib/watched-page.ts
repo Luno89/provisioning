@@ -43,8 +43,19 @@ const endedFor = (watching: Watched, ended?: Ended) => async (): Promise<string 
   return ended?.();
 };
 
+export async function pageSays(page: Page): Promise<string> {
+  const text = await page.locator('body').innerText().catch(() => '');
+  const lines = text.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 3).join(' · ');
+  return lines.length > 160 ? `${lines.slice(0, 159)}…` : lines;
+}
+
+const whereAndWhat = async (page: Page): Promise<string> => {
+  const says = await pageSays(page);
+  return `the page is at ${page.url()}${says ? ` and says: ${says}` : ' and shows no text'}`;
+};
+
 export const seen = (watching: Watched, what: string, target: Locator, ended?: Ended): Promise<Locator> =>
-  until(what, async () => (await target.first().isVisible() ? target.first() : waiting(`not shown; the page is at ${watching.page.url()}`)), endedFor(watching, ended));
+  until(what, async () => (await target.first().isVisible() ? target.first() : waiting(`not shown; ${await whereAndWhat(watching.page)}`)), endedFor(watching, ended));
 
 export const reached = (watching: Watched, what: string, at: (url: URL) => boolean, ended?: Ended): Promise<URL> =>
-  until(what, async () => { const now = new URL(watching.page.url()); return at(now) ? now : waiting(`the page is at ${now.href}`); }, endedFor(watching, ended));
+  until(what, async () => { const now = new URL(watching.page.url()); return at(now) ? now : waiting(await whereAndWhat(watching.page)); }, endedFor(watching, ended));

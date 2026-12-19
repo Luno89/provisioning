@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Locator, Page } from '@playwright/test';
 import { reached, seen, type Watched } from './watched-page.js';
 
-const pageAt = (at: () => string, closed = () => false): Page => ({ url: at, isClosed: closed }) as unknown as Page;
+const pageAt = (at: () => string, closed = () => false, says = ''): Page => ({ url: at, isClosed: closed, locator: () => ({ innerText: async () => says }) }) as unknown as Page;
 async function withFakeTimers<T>(waited: () => Promise<T>): Promise<T> {
   vi.useFakeTimers();
   try {
@@ -29,6 +29,20 @@ describe('a wait on what a browser shows', () => {
     await expect(seen({ page: pageAt(() => 'http://koala.test/'), problems: ['500 GET /api/me'] }, 'the answer', hidden)).rejects.toThrow('the answer: the page reported 500 GET /api/me');
     await expect(seen({ page: pageAt(() => 'http://koala.test/', () => true), problems: [] }, 'the answer', hidden)).rejects.toThrow('the answer: the page closed');
     await expect(seen({ page: pageAt(() => 'http://koala.test/'), problems: [] }, 'the answer', hidden, async () => 'the instance stopped')).rejects.toThrow('the answer: the instance stopped');
+  });
+
+  it('says, while it waits, where the page is and what it shows', async () => {
+    const said: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => { said.push(line); });
+    try {
+      let at = 'http://root.test/#/';
+      const watching: Watched = { page: pageAt(() => at, () => false, '\nKoala\n\n  Your instance is not answering  \nRoot has not reached it since today.\nSign out'), problems: [] };
+      let looks = 0;
+      await withFakeTimers(() => reached(watching, 'the owner\'s Koala', (url) => url.origin === 'http://koala.test', async () => { looks += 1; if (looks > 3) at = 'http://koala.test/'; return undefined; }));
+    } finally {
+      log.mockRestore();
+    }
+    expect(said).toContain('    still waiting for the owner\'s Koala (the page is at http://root.test/#/ and says: Koala · Your instance is not answering · Root has not reached it since today.)');
   });
 
   it('follows the page to an address, and ends with why on a state it can never come back from', async () => {

@@ -7,6 +7,7 @@ import {
 export interface InstancePresenceDeps {
   store: Pick<InstancesStore, 'getInstances' | 'getWatches' | 'getWatch' | 'saveReach' | 'savePresence'>;
   tellOwner: (ownerId: string, message: { subject: string; text: string }) => Promise<void>;
+  reachChanged: (instance: InstanceRecord) => void;
   afterMs: number;
   now?: () => Date;
   log?: (message: string) => void;
@@ -30,7 +31,7 @@ export class InstancePresence {
       await this.inTurn(instance.id, async () => {
         if (this.present(instance.id)) return;
         const reach = reachAtStart(watch?.reach, now);
-        if (reach !== watch?.reach) await this.deps.store.saveReach(instance, reach);
+        if (reach !== watch?.reach) await this.saveReach(instance, watch?.reach, reach);
         this.schedule(instance.id, reach);
       });
     }
@@ -49,7 +50,7 @@ export class InstancePresence {
       const watch = await this.deps.store.getWatch(instance.id);
       if (watch?.presence !== true) await this.deps.store.savePresence(instance, true);
       const { reach, tell } = nextReach(watch?.reach, true, this.now(), this.deps.afterMs);
-      await this.deps.store.saveReach(instance, reach);
+      await this.saveReach(instance, watch?.reach, reach);
       if (tell && !this.stopped) await this.tell(instance, watch, tell, reach);
     });
   }
@@ -64,7 +65,7 @@ export class InstancePresence {
       const found = await this.find(instanceId);
       if (!found) return;
       const { reach } = nextReach(found.watch?.reach, false, this.now(), this.deps.afterMs);
-      await this.deps.store.saveReach(found.instance, reach);
+      await this.saveReach(found.instance, found.watch?.reach, reach);
       this.schedule(instanceId, reach);
     });
   }
@@ -82,10 +83,15 @@ export class InstancePresence {
       const found = await this.find(instanceId);
       if (!found) return;
       const { reach, tell } = nextReach(found.watch?.reach, false, this.now(), this.deps.afterMs);
-      await this.deps.store.saveReach(found.instance, reach);
+      await this.saveReach(found.instance, found.watch?.reach, reach);
       if (tell) await this.tell(found.instance, found.watch, tell, reach);
       else this.schedule(instanceId, reach);
     });
+  }
+
+  private async saveReach(instance: InstanceRecord, previous: Reach | undefined, reach: Reach): Promise<void> {
+    await this.deps.store.saveReach(instance, reach);
+    if (previous?.reachable !== reach.reachable) this.deps.reachChanged(instance);
   }
 
   private async find(instanceId: string): Promise<{ instance: InstanceRecord; watch: InstanceWatchRecord | undefined } | undefined> {
