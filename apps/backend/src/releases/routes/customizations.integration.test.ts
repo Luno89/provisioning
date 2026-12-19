@@ -30,14 +30,15 @@ describe('what was made in a project\'s live app, over HTTP', () => {
   it('lists it for a project the person owns, and says so for one they do not', async () => {
     const { harness } = await mount();
     const listed = await axios.get(harness.url('/api/projects/p1/customizations'));
-    expect(listed.data).toEqual({ projectId: 'p1', project: 'Shop', module: 'shop_customizations', items: customizationItems });
+    expect(listed.data).toEqual({ projectId: 'p1', project: 'Shop', state: 'held', module: 'shop_customizations', items: customizationItems });
     const other = await axios.get(harness.url('/api/projects/p2/customizations'), quiet);
     expect([other.status, other.data]).toEqual([404, { error: 'You have no project with that id' }]);
   });
 
-  it('lists nothing while nothing is live', async () => {
+  it('answers that nothing is live yet as a state, not a refusal', async () => {
     const { harness } = await mount({ live: false });
-    expect((await axios.get(harness.url('/api/projects/p1/customizations'))).data).toMatchObject({ items: [] });
+    const read = await axios.get(harness.url('/api/projects/p1/customizations'));
+    expect([read.status, read.data]).toEqual([200, { projectId: 'p1', project: 'Shop', state: 'nothing-live', why: 'Nothing of Shop is released on its cluster yet.' }]);
   });
 
   it('proposes bringing it into git on the project\'s channel, stored for the person, and answers with the proposal', async () => {

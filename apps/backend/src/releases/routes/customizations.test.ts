@@ -30,7 +30,7 @@ describe('what was made in a project\'s live app, for someone the owner put on t
 describe('what was made in a project\'s live app', () => {
   it('lists it for a project the person owns, and says so for one they do not', async () => {
     const { customizations, routes } = await setUp();
-    const drift = { projectId: 'p1', project: 'Shop', module: 'shop_customizations', items: [] };
+    const drift = { projectId: 'p1', project: 'Shop', state: 'held' as const, module: 'shop_customizations', items: [] };
     customizations.drift.calledWith(TEST_USER.id, 'p1').mockResolvedValue({ ok: true, value: drift });
     expect((await routes.get('/p1/customizations')).data).toEqual(drift);
     const other = await routes.get('/p2/customizations');

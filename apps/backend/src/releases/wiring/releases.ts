@@ -116,7 +116,7 @@ export function wireReleases(deps: ReleasesWiringDeps): ReleasesWiring {
     notify: (ownerId, release) => {
       deps.io.to(`user:${ownerId}`).emit('odoo-release-updated', release);
       postNotice('a release changed', treeOfProject(release.projectId).then(async (tree) => {
-        const made = release.restore && release.state === 'live' ? await customizations.drift(ownerId, release.projectId).then((drift) => (drift.ok ? drift.value.items.length : undefined), ignore('the notice goes without the count of what was made in the app')) : undefined;
+        const made = release.restore && release.state === 'live' ? await customizations.drift(ownerId, release.projectId).then((drift) => (drift.ok && drift.value.state === 'held' ? drift.value.items.length : undefined), ignore('the notice goes without the count of what was made in the app')) : undefined;
         const notice = releaseNotice(release, tree?.id, made);
         return notice ? notices.post(ownerId, { projectId: release.projectId, treeId: tree?.id }, notice) : [];
       }));
