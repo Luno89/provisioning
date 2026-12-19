@@ -4,6 +4,7 @@ import {
 } from '../../lib/backup-targets.js';
 import { OvhClient, OvhError, type FetchLike } from '../OvhClient.js';
 import { thrownFor, type DependencyReporter } from '../../../platform/index.js';
+import { apiPath } from '@koala/engine-core/url-path';
 
 export interface OvhObjectStorageDeps {
   accountOf: (ownerId: string) => Promise<OvhAccount | undefined>;
@@ -42,18 +43,18 @@ export class OvhObjectStorage implements BackupTarget {
       throw new BackupTargetRefusal('Your OVHcloud account has no Public Cloud project, where Object Storage lives. Make one in OVHcloud\'s control panel (Public Cloud), and backups are set up once it is there.', true);
     }
     const regions: RegionOffer[] = [];
-    for (const region of await client.get<string[]>(`/cloud/project/${project}/region`)) {
-      const offer = await client.get<{ name?: string; services?: RegionOffer['services'] }>(`/cloud/project/${project}/region/${encodeURIComponent(region)}`);
+    for (const region of await client.get<string[]>(apiPath`/cloud/project/${project}/region`)) {
+      const offer = await client.get<{ name?: string; services?: RegionOffer['services'] }>(apiPath`/cloud/project/${project}/region/${region}`);
       regions.push({ name: offer.name ?? region, services: offer.services ?? [] });
     }
     const region = s3RegionOf(regions);
     if (!region) throw new BackupTargetRefusal(`OVHcloud offers no region with S3 Object Storage up in Public Cloud project ${project}.`, false);
-    const user = await client.post<{ id: number }>(`/cloud/project/${project}/user`, { description: `Koala backups: ${name}`, role: 'objectstore_operator' }).catch(refusedForGood);
+    const user = await client.post<{ id: number }>(apiPath`/cloud/project/${project}/user`, { description: `Koala backups: ${name}`, role: 'objectstore_operator' }).catch(refusedForGood);
     const bucket = backupBucketName(name);
     try {
-      const keys = await client.post<{ access: string; secret: string }>(`/cloud/project/${project}/user/${user.id}/s3Credentials`);
-      await client.post(`/cloud/project/${project}/region/${encodeURIComponent(region.name)}/storage`, { name: bucket, ownerId: user.id });
-      await client.post(`/cloud/project/${project}/region/${encodeURIComponent(region.name)}/storage/${bucket}/policy/${user.id}`, { roleName: 'readWrite', objectKey: '*' });
+      const keys = await client.post<{ access: string; secret: string }>(apiPath`/cloud/project/${project}/user/${user.id}/s3Credentials`);
+      await client.post(apiPath`/cloud/project/${project}/region/${region.name}/storage`, { name: bucket, ownerId: user.id });
+      await client.post(apiPath`/cloud/project/${project}/region/${region.name}/storage/${bucket}/policy/${user.id}`, { roleName: 'readWrite', objectKey: '*' });
       return {
         target: this.name,
         place: { endpoint: region.endpoint, region: region.name.toLowerCase(), bucket },
@@ -61,7 +62,7 @@ export class OvhObjectStorage implements BackupTarget {
         held: { project, user: String(user.id), region: region.name },
       };
     } catch (error) {
-      await client.delete(`/cloud/project/${project}/user/${user.id}`).catch(gone);
+      await client.delete(apiPath`/cloud/project/${project}/user/${user.id}`).catch(gone);
       return refusedForGood(error);
     }
   }
@@ -77,7 +78,8 @@ export class OvhObjectStorage implements BackupTarget {
   async remove(ownerId: string, made: MadeBackup): Promise<void> {
     const client = await this.client(ownerId);
     const { project, user, region } = made.held;
-    await client.delete(`/cloud/project/${project}/region/${encodeURIComponent(region ?? '')}/storage/${made.place.bucket}`).catch(gone);
-    await client.delete(`/cloud/project/${project}/user/${user}`).catch(gone);
+    if (!project || !user) throw new Error(`the backup at ${made.place.bucket} names no OVHcloud ${project ? 'user' : 'project'} to remove it from`);
+    await client.delete(apiPath`/cloud/project/${project}/region/${region ?? ''}/storage/${made.place.bucket}`).catch(gone);
+    await client.delete(apiPath`/cloud/project/${project}/user/${user}`).catch(gone);
   }
 }

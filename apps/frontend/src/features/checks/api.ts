@@ -1,4 +1,5 @@
 import { api } from '../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { Procedure } from '@koala/agent-engine/procedure'
 
 export type ArgCheck =
@@ -48,7 +49,7 @@ export async function getCoverage(): Promise<CoverageGap[]> {
 }
 
 export async function getCheckProcedure(id: string): Promise<{ procedure: Procedure }> {
-  const { data } = await api.get<{ procedure: Procedure }>(`/evals/level2/scenarios/${encodeURIComponent(id)}/procedure`)
+  const { data } = await api.get<{ procedure: Procedure }>(apiPath`/evals/level2/scenarios/${id}/procedure`)
   return data
 }
 
@@ -280,17 +281,17 @@ export async function listChanges(): Promise<AgentChange[]> {
 }
 
 export async function acceptChange(id: string, prompt?: string): Promise<AgentChange> {
-  const { data } = await api.post<{ change: AgentChange }>(`/evals/level2/changes/${encodeURIComponent(id)}/accept`, prompt ? { prompt } : {})
+  const { data } = await api.post<{ change: AgentChange }>(apiPath`/evals/level2/changes/${id}/accept`, prompt ? { prompt } : {})
   return data.change
 }
 
 export async function handOverChange(id: string): Promise<ProcedureRequest> {
-  const { data } = await api.post<{ change: ProcedureRequest }>(`/evals/level2/changes/${encodeURIComponent(id)}/hand-over`, {})
+  const { data } = await api.post<{ change: ProcedureRequest }>(apiPath`/evals/level2/changes/${id}/hand-over`, {})
   return data.change
 }
 
 export async function dismissChange(id: string): Promise<void> {
-  await api.post(`/evals/level2/changes/${encodeURIComponent(id)}/dismiss`, {})
+  await api.post(apiPath`/evals/level2/changes/${id}/dismiss`, {})
 }
 
 export interface Practice {
@@ -317,11 +318,11 @@ export async function listPractices(): Promise<Practice[]> {
 }
 
 export async function makePracticeLive(id: string): Promise<void> {
-  await api.post(`/evals/level2/practices/${encodeURIComponent(id)}/live`, {})
+  await api.post(apiPath`/evals/level2/practices/${id}/live`, {})
 }
 
 export async function retirePractice(id: string): Promise<void> {
-  await api.post(`/evals/level2/practices/${encodeURIComponent(id)}/retire`, {})
+  await api.post(apiPath`/evals/level2/practices/${id}/retire`, {})
 }
 
 export async function listToolNotes(): Promise<ToolNote[]> {
@@ -330,11 +331,11 @@ export async function listToolNotes(): Promise<ToolNote[]> {
 }
 
 export async function makeToolNoteLive(id: string): Promise<void> {
-  await api.post(`/evals/level2/tool-notes/${encodeURIComponent(id)}/live`, {})
+  await api.post(apiPath`/evals/level2/tool-notes/${id}/live`, {})
 }
 
 export async function retireToolNote(id: string): Promise<void> {
-  await api.post(`/evals/level2/tool-notes/${encodeURIComponent(id)}/retire`, {})
+  await api.post(apiPath`/evals/level2/tool-notes/${id}/retire`, {})
 }
 
 export interface ScenarioProposal {
@@ -353,12 +354,12 @@ export async function listProposals(): Promise<ScenarioProposal[]> {
 }
 
 export async function acceptProposal(id: string, scenario?: Scenario): Promise<Scenario> {
-  const { data } = await api.post<{ scenario: Scenario }>(`/evals/level2/proposals/${encodeURIComponent(id)}/accept`, scenario ? { scenario } : {})
+  const { data } = await api.post<{ scenario: Scenario }>(apiPath`/evals/level2/proposals/${id}/accept`, scenario ? { scenario } : {})
   return data.scenario
 }
 
 export async function dismissProposal(id: string): Promise<void> {
-  await api.post(`/evals/level2/proposals/${encodeURIComponent(id)}/dismiss`, {})
+  await api.post(apiPath`/evals/level2/proposals/${id}/dismiss`, {})
 }
 
 export interface StartLevel2Input {
@@ -374,12 +375,12 @@ export async function listScenarios(): Promise<Scenario[]> {
 }
 
 export async function saveScenario(scenario: Scenario): Promise<Scenario> {
-  const { data } = await api.put<{ scenario: Scenario }>(`/evals/level2/scenarios/${scenario.id}`, scenario)
+  const { data } = await api.put<{ scenario: Scenario }>(apiPath`/evals/level2/scenarios/${scenario.id}`, scenario)
   return data.scenario
 }
 
 export async function deleteScenario(id: string): Promise<void> {
-  await api.delete(`/evals/level2/scenarios/${id}`)
+  await api.delete(apiPath`/evals/level2/scenarios/${id}`)
 }
 
 export async function listLevel2Runs(): Promise<Level2Run[]> {
@@ -388,7 +389,7 @@ export async function listLevel2Runs(): Promise<Level2Run[]> {
 }
 
 export async function getLevel2Run(id: string): Promise<Level2Run> {
-  const { data } = await api.get<Level2Run>(`/evals/level2/runs/${id}`)
+  const { data } = await api.get<Level2Run>(apiPath`/evals/level2/runs/${id}`)
   return data
 }
 
@@ -398,6 +399,6 @@ export async function startLevel2Run(input: StartLevel2Input): Promise<Level2Run
 }
 
 export async function cancelLevel2Run(id: string): Promise<void> {
-  await api.post(`/evals/level2/runs/${id}/cancel`, {})
+  await api.post(apiPath`/evals/level2/runs/${id}/cancel`, {})
 }
 

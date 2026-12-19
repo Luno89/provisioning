@@ -59,6 +59,10 @@
       "types": "./src/koala-here.ts",
       "default": "./src/koala-here.ts"
     },
+    "./url-path": {
+      "types": "./src/url-path.ts",
+      "default": "./src/url-path.ts"
+    },
     "./downloaded-models": {
       "types": "./src/downloaded-models.ts",
       "default": "./src/downloaded-models.ts"

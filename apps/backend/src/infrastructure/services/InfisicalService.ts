@@ -8,6 +8,7 @@ import { readerNameFor, readerPrefixFor, workspaceNameFor } from '../lib/infisic
 import { infisicalAdminPassword } from '../lib/infisical-admin.js';
 import { ignore } from '@koala/engine-core/failures';
 import { writePrivate } from '@koala/engine-core/files';
+import { apiPath } from '@koala/engine-core/url-path';
 
 
 export interface InfisicalSecretRecord {
@@ -122,7 +123,7 @@ export class InfisicalService {
 
       const headers = { Authorization: `Bearer ${bootstrapToken}` };
       const attachRes = await this.http.post<unknown>(
-        `${baseUrl}/api/v1/auth/universal-auth/identities/${identityId}`,
+        baseUrl + apiPath`/api/v1/auth/universal-auth/identities/${identityId}`,
         { accessTokenTTL: 31536000, accessTokenMaxTTL: 31536000, accessTokenNumUsesLimit: 0 },
         { headers, proxy: false },
       );
@@ -130,7 +131,7 @@ export class InfisicalService {
       if (!clientId) return null;
 
       const secretRes = await this.http.post<unknown>(
-        `${baseUrl}/api/v1/auth/universal-auth/identities/${identityId}/client-secrets`,
+        baseUrl + apiPath`/api/v1/auth/universal-auth/identities/${identityId}/client-secrets`,
         { description: 'provisioning backend', ttl: 0, numUsesLimit: 0 },
         { headers, proxy: false },
       );
@@ -235,7 +236,7 @@ export class InfisicalService {
     return this.inWorkspace(projectId, async (workspaceId) => {
       try {
         const res = await this.authorized((token, baseUrl) => this.http.get<unknown>(
-          `${baseUrl}/api/v3/secrets/raw/${encodeURIComponent(key)}`,
+          baseUrl + apiPath`/api/v3/secrets/raw/${key}`,
           { params: { workspaceId, environment }, headers: { Authorization: `Bearer ${token}` }, proxy: false },
         ));
         return textAt(res.data, 'secret', 'secretValue') ?? null;
@@ -266,7 +267,7 @@ export class InfisicalService {
       };
       await this.authorized(async (token, baseUrl) => {
         const headers = { Authorization: `Bearer ${token}` };
-        const url = `${baseUrl}/api/v3/secrets/raw/${encodeURIComponent(key)}`;
+        const url = baseUrl + apiPath`/api/v3/secrets/raw/${key}`;
         await this.http.post(url, body, { headers, proxy: false }).catch(async (err: unknown) => {
           if (statusOf(err) !== 400) throw err;
           await this.http.patch(url, body, { headers, proxy: false });
@@ -280,7 +281,7 @@ export class InfisicalService {
     await this.inWorkspace(projectId, async (workspaceId) => {
       try {
         await this.authorized((token, baseUrl) => this.http.delete(
-          `${baseUrl}/api/v3/secrets/raw/${encodeURIComponent(key)}`,
+          baseUrl + apiPath`/api/v3/secrets/raw/${key}`,
           { data: { workspaceId, environment }, headers: { Authorization: `Bearer ${token}` }, proxy: false },
         ));
       } catch (err) {
@@ -312,21 +313,22 @@ export class InfisicalService {
     return this.authorized(async (token, baseUrl) => {
       const options = { headers: { Authorization: `Bearer ${token}` }, proxy: false as const };
       const prefix = readerPrefixFor(projectId);
-      const memberships = await this.http.get<unknown>(`${baseUrl}/api/v2/organizations/${this.orgId}/identity-memberships`, options);
+      if (!this.orgId) throw new Error('Infisical has signed Koala in without naming its organisation');
+      const memberships = await this.http.get<unknown>(baseUrl + apiPath`/api/v2/organizations/${this.orgId}/identity-memberships`, options);
       const readers = listAt(memberships.data, 'identityMemberships')
         .map((membership) => ({ id: textAt(membership, 'identity', 'id'), name: textAt(membership, 'identity', 'name') ?? '' }))
         .filter((identity): identity is { id: string; name: string } => identity.id !== undefined && identity.name.startsWith(prefix));
-      for (const reader of readers) await this.http.delete(`${baseUrl}/api/v1/identities/${reader.id}`, options);
+      for (const reader of readers) await this.http.delete(baseUrl + apiPath`/api/v1/identities/${reader.id}`, options);
       const listed = await this.http.get<unknown>(`${baseUrl}/api/v1/workspace`, options);
       const workspaceId = textAt(listAt(listed.data, 'workspaces').find((entry) => textAt(entry, 'name') === workspaceNameFor(projectId)), 'id');
-      if (workspaceId) await this.http.delete(`${baseUrl}/api/v1/workspace/${workspaceId}`, options);
+      if (workspaceId) await this.http.delete(baseUrl + apiPath`/api/v1/workspace/${workspaceId}`, options);
       return { workspace: Boolean(workspaceId), readers: readers.length };
     });
   }
 
   async workspaceIdFor(projectId: string): Promise<string> {
     return this.inWorkspace(projectId, async (workspaceId) => {
-      await this.authorized((token, baseUrl) => this.http.get<unknown>(`${baseUrl}/api/v1/workspace/${workspaceId}`, { headers: { Authorization: `Bearer ${token}` }, proxy: false }));
+      await this.authorized((token, baseUrl) => this.http.get<unknown>(baseUrl + apiPath`/api/v1/workspace/${workspaceId}`, { headers: { Authorization: `Bearer ${token}` }, proxy: false }));
       return workspaceId;
     });
   }
@@ -344,13 +346,13 @@ export class InfisicalService {
       const identityId = textAt(identity.data, 'identity', 'id');
       if (!identityId) throw new Error('Infisical did not return the new identity');
       const auth = await this.http.post<unknown>(
-        `${baseUrl}/api/v1/auth/universal-auth/identities/${identityId}`,
+        baseUrl + apiPath`/api/v1/auth/universal-auth/identities/${identityId}`,
         { accessTokenTTL: 2592000, accessTokenMaxTTL: 2592000, accessTokenNumUsesLimit: 0 },
         options,
       );
       const clientId = textAt(auth.data, 'identityUniversalAuth', 'clientId');
       const secret = await this.http.post<unknown>(
-        `${baseUrl}/api/v1/auth/universal-auth/identities/${identityId}/client-secrets`,
+        baseUrl + apiPath`/api/v1/auth/universal-auth/identities/${identityId}/client-secrets`,
         { description: `operator reader for ${projectId}`, ttl: 0, numUsesLimit: 0 },
         options,
       );
@@ -359,7 +361,7 @@ export class InfisicalService {
       return { identityId, clientId, clientSecret };
     });
     await this.inWorkspace(projectId, (workspaceId) => this.authorized((token, baseUrl) => this.http.post(
-      `${baseUrl}/api/v2/workspace/${workspaceId}/identity-memberships/${reader.identityId}`,
+      baseUrl + apiPath`/api/v2/workspace/${workspaceId}/identity-memberships/${reader.identityId}`,
       { role: 'viewer' },
       { headers: { Authorization: `Bearer ${token}` }, proxy: false },
     )));

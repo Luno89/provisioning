@@ -1,4 +1,5 @@
 import { until, type Judge } from '@koala/engine-core/until';
+import { apiPath } from '@koala/engine-core/url-path';
 import { informers, type ClusterWatch, type Item, type Listed, type Resource } from './informer.js';
 
 const WORKLOAD_KINDS = [
@@ -11,7 +12,7 @@ const WORKLOAD_KINDS = [
 ] as const;
 
 export function workloadResources(namespace: string, labelSelector: string): Resource[] {
-  return WORKLOAD_KINDS.map(({ api, plural, kind }) => ({ kind, path: `${api}/namespaces/${encodeURIComponent(namespace)}/${plural}`, labelSelector }));
+  return WORKLOAD_KINDS.map(({ api, plural, kind }) => ({ kind, path: api + apiPath`/namespaces/${namespace}/${plural}`, labelSelector }));
 }
 
 export function rolledOut<R>(cluster: ClusterWatch, what: string, resources: readonly Resource[], judge: Judge<Listed, R>, say?: (waiting: string) => void, signal?: AbortSignal): Promise<R> {

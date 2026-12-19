@@ -7,6 +7,7 @@ import { DEFAULT_UPDATES, findRelease, pickProblem, pinned, updateTarget, update
 import type { Reach } from '../lib/instance-watch.js';
 import { InstanceReach } from './InstanceReach.js';
 import { provisionReportOf, SETUP_AGAIN_ASKED, type KoalaInstallView, type PlacedKoala, type ProvisionReport } from '@koala/engine-core/koala-install';
+import { apiPath } from '@koala/engine-core/url-path';
 import { askedInstall, installUnfinished, installView, type KoalaInstallRecord } from '../lib/koala-installs.js';
 import { alreadySettled, askedAbout, pastRevision, rolledBackTo, setupAgainAsked, setupAgainOf, setupHeard, setupSaid, statusSettled, type InstanceSetup, type SetupAgain } from '../lib/instance-setup.js';
 
@@ -266,7 +267,7 @@ export class InstanceService {
 
   private chartUrlFor(imageTag: string): string {
     return imageTag !== this.settings.imageTag && this.settings.releases?.hasChart(imageTag)
-      ? `${this.settings.rootUrl}/api/instances/chart/${encodeURIComponent(imageTag)}.tgz`
+      ? this.settings.rootUrl + apiPath`/api/instances/chart/${imageTag}.tgz`
       : `${this.settings.rootUrl}/api/instances/chart.tgz`;
   }
 

@@ -1,5 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { Deployment } from '../types/deployment'
 import type { ClusterPod } from '../types/cluster'
 
@@ -25,7 +26,7 @@ export interface AppSignIn {
 }
 
 export const getAppSignIn = (id: string): Promise<AppSignIn[]> =>
-  api.get<{ signIns: AppSignIn[] }>(`/deployments/${id}/sign-in`).then((r) => r.data.signIns)
+  api.get<{ signIns: AppSignIn[] }>(apiPath`/deployments/${id}/sign-in`).then((r) => r.data.signIns)
 
 export const listDeployments = (): Promise<Deployment[]> =>
   api.get<Deployment[]>('/deployments').then((r) => r.data)
@@ -70,11 +71,19 @@ export interface PodsResponse {
   namespace?: string
 }
 
+export const getDeploymentPods = (id: string): Promise<PodsResponse> =>
+  api.get<PodsResponse>(apiPath`/deployments/${id}/pods`).then((r) => r.data)
+
+export const getHelmStatus = (id: string): Promise<{ content: string }> =>
+  api.get<{ content: string }>(apiPath`/deployments/${id}/helm`).then((r) => r.data)
+
+export const getDiagnostics = (id: string): Promise<{ content: string }> =>
+  api.get<{ content: string }>(apiPath`/deployments/${id}/diagnostics`).then((r) => r.data)
+
 export function useDeploymentPods(id: string | undefined, enabled: boolean) {
   const query = useQuery({
     queryKey: deploymentKeys.pods(id),
-    queryFn: () => api.get<PodsResponse>(`/deployments/${id}/pods`).then((r) => r.data),
-    enabled: enabled && !!id,
+    queryFn: enabled && id ? () => getDeploymentPods(id) : skipToken,
     refetchInterval: 3000,
   })
   return {
@@ -87,16 +96,14 @@ export function useDeploymentPods(id: string | undefined, enabled: boolean) {
 export function useHelmStatus(id: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: deploymentKeys.helm(id),
-    queryFn: () => api.get<{ content: string }>(`/deployments/${id}/helm`).then((r) => r.data),
-    enabled: enabled && !!id,
+    queryFn: enabled && id ? () => getHelmStatus(id) : skipToken,
   })
 }
 
 export function useDiagnostics(id: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: deploymentKeys.diagnostics(id),
-    queryFn: () => api.get<{ content: string }>(`/deployments/${id}/diagnostics`).then((r) => r.data),
-    enabled: enabled && !!id,
+    queryFn: enabled && id ? () => getDiagnostics(id) : skipToken,
   })
 }
 
@@ -130,23 +137,26 @@ export interface ResourcePlan {
   unbudgeted?: string
 }
 
+export const getResourcePlan = (id: string): Promise<ResourcePlan> =>
+  api.get<ResourcePlan>(apiPath`/deployments/${id}/resource-plan`).then((r) => r.data)
+
 export function useResourcePlan(deployment: Deployment | null | undefined) {
   return useQuery({
     queryKey: deploymentKeys.resourcePlan(deployment?.id),
-    queryFn: () => api.get<ResourcePlan>(`/deployments/${deployment?.id}/resource-plan`).then((r) => r.data),
-    enabled: !!deployment && deployment.appType === 'tabbyapi',
+    queryFn: deployment && deployment.appType === 'tabbyapi' ? () => getResourcePlan(deployment.id) : skipToken,
     staleTime: 60_000,
   })
 }
 
-export function useInitialLogs(
-  target: { type: 'cluster' | 'app'; id: string } | null,
-  enabled: boolean,
-) {
+export interface LogTarget { type: 'cluster' | 'app'; id: string }
+
+export const getInitialLogs = (target: LogTarget): Promise<{ content: string }> =>
+  api.get<{ content: string }>(apiPath`/logs/${target.type}/${target.id}`).then((r) => r.data)
+
+export function useInitialLogs(target: LogTarget | null, enabled: boolean) {
   return useQuery({
     queryKey: deploymentKeys.logs(target?.type, target?.id),
-    queryFn: () => api.get<{ content: string }>(`/logs/${target?.type}/${target?.id}`).then((r) => r.data),
-    enabled: enabled && !!target,
+    queryFn: enabled && target ? () => getInitialLogs(target) : skipToken,
   })
 }
 
@@ -174,15 +184,15 @@ export function useDeployPlan(body: Record<string, unknown>, enabled: boolean) {
 
 export const destroyResource = (id: string, opts?: { removeModel?: boolean }): Promise<void> =>
   (opts?.removeModel
-    ? api.delete(`/deployments/${id}`, { params: { removeModel: 'true' }, data: { removeModel: true } })
-    : api.delete(`/deployments/${id}`)
+    ? api.delete(apiPath`/deployments/${id}`, { params: { removeModel: 'true' }, data: { removeModel: true } })
+    : api.delete(apiPath`/deployments/${id}`)
   ).then(() => undefined)
 
 export const withdrawAsk = (id: string): Promise<void> =>
-  api.delete(`/deployments/${id}/ask`).then(() => undefined)
+  api.delete(apiPath`/deployments/${id}/ask`).then(() => undefined)
 
 export const askAgain = (id: string): Promise<void> =>
-  api.post(`/deployments/${id}/ask`).then(() => undefined)
+  api.post(apiPath`/deployments/${id}/ask`).then(() => undefined)
 
 export function useAskAgain() {
   const queryClient = useQueryClient()
@@ -203,19 +213,19 @@ export function useWithdrawAsk() {
 export type ExposureMode = 'public' | 'local'
 
 export const exposeDeployment = (id: string, mode: ExposureMode): Promise<void> =>
-  api.post(`/deployments/${id}/expose`, { mode }).then(() => undefined)
+  api.post(apiPath`/deployments/${id}/expose`, { mode }).then(() => undefined)
 
 export const unexposeDeployment = (id: string, mode: ExposureMode): Promise<void> =>
-  api.post(`/deployments/${id}/unexpose`, { mode }).then(() => undefined)
+  api.post(apiPath`/deployments/${id}/unexpose`, { mode }).then(() => undefined)
 
 export const setDeploymentModules = (id: string, modules: string[]): Promise<void> =>
-  api.patch(`/deployments/${id}/modules`, { modules }).then(() => undefined)
+  api.patch(apiPath`/deployments/${id}/modules`, { modules }).then(() => undefined)
 
 export const patchDeploymentConfig = (id: string, patch: Record<string, unknown>): Promise<void> =>
-  api.patch(`/deployments/${id}/config`, patch).then(() => undefined)
+  api.patch(apiPath`/deployments/${id}/config`, patch).then(() => undefined)
 
 export const setExposurePath = (id: string, path: string): Promise<void> =>
-  api.patch(`/deployments/${id}/exposure-path`, { path }).then(() => undefined)
+  api.patch(apiPath`/deployments/${id}/exposure-path`, { path }).then(() => undefined)
 
 export type PublicAccess = 'private' | 'public'
 
@@ -251,21 +261,23 @@ export interface CreatedAppOAuthClient extends AppOAuthClientView {
 }
 
 export const setPublicAccess = (id: string, access: PublicAccess): Promise<Deployment> =>
-  api.put<Deployment>(`/deployments/${id}/public-access`, { access }).then((r) => r.data)
+  api.put<Deployment>(apiPath`/deployments/${id}/public-access`, { access }).then((r) => r.data)
+
+export const getAppOAuthClients = (id: string): Promise<AppOAuthClientsResponse> =>
+  api.get<AppOAuthClientsResponse>(apiPath`/deployments/${id}/oauth-clients`).then((r) => r.data)
 
 export function useAppOAuthClients(id: string | undefined, enabled: boolean) {
   return useQuery({
     queryKey: deploymentKeys.oauthClients(id),
-    queryFn: () => api.get<AppOAuthClientsResponse>(`/deployments/${id}/oauth-clients`).then((r) => r.data),
-    enabled: enabled && !!id,
+    queryFn: enabled && id ? () => getAppOAuthClients(id) : skipToken,
   })
 }
 
 export const createAppOAuthClient = (id: string, name: string): Promise<CreatedAppOAuthClient> =>
-  api.post<CreatedAppOAuthClient>(`/deployments/${id}/oauth-clients`, { name }).then((r) => r.data)
+  api.post<CreatedAppOAuthClient>(apiPath`/deployments/${id}/oauth-clients`, { name }).then((r) => r.data)
 
 export const setSignInUpAgain = (id: string): Promise<Deployment> =>
-  api.post<Deployment>(`/deployments/${id}/sign-in/again`).then((r) => r.data)
+  api.post<Deployment>(apiPath`/deployments/${id}/sign-in/again`).then((r) => r.data)
 
 export const revokeAppOAuthClient = (id: string, clientId: string): Promise<void> =>
-  api.delete(`/deployments/${id}/oauth-clients/${encodeURIComponent(clientId)}`).then(() => undefined)
+  api.delete(apiPath`/deployments/${id}/oauth-clients/${clientId}`).then(() => undefined)

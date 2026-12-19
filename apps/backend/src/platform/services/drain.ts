@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import type { Server } from 'node:http';
 import { dependencyDispatcher } from '@koala/engine-core/http';
+import { apiPath } from '@koala/engine-core/url-path';
 import { reopening, type Reopening } from '@koala/engine-core/reopening';
 import { stillRoutedTo, type EndpointSlices, type PodPlace } from '../lib/drain.js';
 
@@ -26,7 +27,7 @@ export interface PodAccount {
 export const inClusterSlices = (account: PodAccount) => async (namespace: string): Promise<EndpointSlices> => {
   const [token, ca] = await Promise.all([fs.readFile(account.tokenFile, 'utf8'), fs.readFile(account.caFile, 'utf8')]);
   const { host, port } = account;
-  const answer = await fetch(`https://${host.includes(':') ? `[${host}]` : host}:${port}/apis/discovery.k8s.io/v1/namespaces/${encodeURIComponent(namespace)}/endpointslices`, {
+  const answer = await fetch(`https://${host.includes(':') ? `[${host}]` : host}:${port}` + apiPath`/apis/discovery.k8s.io/v1/namespaces/${namespace}/endpointslices`, {
     headers: { Authorization: `Bearer ${token.trim()}` },
     dispatcher: dependencyDispatcher({ ca }),
   } as unknown as RequestInit);

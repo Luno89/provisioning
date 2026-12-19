@@ -1,6 +1,7 @@
 import { CLOUDFLARE_DNS, DnsProviderRefusal, dnsProviderBusy, type DnsCredentials, type DnsProvider, type DnsRecord, type DnsRecordType, type DnsValidation, type DnsZone } from '../../lib/dns-providers.js';
 import type { FetchLike } from '../OvhClient.js';
 import { temporaryStatus } from '../../../platform/index.js';
+import { apiPath } from '@koala/engine-core/url-path';
 
 export const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 
@@ -46,9 +47,9 @@ export function cloudflareProvider(fetchImpl: FetchLike = fetch): DnsProvider {
     },
     async zone(credentials: DnsCredentials, zone: string): Promise<DnsZone> {
       const token = tokenOf(credentials);
-      const found = (await result<{ id: string; name: string }[]>(token, `/zones?name=${encodeURIComponent(zone)}`)).find((entry) => entry.name === zone);
+      const found = (await result<{ id: string; name: string }[]>(token, apiPath`/zones?name=${zone}`)).find((entry) => entry.name === zone);
       if (!found) throw new DnsProviderRefusal(`The Cloudflare token cannot see the zone ${zone}; give it Zone → DNS → Edit on ${zone}.`);
-      const records = `/zones/${found.id}/dns_records`;
+      const records = apiPath`/zones/${found.id}/dns_records`;
       const asRecord = (entry: CfRecord): DnsRecord => ({ id: entry.id, type: entry.type, name: entry.name, content: entry.content });
       const body = (record: DnsRecord) => JSON.stringify({ type: record.type, name: record.name, content: record.content, ttl: 1, ...(record.type === 'TXT' ? {} : { proxied: false }) });
       return {
@@ -62,7 +63,7 @@ export function cloudflareProvider(fetchImpl: FetchLike = fetch): DnsProvider {
             if (!answer.result_info?.total_pages || page >= answer.result_info.total_pages) return found;
           }
         },
-        list: async (type, name) => (await result<CfRecord[]>(token, `${records}?type=${type}&name=${encodeURIComponent(name)}`)).map(asRecord),
+        list: async (type, name) => (await result<CfRecord[]>(token, records + apiPath`?type=${type}&name=${name}`)).map(asRecord),
         create: async (record) => { await result(token, records, { method: 'POST', body: body(record) }); },
         update: async (record) => { await result(token, `${records}/${record.id}`, { method: 'PUT', body: body(record) }); },
         remove: async (record) => { await result(token, `${records}/${record.id}`, { method: 'DELETE' }); },

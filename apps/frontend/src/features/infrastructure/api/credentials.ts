@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import type {
   ProviderStatus, GoogleDriveStatus, ValidationResult, BackupResult, DnsProviderInfo,
 } from '../types/credentials'
@@ -18,20 +19,20 @@ export const listProviders = (): Promise<ProviderStatus[]> =>
   api.get<{ providers: ProviderStatus[] }>('/credentials').then((r) => r.data.providers)
 
 export const getCredentials = (provider: string): Promise<Record<string, string> | null> =>
-  api.get<{ credentials: Record<string, string> | null }>(`/credentials/${provider}`)
+  api.get<{ credentials: Record<string, string> | null }>(apiPath`/credentials/${provider}`)
     .then((r) => r.data.credentials)
 
 export const saveCredentials = (provider: string, values: Record<string, string>): Promise<void> =>
-  api.put(`/credentials/${provider}`, values).then(() => undefined)
+  api.put(apiPath`/credentials/${provider}`, values).then(() => undefined)
 
 export const deleteCredentials = (provider: string): Promise<void> =>
-  api.delete(`/credentials/${provider}`).then(() => undefined)
+  api.delete(apiPath`/credentials/${provider}`).then(() => undefined)
 
 export const validateCredentials = (
   provider: string,
   values: Record<string, string> = {},
 ): Promise<ValidationResult> =>
-  api.post<ValidationResult>(`/credentials/validate/${provider}`, values).then((r) => r.data)
+  api.post<ValidationResult>(apiPath`/credentials/validate/${provider}`, values).then((r) => r.data)
 
 export const getDriveStatus = (): Promise<GoogleDriveStatus> =>
   api.get<{ credentials: GoogleDriveStatus | null }>('/credentials/googledrive')
@@ -52,7 +53,7 @@ export const saveLlmCredentials = (data: {
   api.post<{ endpoints: unknown[] }>('/credentials/llm', data).then((r) => r.data)
 
 export const deleteLlmCredentials = (provider: string): Promise<{ removed: number }> =>
-  api.delete<{ removed: number }>(`/credentials/llm/${provider}`).then((r) => r.data)
+  api.delete<{ removed: number }>(apiPath`/credentials/llm/${provider}`).then((r) => r.data)
 
 /**
  * ── DUPLICATED, KNOWINGLY ──

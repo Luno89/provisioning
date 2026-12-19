@@ -1,4 +1,5 @@
 import type { RegistryImageTag } from './prune-images.js';
+import { apiPath } from '@koala/engine-core/url-path';
 
 export const WORKSPACE_REPOSITORY = 'workspace';
 
@@ -57,7 +58,7 @@ export function createRegistryPackages(options: RegistryPackagesOptions): Regist
 
       for (let page = 1; page <= MAX_PAGES; page += 1) {
         const response = await take(
-          `${url}?type=container&q=${encodeURIComponent(repository)}&limit=${pageSize}&page=${page}`,
+          url + apiPath`?type=container&q=${repository}&limit=${pageSize}&page=${page}`,
           { headers },
         );
 
@@ -81,7 +82,7 @@ export function createRegistryPackages(options: RegistryPackagesOptions): Regist
     async remove(fingerprint: string): Promise<void> {
       const { url, headers } = await address();
       const response = await take(
-        `${url}/container/${encodeURIComponent(repository)}/${encodeURIComponent(fingerprint)}`,
+        url + apiPath`/container/${repository}/${fingerprint}`,
         { method: 'DELETE', headers },
       );
 

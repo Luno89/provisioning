@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
-import { MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1, radianceModelsServing } from '../testing/rad-files.js';
+import { MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1, radHeaderBytes, radianceModelsServing } from '../testing/rad-files.js';
 import { getHfWeightBytes, getRadFiles, hfPipelineOf, radConfigOfFile, radFileBytes, searchRadianceModels, vllmSearchResults, type HfModelSearchResult } from './huggingface.js';
 
 const huggingFace = interceptHttp();
@@ -58,6 +58,30 @@ describe('the models Radiance serves, StillDeadcode\'s .rad files', () => {
     huggingFace.use(...radianceModelsServing([QWEN_IMAGE_2_1]), http.get('https://huggingface.co/api/models/org/untagged', () => HttpResponse.json({ id: 'org/untagged' })));
     expect(await hfPipelineOf(QWEN_IMAGE_2_1.repo)).toBe('text-to-image');
     await expect(hfPipelineOf('org/untagged')).rejects.toThrow('Hugging Face names no pipeline for org/untagged, so what it does is not known');
+  });
+
+  it('asks for the model named as typed, never a shorter name a # or ? in it would leave', async () => {
+    const asked: string[] = [];
+    huggingFace.use(
+      http.get('https://huggingface.co/api/models/org/model', () => HttpResponse.json({ id: 'org/model', pipeline_tag: 'text-generation' })),
+      http.get('https://huggingface.co/api/models/*', ({ request }) => {
+        asked.push(new URL(request.url).pathname);
+        return HttpResponse.json({ error: 'Repository not found' }, { status: 404 });
+      }),
+    );
+    await expect(hfPipelineOf('org/model#2')).rejects.toThrow();
+    await expect(hfPipelineOf('org/model?x')).rejects.toThrow();
+    expect(asked).toEqual(['/api/models/org/model%232', '/api/models/org/model%3Fx']);
+  });
+
+  it('reads a .rad file in a folder by its own name, whatever it carries', async () => {
+    const header = radHeaderBytes({ config: { num_hidden_layers: '7' } });
+    huggingFace.use(http.get('https://huggingface.co/org/model/resolve/main/*', ({ request }) => {
+      if (new URL(request.url).pathname !== '/org/model/resolve/main/half%20done/50%25%20%231.rad') return new HttpResponse(null, { status: 404 });
+      const [, start = '0', end = '0'] = /^bytes=(\d+)-(\d+)$/.exec(request.headers.get('range') ?? '') ?? [];
+      return new HttpResponse(header.slice(Number(start), Math.min(Number(end), header.length - 1) + 1), { status: 206 });
+    }));
+    expect(await radConfigOfFile('org/model', 'half done/50% #1.rad')).toMatchObject({ config: { num_hidden_layers: 7 } });
   });
 
   it('reads a .rad file\'s config from its header alone, by range', async () => {

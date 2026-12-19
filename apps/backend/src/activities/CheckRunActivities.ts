@@ -27,6 +27,7 @@ import { platformCatalogue, platformGroups } from '../extensions/installed.js';
 import type { ReleaseE2E, Slot } from '../releases/index.js';
 import type { Noticed } from '../checks/index.js';
 import { ignore } from '@koala/engine-core/failures';
+import { apiPath } from '@koala/engine-core/url-path';
 
 export interface CheckSpaceArgs {
   spaceId: string;
@@ -330,7 +331,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
       const context = activityContext();
       const stopIfCancelled = async (runId?: string) => {
         if (!context?.cancellationSignal.aborted) return;
-        if (runId) await http.post(`/engine/runs/${runId}/cancel`, {}).catch(ignore('removing the check\'s space afterwards stops every run it left'));
+        if (runId) await http.post(apiPath`/engine/runs/${runId}/cancel`, {}).catch(ignore('removing the check\'s space afterwards stops every run it left'));
         throw context.cancellationSignal.reason ?? new Error('the check was cancelled');
       };
       const wait = async () => {
@@ -340,11 +341,11 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
 
       for (const server of scenario.world?.mcpServers ?? []) {
         const id = worldServerId(server.name);
-        const started = await http.post(`/mcp/catalogue/${id}/capture`, {}, { validateStatus: () => true });
+        const started = await http.post(apiPath`/mcp/catalogue/${id}/capture`, {}, { validateStatus: () => true });
         if (started.status >= 300) return { result: failedResult(scenario, '', `the world's MCP server ${server.name} could not be captured: ${(started.data as { error?: string }).error ?? started.status}`, startedAt), runIds: [] };
         for (;;) {
           await stopIfCancelled();
-          const status = ((await http.get(`/mcp/catalogue/${id}`)).data as { status: { state: string; why?: string } }).status;
+          const status = ((await http.get(apiPath`/mcp/catalogue/${id}`)).data as { status: { state: string; why?: string } }).status;
           if (status.state === 'captured') break;
           if (status.state === 'failed') return { result: failedResult(scenario, '', `the world's MCP server ${server.name} could not be captured: ${status.why}`, startedAt), runIds: [] };
           await wait();
@@ -411,11 +412,11 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
       const runIds = new Set<string>();
       const accept = async () => {
         const proposed = (await http.get('/engine/tasks', { params: { status: 'proposed' } })).data as { id: string }[];
-        for (const task of proposed) await http.post(`/engine/tasks/${encodeURIComponent(task.id)}/accept`, {});
+        for (const task of proposed) await http.post(apiPath`/engine/tasks/${task.id}/accept`, {});
       };
 
       const channelId = async (): Promise<string> => {
-        const opened = await http.get(`/projects/${projectOf()}/channel`, { validateStatus: () => true });
+        const opened = await http.get(apiPath`/projects/${projectOf()}/channel`, { validateStatus: () => true });
         if (opened.status >= 300) throw new Error(`the project's channel could not be opened: ${(opened.data as { error?: string }).error ?? opened.status}`);
         return (opened.data as { channel: { id: string } }).channel.id;
       };
@@ -424,7 +425,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         const title = 'story' in place ? place.story : place.feature;
         const items = ((await http.get(kind === 'story' ? '/leaves' : '/branches')).data as { id: string; title: string }[]).filter((entry) => entry.title === title);
         if (items.length !== 1) throw new Error(`${items.length === 0 ? 'no' : 'more than one'} ${kind} is called "${title}"`);
-        const opened = await http.post(`/items/${kind}/${items[0]!.id}/chat`, {}, { validateStatus: () => true });
+        const opened = await http.post(apiPath`/items/${kind}/${items[0]!.id}/chat`, {}, { validateStatus: () => true });
         if (opened.status >= 300) throw new Error(`the ${kind}'s chat could not be opened: ${(opened.data as { error?: string }).error ?? opened.status}`);
         return (opened.data as { id: string }).id;
       };
@@ -454,7 +455,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         let after = 0;
         for (;;) {
           await stopIfCancelled(runId);
-          const entries = ((await http.get(`/turns/${runId}`, { params: { after } })).data as { entries: { seq: number; events: LoggedEvent[] }[] }).entries;
+          const entries = ((await http.get(apiPath`/turns/${runId}`, { params: { after } })).data as { entries: { seq: number; events: LoggedEvent[] }[] }).entries;
           for (const entry of entries) {
             after = Math.max(after, entry.seq);
             seqs.push(entry.seq);
@@ -464,13 +465,13 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
               if (event.type === 'node.entered' && event.nodeId && scenario.answers && event.nodeId in scenario.answers && !answered.has(event.nodeId)) {
                 answered.add(event.nodeId);
                 if (scenario.world?.acceptProposedWork) await accept();
-                await http.post(`/engine/runs/${event.runId}/answer`, { nodeId: event.nodeId, value: scenario.answers[event.nodeId] });
+                await http.post(apiPath`/engine/runs/${event.runId}/answer`, { nodeId: event.nodeId, value: scenario.answers[event.nodeId] });
               }
               if (event.type === 'notice' && event.level === 'warn' && WANTS_TO_RUN.test(event.message ?? '')) {
                 for (const callId of pendingCalls(events, event.runId)) {
                   if (decided.has(callId)) continue;
                   decided.add(callId);
-                  await http.post(`/engine/runs/${event.runId}/approve`, { callId, allowed: scenario.approvals !== 'refuse' });
+                  await http.post(apiPath`/engine/runs/${event.runId}/approve`, { callId, allowed: scenario.approvals !== 'refuse' });
                 }
               }
             }
@@ -493,7 +494,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         let saved: string | undefined;
         let interrupted = false;
         for (let tries = 0; tries < 20 && saved === undefined; tries += 1) {
-          const found = (await http.get(`/conversations/${conversationId}`)).data as { messages: { role: string; content: string; runId?: string; interruptedReason?: string }[]; liveTurn?: { runId: string } };
+          const found = (await http.get(apiPath`/conversations/${conversationId}`)).data as { messages: { role: string; content: string; runId?: string; interruptedReason?: string }[]; liveTurn?: { runId: string } };
           if (found.liveTurn?.runId !== runId) {
             const reply = found.messages.filter((message) => message.role === 'assistant' && message.runId === runId).at(-1);
             saved = reply?.content ?? '';
@@ -516,7 +517,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         return id;
       };
       const releasesOf = async (): Promise<SeenRelease[]> => {
-        const listed = await http.get(`/projects/${projectOf()}/releases`, { validateStatus: (status) => status < 300 || status === 404 });
+        const listed = await http.get(apiPath`/projects/${projectOf()}/releases`, { validateStatus: (status) => status < 300 || status === 404 });
         if (listed.status === 404) return [];
         return [...(listed.data as { releases: SeenRelease[] }).releases].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
       };
@@ -540,7 +541,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
             await remember({ releaseId: newest.id });
             return { outcome: 'ok' };
           }
-          const builds = ((await http.get(`/projects/${projectOf()}/runs`)).data as { id: string; status: string; commitSha?: string; errorMessage?: string; releaseRefused?: string; startedAt: string }[]);
+          const builds = ((await http.get(apiPath`/projects/${projectOf()}/runs`)).data as { id: string; status: string; commitSha?: string; errorMessage?: string; releaseRefused?: string; startedAt: string }[]);
           const build = builds[0];
           const released = build && (await releasesOf()).some((release) => release.pipelineRunId === build.id);
           if (build?.releaseRefused && !released) return { outcome: 'failed', reason: `the build of ${(build.commitSha ?? '').slice(0, 8)} was not released: ${build.releaseRefused}` };
@@ -556,7 +557,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
       };
 
       type SeenBuild = { id: string; status: string; commitSha?: string; errorMessage?: string; releaseRefused?: string; releaseSkipped?: string; releaseHeld?: string; startedAt: string };
-      const newestBuild = async (): Promise<SeenBuild | undefined> => ((await http.get(`/projects/${projectOf()}/runs`)).data as SeenBuild[])[0];
+      const newestBuild = async (): Promise<SeenBuild | undefined> => ((await http.get(apiPath`/projects/${projectOf()}/runs`)).data as SeenBuild[])[0];
       const waitForBuild = async (): Promise<{ outcome: string; reason?: string | undefined }> => {
         for (;;) {
           await stopIfCancelled();
@@ -574,7 +575,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         if ('cutOver' in action) {
           const waiting = (await releasesOf()).find((release) => release.state === 'preview');
           if (!waiting) throw new Error('there is no release waiting in preview to cut over');
-          const cut = await http.post(`/projects/${projectOf()}/releases/${waiting.id}/cut-over`, {}, { validateStatus: () => true });
+          const cut = await http.post(apiPath`/projects/${projectOf()}/releases/${waiting.id}/cut-over`, {}, { validateStatus: () => true });
           if (cut.status >= 300) return { outcome: 'failed', reason: `the cutover was refused: ${(cut.data as { error?: string }).error ?? cut.status}` };
           for (;;) {
             await stopIfCancelled();
@@ -599,7 +600,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         if ('removeRelease' in action) {
           const app = await releaseApp();
           if (!app) throw new Error('the project has no app to remove');
-          const removed = await http.delete(`/deployments/${app.id}`, { validateStatus: () => true });
+          const removed = await http.delete(apiPath`/deployments/${app.id}`, { validateStatus: () => true });
           if (removed.status >= 300) return { outcome: 'failed', reason: `the app would not be removed: ${(removed.data as { error?: string }).error ?? removed.status}` };
           for (;;) {
             await stopIfCancelled();
@@ -614,11 +615,11 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           const proposals = (await http.get('/plans', { params: { conversationId: approvingIn } })).data as { id: string; status: string; createdAt: string }[];
           const proposal = [...proposals].filter((entry) => entry.status === 'proposed').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
           if (!proposal) throw new Error(`the conversation has no plan waiting to be approved (${proposals.map((entry) => entry.status).join(', ') || 'no plans at all'})`);
-          const approved = await http.post(`/plans/${proposal.id}/approve`, {}, { validateStatus: () => true });
+          const approved = await http.post(apiPath`/plans/${proposal.id}/approve`, {}, { validateStatus: () => true });
           if (approved.status >= 300) throw new Error(`the plan would not be approved: ${(approved.data as { error?: string }).error ?? approved.status}`);
           for (;;) {
             await stopIfCancelled();
-            const found = (await http.get(`/plans/${proposal.id}`)).data as { status: string; reason?: string; change?: unknown; adopted?: { treeId: string; leafIds: Record<string, string> } };
+            const found = (await http.get(apiPath`/plans/${proposal.id}`)).data as { status: string; reason?: string; change?: unknown; adopted?: { treeId: string; leafIds: Record<string, string> } };
             if (found.status === 'adopted' && found.adopted && found.change) {
               await remember({ leafIds: { ...(world.leafIds as Record<string, string> | undefined), ...found.adopted.leafIds } });
               return { outcome: 'ok' };
@@ -643,18 +644,18 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           const waiting = ((await http.get('/actions', { params: { conversationId } })).data as { id: string; status: string; createdAt: string }[])
             .filter((entry) => entry.status === 'proposed').sort((a, b) => a.createdAt.localeCompare(b.createdAt)).at(-1);
           if (!waiting) throw new Error('the conversation has no card waiting to be applied');
-          const applied = await http.post(`/actions/${waiting.id}/apply`, {}, { validateStatus: () => true });
+          const applied = await http.post(apiPath`/actions/${waiting.id}/apply`, {}, { validateStatus: () => true });
           const decided = applied.data as { status?: string; reason?: string; error?: string };
           if (applied.status >= 300) return { outcome: 'failed', reason: `the card would not be applied: ${decided.error ?? applied.status}` };
           return decided.status === 'applied' ? { outcome: 'ok' } : { outcome: 'failed', reason: `applying the card ended ${decided.status}${decided.reason ? `: ${decided.reason}` : ''}` };
         }
         if ('runTree' in action) {
           const id = treeId();
-          const launched = await http.post(`/trees/${id}/run`, {}, { validateStatus: () => true });
+          const launched = await http.post(apiPath`/trees/${id}/run`, {}, { validateStatus: () => true });
           if (launched.status >= 300) throw new Error(`the tree would not run: ${(launched.data as { error?: string }).error ?? launched.status}`);
           for (;;) {
             await stopIfCancelled();
-            const status = (await http.get(`/trees/${id}/run`)).data as { state: string; reason?: string };
+            const status = (await http.get(apiPath`/trees/${id}/run`)).data as { state: string; reason?: string };
             if (status.state === 'finished') return { outcome: 'ok' };
             if (status.state === 'failed') return { outcome: 'failed', reason: status.reason };
             await wait();
@@ -664,7 +665,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           const id = treeId();
           for (;;) {
             await stopIfCancelled();
-            const growing = ((await http.get(`/trees/${id}/run`)).data as { state: string }).state === 'running';
+            const growing = ((await http.get(apiPath`/trees/${id}/run`)).data as { state: string }).state === 'running';
             const leaves = (await http.get('/leaves')).data as { title: string; status: string; waitingFor?: { stuck?: string } }[];
             const stuck = leaves.find((leaf) => leaf.waitingFor?.stuck);
             if (!growing && stuck) return { outcome: 'failed', reason: `"${stuck.title}" waits for a workspace that is ${stuck.waitingFor!.stuck}` };
@@ -674,7 +675,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           }
         }
         if ('editWorkspace' in action) {
-          const saved = await http.put(`/trees/${encodeURIComponent(treeId())}/workspace-file`, { file: action.editWorkspace, said: 'a check edits it' }, { validateStatus: () => true });
+          const saved = await http.put(apiPath`/trees/${treeId()}/workspace-file`, { file: action.editWorkspace, said: 'a check edits it' }, { validateStatus: () => true });
           if (saved.status >= 300) return { outcome: 'failed', reason: `the workspace file would not save: ${(saved.data as { error?: string }).error ?? saved.status}` };
           const { committed } = saved.data as { committed: boolean };
           return committed ? { outcome: 'ok' } : { outcome: 'failed', reason: 'the edit changed nothing, so nothing was committed' };
@@ -694,15 +695,15 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           const projectId = tree?.projectIds?.[0];
           if (!projectId) return { outcome: 'failed', reason: `"${asked.story}" is in no project, so code cannot be dropped on it` };
           const files = Object.entries(asked.files).map(([path, content]) => ({ path, bytes: Buffer.from(content) }));
-          const dropped = await http.post(`/projects/${projectId}/files/drop`, dropBody({ leafId: leaf.id }, files), { headers: { 'Content-Type': DROP_TYPE }, validateStatus: () => true });
+          const dropped = await http.post(apiPath`/projects/${projectId}/files/drop`, dropBody({ leafId: leaf.id }, files), { headers: { 'Content-Type': DROP_TYPE }, validateStatus: () => true });
           if (dropped.status >= 300) return { outcome: 'failed', reason: `the drop was refused: ${(dropped.data as { error?: string }).error ?? dropped.status}` };
           return { outcome: 'ok' };
         }
         if ('waitWorkspace' in action) {
-          const id = encodeURIComponent(treeId());
+          const id = treeId();
           for (;;) {
             await stopIfCancelled();
-            const view = (await http.get(`/trees/${id}/workspace-file`)).data as { pending: string[]; next?: { stage: string; text: string }; published?: unknown };
+            const view = (await http.get(apiPath`/trees/${id}/workspace-file`)).data as { pending: string[]; next?: { stage: string; text: string }; published?: unknown };
             if (view.next && (view.next.stage === 'failed' || view.next.stage === 'declined')) return { outcome: 'failed', reason: `the workspace is ${view.next.text}` };
             if (view.published && !view.next && view.pending.length === 0) return { outcome: 'ok' };
             await wait();
@@ -711,23 +712,23 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         if ('waitQuiet' in action) {
           for (;;) {
             await stopIfCancelled();
-            const state = ((await http.get(`/conversations/${conversationId}/workspace`)).data as { state: string }).state;
+            const state = ((await http.get(apiPath`/conversations/${conversationId}/workspace`)).data as { state: string }).state;
             if (state === 'none') return { outcome: 'ok' };
             await wait();
           }
         }
         if ('post' in action) {
-          const said = await http.post(`/conversations/${await channelId()}/messages`, { content: fill(action.post.message) }, { validateStatus: () => true });
+          const said = await http.post(apiPath`/conversations/${await channelId()}/messages`, { content: fill(action.post.message) }, { validateStatus: () => true });
           if (said.status >= 300) return { outcome: 'failed', reason: `the message would not post: ${(said.data as { error?: string }).error ?? said.status}` };
           return { outcome: 'ok' };
         }
         if ('deleteTree' in action) {
           const id = treeId();
-          const removed = await http.delete(`/trees/${encodeURIComponent(id)}`, { validateStatus: () => true });
+          const removed = await http.delete(apiPath`/trees/${id}`, { validateStatus: () => true });
           if (removed.status >= 300) throw new Error(`the tree would not be deleted: ${(removed.data as { error?: string }).error ?? removed.status}`);
           for (;;) {
             await stopIfCancelled();
-            const state = await http.get(`/trees/${id}/workspace`, { validateStatus: () => true });
+            const state = await http.get(apiPath`/trees/${id}/workspace`, { validateStatus: () => true });
             if (state.status === 404 || (state.data as { state?: string }).state === 'none') return { outcome: 'ok' };
             await wait();
           }
@@ -735,11 +736,11 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         if ('deleteProject' in action) {
           const id = world.projectId;
           if (typeof id !== 'string') throw new Error('the check has no project to delete');
-          const removed = await http.delete(`/projects/${id}`, { data: { confirm: world.projectName, mode: 'permanent' }, validateStatus: () => true });
+          const removed = await http.delete(apiPath`/projects/${id}`, { data: { confirm: world.projectName, mode: 'permanent' }, validateStatus: () => true });
           if (removed.status >= 300) return { outcome: 'failed', reason: `the project would not be deleted: ${(removed.data as { error?: string; blockers?: string[] }).error ?? removed.status}${(removed.data as { blockers?: string[] }).blockers?.length ? ` (${(removed.data as { blockers: string[] }).blockers.join('; ')})` : ''}` };
           for (;;) {
             await stopIfCancelled();
-            const preview = await http.get(`/projects/${id}/removal`, { validateStatus: () => true });
+            const preview = await http.get(apiPath`/projects/${id}/removal`, { validateStatus: () => true });
             if (preview.status === 404) return { outcome: 'ok' };
             const problem = (preview.data as { deletion?: { progress?: { problem?: string } } }).deletion?.progress?.problem;
             if (problem) return { outcome: 'failed', reason: `deleting the project is stuck: ${problem}` };
@@ -750,7 +751,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
       };
 
       const openArtifact = async ({ name, id }: { name: string; id: string }) => {
-        const res = await http.get(`/artifacts/${id}`, { responseType: 'arraybuffer', validateStatus: () => true });
+        const res = await http.get(apiPath`/artifacts/${id}`, { responseType: 'arraybuffer', validateStatus: () => true });
         const size = (res.data as ArrayBuffer | undefined)?.byteLength ?? 0;
         return { name, opens: res.status === 200 && size > 0, contentType: String(res.headers['content-type'] ?? ''), size };
       };
@@ -767,7 +768,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
       const readFile = async (workspace: string, candidates: string[], ref?: string): Promise<string | null> => {
         for (let tries = 0; tries < 20; tries += 1) {
           for (const path of candidates) {
-            const found = await http.get(`/documents/${encodeURIComponent(workspace)}`, { params: { path, ...(ref ? { at: ref } : {}) }, validateStatus: () => true });
+            const found = await http.get(apiPath`/documents/${workspace}`, { params: { path, ...(ref ? { at: ref } : {}) }, validateStatus: () => true });
             if (found.status === 200) return (found.data as { content: string }).content;
           }
           await wait();
@@ -786,11 +787,11 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           flow.compacted = Boolean(ran?.events.some((event) => event.type === 'notice' && (event.message ?? '').startsWith('the conversation was summarised')));
         }
         if (expect.summaryKept !== undefined) {
-          const compaction = ((await http.get(`/conversations/${conversationId}`)).data as { compaction?: { through: number } }).compaction;
+          const compaction = ((await http.get(apiPath`/conversations/${conversationId}`)).data as { compaction?: { through: number } }).compaction;
           if (compaction) flow.summary = { through: compaction.through };
         }
         if (expect.interrupted !== undefined && ran) {
-          const full = ((await http.get(`/turns/${ran.runId}`, { params: { after: 0 } })).data as { entries: { events: LoggedEvent[] }[] }).entries.flatMap((entry) => entry.events);
+          const full = ((await http.get(apiPath`/turns/${ran.runId}`, { params: { after: 0 } })).data as { entries: { events: LoggedEvent[] }[] }).entries.flatMap((entry) => entry.events);
           const logged = full.filter((event) => event.type === 'content' && event.runId === ran.runId).map((event) => event.delta ?? '').join('');
           flow.kept = { interrupted: ran.interrupted, chars: ran.saved.length, loggedChars: logged.length, prefix: logged.startsWith(ran.saved) };
         }
@@ -802,7 +803,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           }
         }
         if (expect.turnLog && ran) {
-          const full = ((await http.get(`/turns/${ran.runId}`, { params: { after: 0 } })).data as { entries: { seq: number; events: LoggedEvent[] }[] }).entries;
+          const full = ((await http.get(apiPath`/turns/${ran.runId}`, { params: { after: 0 } })).data as { entries: { seq: number; events: LoggedEvent[] }[] }).entries;
           const seqs = full.map((entry) => entry.seq);
           const logged = full.flatMap((entry) => entry.events).filter((event) => event.type === 'content' && event.runId === ran.runId).map((event) => event.delta ?? '').join('');
           flow.turnLog = { entries: seqs.length, contiguous: seqs.every((seq, index) => seq === index + 1), savedMatches: Boolean(ran.saved) && logged.endsWith(ran.saved) };
@@ -828,7 +829,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           for (const file of expect.repository.files) flow.repository[file.path] = await readFile(workspace, [fill(file.path)]);
         }
         if (expect.pullRequests) {
-          const pulls = ((await http.get(`/trees/${treeId()}/pull-requests`)).data as { pullRequests: { state: string; merged: boolean }[] }).pullRequests;
+          const pulls = ((await http.get(apiPath`/trees/${treeId()}/pull-requests`)).data as { pullRequests: { state: string; merged: boolean }[] }).pullRequests;
           flow.pullRequests = {
             merged: pulls.filter((pull) => pull.merged).length,
             open: pulls.filter((pull) => pull.state === 'open').length,
@@ -836,18 +837,18 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           };
         }
         if ((expect.exit !== undefined || expect.outputs) && ran) {
-          const traces = ((await http.get(`/engine/runs/${ran.runId}/traces`)).data as { traces: { node?: string; nodeId?: string; exit?: string; outputs?: Record<string, unknown>; error?: string }[] }).traces;
+          const traces = ((await http.get(apiPath`/engine/runs/${ran.runId}/traces`)).data as { traces: { node?: string; nodeId?: string; exit?: string; outputs?: Record<string, unknown>; error?: string }[] }).traces;
           const traced = traces.filter((trace) => (trace.node ?? trace.nodeId) === STEP_NODE).at(-1);
           if (traced) flow.step = { ...(traced.exit ? { exit: traced.exit } : {}), ...(traced.outputs ? { outputs: traced.outputs } : {}), ...(traced.error ? { error: traced.error } : {}) };
         }
         if (expect.chooses && ran) {
-          const traces = ((await http.get(`/engine/runs/${ran.runId}/traces`)).data as { traces: { kind?: string; outputs?: { reply?: { content?: string; toolCalls?: { name: string; arguments: string }[] } } }[] }).traces;
+          const traces = ((await http.get(apiPath`/engine/runs/${ran.runId}/traces`)).data as { traces: { kind?: string; outputs?: { reply?: { content?: string; toolCalls?: { name: string; arguments: string }[] } } }[] }).traces;
           const reply = traces.find((trace) => trace.kind === TURN_CALL_KIND && trace.outputs?.reply)?.outputs?.reply;
           if (reply) flow.turn = { content: reply.content ?? '', toolCalls: (reply.toolCalls ?? []).map((call) => ({ name: call.name, arguments: call.arguments })) } satisfies TurnReply;
         }
         if (expect.project) {
           const id = world.projectId;
-          flow.projectExists = typeof id === 'string' && (await http.get(`/projects/${id}/removal`, { validateStatus: () => true })).status === 200;
+          flow.projectExists = typeof id === 'string' && (await http.get(apiPath`/projects/${id}/removal`, { validateStatus: () => true })).status === 200;
         }
         if (expect.release) {
           const [newest] = await releasesOf();
@@ -861,7 +862,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           if (tree) flow.plan = { ...(tree.type ? { type: tree.type } : {}), ...(tree.version ? { version: tree.version } : {}), ...(tree.release ? { release: tree.release.agent } : {}), ...(tree.startsFrom ? { startsFrom: tree.startsFrom } : {}) };
         }
         if (expect.clientImport) {
-          const seen = (await http.get(`/projects/${projectOf()}/import`)).data as { import?: { state: string } | null };
+          const seen = (await http.get(apiPath`/projects/${projectOf()}/import`)).data as { import?: { state: string } | null };
           if (seen.import?.state) flow.clientImport = seen.import.state;
         }
         if (expect.build) {
@@ -869,7 +870,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           if (build) flow.build = { status: build.status, ...(build.releaseHeld ? { held: build.releaseHeld } : {}) };
         }
         if (expect.noticed) {
-          const channel = (await http.get(`/conversations/${await channelId()}`)).data as { messages?: { role: string; content: string }[] };
+          const channel = (await http.get(apiPath`/conversations/${await channelId()}`)).data as { messages?: { role: string; content: string }[] };
           flow.notices = (channel.messages ?? []).filter((message) => message.role === 'notice').map((message) => message.content);
         }
         if (expect.trees !== undefined) flow.trees = ((await http.get('/trees')).data as unknown[]).length;
@@ -894,7 +895,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         }
         if (expect.releasedBy) {
           if (expect.releasedBy.project) {
-            const answer = await http.get(`/release-settings/projects/${projectOf()}`, { validateStatus: () => true });
+            const answer = await http.get(apiPath`/release-settings/projects/${projectOf()}`, { validateStatus: () => true });
             const setting = answer.status === 200 ? answer.data as { how: { agent: string; app?: string }; from: string } : undefined;
             flow.releasedBy = setting ? { agent: setting.how.agent, ...(setting.how.app ? { app: setting.how.app } : {}), from: setting.from } : {};
           } else {
@@ -903,7 +904,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
           }
         }
         if (expect.treeModels) {
-          const rows = ((await http.get(`/trees/${treeId()}/models`)).data as { rows: { agent: string; chosen?: { modelId: string } }[] }).rows;
+          const rows = ((await http.get(apiPath`/trees/${treeId()}/models`)).data as { rows: { agent: string; chosen?: { modelId: string } }[] }).rows;
           flow.treeModels = rows.map((row) => ({ agent: row.agent, ...(row.chosen ? { chosen: row.chosen.modelId } : {}) }));
         }
         if (expect.workspace) {
@@ -957,7 +958,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
                 : [],
             };
             if (index === 0) {
-              const traced = ((await http.get(`/engine/runs/${ran.runId}/traces`)).data as { traces: { kind?: string; outputs?: unknown }[] }).traces;
+              const traced = ((await http.get(apiPath`/engine/runs/${ran.runId}/traces`)).data as { traces: { kind?: string; outputs?: unknown }[] }).traces;
               const [model] = modelsOf(traced);
               first = {
                 ...(model ? { model } : {}),

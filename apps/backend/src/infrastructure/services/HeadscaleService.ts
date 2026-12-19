@@ -1,5 +1,6 @@
 import { ignore } from '@koala/engine-core/failures';
 import { writePrivate } from '@koala/engine-core/files';
+import { apiPath } from '@koala/engine-core/url-path';
 import path from 'path';
 import fs from 'fs/promises';
 import { decryptValue, DOCKER_CLIENT, encryptValue, nodeProcesses, passedOn, succeeded, type Processes, type SecretKey } from '../../platform/index.js';
@@ -85,7 +86,7 @@ export class HeadscaleService {
     if (cached) return cached;
 
     const name = `platform-${platformUserId}`;
-    const listRes = await this.apiFetch(`/api/v1/user?name=${encodeURIComponent(name)}`);
+    const listRes = await this.apiFetch(apiPath`/api/v1/user?name=${name}`);
     if (!listRes.ok) throw new Error(`Failed to list Headscale users: HTTP ${listRes.status}`);
     const listBody = (await listRes.json()) as { users?: Array<{ id: string; name: string }> };
     const existing = listBody.users?.find((u) => u.name === name);
@@ -129,7 +130,7 @@ export class HeadscaleService {
   }
 
   private async nodesOf(platformUserId: string): Promise<Array<{ id: string; name: string; ipAddresses?: string[]; online?: boolean; lastSeen?: string }>> {
-    const res = await this.apiFetch(`/api/v1/node?user=${encodeURIComponent(`platform-${platformUserId}`)}`);
+    const res = await this.apiFetch(apiPath`/api/v1/node?user=${`platform-${platformUserId}`}`);
     if (!res.ok) throw Object.assign(new Error(`Failed to list Headscale nodes: HTTP ${res.status}`), { status: res.status });
     const body = (await res.json()) as {
       nodes?: Array<{ id: string; name: string; ipAddresses?: string[]; online?: boolean; lastSeen?: string }>;
@@ -154,18 +155,18 @@ export class HeadscaleService {
 
   async removeUser(platformUserId: string): Promise<{ devices: number; user: boolean }> {
     const name = `platform-${platformUserId}`;
-    const listRes = await this.apiFetch(`/api/v1/user?name=${encodeURIComponent(name)}`);
+    const listRes = await this.apiFetch(apiPath`/api/v1/user?name=${name}`);
     if (!listRes.ok) throw new Error(`Failed to list Headscale users: HTTP ${listRes.status}`);
     const user = ((await listRes.json()) as { users?: Array<{ id: string; name: string }> }).users?.find((entry) => entry.name === name);
     this.userIdCache.delete(platformUserId);
     if (!user) return { devices: 0, user: false };
 
-    const nodesRes = await this.apiFetch(`/api/v1/node?user=${encodeURIComponent(name)}`);
+    const nodesRes = await this.apiFetch(apiPath`/api/v1/node?user=${name}`);
     if (!nodesRes.ok) throw new Error(`Failed to list Headscale nodes: HTTP ${nodesRes.status}`);
     const nodes = ((await nodesRes.json()) as { nodes?: Array<{ id: string }> }).nodes ?? [];
     for (const node of nodes) await this.removeNodeIfThere(node.id);
 
-    const deleted = await this.apiFetch(`/api/v1/user/${user.id}`, { method: 'DELETE' });
+    const deleted = await this.apiFetch(apiPath`/api/v1/user/${user.id}`, { method: 'DELETE' });
     if (!deleted.ok && deleted.status !== 404) throw new Error(`Failed to delete Headscale user "${name}": HTTP ${deleted.status} ${await deleted.text()}`);
     return { devices: nodes.length, user: true };
   }
@@ -176,7 +177,7 @@ export class HeadscaleService {
   }
 
   private async removeNodeIfThere(nodeId: string): Promise<void> {
-    const res = await this.apiFetch(`/api/v1/node/${nodeId}`, { method: 'DELETE' });
+    const res = await this.apiFetch(apiPath`/api/v1/node/${nodeId}`, { method: 'DELETE' });
     if (!res.ok && res.status !== 404) throw new Error(`Failed to revoke Headscale node ${nodeId}: HTTP ${res.status} ${await res.text()}`);
   }
 
@@ -188,7 +189,7 @@ export class HeadscaleService {
   }
 
   async resolveDeviceMeshIp(nodeId: string): Promise<string | undefined> {
-    const res = await this.apiFetch(`/api/v1/node/${nodeId}`);
+    const res = await this.apiFetch(apiPath`/api/v1/node/${nodeId}`);
     if (!res.ok) throw new Error(`Failed to get Headscale node ${nodeId}: HTTP ${res.status}`);
     const body = (await res.json()) as { node?: { ipAddresses?: string[] } };
     return body.node?.ipAddresses?.find((ip) => ip.startsWith('100.'));

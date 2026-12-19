@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios'
 import { api, API_BASE } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import { DROP_TYPE, dropBody } from '../../../shared/lib/drop-body'
 import type { PickedFile } from '../lib/file-drop'
 import type { FileScope, FileShare, ShareDays, StoredFile } from '../types'
@@ -8,7 +9,8 @@ export const FILE_TYPE_HEADER = 'X-File-Type'
 
 const base = (scope: FileScope): string =>
   scope.kind === 'mine' ? '/files/mine'
-    : `/files/${scope.kind === 'conversation' ? 'conversations' : 'projects'}/${encodeURIComponent(scope.kind === 'conversation' ? scope.conversationId : scope.projectId)}`
+    : scope.kind === 'conversation' ? apiPath`/files/conversations/${scope.conversationId}`
+      : apiPath`/files/projects/${scope.projectId}`
 
 export const scopeKey = (scope: FileScope): string => {
   if (scope.kind === 'mine') return 'mine'
@@ -53,7 +55,7 @@ export const moveStoredFile = (scope: FileScope, from: string, to: string): Prom
   api.post<{ path: string }>(`${base(scope)}/move`, { from, to }).then((r) => r.data)
 
 export const storedFileUrl = (scope: FileScope, path: string, inline = false): string =>
-  `${API_BASE}${base(scope)}/content?path=${encodeURIComponent(path)}${inline ? '&inline=1' : ''}`
+  API_BASE + base(scope) + (inline ? apiPath`/content?path=${path}&inline=1` : apiPath`/content?path=${path}`)
 
 export const makeStoredFolder = (scope: FileScope, path: string): Promise<{ path: string }> =>
   api.post<{ path: string }>(`${base(scope)}/folder`, { path }).then((r) => r.data)
@@ -68,9 +70,9 @@ export const listFileShares = (): Promise<FileShare[]> =>
   api.get<FileShare[]>('/files/shares').then((r) => r.data)
 
 export const revokeFileShare = (id: string): Promise<{ id: string }> =>
-  api.delete<{ id: string }>(`/files/shares/${encodeURIComponent(id)}`).then((r) => r.data)
+  api.delete<{ id: string }>(apiPath`/files/shares/${id}`).then((r) => r.data)
 
-export const shareUrl = (token: string, origin: string): string => new URL(`${API_BASE}/share/${encodeURIComponent(token)}`, origin).toString()
+export const shareUrl = (token: string, origin: string): string => new URL(API_BASE + apiPath`/share/${token}`, origin).toString()
 
 export const readStoredText = (scope: FileScope, path: string): Promise<string> =>
   api.get<string>(`${base(scope)}/content`, { params: { path, inline: '1' }, responseType: 'text', transformResponse: (raw: unknown) => raw }).then((r) => String(r.data))

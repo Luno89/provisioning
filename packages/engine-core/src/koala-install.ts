@@ -1,4 +1,5 @@
 import { progressOf, type MachineProgress, type ProgressContract } from './machine-progress.js';
+import { apiPath } from './url-path.js';
 
 export const KOALA_INSTALL_STAGES = ['cluster', 'chart', 'koala'] as const;
 
@@ -10,7 +11,7 @@ export const KOALA_INSTALL_PROGRESS: ProgressContract = { lines: true, lastStage
 
 export const KOALA_INSTALL_ROUTE = '/koala-installs/:installId/progress';
 
-export const koalaInstallProgressPath = (installId: string): string => `/api/machines/koala-installs/${encodeURIComponent(installId)}/progress`;
+export const koalaInstallProgressPath = (installId: string): string => apiPath`/api/machines/koala-installs/${installId}/progress`;
 
 export const KOALA_INSTALL_FOLLOW_ROUTE = '/koala-installs/following';
 

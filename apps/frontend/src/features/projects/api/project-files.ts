@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { StoryDrop } from '../lib/leaf-types'
 import { DROP_TYPE, dropBody, type DropSettings, type DroppedCode } from '../../../shared/lib/drop-body'
 
@@ -21,19 +22,19 @@ export const projectFileKeys = {
 }
 
 export const listProjectFiles = (projectId: string, path = ''): Promise<{ path: string; entries: RepoFileEntry[] }> =>
-  api.get<{ path: string; entries: RepoFileEntry[] }>(`/projects/${projectId}/files`, { params: { path } }).then((r) => r.data)
+  api.get<{ path: string; entries: RepoFileEntry[] }>(apiPath`/projects/${projectId}/files`, { params: { path } }).then((r) => r.data)
 
 export const getProjectFileContent = (projectId: string, path: string): Promise<RepoFileContent> =>
-  api.get<RepoFileContent>(`/projects/${projectId}/files/content`, { params: { path } }).then((r) => r.data)
+  api.get<RepoFileContent>(apiPath`/projects/${projectId}/files/content`, { params: { path } }).then((r) => r.data)
 
 export const saveProjectFileContent = (
   projectId: string,
   body: { path: string; content: string; sha: string; message?: string },
 ): Promise<{ sha: string }> =>
-  api.put<{ sha: string }>(`/projects/${projectId}/files/content`, body).then((r) => r.data)
+  api.put<{ sha: string }>(apiPath`/projects/${projectId}/files/content`, body).then((r) => r.data)
 
 export const deleteProjectFile = (projectId: string, path: string, sha: string): Promise<{ success: boolean }> =>
-  api.delete<{ success: boolean }>(`/projects/${projectId}/files/content`, { params: { path, sha } }).then((r) => r.data)
+  api.delete<{ success: boolean }>(apiPath`/projects/${projectId}/files/content`, { params: { path, sha } }).then((r) => r.data)
 
 
 export type DropAnswer = { ok: true; paths: string[]; commit?: string } | { ok: true; drop: StoryDrop; said: string }
@@ -44,7 +45,7 @@ export const dropIntoRepository = (
   files: readonly DroppedCode[],
   onProgress?: (share: number) => void,
 ): Promise<DropAnswer> =>
-  api.post<DropAnswer>(`/projects/${projectId}/files/drop`, dropBody(settings, files), {
+  api.post<DropAnswer>(apiPath`/projects/${projectId}/files/drop`, dropBody(settings, files), {
     headers: { 'Content-Type': DROP_TYPE },
     timeout: 0,
     maxBodyLength: Infinity,

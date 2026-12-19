@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 
 export interface ToolArgument {
   type: string
@@ -48,12 +49,12 @@ export interface SavedTool {
 export async function saveEngineTool(tool: EngineTool): Promise<SavedTool> {
   const { mine: _mine, grantedTo: _granted, ...body } = tool
   const { data } = await api.put<SavedTool>(
-    `/engine-tools/${encodeURIComponent(tool.name)}`,
+    apiPath`/engine-tools/${tool.name}`,
     body,
   )
   return data
 }
 
 export async function deleteEngineTool(name: string): Promise<void> {
-  await api.delete(`/engine-tools/${encodeURIComponent(name)}`)
+  await api.delete(apiPath`/engine-tools/${name}`)
 }

@@ -1,5 +1,6 @@
 import type { ImageContent } from '../../engine'
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { Tree, Branch, Leaf, TreeType } from '../types/grove'
 
 /**
@@ -23,9 +24,9 @@ export const groveKeys = {
 export type TreeWorkspaceState = 'none' | 'parked' | 'running'
 
 export const getTreeWorkspace = (id: string): Promise<{ state: TreeWorkspaceState }> =>
-  api.get<{ state: TreeWorkspaceState }>(`/trees/${id}/workspace`).then((r) => r.data)
+  api.get<{ state: TreeWorkspaceState }>(apiPath`/trees/${id}/workspace`).then((r) => r.data)
 export const releaseTreeWorkspace = (id: string): Promise<{ state: TreeWorkspaceState }> =>
-  api.delete<{ state: TreeWorkspaceState }>(`/trees/${id}/workspace`).then((r) => r.data)
+  api.delete<{ state: TreeWorkspaceState }>(apiPath`/trees/${id}/workspace`).then((r) => r.data)
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -64,9 +65,9 @@ export interface WorkspaceLine {
 export type WorkspaceBuildStart = { started: true; runId: string } | { started: false; reason: 'running' | 'switched-off' }
 
 export const getTreeWorkspaceFile = (id: string): Promise<TreeWorkspaceView> =>
-  api.get<TreeWorkspaceView>(`/trees/${id}/workspace-file`).then((r) => r.data)
+  api.get<TreeWorkspaceView>(apiPath`/trees/${id}/workspace-file`).then((r) => r.data)
 export const saveTreeWorkspaceFile = (id: string, file: WorkspaceFile, said?: string): Promise<TreeWorkspaceView & { committed: boolean; build?: WorkspaceBuildStart }> =>
-  api.put<TreeWorkspaceView & { committed: boolean; build?: WorkspaceBuildStart }>(`/trees/${id}/workspace-file`, { file, ...(said ? { said } : {}) }).then((r) => r.data)
+  api.put<TreeWorkspaceView & { committed: boolean; build?: WorkspaceBuildStart }>(apiPath`/trees/${id}/workspace-file`, { file, ...(said ? { said } : {}) }).then((r) => r.data)
 
 export interface TreeRunResult {
   outcome: 'quiet' | 'stopped'
@@ -90,11 +91,11 @@ export type TreeRunStatus =
   | { state: 'failed'; startedAt: string; closedAt?: string; reason: string; turnId?: string }
 
 export const getTreeRun = (id: string): Promise<TreeRunStatus> =>
-  api.get<TreeRunStatus>(`/trees/${id}/run`).then((r) => r.data)
+  api.get<TreeRunStatus>(apiPath`/trees/${id}/run`).then((r) => r.data)
 export const runTree = (id: string): Promise<TreeRunStatus> =>
-  api.post<TreeRunStatus>(`/trees/${id}/run`).then((r) => r.data)
+  api.post<TreeRunStatus>(apiPath`/trees/${id}/run`).then((r) => r.data)
 export const stopTreeRun = (id: string): Promise<TreeRunStatus> =>
-  api.post<TreeRunStatus>(`/trees/${id}/run/stop`).then((r) => r.data)
+  api.post<TreeRunStatus>(apiPath`/trees/${id}/run/stop`).then((r) => r.data)
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -112,39 +113,39 @@ export interface TreeModelRow {
 }
 
 export const getTreeModels = (id: string): Promise<TreeModelRow[]> =>
-  api.get<{ rows: TreeModelRow[] }>(`/trees/${id}/models`).then((r) => r.data.rows)
+  api.get<{ rows: TreeModelRow[] }>(apiPath`/trees/${id}/models`).then((r) => r.data.rows)
 export const setTreeModel = (id: string, agent: string, modelId: string | null): Promise<TreeModelRow[]> =>
-  api.put<{ rows: TreeModelRow[] }>(`/trees/${id}/models`, { agent, modelId }).then((r) => r.data.rows)
+  api.put<{ rows: TreeModelRow[] }>(apiPath`/trees/${id}/models`, { agent, modelId }).then((r) => r.data.rows)
 
 export const listTrees = (): Promise<Tree[]> => api.get<Tree[]>('/trees').then((r) => r.data)
 export const createTree = <T,>(body: unknown): Promise<T> =>
   api.post<T>('/trees', body).then((r) => r.data)
-export const deleteTree = (id: string) => api.delete<unknown>(`/trees/${id}`).then((r) => r.data)
+export const deleteTree = (id: string) => api.delete<unknown>(apiPath`/trees/${id}`).then((r) => r.data)
 export const listBranches = (): Promise<Branch[]> =>
   api.get<Branch[]>('/branches').then((r) => r.data)
 
-export const deleteBranch = (id: string) => api.delete<unknown>(`/branches/${id}`).then((r) => r.data)
+export const deleteBranch = (id: string) => api.delete<unknown>(apiPath`/branches/${id}`).then((r) => r.data)
 
 export const listLeaves = (): Promise<Leaf[]> => api.get<Leaf[]>('/leaves').then((r) => r.data)
-export const deleteLeaf = (id: string) => api.delete<unknown>(`/leaves/${id}`).then((r) => r.data)
+export const deleteLeaf = (id: string) => api.delete<unknown>(apiPath`/leaves/${id}`).then((r) => r.data)
 
-export const cancelLeaf = (id: string) => api.post<unknown>(`/leaves/${id}/cancel`, {}).then((r) => r.data)
+export const cancelLeaf = (id: string) => api.post<unknown>(apiPath`/leaves/${id}/cancel`, {}).then((r) => r.data)
 export const settleLeaf = (id: string, verdict: 'verified' | 'failed', note?: string) =>
-  api.post<unknown>(`/leaves/${id}/settle`, { verdict, ...(note ? { note } : {}) }).then((r) => r.data)
+  api.post<unknown>(apiPath`/leaves/${id}/settle`, { verdict, ...(note ? { note } : {}) }).then((r) => r.data)
 export const retryLeaf = (id: string) =>
-  api.post<unknown>(`/leaves/${id}/retry`, {}).then((r) => r.data)
+  api.post<unknown>(apiPath`/leaves/${id}/retry`, {}).then((r) => r.data)
 
 export const listTreeTypes = (): Promise<TreeType[]> =>
   api.get<TreeType[]>('/tree-types').then((r) => r.data)
 
 export const getTreeTypeDescription = (id: string): Promise<string> =>
-  api.get<{ text: string }>(`/tree-types/${encodeURIComponent(id)}/description`).then((r) => r.data.text)
+  api.get<{ text: string }>(apiPath`/tree-types/${id}/description`).then((r) => r.data.text)
 
 export const updateTreeType = (id: string, body: Partial<TreeType>): Promise<TreeType> =>
-  api.put<TreeType>(`/tree-types/${id}`, body).then((r) => r.data)
+  api.put<TreeType>(apiPath`/tree-types/${id}`, body).then((r) => r.data)
 
 export const orderStories = (branchId: string, leafIds: readonly string[]): Promise<void> =>
-  api.put(`/branches/${branchId}/order`, { leafIds }).then(() => undefined)
+  api.put(apiPath`/branches/${branchId}/order`, { leafIds }).then(() => undefined)
 
 export const orderFeatures = (treeId: string, branchIds: readonly string[]): Promise<void> =>
-  api.put(`/trees/${treeId}/order`, { branchIds }).then(() => undefined)
+  api.put(apiPath`/trees/${treeId}/order`, { branchIds }).then(() => undefined)

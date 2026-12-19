@@ -118,8 +118,8 @@ describe('Host Koala on a server, as its page asks for it', () => {
 
 describe('the VPS catalog, as Compare plans asks for it', () => {
   it('refuses filters it cannot read, saying which', async () => {
-    await expect(getVpsCatalog('provider=ovh&sort=cheapest')).rejects.toMatchObject({ response: { status: 400, data: { error: containing('sort must be one of price') } } })
-    await expect(getVpsCatalog('arch=risc')).rejects.toMatchObject({ response: { status: 400, data: { error: 'arch must be one of x86, arm, unknown' } } })
+    await expect(getVpsCatalog(new URLSearchParams({ provider: 'ovh', sort: 'cheapest' }))).rejects.toMatchObject({ response: { status: 400, data: { error: containing('sort must be one of price') } } })
+    await expect(getVpsCatalog(new URLSearchParams({ arch: 'risc' }))).rejects.toMatchObject({ response: { status: 400, data: { error: 'arch must be one of x86, arm, unknown' } } })
   })
 
   it('lets the operator refresh it', async () => {

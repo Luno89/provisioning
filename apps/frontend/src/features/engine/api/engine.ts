@@ -1,6 +1,7 @@
 import type { ModelReach } from '@koala/harness-types'
 import type { Artifact, ChildSteps, GroupDefinition, HostOperation, NodeTrace } from '@koala/agent-engine/procedure'
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 import type { SentAttachment } from '../../files'
 import type { RunEnding } from '../lib/run-endings'
 
@@ -88,11 +89,11 @@ export async function listTasks(): Promise<EngineTask[]> {
 }
 
 export async function acceptTask(taskId: string): Promise<void> {
-  await api.post(`/engine/tasks/${taskId}/accept`, {})
+  await api.post(apiPath`/engine/tasks/${taskId}/accept`, {})
 }
 
 export async function dropTask(taskId: string): Promise<void> {
-  await api.post(`/engine/tasks/${taskId}/drop`, {})
+  await api.post(apiPath`/engine/tasks/${taskId}/drop`, {})
 }
 
 /**
@@ -122,7 +123,7 @@ export async function listExtensions(): Promise<ExtensionSummary[]> {
 }
 
 export async function setExtensionEnabled(id: string, enabled: boolean): Promise<ExtensionSummary[]> {
-  const { data } = await api.put<ExtensionSummary[]>(`/engine/extensions/${encodeURIComponent(id)}/enabled`, { enabled })
+  const { data } = await api.put<ExtensionSummary[]>(apiPath`/engine/extensions/${id}/enabled`, { enabled })
   return data
 }
 
@@ -152,22 +153,22 @@ export async function createExtension(draft: ExtensionDraft): Promise<ExtensionS
 }
 
 export async function updateExtension(id: string, bundle: ExtensionBundle): Promise<ExtensionSummary[]> {
-  const { data } = await api.put<ExtensionSummary[]>(`/engine/extensions/${encodeURIComponent(id)}`, bundle)
+  const { data } = await api.put<ExtensionSummary[]>(apiPath`/engine/extensions/${id}`, bundle)
   return data
 }
 
 export async function deleteExtension(id: string): Promise<ExtensionSummary[]> {
-  const { data } = await api.delete<ExtensionSummary[]>(`/engine/extensions/${encodeURIComponent(id)}`)
+  const { data } = await api.delete<ExtensionSummary[]>(apiPath`/engine/extensions/${id}`)
   return data
 }
 
 export async function publishOperation(extension: string, name: string, group: GroupDefinition): Promise<PublishedOperation> {
-  const { data } = await api.post<PublishedOperation>(`/engine/extensions/${encodeURIComponent(extension)}/operations`, { name, group })
+  const { data } = await api.post<PublishedOperation>(apiPath`/engine/extensions/${extension}/operations`, { name, group })
   return data
 }
 
 export async function removeOperation(extension: string, name: string): Promise<ExtensionSummary[]> {
-  const { data } = await api.delete<ExtensionSummary[]>(`/engine/extensions/${encodeURIComponent(extension)}/operations/${encodeURIComponent(name)}`)
+  const { data } = await api.delete<ExtensionSummary[]>(apiPath`/engine/extensions/${extension}/operations/${name}`)
   return data
 }
 
@@ -204,7 +205,7 @@ export async function chatModelOf(agent: string, modelId?: string | null): Promi
 }
 
 export async function listRunTraces(runId: string): Promise<NodeTrace[]> {
-  const { data } = await api.get<{ traces: NodeTrace[] }>(`/engine/runs/${encodeURIComponent(runId)}/traces`)
+  const { data } = await api.get<{ traces: NodeTrace[] }>(apiPath`/engine/runs/${runId}/traces`)
   return data.traces
 }
 
@@ -214,16 +215,16 @@ export async function listRunEndings(runIds: readonly string[]): Promise<RunEndi
 }
 
 export async function answerRun(runId: string, nodeId: string, value: unknown): Promise<void> {
-  await api.post(`/engine/runs/${runId}/answer`, { nodeId, value })
+  await api.post(apiPath`/engine/runs/${runId}/answer`, { nodeId, value })
 }
 
 export async function approveRunCall(
   runId: string,
   input: { callId: string; allowed: boolean; forRun?: boolean; conversationId?: string; tool?: string; auto?: 'agent' | 'tree' },
 ): Promise<void> {
-  await api.post(`/engine/runs/${runId}/approve`, input)
+  await api.post(apiPath`/engine/runs/${runId}/approve`, input)
 }
 
 export async function cancelRun(runId: string): Promise<void> {
-  await api.post(`/engine/runs/${runId}/cancel`, {})
+  await api.post(apiPath`/engine/runs/${runId}/cancel`, {})
 }

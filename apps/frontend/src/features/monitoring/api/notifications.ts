@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '@koala/engine-core/url-path'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -58,7 +59,7 @@ export async function addPushDevice(subscription: unknown): Promise<PushView> {
 }
 
 export async function removePushDevice(id: string): Promise<PushView> {
-  return (await api.delete<PushView>(`/notifications/push/${encodeURIComponent(id)}`)).data
+  return (await api.delete<PushView>(apiPath`/notifications/push/${id}`)).data
 }
 
 export async function sendTestPush(): Promise<{ sent: number }> {

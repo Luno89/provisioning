@@ -1,7 +1,8 @@
 import type { ModelReach } from '@koala/harness-types'
 import type { Artifact, ChildSteps } from '@koala/agent-engine/procedure';
 
-import { api } from '../../../api/client.js';
+import { api } from '../../../api/client';
+import { apiPath } from '@koala/engine-core/url-path';
 
 export const chatPackKeys = {
   conversations: () => ['chat-pack-conversations'] as const,
@@ -81,7 +82,7 @@ export const listChatConversations = (): Promise<ChatConversation[]> =>
   api.get<ChatConversation[]>('/conversations').then((r) => r.data);
 
 export const getChatConversation = (id: string): Promise<ChatConversation | null> =>
-  api.get<ChatConversation>(`/conversations/${id}`).then((r) => r.data);
+  api.get<ChatConversation>(apiPath`/conversations/${id}`).then((r) => r.data);
 
 export interface ConversationContext {
   given: Record<string, string>
@@ -89,7 +90,7 @@ export interface ConversationContext {
 }
 
 export const getConversationContext = (id: string): Promise<ConversationContext> =>
-  api.get<ConversationContext>(`/conversations/${encodeURIComponent(id)}/context`).then((r) => r.data);
+  api.get<ConversationContext>(apiPath`/conversations/${id}/context`).then((r) => r.data);
 
 export interface ConversationBinding {
   treeId?: string | undefined;
@@ -104,7 +105,7 @@ export const createChatConversation = (title?: string, binding: ConversationBind
   }).then((r) => r.data);
 
 export const deleteChatConversation = (id: string): Promise<void> =>
-  api.delete(`/conversations/${id}`).then(() => undefined);
+  api.delete(apiPath`/conversations/${id}`).then(() => undefined);
 
 /**
  * Patch chat-owned metadata on a conversation — the running agent and the pinned model. The
@@ -115,4 +116,4 @@ export const patchChatConversation = (
   id: string,
   patch: { modelId?: string | null | undefined; agentSlug?: string | null | undefined; modelReach?: ModelReach | undefined },
 ): Promise<ChatConversation> =>
-  api.patch<ChatConversation>(`/conversations/${id}`, patch).then((r) => r.data);
+  api.patch<ChatConversation>(apiPath`/conversations/${id}`, patch).then((r) => r.data);

@@ -3,6 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { MachineGpu } from '@koala/engine-core';
 import { Hopeless, type Judged } from '@koala/engine-core/until';
+import { apiPath } from '@koala/engine-core/url-path';
 import { podsOfWorkload, podsWhy, previousLogs, rolledOut, rolloutOfOne, type CrashTries, type Listed, type Resource, type Rollout } from '@koala/provision';
 import { advertisedGpus, GPU_PLUGINS, gpuPluginState, gpuWantsOf, runtimeRefused, type ClusterAccess, type GpuPlace, type GpuWant, type Reach } from '../infrastructure/index.js';
 
@@ -25,12 +26,12 @@ export async function untilGpusAdvertised(watch: GpuWatch, want: GpuWant): Promi
   const { machine } = watch;
   const plugin = GPU_PLUGINS[want.vendor];
   const tries: CrashTries = {};
-  const namespace = encodeURIComponent(plugin.namespace);
+  const { namespace } = plugin;
   const resources: Resource[] = [
     { kind: 'Node', path: '/api/v1/nodes' },
-    { kind: 'DaemonSet', path: `/apis/apps/v1/namespaces/${namespace}/daemonsets`, fieldSelector: `metadata.name=${plugin.daemonSet}` },
-    { kind: 'Pod', path: `/api/v1/namespaces/${namespace}/pods`, labelSelector: plugin.selector },
-    { kind: 'Event', path: `/api/v1/namespaces/${namespace}/events`, fieldSelector: 'involvedObject.kind=Pod' },
+    { kind: 'DaemonSet', path: apiPath`/apis/apps/v1/namespaces/${namespace}/daemonsets`, fieldSelector: `metadata.name=${plugin.daemonSet}` },
+    { kind: 'Pod', path: apiPath`/api/v1/namespaces/${namespace}/pods`, labelSelector: plugin.selector },
+    { kind: 'Event', path: apiPath`/api/v1/namespaces/${namespace}/events`, fieldSelector: 'involvedObject.kind=Pod' },
   ];
   const cluster = watch.access.chartCluster(watch.reach);
   const previousLog = previousLogs(cluster);
