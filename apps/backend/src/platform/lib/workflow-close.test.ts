@@ -20,7 +20,7 @@ function answers(...said: Array<unknown>): { result: () => Promise<unknown>; ask
 }
 
 const waitsNotAtAll = (): Reopening & { waited: number } => {
-  const again = { waited: 0, seconds: 0, take: () => 0, later: () => setTimeout(() => undefined, 0), reset: () => undefined, after: async () => { again.waited += 1; } };
+  const again = { waited: 0, seconds: 0, take: () => 0, atLeast: () => undefined, later: () => setTimeout(() => undefined, 0), reset: () => undefined, after: async () => { again.waited += 1; } };
   return again;
 };
 

@@ -53,6 +53,7 @@ const at = (): Reopening & { taken: number } => {
     taken: 0,
     seconds: 0,
     take: () => 0,
+    atLeast: () => undefined,
     later: (): never => { throw new Error('the informer opens again through after()'); },
     after: async () => { reopen.taken += 1; },
     reset: () => undefined,

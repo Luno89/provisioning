@@ -85,7 +85,7 @@ describe('a machine agent\'s link to root, against root\'s real socket', () => {
       return { ...clients, machineCaller: async (token: string) => (failures-- > 0 ? Promise.reject(new Error('Mongo is not answering')) : clients.machineCaller(token)) };
     });
     await machine(world.db, ISSUED);
-    const immediately = { get seconds() { return 0; }, take: () => 0, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
+    const immediately = { get seconds() { return 0; }, take: () => 0, atLeast: () => undefined, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
     const link = linkToRoot({ rootUrl: world.url, client: keyOf(world.db), meshIp: async () => undefined, onKoala: () => undefined, onRemoved: () => undefined, say: () => undefined, again: immediately });
     closers.push(() => link.close());
     const refused = await new Promise<unknown>((heard) => link.socket.once('connect_error', heard));

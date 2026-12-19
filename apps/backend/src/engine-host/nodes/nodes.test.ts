@@ -331,9 +331,9 @@ describe('calling the model', () => {
     let result: Awaited<ReturnType<typeof runV2>>;
     try {
       const running = runV2(services, 'sandboxed', TOOL_ROUNDS_V2, { bus, traces });
-      await vi.advanceTimersByTimeAsync(4_999);
-      expect(chats, 'it waits the layer\'s first 5 s before asking whether the server answers').toBe(1);
-      await vi.advanceTimersByTimeAsync(1);
+      await vi.advanceTimersByTimeAsync(2_499);
+      expect(chats, 'it waits at least half the layer\'s first 5 s before asking whether the server answers').toBe(1);
+      await vi.advanceTimersByTimeAsync(2_501);
       result = await running;
     } finally {
       vi.useRealTimers();

@@ -105,6 +105,7 @@ const heldReopening = (): Reopening & { held: Array<() => void>; resets: number;
     resets: 0,
     seconds: 5,
     take: () => 5000,
+    atLeast: () => undefined,
     later: (run: () => void) => {
       reopen.held.push(run);
       waiting.get(reopen.held.length)?.(run);

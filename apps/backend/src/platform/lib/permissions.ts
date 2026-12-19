@@ -58,6 +58,7 @@ export interface Actions {
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
   'model-parsers': 'read' | 'refresh';
+  'dependency-states': 'hear';
 }
 
 export type ResourceKind = keyof Actions;
@@ -73,7 +74,8 @@ export type Resource =
   | { kind: 'project'; id?: string | undefined; ownerId?: string | undefined }
   | { kind: 'record'; noun: string; ownerId?: string | undefined }
   | { kind: 'workflow'; owner?: string | undefined }
-  | { kind: 'model-parsers' };
+  | { kind: 'model-parsers' }
+  | { kind: 'dependency-states' };
 
 type Who = 'nobody' | 'person' | 'operator' | 'instance-owner' | 'owner' | 'owners-space' | 'self' | 'collaborator';
 
@@ -145,6 +147,9 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   'model-parsers': {
     read: { who: ['person'], hidden: false, said: 'Sign in to look up tool call parsers.' },
     refresh: { who: ['person'], hidden: false, said: 'Sign in to refresh tool call parsers.' },
+  },
+  'dependency-states': {
+    hear: { who: ['person'], hidden: false, said: 'Sign in to hear whether the services this Koala depends on answer again.' },
   },
 };
 

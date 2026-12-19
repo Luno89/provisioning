@@ -14,7 +14,7 @@ function linked(freshToken: () => Promise<string> = async () => 'token', meshIp:
   let auth!: (answer: (data: { token?: string }) => void) => void;
   const onRemoved = vi.fn(async () => undefined);
   const onRemovedEnd = vi.fn();
-  const again: Reopening = { get seconds() { return 5; }, take: () => 5000, later: () => { throw new Error('asked again through after()'); }, after: async () => { pauses += 1; }, reset: () => undefined };
+  const again: Reopening = { get seconds() { return 5; }, take: () => 5000, atLeast: () => undefined, later: () => { throw new Error('asked again through after()'); }, after: async () => { pauses += 1; }, reset: () => undefined };
   const link = linkToRoot({
     rootUrl: 'https://root.test',
     client: { token: async () => 'token', freshToken },

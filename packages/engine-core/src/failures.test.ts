@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clusterNotAnswered, clusterUnanswered, failureOf, grpcConnectionClosed, ignore, stillDown, tokenAlreadyGone } from './failures.js';
+import { clusterNotAnswered, clusterUnanswered, failureOf, grpcConnectionClosed, ignore, retryAfterMs, retryAfterMsOf, stillDown, tokenAlreadyGone } from './failures.js';
 import { refusedForNow } from './socket-again.js';
 
 describe('a service that listens on a socket file', () => {
@@ -78,6 +78,10 @@ describe('a fetch that never got an answer', () => {
     expect(failureOf(new TypeError('fetch failed'))).toEqual({ kind: 'temporary', reason: 'the connection to it failed (fetch failed)' });
   });
 
+  it('is not answering yet when a browser\'s request got no answer at all, as axios words it', () => {
+    expect(failureOf(Object.assign(new Error('Network Error'), { name: 'AxiosError', code: 'ERR_NETWORK' }))).toEqual({ kind: 'temporary', reason: 'the connection to it failed (ERR_NETWORK)' });
+  });
+
   it('is not answering yet when Temporal\'s own client says its connection timed out, which it words only in text', () => {
     const timedOut = new Error('Namespace default was not found or otherwise could not be described: Status { code: Cancelled, message: "Timeout expired", source: Some(tonic::transport::Error(Transport, TimeoutExpired(())) }');
     expect(failureOf(timedOut).kind).toBe('temporary');
@@ -90,6 +94,32 @@ describe('a fetch that never got an answer', () => {
   it('is final, saying why, when it refused the certificate it was answered with', () => {
     const refused = Object.assign(new TypeError('fetch failed'), { cause: Object.assign(new Error('self-signed certificate in certificate chain'), { code: 'SELF_SIGNED_CERT_IN_CHAIN' }) });
     expect(failureOf(refused)).toEqual({ kind: 'final', reason: 'fetch failed: self-signed certificate in certificate chain' });
+  });
+});
+
+describe('how long a busy service asked to be left alone', () => {
+  it('is its Retry-After in seconds', () => {
+    expect(retryAfterMs('7', Date.parse('2026-12-19T10:00:00Z'))).toBe(7_000);
+    expect(retryAfterMs(' 0 ', Date.parse('2026-12-19T10:00:00Z'))).toBe(0);
+  });
+
+  it('is the time left until its Retry-After date, and nothing once that date has passed', () => {
+    const now = Date.parse('2026-12-19T10:00:00Z');
+    expect(retryAfterMs('Sat, 19 Dec 2026 10:00:30 GMT', now)).toBe(30_000);
+    expect(retryAfterMs('Sat, 19 Dec 2026 09:59:00 GMT', now)).toBe(0);
+  });
+
+  it('is unknown when it gave none, or gave words that are neither', () => {
+    const now = Date.parse('2026-12-19T10:00:00Z');
+    expect(retryAfterMs(undefined, now)).toBeUndefined();
+    expect(retryAfterMs(null, now)).toBeUndefined();
+    expect(retryAfterMs('soon', now)).toBeUndefined();
+  });
+
+  it('is read from a failure that carries its answer\'s headers', () => {
+    const now = Date.parse('2026-12-19T10:00:00Z');
+    expect(retryAfterMsOf({ response: { status: 429, headers: { 'retry-after': '12' } } }, now)).toBe(12_000);
+    expect(retryAfterMsOf(new Error('busy'), now)).toBeUndefined();
   });
 });
 

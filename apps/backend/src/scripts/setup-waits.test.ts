@@ -51,6 +51,7 @@ const heldPace = (): Reopening & { waits: number; asked(nth: number): Promise<()
     get waits() { return resumes.length; },
     get seconds() { return pace.seconds; },
     take: () => pace.take(),
+    atLeast: (ms: number) => { pace.atLeast(ms); },
     later: (): never => { throw new Error('the Mongo watch waits through after()'); },
     after: () => new Promise<void>((resume) => {
       resumes.push(resume);

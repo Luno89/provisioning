@@ -151,7 +151,7 @@ export function useSendTestEmail() {
 export const thisDeviceSupport = () => pushSupport(abilitiesOf())
 
 export function usePushDevices() {
-  return useQuery({ queryKey: pushKeys.mine(), queryFn: getPush, retry: false })
+  return useQuery({ queryKey: pushKeys.mine(), queryFn: getPush })
 }
 
 export function useThisDeviceEndpoint() {

@@ -53,7 +53,7 @@ export function StoryRun({ run, turnId, events }: { run: RunInstance; turnId: st
 
 function RunProcedure({ procedureId, turnId, current, events }: { procedureId: string; turnId: string; current: string | undefined; events: readonly EngineEvent[] }) {
   const source = useWorkSource()
-  const stored = useQuery({ queryKey: keyedBy(source, procedureKeys.one(procedureId)), queryFn: () => source.getProcedure(procedureId, turnId), retry: false })
+  const stored = useQuery({ queryKey: keyedBy(source, procedureKeys.one(procedureId)), queryFn: () => source.getProcedure(procedureId, turnId) })
   const context = useQuery({ queryKey: keyedBy(source, engineKeys.extensions()), queryFn: async () => canvasContextFor(await source.listExtensions()), staleTime: Infinity })
   const [chosen, setChosen] = useState<string[]>([])
   const [follow, setFollow] = useState(true)

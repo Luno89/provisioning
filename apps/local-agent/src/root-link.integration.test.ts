@@ -21,7 +21,7 @@ const rootAt = () => {
 
 const askedAgain = (heard: () => void = () => undefined) => {
   const asked: number[] = [];
-  const again: Reopening = { get seconds() { return 0; }, take: () => 0, later: () => { throw new Error('asked again through after()'); }, after: async () => { asked.push(0); heard(); }, reset: () => undefined };
+  const again: Reopening = { get seconds() { return 0; }, take: () => 0, atLeast: () => undefined, later: () => { throw new Error('asked again through after()'); }, after: async () => { asked.push(0); heard(); }, reset: () => undefined };
   return { again, asked };
 };
 

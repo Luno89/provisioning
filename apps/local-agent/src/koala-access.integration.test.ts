@@ -52,7 +52,7 @@ describe('a machine its Koala refused only for now', () => {
     await new Promise<void>((done) => http.listen(0, '127.0.0.1', done));
     const access: KoalaAccess = { token: async () => 'held', freshToken: async () => 'fresh', renewsAt: () => undefined };
     const said: string[] = [];
-    const immediately = { get seconds() { return 0; }, take: () => 0, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
+    const immediately = { get seconds() { return 0; }, take: () => 0, atLeast: () => undefined, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
     const socket = koalaSocket({ url: `http://127.0.0.1:${(http.address() as AddressInfo).port}`, resource: 'koala', access, auth: {}, say: (line) => said.push(line), again: immediately });
     try {
       const connected = new Promise<void>((done) => socket.once('connect', () => done()));
