@@ -12,7 +12,7 @@ export interface Dependency<Place extends Record<string, string>> {
 }
 
 export function defineDependency<Place extends Record<string, string>>(dependency: Dependency<Place>): Dependency<Place> {
-  registerDescription(dependency.id, (raw) => dependency.step(dependency.placeOf(raw)));
+  registerDescription(dependency.id, (raw) => dependency.step(dependency.placeOf(raw)), dependency.module);
   return dependency;
 }
 

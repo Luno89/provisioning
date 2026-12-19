@@ -167,4 +167,4 @@ export function k3sContainerStep(place: K3sPlace): DependencyStep {
 
 export const K3S_DESCRIPTION = 'k3s';
 
-export const k3s = defineDependency<K3sPlace>({ id: K3S_DESCRIPTION, module: '@koala/environments/k3s', title: K3S_TITLE, placeOf: k3sPlaceOf, step: k3sContainerStep });
+export const k3s = defineDependency<K3sPlace>({ id: K3S_DESCRIPTION, module: '@koala/environments/testing', title: K3S_TITLE, placeOf: k3sPlaceOf, step: k3sContainerStep });

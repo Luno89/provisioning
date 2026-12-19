@@ -1,5 +1,5 @@
 import type { Reporter } from '@koala/provision';
-import { asSetup } from '@koala/provision/testing/setup-failed';
+import { asSetup, SetupFailed, setupFailure } from '@koala/provision/testing/setup-failed';
 
 const STEPS = Symbol.for('koala.globalSetupSteps');
 const TITLE = Symbol.for('koala.globalSetupTitle');
@@ -35,10 +35,37 @@ export async function duringSetupStep<T>(title: string, work: () => Promise<T> |
 
 export type GlobalSetup<P, T> = ((project: P) => Promise<T>) & { [TITLE]: string };
 
+const TEARDOWNS = Symbol.for('koala.globalTeardowns');
+
+interface Owed { pending: number; failed: { title: string; err: unknown }[] }
+
+type TeardownHolder = Record<typeof TEARDOWNS, Owed | undefined>;
+
+const owed = (): Owed => ((globalThis as unknown as TeardownHolder)[TEARDOWNS] ??= { pending: 0, failed: [] });
+
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+async function tornDown(title: string, teardown: () => unknown): Promise<void> {
+  const teardowns = owed();
+  try {
+    await teardown();
+  } catch (err) {
+    teardowns.failed.push({ title, err });
+  } finally {
+    teardowns.pending -= 1;
+  }
+  if (teardowns.pending > 0 || teardowns.failed.length === 0) return;
+  const failed = teardowns.failed.splice(0);
+  if (failed.length === 1) throw setupFailure(failed[0]!.err);
+  throw new SetupFailed(`${failed.length} teardowns of the layer failed, after every other teardown ran: ${failed.map((one) => `${one.title}: ${messageOf(one.err)}`).join('; ')}`, { cause: new AggregateError(failed.map((one) => one.err)) });
+}
+
 export function namedSetup<P, T>(title: string, setup: (project: P) => Promise<T> | T): GlobalSetup<P, T> {
   const named = async (project: P): Promise<T> => {
     const teardown = await asSetup(() => setup(project));
-    return (typeof teardown === 'function' ? () => duringSetupStep(title, () => asSetup(teardown as () => unknown)) : teardown) as T;
+    if (typeof teardown !== 'function') return teardown;
+    owed().pending += 1;
+    return (() => duringSetupStep(title, () => tornDown(title, teardown as () => unknown))) as T;
   };
   return Object.assign((project: P) => duringSetupStep(title, () => named(project)), { [TITLE]: title });
 }
