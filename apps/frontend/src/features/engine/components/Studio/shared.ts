@@ -252,7 +252,7 @@ export function useProcedureList() {
 }
 
 export function useProcedure(id: string) {
-  return useQuery({ queryKey: procedureKeys.one(id), queryFn: () => getProcedure(id), retry: false })
+  return useQuery({ queryKey: procedureKeys.one(id), queryFn: () => getProcedure(id) })
 }
 
 export function useTrackRecords(id: string) {

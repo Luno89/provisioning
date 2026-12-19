@@ -26,7 +26,6 @@ export function SignInReveal({ queryKey, load, source, reading, empty }: SignInR
     enabled: shown,
     staleTime: 0,
     gcTime: 0,
-    retry: false,
   })
 
   const copy = (what: string, value: string) => {

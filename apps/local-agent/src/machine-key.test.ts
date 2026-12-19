@@ -113,7 +113,7 @@ describe('a machine replacing its key when root offers', () => {
     let asked = 0;
     let waited = 0;
     const said: string[] = [];
-    const again = { get seconds() { return 5; }, take: () => 5000, later: () => { throw new Error('asked again through after()'); }, after: async () => { waited += 1; }, reset: () => undefined };
+    const again = { get seconds() { return 5; }, take: () => 5000, atLeast: () => undefined, later: () => { throw new Error('asked again through after()'); }, after: async () => { waited += 1; }, reset: () => undefined };
 
     expect(await settleMachineKey(file, async () => answers[asked++]!(), (line) => said.push(line), again)).toBe(pending);
 

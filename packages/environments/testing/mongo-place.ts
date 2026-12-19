@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MongoBinary } from 'mongodb-memory-server';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
+import { pinnedBinary, type PinnedBinary } from '@koala/engine-core/testing/shared';
 import type { MongoPlace } from '../src/mongo/mongo.js';
 
 const PINS = join(import.meta.dirname, '..', '..', '..', 'dependencies.pins.json');
@@ -13,6 +13,8 @@ function pinnedMongo(): string {
   return pin.version;
 }
 
+export const pinnedMongod = (): PinnedBinary => pinnedBinary('mongod', pinnedMongo());
+
 export async function testMongoPlace(dbPath: string): Promise<MongoPlace> {
-  return { binary: await MongoBinary.getPath({ version: pinnedMongo() }), dbPath, port: String(await portToHandOn()) };
+  return { binary: pinnedMongod().path, dbPath, port: String(await portToHandOn()) };
 }

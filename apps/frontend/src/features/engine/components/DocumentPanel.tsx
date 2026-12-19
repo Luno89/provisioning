@@ -8,7 +8,6 @@ import type { DocumentAddress } from '../types/documents';
 const useDocument = (address: DocumentAddress) => useQuery({
   queryKey: documentKeys.one(address),
   queryFn: () => readDocument(address),
-  retry: false,
 });
 
 export function DocumentPanel({ file, onClose }: { file: DocumentAddress; onClose: () => void }) {

@@ -482,7 +482,7 @@ export const DECISIONS: Decision[] = [
   {
     id: 'dev-runs-like-prod',
     subject: 'The dev setup',
-    terms: ['dev', 'npm run dev', 'watchers', 'Headscale'],
+    terms: ['dev', 'npm run dev', 'watchers', 'Headscale', 'Mailpit'],
     words: [
       { at: '2026-11-05T17:42', text: 'I mean we need to run dev how it would run in prod' },
       { at: '2026-11-05T17:44', text: 'you need to define what the root node is and separate that from whatever your thinking a machine/instance is, dev should run whatever needs to run at the root, there shouldn\'t be anything special about running it here, that being said we need dev to be fast and be able to iterate quickly and see changes from the watchers' },
@@ -494,8 +494,9 @@ export const DECISIONS: Decision[] = [
       { at: '2026-11-06T00:22', text: 'yes wire it into the local collector' },
       { at: '2026-11-06T00:24', text: 'ok wire it up' },
       { at: '2026-11-06T22:41', text: 'we can have dev\'s monitoring going through the local collector' },
+      { at: '2026-12-19T17:00', asked: 'Dev\'s root has no mail server, so invite emails are never sent there and the collaborators test takes the link from Settings → People instead. Add Mailpit to dev root?', text: 'Add Mailpit (Recommended)' },
     ],
-    reading: 'Dev runs production\'s shape (root, this computer joined to the dev mesh as a machine, Koala on it) and stays fast with watchers. The old dev database is kept, not migrated. Dev\'s output is quiet, showing a short tail of what it is doing; dev\'s monitoring goes to the local collector.',
+    reading: 'Dev runs production\'s shape (root, this computer joined to the dev mesh as a machine, Koala on it) and stays fast with watchers. The old dev database is kept, not migrated. Dev\'s output is quiet, showing a short tail of what it is doing; dev\'s monitoring goes to the local collector. Dev\'s root sends its mail, as production\'s does, to a local Mailpit from the pinned image that dev starts beside its other services and its reset removes, so invites, sign-up codes and alerts arrive by email in dev and the collaborators suite reads the invite and the sign-up code from that mailbox.',
   },
   {
     id: 'pins',
@@ -693,8 +694,11 @@ export const DECISIONS: Decision[] = [
       { at: '2026-11-09T04:54', text: 'yep go for it' },
       { at: '2026-11-09T15:41', text: '1 for helm, fix the rest and keep auditing' },
       { at: '2026-11-23T16:19', text: 'yep both of those sound good' },
+      { at: '2026-12-19T17:00', asked: 'Every request the app makes is now retried 3 times on any failure, even a definite refusal like 403 or 404 (that\'s what made Project Settings take 8 s). Change it?', text: 'Never retry refusals (Recommended)' },
+      { at: '2026-12-19T17:26', text: 'those takes sound ok but 429 will probably need a exponential backoff like the netflix timer we\'ve done, is that what you where going to do with the retries?' },
+      { at: '2026-12-19T17:31', asked: 'The retry change: refusals shown at once; temporary failures waited out on the service\'s state via a new socket event', text: 'Build it, add jitter (Recommended)' },
     ],
-    reading: 'Each dependency Koala calls is described once, with one rule for whether a failure is temporary or final; a temporary one marks it down with when and why, it is checked again with no deadline, and the person sees it (Needs attention, one line per dependency naming the processes that saw it; a page or action that needs it answers with its state) instead of a fallback. Q1 (a): work started while Temporal is down is refused at once, nothing recorded. Q2 (b): the run-once engine steps fail their run after a Temporal outage, saying why, until trees are unfrozen and they are made safe to rerun. HTTP has one client per process with no limit on the answer and one 10 s connect limit, owned by the layer: opening a connection does no work, so cutting it short loses nothing, and it is how a host that does not answer at all is noticed; hitting it is a temporary failure. The outside-dependencies layer is a concept of its own in the concept index. Helm (1): Terraform installs a chart without waiting and Koala watches the rollout itself with assessWorkload, so a deploy ends when it is ready, when something can never recover (with the reason), or when the person stops it; no Helm time limit. Alerts per dependency and the admins\' view of waiting work come later. A failure the one rule calls final is never retried (2026-11-23): in startup work (the Temporal connection, the stream worker, the stored-files sweep, the dependency watch) the process stops naming it, as for a missing required setting, while a temporary one still starts and says so; one with no person to tell is a final state of its dependency, "refused, will not retry" with its reason, under the operator\'s Needs attention; one that is a single person\'s becomes a notice to them, the work held as not done. A token already gone counts as revoked.',
+    reading: 'Each dependency Koala calls is described once, with one rule for whether a failure is temporary or final; a temporary one marks it down with when and why, it is checked again with no deadline, and the person sees it (Needs attention, one line per dependency naming the processes that saw it; a page or action that needs it answers with its state) instead of a fallback. Q1 (a): work started while Temporal is down is refused at once, nothing recorded. Q2 (b): the run-once engine steps fail their run after a Temporal outage, saying why, until trees are unfrozen and they are made safe to rerun. HTTP has one client per process with no limit on the answer and one 10 s connect limit, owned by the layer: opening a connection does no work, so cutting it short loses nothing, and it is how a host that does not answer at all is noticed; hitting it is a temporary failure. The outside-dependencies layer is a concept of its own in the concept index. Helm (1): Terraform installs a chart without waiting and Koala watches the rollout itself with assessWorkload, so a deploy ends when it is ready, when something can never recover (with the reason), or when the person stops it; no Helm time limit. Alerts per dependency and the admins\' view of waiting work come later. A failure the one rule calls final is never retried (2026-11-23): in startup work (the Temporal connection, the stream worker, the stored-files sweep, the dependency watch) the process stops naming it, as for a missing required setting, while a temporary one still starts and says so; one with no person to tell is a final state of its dependency, "refused, will not retry" with its reason, under the operator\'s Needs attention; one that is a single person\'s becomes a notice to them, the work held as not done. A token already gone counts as revoked. The browser holds its requests to the same rule (2026-12-19, the option chosen described as "A refusal (4xx) is final and shown at once. A temporary failure (like 503) is waited out on the service\'s own state, as the backend does, never a count of tries."): a refusal is never retried and is shown at once. How (2026-12-19, "Build it, add jitter"): a page waits out a dependency that is down on its state, which the backend tells the browser as it changes, and asks again when it answers; a failed save or deploy is shown for the person to press again and never resent; a 500 is shown at once with its error id; Koala\'s own 429s are sign-in locks, shown at once, while Koala\'s outgoing calls back off on a 429 with the one shared backoff, from the Retry-After the service gives, showing the dependency\'s state meanwhile; asking who is signed in never repeats a refusal, and the browser\'s socket reconnects on its own connection state, not a fixed wait. The shared backoff spreads its waits at random (jitter), for every caller.',
   },
   {
     id: 'provisioning',
@@ -1441,6 +1445,15 @@ export const DECISIONS: Decision[] = [
     reading: 'Known vulnerabilities are listed, never a block. Each fix that is due is taken, one package per commit through the tiers it reaches; one that needs a major bump or a parent upgrade goes to the owner rather than being forced.',
   },
   {
+    id: 'dependencies-kept-up-to-date',
+    subject: 'Keeping Koala\'s npm dependencies up to date',
+    terms: ['deps:update', 'up to date'],
+    words: [
+      { at: '2026-12-19T17:14', text: 'Yep that sounds good, we need to keep them up to date, we should maybe implement something that does the updates async' },
+    ],
+    reading: 'Dependencies are kept up to date through npm run deps:update, fixed first: it takes only releases published before a day, an override holds one line to the fixed release and moves with its patches, and no override moves a package onto another major. Every audit fix inside the same major is taken; what comes only through cdktf or cdktf-cli, minio\'s stream-json and stryker\'s minimatch are listed as known with why. CDKTF\'s deprecation is raised separately, and updating asynchronously is a design question still open.',
+  },
+  {
     id: 'flaky-tests-are-flaky-code',
     subject: 'What a test that fails now and then means',
     terms: ['flaky', 'fails twice'],
@@ -1453,5 +1466,15 @@ export const DECISIONS: Decision[] = [
     terms: ['Symbol.for', 'CommonJS', '"type": "module"'],
     words: [{ at: '2026-12-19T17:09', text: 'I mean having to do Symbol.for is not maintable, so yeah' }],
     reading: 'The repository root is an ES module package like every workspace, so a root file and the workspace modules it loads share one copy of each module, and no state is kept on globalThis to survive a second copy.',
+  },
+  {
+    id: 'one-mongo-driver',
+    subject: 'Which MongoDB driver Koala installs',
+    terms: ['mongodb', 'mongodb-memory-server', 'GHSA-qmhq-mh7j-xr7c'],
+    words: [
+      { at: '2026-12-19T17:11', text: 'yeah that sounds like a bad one, we should update it' },
+      { at: '2026-12-19T17:11', text: 'and we should use one package for mongo' },
+    ],
+    reading: 'Koala installs exactly one MongoDB driver, at the version the pins file names, used by every workspace and connect-mongo alike, and moves it past the critical SRV advisory though Koala never connects with mongodb+srv. The tests\' mongod is a pinned binary checked by its sha256, at the version the pinned mongo image runs, never fetched by a second driver.',
   },
 ];

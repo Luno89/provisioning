@@ -81,6 +81,18 @@ const retryAfterOf = (error: unknown): string | undefined => {
   return typeof given === 'string' && given.trim() ? given.trim() : undefined;
 };
 
+const WHOLE_SECONDS = /^\d+$/;
+
+export function retryAfterMs(given: string | null | undefined, now: number): number | undefined {
+  const said = given?.trim();
+  if (!said) return undefined;
+  if (WHOLE_SECONDS.test(said)) return Number(said) * 1000;
+  const at = Date.parse(said);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - now);
+}
+
+export const retryAfterMsOf = (error: unknown, now: number): number | undefined => retryAfterMs(retryAfterOf(error), now);
+
 const codeOf = (error: unknown): string | undefined => {
   const own = field(error, 'code');
   return typeof own === 'string' && own ? own : causeCode(error);
@@ -125,6 +137,7 @@ function codeFailure(code: string): Failure | undefined {
   if (UNREACHABLE.has(code)) return temporary(`its network cannot be reached (${code})`);
   if (TOO_SLOW.has(code)) return temporary(`it did not answer in time (${code})`);
   if (code === 'EAI_AGAIN') return temporary(`its name could not be looked up just now (${code})`);
+  if (code === 'ERR_NETWORK') return temporary(`the connection to it failed (${code})`);
   if (TEMPORARY_CODES.has(code)) return temporary(`the connection to it was lost (${code})`);
   if (NAME_NOT_FOUND.has(code)) return final(`its name does not resolve (${code})`);
   if (S3_TEMPORARY.has(code)) return temporary(`it answered ${code}`);

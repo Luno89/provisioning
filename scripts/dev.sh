@@ -27,10 +27,10 @@ say "Terraform's providers, pinned, in the mirror every stack installs from"
 quietly sh "${ROOT}/scripts/terraform-providers.sh" "${ROOT}/bin/terraform-providers"
 echo "  ready"
 
-say "Root's services: Temporal, Mongo, Headscale, the registry"
+say "Root's services: Temporal, Mongo, Headscale, the registry, and Mailpit, the mailbox root's mail goes to"
 . "${ROOT}/scripts/dev-compose.sh"
 dev_compose_env "${ROOT}"
-npx tsx "${ROOT}/apps/backend/src/scripts/root-services.ts" --compose "${ROOT}/bin/docker-compose" temporal mongo headscale registry
+npx tsx "${ROOT}/apps/backend/src/scripts/root-services.ts" --compose "${ROOT}/bin/docker-compose" temporal mongo headscale registry mailpit
 
 if [ -x /usr/local/bin/k3s-provisioning-lunorica-uninstall.sh ]; then
   say "Removing the k3s dev ran before (provisioning-lunorica); this computer gets a machine's k3s instead"

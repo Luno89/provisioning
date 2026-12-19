@@ -1,11 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { COOLING_OFF_DAYS, compareVersions } from '../tests/lib/gates.js';
+import { beforeOf, lineOfRange, linesOverridesReach, newestBefore, overridesTaking, updatePlan, withoutLockedCopies, type LockedCopy, type Lockfile } from '../tests/lib/deps-update.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies'] as const;
-const cutoff = new Date(Date.now() - COOLING_OFF_DAYS * 24 * 60 * 60 * 1000);
+const { before, named } = beforeOf(process.argv.slice(2), new Date());
+const day = before.toISOString().slice(0, 10);
 
 interface Manifest { name?: string; overrides?: Record<string, string>; [field: string]: unknown }
 
@@ -32,27 +33,24 @@ const WORKSPACES = ['.', ...((manifestAt('.').workspaces as string[] | undefined
   return readdirSync(join(REPO, parent)).map((child) => `${parent}/${child}`).filter((folder) => existsSync(join(REPO, folder, 'package.json')));
 })];
 
-const majorOf = (version: string): string => version.split('.')[0] ?? '';
+const LOCK = join(REPO, 'package-lock.json');
 
-function installedMajors(name: string): Set<string> {
-  const lock = JSON.parse(readFileSync(join(REPO, 'package-lock.json'), 'utf8')) as { packages?: Record<string, { version?: string }> };
-  return new Set(Object.entries(lock.packages ?? {})
+const lockfile = (): Lockfile => JSON.parse(readFileSync(LOCK, 'utf8')) as Lockfile;
+
+function lockedCopies(name: string): LockedCopy[] {
+  return Object.entries(lockfile().packages ?? {})
     .filter(([path, entry]) => path.endsWith(`node_modules/${name}`) && entry.version)
-    .map(([, entry]) => majorOf(entry.version!)));
+    .map(([, entry]) => ({ version: entry.version!, bundled: entry.inBundle === true }));
 }
 
-function newestOldEnough(name: string): { version: string; publishedAt: string } | undefined {
+function newestOf(name: string, line: string, times: Record<string, string>): { version: string; publishedAt: string } {
+  const newest = newestBefore(times, line, before);
+  if (!newest) throw new Error(`${name} has no ${line}.x release published before ${day}`);
+  return newest;
+}
+
+function take(name: string): boolean {
   const times = JSON.parse(npm(['view', name, 'time', '--json'])) as Record<string, string>;
-  const majors = installedMajors(name);
-  return Object.entries(times)
-    .filter(([version, at]) => /^\d+\.\d+\.\d+$/.test(version) && Date.parse(at) <= cutoff.getTime() && (majors.size === 0 || majors.has(majorOf(version))))
-    .sort(([a], [b]) => compareVersions(b, a))
-    .map(([version, publishedAt]) => ({ version, publishedAt }))[0];
-}
-
-function take(name: string): void {
-  const newest = newestOldEnough(name);
-  if (!newest) throw new Error(`${name} has no version in the major it is on that was published at least ${COOLING_OFF_DAYS} days ago`);
   const declaring = WORKSPACES.filter((folder) => DEPENDENCY_FIELDS.some((field) => (manifestAt(folder)[field] as Record<string, string> | undefined)?.[name]));
   if (declaring.length > 0) {
     for (const folder of declaring) {
@@ -60,26 +58,27 @@ function take(name: string): void {
       const field = DEPENDENCY_FIELDS.find((one) => (manifest[one] as Record<string, string> | undefined)?.[name])!;
       const range = (manifest[field] as Record<string, string>)[name]!;
       const prefix = /^[\^~]/.test(range) ? range[0] : '';
+      const newest = newestOf(name, lineOfRange(range), times);
       (manifest[field] as Record<string, string>)[name] = `${prefix}${newest.version}`;
       writeFileSync(join(REPO, folder, 'package.json'), asWritten(manifest, folder));
       console.log(`${folder === '.' ? 'the root' : folder}: ${name} ${range} → ${prefix}${newest.version} (published ${newest.publishedAt.slice(0, 10)})`);
     }
-  } else {
-    const root = manifestAt('.');
-    root.overrides = { ...(root.overrides ?? {}), [name]: newest.version };
-    writeFileSync(join(REPO, 'package.json'), asWritten(root, '.'));
-    console.log(`the root's overrides: ${name} → ${newest.version} (published ${newest.publishedAt.slice(0, 10)}), since no workspace names it`);
+    return true;
   }
+  const lines = linesOverridesReach(lockedCopies(name));
+  if (lines.length === 0) throw new Error(`${name} is in no workspace and has no copy in package-lock.json that an override reaches`);
+  const taken = lines.map((line) => ({ line, ...newestOf(name, line, times) }));
+  const root = manifestAt('.');
+  root.overrides = overridesTaking(root.overrides ?? {}, name, taken);
+  writeFileSync(join(REPO, 'package.json'), asWritten(root, '.'));
+  for (const { line, version, publishedAt } of taken) console.log(`the root's overrides: ${name}@^${line} → ~${version} (published ${publishedAt.slice(0, 10)}), since no workspace names it`);
+  return false;
 }
 
-const named = process.argv.slice(2);
-const before = cutoff.toISOString();
-if (named.length === 0) {
-  console.log(`updating every package within its range to versions published before ${before.slice(0, 10)}`);
-  npm(['update', `--before=${before}`]);
-} else {
-  for (const name of named) take(name);
-  npm(['update', ...named]);
-}
-npm(['run', 'postinstall', '--if-present']);
+console.log(`taking releases published before ${day}`);
+const declared = new Set(named.filter((name) => take(name)));
+const plan = updatePlan(named, declared, before);
+if (plan.forget.length > 0) writeFileSync(LOCK, `${JSON.stringify(withoutLockedCopies(lockfile(), plan.forget), null, 2)}\n`);
+for (const run of plan.runs) npm(run);
+npm(['ls', '--all']);
 console.log('done: review `git diff package.json package-lock.json`, then run the unit suites');

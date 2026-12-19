@@ -2,6 +2,13 @@ export const SERVER_CLOSED = 'io server disconnect';
 
 export const TRY_AGAIN = { tryAgain: true } as const;
 
+export const DEPENDENCY_CHANGED = 'dependency:changed';
+
+export interface DependencyChanged {
+  dependency: string;
+  state: 'answering' | 'down' | 'refused';
+}
+
 export const refusedForNow = (message: string): Error & { data: typeof TRY_AGAIN } => Object.assign(new Error(message), { data: TRY_AGAIN });
 
 export const tryAgainAfterRefusal = (err: unknown): boolean => {

@@ -84,7 +84,6 @@ export function useHfModelSize(
       params: { repo: params.repo, revision: params.revision || undefined },
     }).then((r) => r.data),
     enabled: enabled && !!params.repo,
-    retry: false,
   })
 }
 
@@ -104,7 +103,6 @@ export function useRadFiles(repo: string, enabled: boolean) {
     queryKey: modelKeys.radFiles(repo),
     queryFn: () => api.get<RadFile[]>('/models/rad-files', { params: { repo } }).then((r) => r.data),
     enabled: enabled && !!repo,
-    retry: false,
   })
 }
 

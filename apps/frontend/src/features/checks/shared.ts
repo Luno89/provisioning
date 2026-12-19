@@ -52,7 +52,7 @@ export function useCoverage() {
 }
 
 export function useCheckProcedure(scenarioId: string, enabled: boolean) {
-  return useQuery({ queryKey: evalKeys.checkProcedure(scenarioId), queryFn: () => getCheckProcedure(scenarioId), enabled, retry: false })
+  return useQuery({ queryKey: evalKeys.checkProcedure(scenarioId), queryFn: () => getCheckProcedure(scenarioId), enabled })
 }
 
 export function useComparison(before: string | undefined, after: string | undefined) {

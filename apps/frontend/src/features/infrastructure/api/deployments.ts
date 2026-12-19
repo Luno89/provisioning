@@ -178,7 +178,6 @@ export function useDeployPlan(body: Record<string, unknown>, enabled: boolean) {
     queryKey: deploymentKeys.plan(body),
     queryFn: () => planDeploy(body),
     enabled,
-    retry: false,
   })
 }
 

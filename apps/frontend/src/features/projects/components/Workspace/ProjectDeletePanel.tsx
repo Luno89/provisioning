@@ -14,7 +14,7 @@ function DeleteProjectPopup({ projectId, onClose, onDeleted }: { projectId: stri
   const [mode, setMode] = useState<ProjectDeletionMode>('archive')
   const [keptUntil] = useState(() => keptUntilFrom(new Date()))
 
-  const preview = useQuery({ queryKey: projectKeys.removal(projectId), queryFn: () => getProjectRemoval(projectId), retry: false })
+  const preview = useQuery({ queryKey: projectKeys.removal(projectId), queryFn: () => getProjectRemoval(projectId) })
 
   const remove = useMutation({
     mutationFn: ({ name, chosen }: { name: string; chosen: ProjectDeletionMode }) => deleteProject(projectId, typed, chosen).then((deletion) => ({ name, deletion })),

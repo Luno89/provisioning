@@ -45,6 +45,12 @@ describe('the permissions table', () => {
     expect(authorize(someone, 'see-platform-dependencies', { kind: 'install' })).toEqual({ allowed: false, status: 403, error: 'Only whoever runs this Koala sees whether the services it depends on answer.' });
   });
 
+  it('lets anyone signed in hear when a service this Koala depends on changes state, as any of them may have been answered that it is down', () => {
+    const collaborator = person('cy', [{ role: 'collaborator', project: 'p1' }]);
+    for (const who of [operator, instanceOwner, someone, collaborator]) expect(allowed(who, 'hear', { kind: 'dependency-states' })).toBe(true);
+    expect(authorize({ kind: 'person', id: 'anon', claims: [] }, 'hear', { kind: 'dependency-states' })).toEqual({ allowed: false, status: 403, error: 'Sign in to hear whether the services this Koala depends on answer again.' });
+  });
+
   it('lets only whoever runs this Koala set it up again, saying why to anyone else', () => {
     expect(allowed(person('owner', [{ role: 'instance-owner' }]), 'set-up-again', { kind: 'install' })).toBe(true);
     expect(authorize(someone, 'set-up-again', { kind: 'install' })).toEqual({ allowed: false, status: 403, error: 'Only whoever runs this Koala sets it up again.' });

@@ -82,6 +82,15 @@ describe('the pins file', () => {
     expect(image?.version.replace('-k3s', '+k3s')).toBe(binary?.version);
   });
 
+  it('installs exactly one MongoDB driver, the one the pins file names, so every workspace and connect-mongo talk to Mongo through the same code', () => {
+    const lock = JSON.parse(read('package-lock.json')) as { packages: Record<string, { version?: string }> };
+    const installed = Object.entries(lock.packages)
+      .filter(([path]) => path === 'node_modules/mongodb' || path.endsWith('/node_modules/mongodb'))
+      .map(([path, entry]) => `${path}@${entry.version}`);
+    const pinned = pins.components.find((component) => component.kind === 'npm' && component.name === 'mongodb');
+    expect(installed).toEqual([`node_modules/mongodb@${pinned?.version}`]);
+  });
+
   it('runs Odoo and Odoo projects only on images pinned by digest, Odoo\'s own named once, in its construct', () => {
     const imageRefs = (file: string): string[] => [...read(file).matchAll(/\b(?:docker\.io\/)?(?:library\/)?(?:odoo|postgres):[0-9{][^\s"'`)]*/g)].map((match) => match[0]);
     const odooFiles = ['packages/cdktf-infra/constructs/odoo-native.ts', 'apps/backend/src/releases/lib/odoo-chart-template.ts', 'apps/backend/src/projects/lib/project-templates.ts'];

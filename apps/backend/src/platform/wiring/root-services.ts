@@ -7,7 +7,7 @@ import { TEMPORAL_TITLE, temporalJwksStep, temporalSetUpStep, temporalStep, temp
 
 export type { FilesOwner } from '@koala/environments/temporal';
 
-export const ROOT_SERVICE_NAMES = ['temporal-keys', 'temporal', 'mongo', 'headscale', 'registry', 'caddy'] as const;
+export const ROOT_SERVICE_NAMES = ['temporal-keys', 'temporal', 'mongo', 'headscale', 'registry', 'caddy', 'mailpit'] as const;
 export type RootServiceName = typeof ROOT_SERVICE_NAMES[number];
 
 export interface RootServices {
@@ -19,6 +19,7 @@ export interface RootServices {
   headscale: { files: string[]; url: string };
   registry: { files: string[]; push: string };
   caddy: { files: string[]; admin: CaddyAdmin; caddyfile: string; routes: string[] };
+  mailpit: { files: string[]; smtp: string; api: string };
 }
 
 export type RootServicePlaces = Omit<RootServices, 'program' | 'tlsOwner' | 'temporal'> & { temporal: Omit<RootServices['temporal'], 'key'> };
@@ -41,6 +42,7 @@ export function rootServicesIn(repo: string): RootServicePlaces {
       caddyfile: join(repo, 'Caddyfile'),
       routes: ['apps', 'instances', 'instance-sites'].map((inner) => join(repo, 'apps', 'backend', 'data', 'caddy', inner)),
     },
+    mailpit: { files: [join(repo, 'docker-compose.mailpit.yml')], smtp: '127.0.0.1:1025', api: 'http://127.0.0.1:8025' },
   };
 }
 
@@ -76,6 +78,8 @@ function stepsOf(services: RootServices, name: RootServiceName): Step<ComposeCon
       return [rootCaddyStep(composeProvider('Caddy', project(services, services.caddy.files)), { admin: () => services.caddy.admin, caddyfile: services.caddy.caddyfile, routes: services.caddy.routes })];
     case 'registry':
       return [composeStep({ id: 'registry', title: 'The image registry for instances', compose: project(services, services.registry.files), answers: httpAnswers(`http://${services.registry.push}/v2/`) })];
+    case 'mailpit':
+      return [composeStep({ id: 'mailpit', title: 'Mailpit, the mailbox dev\'s root sends its mail to', compose: project(services, services.mailpit.files), answers: httpAnswers(`${services.mailpit.api}/api/v1/info`) })];
   }
 }
 

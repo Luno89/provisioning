@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { reopening, untilAnswered } from './reopening.js';
 
 const lost = (): Error => Object.assign(new Error('fetch failed'), { cause: Object.assign(new Error('connect ECONNREFUSED 10.0.0.1:3002'), { code: 'ECONNREFUSED' }) });
@@ -14,6 +14,25 @@ describe('asking a dependency until it answers', () => {
     const answer = await untilAnswered(() => answers.shift()!(), reopening(1), (why, seconds) => heard.push(`${why} / ${seconds}`));
     expect(answer.status).toBe(200);
     expect(heard).toEqual(['it refused the connection (ECONNREFUSED) / 0', 'it answered 503 / 0']);
+  });
+
+  it('waits as long as a busy service asks before asking it again, saying so', async () => {
+    const answers: Array<() => Promise<Response>> = [
+      async () => new Response('slow down', { status: 429, headers: { 'retry-after': '7' } }),
+      async () => new Response('ok', { status: 200 }),
+    ];
+    const heard: string[] = [];
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const asked = untilAnswered(() => answers.shift()!(), reopening(1), (why, seconds) => heard.push(`${why} / ${seconds}`));
+      await vi.advanceTimersByTimeAsync(6_999);
+      expect(answers).toHaveLength(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect((await asked).status).toBe(200);
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(heard).toEqual(['it is busy and answered 429, asking to be asked again after 7 / 7']);
   });
 
   it('hands back a refusal for the caller to say, and throws a failure that will not change', async () => {

@@ -105,10 +105,14 @@ describe('a machine keeping its token for its Koala fresh', () => {
     await machine.elapse();
     expect(machine.applied).toEqual([]);
     expect(machine.said).toEqual(['root could not give this machine a fresh token for its Koala just now (the connection to it failed (fetch failed)); it asks again in 5 s']);
-    expect(machine.waits.map((wait) => wait.ms)).toEqual([60_000, 5_000]);
+    const paused = (): number => machine.waits[1]!.ms;
+    expect(machine.waits).toHaveLength(2);
+    expect(machine.waits[0]!.ms).toBe(60_000);
+    expect(paused()).toBeGreaterThanOrEqual(2_500);
+    expect(paused()).toBeLessThanOrEqual(5_000);
     await machine.elapse();
     expect(machine.applied).toEqual(['access-2']);
-    expect(machine.waits.map((wait) => wait.ms)).toEqual([60_000, 5_000, 60_000]);
+    expect(machine.waits.map((wait) => wait.ms)).toEqual([60_000, paused(), 60_000]);
   });
 
   it('says why when its Koala\'s Temporal cannot be handed the fresh token, as once its worker\'s connection closed, and renews no more for that worker', async () => {
@@ -177,7 +181,7 @@ describe('a machine connecting to its Koala', () => {
   const refusedWhenTokenFails = async (failing: Error) => {
     const access: KoalaAccess = { token: async () => 'held', freshToken: async () => { throw failing; }, renewsAt: () => undefined };
     const said: string[] = [];
-    const again = { seconds: 5, take: () => 5000, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
+    const again = { seconds: 5, take: () => 5000, atLeast: () => undefined, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
     koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: { bundle: 'b1' }, say: (line) => said.push(line), again });
     const opening = opened.sockets.at(-1)!;
     const answered = await new Promise<Record<string, unknown>>((done) => opened.auth.at(-1)!(done));
@@ -218,7 +222,7 @@ describe('a machine connecting to its Koala', () => {
   it('closes its socket and connects again no more once the machine closed it', async () => {
     const access: KoalaAccess = { token: async () => 'held', freshToken: async () => 'held', renewsAt: () => undefined };
     const said: string[] = [];
-    const again = { seconds: 5, take: () => 5000, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
+    const again = { seconds: 5, take: () => 5000, atLeast: () => undefined, later: () => { throw new Error('asked again through after()'); }, after: async () => undefined, reset: () => undefined };
     const socket = koalaSocket({ url: 'http://koala.test', resource: RESOURCE, access, auth: {}, say: (line) => said.push(line), again });
     const opening = opened.sockets.at(-1)!;
     socket.close();

@@ -6,7 +6,7 @@ import { connectsAgainByItself, handedToken } from './link-again.js';
 
 function link(active = false) {
   const pauses = reopening();
-  const again: Reopening = { get seconds() { return pauses.seconds; }, take: () => pauses.take(), later: () => { throw new Error('asked again through after()'); }, after: async () => { pauses.take(); }, reset: () => pauses.reset() };
+  const again: Reopening = { get seconds() { return pauses.seconds; }, take: () => pauses.take(), atLeast: (ms) => { pauses.atLeast(ms); }, later: () => { throw new Error('asked again through after()'); }, after: async () => { pauses.take(); }, reset: () => pauses.reset() };
   let connects = 0;
   const socket = Object.assign(new EventEmitter(), { active, connect: () => { connects += 1; return socket; } });
   const said: string[] = [];

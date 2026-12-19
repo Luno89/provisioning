@@ -1,24 +1,32 @@
-import { failureOf, temporaryStatus } from './failures.js';
+import { failureOf, retryAfterMs, statusFailure, temporaryStatus } from './failures.js';
 export const REOPEN_FIRST_MS = 5_000;
 export const REOPEN_MOST_MS = 60_000;
+export const REOPEN_SPREAD = 0.5;
 
 export interface Reopening {
   readonly seconds: number;
   take(): number;
+  atLeast(ms: number): void;
   later(run: () => void): ReturnType<typeof setTimeout>;
   after(): Promise<void>;
   reset(): void;
 }
 
-export function reopening(firstMs = REOPEN_FIRST_MS, mostMs = REOPEN_MOST_MS): Reopening {
+export function reopening(firstMs = REOPEN_FIRST_MS, mostMs = REOPEN_MOST_MS, random: () => number = Math.random): Reopening {
   let wait = firstMs;
-  const grow = () => { wait = Math.min(wait * 2, Math.max(firstMs, mostMs)); };
+  let floor = 0;
+  const grow = () => { wait = Math.min(wait * 2, Math.max(firstMs, mostMs, wait)); };
   return {
     get seconds() { return Math.round(wait / 1000); },
     take() {
-      const now = wait;
+      const now = Math.max(Math.round(wait * (1 - REOPEN_SPREAD * random())), floor);
+      floor = 0;
       grow();
       return now;
+    },
+    atLeast(ms) {
+      floor = Math.max(floor, ms);
+      wait = Math.max(wait, ms);
     },
     later(run) {
       return setTimeout(run, this.take());
@@ -26,7 +34,10 @@ export function reopening(firstMs = REOPEN_FIRST_MS, mostMs = REOPEN_MOST_MS): R
     after() {
       return new Promise<void>((resume) => { this.later(resume); });
     },
-    reset() { wait = firstMs; },
+    reset() {
+      wait = firstMs;
+      floor = 0;
+    },
   };
 }
 
@@ -55,7 +66,10 @@ export async function untilAnswered(ask: () => Promise<Response>, wait: Reopenin
       wait.reset();
       return answer;
     }
-    waiting(typeof answer === 'string' ? answer : `it answered ${answer.status}`, wait.seconds);
+    const retryAfter = typeof answer === 'string' ? undefined : answer.headers.get('retry-after') ?? undefined;
+    const asked = retryAfterMs(retryAfter, Date.now());
+    if (asked !== undefined) wait.atLeast(asked);
+    waiting(typeof answer === 'string' ? answer : statusFailure(answer.status, retryAfter).reason, wait.seconds);
     await (signal ? waitOrAbort(wait, signal) : wait.after());
   }
 }

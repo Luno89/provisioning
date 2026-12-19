@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react'
 import { act, getConfig, render, renderHook } from '@testing-library/react'
-import { notifyManager, QueryClient, QueryClientProvider, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
-import { getSocket } from '../../features/platform'
+import { notifyManager, QueryClientProvider, type QueryClient, type UseMutationResult, type UseQueryResult } from '@tanstack/react-query'
+import { getSocket, koalaQueryClient } from '../../features/platform'
 
-const freshClient = (): QueryClient => new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } })
+const freshClient = koalaQueryClient
 
 const providing = (client: QueryClient) => function Provider({ children }: { children: ReactNode }) {
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>
@@ -48,7 +48,7 @@ export function openPage(part: ReactNode, { followsSocket }: { followsSocket: bo
 export const asItOpens = async (): Promise<void> => undefined
 
 const backendHolds = async (client: QueryClient): Promise<boolean> => {
-  const asked = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const asked = koalaQueryClient()
   const held = client.getQueryCache().getAll().filter((query) => query.state.status === 'success' && query.options.queryFn)
   const answers = await Promise.all(held.map((query) => asked.fetchQuery({ queryKey: query.queryKey, queryFn: query.options.queryFn! })))
   asked.clear()

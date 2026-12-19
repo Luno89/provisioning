@@ -10,7 +10,7 @@ const isGone = (err: unknown) => (err as { response?: { status?: number } } | nu
 
 function FollowedDeletionCard({ followed }: { followed: FollowedDeletion }) {
   const forget = useDeletionsStore((state) => state.forget)
-  const progress = useQuery({ queryKey: projectKeys.removal(followed.projectId), queryFn: () => getProjectRemoval(followed.projectId), staleTime: Infinity, retry: false })
+  const progress = useQuery({ queryKey: projectKeys.removal(followed.projectId), queryFn: () => getProjectRemoval(followed.projectId), staleTime: Infinity })
   const told = useQuery<DeletionProgress>({ queryKey: projectKeys.deletion(followed.projectId), queryFn: skipToken })
   const again = useMutation({ mutationFn: () => deleteProject(followed.projectId, followed.name, followed.mode) })
 

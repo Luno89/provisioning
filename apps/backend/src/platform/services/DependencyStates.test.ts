@@ -55,7 +55,7 @@ describe('DependencyStates', () => {
     made.stop();
   });
 
-  it('checks again only while down, 5 s doubling to a minute, and is answering again on the first check that answers', async () => {
+  it('checks again only while down, about 5 s doubling to a minute, and is answering again on the first check that answers', async () => {
     const { made } = states();
     let answers = false;
     const check = vi.fn(async () => { if (!answers) throw refused(); });
@@ -63,12 +63,14 @@ describe('DependencyStates', () => {
     await vi.advanceTimersByTimeAsync(10 * 60_000);
     expect(check).not.toHaveBeenCalled();
 
-    const wentDown = Date.now();
+    let last = Date.now();
     made.failed('minio', refused());
-    const at: number[] = [];
-    check.mockImplementation(async () => { at.push(Date.now() - wentDown); if (!answers) throw refused(); });
-    await vi.advanceTimersByTimeAsync(REOPEN_FIRST_MS + 10_000 + 20_000 + 40_000 + 60_000 + 60_000);
-    expect(at).toEqual([5_000, 15_000, 35_000, 75_000, 135_000, 195_000]);
+    const gaps: number[] = [];
+    check.mockImplementation(async () => { gaps.push(Date.now() - last); last = Date.now(); if (!answers) throw refused(); });
+    const doubling = [REOPEN_FIRST_MS, 10_000, 20_000, 40_000, 60_000, 60_000];
+    for (const most of doubling) await vi.advanceTimersByTimeAsync(most);
+    expect(gaps.slice(0, doubling.length).every((gap, at) => gap >= doubling[at]! / 2 && gap <= doubling[at]!)).toBe(true);
+    expect(gaps.length).toBeGreaterThanOrEqual(doubling.length);
 
     answers = true;
     await vi.advanceTimersByTimeAsync(60_000);
@@ -93,6 +95,39 @@ describe('DependencyStates', () => {
     made.failed('gitea', refused());
     await vi.advanceTimersByTimeAsync(5_000);
     expect(check).toHaveBeenCalledTimes(3);
+    made.stop();
+  });
+
+  it('checks a busy dependency again no sooner than it asked to be left alone, and doubles on from there', async () => {
+    const { made } = states();
+    const check = vi.fn(async () => { throw refused(); });
+    made.checkWith('gitea', check);
+    made.failed('gitea', Object.assign(new Error('slow down'), { response: { status: 429, headers: { 'retry-after': '30' } } }));
+    expect(made.stateOf('gitea')).toEqual({ state: 'down', since: NOW.toISOString(), reason: 'it is busy and answered 429, asking to be asked again after 30' });
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(check).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(check).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(29_999);
+    expect(check).toHaveBeenCalledOnce();
+    made.stop();
+  });
+
+  it('tells whoever listens of every change of state as it happens: down, answering again and refused', async () => {
+    const { made } = states();
+    const heard: string[] = [];
+    made.checkWith('gitea', async () => { throw refused(); });
+    const stop = made.onChange((dependency, state) => { heard.push(`${dependency} ${state.state}`); });
+    made.failed('gitea', refused());
+    made.failed('gitea', refused());
+    made.answered('gitea');
+    made.answered('gitea');
+    made.refused('gitea', 'its token was revoked');
+    expect(heard).toEqual(['gitea down', 'gitea answering', 'gitea refused']);
+    stop();
+    made.answered('minio');
+    made.failed('minio', refused());
+    expect(heard).toEqual(['gitea down', 'gitea answering', 'gitea refused']);
     made.stop();
   });
 

@@ -33,16 +33,32 @@ export function codeHandedOut(stack: StackUnderTest, devCode: unknown, what: str
   return typeof devCode === 'string' ? devCode : undefined;
 }
 
-export async function codeFromMailpit(mailpitApi: string, email: string, after: number, subject = 'Your Koala sign-up code'): Promise<string> {
-  return until(`the email "${subject}" to ${email}`, async () => {
+export interface MailWanted {
+  email: string;
+  after: number;
+  subject: string | RegExp;
+  ended?: () => Promise<string | undefined>;
+}
+
+export async function mailFromMailpit(mailpitApi: string, wanted: MailWanted): Promise<string> {
+  const titled = (subject: string): boolean => (typeof wanted.subject === 'string' ? subject === wanted.subject : wanted.subject.test(subject));
+  const mailboxDown = async (): Promise<string | undefined> => ((await fetch(`${mailpitApi}/api/v1/messages`).then(() => true, () => false)) ? undefined : `the mailbox at ${mailpitApi} is not answering`);
+  return until(`the email "${String(wanted.subject)}" to ${wanted.email}`, async () => {
     const listed = await (await fetch(`${mailpitApi}/api/v1/messages`)).json() as { messages: Array<{ ID: string; Created: string; Subject: string; To: Array<{ Address: string }> }> };
-    const sent = listed.messages.find((message) => message.Subject === subject
-      && Date.parse(message.Created) >= after - 1000
-      && message.To.some((to) => to.Address.toLowerCase() === email.toLowerCase()));
+    const sent = listed.messages.find((message) => titled(message.Subject)
+      && Date.parse(message.Created) >= wanted.after - 1000
+      && message.To.some((to) => to.Address.toLowerCase() === wanted.email.toLowerCase()));
     if (!sent) return waiting(`${listed.messages.length} messages in the mailbox, none with that subject to that address`);
-    const message = await (await fetch(`${mailpitApi}/api/v1/message/${sent.ID}`)).json() as { Text: string };
-    return /\b(\d{6})\b/.exec(message.Text)?.[1] ?? waiting('the email holds no six-digit code');
-  }, async () => ((await fetch(`${mailpitApi}/api/v1/messages`).then(() => true, () => false)) ? undefined : `the test mailbox at ${mailpitApi} is not answering`));
+    return (await (await fetch(`${mailpitApi}/api/v1/message/${sent.ID}`)).json() as { Text: string }).Text;
+  }, async () => (await mailboxDown()) ?? (await wanted.ended?.()));
+}
+
+export async function codeFromMailpit(mailpitApi: string, email: string, after: number, ended?: () => Promise<string | undefined>): Promise<string> {
+  const subject = 'Your Koala sign-up code';
+  const text = await mailFromMailpit(mailpitApi, { email, after, subject, ...(ended ? { ended } : {}) });
+  const code = /\b(\d{6})\b/.exec(text)?.[1];
+  if (!code) throw new Error(`the email "${subject}" to ${email} holds no six-digit code: ${text}`);
+  return code;
 }
 
 export async function signUp(apiBase: string, account: SignUpAccount, stack: StackUnderTest, options: { headers?: Record<string, string>; send?: typeof fetch } = {}): Promise<SignedUp> {
