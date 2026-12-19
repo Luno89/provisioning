@@ -18,16 +18,21 @@ describe('the day deps:update takes releases up to', () => {
 
   it('is handed to npm itself, so nothing npm resolves for a named package is newer either', () => {
     const before = '--before=2026-12-05T12:00:00.000Z';
-    expect(updatePlan([], new Set(), twoWeeksAgo)).toEqual({ forget: [], runs: [['update', before]] });
-    expect(updatePlan(['ws', 'qs'], new Set(), twoWeeksAgo)).toEqual({ forget: [], runs: [['update', 'ws', 'qs', before]] });
-    expect(updatePlan(['mailauth'], new Set(['mailauth']), twoWeeksAgo)).toEqual({ forget: ['mailauth'], runs: [['install', before]] });
+    expect(updatePlan([], new Set(), twoWeeksAgo)).toEqual({ forget: [], runs: [['update', before], ['ci']] });
+    expect(updatePlan(['ws', 'qs'], new Set(), twoWeeksAgo)).toEqual({ forget: [], runs: [['update', 'ws', 'qs', before], ['ci']] });
+    expect(updatePlan(['mailauth'], new Set(['mailauth']), twoWeeksAgo)).toEqual({ forget: ['mailauth'], runs: [['install', before], ['ci']] });
   });
 
   it('places a package a workspace names anew from its manifest, and moves an override-only package with npm update, which applies a changed override', () => {
     expect(updatePlan(['mailauth', 'ws'], new Set(['mailauth']), twoWeeksAgo).runs).toEqual([
       ['install', '--before=2026-12-05T12:00:00.000Z'],
       ['update', 'ws', '--before=2026-12-05T12:00:00.000Z'],
+      ['ci'],
     ]);
+  });
+
+  it('ends by installing the lockfile it made from nothing, so what is judged is that lockfile and not what an incremental install left on disk', () => {
+    expect(updatePlan(['vite'], new Set(['vite']), twoWeeksAgo).runs.at(-1)).toEqual(['ci']);
   });
 });
 

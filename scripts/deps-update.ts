@@ -80,6 +80,5 @@ const declared = new Set(named.filter((name) => take(name)));
 const plan = updatePlan(named, declared, before);
 if (plan.forget.length > 0) writeFileSync(LOCK, `${JSON.stringify(withoutLockedCopies(lockfile(), plan.forget), null, 2)}\n`);
 for (const run of plan.runs) npm(run);
-npm(['run', 'postinstall', '--if-present']);
 npm(['ls', '--all']);
 console.log('done: review `git diff package.json package-lock.json`, then run the unit suites');

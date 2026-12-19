@@ -45,12 +45,12 @@ export function beforeOf(args: readonly string[], now: Date): { before: Date; na
 
 export function updatePlan(named: readonly string[], declared: ReadonlySet<string>, before: Date): { forget: string[]; runs: string[][] } {
   const flag = `--before=${before.toISOString()}`;
-  if (named.length === 0) return { forget: [], runs: [['update', flag]] };
+  if (named.length === 0) return { forget: [], runs: [['update', flag], ['ci']] };
   const forget = named.filter((name) => declared.has(name));
   const overridden = named.filter((name) => !declared.has(name));
   return {
     forget,
-    runs: [...(forget.length > 0 ? [['install', flag]] : []), ...(overridden.length > 0 ? [['update', ...overridden, flag]] : [])],
+    runs: [...(forget.length > 0 ? [['install', flag]] : []), ...(overridden.length > 0 ? [['update', ...overridden, flag]] : []), ['ci']],
   };
 }
 
