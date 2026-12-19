@@ -1465,12 +1465,20 @@
   {
    "at": "2026-12-19T17:01:40.602Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T17-01-27-906Z"
+  },
+  {
+   "at": "2026-12-19T17:28:43.396Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T17-28-27-254Z"
   }
  ],
  "tests/collaborators-live.ts#sees-the-project": [
   {
    "at": "2026-12-19T09:32:30.453Z",
    "why": "they open the project on the owner's Koala and see its board, its files and the owner's message, and nothing that is the owner's alone: Error: the project's board: the page reported 403 GET /api/identity/instance (not shown; the page is at http://dev.localhost:5173/#/projects/project/ba68be85-029b-4cc0-a0d1-156ffea623e9); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T09-32-17-812Z/run.log"
+  },
+  {
+   "at": "2026-12-19T17:28:43.399Z",
+   "why": "they open the project on the owner's Koala and see its board, its files and the owner's message, and nothing that is the owner's alone: AssertionError [ERR_ASSERTION]: a collaborator is offered the owner's tabs; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T17-28-27-254Z/run.log"
   }
  ],
  "tests/collaborators-live.ts#removed": [
