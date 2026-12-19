@@ -54,7 +54,7 @@ describe('listing leaves', () => {
   it('answers rather than hanging when a dependency throws', async () => {
     h = await mountRouter({
       prefix: '/api/leaves',
-      router: () => leavesRouter({ db: { getLeaves: async () => { throw new Error('db is down'); } }, runs: {} as never, deletion: {} as never }),
+      router: () => leavesRouter({ db: { getTrees: async () => [], getBranches: async () => [], getLeaves: async () => { throw new Error('db is down'); } }, runs: {} as never, deletion: {} as never }),
     });
     await expect(axios.get(h.url('/api/leaves'), { timeout: 3000 })).rejects.toMatchObject({ response: { status: 500, data: { error: 'db is down' } } });
   });

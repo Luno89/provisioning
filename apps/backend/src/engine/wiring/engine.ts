@@ -48,7 +48,7 @@ import { WorkspaceImageService } from '../services/WorkspaceImageService.js';
 import type { ConversationNoticeService } from '../services/ConversationNoticeService.js';
 import type { ArtifactService, FileService, StoredFilesActivities } from '../../files/index.js';
 import {
-  createStoredToolCatalogue, createEngineHost, storesFromDatabase, createStoredAgentRegistry, directoryFromDatabase, createEndpointResolver, createRunStarter, startStreamWorker, streamWorkerRun, type StreamWorkerRun,
+  createStoredToolCatalogue, createEngineHost, storesFromDatabase, createStoredAgentRegistry, directoryFromDatabase, createEndpointResolver, createRunStarter, notifyConversationMessage, startStreamWorker, streamWorkerRun, type StreamWorkerRun,
 } from '../../engine-host/index.js';
 import { createModelNodes, hostNodesFor } from '../../engine-host/nodes/index.js';
 import { createProcedureStore, stepNeedsReader } from '../../engine-host/registries/procedure-store.js';
@@ -575,7 +575,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
       ...(evalHost.conversationWorkspaces ? { state: (conversationId: string) => evalHost.conversationWorkspaces!.state(conversationId) } : {}),
     },
     turns: conversationTurns,
-    posted: (ownerId, conversationId) => { io.to(`user:${ownerId}`).emit('conversation-message', { conversationId }); },
+    posted: notifyConversationMessage(io),
     binding: conversationBinding(db),
     ...attachable,
     ownedConversations,

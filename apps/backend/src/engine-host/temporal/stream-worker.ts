@@ -36,6 +36,13 @@ export const notifyGroveChanged = (io: SocketLike) => (ownerId: string): void =>
   io.to(collaboratorsRoom(ownerId)).emit(GROVE_CHANGED, {});
 };
 
+export const CONVERSATION_MESSAGE = 'conversation-message';
+
+export const notifyConversationMessage = (io: SocketLike) => (ownerId: string, conversationId: string, projectId?: string): void => {
+  io.to(userRoom(ownerId)).emit(CONVERSATION_MESSAGE, { conversationId });
+  if (projectId) io.to(projectRoom(projectId)).emit(CONVERSATION_MESSAGE, { conversationId });
+};
+
 export const notifyProjectDeletion = (io: SocketLike) => (ownerId: string, event: ProjectDeletionEvent): void => {
   io.to(userRoom(ownerId)).emit(PROJECT_DELETION, event);
   io.to(projectRoom(event.projectId)).emit(PROJECT_DELETION, event);

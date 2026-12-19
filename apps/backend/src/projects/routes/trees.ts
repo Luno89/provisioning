@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
-import { asyncRoute, type Database, fieldsOf, ownedBy } from '../../platform/index.js';
+import { asyncRoute, type Database, fieldsOf, ownedBy, principalFrom } from '../../platform/index.js';
+import { groveSeenBy } from '../lib/grove-view.js';
 import { v4 as uuidv4 } from 'uuid';
 import { resolveTreeType, versionForNewTree } from '../lib/tree-types.js';
 import { normaliseTreeInput } from '../lib/trees.js';
@@ -46,8 +47,7 @@ export function treesRouter(deps: TreesRouterDeps): Router {
   const ownedTrees = async (userId: string) => ownedBy(await db.projects.getTrees(), userId);
 
   router.get('/', asyncRoute(async (req, res) => {
-    const trees = await ownedTrees(userOf(req).id);
-    const branches = ownedBy(await db.projects.getBranches(), userOf(req).id);
+    const { trees, branches } = groveSeenBy(principalFrom(req), { trees: await db.projects.getTrees(), branches: await db.projects.getBranches(), leaves: [] });
     res.json(
       [...trees]
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))

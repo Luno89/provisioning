@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { collaboratorsRoom, createTurnLogBus, GROVE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, projectRoom, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, createTurnLogBus, GROVE_CHANGED, notifyConversationMessage, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, projectRoom, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
 import { PROJECT_DELETION } from '../../projects/index.js';
 import type { EngineEvent } from '@koala/agent-engine';
 import type { TurnLogEntry } from '../../engine/lib/turn-log.js';
@@ -21,6 +21,19 @@ describe('telling browsers where a project\'s deletion stands', () => {
     expect(sent).toEqual([
       { room: userRoom('u1'), channel: PROJECT_DELETION, payload: event },
       { room: projectRoom('p1'), channel: PROJECT_DELETION, payload: event },
+    ]);
+  });
+});
+
+describe('telling browsers that a conversation has a new message', () => {
+  it('tells the owner\'s browsers, and those of the people on the project when it is the project\'s', () => {
+    const { io, sent } = rooms();
+    notifyConversationMessage(io)('u1', 'channel-p1', 'p1');
+    notifyConversationMessage(io)('u1', 'private');
+    expect(sent).toEqual([
+      { room: userRoom('u1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'channel-p1' } },
+      { room: projectRoom('p1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'channel-p1' } },
+      { room: userRoom('u1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'private' } },
     ]);
   });
 });
