@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '../../../api/path'
 import type { MailReport } from '../../../shared/components/MailReport'
 import type { Proof } from '../../accounts'
 
@@ -152,7 +153,7 @@ export const serverOrderKeys = {
 export const FOLLOWED: readonly ServerOrderState[] = ['bought', 'paying', 'waiting-check', 'delivering', 'installing-key', 'waiting-key', 'checking-server', 'waiting-ssh', 'dns', 'waiting-release', 'bootstrapping']
 
 export const listServerOrders = (): Promise<ServerOrder[]> => api.get<ServerOrder[]>('/server-orders').then((r) => r.data)
-export const getServerOrder = (id: string): Promise<ServerOrder> => api.get<ServerOrder>(`/server-orders/${encodeURIComponent(id)}`).then((r) => r.data)
+export const getServerOrder = (id: string): Promise<ServerOrder> => api.get<ServerOrder>(apiPath`/server-orders/${id}`).then((r) => r.data)
 export const checkZones = (zones: readonly string[]): Promise<ZoneView[]> =>
   api.get<ZoneView[]>('/server-orders/zones', { params: { zone: zones }, paramsSerializer: { indexes: null } }).then((r) => r.data)
 export const listRootSignInProviders = (domain: string): Promise<RootSignInProvider[]> =>
@@ -160,22 +161,22 @@ export const listRootSignInProviders = (domain: string): Promise<RootSignInProvi
 export const quoteServer = (ask: QuoteAsk): Promise<ServerOrder> => api.post<ServerOrder>('/server-orders/quote', ask).then((r) => r.data)
 export const takeOverServer = (ask: TakeOverAsk): Promise<ServerOrder> => api.post<ServerOrder>('/server-orders/take-over', ask).then((r) => r.data)
 export const sayKeyInstalled = (id: string): Promise<ServerOrder> =>
-  api.post<ServerOrder>(`/server-orders/${encodeURIComponent(id)}/key-installed`, {}).then((r) => r.data)
+  api.post<ServerOrder>(apiPath`/server-orders/${id}/key-installed`, {}).then((r) => r.data)
 export const buyServer = (id: string, confirmedTotal: number): Promise<ServerOrder> =>
-  api.post<ServerOrder>(`/server-orders/${encodeURIComponent(id)}/buy`, { confirmedTotal }).then((r) => r.data)
-export const cancelServerOrder = (id: string): Promise<ServerOrder> => api.delete<ServerOrder>(`/server-orders/${encodeURIComponent(id)}`).then((r) => r.data)
+  api.post<ServerOrder>(apiPath`/server-orders/${id}/buy`, { confirmedTotal }).then((r) => r.data)
+export const cancelServerOrder = (id: string): Promise<ServerOrder> => api.delete<ServerOrder>(apiPath`/server-orders/${id}`).then((r) => r.data)
 export const revealSetupCode = (id: string): Promise<string> =>
-  api.post<{ setupCode: string }>(`/server-orders/${encodeURIComponent(id)}/setup-code`, {}).then((r) => r.data.setupCode)
+  api.post<{ setupCode: string }>(apiPath`/server-orders/${id}/setup-code`, {}).then((r) => r.data.setupCode)
 export const askBackupsAgain = (id: string): Promise<ServerOrder> =>
-  api.post<ServerOrder>(`/server-orders/${encodeURIComponent(id)}/backups-again`, {}).then((r) => r.data)
+  api.post<ServerOrder>(apiPath`/server-orders/${id}/backups-again`, {}).then((r) => r.data)
 export const downloadRecoveryKit = (id: string, proof: Proof): Promise<{ fileName: string; text: string }> =>
-  api.post<string>(`/server-orders/${encodeURIComponent(id)}/recovery-kit`, proof, { responseType: 'text', transformResponse: (body: string) => body }).then((r) => {
+  api.post<string>(apiPath`/server-orders/${id}/recovery-kit`, proof, { responseType: 'text', transformResponse: (body: string) => body }).then((r) => {
     const fileName = /filename="([^"]+)"/.exec(String(r.headers['content-disposition'] ?? ''))?.[1]
     if (!fileName) throw new Error('Koala sent the recovery kit without its file name')
     return { fileName, text: r.data }
   })
 export const revealSshKey = (id: string): Promise<{ privateKey: string; host?: string }> =>
-  api.post<{ privateKey: string; host?: string }>(`/server-orders/${encodeURIComponent(id)}/ssh-key`, {}).then((r) => r.data)
+  api.post<{ privateKey: string; host?: string }>(apiPath`/server-orders/${id}/ssh-key`, {}).then((r) => r.data)
 
 /**
  * ── DUPLICATED, KNOWINGLY ── `ServerReverseDns` in `apps/backend/src/infrastructure/lib/reverse-dns.ts` is the authority.

@@ -1,5 +1,6 @@
 import type { Procedure, ProcedureProblem, TrackRecord } from '@koala/agent-engine/procedure'
 import { api } from '../../../api/client'
+import { apiPath } from '../../../api/path'
 
 export interface RequiredGrant {
   name: string
@@ -36,7 +37,7 @@ export async function listProcedures(): Promise<{ procedures: ProcedureSummary[]
 }
 
 export async function getProcedure(id: string): Promise<{ procedure: Procedure; mine: boolean }> {
-  const { data } = await api.get<{ procedure: Procedure; mine: boolean }>(`/procedures/${encodeURIComponent(id)}`)
+  const { data } = await api.get<{ procedure: Procedure; mine: boolean }>(apiPath`/procedures/${id}`)
   return data
 }
 
@@ -51,7 +52,7 @@ export type SaveOutcome =
 
 export async function saveProcedure(procedure: Procedure): Promise<SaveOutcome> {
   const response = await api.put<{ procedure: Procedure; problems: ProcedureProblem[] }>(
-    `/procedures/${encodeURIComponent(procedure.id)}`,
+    apiPath`/procedures/${procedure.id}`,
     procedure,
     { validateStatus: (status) => status < 300 || status === 400 },
   )
@@ -60,10 +61,10 @@ export async function saveProcedure(procedure: Procedure): Promise<SaveOutcome> 
 }
 
 export async function deleteProcedure(id: string): Promise<void> {
-  await api.delete(`/procedures/${encodeURIComponent(id)}`)
+  await api.delete(apiPath`/procedures/${id}`)
 }
 
 export async function getTrackRecords(id: string): Promise<TrackRecord[]> {
-  const { data } = await api.get<{ records: TrackRecord[] }>(`/procedures/${encodeURIComponent(id)}/track-record`)
+  const { data } = await api.get<{ records: TrackRecord[] }>(apiPath`/procedures/${id}/track-record`)
   return data.records
 }

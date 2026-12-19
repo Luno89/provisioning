@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '../../../api/path'
 
 export const releaseSettingKeys = {
   options: () => ['release-options'] as const,
@@ -31,7 +32,7 @@ export const getReleaseOptions = (): Promise<ReleaseOptions> =>
   api.get<ReleaseOptions>('/release-settings/options').then((r) => r.data)
 
 export const getProjectRelease = (projectId: string): Promise<ProjectRelease> =>
-  api.get<ProjectRelease>(`/release-settings/projects/${projectId}`).then((r) => r.data)
+  api.get<ProjectRelease>(apiPath`/release-settings/projects/${projectId}`).then((r) => r.data)
 
 export const setProjectRelease = (projectId: string, release: ReleaseHow | null): Promise<ProjectRelease> =>
-  api.put<ProjectRelease>(`/release-settings/projects/${projectId}`, { release }).then((r) => r.data)
+  api.put<ProjectRelease>(apiPath`/release-settings/projects/${projectId}`, { release }).then((r) => r.data)

@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '../../../api/path'
 
 export const appSchemaKeys = {
   schema: (appType: string) => ['app-schema', appType] as const,
@@ -27,4 +28,4 @@ export interface AppSettingsSchema {
 }
 
 export const getAppSchema = (appType: string): Promise<AppSettingsSchema> =>
-  api.get<AppSettingsSchema>(`/app-schemas/${appType}`).then((r) => r.data)
+  api.get<AppSettingsSchema>(apiPath`/app-schemas/${appType}`).then((r) => r.data)

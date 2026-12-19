@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '../../../api/path'
 
 export interface WorkflowSummary {
   workflowId: string
@@ -51,8 +52,8 @@ export const getWorkflowCount = (scope?: WorkflowScope): Promise<WorkflowCounts>
   api.get<WorkflowCounts>('/temporal/workflows/count', { params: scope ? { scope } : {} }).then((r) => r.data)
 
 export const getWorkflow = (id: string): Promise<WorkflowSummary | null> =>
-  api.get<{ workflow?: WorkflowSummary }>(`/temporal/workflows/${encodeURIComponent(id)}`)
+  api.get<{ workflow?: WorkflowSummary }>(apiPath`/temporal/workflows/${id}`)
     .then((r) => r.data.workflow ?? null)
 
 export const cancelWorkflow = (id: string): Promise<void> =>
-  api.post(`/temporal/workflows/${encodeURIComponent(id)}/cancel`, {}).then(() => undefined)
+  api.post(apiPath`/temporal/workflows/${id}/cancel`, {}).then(() => undefined)

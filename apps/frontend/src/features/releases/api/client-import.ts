@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '../../../api/path'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -28,10 +29,10 @@ export const clientImportKeys = {
 }
 
 export const getImport = (projectId: string): Promise<ImportView> =>
-  api.get<ImportView>(`/projects/${encodeURIComponent(projectId)}/import`).then((r) => r.data)
+  api.get<ImportView>(apiPath`/projects/${projectId}/import`).then((r) => r.data)
 
 export const uploadImport = (projectId: string, file: File, mode: ImportMode, onProgress: (fraction: number) => void): Promise<ClientImport> =>
-  api.put<ClientImport>(`/projects/${encodeURIComponent(projectId)}/import`, file, {
+  api.put<ClientImport>(apiPath`/projects/${projectId}/import`, file, {
     params: { mode },
     headers: { 'Content-Type': 'application/zip' },
     timeout: 0,
@@ -40,4 +41,4 @@ export const uploadImport = (projectId: string, file: File, mode: ImportMode, on
   }).then((r) => r.data)
 
 export const startFresh = (projectId: string): Promise<{ released: boolean }> =>
-  api.delete<{ released: boolean }>(`/projects/${encodeURIComponent(projectId)}/import`).then((r) => r.data)
+  api.delete<{ released: boolean }>(apiPath`/projects/${projectId}/import`).then((r) => r.data)

@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '../../../api/path'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -22,7 +23,7 @@ export const customizationKeys = {
 }
 
 export const getDrift = (projectId: string): Promise<Drift> =>
-  api.get<Drift>(`/projects/${encodeURIComponent(projectId)}/customizations`).then((r) => r.data)
+  api.get<Drift>(apiPath`/projects/${projectId}/customizations`).then((r) => r.data)
 
 export const proposeAdoption = (projectId: string, refs: string[], why: string): Promise<{ id: string }> =>
-  api.post<{ id: string }>(`/projects/${encodeURIComponent(projectId)}/customizations/adopt`, { refs, why }).then((r) => r.data)
+  api.post<{ id: string }>(apiPath`/projects/${projectId}/customizations/adopt`, { refs, why }).then((r) => r.data)

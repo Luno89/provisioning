@@ -1,4 +1,5 @@
 import { api } from '../../../api/client'
+import { apiPath } from '../../../api/path'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -111,22 +112,22 @@ export interface SignIn {
 }
 
 export const getSignIn = (projectId: string): Promise<SignIn[]> =>
-  api.get<{ signIns: SignIn[] }>(`/projects/${encodeURIComponent(projectId)}/sign-in`).then((r) => r.data.signIns)
+  api.get<{ signIns: SignIn[] }>(apiPath`/projects/${projectId}/sign-in`).then((r) => r.data.signIns)
 
 export const listReleases = (projectId: string): Promise<ReleaseList> =>
-  api.get<ReleaseList>(`/projects/${encodeURIComponent(projectId)}/releases`).then((r) => r.data)
+  api.get<ReleaseList>(apiPath`/projects/${projectId}/releases`).then((r) => r.data)
 
 export const decideRelease = (projectId: string, releaseId: string, decision: 'cut-over' | 'discard', confirm = false): Promise<void> =>
-  api.post(`/projects/${encodeURIComponent(projectId)}/releases/${encodeURIComponent(releaseId)}/${decision}`, confirm ? { confirm } : {}).then(() => undefined)
+  api.post(apiPath`/projects/${projectId}/releases/${releaseId}/${decision}`, confirm ? { confirm } : {}).then(() => undefined)
 
 export const rollBackRelease = (projectId: string, releaseId: string): Promise<void> =>
-  api.post(`/projects/${encodeURIComponent(projectId)}/releases/${encodeURIComponent(releaseId)}/roll-back`, {}).then(() => undefined)
+  api.post(apiPath`/projects/${projectId}/releases/${releaseId}/roll-back`, {}).then(() => undefined)
 
 export const retestRelease = (projectId: string, releaseId: string): Promise<void> =>
-  api.post(`/projects/${encodeURIComponent(projectId)}/releases/${encodeURIComponent(releaseId)}/retest`, {}).then(() => undefined)
+  api.post(apiPath`/projects/${projectId}/releases/${releaseId}/retest`, {}).then(() => undefined)
 
 export const releaseFiles = (projectId: string, releaseId: string): Promise<ReleaseFiles> =>
-  api.get<ReleaseFiles>(`/projects/${encodeURIComponent(projectId)}/releases/${encodeURIComponent(releaseId)}/files`).then((r) => r.data)
+  api.get<ReleaseFiles>(apiPath`/projects/${projectId}/releases/${releaseId}/files`).then((r) => r.data)
 
 export const releaseAgain = (projectId: string, releaseId: string): Promise<void> =>
-  api.post(`/projects/${encodeURIComponent(projectId)}/releases/${encodeURIComponent(releaseId)}/again`, {}).then(() => undefined)
+  api.post(apiPath`/projects/${projectId}/releases/${releaseId}/again`, {}).then(() => undefined)

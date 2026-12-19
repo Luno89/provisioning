@@ -1,4 +1,5 @@
 import { api } from '../../api/client'
+import { apiPath } from '../../api/path'
 import type { SessionListed, Invite, MintedInvite, MyRemovalProgress, PasswordReset, PersonEntry, ProjectInviteLimits, ProjectInvitePerson, Proof, RemovalPreview, RemovalStarted, RemovalState, TwoFactorChange, TwoFactorSaved } from './types'
 
 export const accountKeys = {
@@ -19,7 +20,7 @@ export const setProjectInviteLimits = (limits: { accounts?: number; perHour?: nu
   api.put<{ accounts: number; perHour: number }>('/admin/project-invites', limits).then((r) => r.data)
 
 export const setOwnInviteAccounts = (id: string, accounts: number | null): Promise<ProjectInvitePerson> =>
-  api.put<ProjectInvitePerson>(`/admin/people/${encodeURIComponent(id)}/project-invites`, { accounts }).then((r) => r.data)
+  api.put<ProjectInvitePerson>(apiPath`/admin/people/${id}/project-invites`, { accounts }).then((r) => r.data)
 
 export const listInvites = (): Promise<Invite[]> =>
   api.get<Invite[]>('/admin/invites').then((r) => r.data)
@@ -40,10 +41,10 @@ export const listPeople = (): Promise<PersonEntry[]> =>
   api.get<{ people: PersonEntry[] }>('/admin/people').then((r) => r.data.people)
 
 export const getPersonRemoval = (id: string): Promise<RemovalPreview> =>
-  api.get<RemovalPreview>(`/admin/people/${encodeURIComponent(id)}/removal`).then((r) => r.data)
+  api.get<RemovalPreview>(apiPath`/admin/people/${id}/removal`).then((r) => r.data)
 
 export const removePerson = (id: string, confirm: string): Promise<RemovalState> =>
-  api.delete<{ state: RemovalState }>(`/admin/people/${encodeURIComponent(id)}`, { data: { confirm } }).then((r) => r.data.state)
+  api.delete<{ state: RemovalState }>(apiPath`/admin/people/${id}`, { data: { confirm } }).then((r) => r.data.state)
 
 export const listSessions = (): Promise<SessionListed[]> =>
   api.get<{ sessions: SessionListed[] }>('/auth/sessions').then((r) => r.data.sessions)
