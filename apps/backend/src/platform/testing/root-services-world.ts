@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { composeCommand, localCommands } from '@koala/provision';
-import { throwawayLabels } from '@koala/provision/testing';
+import { localCommands } from '@koala/provision';
+import { containersOn, throwawayLabels } from '@koala/provision/testing';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { ROOT_CADDY_FOLDERS, ROOT_CADDY_MOUNTS, ROOT_CADDYFILE_INSIDE } from '@koala/environments/caddy';
 import { runCaddyFolder } from '@koala/environments/testing';
@@ -109,10 +109,7 @@ export async function rootServicesWorld(options: RootServicesOptions = {}): Prom
     places.headscale.files.push(override('headscale-policy', `services:\n  headscale:\n    volumes: !override [${held(config, '/etc/headscale', { relabel: true })}, "headscale-data:/var/lib/headscale"]\n`));
   }
   const down = async (): Promise<void> => {
-    const commands = localCommands(process.env);
-    for (const files of [places.temporal.files, places.mongo.files, places.headscale.files, places.registry.files, places.caddy.files]) {
-      await commands.run(composeCommand({ program, files, project: places.project }, ['down', '-v', '--remove-orphans']), { line: () => undefined });
-    }
+    await containersOn(localCommands(process.env)).removeProject(places.project);
     rmSync(folder, { recursive: true, force: true });
     rmSync(caddyFolder, { recursive: true, force: true });
   };

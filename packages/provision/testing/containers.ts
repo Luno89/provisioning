@@ -75,6 +75,8 @@ export interface Containers {
 
 const quiet: Progress = { line: () => undefined };
 
+const STILL_ENDING = /did not receive an exit event/;
+
 const MEMORY_UNITS: Readonly<Record<string, number>> = {
   B: 1, KiB: 1024, MiB: 1024 ** 2, GiB: 1024 ** 3, TiB: 1024 ** 4, kB: 1000, KB: 1000, MB: 1000 ** 2, GB: 1000 ** 3, TB: 1000 ** 4,
 };
@@ -92,12 +94,18 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
   const docker = async (args: readonly string[], options: { accept?: number[]; stdin?: string; env?: Readonly<Record<string, string>>; said?: Progress } = {}) =>
     commands.run({ command: 'docker', args: [...args], ...(options.accept ? { accept: options.accept } : {}), ...(options.stdin !== undefined ? { stdin: options.stdin } : {}), ...(options.env ? { env: options.env } : {}) }, options.said ?? progress);
   const said = async (args: readonly string[]): Promise<string> => (await docker(args)).stdout.trim();
-  const goneAfter = async (args: readonly string[], name: string, stillThere: () => Promise<boolean>): Promise<boolean> => {
+  const answered = async (args: readonly string[]): Promise<{ ok: boolean; said: string }> => {
     const told: string[] = [];
     const ran = await docker(args, { accept: [0, 1], said: { line: (line) => { told.push(line); } } });
-    if (ran.code === 0) return true;
-    if (await stillThere()) throw new Error(`docker ${args.join(' ')} failed and ${name} is still there: ${told.join('\n').trim()}`);
+    return { ok: ran.code === 0, said: told.join('\n').trim() };
+  };
+  const refusedUnlessGone = async (args: readonly string[], name: string, said: string, stillThere: () => Promise<boolean>): Promise<false> => {
+    if (await stillThere()) throw new Error(`docker ${args.join(' ')} failed and ${name} is still there: ${said}`);
     return false;
+  };
+  const goneAfter = async (args: readonly string[], name: string, stillThere: () => Promise<boolean>): Promise<boolean> => {
+    const ran = await answered(args);
+    return ran.ok || refusedUnlessGone(args, name, ran.said, stillThere);
   };
 
   const containers: Containers = {
@@ -127,7 +135,10 @@ export function containersOn(commands: CommandRunner, progress: Progress = quiet
     async remove(name) {
       if (!await containers.status(name)) return;
       const stillThere = async () => (await containers.status(name)) !== undefined;
-      if (!await goneAfter(['stop', '--signal', 'KILL', '--timeout', '-1', name], name, stillThere)) return;
+      const stop = ['stop', '--signal', 'KILL', '--timeout', '-1', name];
+      const stopped = await answered(stop);
+      const ended = stopped.ok || (STILL_ENDING.test(stopped.said) ? await goneAfter(['wait', name], name, stillThere) : await refusedUnlessGone(stop, name, stopped.said, stillThere));
+      if (!ended) return;
       await goneAfter(['rm', '--volumes', name], name, stillThere);
     },
     exec: async (name, command, options = {}) => (await docker([

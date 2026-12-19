@@ -5,18 +5,18 @@ import { join, resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { memoryReporter } from '../testing/memory-reporter.js';
-import { composeCommand, composeStep, type ComposeProject } from './compose.js';
+import { containersOn } from '../testing/containers.js';
+import { composeStep, type ComposeProject } from './compose.js';
 import { localCommands } from './local-commands.js';
 import { runSteps, StepFailed, type StepState } from './steps.js';
 
 const COMPOSE = resolve(import.meta.dirname, '../../../bin/docker-compose');
 const commands = localCommands(process.env);
-const quiet = { line: () => undefined };
-const made: { compose: ComposeProject; folder: string }[] = [];
+const made: { project: string; folder: string }[] = [];
 
 afterEach(async () => {
-  for (const { compose, folder } of made.splice(0)) {
-    await commands.run(composeCommand(compose, ['down', '-v', '--remove-orphans']), quiet);
+  for (const { project, folder } of made.splice(0)) {
+    await containersOn(commands).removeProject(project);
     rmSync(folder, { recursive: true, force: true });
   }
 });
@@ -25,9 +25,9 @@ function project(services: string): ComposeProject {
   const folder = mkdtempSync(join(tmpdir(), 'koala-compose-'));
   const file = join(folder, 'compose.yml');
   writeFileSync(file, `services:\n${services}`);
-  const compose: ComposeProject = { program: [COMPOSE], files: [file], project: `koala-provision-${randomUUID().slice(0, 8)}` };
-  made.push({ compose, folder });
-  return compose;
+  const name = `koala-provision-${randomUUID().slice(0, 8)}`;
+  made.push({ project: name, folder });
+  return { program: [COMPOSE], files: [file], project: name };
 }
 
 const served = (port: number, said = 'up'): string => [
