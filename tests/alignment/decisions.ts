@@ -1443,4 +1443,11 @@ export const DECISIONS: Decision[] = [
     words: [{ at: '2026-11-02', text: 'if we have flaky tests we have flaky code' }],
     reading: 'A test that fails now and then is a fault in the code: it gets its audit and a code fix, never a rerun, a longer limit or fewer workers.',
   },
+  {
+    id: 'root-is-an-es-module-package',
+    subject: 'Whether the repository root runs as CommonJS',
+    terms: ['Symbol.for', 'CommonJS', '"type": "module"'],
+    words: [{ at: '2026-12-19T17:09', text: 'I mean having to do Symbol.for is not maintable, so yeah' }],
+    reading: 'The repository root is an ES module package like every workspace, so a root file and the workspace modules it loads share one copy of each module, and no state is kept on globalThis to survive a second copy.',
+  },
 ];

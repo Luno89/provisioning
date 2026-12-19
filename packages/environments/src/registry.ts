@@ -17,20 +17,16 @@ export type Description = (place: Record<string, string>) => RemovableWhenAbsent
 
 interface Registered { describe: Description; module?: string }
 
-const DESCRIPTIONS = Symbol.for('koala.descriptions');
-
-type Holder = Record<typeof DESCRIPTIONS, Map<string, Registered> | undefined>;
-
-const descriptions = (): Map<string, Registered> => ((globalThis as unknown as Holder)[DESCRIPTIONS] ??= new Map<string, Registered>());
+const descriptions = new Map<string, Registered>();
 
 export function registerDescription(id: string, describe: Description, module?: string): void {
-  const known = descriptions().get(id);
+  const known = descriptions.get(id);
   if (known && (known.describe === describe || (module !== undefined && known.module === module))) return;
   if (known) throw new Error(`a description ${id} is registered already; each description is registered once`);
-  descriptions().set(id, module === undefined ? { describe } : { describe, module });
+  descriptions.set(id, module === undefined ? { describe } : { describe, module });
 }
 
-export const descriptionOf = (id: string): Description | undefined => descriptions().get(id)?.describe;
+export const descriptionOf = (id: string): Description | undefined => descriptions.get(id)?.describe;
 
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
