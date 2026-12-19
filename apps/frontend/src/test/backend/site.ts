@@ -255,10 +255,11 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
     const person = { id: `person-${(people += 1)}`, email }
     await root.db.accounts.saveUser({ ...person, emailVerified: true, twoFactorEnabled: false, createdAt: new Date().toISOString() })
     const { instanceJar, landed } = await signInThroughRoot(root.url, origin, await throughRoot.signInAtRoot(person))
-    if (landed.status !== 403) throw new Error(`root let ${email} into someone else's instance: ${landed.status} at ${landed.url}`)
+    const sentTo = landed.headers.get('location')
+    if (landed.status !== 302 || !sentTo) throw new Error(`root let ${email} into someone else's instance: ${landed.status} at ${landed.url}`)
     const held = instanceJar.get(SESSION_ID_COOKIE)
     thePage().cookieJar.setCookieSync(held ? `${SESSION_ID_COOKIE}=${held}; Path=/; HttpOnly; SameSite=Lax` : `${SESSION_ID_COOKIE}=; Path=/; HttpOnly; Expires=Thu, 01 Jan 1970 00:00:00 GMT`, `${origin}/`)
-    return landed.text()
+    return sentTo
   }
 
   const signInAnother = async (email: string): Promise<SessionUser> => {

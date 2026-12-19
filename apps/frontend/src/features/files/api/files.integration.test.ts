@@ -137,7 +137,7 @@ describe('adding files, as the file browser sends them', () => {
 
 describe('another person\'s files, as the file browser asks for them', () => {
   it('is turned away at root and reaches none of the owner\'s projects, chats or links', async () => {
-    expect(await backend.turnedAway('second@koala.test')).toMatch(/belongs to someone else/)
+    expect(await backend.turnedAway('second@koala.test')).toBe(`${backend.rootUrl}/#/projects-on?refused=1`)
     await expect(listStoredFiles(shop, '')).rejects.toMatchObject({ response: { status: 401 } })
     await expect(listStoredFiles({ kind: 'conversation', conversationId: 'chat' }, '')).rejects.toMatchObject({ response: { status: 401 } })
     await expect(listStoredFiles({ kind: 'mine' }, '')).rejects.toMatchObject({ response: { status: 401 } })

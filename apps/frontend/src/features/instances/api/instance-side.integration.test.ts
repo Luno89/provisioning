@@ -119,7 +119,7 @@ describe('an instance\'s settings, as an instance asks root for them with its cr
   })
 
   it('turns someone who is not the instance\'s owner away at root, so they change none of its settings', async () => {
-    expect(await backend.turnedAway('second@koala.test')).toMatch(/belongs to someone else/)
+    expect(await backend.turnedAway('second@koala.test')).toBe(`${backend.rootUrl}/#/projects-on?refused=1`)
     await expect(changeInstanceUpdates({ auto: false })).rejects.toMatchObject({ response: { status: 401, data: { error: anyOf(String) } } })
     await expect(setNestedAddresses(true)).rejects.toMatchObject({ response: { status: 401 } })
     await expect(mutated(useSetInstanceWatch, true)).rejects.toMatchObject({ response: { status: 401 } })
