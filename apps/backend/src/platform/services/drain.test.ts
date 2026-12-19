@@ -97,6 +97,21 @@ describe('a backend told to stop in its pod', () => {
     expect(lines.filter((line) => line.includes('could not be read'))).toEqual(['[drain] the endpoints could not be read (forbidden), so it keeps serving and reads them again']);
   });
 
+  it('given no way to wait, still serves the full catch-up time once no service routes to it before answering with Connection: close', async () => {
+    const server = serverWith([0]);
+    let stopped = false;
+    const draining = drainThenStop({ place: POD, slices: async () => routedTo(false), server, log: vi.fn() }).then(() => { stopped = true; });
+
+    await vi.advanceTimersByTimeAsync(PROXIES_CATCH_UP_MS - 1);
+    expect(server.prependListener).not.toHaveBeenCalled();
+    expect(stopped).toBe(false);
+
+    await vi.advanceTimersByTimeAsync(1);
+    await draining;
+    expect(server.prependListener).toHaveBeenCalledTimes(1);
+    expect(server.close).toHaveBeenCalledTimes(1);
+  });
+
   it('does not close a server that already stopped listening, and counts an unreadable connection total as none left', async () => {
     const server = mock<Server>();
     (server as { listening: boolean }).listening = false;
