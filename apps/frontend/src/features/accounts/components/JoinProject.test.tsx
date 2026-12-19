@@ -32,6 +32,15 @@ describe('joining a project at root, from the emailed link', () => {
     forgetJoin()
   })
 
+  it('lets the invited address join after making its account with the invite, which spent it, and opens the project', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue({ ...ANN_INVITES_BO, state: 'used' })
+    vi.mocked(accountsApi.joinProject).mockResolvedValue({ instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop' })
+    renderJoin({ user: BO })
+    fireEvent.click(await screen.findByRole('button', { name: 'Join' }))
+    expect((await screen.findByRole('link', { name: 'Open Shop' })).getAttribute('href')).toBe(`${INSTANCE_GO_URL}?project=p1`)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
   it('names the project and who invited them, and to someone signed out offers to sign in or make their account, keeping the invite for after', async () => {
     vi.mocked(accountsApi.getInvitation).mockResolvedValue(ANN_INVITES_BO)
     const { onSignIn } = renderJoin()
@@ -62,15 +71,16 @@ describe('joining a project at root, from the emailed link', () => {
   })
 
   it('says an invite was used, expired or withdrawn, and to ask whoever sent it for a new one', async () => {
-    for (const [state, said] of [
-      ['used', 'This invite has already been used; ask whoever sent it for a new one. The projects you are on are on your home page.'],
-      ['expired', 'This invite has expired; ask whoever sent it for a new one.'],
-      ['withdrawn', 'This invite was withdrawn; ask whoever sent it for a new one.'],
+    for (const [state, said, viewer] of [
+      ['used', 'This invite has already been used; ask whoever sent it for a new one. The projects you are on are on your home page.', null],
+      ['used', 'This invite has already been used; ask whoever sent it for a new one. The projects you are on are on your home page.', { id: 'cy', email: 'cy@example.com' }],
+      ['expired', 'This invite has expired; ask whoever sent it for a new one.', BO],
+      ['withdrawn', 'This invite was withdrawn; ask whoever sent it for a new one.', BO],
     ] as const) {
       vi.mocked(accountsApi.getInvitation).mockResolvedValue({ ...ANN_INVITES_BO, state })
       const { unmount } = render(
         <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <JoinProject code={state} user={BO} onSignIn={vi.fn()} onSignOut={vi.fn()} />
+          <JoinProject code={state} user={viewer} onSignIn={vi.fn()} onSignOut={vi.fn()} />
         </QueryClientProvider>,
       )
       expect((await screen.findByRole('alert')).textContent).toBe(said)

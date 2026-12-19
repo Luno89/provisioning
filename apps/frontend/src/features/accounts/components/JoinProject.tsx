@@ -36,7 +36,8 @@ export function JoinProject({ code, user, onSignIn, onSignOut }: {
         <p className="text-[13px] text-slate-400">{invited.inviterEmail} invited {invited.email} to work on it with them.</p>
       </div>
     )
-    if (invited.state !== 'open') return <>{intro}<p role="alert" className="text-[13px] text-amber-200">{ENDED[invited.state]}</p></>
+    const spentOnTheirAccount = invited.state === 'used' && user !== null && sameAddress(invited.email, user.email)
+    if (invited.state !== 'open' && !spentOnTheirAccount) return <>{intro}<p role="alert" className="text-[13px] text-amber-200">{ENDED[invited.state]}</p></>
     if (join.data) return <>{intro}<a href={openProjectUrl(join.data.projectId)} className="inline-block rounded-md bg-[var(--leaf-stem)] px-3 py-1.5 text-[13px] font-medium text-white">Open {join.data.projectName}</a></>
     if (!user) {
       return (

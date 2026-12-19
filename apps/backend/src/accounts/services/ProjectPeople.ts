@@ -124,6 +124,10 @@ export class ProjectPeople {
 
   async join(code: string, person: { id: string; email: string }): Promise<PeopleOutcome<Joined>> {
     const invite = await this.deps.store.getInviteByCode(code);
+    const madeTheirAccount = invite?.usedBy === person.id && invite.makesAccount === true ? collaboratorInviteOf(invite) : undefined;
+    if (madeTheirAccount && (await this.deps.store.projectMembers(madeTheirAccount)).some((member) => member.personId === person.id)) {
+      return { ok: true, value: { instanceId: madeTheirAccount.instanceId, projectId: madeTheirAccount.projectId, projectName: madeTheirAccount.name } };
+    }
     const at = this.now();
     const refused = joinRefusal(invite, person.email, at);
     if (refused) return { ok: false, status: invite ? STATE_STATUS[invitationState(invite, at)] : 404, error: refused };

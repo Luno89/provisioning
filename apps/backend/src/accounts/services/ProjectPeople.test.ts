@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { joinCodeIn as linkIn, peopleAtRoot } from '../testing/project-people.js';
+import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
 
 const now = new Date('2026-12-18T12:00:00.000Z');
 const shop = { instanceId: 'inst-ann', ownerId: 'ann', projectId: 'p1', projectName: 'Shop' };
@@ -79,6 +80,27 @@ describe('joining a project', () => {
     expect(await people.projectsOf('bo')).toMatchObject([{ instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann' }]);
     expect((await people.peopleOf('inst-ann', 'p1')).members).toEqual([{ personId: 'bo', email: 'bo@example.com', joinedAt: now.toISOString() }]);
     expect(changes).toHaveLength(2);
+  });
+
+  it('lets whoever made their account with the invite join with it after, telling nobody twice, and refuses anyone else it', async () => {
+    const { people, sent, changes, db } = await setUp();
+    await people.invite({ ...shop, email: 'bo@example.com' });
+    const code = linkIn(sent[0]!.message.text);
+    expect(await db.accounts.claimInviteByHash(inviteCodeHash(code), 'bo', now.toISOString())).toBe(true);
+    const told = changes.length;
+    expect(await people.join(code, { id: 'bo', email: 'bo@example.com' })).toEqual({ ok: true, value: { instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop' } });
+    expect(changes).toHaveLength(told);
+    expect(await people.join(code, { id: 'bo-again', email: 'bo@example.com' })).toEqual({ ok: false, status: 410, error: 'This invite has already been used; ask whoever sent it for a new one' });
+    expect(await people.remove('inst-ann', 'p1', 'bo')).toMatchObject({ ok: true });
+    expect(await people.join(code, { id: 'bo', email: 'bo@example.com' })).toEqual({ ok: false, status: 410, error: 'This invite has already been used; ask whoever sent it for a new one' });
+  });
+
+  it('refuses a second join with an invite that was spent joining, not making the account', async () => {
+    const { people, sent } = await setUp();
+    await people.invite({ ...shop, email: 'bo@example.com' });
+    const code = linkIn(sent[0]!.message.text);
+    expect(await people.join(code, { id: 'bo', email: 'bo@example.com' })).toMatchObject({ ok: true });
+    expect(await people.join(code, { id: 'bo', email: 'bo@example.com' })).toEqual({ ok: false, status: 410, error: 'This invite has already been used; ask whoever sent it for a new one' });
   });
 
   it('refuses another address, and a code that names no invite', async () => {

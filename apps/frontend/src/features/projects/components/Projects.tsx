@@ -197,6 +197,7 @@ export function Projects({ clusters }: {
     const scope = open.kind === 'tree' ? { treeId: open.id } : { projectId: open.id }
     const tabs = uses ? OWNERS_TABS : COLLABORATORS_TABS
     const page = tabs.some(([id]) => id === open.page) ? open.page : undefined
+    const refusedTab = open.page && !page ? OWNERS_TABS.find(([id]) => id === open.page)?.[1] : undefined
     return (
       <div className="h-full min-h-0 flex flex-col p-3">
         <div className="shrink-0 flex items-center gap-4 mb-3">
@@ -225,6 +226,11 @@ export function Projects({ clusters }: {
           </div>
         </div>
         <ProjectDeletions />
+        {refusedTab && (
+          <div role="status" className="shrink-0 mb-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
+            {refusedTab} are only for this project&apos;s owner; here are its board and files.
+          </div>
+        )}
         {open.kind === 'project' && <RestoredNotice projectId={open.id} />}
         <WorkspaceErrorBoundary onBack={closeEntity}>
           <Suspense fallback={<div className="text-slate-400 text-sm py-10 text-center">Loading…</div>}>

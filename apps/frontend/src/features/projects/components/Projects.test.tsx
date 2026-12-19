@@ -92,10 +92,16 @@ describe('a collaborator on a project', () => {
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Board', 'Files'])
     unmount()
 
-    window.location.hash = '#/projects/tree/tree-1/settings'
-    renderProjects()
-    expect(await screen.findByText('Board for tree:tree-1')).toBeInTheDocument()
-    expect(screen.queryByTestId('settings')).toBeNull()
+    expect(screen.queryByRole('status')).toBeNull()
+
+    for (const [page, said] of [['settings', 'Settings'], ['releases', 'Releases']] as const) {
+      window.location.hash = `#/projects/tree/tree-1/${page}`
+      const shown = renderProjects()
+      expect(await screen.findByText('Board for tree:tree-1')).toBeInTheDocument()
+      expect(screen.queryByTestId(page)).toBeNull()
+      expect(screen.getByRole('status')).toHaveTextContent(`${said} are only for this project's owner; here are its board and files.`)
+      shown.unmount()
+    }
   })
 
   it('lists the projects without offering to make one or showing deleted ones', async () => {

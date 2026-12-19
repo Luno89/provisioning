@@ -134,8 +134,10 @@ export function RootLayout() {
   const projectsOnly = onKoala && !can('use');
   const inProjects = location.pathname === '/projects' || location.pathname.startsWith('/projects/');
   useEffect(() => {
-    if (projectsOnly && !inProjects) void navigate({ to: '/projects', replace: true });
-  }, [projectsOnly, inProjects, navigate]);
+    if (!projectsOnly || inProjects) return;
+    if (location.pathname !== '/') pushNotification({ type: 'info', message: `${location.pathname} is only for this Koala's owner; here are the projects you are on.` });
+    void navigate({ to: '/projects', replace: true });
+  }, [projectsOnly, inProjects, navigate, location.pathname, pushNotification]);
   const { data: clusters = [] } = useQuery({ queryKey: clusterKeys.list(), queryFn: listClusters, refetchInterval: 3000, enabled: tenant });
   const { data: deployments = [] } = useQuery({ queryKey: deploymentKeys.list(), queryFn: listDeployments, enabled: tenant });
   const { data: providers = [] } = useQuery({ queryKey: credentialKeys.list(), queryFn: listProviders, enabled: tenant });

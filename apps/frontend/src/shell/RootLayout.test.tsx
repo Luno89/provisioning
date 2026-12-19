@@ -326,6 +326,7 @@ describe('a collaborator on the owner\'s Koala', () => {
     show();
     act(() => { router.history.push('/infrastructure'); });
     await waitFor(() => expect(router.state.location.pathname).toBe('/projects'));
+    expect(await screen.findByText('/infrastructure is only for this Koala\'s owner; here are the projects you are on.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Infrastructure/ })).toBeNull();
     expect(clustersApi.listClusters).not.toHaveBeenCalled();
     expect(deploymentsApi.listDeployments).not.toHaveBeenCalled();
@@ -333,6 +334,14 @@ describe('a collaborator on the owner\'s Koala', () => {
     act(() => { router.history.push('/projects/tree/t1'); });
     await waitFor(() => expect(router.state.location.pathname).toBe('/projects/tree/t1'));
     act(() => { router.history.push('/'); });
+  });
+
+  it('lands on the projects from the front page without being told anything was refused', async () => {
+    useShellStore.setState({ notifications: [] });
+    show();
+    act(() => { router.history.push('/'); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects'));
+    expect(useShellStore.getState().notifications).toEqual([]);
   });
 });
 
