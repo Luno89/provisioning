@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { io, type Socket } from 'socket.io-client'
 import { SOCKET_URL } from '../../../api/client'
-import { tryAgainAfter, tryAgainAfterRefusal, UNCHECKED_RETRY_MS } from '../lib/socket-reconnect'
+import { reconnectsAfterRefusal, tryAgainAfter, tryAgainAfterRefusal } from '../lib/socket-reconnect'
 
 let shared: Socket | null = null
 const reconnectedListeners = new Set<() => void>()
@@ -9,7 +9,7 @@ const reconnectedListeners = new Set<() => void>()
 const opened = (): Socket => {
   const socket = io(SOCKET_URL, { withCredentials: true, autoConnect: false })
   socket.on('disconnect', (reason: string) => { if (tryAgainAfter(reason)) socket.connect() })
-  socket.on('connect_error', (err: unknown) => { if (tryAgainAfterRefusal(err)) setTimeout(() => { socket.connect() }, UNCHECKED_RETRY_MS) })
+  reconnectsAfterRefusal(socket)
   return socket
 }
 

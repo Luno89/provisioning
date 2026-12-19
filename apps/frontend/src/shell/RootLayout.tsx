@@ -13,7 +13,7 @@ import { AppDashboard } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
 import { useCan, useShellStore, startHistorySync } from '../features/platform';
-import { askedWhoIsSignedIn, disconnectShared, heardChange, onReconnected, onRefused, pauseShared, reconnectSocket, signOut, useSocketEvent } from '../features/platform';
+import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSocketEvent } from '../features/platform';
 import { againAsked, getMe, logout, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
@@ -32,8 +32,6 @@ const TOAST_TONE: Record<ToastKind, { border: string; icon: string }> = {
   info: { border: 'border-sky-500', icon: 'text-sky-400' },
   error: { border: 'border-rose-500', icon: 'text-rose-400' },
 };
-
-const ME_RETRY_MS = 2000;
 
 export function RootLayout() {
   const queryClient = useQueryClient();
@@ -68,25 +66,21 @@ export function RootLayout() {
     if (user) reconnectSocket();
   }, [user]);
 
-  useEffect(() => onReconnected(() => { void heardChange(queryClient); }), [queryClient]);
+  useAskedAgainOnState();
 
   useEffect(() => onRefused(() => { void askedWhoIsSignedIn(getMe, () => setUser(null)); }), [setUser]);
 
-  useEffect(() => {
-    let stopped = false;
-    let retry: ReturnType<typeof setTimeout> | undefined;
-    const ask = () => {
-      getMe()
-        .then((data) => {
-          if (stopped) return;
-          if (data) setUser(data);
-          setAuthLoading(false);
-        })
-        .catch(() => { if (!stopped) retry = setTimeout(ask, ME_RETRY_MS); });
-    };
-    ask();
-    return () => { stopped = true; if (retry) clearTimeout(retry); };
-  }, [setUser, setAuthLoading]);
+  const [whoAsked, setWhoAsked] = useState(0);
+  const [whoFailed, setWhoFailed] = useState<string | undefined>(undefined);
+
+  useEffect(() => askWhoIsSignedIn(getMe, {
+    answered: (data) => {
+      setWhoFailed(undefined);
+      if (data) setUser(data);
+      setAuthLoading(false);
+    },
+    failed: (err) => { setWhoFailed(errorMessage(err)); },
+  }), [setUser, setAuthLoading, whoAsked]);
 
   const handleLogout = async () => {
     try {
@@ -259,6 +253,20 @@ export function RootLayout() {
     const signIn = safeHref(signInUrl.data);
     if (signIn) window.location.assign(signIn);
   };
+
+  if (whoFailed !== undefined) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans p-6">
+        <div className="max-w-md space-y-4 text-center">
+          <AlertTriangle className="mx-auto w-8 h-8 text-amber-400" />
+          <p role="alert" className="text-sm">Koala could not tell who is signed in: {whoFailed}</p>
+          <div className="flex justify-center">
+            <button type="button" onClick={() => { setWhoFailed(undefined); setWhoAsked((asked) => asked + 1); }} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Try again</button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!authLoading && !user && joining && signInUrl.data) {
     return <JoinProject code={joining} user={null} onSignIn={signInAtRoot} onSignOut={() => void handleLogout()} />;

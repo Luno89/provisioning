@@ -77,10 +77,12 @@ describe('the machine\'s engine worker follows the payload key it is given', () 
     const settings = async () => ({ ring: { current: 'a'.repeat(64) } });
     const fire = async () => { const next = pending.shift()!; next.then(); await new Promise((resolve) => setImmediate(resolve)); return next.ms; };
 
+    const within = (most: number) => pending.length === 1 && pending[0]!.ms >= most / 2 && pending[0]!.ms <= most;
+
     await host.connected(settings);
-    expect(pending.map((entry) => entry.ms)).toEqual([5_000]);
-    expect(await fire()).toBe(5_000);
-    expect(pending.map((entry) => entry.ms)).toEqual([10_000]);
+    expect(within(5_000)).toBe(true);
+    await fire();
+    expect(within(10_000)).toBe(true);
     refuse = false;
     await fire();
     expect(started).toHaveLength(1);
@@ -89,7 +91,7 @@ describe('the machine\'s engine worker follows the payload key it is given', () 
     now += 120_000;
     started[0]!.end();
     await new Promise((resolve) => setImmediate(resolve));
-    expect(pending.map((entry) => entry.ms)).toEqual([5_000]);
+    expect(within(5_000)).toBe(true);
     await fire();
     expect(started).toHaveLength(2);
 
@@ -160,7 +162,8 @@ describe('the machine\'s engine worker follows the payload key it is given', () 
       next.then();
       await new Promise((resolve) => setImmediate(resolve));
     }
-    expect(waits).toEqual([5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000]);
+    const steps = [5_000, 10_000, 20_000, 40_000, 60_000, 60_000, 60_000];
+    expect(waits.every((wait, at) => wait >= steps[at]! / 2 && wait <= steps[at]!)).toBe(true);
   });
 });
 
@@ -202,7 +205,7 @@ describe('a Temporal worker as the host runs it', () => {
     await host.connected(async () => ({ ring: { current: 'a'.repeat(64) } }));
     workers[0]!.fail();
     await new Promise((resolve) => setImmediate(resolve));
-    expect(lines).toEqual(['the engine worker stopped: its Temporal worker failed and could not finish stopping', 'the engine worker starts again in 5s']);
+    expect(lines).toEqual(['the engine worker stopped: its Temporal worker failed and could not finish stopping', 'the engine worker starts again within 5s']);
     expect(host.fingerprint).toBeUndefined();
     pending.shift()!.then();
     await new Promise((resolve) => setImmediate(resolve));

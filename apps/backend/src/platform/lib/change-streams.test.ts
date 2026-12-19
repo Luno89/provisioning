@@ -44,9 +44,9 @@ describe('following writes to a collection', () => {
     streams[0]!.emit('error', new Error('connection reset'));
     expect(streams[0]!.closed).toBe(1);
     expect(warn).toHaveBeenCalledWith('[change-streams] following deployments stopped (connection reset); opening it again in 1 s');
-    await vi.advanceTimersByTimeAsync(999);
+    await vi.advanceTimersByTimeAsync(499);
     expect(opened).toHaveLength(1);
-    await vi.advanceTimersByTimeAsync(1);
+    await vi.advanceTimersByTimeAsync(501);
     expect(opened[1]).toMatchObject({ options: { fullDocument: 'required', startAfter: { _data: 't1' } } });
 
     await watching.close();

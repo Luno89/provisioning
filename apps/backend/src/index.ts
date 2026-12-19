@@ -68,6 +68,7 @@ import { stopBackend } from './platform/wiring/shutdown.js';
 import { openRoutesOf } from './open-routes.js';
 import { appsToName } from './projects/index.js';
 import { socketsEndAfterSessions } from './platform/wiring/revocation-sockets.js';
+import { socketsHearDependencies } from './platform/wiring/dependency-sockets.js';
 
 const startsHere = process.env.NODE_ENV !== 'test';
 if (startsHere) dotenv.config({ quiet: true });
@@ -380,6 +381,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   }));
 
   const signedInSockets = wireSockets({ io, db, role, payloadBlobs: sharedPayloadBlobs(), sessionSockets, payloadKey: keys.payload, dataKey: keys.data, auth, machines: machineService, machineTokens: signsInThroughRoot(role.role) ? rootSignIn : undefined, machineClusters, clusters: clusterService, apps: appService, telemetry: machineTelemetry({ sink: () => telemetrySink }), machineTemporal, runs: { life: runLifeVia(() => getTemporalClient(), dependencies), closed: runClosedVia(() => getTemporalClient(), dependencies) } });
+  socketsHearDependencies(io, dependencies);
 
   const signInWith = settings.root ? settings.root.signIn : { providers: [], problems: [] };
   const signInReturn = settings.root ? settings.root.signInReturn : {};

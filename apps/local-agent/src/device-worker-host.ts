@@ -100,8 +100,8 @@ export class DeviceWorkerHost {
 
   private retryLater(): void {
     if (this.stopped || this.paused || this.cancelRetry || !this.settingsOf) return;
+    this.log(`the engine worker starts again within ${this.wait.seconds}s`);
     const delay = this.wait.take();
-    this.log(`the engine worker starts again in ${Math.round(delay / 1000)}s`);
     this.cancelRetry = this.after(delay, () => {
       this.cancelRetry = undefined;
       if (!this.stopped && !this.paused && !this.current && this.settingsOf) void this.connected(this.settingsOf);

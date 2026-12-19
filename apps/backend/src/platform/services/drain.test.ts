@@ -87,10 +87,10 @@ describe('a backend told to stop in its pod', () => {
     const answers: Array<() => unknown> = [() => { throw new Error('forbidden'); }, () => { throw new Error('forbidden'); }, () => routedTo(false)];
     const slices = vi.fn(async () => answers.shift()!());
     const drained = drainThenStop({ place: POD, slices: slices as never, server, log: (line) => lines.push(line), wait });
-    await vi.advanceTimersByTimeAsync(4_999);
+    await vi.advanceTimersByTimeAsync(2_499);
     expect(slices).toHaveBeenCalledTimes(1);
     expect(wait).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1 + 10_000);
+    await vi.advanceTimersByTimeAsync(2_501 + 10_000);
     await drained;
     expect(slices).toHaveBeenCalledTimes(3);
     expect(wait).toHaveBeenCalledTimes(1);

@@ -19,6 +19,7 @@ function askedAgain() {
   const again: Reopening = {
     get seconds() { return 5; },
     take: () => 5000,
+    atLeast: () => { throw new Error('Temporal\'s setup is never asked to wait a time it was given'); },
     later: () => { throw new Error('the wait is asked again through after()'); },
     after: async () => { times += 1; },
     reset: () => undefined,

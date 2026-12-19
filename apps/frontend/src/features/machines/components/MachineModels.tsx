@@ -20,7 +20,6 @@ export default function MachineModels({ device }: { device: LocalAgentDevice }) 
     queryKey: localAgentKeys.models(device.id),
     queryFn: () => listMachineModels(device.id),
     enabled: device.online,
-    retry: false,
   });
 
   const remove = useMutation({

@@ -195,6 +195,17 @@ describe('where a signed-out person goes', () => {
     stood.restore();
   });
 
+  it('says at once why it cannot tell who is signed in when the server failed, asks no more by itself, and asks again when the person says so', async () => {
+    vi.mocked(authApi.getMe).mockRejectedValue(Object.assign(new Error('Request failed with status code 500'), { response: { status: 500, data: { error: 'the session store did not answer', errorId: 'e-7' } } }));
+    show();
+    expect(await screen.findByText('Koala could not tell who is signed in: the session store did not answer (error id e-7)')).toBeInTheDocument();
+    expect(authApi.getMe).toHaveBeenCalledOnce();
+    vi.mocked(authApi.getMe).mockResolvedValue(null);
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(START));
+    expect(authApi.getMe).toHaveBeenCalledTimes(2);
+  });
+
   it('goes to the sign-in place when no sign-in is waiting for it', async () => {
     window.history.replaceState({}, '', '/');
     show();

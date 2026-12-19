@@ -1,6 +1,6 @@
 import { AssertionError } from 'node:assert';
 import { describe, expect, expectTypeOf, it } from 'vitest';
-import { pacedBy, untilFound, Waiting, waiting, type Pace } from './probed.js';
+import { pacedBy, PROBE_FIRST_MS, PROBE_MOST_MS, untilFound, Waiting, waiting, type Pace } from './probed.js';
 import { Hopeless, type Listener, type Source } from './until.js';
 
 const paused: number[] = [];
@@ -76,8 +76,8 @@ describe('waiting on something that cannot tell, by looking at it', () => {
     let looks = 0;
     expect(await untilFound('a slow thing', async () => { looks += 1; return looks > 30 ? 'there' : waiting('not there'); }, undefined, { pace: instant() })).toBe('there');
     expect(paused).toHaveLength(30);
-    expect(paused[0]).toBeLessThan(paused.at(-1)!);
-    expect([...paused].sort((a, b) => a - b)).toEqual(paused);
+    const steps = paused.map((_pause, at) => Math.min(PROBE_FIRST_MS * 2 ** at, PROBE_MOST_MS));
+    expect(paused.every((pause, at) => pause >= steps[at]! / 2 && pause <= steps[at]!)).toBe(true);
   });
 
   it('lets the event loop run between looks even when its pause ends at once, so a test\'s time limit can stop a wait that never ends instead of it spinning until memory runs out', async () => {
