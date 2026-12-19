@@ -3,11 +3,16 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ModelSelector from './ModelSelector'
 import * as modelsApi from '../../api'
+import * as machinesApi from '../../../machines/api'
 
 vi.mock('../../api', async (orig) => ({
   ...(await orig<typeof modelsApi>()),
   listModels: vi.fn(),
   useDefaultModel: vi.fn(),
+}))
+vi.mock('../../../machines/api', async (orig) => ({
+  ...(await orig<typeof machinesApi>()),
+  useLocalAgentDevices: vi.fn(() => ({ data: [] })),
 }))
 
 const mockModels: modelsApi.ModelProvider[] = [
@@ -44,6 +49,7 @@ describe('ModelSelector popover', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(modelsApi.listModels).mockResolvedValue(mockModels)
+    vi.mocked(machinesApi.useLocalAgentDevices).mockReturnValue({ data: [] } as unknown as ReturnType<typeof machinesApi.useLocalAgentDevices>)
     vi.mocked(modelsApi.useDefaultModel).mockReturnValue({
       data: { defaultModelId: 'tabby-local', globalModelOverride: false },
     } as never)
@@ -117,6 +123,29 @@ describe('ModelSelector popover', () => {
     const gateway = screen.getByRole('button', { name: 'Model' })
     await waitFor(() => expect(gateway).toHaveTextContent('GPT-4o · gpt-4oOpenAI'))
     expect(gateway.querySelector('.lucide-globe')).not.toBeNull()
+  })
+
+  it('says where a model comes from when there is none, by the pages\' own names', async () => {
+    vi.mocked(modelsApi.listModels).mockResolvedValue([])
+    renderSelector({ machines: true })
+    fireEvent.click(screen.getByRole('button'))
+    expect(await screen.findByText('No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.')).toBeInTheDocument()
+  })
+
+  it('does not say there are no models when your machines offer some', async () => {
+    vi.mocked(modelsApi.listModels).mockResolvedValue([])
+    vi.mocked(machinesApi.useLocalAgentDevices).mockReturnValue({ data: [{
+      id: 'd1', name: 'desk', rootDir: '/home/me/koala', createdAt: 't', online: true, manualAgents: [],
+      agents: [{ id: 'claude-code', title: 'Claude Code', state: 'ready', source: 'found' }],
+    }] } as unknown as ReturnType<typeof machinesApi.useLocalAgentDevices>)
+    renderSelector({ machines: true })
+    fireEvent.click(screen.getByRole('button'))
+    expect(await screen.findByText('desk')).toBeInTheDocument()
+    await waitFor(() => expect(vi.mocked(modelsApi.listModels)).toHaveBeenCalled())
+    expect(screen.queryByText(/^No models/)).toBeNull()
+    fireEvent.change(screen.getByPlaceholderText(/Search models/i), { target: { value: 'claude' } })
+    expect(screen.getByText('Claude Code')).toBeInTheDocument()
+    expect(screen.queryByText(/^No models/)).toBeNull()
   })
 
   it('allows selecting Account Default (empty value)', () => {

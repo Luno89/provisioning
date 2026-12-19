@@ -274,7 +274,7 @@ function Picker({
 
         {offered === 0 && unconfigured.length === 0 && (
           <p className="text-[11px] text-amber-400/80 px-3 py-4">
-            No models connected — add one in Cloud Accounts.
+            No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
           </p>
         )}
         {offered > 0 && matchCount === 0 && (
