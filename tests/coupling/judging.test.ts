@@ -55,7 +55,7 @@ describe('the runs staged since the last judging', () => {
   const running = (owner: { pid: number; started: string }): boolean => owner.pid === LIVE.pid && owner.started === LIVE.started;
   const ranSave = (folder: string, name: string, test: string): void =>
     writeRan(join(folder, name), { testFile: test, files: { [SAVE]: [ran(1, 'save')] }, hashes: { [SAVE]: 's1', [test]: 't1' } });
-  const ended = (folder: string, at: string, results: Record<string, string>): void => writeFileSync(join(folder, RUN_ENDED), JSON.stringify({ at, results }));
+  const ended = (folder: string, at: string, results: Record<string, string>, hashes: Record<string, string> = {}): void => writeFileSync(join(folder, RUN_ENDED), JSON.stringify({ at, results, hashes }));
   const aRun = (staged: string, tag: string): string => { const folder = join(staged, tag); mkdirSync(folder, { recursive: true }); return folder; };
   const kept = (store: string) => proofsIn(store).map(({ test, at, passed, files }) => ({ test, at, passed, files })).sort((a, b) => a.test.localeCompare(b.test));
   const aStaging = (tests: readonly string[]): { staged: string; store: string; first: string } => {
@@ -99,6 +99,21 @@ describe('the runs staged since the last judging', () => {
       { test: 'store.test.ts', at: killedAt, passed: false, files: { [SAVE]: 's1' } },
     ]);
     expect([existsSync(first), existsSync(second), existsSync(going), existsSync(killed)]).toEqual([false, false, true, false]);
+  });
+
+  it('keeps each run with the content of its test file as its run ended it, so a file that failed before running anything is tied to the content that failed, and a run that never ended with what its parts say', () => {
+    const place = aPlace();
+    const staged = join(place, 'staged');
+    const store = join(place, 'proofs');
+    const first = aRun(staged, 'r1');
+    ranSave(first, 'save.json', 'save.test.ts');
+    ended(first, '2026-12-13T09:00:00.000Z', { 'save.test.ts': 'passed', 'unwritten.test.ts': 'failed' }, { 'save.test.ts': 't2', 'unwritten.test.ts': 'u1' });
+    const killed = aRun(staged, runTag({ pid: 202, started: '7' }));
+    ranSave(killed, 'store.json', 'store.test.ts');
+
+    foldStaged(staged, store, graph, NOW, running);
+
+    expect(proofsIn(store).map(({ test, testHash }) => [test, testHash]).sort()).toEqual([['save.test.ts', 't2'], ['store.test.ts', 't1'], ['unwritten.test.ts', 'u1']]);
   });
 
   it('says by name each run that never ended and why, apart from the runs still going and the test files a stopped run left unsaid', () => {

@@ -10,6 +10,7 @@ export const COLLECTION_OFF = 'off';
 export const RUN_TAG = 'COUPLING_RUN';
 export const RUN_ENDED = 'run-ended';
 export const LOCKS = 'locks';
+export const STARTUP = 'startup';
 
 export const collecting = (env: NodeJS.ProcessEnv): string | undefined => {
   const dir = env[COLLECTION];
@@ -20,7 +21,16 @@ export function collectUnlessGiven(env: NodeJS.ProcessEnv): void {
   env[COLLECTION] ??= STAGED;
 }
 
-export interface RunEnded { at: string; results: Record<string, string> }
+export interface RunEnded { at: string; results: Record<string, string>; hashes?: Record<string, string> }
+
+export function hashesOf(root: string, tests: readonly string[]): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const test of tests) {
+    const at = join(root, test);
+    if (existsSync(at) && statSync(at).isFile()) hashes[test] = blobHash(readFileSync(at));
+  }
+  return hashes;
+}
 
 export const runTag = (owner: ProcessId): string => `${owner.pid}-${owner.started}-${randomUUID()}`;
 
@@ -43,10 +53,5 @@ export const tierEnv = (env: NodeJS.ProcessEnv): NodeJS.ProcessEnv => ({ ...env,
 export interface Measuring { lock?: string; tags?: string[] }
 
 export function measuredRun(root: string, label: string, files: Record<string, RanRange[]>, options: Measuring, reached?: Reached): Ran {
-  const hashes: Record<string, string> = {};
-  for (const file of [...Object.keys(files), label]) {
-    const at = join(root, file);
-    if (existsSync(at) && statSync(at).isFile()) hashes[file] = blobHash(readFileSync(at));
-  }
-  return { testFile: label, files, hashes, ...(options.lock ? { lock: options.lock } : {}), ...(options.tags ? { tags: options.tags } : {}), ...(reached ? { reached } : {}) };
+  return { testFile: label, files, hashes: hashesOf(root, [...Object.keys(files), label]), ...(options.lock ? { lock: options.lock } : {}), ...(options.tags ? { tags: options.tags } : {}), ...(reached ? { reached } : {}) };
 }

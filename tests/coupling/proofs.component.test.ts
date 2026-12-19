@@ -29,8 +29,8 @@ const rebased = (run: StagedRun): StagedRun => ({
   parts: run.parts.map((part): Ran => ({ ...part, testFile: inFixturePath(part.testFile), files: inFixture(part.files), ...(part.hashes ? { hashes: inFixture(part.hashes) } : {}) })),
 });
 
-describe('proofs from a real run of test files, one of them failing', () => {
-  it('keeps the passing file\'s edges proven and leaves only the failing file\'s edges unproven, with no gather', async () => {
+describe('proofs from a real run of test files, two of them failing', () => {
+  it('keeps the passing file\'s edges proven and leaves only the failing files\' edges unproven, with no gather, each kept with the content of its test file, even one that failed before running anything', async () => {
     const place = aPlace();
     const staged = join(place, 'staged');
     const ran = await here.run({ command: VITEST, args: ['run'], cwd: FIXTURE, env: { ...process.env, ...innerRunEnv({ COUPLING_COVERAGE: staged, CI: '1', FORCE_COLOR: '0' }) } });
@@ -45,12 +45,12 @@ describe('proofs from a real run of test files, one of them failing', () => {
     const graph = buildGraph({ projects: [{ tsconfig: join(FIXTURE, 'tsconfig.json'), owns: () => true }], root: FIXTURE, calledFrom: (file) => !isTest(file) });
     const now = Object.fromEntries(readdirSync(join(FIXTURE, 'src')).map((name) => [`src/${name}`, blobHash(readFileSync(join(FIXTURE, 'src', name)))]));
     const kept = foldRuns(graph, found.runs.map(rebased), now);
-    const { runs, failed } = runsFromProofs(chosenProofs(kept, now), graph, now, linesNowIn(CHECKOUT));
+    const { runs, failed } = runsFromProofs(chosenProofs(kept, now, () => false), graph, now, linesNowIn(CHECKOUT));
     const judged = judge(codebaseOf(graph, runs, { changed: [] }), { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 0.9 });
     const proven = (file: string): string[] | undefined => judged.links.find((link) => link.id.startsWith(`${file}:`))?.provenAt;
 
-    expect(failed).toEqual(['src/stock.test.ts']);
-    expect(kept.map((proof) => [proof.test, proof.passed, proof.layer])).toEqual([['src/container.test.ts', true, 'container'], ['src/order.test.ts', true, 'unit'], ['src/spawns.test.ts', true, 'component'], ['src/stock.test.ts', false, 'unit']]);
+    expect(failed).toEqual(['src/stock.test.ts', 'src/unwritten.test.ts']);
+    expect(kept.map((proof) => [proof.test, proof.passed, proof.layer, proof.testHash === now[proof.test]])).toEqual([['src/container.test.ts', true, 'container', true], ['src/order.test.ts', true, 'unit', true], ['src/spawns.test.ts', true, 'component', true], ['src/stock.test.ts', false, 'unit', true], ['src/unwritten.test.ts', false, 'unit', true]]);
     expect(proven('src/order.ts')).toEqual(['unit']);
     expect(proven('src/stock.ts')).toEqual([]);
   });

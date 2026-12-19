@@ -2,7 +2,7 @@ import { join, relative, resolve } from 'node:path';
 import type { Reporter, TestModule } from 'vitest/node';
 import { thisProcess } from '@koala/environments/run';
 import { writeRunEnded } from './proof-store.js';
-import { collecting, RUN_TAG, runTag } from './staged.js';
+import { collecting, hashesOf, RUN_TAG, runTag } from './staged.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 
@@ -15,6 +15,7 @@ export default class ProofReporter implements Reporter {
     const staged = collecting(process.env);
     const tag = process.env[RUN_TAG];
     if (!staged || !tag) return;
-    writeRunEnded(join(staged, tag), { at: new Date().toISOString(), results: Object.fromEntries(modules.map((module) => [relative(ROOT, module.moduleId), module.state()])) });
+    const tests = modules.map((module) => relative(ROOT, module.moduleId));
+    writeRunEnded(join(staged, tag), { at: new Date().toISOString(), results: Object.fromEntries(modules.map((module, index) => [tests[index]!, module.state()])), hashes: hashesOf(ROOT, tests) });
   }
 }

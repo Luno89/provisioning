@@ -20,11 +20,12 @@ vi.mock('../platform/index.js', async (actual) => ({
   nodeProcesses: { run: async (run: { command: string; args: readonly string[] }) => { spawned.runs.push({ ...run, kubeconfig: readFileSync(run.args[1]!, 'utf8') }); return { code: 0, stdout: 'Ready', stderr: '' }; } },
 }));
 
-const NOW = new Date().toISOString();
+const UNIT_STARTED_SECONDS = Date.parse('2026-11-05T10:00:00Z') / 1000;
+const READY_AFTER_START = '2026-11-05T10:00:05Z';
 
 const ready = async (args: readonly string[]): Promise<string> => {
   const said = args.join(' ');
-  if (said.startsWith('get nodes') || said.includes('kube-dns')) return `True ${NOW}`;
+  if (said.startsWith('get nodes') || said.includes('kube-dns')) return `True ${READY_AFTER_START}`;
   if (said.startsWith('get serviceaccount')) return 'serviceaccount/default\n';
   if (said.startsWith('get addons')) return 'ccm=a\ncoredns=b\nlocal-storage=c\nrolebindings=d\nruntimes=e\n';
   if (said.startsWith('get deployments')) return 'coredns=True\nlocal-path-provisioner=True\nmetrics-server=True\n';
@@ -43,7 +44,7 @@ describe('root\'s k3s, as a step', () => {
         const state = states.length > 1 ? states.shift()! : states[0]!;
         return { code: state === 'active' ? 0 : 3, stdout: `${state}\n` };
       }
-      if (command.command === 'systemctl' && command.args?.includes('--property=InactiveExitTimestamp')) return { stdout: `@${Math.floor(Date.now() / 1000) - 1}\n` };
+      if (command.command === 'systemctl' && command.args?.includes('--property=InactiveExitTimestamp')) return { stdout: `@${UNIT_STARTED_SECONDS}\n` };
       if (command.command === 'systemctl') return { stdout: 'activating\n' };
       if (command.command === 'bash') return {};
       return undefined;

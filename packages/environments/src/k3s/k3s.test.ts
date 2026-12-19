@@ -3,7 +3,11 @@ import { runSteps, wipeSteps, type Command, type Kubectl } from '@koala/provisio
 import { fakeCommands, memoryReporter, stepFailureOf } from '@koala/provision/testing';
 import { k3sGone, k3sReady, k3sServiceStep, k3sThroughClusterSh, k3sWipe } from './k3s.js';
 
-const NOW = new Date().toISOString();
+const UNIT_STARTED = Date.parse('2026-11-05T10:00:00Z');
+
+const at = (ms: number): string => new Date(ms).toISOString();
+
+const REPORTED_SINCE_START = at(UNIT_STARTED + 5_000);
 
 const unixStamp = (ms: number): string => `@${Math.floor(ms / 1000)}`;
 
@@ -25,8 +29,8 @@ const clusterOf = (given: Partial<Cluster> = {}): Cluster => ({ namespaces: ['de
 const kubectlOn = (cluster: Cluster): Kubectl => async (args) => {
   cluster.asked.push([...args]);
   const said = args.join(' ');
-  if (said.startsWith('get nodes')) return cluster.node ?? `True ${new Date().toISOString()}`;
-  if (said.includes('k8s-app=kube-dns')) return cluster.dns ?? `True ${new Date().toISOString()}`;
+  if (said.startsWith('get nodes')) return cluster.node ?? `True ${REPORTED_SINCE_START}`;
+  if (said.includes('k8s-app=kube-dns')) return cluster.dns ?? `True ${REPORTED_SINCE_START}`;
   if (said.startsWith('get serviceaccount default')) return cluster.account ?? 'serviceaccount/default\n';
   if (said.startsWith('get addons')) return cluster.addons ?? 'ccm=a\ncoredns=b\nlocal-storage=c\nrolebindings=d\nruntimes=e\n';
   if (said.startsWith('get deployments')) return cluster.deployments ?? 'coredns=True\nlocal-path-provisioner=True\n';
@@ -88,7 +92,7 @@ describe('k3s, ready to be used', () => {
   });
 
   it('not yet while its node is not Ready, saying so before anything of its add-ons', async () => {
-    const cluster = clusterOf({ node: `False ${NOW}`, account: '' });
+    const cluster = clusterOf({ node: `False ${REPORTED_SINCE_START}`, account: '' });
     expect(await k3sReady(kubectlOn(cluster))()).toEqual({ done: false, why: 'its node has not reported Ready since it started' });
   });
 });
@@ -103,7 +107,7 @@ describe('root\'s k3s, run by cluster.sh as a unit of systemd', () => {
       if (states.length > 1) states.shift();
       return { code: state === 'active' ? 0 : 3, stdout: `${state}\n` };
     }
-    if (command.command === 'systemctl' && args[0] === 'show' && args.includes('--property=InactiveExitTimestamp')) return { stdout: `${unixStamp(Date.now() - 60_000)}\n` };
+    if (command.command === 'systemctl' && args[0] === 'show' && args.includes('--property=InactiveExitTimestamp')) return { stdout: `${unixStamp(UNIT_STARTED)}\n` };
     if (command.command === 'systemctl' && args[0] === 'show') return { stdout: `${states[0] === 'failed' ? 'failed' : 'activating'}\n` };
     if (command.command === 'bash') {
       ran.push(args.join(' '));
@@ -141,15 +145,14 @@ describe('root\'s k3s, run by cluster.sh as a unit of systemd', () => {
   };
 
   it('is not taken as ready by a node whose kubelet last reported before its unit started, and fails once its unit has failed', async () => {
-    const before = new Date(Date.now() - 60_000).toISOString();
-    const started = Date.now();
-    const failure = await stepFailureOf(runSteps([k3sServiceStep(k3sThroughClusterSh(root), () => kubectlOn(clusterOf({ node: `True ${before}`, dns: `True ${before}` })))], { commands: unitStartedAt(() => started, 3), ...noPause }, memoryReporter()));
+    const before = at(UNIT_STARTED - 60_000);
+    const failure = await stepFailureOf(runSteps([k3sServiceStep(k3sThroughClusterSh(root), () => kubectlOn(clusterOf({ node: `True ${before}`, dns: `True ${before}` })))], { commands: unitStartedAt(() => UNIT_STARTED, 3), ...noPause }, memoryReporter()));
     expect(failure.why).toBe('k3s, its node, DNS and add-ons ready to answer: k3s-provisioning-lunorica.service failed: journalctl -u k3s-provisioning-lunorica.service says why (its node has not reported Ready since it started)');
   });
 
   it('is judged from when its unit itself started, so a step that finds it active but not answering yet ends once it answers, never waiting for a start that will not come', async () => {
-    const unitStarted = Date.now() - 30_000;
-    const reported = new Date(unitStarted + 10_000).toISOString();
+    const unitStarted = UNIT_STARTED;
+    const reported = at(unitStarted + 10_000);
     const cluster = clusterOf({ node: `True ${reported}`, dns: `True ${reported}`, deployments: 'coredns=True\nlocal-path-provisioner=False\n' });
     const ran: string[] = [];
     const commands = unitStartedAt(() => unitStarted, 3, ran);
@@ -165,18 +168,18 @@ describe('root\'s k3s, run by cluster.sh as a unit of systemd', () => {
   });
 
   it('after it was stopped to take new settings, waits until its node reports Ready since its unit started again', async () => {
-    let unitStarted = Date.now() - 3_600_000;
-    const cluster = clusterOf({ node: `True ${new Date(unitStarted + 1000).toISOString()}` });
+    let unitStarted = UNIT_STARTED - 3_600_000;
+    const cluster = clusterOf({ node: `True ${at(unitStarted + 1000)}` });
     const ran: string[] = [];
     const inner = unitStartedAt(() => unitStarted, 6, ran);
     const commands = { run: async (command: Command, progress: Parameters<typeof inner.run>[1]) => {
-      if (command.command === 'bash') unitStarted = Date.now();
+      if (command.command === 'bash') unitStarted = UNIT_STARTED;
       return inner.run(command, progress);
     } };
     const kubectl = kubectlOn(cluster);
     let nodeLooks = 0;
     const reporting: Kubectl = async (args) => {
-      if (args[1] === 'nodes' && (nodeLooks += 1) === 3) cluster.node = `True ${new Date(unitStarted + 1000).toISOString()}`;
+      if (args[1] === 'nodes' && (nodeLooks += 1) === 3) cluster.node = `True ${at(unitStarted + 1000)}`;
       return kubectl(args);
     };
     await runSteps([k3sServiceStep(k3sThroughClusterSh(root), () => reporting)], { commands, ...noPause }, memoryReporter());
@@ -196,7 +199,7 @@ describe('root\'s k3s, run by cluster.sh as a unit of systemd', () => {
     const commands = fakeCommands((command: Command) => {
       const args = command.args ?? [];
       if (command.command === 'systemctl' && args[0] === 'is-active') return { code: 3, stdout: 'inactive\n' };
-      if (command.command === 'systemctl' && args.includes('--property=InactiveExitTimestamp')) return { stdout: `${unixStamp(Date.now())}\n` };
+      if (command.command === 'systemctl' && args.includes('--property=InactiveExitTimestamp')) return { stdout: `${unixStamp(UNIT_STARTED)}\n` };
       if (command.command === 'systemctl' && args[0] === 'show') return { stdout: 'inactive\n' };
       if (command.command === 'bash') return {};
       return undefined;
@@ -213,8 +216,7 @@ describe('root\'s k3s, run by cluster.sh as a unit of systemd', () => {
 
 describe('k3s, wiped', () => {
   const step = (cluster: Cluster) => k3sServiceStep(k3sThroughClusterSh({ script: 'cluster.sh', cluster: 'test' }), () => kubectlOn(cluster));
-  const startedAMinuteAgo = Date.now() - 60_000;
-  const commands = fakeCommands((command: Command) => (command.command === 'systemctl' && (command.args ?? []).includes('--property=InactiveExitTimestamp') ? { stdout: `${unixStamp(startedAMinuteAgo)}\n` } : { stdout: 'active\n' }));
+  const commands = fakeCommands((command: Command) => (command.command === 'systemctl' && (command.args ?? []).includes('--property=InactiveExitTimestamp') ? { stdout: `${unixStamp(UNIT_STARTED)}\n` } : { stdout: 'active\n' }));
 
   it('of the namespaces one stamp names alone, the pods running in them ended at once, waiting until they and the volumes they held are gone', async () => {
     const cluster = clusterOf({ namespaces: ['default', 'kube-node-lease', 'kube-public', 'kube-system', 'k0000aaaa-one', 'k1111bbbb-other'], volumes: [{ name: 'pvc-1', namespace: 'k0000aaaa-one' }], pods: ['k0000aaaa-one', 'k1111bbbb-other'], terminating: 2 });

@@ -1,10 +1,13 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Streams } from '@koala/engine-core/processes';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { runOver } from './agent-bundle.js';
 import { systemInstallDeps } from './agent-install.js';
 import { createLocalFsDriver } from './local-fs-driver.js';
-import { hostCluster } from './machine-cluster.js';
+import { hostCluster, stoppableHost } from './machine-cluster.js';
 import { meshIp } from './machine-removal.js';
 import { runCommand } from './sandbox-handlers.js';
 
@@ -105,6 +108,22 @@ describe('a command a run asks this machine for', () => {
     expect(result).toMatchObject({ exitCode: -1, timedOut: false });
     expect(result.stderr).toContain('escapes the root directory');
     expect(processes.ran).toEqual([]);
+  });
+});
+
+describe('the Koala this machine holds', () => {
+  it('is the install it was told to hold, ready when it was said ready, kept across the agent\'s restarts in a file of its own until it is let go, through a run that can be stopped as through the host itself', async () => {
+    const koalaHere = path.join(mkdtempSync(path.join(tmpdir(), 'koala-here-')), 'nested', 'koala-here');
+    const host = hostCluster(async () => undefined, { koalaHere });
+    const run = stoppableHost(host, new AbortController().signal);
+
+    expect(await run.holdsKoala()).toBe(false);
+    await run.holdKoala('inst-1', 'install-2', '2026-12-18T10:00:00.000Z');
+    expect(await hostCluster(async () => undefined, { koalaHere }).heldKoala()).toEqual({ instanceId: 'inst-1', installId: 'install-2', readyAt: '2026-12-18T10:00:00.000Z' });
+    await host.holdKoala('inst-1', 'install-3');
+    expect(await run.heldKoala()).toEqual({ instanceId: 'inst-1', installId: 'install-3' });
+    await run.letKoalaGo();
+    expect(await host.holdsKoala()).toBe(false);
   });
 });
 

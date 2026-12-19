@@ -86,24 +86,38 @@ export function stagedFolders(dir: string, running: Running = aliveNow): StagedF
 }
 
 export const runsEnded = (dir: string, folder: string): StagedRun[] =>
-  runsIn(dir, folder, JSON.parse(readFileSync(join(folder, RUN_ENDED), 'utf8')) as RunEnded);
+  runsIn(dir, partsIn(folder), JSON.parse(readFileSync(join(folder, RUN_ENDED), 'utf8')) as RunEnded);
 
-export const runsNeverEnded = (dir: string, folder: string): StagedRun[] =>
-  runsIn(dir, folder, { at: statSync(folder).mtime.toISOString(), results: {} });
+const partsSay = (ran: readonly Ran[], test: string): string | undefined => ran.map((part) => part.hashes?.[test]).find((one) => one !== undefined);
 
-function runsIn(dir: string, folder: string, ended: RunEnded): StagedRun[] {
+export const runsNeverEnded =(dir: string, folder: string): StagedRun[] => {
+  const parts = partsIn(folder);
+  const hashes: Record<string, string> = {};
+  for (const [test, ran] of parts) {
+    const hash = partsSay(ran, test);
+    if (hash !== undefined) hashes[test] = hash;
+  }
+  return runsIn(dir, parts, { at: statSync(folder).mtime.toISOString(), results: {}, hashes });
+};
+
+function partsIn(folder: string): Map<string, Ran[]> {
   const parts = new Map<string, Ran[]>();
   for (const name of readdirSync(folder).filter((one) => one.endsWith('.json')).sort()) {
     const part = readRan(join(folder, name));
     parts.set(part.testFile, [...(parts.get(part.testFile) ?? []), part]);
   }
+  return parts;
+}
+
+function runsIn(dir: string, parts: ReadonlyMap<string, Ran[]>, ended: RunEnded): StagedRun[] {
   const runs: StagedRun[] = [];
   for (const test of [...new Set([...parts.keys(), ...Object.keys(ended.results)])].sort()) {
     const ranBy = parts.get(test)?.find((part) => part.ranBy !== undefined)?.ranBy;
     const state = ended.results[test] ?? (ranBy === undefined ? undefined : ended.results[ranBy]);
     if (state === 'skipped') continue;
     const ran = parts.get(test) ?? [];
-    runs.push({ test, at: ended.at, passed: state === 'passed', parts: ran, versions: versionsRan(dir, test, ran), ...(state === undefined ? { unfinished: true as const } : {}) });
+    const testHash = ranBy === undefined ? ended.hashes?.[test] : partsSay(ran, test);
+    runs.push({ test, at: ended.at, passed: state === 'passed', parts: ran, versions: versionsRan(dir, test, ran), ...(testHash === undefined ? {} : { testHash }), ...(state === undefined ? { unfinished: true as const } : {}) });
   }
   return runs;
 }
