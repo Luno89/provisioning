@@ -512,6 +512,10 @@
  "apps/backend/src/frontend-routes.integration.test.ts": [
   {
    "at": "2026-11-22T03:24:15.000Z"
+  },
+  {
+   "at": "2026-12-19T03:23:09.349Z",
+   "why": "every call the frontend makes is one some backend serves > finds a route of the same method and shape for each of the frontend's calls, and can read every path the frontend names: expected 164 to be greater than 300\n    at apps/backend/src/frontend-routes.integration.test.ts:69:26\n    69| expect(calls.length).toBeGreaterThan(300);"
   }
  ],
  "tests/coupling/flows.integration.test.ts": [
@@ -1261,6 +1265,10 @@
   {
    "at": "2026-12-15T06:35:51.556Z",
    "why": ""
+  },
+  {
+   "at": "2026-12-19T03:06:40.661Z",
+   "why": "every end of a channel between processes has the other end > builds the edges between the backend, the browser and the machine agent: expected 181 to be greater than 350\n    at tests/coupling/ends.component.test.ts:22:74\n    22| expect(graph.edges.filter((edge) => edge.through === 'http').length).toBeGreaterThan(350);"
   }
  ],
  "tests/coupling/refs.component.test.ts": [
@@ -1421,6 +1429,18 @@
   {
    "at": "2026-12-19T00:21:30.494Z",
    "why": "root's k3s, as a step > starts root's k3s through cluster.sh when its unit is not active, and is done once the description's check answers: Test timed out in 10000ms.\n    If this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n    at apps/backend/src/scripts/root-k3s.test.ts:39:3\n    39| it('starts root\\'s k3s through cluster.sh when its unit is not active, and is done once the description\\'s check answers', async () => {"
+  }
+ ],
+ "tests/alignment/trace.component.test.ts": [
+  {
+   "at": "2026-12-19T03:06:40.661Z",
+   "why": "the v1 steps, traced through this repository from the screen the person is on > follows removing a machine over HTTP and on to the machine over its socket: expected [] to deeply equal ArrayContaining [\"http\", \"socket\"]\n    at tests/alignment/trace.component.test.ts:43:72\n    43| expect(traced('G2').crossings.map((crossing) => crossing.through)).toEqual(expect.arrayContaining(['http', 'socket']));"
+  }
+ ],
+ "tests/coupling/flows.component.test.ts": [
+  {
+   "at": "2026-12-19T03:06:40.661Z",
+   "why": "the flow maps of this repository > are drawn for every v1 flow, from entries that exist: expected 1 to be +0 // Object.is equality\n    at tests/coupling/flows.component.test.ts:30:24\n    30| expect(run.status).toBe(0);\nthe flow maps of this repository > follow a deploy from the browser through the workflow it starts to where it reaches a cluster: Cannot read properties of undefined (reading 'flows')\n    at tests/coupling/flows.component.test.ts:42:29\n    42| const deploy = snapshot.flows['deploy-model']!;\nthe flow maps of this repository > follow putting Koala on a machine across the socket to the machine agent: Cannot read properties of undefined (reading 'flows')\n    at tests/coupling/flows.component.test.ts:49:21\n    49| expect(snapshot.flows['put-koala-here']!.files.files.some((node) => node.file.startsWith('apps/local-agent/'))).toBe(true);\nthe flow maps of this repository > index every implementation of each concept: Cannot read properties of undefined (reading 'concepts')\n    at tests/coupling/flows.component.test.ts:53:21\n    53| expect(snapshot.concepts.kubeconfig!.length).toBeGreaterThan(0);\nthe flow maps of this repository > name no change when nothing changed since the snapshot they are compared with: expected 1 to be +0 // Object.is equality\n    at tests/coupling/flows.component.test.ts:59:24\n    59| expect(run.status).toBe(0);"
   }
  ]
 }
