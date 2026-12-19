@@ -124,8 +124,8 @@ describe('the project\'s app', () => {
 })
 
 describe('what was made in the live app', () => {
-  it('says a project with no cluster has no live app', async () => {
-    await expect(getDrift('plain')).rejects.toMatchObject({ response: { status: 409, data: { error: 'Plain has no cluster, so it has no live app' } } })
+  it('says a project with no cluster has nothing live yet, as a state it reads and not a refusal', async () => {
+    expect(await getDrift('plain')).toEqual({ projectId: 'plain', project: 'Plain', state: 'nothing-live', why: 'Plain has no cluster to release on yet.' })
   })
 
   it('refuses a card with no reason before looking at the app', async () => {

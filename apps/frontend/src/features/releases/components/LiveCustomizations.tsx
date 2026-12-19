@@ -20,7 +20,9 @@ export function LiveCustomizations({ projectId }: { projectId: string }) {
 
   if (drift.error) return <p className="text-[12px] text-rose-400">{errorMessage(drift.error)}</p>
   if (!drift.data) return <p className="text-[12px] text-slate-500">Reading the live app…</p>
-  const { items, module } = drift.data
+  const read = drift.data
+  if (read.state !== 'held') return <p className="text-[12px] text-slate-400">{read.state === 'nothing-live' ? `Nothing live yet. ${read.why}` : read.why}</p>
+  const { items, module } = read
   if (items.length === 0) return <p className="text-[12px] text-slate-400">Nothing was made or changed in the live app that is not in git.</p>
   const chosen = items.filter((item) => !left.has(refOf(item))).map(refOf)
 

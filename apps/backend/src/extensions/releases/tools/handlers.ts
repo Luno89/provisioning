@@ -31,6 +31,7 @@ export function createReleaseTools(deps: ReleaseToolDeps): Record<string, ToolHa
       if (!projectId) return refuse('name the project, by id');
       const drift = await deps.customizations.drift(caller.ownerId, projectId);
       if (!drift.ok) return refuse(drift.error);
+      if (drift.value.state !== 'held') return { ok: true, digest: drift.value.state === 'nothing-live' ? 'nothing live' : 'cannot say', content: drift.value.why };
       return { ok: true, digest: `${drift.value.items.length} made in the app, not in git`, content: driftText(drift.value.project, drift.value.module, drift.value.items) };
     },
 

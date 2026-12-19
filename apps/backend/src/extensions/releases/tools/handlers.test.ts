@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import type { ToolOutcome } from '@koala/engine-core';
 import { createReleaseTools } from './handlers.js';
 import type { ActionProposal } from '../../../engine/lib/action-proposals.js';
+import type { CustomizationsOutcome, Drift } from '../../../releases/services/CustomizationsService.js';
 
 let saved: ActionProposal[];
 const tools = () => createReleaseTools({
@@ -43,9 +44,11 @@ describe('Koala proposing how builds are released', () => {
 describe('customizations made in the live app', () => {
   const written: Record<string, string> = {};
   const customizations = {
-    drift: async (_owner: string, projectId: string) => (projectId === 'p1'
-      ? { ok: true as const, value: { projectId, project: 'Shop', module: 'shop_customizations', items: [{ kind: 'field', key: 'koala.probe.x_note', name: 'The field Note (x_note) on koala.probe, made in the app,', fingerprint: 'f', active: true }] } }
-      : { ok: false as const, status: 404 as const, error: 'You have no project with that id' }),
+    drift: async (_owner: string, projectId: string): Promise<CustomizationsOutcome<Drift>> => (projectId === 'p1'
+      ? { ok: true, value: { projectId, project: 'Shop', state: 'held', module: 'shop_customizations', items: [{ kind: 'field', key: 'koala.probe.x_note', name: 'The field Note (x_note) on koala.probe, made in the app,', fingerprint: 'f', active: true }] } }
+      : projectId === 'p-new'
+        ? { ok: true, value: { projectId, project: 'Fresh', state: 'nothing-live', why: 'Fresh has no cluster to release on yet.' } }
+        : { ok: false, status: 404, error: 'You have no project with that id' }),
     propose: async () => ({ ok: true as const, value: { id: 'card-1', change: { add: { leaves: [{ title: 'Bring 1 customization made in the app into git' }] } } } as never }),
     exportItems: async (_owner: string, _project: string, refs: readonly string[]) => (refs.includes('field/bad')
       ? { ok: true as const, value: { module: 'shop_customizations', files: [], refused: [{ key: 'bad', why: 'its model_id points at a ir.model record (id 9) that has no XML id to name it by' }] } }
@@ -58,6 +61,11 @@ describe('customizations made in the live app', () => {
     const outcome = await made().app_drift!({ name: 'app_drift', parsed: {}, caller: { ownerId: 'bo', treeId: 't1' }, driver: undefined } as never);
     expect(outcome.content).toContain('- The field Note (x_note) on koala.probe, made in the app (field; ref field/koala.probe.x_note)');
     expect(outcome.content).toContain('addons/shop_customizations');
+  });
+
+  it('tells Koala plainly that nothing is live yet, rather than refusing', async () => {
+    expect(await made().app_drift!({ name: 'app_drift', parsed: { project: 'p-new' }, caller: { ownerId: 'bo' }, driver: undefined } as never))
+      .toEqual({ ok: true, digest: 'nothing live', content: 'Fresh has no cluster to release on yet.' });
   });
 
   it('proposes bringing them in on a card', async () => {

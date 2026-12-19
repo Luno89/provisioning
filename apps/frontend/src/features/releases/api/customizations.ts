@@ -11,12 +11,10 @@ export interface DriftItem {
   name: string
 }
 
-export interface Drift {
-  projectId: string
-  project: string
-  module: string
-  items: DriftItem[]
-}
+export type Drift = { projectId: string; project: string } & (
+  | { state: 'held'; module: string; items: DriftItem[] }
+  | { state: 'nothing-live' | 'unreadable'; why: string }
+)
 
 export const customizationKeys = {
   drift: (projectId: string) => ['customizations', projectId] as const,
