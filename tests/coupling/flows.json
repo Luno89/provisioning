@@ -718,5 +718,32 @@
         ]
       }
     ]
+  },
+  {
+    "name": "post-in-channel",
+    "title": "Someone on a project writes in its channel, with files, and may ask Koala",
+    "entries": [
+      "apps/frontend/src/features/files/api/files.ts#uploadStoredFile",
+      "apps/frontend/src/features/projects/api/project-channel.ts#postChannelMessage",
+      "apps/frontend/src/features/engine/api/engine.ts#startRun"
+    ],
+    "concepts": [
+      "store",
+      "work"
+    ],
+    "endings": [
+      {
+        "title": "Everyone on the project sees the message, its files and who wrote it",
+        "entries": [
+          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectChannel"
+        ]
+      },
+      {
+        "title": "Everyone on the project sees Koala's run live, and the one who asked answers what it asks",
+        "entries": [
+          "apps/frontend/src/features/engine/api/turns.ts#readTurn"
+        ]
+      }
+    ]
   }
 ]

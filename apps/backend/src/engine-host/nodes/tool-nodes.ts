@@ -7,7 +7,8 @@ import {
 import { capabilitiesOf } from '@koala/engine-core';
 import { handleFor, ticketFor, type HostNodeServices } from './services.js';
 import { notesForRun, withLearned } from '../../engine/lib/tool-notes.js';
-import { accessOf, offerable, WITHHELD_WHY } from '../../engine/lib/tool-access.js';
+import { accessOf, offerable, withheldWhy } from '../../engine/lib/tool-access.js';
+import { heldBackFromOthers } from '../../engine/lib/acting-for.js';
 import { ApplicationFailure } from '@temporalio/common';
 import { isMcpToolName } from '../../engine/lib/mcp-tools.js';
 
@@ -36,27 +37,28 @@ export function createToolNodes(services: Pick<HostNodeServices, 'registry' | 's
         capabilities,
         allowed,
       });
+      const { grantId } = ticketFor(run);
+      const grant = await services.grants.grant(grantId);
+      if (!grant) throw ApplicationFailure.nonRetryable(`run ${run.identity.runId} holds grant ${grantId}, which is not known here, so it is offered no tools`, 'RunGrantUnknown');
+      const { principal } = grant;
       const held = allowed === 'none' ? [] : persona.servers ?? [];
       const fromServers = services.serverTools && (held.length > 0 || run.launch.conversationId)
-        ? await services.serverTools.forRun({ ticket: ticketFor(run), environment: handleFor(environment), held, ceiling: persona.maxEffect })
+        ? await services.serverTools.forRun({ principal, ticket: ticketFor(run), environment: handleFor(environment), held, ceiling: persona.maxEffect })
         : { tools: [], withheld: [] };
       const chosen = Array.isArray(allowed) ? fromServers.tools.filter((tool) => allowed.includes(tool.name)) : allowed === 'none' ? [] : fromServers.tools;
       const model = (inputs.binding as { model?: unknown } | undefined)?.model;
       const notes = services.memories ? notesForRun(await services.memories.list(run.launch.ownerId), typeof model === 'string' && model ? model : undefined) : undefined;
       const delegates = new Set(((inputs.delegates as AgentDefinition[] | undefined) ?? []).map((agent) => agent.slug));
-      const { grantId } = ticketFor(run);
-      const grant = await services.grants.grant(grantId);
-      if (!grant) throw ApplicationFailure.nonRetryable(`run ${run.identity.runId} holds grant ${grantId}, which is not known here, so it is offered no tools`, 'RunGrantUnknown');
-      const { principal } = grant;
-      const offered = (tool: { name: string; effect?: string | undefined }) =>
-        delegates.has(tool.name) || offerable(accessOf(tool.name, tool, isMcpToolName(tool.name)), principal, run.launch.ownerId, run.launch.projectId);
+      const heldBack = (tool: { name: string }) => Boolean(run.launch.keptTo) && heldBackFromOthers(tool.name);
+      const offered = (tool: { name: string; effect?: string | undefined }) => !heldBack(tool)
+        && (delegates.has(tool.name) || offerable(accessOf(tool.name, tool, isMcpToolName(tool.name)), principal, run.launch.ownerId, run.launch.projectId));
       const all = [...resolved.tools, ...chosen];
       const kept = all.filter(offered);
       const tools = notes ? withLearned(kept, notes) : kept;
       const withheld = [
         ...resolved.withheld,
         ...fromServers.withheld,
-        ...all.filter((tool) => !offered(tool)).map((tool) => ({ name: tool.name, why: WITHHELD_WHY })),
+        ...all.filter((tool) => !offered(tool)).map((tool) => ({ name: tool.name, why: heldBack(tool) ? 'people other than the owner talked in this conversation' : withheldWhy(principal, run.launch.ownerId) })),
       ];
 
       const handled = run.handles ?? {};

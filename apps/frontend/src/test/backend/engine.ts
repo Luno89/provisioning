@@ -44,6 +44,7 @@ import { MCP_SERVER_TEMPLATES } from '../../../../backend/src/extensions/mcp/tem
 import type { TemporalBridge } from '../../../../backend/src/infrastructure/services/TemporalBridge'
 import type { ProjectRepoService } from '../../../../backend/src/projects/services/ProjectRepoService'
 import { runsActingAsTheirOwner } from '../../../../backend/src/engine/testing/run-grants'
+import type { FileService } from '../../../../backend/src/files/services/FileService'
 
 export interface StartedEngineWorkflow {
   workflowType: string
@@ -58,7 +59,7 @@ export interface EngineSite {
   started: StartedEngineWorkflow[]
 }
 
-export function mountEngine({ api, db }: Site): EngineSite {
+export function mountEngine({ api, db }: Site, files?: Pick<FileService, 'attachable'>): EngineSite {
   const started: StartedEngineWorkflow[] = []
   const indexing = standInMemoryIndex()
   const extensions = extensionServiceFor(db)
@@ -127,6 +128,7 @@ export function mountEngine({ api, db }: Site): EngineSite {
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
     tasks: { list: (ownerId) => db.projects.getTasks(ownerId), save: (task) => db.projects.saveTask(task) },
     extensions,
+    ...(files ? { attachable: (ownerId: string, fileId: string) => files.attachable(ownerId, fileId), projects: () => db.projects.getProjects() } : {}),
   }))
   api.use('/procedures', proceduresRouter({
     procedures: new ProcedureService({

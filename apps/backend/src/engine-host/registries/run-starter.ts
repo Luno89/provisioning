@@ -45,6 +45,7 @@ export interface StartRunRequest {
   startedBy: GrantStartedBy;
   asker?: Principal | undefined;
   projectId?: string | undefined;
+  keptTo?: string | undefined;
 }
 
 export type ChatModel = { modelId: string } | { problem: string };
@@ -143,7 +144,7 @@ export function createRunStarter(options: RunStarterOptions) {
       const bound = request.conversationId && options.binding
         ? await options.binding(request.ownerId, request.conversationId)
         : undefined;
-      const grantProject = request.projectId;
+      const grantProject = request.keptTo ?? request.projectId;
       const grant = await options.grants.issue({
         ownerId: request.ownerId,
         runId,
@@ -158,7 +159,8 @@ export function createRunStarter(options: RunStarterOptions) {
         ownerId: request.ownerId,
         grantId: grant.id,
         agentSlug: request.agentSlug,
-        ...(askedBy && request.projectId ? { projectId: request.projectId } : {}),
+        ...(askedBy && request.projectId ? { projectId: request.projectId, keptTo: request.projectId } : {}),
+        ...(request.keptTo ? { keptTo: request.keptTo, projectId: request.keptTo } : {}),
         ...(request.conversationId ? { conversationId: request.conversationId } : {}),
         trigger: 'user',
         ...(modelId ? { modelId } : {}),
@@ -194,7 +196,7 @@ export function createRunStarter(options: RunStarterOptions) {
           taskQueue: queue,
           args: [input],
           owner: request.ownerId,
-          project: request.projectId ?? request.bound?.projectId ?? bound?.projectId,
+          project: request.keptTo ?? request.projectId ?? request.bound?.projectId ?? bound?.projectId,
           memo: {
             [RUN_ID_MEMO]: runId,
             [RUN_AGENT_MEMO]: request.agentSlug,

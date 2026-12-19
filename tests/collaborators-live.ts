@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium, type Browser } from '@playwright/test';
-import { devKoalaApi, devKoalaPage, devMailpitApi, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
+import { serveScript } from './lib/scripted-model-server.js';
+import { SCRIPTED_MODEL } from '../apps/backend/src/checks/index.js';
+import { devKoalaApi, devKoalaDatabase, devKoalaPage, devMailpitApi, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
 import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
@@ -13,6 +15,11 @@ const NAME = `collaborators-check-${Date.now().toString(36)}`;
 const EMAIL = `collaborator-${randomBytes(4).toString('hex')}@example.com`;
 const PASSWORD = randomBytes(18).toString('base64url');
 const MESSAGE = `Here is where the shop stands, ${randomBytes(3).toString('hex')}.`;
+const POSTED = `The card form looks right to me, ${randomBytes(3).toString('hex')}.`;
+const NOTES = `card-notes-${randomBytes(3).toString('hex')}.txt`;
+const ASKED = 'does the card form match these notes?';
+const ANSWER = `It matches the notes, ${randomBytes(3).toString('hex')}.`;
+const CHANNEL_BOX = 'Post to the channel — start with @koala to ask Koala';
 const KOALA = new URL(devKoalaPage).origin;
 const ROOT = new URL(devRootPage).origin;
 
@@ -152,6 +159,61 @@ async function main(): Promise<void> {
       assert.deepEqual(((await me.json()) as { projects: unknown[] }).projects, [{ id, role: 'collaborator' }]);
       nothingWentWrong(watching, 'seeing the project');
       console.log('  the board, the files tab and the owner\'s message, and none of the owner\'s pages');
+    });
+
+    steps.dependent('author-names', 'each sees who wrote each message: the owner\'s address on the owner\'s message on their page, and theirs on the message they post on the owner\'s', async () => {
+      const id = got(projectId, 'the project');
+      const mine = pages().theirs;
+      const ownerEmail = devOwnerSignIn().email;
+      const theirChannel = mine.page.getByTestId('project-channel');
+      await seen(mine, `the owner's address, ${ownerEmail}, on the owner's message`, theirChannel.getByText(ownerEmail).first(), settled(mine));
+      await theirChannel.getByPlaceholder(CHANNEL_BOX).fill(POSTED);
+      await theirChannel.getByRole('button', { name: 'Send message' }).click();
+      await seen(mine, 'their message in the channel', theirChannel.getByText(POSTED), settled(mine));
+      const owners = pages().owners;
+      await owners.page.goto(`${devKoalaPage}/#/projects/project/${id}`);
+      const ownersChannel = owners.page.getByTestId('project-channel');
+      await seen(owners, 'their message on the owner\'s page', ownersChannel.getByText(POSTED), settled(owners));
+      await seen(owners, `their address, ${EMAIL}, on their message`, ownersChannel.getByText(EMAIL).first(), settled(owners));
+      nothingWentWrong(mine, 'posting in the channel');
+      nothingWentWrong(owners, 'reading the channel');
+      console.log(`  ${ownerEmail} on the owner's message for them, ${EMAIL} on theirs for the owner`);
+    });
+
+    steps.dependent('asks-koala', 'they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel', async () => {
+      const db = await devKoalaDatabase();
+      const meshAddresses = (await db.machines.getLocalAgentDevices()).filter((device) => device.ownerId === owner.id && device.meshIp).map((device) => device.meshIp!);
+      assert.equal(meshAddresses.length, 1, `the owner should have this computer as their one machine on the mesh, for the Koala to reach the scripted model on: ${JSON.stringify(meshAddresses)}`);
+      const scripted = await serveScript({ rules: [{ when: { asked: `${ASKED}[\\s\\S]*${NOTES}` }, reply: { say: ANSWER } }] }, { listen: '0.0.0.0', advertise: meshAddresses[0]! });
+      const defaultBefore = json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId;
+      let scriptedId: string | undefined;
+      try {
+        const added = await asOwner('/api/credentials/llm', { method: 'POST', body: { provider: 'custom', baseUrl: scripted.baseUrl, model: SCRIPTED_MODEL, apiKey: scripted.key } });
+        assert.equal(added.status, 200, added.body);
+        scriptedId = (await db.models.getModelEndpoints()).find((endpoint) => endpoint.ownerId === owner.id && endpoint.baseUrl === scripted.baseUrl)?.id;
+        assert.ok(scriptedId, 'the scripted model is not among the owner\'s models');
+        const chosen = await asOwner('/api/models/default', { method: 'PUT', body: { modelId: scriptedId } });
+        assert.equal(chosen.status, 200, chosen.body);
+        const unanswered: Ended = async () => (scripted.misses().length ? `the scripted model had no answer for what Koala asked: ${scripted.misses().join(' / ')}` : undefined);
+        const mine = pages().theirs;
+        const channel = mine.page.getByTestId('project-channel');
+        await channel.getByLabel('Files to attach').setInputFiles({ name: NOTES, mimeType: 'text/plain', buffer: Buffer.from('The card form takes the number, the expiry and the code.') });
+        await seen(mine, `${NOTES} attached`, channel.getByRole('button', { name: `Remove ${NOTES}` }), settled(mine));
+        await channel.getByPlaceholder(CHANNEL_BOX).fill(`@koala ${ASKED}`);
+        await channel.getByRole('button', { name: 'Send message' }).click();
+        await seen(mine, 'the scripted answer in the channel', channel.getByText(ANSWER), either(settled(mine), unanswered));
+        await seen(pages().owners, 'the scripted answer on the owner\'s page', pages().owners.page.getByTestId('project-channel').getByText(ANSWER), either(settled(pages().owners), unanswered));
+        assert.deepEqual(scripted.misses(), [], 'the scripted model had no answer for some of what Koala asked');
+        nothingWentWrong(mine, 'asking Koala');
+        nothingWentWrong(pages().owners, 'watching the collaborator\'s run');
+        console.log(`  ${NOTES} went with the question, the scripted model answered ${scripted.answered().length} requests, and both pages show the answer`);
+      } finally {
+        const restored = await asOwner('/api/models/default', { method: 'PUT', body: { modelId: defaultBefore } });
+        if (restored.status !== 200) console.log(`  the owner's default model could not be put back to ${defaultBefore}: ${restored.body}`);
+        if (scriptedId) await db.models.deleteModelEndpoint(scriptedId);
+        await scripted.close();
+        await db.close();
+      }
     });
 
     steps.dependent('refused-infrastructure', 'Infrastructure is refused them: they are told why, back on the projects they are on, and the Koala answers 403', async () => {

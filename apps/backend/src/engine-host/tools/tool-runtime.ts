@@ -6,7 +6,9 @@ import type { OfferedServerTools, ServerTools } from './server-tools.js';
 import { checkedCall, type Checked } from '../../engine/lib/checked-call.js';
 import { isMcpToolName } from '../../engine/lib/mcp-tools.js';
 import { placeArtifacts, treeOfWorkspace } from '../sandboxes/workspace-repos.js';
-import { accessOf, accessProblem, projectRefsIn, sourceOf, type ProjectResolution } from '../../engine/lib/tool-access.js';
+import { accessOf, accessProblem, answersCollaborator, projectRefsIn, sourceOf, type ProjectResolution } from '../../engine/lib/tool-access.js';
+import { keptToProblem } from '../../engine/lib/acting-for.js';
+import type { Principal } from '../../platform/index.js';
 import type { PoisoningWatch } from './poisoning-watch.js';
 import { HANDOVER_TOOL, noGrantProblem, type GrantCheck, type ProjectResolver } from '../../engine/index.js';
 import { callNeedsAsking } from '@koala/agent-engine/procedure';
@@ -29,7 +31,7 @@ export interface ToolRuntimeOptions {
   digestChars?: number | undefined;
   serverTools?: ServerTools | undefined;
   resources?: ProjectResolver | undefined;
-  grants: { check(grantId: string, tool: string, projectId: string | undefined): Promise<GrantCheck> };
+  grants: { check(grantId: string, tool: string, projectId: string | undefined): Promise<GrantCheck>; grant(grantId: string): Promise<{ principal: Principal } | undefined> };
   watch?: Pick<PoisoningWatch, 'beforeCall' | 'afterCall'> | undefined;
 }
 
@@ -66,12 +68,18 @@ export function createToolRuntime(options: ToolRuntimeOptions): ToolRuntime {
     const read = toolArgumentsOf(args.name, args.arguments);
     if ('problem' in read) return { refused: placed(refuse(read.problem), args) };
     const parsed = read.args;
+    if (args.ticket.keptTo) {
+      const kept = keptToProblem(args.name, parsed);
+      if (kept) return { refused: placed(refuse(kept), args) };
+    }
     const mcp = isMcpToolName(args.name);
     await options.watch?.beforeCall(args, parsed, mcp);
 
     const registered = await options.registry.tools(args.ticket.ownerId);
-    const served = options.serverTools && mcp
-      ? await options.serverTools.forRun({ ticket: args.ticket, environment: args.environment, held: agent.servers ?? [], ceiling: agent.maxEffect })
+    const asker = options.serverTools && mcp ? (await options.grants.grant(args.ticket.grantId))?.principal : undefined;
+    if (options.serverTools && mcp && !asker) return { refused: placed(refuse(noGrantProblem(args.name)), args) };
+    const served = options.serverTools && mcp && asker
+      ? await options.serverTools.forRun({ principal: asker, ticket: args.ticket, environment: args.environment, held: agent.servers ?? [], ceiling: agent.maxEffect })
       : undefined;
     const catalogue = [...registered, ...(served?.tools ?? [])];
     const scope = {
@@ -89,7 +97,10 @@ export function createToolRuntime(options: ToolRuntimeOptions): ToolRuntime {
       : {};
     const checked: GrantCheck = args.ticket.grantId ? await options.grants.check(args.ticket.grantId, args.name, resolved.project?.id) : { problem: noGrantProblem(args.name) };
     if ('problem' in checked) return { refused: placed(refuse(checked.problem), args) };
-    const problem = accessProblem(args.name, access, checked.principal, args.ticket.ownerId, parsed, resolved);
+    const reached: ProjectResolution = access.on === 'project' && !resolved.project && !('outside' in resolved) && answersCollaborator(checked.principal, args.ticket.ownerId)
+      ? { outside: Object.keys(refs)[0] ?? 'project' }
+      : resolved;
+    const problem = accessProblem(args.name, access, checked.principal, args.ticket.ownerId, parsed, reached);
     if (problem) return { refused: placed(refuse(problem), args) };
     const where = args.environment ? { kind: args.environment.spec.kind } as Parameters<typeof callNeedsAsking>[1]['environment'] : undefined;
     if (!args.approved && callNeedsAsking(args.name, { offered: contract ? [contract] : [], environment: where })) {

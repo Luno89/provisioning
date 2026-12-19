@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILDER_TOOLS } from '@koala/agent-engine';
 import { INSTALLED_EXTENSIONS } from '../../extensions/installed.js';
 import { asPerson, ruleFor, type Actions, type Principal } from '../../platform/lib/permissions.js';
-import { accessOf, accessProblem, offerable, OWN_TOOL_ACCESS, resourceFor, sourceOf, TOOL_ACCESS, TOOL_SOURCES } from './tool-access.js';
+import { accessOf, accessProblem, offerable, OWN_TOOL_ACCESS, resourceFor, sourceOf, TOOL_ACCESS, TOOL_SOURCES, withheldWhy } from './tool-access.js';
 
 const owner: Principal = { kind: 'person', id: 'owner', claims: [{ role: 'person' }, { role: 'operator' }] };
 const someoneElse = asPerson('cy');
@@ -60,6 +60,29 @@ describe('what a call is refused', () => {
     expect(accessProblem('get_project_url', TOOL_ACCESS.get_project_url!, owner, 'owner', {}, {})).toBeUndefined();
     const refusal = accessProblem('read_tree', TOOL_ACCESS.read_tree!, owner, 'owner', { treeId: 'secret-tree' }, { outside: 'treeId' })!;
     expect(refusal).toBe('read_tree may not be given that treeId: it names nothing of yours.');
+  });
+});
+
+describe('what a call is refused in a run a collaborator asked for', () => {
+  const collaborator: Principal = { kind: 'person', id: 'cy', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] };
+
+  it('says Koala is answering a collaborator, and names nothing outside the project', () => {
+    expect(accessProblem('get_project_url', TOOL_ACCESS.get_project_url!, collaborator, 'owner', {}, theirs)).toBeUndefined();
+    expect(accessProblem('get_project_url', TOOL_ACCESS.get_project_url!, collaborator, 'owner', { projectId: 'p2' }, { project: { id: 'p2', ownerId: 'owner' } }))
+      .toBe('Koala is answering a collaborator on this project, so get_project_url may not be given that projectId: it names something outside the project.');
+    expect(accessProblem('list_infrastructure', TOOL_ACCESS.list_infrastructure!, collaborator, 'owner', {}, {}))
+      .toBe('Koala is answering a collaborator on this project, so it may not use list_infrastructure, which reaches beyond the project.');
+    expect(accessProblem('save_memory', TOOL_ACCESS.save_memory!, collaborator, 'owner', {}, {})).toMatch(/may not use save_memory, which reaches beyond the project/);
+    expect(accessProblem('list_project_secrets', TOOL_ACCESS.list_project_secrets!, collaborator, 'owner', {}, theirs))
+      .toMatch(/^Koala is answering a collaborator on this project, so it may not use list_project_secrets here: /);
+    const refusal = accessProblem('read_tree', TOOL_ACCESS.read_tree!, collaborator, 'owner', { treeId: 'secret-tree' }, { outside: 'treeId' })!;
+    expect(refusal).toBe('Koala is answering a collaborator on this project, so read_tree may not be given that treeId: it names something outside the project.');
+    expect(accessProblem('search_web', TOOL_ACCESS.search_web!, collaborator, 'owner', {}, {})).toBeUndefined();
+  });
+
+  it('says why a tool was held back from the run', () => {
+    expect(withheldWhy(collaborator, 'owner')).toBe('it reaches beyond the project the collaborator who asked is on');
+    expect(withheldWhy(owner, 'owner')).toBe('it reaches beyond what this run may do');
   });
 });
 

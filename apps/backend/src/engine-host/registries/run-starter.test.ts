@@ -7,11 +7,15 @@ import { asPerson, type Principal } from '../../platform/lib/permissions.js';
 
 const turns = () => ({ open: vi.fn(async () => undefined), fail: vi.fn(async () => undefined) });
 
+const startingWithGrants = () => {
+  const grants = grantsHeldInMemory();
+  const start = vi.fn(async (_type: string, _options: { args: unknown[] }) => ({ workflowId: 'x' }));
+  return { grants, start, runs: createRunStarter({ ...runsActingAsTheirOwner(grants), registry: createAgentRegistry(), workflows: () => ({ start }) }) };
+};
+
 describe('the grant every run starts with', () => {
   it('is issued for whoever the run acts for and whoever started it, and the ticket names only the grant', async () => {
-    const grants = grantsHeldInMemory();
-    const start = vi.fn(async (_type: string, _options: { args: unknown[] }) => ({ workflowId: 'x' }));
-    const runs = createRunStarter({ ...runsActingAsTheirOwner(grants), registry: createAgentRegistry(), workflows: () => ({ start }) });
+    const { grants, start, runs } = startingWithGrants();
     await runs.start({ ownerId: 'u1', agentSlug: 'koala', message: 'hello', startedBy: 'person' });
     const { ticket } = start.mock.calls[0]![1].args[0] as ProcedureRunInput;
     expect(ticket).not.toHaveProperty('principal');
@@ -98,10 +102,22 @@ describe('a run a collaborator asks for in a project\'s channel', () => {
     await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'what is left?', startedBy: 'person', conversationId: 'channel-p1', asker: bo, projectId: 'p1', messageId: 'm-1' });
 
     const { ticket } = start.mock.calls[0]![1].args[0] as ProcedureRunInput;
-    expect(ticket).toMatchObject({ ownerId: 'ann', projectId: 'p1' });
+    expect(ticket).toMatchObject({ ownerId: 'ann', projectId: 'p1', keptTo: 'p1' });
     expect(start.mock.calls[0]![1]).toMatchObject({ owner: 'ann', project: 'p1' });
     expect(await grants.grant(ticket.grantId)).toMatchObject({ ownerId: 'ann', principal: bo, startedBy: 'person', scope: { projectId: 'p1' } });
     expect(t.open).toHaveBeenCalledWith({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'run-1', message: 'what is left?', messageId: 'm-1', askedBy: 'bo' });
+  });
+});
+
+describe('a memory keeper run over a conversation others talked in', () => {
+  it('is kept to the project: the ticket says so, and its grant reaches only the project', async () => {
+    const { grants, start, runs } = startingWithGrants();
+
+    await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'remember', startedBy: 'person', keptTo: 'p1' });
+
+    const { ticket } = start.mock.calls[0]![1].args[0] as ProcedureRunInput;
+    expect(ticket).toMatchObject({ keptTo: 'p1', projectId: 'p1' });
+    expect(await grants.grant(ticket.grantId)).toMatchObject({ principal: asPerson('ann'), scope: { projectId: 'p1' } });
   });
 });
 

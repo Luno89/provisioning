@@ -38,6 +38,7 @@ export interface RunTicket {
   agentSlug: string;
   conversationId?: string | undefined;
   projectId?: string | undefined;
+  keptTo?: string | undefined;
   trigger: RunIdentity['trigger'];
   modelId?: string | undefined;
   inPlace?: boolean | undefined;
@@ -336,6 +337,7 @@ export const ticketFor = (run: Pick<RunContext, 'identity' | 'launch'>): RunTick
   agentSlug: run.identity.agentId,
   ...(run.launch.conversationId ? { conversationId: run.launch.conversationId } : {}),
   ...(run.launch.projectId ? { projectId: run.launch.projectId } : {}),
+  ...(run.launch.keptTo ? { keptTo: run.launch.keptTo } : {}),
   trigger: run.identity.trigger,
   ...(run.launch.modelId ? { modelId: run.launch.modelId } : {}),
   ...(run.launch.inPlace ? { inPlace: true } : {}),
@@ -349,6 +351,7 @@ export const launchFor = (ticket: RunTicket, projectId?: string): RunLaunch => (
   grantId: ticket.grantId,
   turnId: turnOf(ticket),
   ...((projectId ?? ticket.projectId) ? { projectId: projectId ?? ticket.projectId } : {}),
+  ...(ticket.keptTo ? { keptTo: ticket.keptTo } : {}),
   ...(ticket.conversationId ? { conversationId: ticket.conversationId } : {}),
   ...(ticket.modelId ? { modelId: ticket.modelId } : {}),
   ...(ticket.inPlace ? { inPlace: true } : {}),

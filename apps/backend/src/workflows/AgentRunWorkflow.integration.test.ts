@@ -448,6 +448,19 @@ describe('AgentRunWorkflow', () => {
     ]));
   });
 
+  it('runs a collaborator\'s ask kept to their project, every call it makes kept to that project', async () => {
+    const acts = activities({ script: [callsATool('c1', 'run_command', '{"command":"ls"}'), { content: 'done' }] });
+    const asked = input('executor', TOOL_ROUNDS_V2);
+    const theirs: ProcedureRunInput = { ...asked, ticket: { ...asked.ticket, projectId: 'p-shop', keptTo: 'p-shop', conversationId: 'channel-p-shop' } };
+
+    const result = await runWorkflow(theirs, acts);
+
+    expect(result.outcome).toBe('ok');
+    expect(acts.engine.EngineToolActivity.mock.calls.map(([args]) => args.ticket)).toEqual([
+      expect.objectContaining({ ownerId: 'user-1', grantId: GRANT_ID, projectId: 'p-shop', keptTo: 'p-shop', conversationId: 'channel-p-shop' }),
+    ]);
+  });
+
   it('does not ask when the run\'s agent or tree is in auto mode, even on someone\'s machine', async () => {
     const acts = activities({ environment: MACHINE, script: [callsATool('c1', 'run_command', '{"command":"ls"}'), { content: 'done' }] });
     acts.engine.EngineAutoModeActivity.mockImplementation(async ({ agentSlug }) => agentSlug === 'executor');

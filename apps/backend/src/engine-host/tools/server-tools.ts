@@ -1,7 +1,9 @@
 import { exceedsCeiling, type ToolContract, type ToolEffect, type ToolHandler, type ToolOutcome, type WithheldTool } from '@koala/engine-core';
 import type { McpTool } from '../../engine/index.js';
 import { contractFor } from '../../engine/lib/mcp-tools.js';
-import { offers, serverPath, serverState, toolAnnotations, usable, type McpServerRecord, type ServerRuns } from '../../engine/lib/mcp-servers.js';
+import { offers, serverPath, serverState, servesProject, toolAnnotations, usable, type McpServerRecord, type ServerRuns } from '../../engine/lib/mcp-servers.js';
+import { answersCollaborator } from '../../engine/lib/tool-access.js';
+import type { Principal } from '../../platform/index.js';
 import type { EnvironmentHandleRef, RunTicket } from '../temporal/contracts.js';
 import type { WorkspaceServers } from './workspace-servers.js';
 
@@ -17,6 +19,7 @@ export interface ServerToolDeps {
 }
 
 export interface ServerToolRequest {
+  principal: Principal;
   ticket: RunTicket;
   environment?: EnvironmentHandleRef | undefined;
   held: readonly string[];
@@ -63,7 +66,8 @@ function contractOf(server: McpServerRecord, tool: McpTool): ToolContract {
 
 export function createServerTools(deps: ServerToolDeps): ServerTools {
   return {
-    async forRun({ ticket, environment, held, ceiling }) {
+    async forRun({ principal, ticket, environment, held, ceiling }) {
+      const onlyProject = answersCollaborator(principal, ticket.ownerId) ? ticket.projectId : undefined;
       const enabled = ticket.conversationId ? await deps.enabled(ticket.ownerId, ticket.conversationId) : [];
       const wanted = [...new Set([...held, ...enabled])];
       if (wanted.length === 0) return { tools: [], withheld: [], handlers: {} };
@@ -81,6 +85,10 @@ export function createServerTools(deps: ServerToolDeps): ServerTools {
         }
         if (!usable(server)) {
           withheld.push({ name, why: notUsableWhy(server) });
+          continue;
+        }
+        if (answersCollaborator(principal, ticket.ownerId) && (!onlyProject || !servesProject(server, onlyProject))) {
+          withheld.push({ name, why: 'it is not attached to the project the collaborator who asked is on' });
           continue;
         }
         if (server.runs.where === 'workspace' && (!environment || environment.spec.kind !== 'sandbox' || !deps.workspace)) {

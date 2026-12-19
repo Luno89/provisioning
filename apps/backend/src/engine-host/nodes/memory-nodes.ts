@@ -10,6 +10,7 @@ import {
 import { createMemoryWriter, memoryPointer, memoryPointerDown, recalledInOrder, roomForMemories, type MemoryWrite, type MemoryWritten } from '../../memory/index.js';
 import { renderMemoryContext, selectForContext, type MemoryItem } from '../drivers/memory-store.js';
 import type { HostNodeServices } from './services.js';
+import { askedByCollaborator, keptToProblem } from '../../engine/lib/acting-for.js';
 
 const lowerFirst = (text: string): string => text.replace(/^./, (first) => first.toLowerCase());
 
@@ -67,12 +68,17 @@ const written = (outcome: MemoryWritten, exit: string, run: NodeRequest['run'], 
   return { exit, outputs: { memory: outcome.saved } };
 };
 
+const COLLABORATORS_RUN = 'nothing is remembered from a run a collaborator asked for: the memory keeper keeps what belongs to the project from the conversation';
+
+const refused = (reason: string): StepResult => ({ exit: 'refused', outputs: { memory: { reason } } });
+
 export function createMemoryNodes(services: HostNodeServices): NodeImplementation[] {
   const writer = createMemoryWriter({ store: services.memories, now: services.now, newId: services.newId });
 
   const relevant = async ({ node, inputs, run }: Pick<NodeRequest, 'node' | 'inputs' | 'run'>): Promise<{ memories: MemoryItem[] } | { down: string }> => {
-    const { ownerId } = run.launch;
-    const all = (await services.memories.list(ownerId)).filter((memory) => memory.ownerId === ownerId);
+    const { ownerId, keptTo } = run.launch;
+    const all = (await services.memories.list(ownerId)).filter((memory) => memory.ownerId === ownerId
+      && (!keptTo || (memory.scope === 'project' && memory.projectId === keptTo)));
     const task = wiredText(inputs.task) ?? wiredText(run.inputs.message) ?? '';
     try {
       const ranked = task ? await services.memories.search(ownerId, task, all.length) : [];
@@ -82,6 +88,14 @@ export function createMemoryNodes(services: HostNodeServices): NodeImplementatio
       run.emit({ type: 'notice', level: 'warn', nodeId: node.id, message: `This run goes on without its memories: ${down}` } as never);
       return { down };
     }
+  };
+
+  const keptProblem = async (run: NodeRequest['run'], tool: string, args: Readonly<Record<string, unknown>>): Promise<string | undefined> => {
+    if (!run.launch.keptTo) return undefined;
+    const grant = run.launch.grantId ? await services.grants.grant(run.launch.grantId) : undefined;
+    if (!grant) return `nothing is remembered from run ${run.identity.runId}: it holds no grant known here`;
+    if (askedByCollaborator(grant.principal, run.launch.ownerId)) return COLLABORATORS_RUN;
+    return keptToProblem(tool, args);
   };
 
   const pointed = async (request: Pick<NodeRequest, 'node' | 'inputs' | 'run'>): Promise<{ memories: MemoryItem[]; text: string }> => {
@@ -111,15 +125,23 @@ export function createMemoryNodes(services: HostNodeServices): NodeImplementatio
 
     valueImplementation('point-to-memories', async (request) => ({ outputs: { text: (await pointed(request)).text } })),
 
-    stepImplementation('save-memory', async (request) => written(await writer.save(writeOf(request)), 'saved', request.run, request.node.id)),
+    stepImplementation('save-memory', async (request) => {
+      const kept = await keptProblem(request.run, 'save_memory', { scope: request.node.settings.scope });
+      if (kept) return refused(kept);
+      return written(await writer.save(writeOf(request)), 'saved', request.run, request.node.id);
+    }),
 
     stepImplementation('update-memory', async (request) => {
       const id = wiredText(request.inputs.id);
       if (!id) return { exit: 'refused', outputs: { memory: { reason: 'give the id of the memory to update' } } };
+      const kept = await keptProblem(request.run, 'save_memory', { scope: request.node.settings.scope, replaces: id });
+      if (kept) return refused(kept);
       return written(await writer.save({ ...writeOf(request), replaces: id }), 'updated', request.run, request.node.id);
     }),
 
     stepImplementation('forget-memory', async ({ inputs, run }) => {
+      const kept = await keptProblem(run, 'forget_memory', {});
+      if (kept) return refused(kept);
       const id = wiredText(inputs.id);
       const why = wiredText(inputs.why);
       if (!id || !why) return { exit: 'refused', outputs: { memory: { reason: 'give the id to forget and why it is no longer true' } } };
