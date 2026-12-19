@@ -10,7 +10,7 @@ import type { RunningItem, RunningKind } from './running'
  * apps/backend/src/infrastructure/lib/work-failures.ts (WorkFailure),
  * apps/backend/src/infrastructure/services/ClusterContentsService.ts (ClusterContents, ClusterNode, BrokenWorkload) and
  * apps/backend/src/infrastructure/services/InfrastructureViewService.ts (InfrastructureOverview) and
- * apps/backend/src/monitoring/services/MonitoringService.ts (KoalaView, with KoalaNumbers from monitoring-summary.ts).
+ * apps/backend/src/monitoring/services/MonitoringService.ts (KoalaView, with KoalaNumbers from apps/backend/src/monitoring/lib/monitoring-summary.ts).
  */
 export type WorkloadState = 'ok' | 'starting' | 'warning' | 'down'
 export type WorkloadKind = 'Deployment' | 'StatefulSet' | 'DaemonSet' | 'Job' | 'Pod'
@@ -153,7 +153,7 @@ export interface InfrastructureOverview {
   signals: SignalView[]
 }
 
-/** ── DUPLICATED, KNOWINGLY ── `KeepingState` in apps/backend/src/memory/lib/memory-keeping.ts is the authority. */
+/** ── DUPLICATED, KNOWINGLY ── `KeepingState` in apps/backend/src/memory/services/memory-keeping.ts is the authority. */
 export interface MemoryKeepingDown {
   since: string
   reason: string

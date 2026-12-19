@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { against, counted, exempt, keyOf, markedRegions, movedIn, pruned, type Copy } from './rules.js';
+import { against, counted, exempt, keyOf, markedRegions, markerProblems, movedIn, pruned, type Copy } from './rules.js';
 
 const FRAGMENT = 'export function total(items: number[]): number {\n  return items.reduce((sum, item) => sum + item, 0);\n}';
 
@@ -80,6 +80,24 @@ describe('the marker', () => {
   it('reads a one-line marker naming its authority', () => {
     const text = 'const a = 1;\n// ── DUPLICATED, KNOWINGLY ── packages/x/src/y.ts wins.\nconst b = 2;\n';
     expect(markedRegions(text, 'f.ts')).toEqual([{ from: 3, to: 3, authority: expect.stringContaining('packages/x/src/y.ts') }]);
+  });
+
+  it('holds each file a marker names to being there and mentioning what it duplicates', () => {
+    const files: Record<string, string> = {
+      'apps/backend/src/sums.ts': 'export interface Total { sum: number }',
+      'apps/frontend/src/features/sums/sums.integration.test.ts': 'expectTypeOf<Wire<Total>>()',
+      'apps/frontend/src/features/sums/other.integration.test.ts': 'it reads nothing of it',
+    };
+    const read = (path: string) => files[path];
+    const marking = (named: string) => ['/**', ' * ── DUPLICATED, KNOWINGLY ──', ` * Authority: \`Total\` in apps/backend/src/sums.ts; ${named} holds them equal.`, ' */', 'export interface Total { sum: number }'].join('\n');
+    expect(markerProblems(marking('sums.integration.test.ts'), 'apps/frontend/src/features/sums/types.ts', read)).toEqual([]);
+    expect(markerProblems(marking('other.integration.test.ts'), 'apps/frontend/src/features/sums/types.ts', read)).toEqual([
+      'apps/frontend/src/features/sums/types.ts:5 names other.integration.test.ts, which mentions none of Total',
+    ]);
+    expect(markerProblems(marking('api.integration.test.ts'), 'apps/frontend/src/features/sums/types.ts', read)).toEqual([
+      'apps/frontend/src/features/sums/types.ts:5 names api.integration.test.ts, which is not there',
+    ]);
+    expect(markerProblems('// ── DUPLICATED, KNOWINGLY ── nobody wins.\nconst b = 2;\n', 'f.ts', read)).toEqual(['f.ts:2 names no file that wins or holds the copies equal']);
   });
 
   it('exempts a copy inside a marked region only when its authority names the other file', () => {

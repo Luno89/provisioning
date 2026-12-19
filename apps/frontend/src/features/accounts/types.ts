@@ -126,8 +126,8 @@ export interface SessionListed {
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
- * Authority: `Invitation` and `Joined` in apps/backend/src/accounts/services/ProjectPeople.ts and the `/projects` answer of
- * apps/backend/src/accounts/routes/people.ts; api.integration.test.ts holds them equal.
+ * Authority: `Invitation` and `Joined` in apps/backend/src/accounts/services/ProjectPeople.ts and the `projects` that
+ * GET /api/people/projects answers in apps/backend/src/accounts/routes/people.ts; join.integration.test.ts holds them equal.
  */
 export interface Invitation {
   projectName: string
