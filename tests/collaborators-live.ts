@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium, type Browser } from '@playwright/test';
-import { devKoalaApi, devKoalaPage, devOwner, devOwnerSignIn, devRootPage, type DevOwner } from './lib/dev-stack.js';
+import { devKoalaApi, devKoalaPage, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, reached, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
@@ -17,11 +17,37 @@ const ROOT = new URL(devRootPage).origin;
 
 const json = <T>(hop: { body: string }): T => JSON.parse(hop.body) as T;
 
-const koalaDown: Ended = async () =>
-  await fetch(`${devKoalaApi}/api/auth/me`).then(() => undefined, (err: Error) => `your Koala at ${devKoalaApi} stopped answering: ${err.message}`);
+const answering = (who: string, api: string): Ended => async () =>
+  await fetch(`${api}/api/auth/me`).then(() => undefined, (err: Error) => `${who} at ${api} stopped answering: ${err.message}`);
+const koalaDown = answering('your Koala', devKoalaApi);
+const rootDown = answering('root', devRootApi);
 
 const shown = async (watching: Watched, text: string): Promise<string | undefined> =>
   (await watching.page.getByText(text).first().isVisible()) ? (await watching.page.getByText(text).first().innerText()) : undefined;
+
+const FOR_GOOD: readonly (readonly [string, string])[] = [
+  ['There is nothing here: it may have been deleted.', 'the page says the project is not there'],
+  ['Koala could not sign you in', 'the Koala refused the sign-in'],
+];
+
+const settled = (watching: Watched): Ended => async () => {
+  const down = (await koalaDown()) ?? (await rootDown());
+  if (down) return down;
+  for (const [text, what] of FOR_GOOD) {
+    const said = await shown(watching, text);
+    if (said) return `${what}: ${said}`;
+  }
+  const refusal = watching.page.getByRole('alert').first();
+  return (await refusal.isVisible()) ? `the page says no: ${await refusal.innerText()}` : undefined;
+};
+
+const either = (...ends: Ended[]): Ended => async () => {
+  for (const end of ends) {
+    const why = await end();
+    if (why) return why;
+  }
+  return undefined;
+};
 
 async function main(): Promise<void> {
   const owner: DevOwner = await devOwner();
@@ -54,10 +80,10 @@ async function main(): Promise<void> {
       const { page } = pages().owners;
       const { email, password } = devOwnerSignIn();
       await page.goto(devRootPage);
-      await (await seen(pages().owners, 'root\'s sign-in form', page.getByLabel('Email Address'), koalaDown)).fill(email);
+      await (await seen(pages().owners, 'root\'s sign-in form', page.getByLabel('Email Address'), settled(pages().owners))).fill(email);
       await page.getByLabel('Password').fill(password);
       await page.getByRole('button', { name: /^sign in$/i }).click();
-      await reached(pages().owners, 'the owner\'s Koala', (url) => url.origin === KOALA, koalaDown);
+      await reached(pages().owners, 'the owner\'s Koala', (url) => url.origin === KOALA, settled(pages().owners));
       nothingWentWrong(pages().owners, 'signing the owner in');
     });
 
@@ -76,10 +102,10 @@ async function main(): Promise<void> {
       const { page } = pages().owners;
       const id = got(projectId, 'the project');
       await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
-      await (await seen(pages().owners, 'People\'s address box', page.getByLabel('Email address to invite'), koalaDown)).fill(EMAIL);
+      await (await seen(pages().owners, 'People\'s address box', page.getByLabel('Email address to invite'), settled(pages().owners))).fill(EMAIL);
       await page.getByRole('button', { name: 'Invite' }).click();
-      await seen(pages().owners, `the invite to ${EMAIL} waiting`, page.getByRole('button', { name: `Withdraw the invite to ${EMAIL}` }), koalaDown);
-      const emailed: Ended = async () => (await koalaDown()) ?? (
+      await seen(pages().owners, `the invite to ${EMAIL} waiting`, page.getByRole('button', { name: `Withdraw the invite to ${EMAIL}` }), settled(pages().owners));
+      const emailed: Ended = async () => (await settled(pages().owners)()) ?? (
         (await page.getByRole('button', { name: `Withdraw the invite to ${EMAIL}` }).isVisible()) && !(await page.getByText(/^The email did not go/).isVisible())
           ? 'the invite was emailed, so People hand over no link: this suite takes the link from People because dev\'s root sends no mail'
           : undefined);
@@ -94,19 +120,19 @@ async function main(): Promise<void> {
       const watching = pages().theirs;
       const { page } = watching;
       await page.goto(got(link, 'the invite\'s link'));
-      await seen(watching, 'the invite naming the project', page.getByText(`Join ${NAME}`), koalaDown);
+      await seen(watching, 'the invite naming the project', page.getByText(`Join ${NAME}`), settled(watching));
       await page.getByRole('button', { name: 'Sign in or make your account' }).click();
-      const password = await seen(watching, 'root\'s sign-up form, the invite filled in', page.getByLabel('Password'), koalaDown);
+      const password = await seen(watching, 'root\'s sign-up form, the invite filled in', page.getByLabel('Password'), settled(watching));
       assert.equal(await page.getByLabel('Email Address').inputValue(), EMAIL, 'root\'s sign-up form does not hold the invited address');
       await password.fill(PASSWORD);
       await page.getByRole('button', { name: 'Create Account' }).click();
-      const given = await seen(watching, 'the sign-up code dev\'s root shows, since it sends no mail', page.getByText(/^This server sends no email, so here is the code: \d{6}$/), async () => await shown(watching, 'This invite code has already been used'));
+      const given = await seen(watching, 'the sign-up code dev\'s root shows, since it sends no mail', page.getByText(/^This server sends no email, so here is the code: \d{6}$/), settled(watching));
       const code = /(\d{6})$/.exec(await given.innerText())?.[1];
       assert.ok(code, 'the sign-up page showed no code');
       await page.getByLabel('Code from the email').fill(code);
       await page.getByRole('button', { name: 'Verify' }).click();
-      await (await seen(watching, 'the invite again, now to join', page.getByRole('button', { name: 'Join' }), koalaDown)).click();
-      await seen(watching, `the way into ${NAME}`, page.getByRole('link', { name: `Open ${NAME}` }), async () => await shown(watching, 'This invite'));
+      await (await seen(watching, 'the invite again, now to join', page.getByRole('button', { name: 'Join' }), settled(watching))).click();
+      await seen(watching, `the way into ${NAME}`, page.getByRole('link', { name: `Open ${NAME}` }), settled(watching));
       nothingWentWrong(watching, 'joining');
       console.log(`  ${EMAIL} has an account and is on ${NAME}`);
     });
@@ -116,10 +142,10 @@ async function main(): Promise<void> {
       const { page } = watching;
       const id = got(projectId, 'the project');
       await page.getByRole('link', { name: `Open ${NAME}` }).click();
-      await reached(watching, 'the owner\'s Koala', (url) => url.origin === KOALA, async () => (await koalaDown()) ?? (await shown(watching, 'Koala could not sign you in')));
-      await seen(watching, 'the project\'s board', page.getByRole('tab', { name: 'Board' }), koalaDown);
+      await reached(watching, 'the owner\'s Koala', (url) => url.origin === KOALA, settled(watching));
+      await seen(watching, 'the project\'s board', page.getByRole('tab', { name: 'Board' }), settled(watching));
       assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Board', 'Files'], 'a collaborator is offered the owner\'s tabs');
-      await seen(watching, 'the owner\'s message in the channel', page.getByText(MESSAGE), koalaDown);
+      await seen(watching, 'the owner\'s message in the channel', page.getByText(MESSAGE), settled(watching));
       for (const owners of ['Infrastructure', 'Studio']) assert.equal(await page.getByRole('button', { name: owners }).count(), 0, `the sidebar offers ${owners} to a collaborator`);
       const me = await page.request.get(`${KOALA}/api/auth/me`);
       assert.deepEqual(((await me.json()) as { projects: unknown[] }).projects, [{ id, role: 'collaborator' }]);
@@ -131,7 +157,7 @@ async function main(): Promise<void> {
       const watching = pages().theirs;
       const { page } = watching;
       await page.goto(`${devKoalaPage}/#/infrastructure`);
-      await seen(watching, 'why they are back on their projects', page.getByText('/infrastructure is only for this Koala\'s owner; here are the projects you are on.'), koalaDown);
+      await seen(watching, 'why they are back on their projects', page.getByText('/infrastructure is only for this Koala\'s owner; here are the projects you are on.'), settled(watching));
       assert.match(new URL(page.url()).hash, /^#\/projects/, `the page stayed at ${page.url()}`);
       const asked = await page.request.get(`${KOALA}/api/infrastructure`);
       assert.equal(asked.status(), 403, `the Koala answered a collaborator's Infrastructure ${asked.status()}`);
@@ -142,14 +168,14 @@ async function main(): Promise<void> {
       const { page } = pages().owners;
       const id = got(projectId, 'the project');
       await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
-      await (await seen(pages().owners, `${EMAIL} among the project's people`, page.getByRole('button', { name: `Remove ${EMAIL}` }), koalaDown)).click();
-      await until(`${EMAIL} gone from People`, async () => ((await page.getByRole('button', { name: `Remove ${EMAIL}` }).count()) === 0 ? true : waiting('People still list them')), koalaDown);
+      await (await seen(pages().owners, `${EMAIL} among the project's people`, page.getByRole('button', { name: `Remove ${EMAIL}` }), settled(pages().owners))).click();
+      await until(`${EMAIL} gone from People`, async () => ((await page.getByRole('button', { name: `Remove ${EMAIL}` }).count()) === 0 ? true : waiting('People still list them')), settled(pages().owners));
       const theirPage = pages().theirs.page;
       await until('the collaborator\'s session on the Koala ending', async () => {
         const me = await theirPage.request.get(`${KOALA}/api/auth/me`);
         return me.status() === 401 ? true : waiting(`the Koala still answers them ${me.status()}`);
-      }, koalaDown);
-      await reached(pages().theirs, 'their page leaving the Koala for root', (url) => url.origin === ROOT, koalaDown);
+      }, either(settled(pages().owners), settled(pages().theirs)));
+      await reached(pages().theirs, 'their page leaving the Koala for root', (url) => url.origin === ROOT, settled(pages().theirs));
       const on = await theirPage.request.get(`${ROOT}/api/people/projects`);
       assert.deepEqual(((await on.json()) as { projects: unknown[] }).projects, [], 'root still lists the project for them');
       console.log('  the Koala answers 401, their page is back on root, and root lists nothing for them');

@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
 import { groveKeys } from '../api/grove'
 import { projectKeys } from '../api/projects'
 import { keyedBy, useWorkSource } from '../lib/work-source'
@@ -13,6 +13,20 @@ export interface WorkTree {
   name: string
   goal?: string
   projectIds?: string[]
+}
+
+function useAskedAgain(listKey: QueryKey, missing: string | undefined): boolean {
+  const client = useQueryClient()
+  const askedAgain = useQuery({
+    queryKey: [...listKey, 'asked-again-for', missing],
+    queryFn: async () => {
+      await client.refetchQueries({ queryKey: listKey, exact: true })
+      return true
+    },
+    enabled: missing !== undefined,
+    gcTime: 0,
+  })
+  return missing !== undefined && askedAgain.isPending
 }
 
 export function useProjectWork({ treeId, projectId }: { treeId?: string | undefined; projectId?: string | undefined }) {
@@ -42,10 +56,11 @@ export function useProjectWork({ treeId, projectId }: { treeId?: string | undefi
   const branches = useMemo(() => branchesRead.data ?? [], [branchesRead.data])
   const leaves = useMemo(() => leavesRead.data ?? [], [leavesRead.data])
   const projects = useMemo(() => projectsRead.data ?? [], [projectsRead.data])
-  const reading = treesRead.isPending || branchesRead.isPending || leavesRead.isPending || projectsRead.isPending
-
   const tree = treeId ? trees.find((candidate) => candidate.id === treeId) : undefined
   const project = tree ? findLinkedProject(tree, projects) : projects.find((candidate) => candidate.id === projectId)
+  const lookingForTree = useAskedAgain(keyedBy(source, groveKeys.trees()), treeId && treesRead.isSuccess && !tree ? treeId : undefined)
+  const lookingForProject = useAskedAgain(keyedBy(source, projectKeys.list()), !treeId && projectId && projectsRead.isSuccess && !project ? projectId : undefined)
+  const reading = treesRead.isPending || branchesRead.isPending || leavesRead.isPending || projectsRead.isPending || lookingForTree || lookingForProject
   const treeBranches = useMemo(() => (treeId ? branches.filter((branch) => branch.treeId === treeId) : []), [branches, treeId])
   const projectTrees = useMemo(
     () => (project ? trees.filter((candidate) => findLinkedProject(candidate, [project]) !== undefined) : tree ? [tree] : []),
