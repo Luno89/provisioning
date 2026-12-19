@@ -42,12 +42,12 @@ export const keepNewest = (folder: string, matching: RegExp, count: number, list
   for (const old of found.slice(count)) rmSync(join(folder, old.name), { force: true });
 };
 
-export interface Built { graph: Graph; reused?: { workspaces: number; of: number } }
+export interface Built { graph: Graph; file: string; reused?: { workspaces: number; of: number } }
 
 export const builtGraph = (root: string, workspaces: readonly Workspace[] = WORKSPACES, detail: Detail = {}): Built => {
   const folder = graphsIn(root);
   const kept = join(folder, `${graphKey(root, workspaces, detail)}.json`);
-  if (existsSync(kept)) return { graph: JSON.parse(readFileSync(kept, 'utf8')) as Graph };
+  if (existsSync(kept)) return { graph: JSON.parse(readFileSync(kept, 'utf8')) as Graph, file: kept };
   mkdirSync(folder, { recursive: true });
   const { fromTests, ...within } = detail;
   const options: GraphOptions = { projects: projectsOf(root, workspaces), root, matches: MATCHES, extraEnds: outsideEnds(root), calledFrom: (file) => (fromTests === true || !isTest(file)) && workspaceOf(file) !== undefined, dependencies: true, ...within };
@@ -64,7 +64,7 @@ export const builtGraph = (root: string, workspaces: readonly Workspace[] = WORK
   writeWhole(partsFile, parts);
   keepNewest(folder, /^[0-9a-f]{24}\.json$/, KEPT_GRAPHS);
   keepNewest(folder, /^parts-[0-9a-f]{24}\.json$/, KEPT_GRAPHS);
-  return { graph, ...(cached ? { reused: { workspaces: reused, of: parts.length } } : {}) };
+  return { graph, file: kept, ...(cached ? { reused: { workspaces: reused, of: parts.length } } : {}) };
 };
 
 export const repoGraph = (root: string, workspaces: readonly Workspace[] = WORKSPACES, detail: Detail = {}): Graph => builtGraph(root, workspaces, detail).graph;
@@ -85,8 +85,13 @@ export const workspacesNamed = (names: readonly string[]): Workspace[] => WORKSP
 
 export const NO_LAYER_GRAPH = (name: string): string => `the repository's ${name} graph was not built for this run: the layer's repo-graphs setup (tests/coupling/graph-setup.ts) builds each graph LAYER_GRAPHS names once, before its tests, so no test waits on a build`;
 
-export function layerGraphOf(root: string, name: LayerGraph, built: readonly string[] | undefined): Graph {
-  if (!built?.includes(name)) throw new SetupFailed(NO_LAYER_GRAPH(name));
-  const spec: LayerGraphSpec = LAYER_GRAPHS[name];
-  return repoGraph(root, workspacesNamed(spec.workspaces), spec.detail);
+export type HeldGraphs = Partial<Record<LayerGraph, string>>;
+
+export const HELD_GRAPH_GONE = (name: string, file: string): string => `the repository's ${name} graph its layer's repo-graphs setup held for this run, ${file}, is gone: the setup removes it only at its teardown`;
+
+export function layerGraphOf(name: LayerGraph, held: HeldGraphs | undefined): Graph {
+  const file = held?.[name];
+  if (!file) throw new SetupFailed(NO_LAYER_GRAPH(name));
+  if (!existsSync(file)) throw new SetupFailed(HELD_GRAPH_GONE(name, file));
+  return JSON.parse(readFileSync(file, 'utf8')) as Graph;
 }
