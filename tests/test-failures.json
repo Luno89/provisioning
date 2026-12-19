@@ -1486,5 +1486,29 @@
    "at": "2026-12-19T17:01:40.606Z",
    "why": "the owner removes them in People; the page they have open on the Koala loses its session, and root lists nothing for them: Error: their page leaving the Koala for root: the page reported 403 GET /api/auth/oidc/callback (the page is at http://dev.localhost:5173/api/auth/oidc/callback?error=access_denied&error_description=this+instance+belongs+to+someone+else&state=A4evn35sdYLxr6lCzLNMzEabgaa3jx-5iT9lJGhO4EI&iss=http%3); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T17-01-27-906Z/run.log"
   }
+ ],
+ "apps/backend/src/machines/wiring/koala-placement.integration.test.ts": [
+  {
+   "at": "2026-12-19T20:06:42.095Z",
+   "why": "a machine following its install while root's database stops answering > is cut off and says the connection to root dropped, and keeps following until the person stops watching: root could not be asked how putting Koala on this machine goes: Cannot read properties of null (reading 'collection')\n    at connect (apps/local-agent/src/join/follow-install.ts:112:50)\n    112| if (failureOf(err).kind === 'final') throw new Hopeless(`root could not be asked how putting Koala on this machine goes: ${reasonOf(err)}`, { cause: err });"
+  }
+ ],
+ "apps/frontend/src/features/files/api/files.integration.test.ts": [
+  {
+   "at": "2026-12-19T20:08:47.569Z",
+   "why": "another person's files, as the file browser asks for them > is turned away at root and reaches none of the owner's projects, chats or links: root let second@koala.test into someone else's instance: 302 at http://127.0.0.1:42757/api/auth/oidc/callback?error=access_denied&error_description=this+instance+belongs+to+someone+else&state=mBldjI7v-DrAU9YwqWBBVwy1a6VQhKlT8VJsdrZMx9U&iss=http%3A%2F%2F127.0.0.1%3A44311%2Foidc\n    at Object.turnedAway (apps/frontend/src/test/backend/site.ts:258:38)\n    258| if (landed.status !== 403) throw new Error(`root let ${email} into someone else's instance: ${landed.status} at ${landed.url}`)"
+  }
+ ],
+ "apps/frontend/src/features/instances/api/instance-side.integration.test.ts": [
+  {
+   "at": "2026-12-19T20:08:47.569Z",
+   "why": "an instance's settings, as an instance asks root for them with its credential > turns someone who is not the instance's owner away at root, so they change none of its settings: root let second@koala.test into someone else's instance: 302 at http://127.0.0.1:34463/api/auth/oidc/callback?error=access_denied&error_description=this+instance+belongs+to+someone+else&state=2ohj0e8BrgXw6OvQ7DVjGhQS8JJsFdfS8zR0NtJpO8A&iss=http%3A%2F%2F127.0.0.1%3A34115%2Foidc\n    at Object.turnedAway (apps/frontend/src/test/backend/site.ts:258:38)\n    258| if (landed.status !== 403) throw new Error(`root let ${email} into someone else's instance: ${landed.status} at ${landed.url}`)"
+  }
+ ],
+ "packages/agent-engine/src/model/model-call.integration.test.ts": [
+  {
+   "at": "2026-12-19T20:12:19.226Z",
+   "why": "a model call whose connection is lost > waits until the server answers its model list again and then asks again from the start: it waits 5 s, then 10 s, as every dependency is asked again: expected 11609 to be greater than or equal to 15000\n    at packages/agent-engine/src/model/model-call.integration.test.ts:118:118\n    118| expect(server.asked[1]!.at - server.asked[0]!.at, 'it waits 5 s, then 10 s, as every dependency is asked again').toBeGreaterThanOrEqual(15_000);"
+  }
  ]
 }
