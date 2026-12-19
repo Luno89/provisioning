@@ -29,9 +29,6 @@ export PATH=$(pwd)/bin:$PATH
 echo "Installing the workspaces' packages"
 npm ci
 
-echo "Fetching the Mongo the tests run, the version production pins"
-MONGOMS_DOWNLOAD_DIR="$HOME/.cache/mongodb-binaries" MONGOMS_VERSION=8.0.38 node node_modules/mongodb-memory-server/postinstall.js
-
 echo "Fetching the Chromium the browser tests run, the one this Playwright pins"
 npx playwright install chromium
 

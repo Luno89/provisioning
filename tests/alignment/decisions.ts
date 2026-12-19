@@ -1450,4 +1450,14 @@ export const DECISIONS: Decision[] = [
     words: [{ at: '2026-12-19T17:09', text: 'I mean having to do Symbol.for is not maintable, so yeah' }],
     reading: 'The repository root is an ES module package like every workspace, so a root file and the workspace modules it loads share one copy of each module, and no state is kept on globalThis to survive a second copy.',
   },
+  {
+    id: 'one-mongo-driver',
+    subject: 'Which MongoDB driver Koala installs',
+    terms: ['mongodb', 'mongodb-memory-server', 'GHSA-qmhq-mh7j-xr7c'],
+    words: [
+      { at: '2026-12-19T17:11', text: 'yeah that sounds like a bad one, we should update it' },
+      { at: '2026-12-19T17:11', text: 'and we should use one package for mongo' },
+    ],
+    reading: 'Koala installs exactly one MongoDB driver, at the version the pins file names, used by every workspace and connect-mongo alike, and moves it past the critical SRV advisory though Koala never connects with mongodb+srv. The tests\' mongod is a pinned binary checked by its sha256, at the version the pinned mongo image runs, never fetched by a second driver.',
+  },
 ];

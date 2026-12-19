@@ -809,6 +809,29 @@
     },
     {
       "kind": "npm",
+      "name": "mongodb",
+      "version": "7.10.1",
+      "where": "the one MongoDB driver every workspace and connect-mongo talk to Mongo through",
+      "source": "https://www.npmjs.com/package/mongodb",
+      "github": "mongodb/node-mongodb-native",
+      "osv": {
+        "ecosystem": "npm",
+        "name": "mongodb"
+      },
+      "uses": [
+        {
+          "file": "apps/backend/package.json",
+          "pattern": "\"mongodb\": \"([0-9.]+)\""
+        },
+        {
+          "file": "packages/environments/package.json",
+          "pattern": "\"mongodb\": \"([0-9.]+)\""
+        }
+      ],
+      "released": "2026-12-16T12:20:18Z"
+    },
+    {
+      "kind": "npm",
       "name": "cookie",
       "version": "2.0.1",
       "where": "reads the cookies a browser sends to the backend",
@@ -955,14 +978,16 @@
           "pattern": "image: mongo:([0-9.]+)@sha256"
         },
         {
-          "file": "scripts/setup.sh",
-          "pattern": "MONGOMS_VERSION=([0-9.]+)"
-        },
-        {
-          "file": "tests/tiers/home.ts",
-          "pattern": "process.env.MONGOMS_VERSION = '([0-9.]+)'"
+          "file": "scripts/setup-binaries.sh",
+          "pattern": "MONGOD_VERSION=([0-9.]+)"
         }
       ],
+      "sha256s": {
+        "linux-amd64": "397725794a4be81d74804d052d236b4f00bab601d910160b58a574e23b66c7e4",
+        "linux-arm64": "b77da8abd42ea7db686897d46a465506b3fa51d24ae742d0a9976c0a666e3799",
+        "darwin-amd64": "2ae70efb0aaa182477a96f5dc9062ec03d048cf98528d87c20328219020c14c1",
+        "darwin-arm64": "5c372533187a7789b6b2f4d7856f0651557dfbed572dbe5f4c23f43578fc74df"
+      },
       "shaUses": [
         {
           "file": "docker-compose.mongo.yml",
@@ -971,6 +996,26 @@
         {
           "file": "charts/instance/values.yaml",
           "pattern": "image: mongo:[0-9.]+@sha256:([0-9a-f]{64})"
+        },
+        {
+          "file": "scripts/setup-binaries.sh",
+          "pattern": "MONGOD_SHA256_LINUX_AMD64=([0-9a-f]{64})",
+          "arch": "linux-amd64"
+        },
+        {
+          "file": "scripts/setup-binaries.sh",
+          "pattern": "MONGOD_SHA256_LINUX_ARM64=([0-9a-f]{64})",
+          "arch": "linux-arm64"
+        },
+        {
+          "file": "scripts/setup-binaries.sh",
+          "pattern": "MONGOD_SHA256_DARWIN_AMD64=([0-9a-f]{64})",
+          "arch": "darwin-amd64"
+        },
+        {
+          "file": "scripts/setup-binaries.sh",
+          "pattern": "MONGOD_SHA256_DARWIN_ARM64=([0-9a-f]{64})",
+          "arch": "darwin-arm64"
         }
       ]
     },
