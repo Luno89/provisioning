@@ -84,5 +84,8 @@
   "radiance-agy-live": {
     "failed": "2026-12-18T16:15:59.966Z",
     "passed": "2026-12-18T17:43:02.793Z"
+  },
+  "collaborators-live": {
+    "failed": "2026-12-19T09:08:46.404Z"
   }
 }

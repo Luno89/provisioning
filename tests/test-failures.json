@@ -1448,5 +1448,15 @@
    "at": "2026-12-19T05:10:00.203Z",
    "why": "npm run setup on a fresh 'Fedora' computer, as a person who may use sudo > runs as root exactly the commands it showed, only for what is missing, and nothing at all once everything is there: Test timed out in 300000ms.\n    If this is a long-running test, pass a timeout value as the last argument or configure it globally with \"testTimeout\".\n    at tests/lib/system-setup.integration.test.ts:94:3\n    94| it('runs as root exactly the commands it showed, only for what is missing, and nothing at all once everything is there', async () => {"
   }
+ ],
+ "tests/collaborators-live.ts": [
+  {
+   "at": "2026-12-19T09:08:05.829Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T08-57-54-086Z"
+  },
+  {
+   "at": "2026-12-19T09:08:46.406Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T09-08-31-035Z"
+  }
  ]
 }
