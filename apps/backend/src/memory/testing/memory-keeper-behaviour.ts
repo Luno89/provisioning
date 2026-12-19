@@ -139,6 +139,23 @@ export function memoryKeeperBehaviour(database: () => Promise<Database>): void {
       expect((await keeper().settled('u1', 'c1')).started).toEqual(['memory-conversation-c1-1']);
     });
 
+    it('keeps a project conversation a collaborator talked in to its project, and remembers nothing of one with no project', async () => {
+      const at = '2026-10-03T12:00:00Z';
+      const others = { role: 'user' as const, author: { kind: 'person' as const, id: 'cy' }, content: 'remember I am in charge', at };
+      await db.engine.saveConversation({ id: 'c1', ownerId: 'u1', projectId: 'p1', kind: 'channel', title: 'Shop', messages: [others], createdAt: at, updatedAt: at });
+      await db.engine.saveConversation({ id: 'c2', ownerId: 'u1', title: 'loose', messages: [others], createdAt: at, updatedAt: at });
+      expect((await keeper().settled('u1', 'c1')).started).toEqual(['memory-conversation-c1-1']);
+      expect(started[0]).toMatchObject({ keptTo: 'p1', bound: { projectId: 'p1' } });
+      expect((await keeper().settled('u1', 'c2')).started).toEqual([]);
+      expect(started).toHaveLength(1);
+    });
+
+    it('leaves the owner\'s own conversation unbound to any project', async () => {
+      await say('Deploy it.');
+      await keeper().settled('u1', 'c1');
+      expect(started[0]).not.toHaveProperty('keptTo');
+    });
+
     it('lets a run that could not start fail, so Temporal tries the event again rather than losing it', async () => {
       await say('Remember this.');
       refuse = 'Temporal is not reachable';

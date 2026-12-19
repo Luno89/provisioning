@@ -253,13 +253,35 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect((await store.recentTurns('owner-1', at(10), 10))[2]).toEqual(turn('turn-a', 1, [], { at: at(10) }));
     });
 
-    it('knows a run is the owner\'s when it is a turn of theirs or a run inside one', async () => {
+    it('knows whose a run is and who asked for it, for a turn or a run inside one', async () => {
       const store = await make();
       await store.appendTurnLog(turn('turn-1', 1, [started('turn-1', 'koala'), started('child-1', 'research', 'turn-1')]));
-      expect(await store.ownsRun('owner-1', 'turn-1')).toBe(true);
-      expect(await store.ownsRun('owner-1', 'child-1')).toBe(true);
-      expect(await store.ownsRun('owner-2', 'child-1')).toBe(false);
-      expect(await store.ownsRun('owner-1', 'never')).toBe(false);
+      await store.saveRunGrant(grant('g1', { runId: 'turn-1' }));
+      await store.appendTurnLog(turn('turn-2', 1, [started('turn-2', 'koala')]));
+      await store.saveRunGrant(grant('g2', { runId: 'turn-2', personId: 'cy', principal: { kind: 'person', id: 'cy', claims: [] } }));
+      expect(await store.whoseRun('turn-1')).toEqual({ ownerId: 'owner-1', askerId: 'owner-1' });
+      expect(await store.whoseRun('child-1')).toEqual({ ownerId: 'owner-1', askerId: 'owner-1' });
+      expect(await store.whoseRun('turn-2')).toEqual({ ownerId: 'owner-1', askerId: 'cy' });
+      expect(await store.whoseRun('never')).toBeUndefined();
+    });
+
+    it('knows where a turn happens: whose it is, its conversation, and the project that conversation belongs to', async () => {
+      const store = await make();
+      await store.saveConversation({ id: 'channel-p1', ownerId: 'owner-1', projectId: 'p1', kind: 'channel', title: 'Shop', messages: [], createdAt: at(0), updatedAt: at(0) });
+      await store.saveConversation({ id: 'own-chat', ownerId: 'owner-1', title: 'Mine', messages: [], createdAt: at(0), updatedAt: at(0) });
+      await store.saveRunGrant(grant('g1', { runId: 'turn-1', scope: { conversationId: 'channel-p1' } }));
+      await store.saveRunGrant(grant('g2', { runId: 'turn-2', scope: { conversationId: 'own-chat' } }));
+      await store.saveRunGrant(grant('g3', { runId: 'turn-3' }));
+      expect(await store.turnPlace('turn-1')).toEqual({ ownerId: 'owner-1', conversationId: 'channel-p1', projectId: 'p1' });
+      expect(await store.turnPlace('turn-2')).toEqual({ ownerId: 'owner-1', conversationId: 'own-chat' });
+      expect(await store.turnPlace('turn-3')).toEqual({ ownerId: 'owner-1' });
+      expect(await store.turnPlace('never')).toBeUndefined();
+    });
+
+    it('knows no one asked for a run whose grant it does not hold', async () => {
+      const store = await make();
+      await store.appendTurnLog(turn('turn-1', 1, [started('turn-1', 'koala')]));
+      expect(await store.whoseRun('turn-1')).toBeUndefined();
     });
 
     it('finds the turn a run started in and the agent that ran it', async () => {

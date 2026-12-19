@@ -26,7 +26,7 @@ const harness: Harness = await mountRouter({
       ] as never }),
       db.engine.appendTurnLog({ turnId: 'grove', ownerId: TEST_USER.id, seq: 4, at: before, events: [{ type: 'content', runId: 'grove', at, nodeId: 'n', delta: 'the tree' }] as never }),
     ]);
-    return turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit) }, now: () => new Date(now) });
+    return turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, now: () => new Date(now) });
   },
 });
 

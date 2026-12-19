@@ -43,7 +43,9 @@ export interface StartRunRequest {
   attachments?: MessageAttachment[] | undefined;
   messageId?: string | undefined;
   startedBy: GrantStartedBy;
+  asker?: Principal | undefined;
   projectId?: string | undefined;
+  keptTo?: string | undefined;
 }
 
 export type ChatModel = { modelId: string } | { problem: string };
@@ -89,7 +91,7 @@ export interface RunStarterOptions {
   machines: (ownerId: string, choice: MachineChoice) => Promise<string | undefined>;
   models: { route(ownerId: string, modelId?: string | null, endpointId?: string | null): Promise<{ provider: { id: string } }> };
   turns?: {
-    open(turn: { ownerId: string; conversationId: string; runId: string; message: string; messageId?: string | undefined; asks?: string | undefined; attachments?: MessageAttachment[] | undefined }): Promise<void>;
+    open(turn: { ownerId: string; conversationId: string; runId: string; message: string; messageId?: string | undefined; asks?: string | undefined; attachments?: MessageAttachment[] | undefined; askedBy?: string | undefined }): Promise<void>;
     fail(turn: { ownerId: string; conversationId: string; runId: string }, why: string): Promise<void>;
   } | undefined;
 }
@@ -137,11 +139,12 @@ export function createRunStarter(options: RunStarterOptions) {
 
       const runId = request.runId ?? newRunId();
 
-      const principal = await options.principal(request.ownerId);
+      const principal = request.asker ?? await options.principal(request.ownerId);
+      const askedBy = request.asker && request.asker.id !== request.ownerId ? request.asker.id : undefined;
       const bound = request.conversationId && options.binding
         ? await options.binding(request.ownerId, request.conversationId)
         : undefined;
-      const grantProject = request.projectId;
+      const grantProject = request.keptTo ?? request.projectId;
       const grant = await options.grants.issue({
         ownerId: request.ownerId,
         runId,
@@ -156,6 +159,8 @@ export function createRunStarter(options: RunStarterOptions) {
         ownerId: request.ownerId,
         grantId: grant.id,
         agentSlug: request.agentSlug,
+        ...(askedBy && request.projectId ? { projectId: request.projectId, keptTo: request.projectId } : {}),
+        ...(request.keptTo ? { keptTo: request.keptTo, projectId: request.keptTo } : {}),
         ...(request.conversationId ? { conversationId: request.conversationId } : {}),
         trigger: 'user',
         ...(modelId ? { modelId } : {}),
@@ -183,7 +188,7 @@ export function createRunStarter(options: RunStarterOptions) {
       const turn = request.conversationId && options.turns && savesConversation(runnable.procedure)
         ? { ownerId: request.ownerId, conversationId: request.conversationId, runId }
         : undefined;
-      if (turn) await options.turns!.open({ ...turn, message: request.message, ...(request.messageId ? { messageId: request.messageId } : {}), ...(request.asks ? { asks: request.asks } : {}), ...(request.attachments?.length ? { attachments: request.attachments } : {}) });
+      if (turn) await options.turns!.open({ ...turn, message: request.message, ...(request.messageId ? { messageId: request.messageId } : {}), ...(request.asks ? { asks: request.asks } : {}), ...(request.attachments?.length ? { attachments: request.attachments } : {}), ...(askedBy ? { askedBy } : {}) });
 
       try {
         await workflows.start('AgentRunWorkflow', {
@@ -191,7 +196,7 @@ export function createRunStarter(options: RunStarterOptions) {
           taskQueue: queue,
           args: [input],
           owner: request.ownerId,
-          project: request.projectId ?? request.bound?.projectId ?? bound?.projectId,
+          project: request.keptTo ?? request.projectId ?? request.bound?.projectId ?? bound?.projectId,
           memo: {
             [RUN_ID_MEMO]: runId,
             [RUN_AGENT_MEMO]: request.agentSlug,

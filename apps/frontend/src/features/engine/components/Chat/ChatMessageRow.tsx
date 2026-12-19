@@ -18,6 +18,7 @@ export interface ChatMessageData {
   toolCalls?: ToolCallData[] | undefined;
   interruptedReason?: string | undefined;
   attachments?: import('../../../files').MessageAttachment[] | undefined;
+  authorName?: string | undefined;
 }
 
 export function ThinkingDisclosure({
@@ -135,7 +136,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
       <div className="flex-1 min-w-0 space-y-1.5">
         <div className="flex items-center gap-2 text-xs text-slate-400 font-sans">
           <span className={`font-semibold ${isUser ? 'text-slate-200' : 'text-emerald-400'}`}>
-            {isUser ? 'You' : packLabel}
+            {isUser ? message.authorName ?? 'You' : packLabel}
           </span>
           {message.at && (
             <span className="text-slate-500 text-[11px]">

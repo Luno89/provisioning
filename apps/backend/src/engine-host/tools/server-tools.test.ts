@@ -2,9 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { createServerTools } from './server-tools.js';
 import { runsFingerprint, type McpServerRecord, type ServerRuns } from '../../engine/lib/mcp-servers.js';
 import type { RunTicket } from '../temporal/contracts.js';
+import { asPerson } from '../../platform/lib/permissions.js';
 
 const ticket: RunTicket = { runId: 'run-1', depth: 0, ownerId: 'u1', grantId: 'grant-1', agentSlug: 'executor', trigger: 'user', conversationId: 'c1' };
-const sandbox = { id: 'sandbox-1', spec: { kind: 'sandbox', lifecycle: 'invocation' } } as never;
+const OWNER = asPerson('u1');
+const sandbox ={ id: 'sandbox-1', spec: { kind: 'sandbox', lifecycle: 'invocation' } } as never;
 
 const WORKSPACE: ServerRuns = { where: 'workspace', needs: ['playwright-mcp'], start: 'playwright-mcp --port 8931', port: 8931 };
 const HOSTED: ServerRuns = { where: 'hosted', url: 'http://docs.test/mcp' };
@@ -41,7 +43,7 @@ describe('the tools of the MCP servers a run holds', () => {
       summary: 'A headless browser.', notes: 'Odoo is on 8069.', dependsOn: 'the kept Odoo', omit: ['browser_take_screenshot'],
       tools: { browser_click: { note: 'Click by ref.', kind: 'safe-write' } },
     })]);
-    const offered = await tools.forRun({ ticket, environment: sandbox, held: ['playwright'] });
+    const offered = await tools.forRun({ principal: OWNER, ticket, environment: sandbox, held: ['playwright'] });
     expect(offered.withheld).toEqual([]);
     expect(offered.tools).toEqual([
       expect.objectContaining({ name: 'playwright__browser_snapshot', binding: 'environment', effect: 'read', description: 'Read the page.', servedBy: { server: 'playwright', where: 'workspace', summary: 'A headless browser.', instructions: 'playwright says hello.', notes: 'Odoo is on 8069.', dependsOn: 'the kept Odoo' } }),
@@ -51,7 +53,7 @@ describe('the tools of the MCP servers a run holds', () => {
 
   it('calls a workspace server in the run\'s workspace and a hosted one at its address', async () => {
     const { tools, calls } = source([server('playwright', WORKSPACE), server('docs', HOSTED)]);
-    const offered = await tools.forRun({ ticket, environment: sandbox, held: ['playwright', 'docs'] });
+    const offered = await tools.forRun({ principal: OWNER, ticket, environment: sandbox, held: ['playwright', 'docs'] });
     expect(await offered.handlers['playwright__browser_snapshot']!({ name: 'playwright__browser_snapshot', parsed: {}, caller: {} } as never)).toMatchObject({ ok: true, digest: 'workspace browser_snapshot' });
     expect(await offered.handlers['docs__browser_click']!({ name: 'docs__browser_click', parsed: { ref: 'e1' }, caller: {} } as never)).toMatchObject({ ok: true, digest: 'hosted browser_click' });
     expect(calls).toEqual([
@@ -67,7 +69,7 @@ describe('the tools of the MCP servers a run holds', () => {
       server('busy', HOSTED, { captured: undefined, capturing: { runId: 'r', at: 't' } }),
       server('playwright', WORKSPACE),
     ]);
-    const offered = await tools.forRun({ ticket, held: ['fresh', 'broken', 'busy', 'playwright', 'gone'], ceiling: 'read' });
+    const offered = await tools.forRun({ principal: OWNER, ticket, held: ['fresh', 'broken', 'busy', 'playwright', 'gone'], ceiling: 'read' });
     expect(offered.tools).toEqual([]);
     expect(offered.withheld).toEqual([
       { name: 'fresh', why: 'it has not been captured yet, so nothing knows which tools it serves' },
@@ -76,15 +78,25 @@ describe('the tools of the MCP servers a run holds', () => {
       { name: 'playwright', why: 'it runs in a workspace, and this run has none' },
       { name: 'gone', why: 'there is no MCP server by that name in the catalogue' },
     ]);
-    const limited = await tools.forRun({ ticket, environment: sandbox, held: ['playwright'], ceiling: 'read' });
+    const limited = await tools.forRun({ principal: OWNER, ticket, environment: sandbox, held: ['playwright'], ceiling: 'read' });
     expect(limited.tools.map((tool) => tool.name)).toEqual(['playwright__browser_snapshot']);
     expect(limited.withheld.map((tool) => tool.name)).toEqual(['playwright__browser_click', 'playwright__browser_take_screenshot']);
   });
 
   it('adds the servers switched on in the conversation to those the agent holds', async () => {
     const { tools } = source([server('docs', HOSTED)], ['docs']);
-    expect((await tools.forRun({ ticket, held: [] })).tools.map((tool) => tool.name)).toContain('docs__browser_snapshot');
-    expect((await source([server('docs', HOSTED)], ['docs']).tools.forRun({ ticket: { ...ticket, conversationId: undefined }, held: [] })).tools).toEqual([]);
+    expect((await tools.forRun({ principal: OWNER, ticket, held: [] })).tools.map((tool) => tool.name)).toContain('docs__browser_snapshot');
+    expect((await source([server('docs', HOSTED)], ['docs']).tools.forRun({ principal: OWNER, ticket: { ...ticket, conversationId: undefined }, held: [] })).tools).toEqual([]);
+  });
+
+  it('offers a run a collaborator asked for only the owner\'s servers attached to the project or running in its workspace', async () => {
+    const { tools } = source([server('docs', HOSTED, { projects: ['p1'] }), server('notion', HOSTED), server('playwright', WORKSPACE)]);
+    const collaborator = { kind: 'person' as const, id: 'cy', claims: [{ role: 'person' as const }, { role: 'collaborator' as const, project: 'p1' }] };
+    const offered = await tools.forRun({ principal: collaborator, ticket: { ...ticket, projectId: 'p1' }, environment: sandbox, held: ['docs', 'notion', 'playwright'] });
+    expect([...new Set(offered.tools.map((tool) => tool.name.split('__')[0]))].sort()).toEqual(['docs', 'playwright']);
+    expect(offered.withheld).toContainEqual({ name: 'notion', why: 'it is not attached to the project the collaborator who asked is on' });
+    const owners = await tools.forRun({ principal: OWNER, ticket: { ...ticket, projectId: 'p1' }, environment: sandbox, held: ['docs', 'notion', 'playwright'] });
+    expect([...new Set(owners.tools.map((tool) => tool.name.split('__')[0]))].sort()).toEqual(['docs', 'notion', 'playwright']);
   });
 
 });

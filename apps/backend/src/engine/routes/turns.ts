@@ -1,6 +1,6 @@
 import { Router, type Request } from 'express';
-import { asyncRoute } from '../../platform/index.js';
-import { runsUnder, type TurnLogEntry } from '../lib/turn-log.js';
+import { allowed, asyncRoute, principalFrom } from '../../platform/index.js';
+import { runsUnder, type TurnLogEntry, type TurnPlace } from '../lib/turn-log.js';
 
 const userOf = (req: Request): { id: string } => (req as unknown as { user: { id: string } }).user;
 
@@ -11,6 +11,7 @@ export function turnsRouter(deps: {
   log: {
     read(ownerId: string, turnId: string, after: number): Promise<TurnLogEntry[]>;
     recent(ownerId: string, since: string, limit: number): Promise<TurnLogEntry[]>;
+    place(turnId: string): Promise<TurnPlace | undefined>;
   };
   now?: (() => Date) | undefined;
 }): Router {
@@ -31,7 +32,11 @@ export function turnsRouter(deps: {
     const after = Number(req.query.after ?? 0);
     if (!Number.isInteger(after) || after < 0) return res.status(400).json({ error: 'after is a position in the log: a whole number, 0 or more' });
     const under = typeof req.query.under === 'string' && req.query.under.trim() ? req.query.under.trim() : undefined;
-    const read = await deps.log.read(userOf(req).id, String(req.params.turnId ?? ''), after);
+    const turnId = String(req.params.turnId ?? '');
+    const principal = principalFrom(req);
+    const place = await deps.log.place(turnId);
+    const ownerId = place?.projectId && allowed(principal, 'see', { kind: 'project', id: place.projectId, ownerId: place.ownerId }) ? place.ownerId : principal.id;
+    const read = await deps.log.read(ownerId, turnId, after);
     const entries = read.map(({ ownerId: _ownerId, ...entry }) => entry);
     if (!under) return res.json({ entries });
     return res.json(runsUnder(entries, under));

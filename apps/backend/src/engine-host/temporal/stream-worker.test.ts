@@ -71,23 +71,37 @@ describe('telling browsers that an owner\'s trees changed', () => {
 });
 
 describe('telling browsers about a turn', () => {
-  it('sends a written entry to its owner\'s browsers only, without the owner on it', () => {
+  const ownChat = async () => ({ ownerId: 'u1', conversationId: 'c1' });
+
+  it('sends a written entry to its owner\'s browsers only, without the owner on it', async () => {
     const { io, sent } = rooms();
-    notifyTurnLog(io)({ turnId: 't1', ownerId: 'u1', seq: 3, events: [], at });
+    await notifyTurnLog(io, ownChat)({ turnId: 't1', ownerId: 'u1', seq: 3, events: [], at });
 
     expect(sent).toEqual([{ room: userRoom('u1'), channel: TURN_LOG_CHANNEL, payload: { turnId: 't1', seq: 3, events: [], at } }]);
   });
 
+  it('sends a turn in a project\'s conversation to everyone on the project too, each entry in order, asking where the turn is once', async () => {
+    const { io, sent } = rooms();
+    const places = vi.fn(async (turnId: string) => (turnId === 't1' ? { ownerId: 'u1', conversationId: 'channel-p1', projectId: 'p1' } : undefined));
+    const notify = notifyTurnLog(io, places);
+    const first = notify({ turnId: 't1', ownerId: 'u1', seq: 1, events: [], at });
+    await Promise.all([first, notify({ turnId: 't1', ownerId: 'u1', seq: 2, events: [], at })]);
+
+    expect(sent.filter(({ room }) => room === projectRoom('p1')).map(({ payload }) => (payload as { seq: number }).seq)).toEqual([1, 2]);
+    expect(sent.filter(({ room }) => room === userRoom('u1'))).toHaveLength(2);
+    expect(places).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps going when a socket throws', () => {
     const io = { to: () => ({ emit: () => { throw new Error('socket went away'); } }) };
-    expect(() => notifyTurnLog(io)({ turnId: 't1', ownerId: 'u1', seq: 1, events: [], at })).not.toThrow();
+    expect(() => notifyTurnLog(io, ownChat)({ turnId: 't1', ownerId: 'u1', seq: 1, events: [], at })).not.toThrow();
   });
 
   it('writes every event to its turn\'s log before any browser hears of it, and nothing goes out raw', async () => {
     vi.useFakeTimers();
     const { io, sent } = rooms();
     const written: TurnLogEntry[] = [];
-    const bus = createTurnLogBus({ io, turnLogs: { appendTurnLog: async (entry) => { written.push(entry); }, lastTurnLogSeq: async () => 0 } });
+    const bus = createTurnLogBus({ io, turnLogs: { appendTurnLog: async (entry) => { written.push(entry); }, lastTurnLogSeq: async () => 0, turnPlace: ownChat } });
 
     bus.emit({ type: 'content', runId: 't1', at, nodeId: 'turn', delta: 'hi', ownerId: 'u1', turnId: 't1' } as unknown as EngineEvent);
     expect(sent).toEqual([]);

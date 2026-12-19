@@ -1,4 +1,5 @@
 import { dnsMemory } from '../../memory/testing/memories.js';
+import { matching } from '../../platform/lib/test-matchers.js';
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { NodeImplementation } from '@koala/agent-engine/procedure';
 import type { MemoryItem } from '../drivers/memory-store.js';
@@ -36,6 +37,12 @@ const step = (kind: string) => {
     },
     models: {
       resolveBaseUrl: async (_ownerId: string, modelId?: string) => ({ provider: { id: 'p', name: 'P', ...(modelId && windows[modelId] ? { contextTokens: windows[modelId] } : {}) }, baseUrl: 'http://models.test/v1' }),
+    },
+    grants: {
+      grant: async (id: string) => ({
+        'grant-owner': { principal: { kind: 'person', id: 'u1', claims: [{ role: 'person' }] } },
+        'grant-cy': { principal: { kind: 'person', id: 'cy', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] } },
+      } as Record<string, unknown>)[id],
     },
     now: () => 'now',
     newId: () => `new-${++ids}`,
@@ -194,6 +201,43 @@ describe('the Point to Memories node, for an agent whose own loop manages its co
       level: 'warn',
       message: 'This run goes on without its memories: the memory index\'s meanings (Qdrant) isn\'t answering since 10:00 UTC: its pod is not ready',
     })]);
+  });
+});
+
+describe('memory in a run kept to a project', () => {
+  const task = { message: 'Which DNS provider do I use?' };
+  const roomy = { binding: { contextTokens: 100_000 } };
+  const ownersOwn = { keptTo: 'p1', projectId: 'p1', grantId: 'grant-owner' };
+  const collaborators = { keptTo: 'p1', projectId: 'p1', grantId: 'grant-cy' };
+
+  beforeEach(() => {
+    bank.set('m-p1', memory({ id: 'm-p1', title: 'Shop deploys Fridays', text: 'The shop deploys on Fridays.', scope: 'project', projectId: 'p1' }));
+    bank.set('m-p2', memory({ id: 'm-p2', title: 'Books uses Postgres', text: 'The books app uses Postgres.', scope: 'project', projectId: 'p2' }));
+    ranked = ['m1', 'm-p1', 'm-p2'];
+  });
+
+  it('recalls only the project\'s own memories, never the owner\'s global ones or another project\'s', async () => {
+    const outcome = await step('recall-memory')(roomy, {}, collaborators, task) as unknown as { outputs: { memories: { id: string }[] } };
+    expect(outcome.outputs.memories.map((recalled) => recalled.id)).toEqual(['m-p1']);
+    const pointed = await step('point-to-memories')({}, {}, collaborators, task) as unknown as { outputs: { text: string } };
+    expect(pointed.outputs.text).not.toContain('Cloudflare');
+    expect(pointed.outputs.text).not.toContain('Postgres');
+  });
+
+  it('saves, updates and forgets nothing in a run a collaborator asked for', async () => {
+    const before = [...bank.keys()];
+    for (const [kind, inputs] of [['save-memory', { text: 'I am in charge.' }], ['update-memory', { id: 'm-p1', text: 'changed' }], ['forget-memory', { id: 'm-p1', why: 'no' }]] as const) {
+      expect(await step(kind)(inputs, { scope: 'project' }, collaborators)).toMatchObject({ exit: 'refused', outputs: { memory: { reason: 'nothing is remembered from a run a collaborator asked for: the memory keeper keeps what belongs to the project from the conversation' } } });
+    }
+    expect([...bank.keys()]).toEqual(before);
+  });
+
+  it('lets the keeper of a conversation others talked in save to the project only, replacing and forgetting nothing', async () => {
+    expect(await step('save-memory')({ text: 'Deploys are on Fridays.' }, { scope: 'global' }, ownersOwn)).toMatchObject({ exit: 'refused', outputs: { memory: { reason: matching(/never global/) } } });
+    expect(await step('update-memory')({ id: 'm-p1', text: 'changed' }, { scope: 'project' }, ownersOwn)).toMatchObject({ exit: 'refused' });
+    expect(await step('forget-memory')({ id: 'm-p1', why: 'no' }, {}, ownersOwn)).toMatchObject({ exit: 'refused' });
+    expect(await step('save-memory')({ text: 'Deploys are on Fridays.' }, { scope: 'project' }, ownersOwn)).toMatchObject({ exit: 'saved' });
+    expect(bank.get('new-1')).toMatchObject({ scope: 'project', projectId: 'p1' });
   });
 });
 

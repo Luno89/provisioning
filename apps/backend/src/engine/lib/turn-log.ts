@@ -10,6 +10,12 @@ export interface TurnLogEntry {
   at: string;
 }
 
+export interface TurnPlace {
+  ownerId: string;
+  conversationId?: string | undefined;
+  projectId?: string | undefined;
+}
+
 export const TURN_LOG_RETENTION_SECONDS = 7 * 24 * 60 * 60;
 
 export function tracedSummary(trace: Readonly<Record<string, unknown>>): Record<string, unknown> {

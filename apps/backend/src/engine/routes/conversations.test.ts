@@ -235,3 +235,51 @@ describe('what Koala sees in a conversation, and its workspace', () => {
     expect((await bare.delete('/api/conversations/c1')).status).toBe(200);
   });
 });
+
+describe('a collaborator in the channel of a project they are on', () => {
+  const BO = { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] };
+
+  beforeEach(async () => {
+    await app.db.engine.saveConversation(chat({ id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1' }));
+    await app.db.projects.saveProjectInfo({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'local', createdAt: 'now' } as never);
+  });
+
+  it('posts in it as themselves, into the owner\'s channel, and the project hears it', async () => {
+    app.setUser(BO);
+    expect(await app.post('/api/conversations/channel-p1/messages', { content: 'looks good' })).toMatchObject({ status: 201, data: { message: { content: 'looks good', author: { kind: 'person', id: 'bo' } } } });
+    expect(posted).toEqual(['ann/channel-p1 in p1']);
+    expect((await app.db.engine.getConversation('ann', 'channel-p1'))?.messages).toMatchObject([{ author: { id: 'bo' }, content: 'looks good' }]);
+  });
+
+  it('attaches a file kept in the project\'s files, and refuses one kept anywhere else', async () => {
+    attachable = {
+      'ann:f1': { id: 'f1', path: 'chats/channel-p1/plan.md', size: 3, contentType: 'text/markdown', projectId: 'p1' },
+      'ann:f2': { id: 'f2', path: 'notes.md', size: 3, contentType: 'text/markdown' },
+    };
+    app.setUser(BO);
+    expect(await app.post('/api/conversations/channel-p1/messages', { content: 'see', attachments: [{ fileId: 'f1' }] })).toMatchObject({ status: 201, data: { message: { attachments: [{ fileId: 'f1', name: 'plan.md', project: { id: 'p1', name: 'Shop' } }] } } });
+    expect(await app.post('/api/conversations/channel-p1/messages', { content: 'see', attachments: [{ fileId: 'f2' }] })).toMatchObject({ status: 400, data: { error: 'f2 is not kept in this project\'s files' } });
+  });
+
+  it('posts nowhere they are not on: another project\'s channel, or the owner\'s own chats', async () => {
+    await app.db.engine.saveConversation(chat({ id: 'channel-p2', ownerId: 'ann', kind: 'channel', projectId: 'p2' }));
+    await app.db.engine.saveConversation(chat({ id: 'private', ownerId: 'ann', kind: 'channel' }));
+    app.setUser(BO);
+    expect((await app.post('/api/conversations/channel-p2/messages', { content: 'hi' })).status).toBe(404);
+    expect((await app.post('/api/conversations/private/messages', { content: 'hi' })).status).toBe(404);
+    expect(posted).toEqual([]);
+  });
+
+  it('shows each message with its author\'s address to anyone but its author', async () => {
+    await app.db.accounts.saveUser({ id: 'ann', email: 'ann@example.com' } as never);
+    await app.db.accounts.saveUser({ id: 'bo', email: 'bo@example.com' } as never);
+    await app.db.engine.appendMessage('ann', 'channel-p1', { role: 'user', author: { kind: 'person', id: 'ann' }, content: 'first', at: '1' });
+    await app.db.engine.appendMessage('ann', 'channel-p1', { role: 'user', author: { kind: 'person', id: 'bo' }, content: 'second', at: '2' });
+    await app.db.engine.appendMessage('ann', 'channel-p1', { role: 'user', author: { kind: 'person', id: 'gone' }, content: 'third', at: '3' });
+    const shown = async () => (await app.get<{ messages: { content: string; authorName?: string }[] }>('/api/conversations/channel-p1')).data.messages.map((message) => [message.content, message.authorName]);
+    app.setUser(BO);
+    expect(await shown()).toEqual([['first', 'ann@example.com'], ['second', undefined], ['third', 'Someone']]);
+    app.setUser({ id: 'ann', email: 'ann@example.com' });
+    expect(await shown()).toEqual([['first', undefined], ['second', 'bo@example.com'], ['third', 'Someone']]);
+  });
+});

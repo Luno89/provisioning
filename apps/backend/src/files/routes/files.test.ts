@@ -27,6 +27,8 @@ async function setUp(user: HarnessUser = TEST_USER) {
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'c1').mockResolvedValue({ id: 'c1' });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'channel-p1').mockResolvedValue({ id: 'channel-p1', projectId: 'p1' });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'theirs').mockResolvedValue(undefined);
+  deps.getOwnedConversation.calledWith('ann', 'channel-ann').mockResolvedValue({ id: 'channel-ann', projectId: 'p-ann' });
+  deps.getOwnedConversation.calledWith('ann', 'private-ann').mockResolvedValue({ id: 'private-ann' });
   const routes = await routesInProcess({ prefix: '/', router: () => filesRouter(deps), user });
   return { files, routes };
 }
@@ -48,6 +50,25 @@ describe('a project\'s files for someone the owner put on it', () => {
     expect((await routes.get('/projects/p1/list')).status).toBe(404);
     expect(files.makeFolder).not.toHaveBeenCalled();
     expect(files.remove).not.toHaveBeenCalled();
+  });
+
+  it('takes a new file into the project\'s channel folder from them, into the owner\'s room, and writes nowhere else', async () => {
+    const { files, routes } = await setUp({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p-ann'] });
+    const kept: string[] = [];
+    files.upload.mockImplementation(async (ownerId, scope, path) => {
+      kept.push(`${ownerId} ${scope.kind === 'project' ? scope.project.id : scope.kind} ${path}`);
+      return path.endsWith('big.bin') ? { ok: false, status: 507, why: 'This needs 9 bytes, and 1 bytes is free', needed: 9, free: 1 } : { ok: true, value: { path, id: 'f1' } };
+    });
+    const sent = (path: string) => routes.put(`/projects/p-ann/content?path=${path}`, undefined, { raw: Buffer.from('x') });
+    expect(await sent('chats/channel-ann/plan.md')).toMatchObject({ status: 201, data: { path: 'chats/channel-ann/plan.md', id: 'f1' } });
+    expect(await sent('chats/channel-ann/big.bin')).toMatchObject({ status: 507, data: { error: 'This needs 9 bytes, and 1 bytes is free', needed: 9, free: 1 } });
+    const refusedWrite = { status: 403, data: { error: 'Only the owner can change this project.' } };
+    expect(await sent('chats/channel-ann/plan.md&replace=1')).toMatchObject(refusedWrite);
+    expect(await sent('chats/private-ann/plan.md')).toMatchObject(refusedWrite);
+    expect(await sent('docs/plan.md')).toMatchObject(refusedWrite);
+    expect(await sent('chats/channel-ann/deeper/plan.md')).toMatchObject(refusedWrite);
+    expect((await routes.put('/projects/p1/content?path=chats/channel-p1/plan.md', undefined, { raw: Buffer.from('x') })).status).toBe(404);
+    expect(kept).toEqual(['ann p-ann chats/channel-ann/plan.md', 'ann p-ann chats/channel-ann/big.bin']);
   });
 });
 

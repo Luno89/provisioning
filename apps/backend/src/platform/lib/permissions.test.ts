@@ -101,7 +101,7 @@ describe('the permissions table', () => {
     for (const resource of owned) {
       for (const action of Object.keys(PERMISSIONS[resource.kind]) as never[]) {
         expect(allowed(someone, action, resource), `${resource.kind} ${action}`).toBe(true);
-        expect(authorize(person('other'), action, resource), `${resource.kind} ${action}`).toMatchObject({ allowed: false, status: (resource.kind === 'project' && action !== 'see') || (resource.kind === 'deployment' && action === 'run') ? 403 : 404 });
+        expect(authorize(person('other'), action, resource), `${resource.kind} ${action}`).toMatchObject({ allowed: false, status: (resource.kind === 'project' && !['see', 'message', 'ask'].includes(action)) || (resource.kind === 'deployment' && action === 'run') ? 403 : 404 });
         expect(allowed(operator, action, resource), `${resource.kind} ${action}`).toBe(false);
       }
     }
@@ -121,6 +121,16 @@ describe('the permissions table', () => {
     expect(allowed(collaborator, 'see', { kind: 'project', ownerId: 'owner' })).toBe(false);
     expect(authorize(person('stranger'), 'see', theirs)).toMatchObject({ allowed: false, status: 404 });
     expect(authorize(collaborator, 'use', { kind: 'install' })).toEqual({ allowed: false, status: 403, error: 'Only the owner of this Koala uses it beyond the projects they share.' });
+  });
+
+  it('lets the owner and a collaborator on the project write in it and ask Koala there, and no one else', () => {
+    const theirs = { kind: 'project', id: 'p1', ownerId: 'owner' } as const;
+    for (const action of ['message', 'ask'] as const) {
+      expect(allowed(person('cy', [{ role: 'collaborator', project: 'p1' }]), action, theirs), action).toBe(true);
+      expect(allowed(instanceOwner, action, theirs), action).toBe(true);
+      expect(authorize(person('cy', [{ role: 'collaborator', project: 'p2' }]), action, theirs), action).toMatchObject({ allowed: false, status: 404 });
+      expect(authorize(person('stranger'), action, theirs), action).toMatchObject({ allowed: false, status: 404 });
+    }
   });
 
   it('gives a record with no owner to nobody', () => {

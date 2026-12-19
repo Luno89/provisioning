@@ -16,7 +16,7 @@ import { type ProcedureSource, procedureKey } from '../lib/procedure-source.js';
 import type { PublishedWorkspace } from '../lib/published-workspace.js';
 import type { Handover, HeldRunToken, RunGrant } from '../lib/run-grants.js';
 import { type StoredNodeTrace, runTraceKey } from '../lib/run-traces.js';
-import { MARK_MESSAGE_CHARS, type RunMark, type TurnLogEntry } from '../lib/turn-log.js';
+import { MARK_MESSAGE_CHARS, type RunMark, type TurnLogEntry, type TurnPlace } from '../lib/turn-log.js';
 import type { WorkspaceImageSpec } from '../lib/workspace-image-seeds.js';
 import type { EngineStore, RunEnding } from '../store.js';
 
@@ -351,8 +351,20 @@ export class MemoryEngineStore implements EngineStore {
     return this.conversations.change(conversationId, (current) => ({ ...current, messages: [...(current.messages ?? []), message], updatedAt: message.at }));
   }
 
-  async ownsRun(ownerId: string, runId: string): Promise<boolean> {
-    return this.turnRows.some((entry) => entry.ownerId === ownerId && (entry.turnId === runId || (entry.events ?? []).some((event) => event.runId === runId)));
+  async turnPlace(turnId: string): Promise<TurnPlace | undefined> {
+    const grant = this.runGrants.all().find((held) => held.runId === turnId);
+    if (!grant) return undefined;
+    const { conversationId } = grant.scope;
+    const conversation = conversationId ? this.conversations.get(conversationId) : undefined;
+    const projectId = conversation?.ownerId === grant.ownerId ? conversation.projectId : undefined;
+    return { ownerId: grant.ownerId, ...(conversationId ? { conversationId } : {}), ...(projectId ? { projectId } : {}) };
+  }
+
+  async whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined> {
+    const turn = this.turnRows.find((entry) => entry.turnId === runId || (entry.events ?? []).some((event) => event.runId === runId));
+    if (!turn) return undefined;
+    const grant = this.runGrants.all().find((held) => held.runId === turn.turnId && held.ownerId === turn.ownerId);
+    return grant ? { ownerId: turn.ownerId, askerId: grant.personId } : undefined;
   }
 
   async runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined> {

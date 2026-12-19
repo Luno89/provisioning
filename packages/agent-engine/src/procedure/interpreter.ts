@@ -22,6 +22,7 @@ export interface RunLaunch {
   grantId?: string | undefined;
   turnId?: string | undefined;
   projectId?: string | undefined;
+  keptTo?: string | undefined;
   conversationId?: string | undefined;
   modelId?: string | undefined;
   inPlace?: boolean | undefined;

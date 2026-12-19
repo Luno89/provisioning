@@ -34,9 +34,10 @@ const serverTools = (enabled: string[]) => createServerTools({
   workspace: { call: async () => ({ ok: true, digest: '' }) },
 });
 
-async function offered(persona: AgentDefinition, { enabled = [], environment, settings = {}, memories, binding, catalogue = [], actingFor = 'u1' }: { enabled?: string[]; environment?: unknown; settings?: Record<string, unknown>; memories?: MemoryItem[]; binding?: unknown; catalogue?: ToolContract[]; actingFor?: string } = {}) {
+async function offered(persona: AgentDefinition, { enabled = [], environment, settings = {}, memories, binding, catalogue = [], actingFor = 'u1', collaboratingOn, keptTo }: { enabled?: string[]; environment?: unknown; settings?: Record<string, unknown>; memories?: MemoryItem[]; binding?: unknown; catalogue?: ToolContract[]; actingFor?: string; collaboratingOn?: string; keptTo?: string } = {}) {
   const grants = grantsOver(memoryDatabase().engine);
-  const grant = await grants.issue({ ownerId: 'u1', runId: 'r1', principal: asPerson(actingFor), startedBy: 'person' });
+  const principal = collaboratingOn ? { ...asPerson(actingFor), claims: [{ role: 'person' as const }, { role: 'collaborator' as const, project: collaboratingOn }] } : asPerson(actingFor);
+  const grant = await grants.issue({ ownerId: 'u1', runId: 'r1', principal, startedBy: 'person' });
   const [node] = createToolNodes({
     grants,
     registry: createAgentRegistry({ agentStore: { list: async () => [persona] }, toolCatalogue: { list: async () => catalogue } }),
@@ -46,7 +47,7 @@ async function offered(persona: AgentDefinition, { enabled = [], environment, se
   const out = await (node!.run as (request: unknown) => Promise<{ outputs: { offered: { name: string; openWorld?: boolean; learned?: string[]; servedBy?: { learned?: string[] } }[]; withheld: { name: string; why: string }[] } }>)({
     node: { id: 'tools', settings },
     inputs: { persona, ...(environment ? { environment } : {}), ...(binding ? { binding } : {}) },
-    run: { identity: { runId: 'r1', depth: 0, agentId: persona.slug }, launch: { ownerId: 'u1', conversationId: 'c1', grantId: grant.id }, handles: {} },
+    run: { identity: { runId: 'r1', depth: 0, agentId: persona.slug }, launch: { ownerId: 'u1', conversationId: 'c1', grantId: grant.id, ...(collaboratingOn ? { projectId: collaboratingOn } : {}), ...(keptTo ? { keptTo, projectId: keptTo } : {}) }, handles: {} },
   });
   return out.outputs;
 }
@@ -59,6 +60,30 @@ describe('resolve-tools acting for whoever the run\'s grant was issued for', () 
     const elsewhere = await offered(keeper, { catalogue, actingFor: 'someone-else' });
     expect(elsewhere.offered).toEqual([]);
     expect(elsewhere.withheld).toContainEqual({ name: 'save_memory', why: WITHHELD_WHY });
+  });
+});
+
+describe('resolve-tools for a collaborator, and for the keeper of a conversation others talked in', () => {
+  const memoryTools: ToolContract[] = [
+    { name: 'save_memory', description: 'Remember something', binding: 'platform' },
+    { name: 'forget_memory', description: 'Forget something', binding: 'platform' },
+    { name: 'search_web', description: 'Search', binding: 'network' },
+  ];
+  const keeper: AgentDefinition = { ...koala, tools: ['save_memory', 'forget_memory', 'search_web'] };
+
+  it('says a tool was held back because it reaches beyond the collaborator\'s project, and offers them only the owner\'s servers on it', async () => {
+    const theirs = await offered(keeper, { catalogue: memoryTools, actingFor: 'cy', collaboratingOn: 'p1', enabled: ['gitea'] });
+    expect(theirs.offered.map((tool) => tool.name)).toEqual(['search_web']);
+    expect(theirs.withheld).toEqual(expect.arrayContaining([
+      { name: 'save_memory', why: 'it reaches beyond the project the collaborator who asked is on' },
+      { name: 'gitea', why: 'it is not attached to the project the collaborator who asked is on' },
+    ]));
+  });
+
+  it('holds back forgetting and proposing from the keeper, and keeps saving', async () => {
+    const kept = await offered(keeper, { catalogue: memoryTools, keptTo: 'p1' });
+    expect(kept.offered.map((tool) => tool.name)).toEqual(['save_memory', 'search_web']);
+    expect(kept.withheld).toContainEqual({ name: 'forget_memory', why: 'people other than the owner talked in this conversation' });
   });
 });
 

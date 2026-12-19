@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import { Router } from 'express';
+import { projectsOnly } from '../../platform/index.js';
+import { COLLABORATOR_REACHES } from '../../projects/index.js';
 import type { TurnLogEntry } from '../lib/turn-log.js';
 import { TEST_USER } from '../../platform/routes/test-harness.js';
 import { routesInProcess, type InProcessRoutes } from '../../platform/testing/routes.js';
@@ -49,6 +52,28 @@ describe('reading a turn\'s log', () => {
     const read = await app.get<{ entries: { seq: number }[] }>('/api/turns/r1?after=1');
     expect(read.data.entries.map((one) => one.seq)).toEqual([2]);
     expect(read.data.entries[0]).not.toHaveProperty('ownerId');
+  });
+
+  it('gives a collaborator a turn in a conversation of a project they are on, from its owner\'s log, and no other of the owner\'s turns', async () => {
+    log.place.calledWith('channel-turn').mockResolvedValue({ ownerId: 'ann', conversationId: 'channel-p1', projectId: 'p1' });
+    log.place.calledWith('other-project-turn').mockResolvedValue({ ownerId: 'ann', conversationId: 'channel-p2', projectId: 'p2' });
+    log.place.calledWith('private-turn').mockResolvedValue({ ownerId: 'ann', conversationId: 'mine' });
+    log.read.mockImplementation(async (ownerId, turnId) => (ownerId === 'ann' && turnId === 'channel-turn' ? [{ ...entry(1, [], 'channel-turn'), ownerId: 'ann' }] : []));
+    app.setUser({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] });
+    expect((await app.get<{ entries: { seq: number }[] }>('/api/turns/channel-turn')).data.entries.map((one) => one.seq)).toEqual([1]);
+    await app.get('/api/turns/other-project-turn');
+    await app.get('/api/turns/private-turn');
+    expect(log.read.mock.calls.map(([ownerId, turnId]) => `${ownerId}:${turnId}`)).toEqual(['ann:channel-turn', 'bo:other-project-turn', 'bo:private-turn']);
+  });
+
+  it('lets a collaborator through the guard of the owner\'s Koala to read a turn, never to list the owner\'s turns', async () => {
+    log.read.mockResolvedValue([]);
+    const guarded = await routesInProcess({
+      prefix: '/api', user: { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] }, claims: { role: 'instance', instanceOwnerId: 'ann' },
+      router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'ann')).use('/turns', turnsRouter({ log })),
+    });
+    expect((await guarded.get('/api/turns/channel-turn')).status).toBe(200);
+    expect((await guarded.get('/api/turns')).status).toBe(403);
   });
 
   it('reads from the start when no position is given', async () => {

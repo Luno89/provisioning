@@ -29,7 +29,7 @@ export { migrateAgentTools } from './lib/tool-grant-migration.js';
 export { migrateAgentHandOffs } from './lib/hand-off-grant-migration.js';
 export { checksForNote, isToolNote, noteSubject } from './lib/tool-notes.js';
 export { ASK_MARKS, runsUnder, unansweredAsks } from './lib/turn-log.js';
-export type { RunMark, TurnLogEntry, WaitingAsk } from './lib/turn-log.js';
+export type { RunMark, TurnLogEntry, TurnPlace, WaitingAsk } from './lib/turn-log.js';
 export type { WebTools } from './lib/web-tools.js';
 export { isWorkspaceBuildOf } from './lib/workspace-builds.js';
 export type { ComposedWorkspace } from './lib/workspace-composition.js';

@@ -13,6 +13,7 @@ import type { TurnLogEntry } from '../types/turns';
 import * as plansApi from '../../projects/api/plans';
 import { planKeys } from '../../projects/api/plans';
 import * as channelApi from '../../projects/api/project-channel.js';
+import * as projectsApi from '../../projects/api/projects.js';
 import * as filesApi from '../../files/api/files';
 import * as modelsApi from '../../models/api';
 import * as agentsApi from '../api/agents';
@@ -49,6 +50,11 @@ vi.mock('../api/auto-mode', async (orig) => ({
 vi.mock('../../projects/api/plans', async (orig) => ({
   ...(await orig<typeof plansApi>()),
   listPlans: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('../../projects/api/projects', async (orig) => ({
+  ...(await orig<typeof import('../../projects/api/projects.js')>()),
+  listProjects: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock('../../projects/api/project-channel', async (orig) => ({
@@ -193,6 +199,7 @@ beforeEach(() => {
   }) as never);
   vi.mocked(chatPackApi.getConversationContext).mockResolvedValue({ given: {}, text: '' });
   vi.mocked(plansApi.listPlans).mockResolvedValue([]);
+  vi.mocked(projectsApi.listProjects).mockResolvedValue([]);
   try { localStorage.clear(); } catch { /* none */ }
 });
 
@@ -219,16 +226,31 @@ describe('ChatSurface in a channel', () => {
     expect(await screen.findByText('Koala can\'t tell whether this turn still runs: Temporal isn\'t answering since 10:02 UTC: it refused the connection (ECONNREFUSED)')).toBeInTheDocument();
   });
 
-  it('shows someone on the project who may not use this Koala the channel to read, asking nothing that is its owner\'s', async () => {
+  it('shows someone on the project who may not write in it the channel to read, asking nothing that is its owner\'s', async () => {
     useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can: [] }]);
     channelThread();
     renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
     expect(await screen.findByText('a note for the team')).toBeInTheDocument();
     expect(screen.getByText('Slot a.')).toBeInTheDocument();
-    expect(screen.getByText('Only the project\'s owner writes here for now.')).toBeInTheDocument();
+    await waitFor(() => expect(projectsApi.listProjects).toHaveBeenCalled());
     expect(screen.queryByPlaceholderText(/post to the channel/i)).toBeNull();
     expect(screen.queryByRole('button', { name: 'Ask Koala' })).toBeNull();
     for (const owners of [chatPackApi.listChatConversations, chatPackApi.getConversationContext, chatPackApi.patchChatConversation, agentsApi.listAgents, modelsApi.listModels, plansApi.listPlans, mcpApi.listMcpServers, mcpApi.listMcpRequests]) {
+      expect(vi.mocked(owners)).not.toHaveBeenCalled();
+    }
+  });
+
+  it('lets a collaborator write in the channel and ask Koala there, with none of the owner\'s pickers and asking nothing that is the owner\'s', async () => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can: ['message', 'ask'] }]);
+    channelThread();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    expect(await screen.findByPlaceholderText(/post to the channel/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeInTheDocument();
+    expect(screen.queryByText('Model')).toBeNull();
+    expect(screen.queryByRole('switch', { name: /auto mode/i })).toBeNull();
+    for (const owners of [chatPackApi.listChatConversations, chatPackApi.getConversationContext, chatPackApi.patchChatConversation, agentsApi.listAgents, modelsApi.listModels, mcpApi.listMcpServers, mcpApi.listMcpRequests]) {
       expect(vi.mocked(owners)).not.toHaveBeenCalled();
     }
   });

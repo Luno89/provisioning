@@ -150,10 +150,28 @@ export function accessProblem(
 ): string | undefined {
   const target = resourceFor(access, ownerId, args, resolved);
   if (!target) return undefined;
-  if ('outside' in target) return `${tool} may not be given that ${target.outside}: it names nothing of yours.`;
+  const asker = answersCollaborator(principal, ownerId);
+  if ('outside' in target) {
+    return asker
+      ? `${FOR_COLLABORATOR}, so ${tool} may not be given that ${target.outside}: it names something outside the project.`
+      : `${tool} may not be given that ${target.outside}: it names nothing of yours.`;
+  }
   const decision = authorize(principal, target.action as never, target.resource);
-  return decision.allowed ? undefined : `${tool} was not run: ${decision.error}`;
+  if (decision.allowed) return undefined;
+  if (!asker) return `${tool} was not run: ${decision.error}`;
+  if (target.resource.kind === 'project' && decision.status === 403) return `${FOR_COLLABORATOR}, so it may not use ${tool} here: ${decision.error}`;
+  const named = PROJECT_REFS.find((name) => args[name] !== undefined && args[name] !== null && args[name] !== '');
+  if (target.resource.kind === 'project' && named) return `${FOR_COLLABORATOR}, so ${tool} may not be given that ${named}: it names something outside the project.`;
+  return `${FOR_COLLABORATOR}, so it may not use ${tool}, which reaches beyond the project.`;
 }
+
+const FOR_COLLABORATOR = 'Koala is answering a collaborator on this project';
+
+export const answersCollaborator = (principal: Principal, ownerId: string): boolean =>
+  principal.id !== ownerId && principal.claims.some((claim) => claim.role === 'collaborator');
+
+export const withheldWhy = (principal: Principal, ownerId: string): string =>
+  answersCollaborator(principal, ownerId) ? 'it reaches beyond the project the collaborator who asked is on' : WITHHELD_WHY;
 
 export function offerable(access: ToolAccess, principal: Principal, ownerId: string, projectId?: string | undefined): boolean {
   switch (access.on) {

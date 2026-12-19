@@ -1,6 +1,9 @@
 import type { ModelReach } from '@koala/harness-types';
 import { attachmentsText, type MessageAttachment } from './attachments.js';
 import type { Artifact, ChildSteps } from '@koala/agent-engine/procedure';
+import { allowed } from '../../platform/lib/permissions.js';
+import type { Principal } from '../../platform/index.js';
+import { DEFAULT_CHAT_AGENT } from '../../memory/lib/conclusions.js';
 
 export type MessageAuthor = { kind: 'person'; id: string } | { kind: 'agent'; slug: string } | { kind: 'platform' };
 
@@ -104,7 +107,7 @@ export function openTurn(existing: Conversation | undefined, turn: { ownerId: st
   const note = turn.asks ? noteAt(base, turn.asks, turn.message, turn.askedBy) : -1;
   if (turn.asks && note === -1) throw new NoNoteToAskError(turn.asks);
   const messages = note === -1
-    ? [...base.messages, { ...(turn.messageId ? { id: turn.messageId } : {}), role: 'user' as const, author: { kind: 'person' as const, id: turn.ownerId }, content: turn.message, at: turn.now, runId: turn.runId, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}) }]
+    ? [...base.messages, { ...(turn.messageId ? { id: turn.messageId } : {}), role: 'user' as const, author: { kind: 'person' as const, id: turn.askedBy ?? turn.ownerId }, content: turn.message, at: turn.now, runId: turn.runId, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}) }]
     : base.messages.map((message, index) => (index === note ? { ...message, runId: turn.runId } : message));
   return {
     ...base,
@@ -152,6 +155,24 @@ export function heardAs(message: Pick<ConversationMessage, 'role' | 'author' | '
 
 export const peopleIn = (messages: readonly Pick<ConversationMessage, 'author'>[]): string[] =>
   [...new Set(messages.flatMap((message) => (message.author?.kind === 'person' ? [message.author.id] : [])))];
+
+export function withAuthorNames<T extends { messages: ConversationMessage[] }>(conversation: T, viewerId: string, names: Readonly<Record<string, string>>): T & { messages: (ConversationMessage & { authorName?: string })[] } {
+  return {
+    ...conversation,
+    messages: conversation.messages.map((message) => {
+      if (message.author?.kind !== 'person' || message.author.id === viewerId) return message;
+      return { ...message, authorName: names[message.author.id] ?? SOMEONE };
+    }),
+  };
+}
+
+export function conversationReach<C extends Pick<Conversation, 'id' | 'ownerId' | 'projectId'>>(conversations: readonly C[], principal: Principal, id: string, action: 'see' | 'message' | 'ask'): C | undefined {
+  return conversations.find((conversation) => conversation.id === id
+    && (conversation.ownerId === principal.id
+      || (conversation.projectId !== undefined && allowed(principal, action, { kind: 'project', id: conversation.projectId, ownerId: conversation.ownerId }))));
+}
+
+export const collaboratorAgent = (conversation: Pick<Conversation, 'agentSlug'>): string => conversation.agentSlug ?? DEFAULT_CHAT_AGENT;
 
 export function chatFraming(chat: { kind: ChatKind; item?: 'story' | 'feature' | undefined }, who: string): string | undefined {
   if (chat.kind === 'channel') {

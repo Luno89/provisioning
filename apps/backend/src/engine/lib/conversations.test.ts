@@ -94,6 +94,12 @@ describe('asking Koala about a note already posted', () => {
     expect(() => openTurn(channel, turn('at-ann', 'ship it friday', 'cy'))).toThrow(/no posted message from at-ann/);
   });
 
+  it('writes a new message in the name of the collaborator who asked, and of the owner when they ask', () => {
+    const asked = (askedBy?: string) => openTurn(channel, { ownerId: 'ann', conversationId: 'channel-p1', runId: 'run-1', message: 'what is left?', now: 'now', ...(askedBy ? { askedBy } : {}) }).messages[2];
+    expect(asked('cy')).toMatchObject({ author: { kind: 'person', id: 'cy' }, content: 'what is left?', runId: 'run-1' });
+    expect(asked()).toMatchObject({ author: { kind: 'person', id: 'ann' } });
+  });
+
   it('lets the owner ask about any note, as before', () => {
     expect(openTurn(channel, turn('at-cy', 'make it green')).messages[1]).toMatchObject({ runId: 'run-1' });
     expect(openTurn(channel, turn('at-ann', 'ship it friday')).messages[0]).toMatchObject({ runId: 'run-1' });

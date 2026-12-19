@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, getConfig, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, getConfig, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
 import type { AxiosError } from 'axios'
@@ -7,13 +7,22 @@ import App from '../App'
 import { createProvisioningRouter } from './router'
 import { api } from '../api/client'
 import { startBackend } from '../test/backend/site'
+import { mountEngine, type EngineSite } from '../test/backend/engine'
 import { projectsOf, releasesOf } from '../test/backend/projects'
 import { identityRouter } from '../../../backend/src/instances/routes/identity'
 import type { ProjectMetadata } from '../../../backend/src/platform/lib/types'
+import { storedFilesOnMinio } from '../test/backend/files'
+import { filesRouter } from '../../../backend/src/files/routes/files'
+import { FileService } from '../../../backend/src/files/services/FileService'
+import { projectReachIn } from '../../../backend/src/projects/lib/project-reach'
 
+let engine: EngineSite = { started: [] }
 const backend = await startBackend(async (site) => {
   site.api.use('/identity', identityRouter({ servesTenants: true }))
-  releasesOf(site, await projectsOf(site))
+  const files = new FileService({ files: await storedFilesOnMinio(site.db), shares: site.db.files })
+  engine = mountEngine(site, files)
+  site.api.use('/files', filesRouter({ files, projectReach: projectReachIn(site.db.projects), getOwnedConversation: (ownerId, id) => site.db.engine.getConversation(ownerId, id) }))
+  releasesOf(site, await projectsOf(site, { attachable: (ownerId, fileId) => files.attachable(ownerId, fileId) }))
 }, { role: 'instance' })
 
 const SHOP = { id: 'p-shop', name: 'Shop' }
@@ -21,12 +30,29 @@ await backend.db.projects.saveProject({ ...SHOP, ownerId: 'owner-1', createdAt: 
 await backend.db.projects.saveTree({ id: 't-shop', ownerId: 'owner-1', name: 'Shop', type: 'api-service', projectIds: [SHOP.id], createdAt: 't', updatedAt: 't' })
 await backend.db.projects.saveBranch({ id: 'b-checkout', ownerId: 'owner-1', treeId: 't-shop', title: 'Checkout', createdAt: 't', updatedAt: 't' })
 await backend.db.projects.saveLeaf({ id: 'l-pay', ownerId: 'owner-1', branchId: 'b-checkout', title: 'Pay by card', status: 'pending', createdAt: 't', updatedAt: 't' })
-await backend.signInOn(SHOP, 'bo@example.com')
+await backend.db.accounts.saveUser({ id: 'owner-1', email: 'ann@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: 't' } as never)
+await backend.db.engine.saveConversation({ id: `channel-${SHOP.id}`, ownerId: 'owner-1', title: SHOP.name, kind: 'channel', projectId: SHOP.id, messages: [{ role: 'user', author: { kind: 'person', id: 'owner-1' }, content: 'Checkout goes live Friday', at: '2026-12-19T09:00:00.000Z' }], createdAt: 't', updatedAt: 't' })
+const bo = await backend.signInOn(SHOP, 'bo@example.com')
 
 const refused: string[] = []
 api.interceptors.response.use(undefined, (err: AxiosError) => {
   if (err.response?.status === 403) refused.push(`${err.config?.method?.toUpperCase()} ${err.config?.url}: ${JSON.stringify(err.response.data)}`)
   throw err
+})
+
+const answerTo = (method: string, url: string): Promise<{ status: number; body: unknown }> => new Promise((done) => {
+  const seen = (config: { method?: string | undefined; url?: string | undefined } | undefined, status: number, body: unknown): void => {
+    if (config?.method !== method || config.url !== url) return
+    api.interceptors.response.eject(watch)
+    done({ status, body })
+  }
+  const watch = api.interceptors.response.use((res) => {
+    seen(res.config, res.status, res.data)
+    return res
+  }, (err: AxiosError) => {
+    seen(err.config, err.response?.status ?? 0, err.response?.data ?? err.message)
+    throw err
+  })
 })
 
 afterEach(() => {
@@ -86,6 +112,54 @@ const opened = async (path: string, ready: () => HTMLElement | null): Promise<vo
 describe('the pages of someone the owner put on one project', () => {
   it('open the project\'s board asking the Koala nothing it refuses them', async () => {
     await opened(`/projects/project/${SHOP.id}`, () => (screen.queryByTestId('project-board') && screen.queryByTestId('project-channel')))
+    expect(refused).toEqual([])
+  })
+
+  it('show who wrote the owner\'s message in the channel, and post theirs there as themselves', async () => {
+    await opened(`/projects/project/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
+    expect(screen.queryByText('ann@example.com')).not.toBeNull()
+    const box = screen.getByPlaceholderText('Post to the channel — start with @koala to ask Koala')
+    fireEvent.change(box, { target: { value: 'The card form looks right' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await getConfig().asyncWrapper(() => showing(() => screen.queryByText('The card form looks right')))
+    expect((await backend.db.engine.getConversation('owner-1', `channel-${SHOP.id}`))?.messages.at(-1)).toMatchObject({ author: { kind: 'person', id: bo.id }, content: 'The card form looks right' })
+    expect(refused).toEqual([])
+  })
+
+  it('attach a file to their message, kept in the project\'s own files', async () => {
+    await opened(`/projects/project/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
+    fireEvent.change(screen.getByLabelText('Files to attach'), { target: { files: [new File(['card form notes'], 'notes.txt', { type: 'text/plain' })] } })
+    await getConfig().asyncWrapper(() => showing(() => {
+      const chip = screen.queryByRole('button', { name: 'Remove notes.txt' })?.parentElement ?? null
+      if (chip?.textContent?.includes('failed')) throw new Error(`notes.txt was not attached: ${chip.title}`)
+      return chip && !chip.textContent?.includes('%') ? chip : null
+    }))
+    fireEvent.change(screen.getByPlaceholderText('Post to the channel — start with @koala to ask Koala'), { target: { value: 'My notes' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await getConfig().asyncWrapper(() => showing(() => screen.queryByText('My notes')))
+    expect((await backend.db.engine.getConversation('owner-1', `channel-${SHOP.id}`))?.messages.at(-1)).toMatchObject({ author: { id: bo.id }, attachments: [{ name: 'notes.txt', project: { id: SHOP.id } }] })
+    expect(refused).toEqual([])
+  })
+
+  it('ask Koala in the channel with a file attached, the run started as theirs and kept to the project', async () => {
+    await opened(`/projects/project/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
+    fireEvent.change(screen.getByLabelText('Files to attach'), { target: { files: [new File(['card form notes'], 'asked.txt', { type: 'text/plain' })] } })
+    await getConfig().asyncWrapper(() => showing(() => {
+      const chip = screen.queryByRole('button', { name: 'Remove asked.txt' })?.parentElement ?? null
+      if (chip?.textContent?.includes('failed')) throw new Error(`asked.txt was not attached: ${chip.title}`)
+      return chip && !chip.textContent?.includes('%') ? chip : null
+    }))
+    const before = engine.started.length
+    const runStarted = answerTo('post', '/engine/runs')
+    fireEvent.change(screen.getByPlaceholderText('Post to the channel — start with @koala to ask Koala'), { target: { value: '@koala does the card form match these notes?' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await getConfig().asyncWrapper(() => runStarted)
+    const started = await runStarted
+    expect(started.status, JSON.stringify(started.body)).toBe(201)
+    expect(engine.started.slice(before)).toEqual([expect.objectContaining({ workflowType: 'AgentRunWorkflow', owner: 'owner-1' })])
+    expect(engine.started.at(-1)?.args[0]).toMatchObject({ ticket: { ownerId: 'owner-1', projectId: SHOP.id, keptTo: SHOP.id, conversationId: `channel-${SHOP.id}` } })
+    const asked = (await backend.db.engine.getConversation('owner-1', `channel-${SHOP.id}`))?.messages.filter((message) => message.role === 'user').at(-1)
+    expect(asked).toMatchObject({ author: { kind: 'person', id: bo.id }, attachments: [{ name: 'asked.txt', project: { id: SHOP.id } }] })
     expect(refused).toEqual([])
   })
 

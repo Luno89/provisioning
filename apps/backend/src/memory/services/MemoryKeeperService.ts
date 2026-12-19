@@ -42,6 +42,7 @@ export type StartMemoryRun = (request: {
   runId: string;
   about?: string | undefined;
   bound?: Record<string, string> | undefined;
+  keptTo?: string | undefined;
 }) => Promise<void>;
 
 export type ConversationTimer = (request: {
@@ -171,10 +172,12 @@ export class MemoryKeeperService {
     const projectId = conclusion.projectId ?? (conclusion.treeId
       ? (await this.deps.store.projects.getTrees()).find((tree) => tree.id === conclusion.treeId && tree.ownerId === conclusion.ownerId)?.projectIds?.[0]
       : undefined);
+    if (conclusion.heardOthers && !projectId) return;
     try {
       await this.deps.start({
         startedBy: 'person',
         ownerId: conclusion.ownerId,
+        ...(conclusion.heardOthers && projectId ? { keptTo: projectId } : {}),
         agentSlug: MEMORY_KEEPER,
         message: conclusion.message,
         runId: conclusion.runId,

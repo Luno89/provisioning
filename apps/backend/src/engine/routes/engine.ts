@@ -1,8 +1,8 @@
 import type { ExtensionService, ExtensionState } from '../services/ExtensionService.js';
-import { readAttachments, type AttachableFile } from '../lib/attachments.js';
+import { attachmentScope, readAttachments, type AttachableFile } from '../lib/attachments.js';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
-import { asyncRoute, fieldsOf } from '../../platform/index.js';
-import { NoNoteToAskError } from '../lib/conversations.js';
+import { asyncRoute, fieldsOf, principalFrom } from '../../platform/index.js';
+import { collaboratorAgent, conversationReach, NoNoteToAskError, type Conversation } from '../lib/conversations.js';
 import type { ApprovalService } from '../services/ApprovalService.js';
 import {
   EngineUnavailableError,
@@ -10,6 +10,7 @@ import {
   UnknownProcedureError,
   MachineUnavailableError,
   type RunStarter,
+  type StartRunRequest,
   type AgentRegistry,
   blockedBy,
   isReady,
@@ -40,7 +41,8 @@ export interface WorkspaceImageAccess {
 
 export interface EngineRouterDeps {
   runs: RunStarter;
-  projects?: ((ownerId: string) => Promise<{ id: string; name: string }[]>) | undefined;
+  conversations: () => Promise<Pick<Conversation, 'id' | 'ownerId' | 'projectId' | 'agentSlug'>[]>;
+  projects?: (() => Promise<{ id: string; name: string; ownerId?: string | undefined }[]>) | undefined;
   attachable?: ((ownerId: string, fileId: string) => Promise<AttachableFile | undefined>) | undefined;
   approvals: Pick<ApprovalService, 'approve' | 'answer' | 'cancel'>;
   registry: AgentRegistry;
@@ -220,24 +222,34 @@ export function engineRouter(deps: EngineRouterDeps): Router {
       return res.status(400).json({ error: 'messageId names the message the chat sent: up to 64 letters, digits, dashes and underscores' });
     }
 
+    const principal = principalFrom(req);
+    const conversation = typeof conversationId === 'string' ? conversationReach(await deps.conversations(), principal, conversationId, 'ask') : undefined;
+    if (typeof conversationId === 'string' && !conversation) return res.status(404).json({ error: 'No such conversation' });
+    const asking = conversation && conversation.ownerId !== principal.id ? conversation : undefined;
+    const ownerId = conversation?.ownerId ?? principal.id;
+    const scope = attachmentScope(conversation ?? { ownerId }, principal.id, attachments === undefined || !deps.projects ? [] : await deps.projects());
     const find = deps.attachable;
-    const ownerId = userOf(req).id;
-    const attached = await readAttachments(attachments, find ? (fileId) => find(ownerId, fileId) : undefined, attachments === undefined || !deps.projects ? [] : await deps.projects(ownerId));
+    const attached = await readAttachments(attachments, find ? (fileId) => find(ownerId, fileId) : undefined, scope?.projects ?? [], scope?.onlyIn);
     if (!attached.ok) return res.status(400).json({ error: attached.why });
+
+    const pickers: Pick<StartRunRequest, 'agentSlug' | 'inputs' | 'modelId' | 'modelReach' | 'sampling' | 'procedureId'> = asking ?{ agentSlug: collaboratorAgent(asking) } : {
+      agentSlug: agent,
+      ...(inputs && typeof inputs === 'object' ? { inputs: inputs as Record<string, unknown> } : {}),
+      ...(typeof modelId === 'string' && modelId ? { modelId } : {}),
+      ...(modelReach === 'handoffs' || modelReach === 'chat' ? { modelReach } : {}),
+      ...(typeof temperature === 'number' ? { sampling: samplingAt(temperature) } : {}),
+      ...(typeof procedure === 'string' && procedure.trim() ? { procedureId: procedure.trim() } : {}),
+    };
 
     try {
       const started = await deps.runs.start({
-        ownerId: userOf(req).id,
+        ownerId,
         startedBy: 'person',
+        ...(asking?.projectId ? { asker: principal, projectId: asking.projectId } : {}),
         ...(attached.attachments.length ? { attachments: attached.attachments } : {}),
-        agentSlug: agent,
+        ...pickers,
         message,
-        ...(inputs && typeof inputs === 'object' ? { inputs: inputs as Record<string, unknown> } : {}),
         ...(typeof conversationId === 'string' ? { conversationId } : {}),
-        ...(typeof modelId === 'string' && modelId ? { modelId } : {}),
-        ...(modelReach === 'handoffs' || modelReach === 'chat' ? { modelReach } : {}),
-        ...(typeof temperature === 'number' ? { sampling: samplingAt(temperature) } : {}),
-        ...(typeof procedure === 'string' && procedure.trim() ? { procedureId: procedure.trim() } : {}),
         ...(typeof asks === 'string' ? { asks } : {}),
         ...(typeof messageId === 'string' ? { messageId } : {}),
       });

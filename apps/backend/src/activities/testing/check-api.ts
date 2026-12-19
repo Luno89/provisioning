@@ -141,7 +141,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
     },
   };
   const registry = createAgentRegistry();
-  const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry, workflows: () => starter });
+  const runs = createRunStarter({ ...runsActingAsTheirOwner(grantsOver(db.engine)), registry, workflows: () => starter });
 
   const ports: CheckApiPorts = {
     workflows,
@@ -218,13 +218,14 @@ export async function mountCheckApi(): Promise<CheckApi> {
   app.use(express.json({ limit: '20mb' }));
   app.use('/api/engine', engineRouter({
     runs,
+    conversations: () => db.engine.getConversations(),
     registry,
     approvals: new ApprovalService({ store: db.engine, runs }),
     tasks,
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
     endings: { list: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds) },
   }));
-  app.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit) } }));
+  app.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) } }));
   app.use('/api/conversations', conversationsRouter({
     db,
     ownedConversations: async (userId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === userId),

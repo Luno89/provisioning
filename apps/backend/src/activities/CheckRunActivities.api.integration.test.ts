@@ -122,7 +122,7 @@ describe('a check run that talks to Koala through its real routes', () => {
     expect(result).toMatchObject({ passed: true, outcome: 'ok', model: 'qwen/q', answer: 'Planned.' });
     expect(runIds).toHaveLength(1);
     expect(api.ports.workflows.started).toMatchObject([{ type: 'AgentRunWorkflow', owner: 'space-1', conversationId: result.conversationId }]);
-    expect(await api.db.engine.ownsRun('space-1', runIds[0]!)).toBe(true);
+    expect(await api.db.engine.whoseRun(runIds[0]!)).toMatchObject({ ownerId: 'space-1' });
     expect((await api.db.accounts.getUserById('space-1'))?.space?.world).toMatchObject({ conversationId: result.conversationId });
   });
 

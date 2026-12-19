@@ -175,5 +175,8 @@ export function serverNameFrom(slug: string, taken: ReadonlySet<string>): string
   for (let n = 2; ; n += 1) if (!taken.has(`${base}-${n}`)) return `${base}-${n}`;
 }
 
+export const servesProject = (server: Pick<McpServerRecord, 'projects' | 'runs'>, projectId: string): boolean =>
+  server.runs.where === 'workspace' || (server.projects ?? []).includes(projectId);
+
 export const deploymentOf = (server: Pick<McpServerRecord, 'runs'>): string | undefined =>
   (server.runs.where === 'hosted' && 'deploymentId' in server.runs ? server.runs.deploymentId : undefined);

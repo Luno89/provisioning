@@ -14,6 +14,12 @@ import { INSTALLED_EXTENSIONS, platformCatalogue, platformGroups } from '../../e
 import { defineGroup } from '@koala/agent-engine/procedure';
 import { ConversationTurnService } from '../services/ConversationTurnService.js';
 import { grantsHeldInMemory, runsActingAsTheirOwner } from '../testing/run-grants.js';
+import { asPerson } from '../../platform/lib/permissions.js';
+
+const runOf = async (db: Database, runId: string, ownerId: string): Promise<void> => {
+  await db.engine.appendTurnLog({ turnId: runId, ownerId, seq: 1, at: 'now', events: [] });
+  await db.engine.saveRunGrant({ id: `grant-${runId}`, ownerId, personId: ownerId, runId, principal: asPerson(ownerId), scope: {}, startedBy: 'person', state: 'live', issuedAt: 'now' });
+};
 
 const HARNESS_GRANTS = grantsHeldInMemory();
 
@@ -68,7 +74,7 @@ function harnessWith(workflows: WorkflowStarter | undefined, extensions?: Engine
     prefix: '/api/engine',
     router: (db) => {
       harnessDb = db;
-      return engineRouter({ runs, registry, approvals: new ApprovalService({ store: db.engine, runs }), tasks: taskAccess, traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) }, ...(extensions ? { extensions } : {}) });
+      return engineRouter({ runs, conversations: () => db.engine.getConversations(), registry, approvals: new ApprovalService({ store: db.engine, runs }), tasks: taskAccess, traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) }, ...(extensions ? { extensions } : {}) });
     },
   });
 }
@@ -205,7 +211,7 @@ describe('engine routes', () => {
       router: (database) => {
         db = database;
         const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => workflows, newRunId: () => 'run-fixed', binding: conversationBinding(database) });
-        return engineRouter({ runs, registry: createAgentRegistry(), approvals: new ApprovalService({ store: { ownsRun: async () => true, runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
+        return engineRouter({ runs, conversations: () => database.engine.getConversations(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: { whoseRun: async () => ({ ownerId: TEST_USER.id, askerId: TEST_USER.id }), runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
       },
     });
     const stamp = new Date().toISOString();
@@ -258,7 +264,7 @@ describe('engine routes', () => {
         const turns = new ConversationTurnService({ store: database.engine, log: database.engine, running: async () => true });
         let n = 0;
         const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => workflows, newRunId: () => `run-${(n += 1)}`, turns });
-        return engineRouter({ runs, registry: createAgentRegistry(), approvals: new ApprovalService({ store: { ownsRun: async () => true, runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
+        return engineRouter({ runs, conversations: () => database.engine.getConversations(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: { whoseRun: async () => ({ ownerId: TEST_USER.id, askerId: TEST_USER.id }), runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
       },
     });
     const stamp = '2026-10-11T17:59:09.231Z';
@@ -319,7 +325,7 @@ describe('engine routes', () => {
       router: (database) => {
         db = database;
         const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => undefined });
-        return engineRouter({ runs, registry: createAgentRegistry(), approvals: new ApprovalService({ store: database.engine, runs }), traces: { list: (ownerId, runId) => database.engine.getRunTraces(ownerId, runId) } });
+        return engineRouter({ runs, conversations: () => database.engine.getConversations(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: database.engine, runs }), traces: { list: (ownerId, runId) => database.engine.getRunTraces(ownerId, runId) } });
       },
     });
     const trace = (sequence: number, ownerId: string) => ({
@@ -337,8 +343,8 @@ describe('engine routes', () => {
   it('signals an answer back into a waiting run, and only into the person\'s own', async () => {
     const workflows = starter();
     const h: Harness = await harnessWith(workflows);
-    await harnessDb!.engine.appendTurnLog({ turnId: 'run-1', ownerId: TEST_USER.id, seq: 1, at: 'now', events: [] });
-    await harnessDb!.engine.appendTurnLog({ turnId: 'run-theirs', ownerId: 'someone-else', seq: 1, at: 'now', events: [] });
+    await runOf(harnessDb!, 'run-1', TEST_USER.id);
+    await runOf(harnessDb!, 'run-theirs', 'someone-else');
 
     const res = await axios.post(h.url('/api/engine/runs/run-1/answer'), { nodeId: 'ask', value: 'staging' });
 
@@ -354,7 +360,7 @@ describe('engine routes', () => {
   it('signals an approval decision, carrying whether it stands for the rest of the run', async () => {
     const workflows = starter();
     const h: Harness = await harnessWith(workflows);
-    await harnessDb!.engine.appendTurnLog({ turnId: 'run-1', ownerId: TEST_USER.id, seq: 1, at: 'now', events: [] });
+    await runOf(harnessDb!, 'run-1', TEST_USER.id);
 
     await axios.post(h.url('/api/engine/runs/run-1/approve'), { callId: 'c1', allowed: true, forRun: true });
 
@@ -366,7 +372,7 @@ describe('engine routes', () => {
   it('refuses to approve a run that is not the person\'s', async () => {
     const workflows = starter();
     const h: Harness = await harnessWith(workflows);
-    await harnessDb!.engine.appendTurnLog({ turnId: 'run-theirs', ownerId: 'someone-else', seq: 1, at: 'now', events: [] });
+    await runOf(harnessDb!, 'run-theirs', 'someone-else');
 
     await expect(axios.post(h.url('/api/engine/runs/run-theirs/approve'), { callId: 'c1', allowed: true })).rejects.toMatchObject({ response: { status: 404 } });
     expect(workflows.signal).not.toHaveBeenCalled();
@@ -463,8 +469,8 @@ describe('engine routes', () => {
   it('cancels a run, only the person\'s own, saying who stopped it', async () => {
     const workflows = starter();
     const h: Harness = await harnessWith(workflows);
-    await harnessDb!.engine.appendTurnLog({ turnId: 'run-1', ownerId: TEST_USER.id, seq: 1, at: 'now', events: [] });
-    await harnessDb!.engine.appendTurnLog({ turnId: 'run-theirs', ownerId: 'someone-else', seq: 1, at: 'now', events: [] });
+    await runOf(harnessDb!, 'run-1', TEST_USER.id);
+    await runOf(harnessDb!, 'run-theirs', 'someone-else');
 
     await axios.post(h.url('/api/engine/runs/run-1/cancel'), {});
 

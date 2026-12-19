@@ -156,7 +156,7 @@ describe('tool runtime', () => {
     const tools = createToolRuntime({
     registry: registry(),
       environments: sourceFor(driver),
-      grants: { check: (grantId, tool, projectId) => { asked.push([grantId, tool, projectId]); return grants.check(grantId, tool, projectId); } },
+      grants: { check: (grantId, tool, projectId) => { asked.push([grantId, tool, projectId]); return grants.check(grantId, tool, projectId); }, grant: (grantId) => grants.grant(grantId) },
     });
     const ran = await tools.run(args({ ticket: { runId: 'run-1', depth: 0, ownerId: 'user-1', agentSlug: 'executor', trigger: 'user', grantId: live.id } }));
     expect(ran.ok).toBe(true);
@@ -293,7 +293,7 @@ describe('tool runtime', () => {
     const watch = { beforeCall: vi.fn(async () => undefined), afterCall: vi.fn(async () => undefined) };
     const check = vi.fn((id: string, tool: string, projectId: string | undefined) => GRANTS.check(id, tool, projectId));
     const { backend, driver } = sandbox();
-    const tools = createToolRuntime({ registry: registry(), environments: sourceFor(driver), watch, grants: { check } });
+    const tools = createToolRuntime({ registry: registry(), environments: sourceFor(driver), watch, grants: { check, grant: (id) => GRANTS.grant(id) } });
     for (const given of ['{not json', 'null', '[1,2]', '"npm test"', '42']) {
       const outcome = await tools.run(args({ arguments: given }));
       expect(outcome).toMatchObject({ ok: false, digest: matching(/arguments for "run_command" must be one JSON object/) });
@@ -417,6 +417,45 @@ describe('calling a tool a workspace server serves', () => {
   it('refuses it to an agent that does not hold the server', async () => {
     const outcome = await tools([]).run(args({ name: 'echoes__echo', arguments: '{"message":"hi"}', environment }));
     expect(outcome.ok).toBe(false);
+  });
+});
+
+const COLLABORATOR_GRANT = await GRANTS.issue({ ownerId: 'user-1', runId: 'run-cy', principal: { kind: 'person', id: 'cy', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] }, startedBy: 'person', projectId: 'p1' });
+
+describe('a tool call in a run a collaborator asked for', () => {
+  const handlers = { save_memory: vi.fn(async () => ({ ok: true, digest: 'saved' })), get_project_url: vi.fn(async () => ({ ok: true, digest: 'https://shop' })) };
+  const resources = { project: vi.fn(async (_owner: string, refs: Record<string, unknown>) => (refs.projectId === undefined || refs.projectId === 'p1' ? { project: { id: 'p1', ownerId: 'user-1' } } : { outside: 'projectId' })) };
+  const asked = (over: Partial<ToolCallArgs> = {}) => args({ ...over, ticket: { ...args().ticket, runId: 'run-cy', grantId: COLLABORATOR_GRANT.id, projectId: 'p1' } });
+
+  it('runs what the project allows them and refuses the rest before anything runs, saying Koala answers a collaborator', async () => {
+    const { driver } = sandbox();
+    const tools = createToolRuntime({ grants: GRANTS, registry: registry(), environments: sourceFor(driver), handlers, resources });
+    expect(await tools.run(asked({ name: 'get_project_url', arguments: '{}' }))).toMatchObject({ ok: true, digest: 'https://shop' });
+    const memory = await tools.run(asked({ name: 'save_memory', arguments: '{"title":"x","text":"y"}' }));
+    expect(memory.digest).toContain('Koala is answering a collaborator on this project, so it may not use save_memory, which reaches beyond the project.');
+    const elsewhere = await tools.run(asked({ name: 'get_project_url', arguments: '{"projectId":"p2"}' }));
+    expect(elsewhere.digest).toContain('Koala is answering a collaborator on this project, so get_project_url may not be given that projectId: it names something outside the project.');
+    expect(handlers.save_memory).not.toHaveBeenCalled();
+  });
+
+  it('treats a project it cannot resolve as outside the project', async () => {
+    const tools = createToolRuntime({ grants: GRANTS, registry: registry(), environments: sourceFor(undefined), handlers });
+    const refused = await tools.run(asked({ name: 'get_project_url', arguments: '{"projectId":"p9"}' }));
+    expect(refused).toMatchObject({ ok: false, digest: matching(/may not be given that projectId: it names something outside the project/) });
+  });
+});
+
+describe('the memory keeper over a conversation others talked in', () => {
+  it('keeps only project memories, and changes nothing for the owner\'s own runs', async () => {
+    const saved = vi.fn(async () => ({ ok: true, digest: 'saved' }));
+    const tools = createToolRuntime({ grants: GRANTS, registry: registry(), environments: sourceFor(undefined), handlers: { save_memory: saved } });
+    const kept = { ...args().ticket, keptTo: 'p1', projectId: 'p1' };
+    expect(await tools.run(args({ ticket: kept, name: 'save_memory', arguments: '{"title":"x","text":"y","scope":"global"}' }))).toMatchObject({ ok: false, digest: matching(/never global/) });
+    expect(await tools.run(args({ ticket: kept, name: 'save_memory', arguments: '{"title":"x","text":"y","replaces":"m1"}' }))).toMatchObject({ ok: false, digest: matching(/replaces nothing/) });
+    expect(saved).not.toHaveBeenCalled();
+    expect(await tools.run(args({ ticket: kept, name: 'save_memory', arguments: '{"title":"x","text":"y"}' }))).toMatchObject({ ok: true, digest: 'saved' });
+    expect(await tools.run(args({ name: 'save_memory', arguments: '{"title":"x","text":"y","scope":"global"}' }))).toMatchObject({ ok: true });
+    expect(saved).toHaveBeenCalledTimes(2);
   });
 });
 

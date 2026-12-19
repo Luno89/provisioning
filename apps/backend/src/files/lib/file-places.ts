@@ -24,6 +24,11 @@ export interface StoredPlace {
 
 export const chatFolder = (conversationId: string): string => `chats/${conversationId}`;
 
+export function chatOfFile(path: string): string | undefined {
+  const [top, conversationId, name, ...deeper] = path.split('/');
+  return top === 'chats' && conversationId && name && deeper.length === 0 ? conversationId : undefined;
+}
+
 export function storedPlaceOf(ownerId: string, scope: FileScope): StoredPlace {
   if (scope.kind === 'project') return { scope: { kind: 'project', id: scope.project.id }, under: '' };
   if (scope.kind === 'person') return { scope: { kind: 'person', id: ownerId }, under: '' };
