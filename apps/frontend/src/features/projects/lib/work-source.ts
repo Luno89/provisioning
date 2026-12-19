@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react'
+import { useCan } from '../../platform'
 import type { QueryKey } from '@tanstack/react-query'
 import { listBranches, listLeaves, listTrees, getTreeRun, orderFeatures, orderStories, type TreeRunStatus } from '../api/grove'
 import { acceptTask, dropTask, listExtensions, listRunEndings, listTasks, type EngineTask, type ExtensionSummary, type RunEnding } from '../../engine'
@@ -16,7 +17,7 @@ import type { LinkedProject } from '../components/Workspace/BuildsDeploysPanel'
 import type { WorkTree } from '../hooks/useProjectWork'
 import type { Procedure } from '@koala/agent-engine/procedure'
 
-export type WorkPower = 'change-work' | 'change-files' | 'run-work' | 'delete-work' | 'threads' | 'story-code'
+export type WorkPower = 'change-work' | 'change-files' | 'run-work' | 'delete-work' | 'threads' | 'story-code' | 'see-owners-records'
 
 export interface WorkSource {
   key: readonly unknown[]
@@ -41,10 +42,10 @@ export interface WorkSource {
   dropTask(taskId: string): Promise<void>
 }
 
-export const localWorkSource: WorkSource = {
+export const localWorkSourceFor = (uses: boolean): WorkSource => ({
   key: [],
   pushed: true,
-  can: () => true,
+  can: () => uses,
   listTrees: () => listTrees() as Promise<WorkTree[]>,
   listBranches,
   listLeaves,
@@ -62,10 +63,17 @@ export const localWorkSource: WorkSource = {
   orderFeatures,
   acceptTask,
   dropTask,
+})
+
+const OWNERS_WORK = localWorkSourceFor(true)
+const READERS_WORK = localWorkSourceFor(false)
+
+export const WorkSourceContext = createContext<WorkSource | undefined>(undefined)
+
+export const useWorkSource = (): WorkSource => {
+  const given = useContext(WorkSourceContext)
+  const uses = useCan()('use')
+  return given ?? (uses ? OWNERS_WORK : READERS_WORK)
 }
-
-export const WorkSourceContext = createContext<WorkSource>(localWorkSource)
-
-export const useWorkSource = (): WorkSource => useContext(WorkSourceContext)
 
 export const keyedBy = (source: Pick<WorkSource, 'key'>, key: QueryKey): QueryKey => (source.key.length ? [...source.key, ...key] : key)

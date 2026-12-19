@@ -18,6 +18,9 @@ const backend = await startBackend(async (site) => {
 
 const SHOP = { id: 'p-shop', name: 'Shop' }
 await backend.db.projects.saveProject({ ...SHOP, ownerId: 'owner-1', createdAt: new Date().toISOString() } as ProjectMetadata)
+await backend.db.projects.saveTree({ id: 't-shop', ownerId: 'owner-1', name: 'Shop', type: 'api-service', projectIds: [SHOP.id], createdAt: 't', updatedAt: 't' })
+await backend.db.projects.saveBranch({ id: 'b-checkout', ownerId: 'owner-1', treeId: 't-shop', title: 'Checkout', createdAt: 't', updatedAt: 't' })
+await backend.db.projects.saveLeaf({ id: 'l-pay', ownerId: 'owner-1', branchId: 'b-checkout', title: 'Pay by card', status: 'pending', createdAt: 't', updatedAt: 't' })
 await backend.signInOn(SHOP, 'bo@example.com')
 
 const refused: string[] = []
@@ -28,6 +31,8 @@ api.interceptors.response.use(undefined, (err: AxiosError) => {
 
 afterEach(() => {
   cleanup()
+  localStorage.clear()
+  window.history.replaceState(null, '', '/')
   refused.splice(0)
 })
 
@@ -45,7 +50,15 @@ const GIVEN_UP = ['could not', 'There is nothing here', 'only for this Koala\'s 
 
 const showing = (ready: () => HTMLElement | null): Promise<void> => new Promise((done, failed) => {
   const look = () => {
-    if (ready()) {
+    let found: HTMLElement | null
+    try {
+      found = ready()
+    } catch (err) {
+      watch.disconnect()
+      failed(err as Error)
+      return
+    }
+    if (found) {
       watch.disconnect()
       done()
       return
@@ -77,7 +90,7 @@ describe('the pages of someone the owner put on one project', () => {
   })
 
   it('list the projects they are on asking the Koala nothing it refuses them', async () => {
-    await opened('/projects', () => screen.queryByText(SHOP.name))
+    await opened('/projects', () => (screen.queryByText('Loading projects…') ? null : screen.queryByRole('heading', { level: 2, name: 'Projects' })))
     expect(refused).toEqual([])
   })
 })

@@ -5,9 +5,9 @@ import { describe, expect, it, vi } from 'vitest'
 import type { EngineEvent } from '../../../engine/api/engine'
 import { applyInstanceEvents } from '../../../engine/lib/engine-run-state'
 import { StoryRun } from './StoryRun'
-import { WorkSourceContext, localWorkSource } from '../../lib/work-source'
+import { WorkSourceContext, localWorkSourceFor } from '../../lib/work-source'
 
-const source = { ...localWorkSource, getProcedure: async (id: string) => ({ procedure: { id, nodes: [] }, mine: false }), listExtensions: async () => [] } as never
+const source = { ...localWorkSourceFor(true), getProcedure: async (id: string) => ({ procedure: { id, nodes: [] }, mine: false }), listExtensions: async () => [] } as never
 
 const render = async (ui: ReactElement) => {
   plainRender(<QueryClientProvider client={new QueryClient()}><WorkSourceContext.Provider value={source}>{ui}</WorkSourceContext.Provider></QueryClientProvider>)

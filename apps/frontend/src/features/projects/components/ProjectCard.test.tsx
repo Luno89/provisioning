@@ -1,10 +1,15 @@
 import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, it, expect, vi } from 'vitest'
+import { beforeEach, describe, it, expect, vi } from 'vitest'
 import { ProjectCard } from './ProjectCard.js'
 import type { ProjectRow } from '../shared.js'
+import { useShellStore } from '../../platform'
 vi.mock('./Strip/ProjectPulse.js', () => ({ ProjectPulse: ({ treeId, projectId }: { treeId?: string; projectId?: string }) => <span data-testid="project-pulse">{treeId ?? ''}{projectId ?? ''}</span> }))
 
 describe('ProjectCard', () => {
+  beforeEach(() => {
+    useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
+  })
+
   it('shows its status badge and what is going on, and its repository only when it is named differently', () => {
     const row: ProjectRow = {
       id: 't1', name: 'Delivery Labels',

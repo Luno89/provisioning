@@ -20,7 +20,7 @@ export function DefaultModelPicker() {
     queryKey: providerKeys.list(),
     queryFn: listModels,
   });
-  const { data: setting } = useDefaultModel();
+  const { data: setting } = useDefaultModel(true);
   const currentId = setting?.defaultModelId ?? null;
   const overrides = setting?.globalModelOverride ?? false;
 

@@ -37,7 +37,7 @@ export default function ModelSelector({
     queryFn: listModels,
   })
 
-  const { data: defaultSetting } = useDefaultModel()
+  const { data: defaultSetting } = useDefaultModel(true)
   const defaultModelId = defaultSetting?.defaultModelId ?? null
   const defaultModel = models.find((m) => m.id === defaultModelId)
 

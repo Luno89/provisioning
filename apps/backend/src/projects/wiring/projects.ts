@@ -30,7 +30,7 @@ import type { createEngineHost, createRunStarter, createStoredAgentRegistry } fr
 import { createGroveLauncher } from '../../engine-host/grove-launcher.js';
 import { runAskingVia } from '../../engine-host/temporal/run-cancellation.js';
 import { DEFAULT_ENGINE_TASK_QUEUE } from '../../engine-host/temporal/contracts.js';
-import { notifyGroveChanged } from '../../engine-host/temporal/stream-worker.js';
+import { notifyConversationNotice, notifyGroveChanged } from '../../engine-host/temporal/stream-worker.js';
 import { treeWorkspaceRunId, type createWorkspaceRepoResolver } from '../../engine-host/sandboxes/workspace-repos.js';
 import { BUILD_WORKSPACE } from '../../extensions/workspace/procedures.js';
 import { platformGroups } from '../../extensions/installed.js';
@@ -94,7 +94,7 @@ export function projectsCore(deps: ProjectsCoreDeps): ProjectsCore {
   const notices = new ConversationNoticeService({
     conversations: () => db.engine.getConversations(),
     append: (ownerId, conversationId, message) => db.engine.appendNotice(ownerId, conversationId, message),
-    told: (ownerId, conversationId) => { io.to(`user:${ownerId}`).emit('conversation-notice', { conversationId }); },
+    told: notifyConversationNotice(io),
     channelOf: async (ownerId, projectId) => {
       const project = (await db.projects.getProjects()).find((entry) => entry.id === projectId && entry.ownerId === ownerId);
       return project ? (await channels.ensure(project))?.id : undefined;

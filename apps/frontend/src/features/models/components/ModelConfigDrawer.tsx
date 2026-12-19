@@ -49,7 +49,7 @@ export function ModelConfigDrawer({
     enabled: isOpen,
   });
 
-  const { data: setting } = useDefaultModel();
+  const { data: setting } = useDefaultModel(true);
   const defaultModelId = setting?.defaultModelId ?? null;
   const setView = useShellStore((s) => s.setView);
   const machineLabel = useMachineChoiceLabel(runsOnId);

@@ -2,6 +2,7 @@ import { Box, Trees as TreesIcon, ShieldCheck, ShieldAlert, Terminal } from 'luc
 import type { ProjectRow } from '../shared.js'
 import { ProjectStatusBadge } from './StatusBadge.js'
 import { ProjectPulse } from './Strip/ProjectPulse.js'
+import { useWorkSource } from '../lib/work-source.js'
 
 const slugOf = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')
 
@@ -17,6 +18,7 @@ export function ProjectCard({ row, onOpen, localAgents = [] }: {
 }) {
   const localTarget = row.project?.executionTarget?.kind === 'local-device' ? row.project.executionTarget : undefined
   const localDeviceId = localTarget?.deviceId
+  const owners = useWorkSource().can('see-owners-records')
   return (
     <button
       type="button"
@@ -64,7 +66,7 @@ export function ProjectCard({ row, onOpen, localAgents = [] }: {
             <span className="text-[11px] text-slate-500 italic">no conversation yet</span>
           )}
         </div>
-        <ProjectPulse treeId={row.tree?.id} projectId={row.project?.id} />
+        {owners && <ProjectPulse treeId={row.tree?.id} projectId={row.project?.id} />}
       </div>
       {row.project && <ProjectStatusBadge status={row.project.status} reason={row.project.reason} />}
     </button>

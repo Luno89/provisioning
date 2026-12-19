@@ -2,6 +2,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProjectStrip from './ProjectStrip'
+import { useShellStore } from '../../../platform'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as releasesApi from '../../../releases/api/releases'
@@ -25,7 +26,7 @@ vi.mock('../../../releases/components/ReleasesPanel', () => ({ Decision: ({ rele
 vi.mock('../../../releases/components/OpenApp', () => ({ OpenApp: () => <span>Open app</span> }))
 vi.mock('../../../releases/components/SignInReveal', () => ({ SignInReveal: () => <span>Show sign-in</span> }))
 
-const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r' }
+const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['build'] }
 const tree = { id: 't1', name: 'Delivery Labels', projectIds: ['p1'], autoMode: true }
 
 const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => render(
@@ -35,6 +36,7 @@ const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => rende
 )
 
 beforeEach(() => {
+  useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
   vi.mocked(groveApi.listTrees).mockResolvedValue([tree] as never)
   vi.mocked(groveApi.listBranches).mockResolvedValue([{ id: 'b1', title: 'Labels', treeId: 't1' }] as never)
   vi.mocked(groveApi.listLeaves).mockResolvedValue([

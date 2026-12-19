@@ -9,6 +9,7 @@ import { FeatureDelete } from './Board/FeatureDelete'
 import { StoryTasks } from './Board/StoryTasks'
 import { createTree, deleteBranch, deleteLeaf, deleteTree } from '../api/grove'
 import { listTasks } from '../../engine'
+import { useShellStore } from '../../platform'
 import { startBackend } from '../../../test/backend/site'
 import { projectsOf } from '../../../test/backend/projects'
 import { mountEngine } from '../../../test/backend/engine'
@@ -19,6 +20,7 @@ const backend = await startBackend(async (site) => {
   mountEngine(site)
 })
 const owner = await backend.signIn()
+useShellStore.getState().setUser(owner)
 const now = new Date().toISOString()
 
 const opened = (part: ReactNode) => openPage(part, { followsSocket: false })

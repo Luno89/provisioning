@@ -1,5 +1,6 @@
 import { Fragment, useState, useRef, useCallback, useMemo, type ReactNode } from 'react';
 import { ArrowDown, AlertTriangle, FolderOpen, X } from 'lucide-react';
+import { useCan } from '../../platform';
 import CollapsibleHistoryList from './CollapsibleHistoryList.js';
 import AgentConfigDrawer from './AgentConfigDrawer.js';
 import { ModelConfigDrawer } from '../../models';
@@ -67,20 +68,22 @@ export default function ChatSurface({
   const [openDocument, setOpenDocument] = useState<FileArtifact | undefined>(undefined);
   const showDocument = useCallback((file: FileArtifact) => setOpenDocument(file), []);
 
+  const writes = useCan()('use');
   const conv = useConversationTurn({
     externalConvId,
     externalSessionId,
     modelId,
     initialMessages,
     enabled: true,
+    writes,
     onConversationChange,
     binding,
   });
 
   const { streaming, error, setError } = conv;
-  const from = useChatCards(conv.selectedConvId, streaming, conv.pendingApprovals);
+  const from = useChatCards(writes ? conv.selectedConvId : null, streaming, conv.pendingApprovals);
   const { mcp, cards } = from;
-  const { data: mcpServers = [] } = useMcpServers();
+  const { data: mcpServers = [] } = useMcpServers(writes);
 
   const renderedMessages = conv.renderedMessages;
 
@@ -107,6 +110,7 @@ export default function ChatSurface({
     conv,
     binding,
     channel,
+    writes,
     externalConvId,
     jumpToLatest: () => {
       setIsAtBottom(true);
@@ -186,7 +190,7 @@ export default function ChatSurface({
         })}
         {...(channel || pinned ? {} : { onNewChat: () => conv.createMutation.mutate() })}
         isCreatingChat={conv.createMutation.isPending}
-        actions={conv.selectedConvId ? (
+        actions={writes && conv.selectedConvId ? (
           <>
             <button
               type="button"
@@ -264,7 +268,8 @@ export default function ChatSurface({
                 ) : channel ? (
                   <div className="text-center space-y-2 text-slate-400" data-testid="channel-empty">
                     <p className="text-[14px] text-slate-200">This is the project&apos;s channel.</p>
-                    <p className="text-[12px]">What happens to the project lands here: previews to look at, releases, trees that finish. Write here to post a note for the project; start with @koala, or turn on Ask Koala below, to ask Koala.</p>
+                    <p className="text-[12px]">What happens to the project lands here: previews to look at, releases, trees that finish.</p>
+                    {writes && <p className="text-[12px]">Write here to post a note for the project; start with @koala, or turn on Ask Koala below, to ask Koala.</p>}
                   </div>
                 ) : (
                   <ChatHero
@@ -273,7 +278,7 @@ export default function ChatSurface({
                     onOpenPersona={openPersonaDrawer}
                   />
                 )}
-                {conv.selectedConvId && <ConversationContext conversationId={conv.selectedConvId} channel={channel} />}
+                {writes && conv.selectedConvId && <ConversationContext conversationId={conv.selectedConvId} channel={channel} />}
               </div>
             </div>
           ) : (
@@ -285,7 +290,7 @@ export default function ChatSurface({
               <div className="max-w-4xl mx-auto w-full space-y-0 pb-36">
                 {isLoadingThread && <KoalaLoading label="Fetching this conversation…" />}
 
-                {conv.selectedConvId && <ConversationContext conversationId={conv.selectedConvId} channel={channel} />}
+                {writes && conv.selectedConvId && <ConversationContext conversationId={conv.selectedConvId} channel={channel} />}
 
                 {renderedMessages.length > 0 && (cardsAt.get(-1) ?? []).map((card) => <ChatCardMarker key={`${card.kind} ${card.id}`} card={card} onShow={showCard} />)}
 
@@ -301,7 +306,7 @@ export default function ChatSurface({
                           onOpenDocument={showDocument}
                           {...(channel ? {
                             address: addressOf(msg, idx >= localFrom),
-                            ...(!streaming && msg.at && !msg.runId && idx < localFrom ? { onAskKoala: () => askKoalaAbout(msg) } : {}),
+                            ...(writes && !streaming && msg.at && !msg.runId && idx < localFrom ? { onAskKoala: () => askKoalaAbout(msg) } : {}),
                           } : {})}
                         />
                       )}
@@ -364,7 +369,7 @@ export default function ChatSurface({
             )}
 
             <div className={isConversationEmpty ? 'w-full max-w-3xl mx-auto' : 'max-w-4xl mx-auto pointer-events-auto'}>
-              {composer}
+              {writes ? composer : <p className="px-4 py-3 text-center text-[12px] text-slate-400" role="note">Only the project&apos;s owner writes here for now.</p>}
             </div>
           </div>
         </div>
@@ -393,7 +398,7 @@ export default function ChatSurface({
         )}
       </div>
 
-      <ModelConfigDrawer
+      {writes && <ModelConfigDrawer
         isOpen={showModelDrawer}
         onClose={() => setShowModelDrawer(false)}
         selectedModelId={conv.pinnedModelId}
@@ -402,14 +407,14 @@ export default function ChatSurface({
         onSelectModel={conv.setPinnedModelId}
         reach={conv.modelReach}
         onReach={conv.setModelReach}
-      />
+      />}
 
-      <AgentConfigDrawer
+      {writes && <AgentConfigDrawer
         isOpen={showPersonaDrawer}
         onClose={() => setShowPersonaDrawer(false)}
         selectedAgentSlug={conv.selectedAgentSlug}
         onSelectAgent={conv.setSelectedAgentSlug}
-      />
+      />}
 
       {openDocument && <DocumentPanel file={openDocument} onClose={() => setOpenDocument(undefined)} />}
     </div>

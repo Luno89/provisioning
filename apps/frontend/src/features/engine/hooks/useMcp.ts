@@ -5,8 +5,8 @@ import { chatPackKeys } from '../api/chat-pack'
 import { errorMessage } from '../../../api/client'
 import { dismissMcpRequest, enableMcpRequest, listMcpRequests, listMcpServers, mcpKeys, setConversationServers } from '../api/mcp'
 
-export function useMcpServers() {
-  return useQuery({ queryKey: mcpKeys.servers(), queryFn: listMcpServers })
+export function useMcpServers(enabled: boolean) {
+  return useQuery({ queryKey: mcpKeys.servers(), queryFn: listMcpServers, enabled })
 }
 
 export function useConversationMcp(conversationId: string | null | undefined, streaming = false) {

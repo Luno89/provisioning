@@ -77,6 +77,7 @@ export interface UseConversationTurnOptions {
   modelId?: string | undefined;
   initialMessages?: ChatMessageRecord[] | undefined;
   enabled: boolean;
+  writes: boolean;
   onConversationChange?: ((id: string | null) => void) | undefined;
   binding?: ConversationBinding | undefined;
 }
@@ -86,6 +87,7 @@ export function useConversationTurn({
   modelId,
   initialMessages = EMPTY_MESSAGES,
   enabled,
+  writes,
   onConversationChange,
   binding,
 }: UseConversationTurnOptions) {
@@ -100,7 +102,7 @@ export function useConversationTurn({
   const { data: conversations = [] } = useQuery<ChatConversation[]>({
     queryKey: chatPackKeys.conversations(),
     queryFn: listChatConversations,
-    enabled,
+    enabled: enabled && writes,
   });
 
   const autoConvId = enabled && !pickedConvId && !externalConvId ? conversations[0]?.id ?? null : null;
@@ -200,29 +202,28 @@ export function useConversationTurn({
   const setSelectedAgentSlug = (slug: string | null) =>
     setUnsavedAgentPicks((prev) => ({ ...prev, [conversationKey]: slug }));
 
-  // Persist the picks when they diverge from what the conversation doc already holds — a pick
-  // made after the doc loaded, or the first message (picks linger under the 'unsent' key until
-  // the conversation exists, then get patched). Only fires on divergence, so a refetch that
-  // picks up the patched doc settles without re-patching.
-  const { mutate: persistSelection, isPending: persistingSelection } = useMutation({
+  const { mutate: persistSelection, isPending: persistingSelection, isError: selectionRefused, variables: refusedSelection } = useMutation({
     mutationFn: (picks: { convId: string; modelId: string | null; agentSlug: string | null; modelReach: ModelReach }) =>
       patchChatConversation(picks.convId, { modelId: picks.modelId, agentSlug: picks.agentSlug, modelReach: picks.modelReach }),
     onSuccess: (_doc, picks) => {
       qc.setQueryData<ChatConversation | null>(chatPackKeys.conversation(picks.convId), (prev) =>
         (prev ? { ...prev, modelId: picks.modelId, agentSlug: picks.agentSlug, modelReach: picks.modelReach } : prev));
     },
+    onError: (err) => setError(`Koala could not keep this chat's model and agent: ${errorMessage(err)}`),
   });
   useEffect(() => {
     const conv = activeConversation;
-    if (!conv || persistingSelection) return;
+    if (!writes || !conv || persistingSelection) return;
     const docModel = conv.modelId ?? null;
     const localModel = pinnedModelId ?? null;
     const docAgent = conv.agentSlug ?? null;
     const localAgent = selectedAgentSlug ?? null;
     const docReach = conv.modelReach ?? 'handoffs';
     if (docModel === localModel && docAgent === localAgent && docReach === modelReach) return;
-    persistSelection({ convId: conv.id, modelId: localModel, agentSlug: localAgent, modelReach });
-  }, [pinnedModelId, selectedAgentSlug, modelReach, activeConversation, persistingSelection, persistSelection]);
+    const picks = { convId: conv.id, modelId: localModel, agentSlug: localAgent, modelReach };
+    if (selectionRefused && JSON.stringify(refusedSelection) === JSON.stringify(picks)) return;
+    persistSelection(picks);
+  }, [writes, pinnedModelId, selectedAgentSlug, modelReach, activeConversation, persistingSelection, persistSelection, selectionRefused, refusedSelection]);
 
   // --- settling a turn -------------------------------------------------------
   const settleTurn = useCallback(

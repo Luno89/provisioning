@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { collaboratorsRoom, CONVERSATION_MESSAGE, createTurnLogBus, GROVE_CHANGED, notifyConversationMessage, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, projectRoom, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, projectRoom, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
 import { PROJECT_DELETION } from '../../projects/index.js';
 import type { EngineEvent } from '@koala/agent-engine';
 import type { TurnLogEntry } from '../../engine/lib/turn-log.js';
@@ -30,6 +30,19 @@ describe('telling the owner\'s browsers that who is on their projects changed', 
     const { io, sent } = rooms();
     notifyPeopleChanged(io)('u1');
     expect(sent).toEqual([{ room: userRoom('u1'), channel: PROJECT_PEOPLE_CHANGED, payload: {} }]);
+  });
+});
+
+describe('telling browsers that a conversation has a new notice', () => {
+  it('tells the owner\'s browsers, and those of the people on the project when it is the project\'s channel', () => {
+    const { io, sent } = rooms();
+    notifyConversationNotice(io)('u1', 'channel-p1', 'p1');
+    notifyConversationNotice(io)('u1', 'private');
+    expect(sent).toEqual([
+      { room: userRoom('u1'), channel: CONVERSATION_NOTICE, payload: { conversationId: 'channel-p1' } },
+      { room: projectRoom('p1'), channel: CONVERSATION_NOTICE, payload: { conversationId: 'channel-p1' } },
+      { room: userRoom('u1'), channel: CONVERSATION_NOTICE, payload: { conversationId: 'private' } },
+    ]);
   });
 });
 

@@ -8,6 +8,7 @@ import { engineKeys, turnOfRun } from '../../../engine'
 import { releaseKeys } from '../../../releases'
 import type { PipelineRun } from '../PipelineRunRow'
 import { ProjectChannel } from '../Workspace/ProjectChannel'
+import { canOn } from '../../../platform'
 import { TreeConversationsPanel } from '../Workspace/TreeConversationsPanel'
 import TreeAsks from '../Workspace/TreeAsks'
 import { groveKeys, listTreeTypes, type TreeAsk, type TreeRunStatus } from '../../api/grove'
@@ -81,12 +82,12 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
   const home: Side = project ? { kind: 'channel' } : { kind: 'threads' }
   const side: Side = sideChoice ?? (itemOpen ? { kind: 'item' } : home)
 
-  const tasks = useQuery({ queryKey: keyedBy(source, engineKeys.tasks()), queryFn: source.listTasks, refetchInterval: every })
-  const releases = useQuery({ queryKey: keyedBy(source, releaseKeys.list(project?.id ?? '')), queryFn: () => source.listReleases(project!.id), enabled: Boolean(project), refetchInterval: every })
+  const tasks = useQuery({ queryKey: keyedBy(source, engineKeys.tasks()), queryFn: source.listTasks, enabled: source.can('see-owners-records'), refetchInterval: every })
+  const releases = useQuery({ queryKey: keyedBy(source, releaseKeys.list(project?.id ?? '')), queryFn: () => source.listReleases(project!.id), enabled: canOn(project, 'build'), refetchInterval: every })
   const runs = useQuery<PipelineRun[]>({ queryKey: keyedBy(source, ['project-runs', project?.id ?? '']), queryFn: () => source.listProjectRuns(project!.id), enabled: Boolean(project), ...(source.pushed ? {} : { refetchInterval: every }) })
 
   const asking = useQueries({
-    queries: projectTrees.map((entry) => ({ queryKey: keyedBy(source, groveKeys.run(entry.id)), queryFn: () => source.getTreeRun(entry.id), refetchInterval: every })),
+    queries: projectTrees.map((entry) => ({ queryKey: keyedBy(source, groveKeys.run(entry.id)), queryFn: () => source.getTreeRun(entry.id), enabled: source.can('see-owners-records'), refetchInterval: every })),
     combine: askingOf,
   })
 
@@ -100,7 +101,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
     combine: (results) => results.flatMap((result) => result.data ?? []),
   })
 
-  const treeTypes = useQuery({ queryKey: groveKeys.treeTypes(), queryFn: listTreeTypes, staleTime: Infinity, enabled: source.pushed })
+  const treeTypes = useQuery({ queryKey: groveKeys.treeTypes(), queryFn: listTreeTypes, staleTime: Infinity, enabled: source.pushed && source.can('see-owners-records') })
   const epics = useMemo(() => buildBoard({
     trees: projectTrees,
     types: treeTypes.data,
