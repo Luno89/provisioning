@@ -19,6 +19,7 @@ export interface RootClientRouterDeps {
   publicUrl: string;
   landing: string;
   confirmations?: { rootSignInProof(personId: string): Promise<HeldConfirmation> } | undefined;
+  projectsOn?: string | undefined;
 }
 
 export function rootClientRouter(deps: RootClientRouterDeps): Router {
@@ -41,6 +42,7 @@ export function rootClientRouter(deps: RootClientRouterDeps): Router {
       console.warn(`[sign-in] root's answer to a sign-in was refused (${signedIn.status}): ${signedIn.error}`);
       if (req.session.person) delete req.session.signingIn;
       else await deps.sessions.end(req);
+      if (signedIn.notOnThisKoala && deps.projectsOn) return res.redirect(302, `${deps.projectsOn}?refused=1`);
       return res.status(signedIn.status).type('html').send(signInRefusedPage(signedIn.error, START_PATH));
     }
     if (signedIn.confirming) {
@@ -87,7 +89,7 @@ export function signInRouter(deps: RootClientRouterDeps & {
     res.json({ url: deps.identity.rootPageUrl('projects-on') ?? null });
   });
 
-  router.use(rootClientRouter(deps));
+  router.use(rootClientRouter({ ...deps, projectsOn: deps.identity.rootPageUrl('projects-on') }));
 
   router.post('/oidc/backchannel-logout', express.urlencoded({ extended: false, limit: '16kb' }), asyncRoute(async (req: Request, res: Response) => {
     res.setHeader('Cache-Control', 'no-store');

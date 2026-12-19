@@ -10,9 +10,9 @@ vi.mock('../api', async (orig) => ({
   listProjectsOn: vi.fn(),
 }))
 
-const renderList = () => render(
+const renderList = (refused = false) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <ProjectsYoureOn />
+    <ProjectsYoureOn refused={refused} />
   </QueryClientProvider>,
 )
 
@@ -39,6 +39,14 @@ describe('Projects you\'re on, at root', () => {
     const { container } = renderList()
     await vi.waitFor(() => expect(accountsApi.listProjectsOn).toHaveBeenCalled())
     expect(container.textContent).toBe('')
+  })
+
+  it('says a Koala did not let them in, when one sent them here, above the projects they are on or alone', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [] })
+    const { container } = renderList(true)
+    await vi.waitFor(() => expect(accountsApi.listProjectsOn).toHaveBeenCalled())
+    expect(screen.getByRole('status').textContent).toBe('That Koala did not let you in: you are not on any of its projects.')
+    expect(container.textContent).toBe('That Koala did not let you in: you are not on any of its projects.')
   })
 
   it('says why the list could not be read', async () => {
