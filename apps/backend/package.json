@@ -86,7 +86,7 @@
     "long": "5.3.2",
     "mailauth": "8.2.0",
     "typescript": "^5.0.0",
-    "vitest": "^4.1.9",
+    "vitest": "^4.1.12",
     "vitest-mock-extended": "5.1.1"
   }
 }
