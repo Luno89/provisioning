@@ -31,20 +31,16 @@ id = "GHSA-v6h2-p8h4-qcjw"
 reason = "brace-expansion: bundled by cdktf 0.20.12 (cdktf-infra build tooling); cdktf 0.21 means regenerating every provider binding"
 
 [[IgnoredVulns]]
-id = "GHSA-vcc3-ghjq-m6fr"
-reason = "decode-uri-component: pulled in by minio 8.0.7 through query-string; no fixed minio yet"
-
-[[IgnoredVulns]]
 id = "GHSA-f23m-r3pf-42rh"
-reason = "lodash: pulled in by cdktf-cli 0.20.12 and minio 8.0.7; no fixed minio yet"
+reason = "lodash 4.17.21: bundled by cdktf 0.20.12, so no override reaches it; npm's only fix is cdktf 0.12, a downgrade. Every other copy is 4.18.1"
 
 [[IgnoredVulns]]
 id = "GHSA-r5fr-rjxr-66jc"
-reason = "lodash: pulled in by cdktf-cli 0.20.12 and minio 8.0.7; no fixed minio yet"
+reason = "lodash 4.17.21: bundled by cdktf 0.20.12, so no override reaches it; npm's only fix is cdktf 0.12, a downgrade. Every other copy is 4.18.1"
 
 [[IgnoredVulns]]
 id = "GHSA-xxjr-mmjv-4gpg"
-reason = "lodash: pulled in by cdktf-cli 0.20.12 and minio 8.0.7; no fixed minio yet"
+reason = "lodash 4.17.21: bundled by cdktf 0.20.12, so no override reaches it; npm's only fix is cdktf 0.12, a downgrade. Every other copy is 4.18.1"
 
 [[IgnoredVulns]]
 id = "GHSA-23c5-xmqv-rm74"
@@ -60,16 +56,72 @@ reason = "minimatch: bundled by cdktf 0.20.12 (cdktf-infra build tooling)"
 
 [[IgnoredVulns]]
 id = "GHSA-528h-pc64-c93x"
-reason = "stream-json: pulled in by minio 8.0.7 (unused listing paths); no fixed minio yet"
+reason = "stream-json 1.9.1: pulled in by minio 8.0.7, its newest (unused listing paths); fixed only in stream-json 3.6, another major, and npm's only fix is minio 7.1.3, a downgrade"
 
 [[IgnoredVulns]]
 id = "GHSA-hqr4-qq8f-hg3x"
-reason = "stream-json: pulled in by minio 8.0.7 (unused listing paths); no fixed minio yet"
+reason = "stream-json 1.9.1: pulled in by minio 8.0.7, its newest (unused listing paths); fixed only in stream-json 3.6, another major, and npm's only fix is minio 7.1.3, a downgrade"
 
 [[IgnoredVulns]]
 id = "GHSA-mjw6-4jj6-33hc"
-reason = "stream-json: pulled in by minio 8.0.7 (unused listing paths); no fixed minio yet"
+reason = "stream-json 1.9.1: pulled in by minio 8.0.7, its newest (unused listing paths); fixed only in stream-json 3.6, another major, and npm's only fix is minio 7.1.3, a downgrade"
 
 [[IgnoredVulns]]
 id = "GHSA-g3hv-75wg-m249"
-reason = "minimatch 9.0.5: bundled by cdktf (cdktf -> archiver -> archiver-utils -> glob 10), so no override reaches it, and cdktf 0.21.0 bundles the same; fixed only in minimatch 11.0.1. Never run: cdktf zips with archiver only for TerraformAsset and module assets, which Koala does not use, and only archiver-utils/file.js loads that glob, which archiver never calls (owner, 2026-11-09: \"1 sounds fine\"). Goes with cdktf"
+reason = "minimatch 9.0.5: bundled by cdktf (cdktf -> archiver -> archiver-utils -> glob 10), so no override reaches it, and cdktf 0.21.0 bundles the same; fixed only in minimatch 11.0.1. Never run: cdktf zips with archiver only for TerraformAsset and module assets, which Koala does not use, and only archiver-utils/file.js loads that glob, which archiver never calls (owner, 2026-11-09: \"1 sounds fine\"). Goes with cdktf. Also stryker's minimatch 10.2.6, which @stryker-mutator/core holds at ~10.2.4: test tooling only, and a fix needs a major change of stryker"
+
+[[IgnoredVulns]]
+id = "GHSA-c859-jr93-m5j4"
+reason = "minimatch: fixed only in 11.0.8, another major for every copy left. 9.0.5 is bundled by cdktf 0.20.12 and 9.0.9 comes only through cdktf-cli 0.20.12 (@cdktf/hcl2cdk's glob 10), whose only npm fix is cdktf-cli 0.13, a downgrade; 10.2.6 is stryker's, which @stryker-mutator/core holds at ~10.2.4: test tooling only, and a fix needs a major change of stryker. eslint and typescript-eslint are on minimatch 11.0.10"
+
+[[IgnoredVulns]]
+id = "GHSA-ghv9-86vm-4v8m"
+reason = "cross-spawn 7.0.6: bundled by cdktf 0.20.12, so no override reaches it; npm's only fix is cdktf 0.12, a downgrade. Every other copy is 7.1.2"
+
+[[IgnoredVulns]]
+id = "GHSA-m6qr-m48x-3xhh"
+reason = "cross-spawn 7.0.6: bundled by cdktf 0.20.12, so no override reaches it; npm's only fix is cdktf 0.12, a downgrade. Every other copy is 7.1.2"
+
+[[IgnoredVulns]]
+id = "GHSA-w3gc-668g-rf8f"
+reason = "cross-spawn 7.0.6: bundled by cdktf 0.20.12, so no override reaches it; npm's only fix is cdktf 0.12, a downgrade. Every other copy is 7.1.2"
+
+[[IgnoredVulns]]
+id = "GHSA-rfgr-cjwv-66j6"
+reason = "semver 7.7.1: bundled by cdktf 0.20.12, so no override reaches it; npm's only fix is cdktf 0.12, a downgrade. Every other 7.x copy is 7.8.6"
+
+[[IgnoredVulns]]
+id = "GHSA-7pqw-9j4j-h8q3"
+reason = "extract-zip 2.0.1: comes only through cdktf-cli 0.20.12 (@cdktf/cli-core), and no fixed extract-zip is published; npm's only fix is cdktf-cli 0.13, a downgrade"
+
+[[IgnoredVulns]]
+id = "GHSA-jmr9-qjv8-65gv"
+reason = "extract-zip 2.0.1: comes only through cdktf-cli 0.20.12 (@cdktf/cli-core), and no fixed extract-zip is published; npm's only fix is cdktf-cli 0.13, a downgrade"
+
+[[IgnoredVulns]]
+id = "GHSA-3g3m-2fjr-6pw4"
+reason = "glob 10.4.5: bundled by cdktf 0.20.12 and pulled in by cdktf-cli 0.20.12 (@cdktf/hcl2cdk); fixed only in glob 13.0.7, another major; npm's only fix is cdktf-cli 0.13, a downgrade"
+
+[[IgnoredVulns]]
+id = "GHSA-5j98-mcp5-4vw2"
+reason = "glob 10.4.5: the glob command line only, which nothing runs; bundled by cdktf 0.20.12, so no override reaches that copy, and cdktf-cli's own copy carries GHSA-3g3m-2fjr-6pw4 and GHSA-c6wh-w8c3-cv3g, fixed only in another major, either way"
+
+[[IgnoredVulns]]
+id = "GHSA-c6wh-w8c3-cv3g"
+reason = "glob 10.4.5 and 7.2.3: bundled by cdktf 0.20.12 and pulled in by cdktf-cli 0.20.12 (@cdktf/hcl2cdk, and jsii's downlevel-dts through shelljs); fixed only in glob 14.0.6, another major; npm's only fix is cdktf-cli 0.13, a downgrade"
+
+[[IgnoredVulns]]
+id = "GHSA-52f5-9888-hmc6"
+reason = "tmp 0.0.33: comes only through cdktf-cli 0.20.12 (@inquirer/prompts -> external-editor); fixed only in tmp 0.2.6, another 0.x line; npm's only fix is cdktf-cli 0.13, a downgrade"
+
+[[IgnoredVulns]]
+id = "GHSA-ph9p-34f9-6g65"
+reason = "tmp 0.0.33: comes only through cdktf-cli 0.20.12 (@inquirer/prompts -> external-editor); fixed only in tmp 0.2.6, another 0.x line; npm's only fix is cdktf-cli 0.13, a downgrade"
+
+[[IgnoredVulns]]
+id = "GHSA-w5hq-g745-h8pq"
+reason = "uuid 8.3.2 and 9.0.1: come only through cdktf-cli 0.20.12 (@cdktf/cli-core, @cdktf/commons); fixed only in uuid 11.1.1, another major; npm's only fix is cdktf-cli 0.13, a downgrade"
+
+[[IgnoredVulns]]
+id = "GHSA-mrhx-c7xc-m3w5"
+reason = "zod 3.25.76: comes only through cdktf-cli 0.20.12 (@cdktf/cli-core, @cdktf/hcl2cdk); fixed only in zod 4.6.6, another major; npm's only fix is cdktf-cli 0.13, a downgrade. Every 4.x copy is 4.6.7"
