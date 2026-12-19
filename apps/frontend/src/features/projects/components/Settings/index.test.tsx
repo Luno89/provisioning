@@ -83,6 +83,29 @@ describe('a tree\'s settings', () => {
     expect(screen.queryByText('Delete the tree')).toBeNull()
   })
 
+  it('asks the server again for a project the list it holds lacks, as one made in another tab, and shows it', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects)
+      .mockResolvedValueOnce([{ id: 'p1', name: 'shop', ownerId: 'u1' }] as never)
+      .mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1' }, { id: 'p2', name: 'new shop', ownerId: 'u1' }] as never)
+    renderIt({ projectId: 'p2' })
+    expect(await screen.findByText('Delete the project')).toBeInTheDocument()
+    expect(screen.queryByText('There is nothing here: it may have been deleted.')).toBeNull()
+  })
+
+  it('says there is nothing here only once the server, asked again, does not have the project either', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    renderIt({ projectId: 'gone' })
+    expect(await screen.findByText('There is nothing here: it may have been deleted.')).toBeInTheDocument()
+    expect(vi.mocked(projectsApi.listProjects)).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks the server again for a tree the list it holds lacks, and shows it', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValueOnce([]).mockResolvedValue([tree])
+    renderIt({ treeId: 't1' })
+    expect(await screen.findByText('Delete the tree')).toBeInTheDocument()
+  })
+
   it('shows People to whoever may invite to the project, and not to someone on it who may not', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([])
     vi.mocked(peopleApi.listProjectPeople).mockResolvedValue({ members: [], invites: [] })

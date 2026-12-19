@@ -108,6 +108,14 @@ describe('Login Component', () => {
     });
   });
 
+  it('announces why root refused the sign-in, so a screen reader hears it at once', async () => {
+    mockedSignIn.mockRejectedValue({ response: { status: 401, data: { error: 'That email and password do not match an account' } } });
+    showLogin();
+    signsInAs('test@example.com');
+    expect(await screen.findByRole('alert')).toHaveTextContent('That email and password do not match an account');
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it('never goes on to an address that is not a web page', async () => {
     mockedSignIn.mockResolvedValue({ next: 'javascript:alert(1)' });
     showLogin();
