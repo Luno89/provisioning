@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useState, type ReactNode } from 'react'
 import { HardDrive, Loader2, LogOut, RotateCcw } from 'lucide-react'
-import { useInstanceReady, useMySetup, useNameCheck, useSetMyKoalaUpAgain, type InstanceStatus, type MySetup } from '../api/instances'
+import { useMySetup, useNameCheck, useSetMyKoalaUpAgain, type InstanceStatus, type MySetup } from '../api/instances'
 import { errorMessage } from '../../../api/client'
 import { useCan } from '../../platform'
 import { UnreachableSwitch } from './InstanceWatch'
@@ -24,14 +24,9 @@ const STEPS: { status: InstanceStatus; label: string }[] = [
 ]
 
 function InstanceDown({ since, why }: { since: string; why?: string | undefined }) {
-  const setup = useMySetup(true)
+  const setup = useMySetup()
   const change = useSetMyWatch()
-  const ready = useInstanceReady()
   const watch = setup.data?.watch
-  const back = watch?.reach?.reachable === true
-  useEffect(() => {
-    if (back) ready()
-  }, [back, ready])
   return (
     <div className="space-y-3" data-testid="instance-down">
       <p className="text-sm font-semibold">Your instance is not answering</p>
@@ -73,7 +68,7 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
   const operator = useCan()('manage-accounts')
   const [ownMachine, setOwnMachine] = useState(false)
   const [placing, setPlacing] = useState(false)
-  const setup = useMySetup(false)
+  const setup = useMySetup()
   const status = setup.data?.status
   const following = placing || Boolean(status && status !== 'waiting')
   const fixedName = setup.data?.name

@@ -115,7 +115,7 @@ async function rootAndInstance(before?: (instanceDb: Database) => Promise<void>,
   const { instanceId, token } = joined.value;
   const reported = await instances.report(instanceId, token, { status: 'ready', url: instance.url });
   if (!reported.ok) throw new Error(reported.error);
-  const presence = new InstancePresence({ store: rootDb.instances, tellOwner: async () => undefined, afterMs: 60_000 });
+  const presence = new InstancePresence({ store: rootDb.instances, tellOwner: async () => undefined, reachChanged: () => undefined, afterMs: 60_000 });
   closers.push(async () => { presence.stop(); });
   const tellInstance = wireInstancePresence(root.io, presence, {
     caller: (id, token) => instances.presenceCaller(id, token),

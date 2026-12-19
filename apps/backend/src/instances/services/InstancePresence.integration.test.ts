@@ -30,6 +30,7 @@ let io: Server;
 let port: number;
 let presence: InstancePresence;
 let mailed: Array<{ to: string; subject: string }>;
+let toldPages: string[];
 let logged: string[];
 let mailFails: boolean;
 const clients: RootPresence[] = [];
@@ -51,6 +52,7 @@ async function startRoot(onPort = 0): Promise<void> {
       if (mailFails) throw new Error('mail is away');
       mailed.push({ to, subject: message.subject });
     },
+    reachChanged: (instance) => { toldPages.push(instance.ownerId); },
     afterMs: GRACE,
     log: (message) => { logged.push(message); },
   });
@@ -106,6 +108,7 @@ const watchOf = async (id: string) => db.instances.getWatch(id);
 beforeEach(async () => {
   db = await fresh();
   mailed = [];
+  toldPages = [];
   logged = [];
   mailFails = false;
   arrivals = [];
@@ -221,6 +224,7 @@ describe('an instance holding a connection to root', () => {
     expect((await watchOf(own.id))?.presence).toBe(true);
     expect((await watchOf(own.id))?.reach?.reachable).toBe(true);
     expect(first.client.view().reachable).toBe(true);
+    expect(toldPages).toEqual(['person']);
 
     const stoppedAt = Date.now();
     first.client.stop();
@@ -229,9 +233,11 @@ describe('an instance holding a connection to root', () => {
     expect(Date.now() - stoppedAt).toBeGreaterThanOrEqual(GRACE);
     expect(mailed[0]).toEqual({ to: 'person', subject: 'Your instance own (inst-own) has not answered for 1 minutes' });
     expect((await watchOf(own.id))?.reach?.toldDown).toBe(true);
+    expect(toldPages).toEqual(['person', 'person']);
 
     instanceDialing(own);
     await until(() => mailed.length === 2);
+    expect(toldPages).toEqual(['person', 'person', 'person']);
     expect(mailed[1]).toEqual({ to: 'person', subject: 'Your instance own (inst-own) answers again' });
     await new Promise((resolve) => setTimeout(resolve, GRACE * 2));
     expect(mailed).toHaveLength(2);

@@ -149,18 +149,16 @@ describe('an owner held back from their Koala', () => {
     expect(pendingJoin()).toBeUndefined();
   });
 
-  it('says their Koala is not answering, and sends them on as soon as root reaches it again', async () => {
+  it('says their Koala is not answering, and sends them on as soon as root says it answers again', async () => {
+    const emit = captureSocket();
     const since = '2026-10-29T10:00:00.000Z';
-    const watched = (reachable: boolean) => ({ data: { watch: { notifyWhenUnreachable: true, reach: { reachable, ...(reachable ? {} : { unreachableSince: since }) } } }, isPending: false }) as never;
-    vi.mocked(instancesApi.useMySetup).mockReturnValue(watched(false));
+    vi.mocked(instancesApi.useMySetup).mockReturnValue({ data: { watch: { notifyWhenUnreachable: true, reach: { reachable: false, unreachableSince: since } } }, isPending: false } as never);
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example', unreachableSince: since }, servesTenants: false });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const page = render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+    show();
     expect(await screen.findByText('Your instance is not answering')).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false });
-    vi.mocked(instancesApi.useMySetup).mockReturnValue(watched(true));
-    page.rerender(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+    emit(KOALA_INSTALL_CHANGED);
     await waitFor(() => expect(assign).toHaveBeenCalledWith(INSTANCE_GO_URL));
   });
 
