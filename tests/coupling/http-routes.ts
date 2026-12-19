@@ -1,6 +1,6 @@
 import ts from 'typescript';
 import { isTestFile, type ChannelEnd } from './graph.js';
-import { localsOf, pathsOf, served, type Locals } from './http-edges.js';
+import { localsOf, pathsOf, served, templatePathsOf, type Locals } from './http-edges.js';
 
 const TESTING_FOLDER = /\/testing\//;
 const EXPRESS_TYPES = /\/node_modules\/@types\/(express|express-serve-static-core)\//;
@@ -210,15 +210,7 @@ export function httpChannels(program: ts.Program, clients: readonly KoalaClient[
       return declaration && ts.isVariableDeclaration(declaration) && declaration.initializer ? urlPaths(declaration.initializer, depth + 1) : undefined;
     }
     if (ts.isNewExpression(expression) && expression.expression.getText() === 'URL') return urlPaths(expression.arguments?.[0], depth + 1);
-    if (ts.isTemplateExpression(expression)) {
-      let found = [expression.head.text];
-      for (const span of expression.templateSpans) {
-        const parts = urlPaths(span.expression, depth + 1) ?? [':*'];
-        found = found.flatMap((before) => parts.map((part) => `${before}${part}${span.literal.text}`));
-      }
-      return found;
-    }
-    return undefined;
+    return templatePathsOf(expression, (part) => urlPaths(part, depth + 1));
   };
   const methodOf = (init: ts.Expression | undefined): string[] => {
     if (!init || !ts.isObjectLiteralExpression(init)) return ['GET'];

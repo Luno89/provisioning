@@ -21,4 +21,16 @@ describe('the routes Express mounts and the calls the browser makes', () => {
     expect(calls.map((call) => `${call.method} ${call.path} ${call.file}`)).toEqual(['POST /sessions/:*/login sessions.ts']);
     expect(unread).toEqual([]);
   });
+
+  it('reads a path the one path builder makes, each part it is given a parameter, a nested one included', () => {
+    const { calls, unread } = clientCallsIn(CLIENT, CLIENT, [{ name: 'api', base: '/api' }]);
+    expect(calls.map((call) => `${call.method} ${call.path} ${call.file}`)).toEqual([
+      'GET /api/items/:* items.ts',
+      'POST /api/items/:*/discard items.ts',
+      'POST /api/items/:*/accept items.ts',
+      'GET /api/items/:*/notes items.ts',
+      'GET /api/nowhere items.ts',
+    ]);
+    expect(unread).toEqual([]);
+  });
 });
