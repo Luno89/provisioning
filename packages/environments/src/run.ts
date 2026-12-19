@@ -125,8 +125,10 @@ export function runOfEnv(env: NodeJS.ProcessEnv, root: string): TestRun {
   return withParent({ root, checkout: maker.checkout, pid: maker.pid, started: maker.started }, env[RUN_PARENT_VARIABLE]);
 }
 
-export function vmFolderOf(env: NodeJS.ProcessEnv, disk: string): string {
+export function runDiskFolderOf(env: NodeJS.ProcessEnv, disk: string, name: string, made: string): string {
   const maker = ranBy(`${RUN_VARIABLE}=${env[RUN_VARIABLE] ?? ''}`);
-  if (!env[RUN_VARIABLE] || !maker || !maker.pid) throw new Error(`a VM is made only inside a test run, so what it leaves is found once the run is gone: ${INSIDE_A_RUN}`);
-  return join(runFolder({ root: disk, checkout: maker.checkout, pid: maker.pid, started: maker.started }), 'vms');
+  if (!env[RUN_VARIABLE] || !maker || !maker.pid) throw new Error(`${made} only inside a test run, so what it leaves is found once the run is gone: ${INSIDE_A_RUN}`);
+  return join(runFolder({ root: disk, checkout: maker.checkout, pid: maker.pid, started: maker.started }), name);
 }
+
+export const vmFolderOf = (env: NodeJS.ProcessEnv, disk: string): string => runDiskFolderOf(env, disk, 'vms', 'a VM is made');

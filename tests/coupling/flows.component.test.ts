@@ -13,7 +13,7 @@ const again = mkdtempSync(join(tmpdir(), 'flows-again-'));
 const flows = (args: string[]) => spawnSync('npx', ['tsx', join(ROOT, 'tests/coupling/flows-cli.ts'), ...args], { cwd: ROOT, encoding: 'utf8' });
 
 beforeAll(() => {
-  layerGraph(ROOT, 'flows');
+  layerGraph('flows');
 });
 
 afterAll(() => {

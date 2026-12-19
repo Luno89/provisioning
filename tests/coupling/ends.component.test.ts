@@ -1,9 +1,6 @@
-import { join } from 'node:path';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Graph } from './graph.js';
 import { layerGraph } from './layer-graph.js';
-
-const ROOT = join(import.meta.dirname, '..', '..');
 
 const UNHEARD: Record<string, string> = {
   'sends pipeline-run-updated': 'TemporalBridge tells browsers a pipeline run changed; the builds panel refetches on its own',
@@ -14,14 +11,14 @@ describe('every end of a channel between processes has the other end', () => {
   let graph: Graph;
 
   beforeAll(() => {
-    graph = layerGraph(ROOT, 'ends');
+    graph = layerGraph('ends');
   });
 
   it('builds the edges between the backend, the browser and the machine agent', () => {
     expect(graph.edges.filter((edge) => edge.through === 'socket').length).toBeGreaterThan(50);
     expect(graph.edges.filter((edge) => edge.through === 'http').length).toBeGreaterThan(350);
     expect(graph.edges.filter((edge) => edge.through === 'env').length).toBeGreaterThan(25);
-    expect(layerGraph(ROOT, 'ends')).toEqual(graph);
+    expect(layerGraph('ends')).toEqual(graph);
   });
 
   it('has no socket.io event with only one side, beyond those known', () => {

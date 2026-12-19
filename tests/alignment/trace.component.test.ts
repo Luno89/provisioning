@@ -10,7 +10,7 @@ import { driftOf } from './drift.js';
 import { traceStep, type StepTrace } from './trace.js';
 import { V1_FLOWS } from './v1-flows.js';
 
-const graph = layerGraph(ROOT, 'trace');
+const graph = layerGraph('trace');
 const touches = touchesIn(graph, (file) => {
   const path = join(ROOT, file);
   return existsSync(path) ? readFileSync(path, 'utf8') : undefined;
