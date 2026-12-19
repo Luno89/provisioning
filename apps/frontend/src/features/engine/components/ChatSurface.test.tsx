@@ -16,6 +16,8 @@ import * as channelApi from '../../projects/api/project-channel.js';
 import * as filesApi from '../../files/api/files';
 import * as modelsApi from '../../models/api';
 import * as agentsApi from '../api/agents';
+import * as mcpApi from '../api/mcp';
+import { useShellStore } from '../../platform';
 
 vi.mock('../api/chat-pack', async (orig) => ({
   ...(await orig<typeof chatPackApi>()),
@@ -30,6 +32,11 @@ vi.mock('../api/chat-pack', async (orig) => ({
   getConversationContext: vi.fn().mockResolvedValue({ given: {}, text: '' }),
 }));
 
+vi.mock('../api/mcp', async (orig) => ({
+  ...(await orig<typeof import('../api/mcp')>()),
+  listMcpServers: vi.fn().mockResolvedValue([]),
+  listMcpRequests: vi.fn().mockResolvedValue([]),
+}));
 vi.mock('../../files/api/files', async (orig) => ({
   ...(await orig<typeof filesApi>()),
   listStoredFiles: vi.fn().mockResolvedValue([{ name: 'notes.txt', path: 'notes.txt', type: 'file', size: 4 }]),
@@ -174,6 +181,7 @@ beforeEach(() => {
   queryClient.clear();
   useLiveTurnsStore.setState({ turns: {} });
   machineDevices.length = 0;
+  useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } });
   vi.mocked(engineApi.chatModelOf).mockImplementation(async (_agent: string, modelId?: string | null) => (modelId ? { modelId } : { problem: 'No models available.' }));
   vi.mocked(engineApi.startRun).mockImplementation(async () => ({ runId: RUN_ID, agentSlug: 'koala', loopId: 'koala-chat' }) as never);
   vi.mocked(engineApi.cancelRun).mockResolvedValue({ ok: true } as never);
@@ -209,6 +217,35 @@ describe('ChatSurface in a channel', () => {
     } as never);
     renderWithProviders(<ChatSurface conversationId="c-unknown" hideSidebar />);
     expect(await screen.findByText('Koala can\'t tell whether this turn still runs: Temporal isn\'t answering since 10:02 UTC: it refused the connection (ECONNREFUSED)')).toBeInTheDocument();
+  });
+
+  it('shows someone on the project who may not use this Koala the channel to read, asking nothing that is its owner\'s', async () => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+    channelThread();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    expect(await screen.findByText('a note for the team')).toBeInTheDocument();
+    expect(screen.getByText('Slot a.')).toBeInTheDocument();
+    expect(screen.getByText('Only the project\'s owner writes here for now.')).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText(/post to the channel/i)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Ask Koala' })).toBeNull();
+    for (const owners of [chatPackApi.listChatConversations, chatPackApi.getConversationContext, chatPackApi.patchChatConversation, agentsApi.listAgents, modelsApi.listModels, plansApi.listPlans, mcpApi.listMcpServers, mcpApi.listMcpRequests]) {
+      expect(vi.mocked(owners)).not.toHaveBeenCalled();
+    }
+  });
+
+  it('tells someone who may only read an empty channel what lands there, not to write in it', async () => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+    renderWithProviders(<ChatSurface conversationId="channel-empty" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    expect(await screen.findByText('What happens to the project lands here: previews to look at, releases, trees that finish.')).toBeInTheDocument();
+    expect(screen.queryByText(/Write here/)).toBeNull();
+  });
+
+  it('keeps the conversation\'s picks once when the Koala refuses them, and says it could not', async () => {
+    vi.mocked(chatPackApi.patchChatConversation).mockRejectedValue({ response: { status: 403, data: { error: 'Only the owner of this Koala uses it beyond the projects they share.' } } });
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'c-refused', title: 'Shop', messages: [{ role: 'user', content: 'hello', at: NOTE_AT }] } as never);
+    renderWithProviders(<ChatSurface conversationId="c-refused" hideSidebar />);
+    expect(await screen.findByText('Koala could not keep this chat\'s model and agent: Only the owner of this Koala uses it beyond the projects they share.')).toBeInTheDocument();
+    expect(chatPackApi.patchChatConversation).toHaveBeenCalledTimes(1);
   });
 
   it('says of each message whether Koala was asked', async () => {

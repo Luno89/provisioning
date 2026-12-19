@@ -323,10 +323,11 @@ export const setDefaultModel = (modelId: string | null): Promise<string | null> 
   api.put<{ defaultModelId: string | null }>('/models/default', { modelId })
     .then((r) => r.data.defaultModelId)
 
-export function useDefaultModel() {
+export function useDefaultModel(enabled: boolean) {
   return useQuery({
     queryKey: defaultModelKeys.current(),
     queryFn: getDefaultModel,
+    enabled,
   })
 }
 

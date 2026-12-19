@@ -41,7 +41,7 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
   });
 
   const { data: providers } = useQuery({ queryKey: providerKeys.list(), queryFn: listModels });
-  const { data: defaultModel } = useDefaultModel();
+  const { data: defaultModel } = useDefaultModel(true);
   const models = modelChoices(memories ?? [], providers ?? [], defaultModel?.defaultModelId);
 
   const operator = useCan()('administer');

@@ -4,7 +4,7 @@ import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import type { Claim, Principal } from '../../platform/lib/permissions.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
-import { collaboratorsRoom, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, notifyConversationMessage, notifyConversationNotice, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
 import { closedAfterEach, servedBrowserSockets } from '../testing/wiring-world.js';
 
 const fresh = await emptiedEachTime();
@@ -33,6 +33,7 @@ async function browserOf(url: string, cookie: string): Promise<{ heard: string[]
   closers.push(() => { socket.close(); });
   const heard: string[] = [];
   const done = new Promise<void>((ended) => {
+    for (const event of [CONVERSATION_MESSAGE, CONVERSATION_NOTICE]) socket.on(event, ({ conversationId }: { conversationId: string }) => { heard.push(`${event} ${conversationId}`); });
     socket.on('changed', (what: string) => {
       if (what === LAST) ended();
       else heard.push(what);
@@ -41,6 +42,22 @@ async function browserOf(url: string, cookie: string): Promise<{ heard: string[]
   await new Promise<void>((resolve, reject) => { socket.once('connect', () => resolve()); socket.once('connect_error', reject); });
   return { heard, done };
 }
+
+describe('what a browser hears of a project\'s channel', () => {
+  it('hears its messages and notices on the project, and nothing on another project', async () => {
+    const db = await fresh();
+    const { url, io } = await koalaServing(db);
+    const collaborator = await browserOf(url, 'session=bo');
+    const elsewhere = await browserOf(url, 'session=cy');
+    notifyConversationMessage(io)('ann', 'channel-p1', 'p1');
+    notifyConversationNotice(io)('ann', 'channel-p1', 'p1');
+    notifyConversationMessage(io)('ann', 'a-chat-of-anns');
+    io.emit('changed', LAST);
+    await Promise.all([collaborator.done, elsewhere.done]);
+    expect(collaborator.heard).toEqual([`${CONVERSATION_MESSAGE} channel-p1`, `${CONVERSATION_NOTICE} channel-p1`]);
+    expect(elsewhere.heard).toEqual([]);
+  });
+});
 
 describe('what a browser hears about a project', () => {
   it('reaches whoever is on the project as it happens, and nobody on another project', async () => {

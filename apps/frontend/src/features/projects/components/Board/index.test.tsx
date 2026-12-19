@@ -2,6 +2,7 @@ import { render, screen, fireEvent, within, waitFor } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProjectBoard } from './index'
+import { useShellStore } from '../../../platform'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as engineApi from '../../../engine/api/engine'
@@ -20,7 +21,7 @@ vi.mock('../LeafDetail', () => ({ default: ({ leaf }: { leaf: { title: string } 
 vi.mock('./ItemChat', () => ({ ItemChat: ({ kind, id }: { kind: string; id: string }) => <div data-testid="item-chat">{`${kind} ${id}`}</div> }))
 vi.mock('../../../engine/components/ChatSurface', () => ({ default: ({ conversationId }: { conversationId: string }) => <div data-testid="chat">{conversationId}</div> }))
 
-const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r' }
+const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['build'] }
 const tree = { id: 't1', name: 'Delivery instructions', projectIds: ['p1'] }
 
 const renderBoard = (props: Parameters<typeof ProjectBoard>[0]) => render(
@@ -31,6 +32,7 @@ const renderBoard = (props: Parameters<typeof ProjectBoard>[0]) => render(
 
 beforeEach(() => {
   localStorage.clear()
+  useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
   vi.mocked(groveApi.listTrees).mockResolvedValue([tree] as never)
   vi.mocked(groveApi.listBranches).mockResolvedValue([{ id: 'b1', title: 'The field', treeId: 't1' }] as never)
   vi.mocked(groveApi.listLeaves).mockResolvedValue([

@@ -18,34 +18,38 @@ export interface ChatComposerState {
   conv: ReturnType<typeof useConversationTurn>;
   binding?: ConversationBinding | undefined;
   channel: boolean;
+  writes: boolean;
   externalConvId?: string | undefined;
   jumpToLatest: () => void;
 }
 
-export function useChatComposer({ conv, binding, channel, externalConvId, jumpToLatest }: ChatComposerState) {
+export function useChatComposer({ conv, binding, channel, writes, externalConvId, jumpToLatest }: ChatComposerState) {
   const { streaming, setError } = conv;
   const qc = useQueryClient();
 
   const chatProjectId = binding?.projectId ?? conv.activeConversation?.projectId;
-  const projects = useQuery({ queryKey: projectKeys.list(), queryFn: () => listProjects<{ id: string; name: string }>(), enabled: Boolean(chatProjectId) });
+  const projects = useQuery({ queryKey: projectKeys.list(), queryFn: () => listProjects<{ id: string; name: string }>(), enabled: writes && Boolean(chatProjectId) });
   const chatProject = chatProjectId ? projects.data?.find((project) => project.id === chatProjectId) : undefined;
   const attachments = useChatAttachments(chatProjectId ? { id: chatProjectId, name: chatProject?.name ?? '' } : undefined, conv.ensureConversation);
 
   const { data: agents = [] } = useQuery<Agent[]>({
     queryKey: agentKeys.all,
     queryFn: listAgents,
+    enabled: writes,
   });
-  const { data: defaultSetting } = useDefaultModel();
+  const { data: defaultSetting } = useDefaultModel(writes);
   const accountDefaultId = defaultSetting?.defaultModelId ?? null;
   const { data: models = [] } = useQuery<ModelProvider[]>({
     queryKey: providerKeys.list(),
     queryFn: listModels,
     staleTime: 5 * 60_000,
+    enabled: writes,
   });
 
   const { data: runsOn } = useQuery<ChatModel>({
     queryKey: chatModelKeys.of(conv.selectedAgentSlug, conv.pinnedModelId, accountDefaultId),
     queryFn: () => chatModelOf(conv.selectedAgentSlug, conv.pinnedModelId),
+    enabled: writes,
   });
   const runsOnId = runsOn && 'modelId' in runsOn ? runsOn.modelId : undefined;
   const cannotRun = runsOn && 'problem' in runsOn ? runsOn.problem : undefined;

@@ -44,11 +44,15 @@ export const notifyPeopleChanged = (io: SocketLike) => (ownerId: string): void =
 };
 
 export const CONVERSATION_MESSAGE = 'conversation-message';
+export const CONVERSATION_NOTICE = 'conversation-notice';
 
-export const notifyConversationMessage = (io: SocketLike) => (ownerId: string, conversationId: string, projectId?: string): void => {
-  io.to(userRoom(ownerId)).emit(CONVERSATION_MESSAGE, { conversationId });
-  if (projectId) io.to(projectRoom(projectId)).emit(CONVERSATION_MESSAGE, { conversationId });
+const toConversation = (channel: string) => (io: SocketLike) => (ownerId: string, conversationId: string, projectId?: string): void => {
+  io.to(userRoom(ownerId)).emit(channel, { conversationId });
+  if (projectId) io.to(projectRoom(projectId)).emit(channel, { conversationId });
 };
+
+export const notifyConversationMessage = toConversation(CONVERSATION_MESSAGE);
+export const notifyConversationNotice = toConversation(CONVERSATION_NOTICE);
 
 export const notifyProjectDeletion = (io: SocketLike) => (ownerId: string, event: ProjectDeletionEvent): void => {
   io.to(userRoom(ownerId)).emit(PROJECT_DELETION, event);

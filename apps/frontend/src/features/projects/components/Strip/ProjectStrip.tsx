@@ -22,6 +22,8 @@ import { TreeProposalsPanel } from '../Workspace/TreeProposalsPanel'
 import { useTreeCards } from '../Workspace/useTreeCards'
 import { projectStatus } from '../Board/board'
 import { useProjectWork, type WorkTree } from '../../hooks/useProjectWork'
+import { useWorkSource } from '../../lib/work-source'
+import { canOn } from '../../../platform'
 import { runsOnLine, workingOn } from './shared'
 import { useRemembered } from '../../hooks/useChatPanel'
 
@@ -212,15 +214,18 @@ export default function ProjectStrip({ treeId, projectId, channel }: { treeId?: 
     const own = new Set(branches.filter((branch) => branch.treeId === id).map((branch) => branch.id))
     return leaves.filter((leaf) => own.has(leaf.branchId))
   }
-  const openTree = projectTrees.find((entry) => entry.id === modelsOpen)
+  const owners = useWorkSource().can('see-owners-records')
+  const releases = canOn(project, 'build')
+  const ownersTrees = owners ? projectTrees : []
+  const openTree = ownersTrees.find((entry) => entry.id === modelsOpen)
 
   return (
     <section className="shrink-0 mb-3 rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-3 space-y-2" aria-label="What is going on" data-testid="project-strip">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {title && <h1 className="text-[15px] font-semibold text-slate-100 break-words mr-1">{title}</h1>}
-        {project && <LiveNow projectId={project.id} />}
-        {projectTrees.map((entry) => <RunningNow key={entry.id} tree={entry} leaves={leavesOf(entry.id)} named={named} />)}
-        {projectTrees.map((entry) => (
+        {project && releases && <LiveNow projectId={project.id} />}
+        {ownersTrees.map((entry) => <RunningNow key={entry.id} tree={entry} leaves={leavesOf(entry.id)} named={named} />)}
+        {ownersTrees.map((entry) => (
           <RunsOn key={entry.id} tree={entry} named={named} open={modelsOpen === entry.id} onToggle={() => setModelsOpen(modelsOpen === entry.id ? undefined : entry.id)} />
         ))}
         {channel && (
@@ -234,9 +239,9 @@ export default function ProjectStrip({ treeId, projectId, channel }: { treeId?: 
         <button type="button" onClick={waiting.toggle} aria-expanded={waiting.open} className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-amber-300 cursor-pointer">
           {waiting.open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />} Waiting on you
         </button>
-        <WaitingCount trees={projectTrees} projectId={project?.id} />
-        {waiting.open && project && <PreviewWaiting projectId={project.id} />}
-        {waiting.open && projectTrees.map((entry) => <TreeWaiting key={entry.id} tree={entry} named={named} />)}
+        <WaitingCount trees={ownersTrees} projectId={releases ? project?.id : undefined} />
+        {waiting.open && project && releases && <PreviewWaiting projectId={project.id} />}
+        {waiting.open && ownersTrees.map((entry) => <TreeWaiting key={entry.id} tree={entry} named={named} />)}
       </div>
     </section>
   )

@@ -2,6 +2,7 @@ import type { Reachable } from '../../platform/index.js';
 
 export const COLLABORATOR_REACHES: readonly Reachable[] = [
   { path: '/auth', under: true },
+  { method: 'GET', path: '/identity/instance' },
   { method: 'GET', path: '/projects' },
   { method: 'GET', path: '/projects/:id/runs' },
   { method: 'GET', path: '/projects/:id/channel' },

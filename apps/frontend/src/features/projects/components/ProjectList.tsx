@@ -6,12 +6,14 @@ import { listProjects, projectKeys } from '../api/projects.js'
 import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '../../machines'
 import { joinProjectRows, type ProjectListTree, type ProjectListProject } from '../shared.js'
 import { ProjectCard } from './ProjectCard.js'
+import { useWorkSource } from '../lib/work-source.js'
 
 export function ProjectList({ onOpenTree, onOpenProject, making }: {
   onOpenTree: (treeId: string) => void
   onOpenProject: (projectId: string) => void
   making?: { onNewTree: () => void; onNewProject: () => void }
 }) {
+  const owners = useWorkSource().can('see-owners-records')
   const { data: trees = [], isLoading: treesLoading } = useQuery<ProjectListTree[]>({
     queryKey: groveKeys.trees(),
     queryFn: () => listTrees() as Promise<ProjectListTree[]>,
@@ -24,6 +26,7 @@ export function ProjectList({ onOpenTree, onOpenProject, making }: {
   const { data: localAgents = [] } = useQuery<LocalAgentDevice[]>({
     queryKey: localAgentKeys.list(),
     queryFn: listLocalAgentDevices,
+    enabled: owners,
   })
 
   const rows = useMemo(() => joinProjectRows(trees, projects), [trees, projects])
