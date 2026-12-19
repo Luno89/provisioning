@@ -1,7 +1,7 @@
 import { at } from '../../platform/lib/json-shapes.js';
 import { describe, expect, it } from 'vitest';
-import { appQuery, appChartQuery, KOALA_QUESTIONS, koalaQuery, koalaServicesQuery, stepFor, trafficSelector } from './monitoring-questions.js';
-import { appLines, appVerdict, clusterVerdict, koalaLines, koalaVerdict, worstFirst } from './monitoring-summary.js';
+import { appQuery, appChartQuery, clusterListQuery, clusterQuery, KOALA_QUESTIONS, koalaQuery, koalaServicesQuery, stepFor, trafficSelector } from './monitoring-questions.js';
+import { appLines, appVerdict, clusterLines, clusterVerdict, koalaLines, koalaVerdict, worstFirst } from './monitoring-summary.js';
 import { alertExpression, alertRuleManifest, alertSpec, alertSummary, koalaAlertExpression, visibleAlerts, isKoalaAlertKind, KOALA_ALERT_KINDS, RULE_LABEL, type AlertRuleRecord, type AlertSpec } from './monitoring-alerts.js';
 import { askQuery, parseAsk } from './monitoring-asks.js';
 import { chartVersionOf, helmHistoryArgs, historyApplied, historyProblem, keptDays, prometheusNow, storageFor } from './monitoring-history.js';
@@ -28,6 +28,27 @@ describe('the questions', () => {
 
   it('charts memory as a share of the limit of running pods', () => {
     expect(appChartQuery('memoryShare', books)).toContain('/ (sum(kube_pod_container_resource_limits{namespace="books",resource="memory"}');
+  });
+
+  it('counts as waiting only pods that wait to run, never evicted or failed ones their owner replaced', () => {
+    expect(clusterQuery('podsWaiting')).toBe('count(kube_pod_status_phase{phase=~"Pending|Unknown"} == 1)');
+    expect(clusterQuery('podsWaiting', { hostNamespace: 'pool-x' })).toBe('count(kube_pod_status_phase{namespace="pool-x",phase=~"Pending|Unknown"} == 1)');
+  });
+
+  it('reads each pressure on the machine, now and over the last day', () => {
+    expect(clusterListQuery('pressure')).toBe('max by (condition) (kube_node_status_condition{condition=~"DiskPressure|MemoryPressure|PIDPressure",status="true"})');
+    expect(clusterListQuery('pressureDay')).toBe('max by (condition) (max_over_time(kube_node_status_condition{condition=~"DiskPressure|MemoryPressure|PIDPressure",status="true"}[1d]))');
+  });
+
+  it('counts each pod evicted in the last day once, by namespace, leaving out those evicted before it', () => {
+    expect(clusterListQuery('evictedDay')).toBe('count by (namespace) (max by (namespace, pod) (max_over_time(kube_pod_status_reason{reason="Evicted"}[1d])) == 1 unless on(namespace, pod) max by (namespace, pod) (kube_pod_status_reason{reason="Evicted"} offset 1d) == 1)');
+    expect(clusterListQuery('evictedDay', { hostNamespace: 'pool-x' })).toContain('kube_pod_status_reason{namespace="pool-x",reason="Evicted"}[1d]');
+  });
+
+  it('are asked only by name', () => {
+    expect(parseAsk({ kind: 'clusterList', list: 'evictedDay' })).toEqual({ kind: 'clusterList', list: 'evictedDay' });
+    expect(parseAsk({ kind: 'clusterList', list: 'everything' })).toBeUndefined();
+    expect(askQuery({ kind: 'clusterList', list: 'pressure' })).toBe(clusterListQuery('pressure'));
   });
 
   it('keeps charts to a few hundred points', () => {
@@ -59,6 +80,30 @@ describe('the verdicts', () => {
   it('calls a cluster down only when no machine is ready', () => {
     expect(clusterVerdict({ nodes: 2, nodesNotReady: 2 }, []).state).toBe('down');
     expect(clusterVerdict({ nodes: 2, nodesNotReady: 1, diskShare: 0.95 }, [])).toEqual({ state: 'warning', reasons: ['1 of 2 machines are not ready', 'the disk is 95% full'] });
+  });
+
+  it('says what presses the machine while Kubernetes evicts pods for it, once even while its alert fires', () => {
+    const disk = 'the machine is low on disk; Kubernetes is evicting pods';
+    expect(clusterVerdict({ nodes: 1, pressure: ['DiskPressure'] }, [disk])).toEqual({ state: 'warning', reasons: [disk] });
+    expect(clusterVerdict({ nodes: 1, pressure: ['MemoryPressure', 'PIDPressure'] }, []).reasons).toEqual([
+      'the machine is low on memory; Kubernetes is evicting pods',
+      'the machine is running out of processes; Kubernetes is evicting pods',
+    ]);
+    expect(clusterVerdict({ nodes: 1, pressure: [] }, [])).toEqual({ state: 'ok', reasons: [] });
+  });
+
+  it('lists the pods evicted in the last day, where, and why, and says when that was not measured', () => {
+    const ok = { state: 'ok' as const, reasons: [] };
+    expect(clusterLines('box', ok, { evictedDay: [{ namespace: 'shop', pods: 1 }, { namespace: 'monitoring', pods: 4 }], pressureDay: ['DiskPressure'] }))
+      .toContain('5 pods were evicted in the last day, in monitoring (4) and shop (1), because the machine was low on disk.');
+    expect(clusterLines('box', ok, { evictedDay: [{ namespace: 'shop', pods: 1 }], pressureDay: [] }))
+      .toContain('1 pod was evicted in the last day, in shop (1); why was not measured, as no pressure on the machine was seen then.');
+    expect(clusterLines('box', ok, { evictedDay: [] })).toContain('No pods were evicted in the last day.');
+    expect(clusterLines('box', ok, {})).toContain('Evictions in the last day are not measured.');
+  });
+
+  it('counts the pods that wait to run', () => {
+    expect(clusterLines('box', { state: 'ok', reasons: [] }, { podsWaiting: 2 })).toContain('2 pods are waiting to run.');
   });
 
   it('puts the worst first', () => {
@@ -102,6 +147,19 @@ describe('which alerts a person sees', () => {
     const disk = firing({ alertname: 'NodeFilesystemAlmostOutOfSpace', instance: 'n1', mountpoint: '/' });
     expect(visibleAlerts([disk], scope)[0]?.about).toEqual({ kind: 'cluster' });
     expect(visibleAlerts([disk], { ...scope, ownsCluster: false })).toEqual([]);
+  });
+
+  it('says what presses the machine, one alert for each pressure', () => {
+    const pressed = visibleAlerts([
+      firing({ alertname: 'KubeNodePressure', node: 'n1', condition: 'DiskPressure' }),
+      firing({ alertname: 'KubeNodePressure', node: 'n1', condition: 'MemoryPressure' }),
+    ], scope);
+    expect(pressed.map((alert) => [alert.summary, alert.about.kind])).toEqual([
+      ['the machine is low on disk; Kubernetes is evicting pods', 'cluster'],
+      ['the machine is low on memory; Kubernetes is evicting pods', 'cluster'],
+    ]);
+    expect(new Set(pressed.map((alert) => alert.key)).size).toBe(2);
+    expect(visibleAlerts([firing({ alertname: 'KubeNodePressure', node: 'n1', condition: 'DiskPressure' })], { ...scope, ownsCluster: false })).toEqual([]);
   });
 });
 

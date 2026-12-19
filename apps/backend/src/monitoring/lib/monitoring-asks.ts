@@ -1,13 +1,15 @@
 import {
-  APP_CHARTS, APP_QUESTIONS, CLUSTER_CHARTS, CLUSTER_QUESTIONS, KOALA_QUESTIONS, USAGES, WINDOW_QUESTIONS, appChartQuery, appQuery, appWindowQuery,
-  clusterChartQuery, clusterQuery, koalaQuery, koalaServicesQuery, usageQuery,
-  type AppChart, type AppQuestion, type AppSubject, type ClusterChart, type ClusterQuestion, type KoalaQuestion, type PoolPlace, type Usage, type WindowQuestion,
+  APP_CHARTS, APP_QUESTIONS, CLUSTER_CHARTS, CLUSTER_LISTS, CLUSTER_QUESTIONS, KOALA_QUESTIONS, USAGES, WINDOW_QUESTIONS, appChartQuery, appQuery, appWindowQuery,
+  clusterChartQuery, clusterListQuery, clusterQuery, koalaQuery, koalaServicesQuery, usageQuery,
+  type AppChart, type AppQuestion, type AppSubject, type ClusterChart, type ClusterList, type ClusterQuestion, type KoalaQuestion, type PoolPlace, type Usage,
+  type WindowQuestion,
 } from './monitoring-questions.js';
 
 export type MonitoringAsk =
   | { kind: 'app'; question: AppQuestion; subject: AppSubject }
   | { kind: 'window'; question: WindowQuestion; subject: AppSubject; seconds: number }
   | { kind: 'cluster'; question: ClusterQuestion }
+  | { kind: 'clusterList'; list: ClusterList }
   | { kind: 'appChart'; chart: AppChart; subject: AppSubject }
   | { kind: 'clusterChart'; chart: ClusterChart }
   | { kind: 'usage'; of: Usage }
@@ -26,6 +28,7 @@ export function askQuery(ask: MonitoringAsk, place?: PoolPlace): string | undefi
     case 'app': return appQuery(ask.question, ask.subject, place);
     case 'window': return appWindowQuery(ask.question, ask.subject, ask.seconds, place);
     case 'cluster': return clusterQuery(ask.question, place);
+    case 'clusterList': return clusterListQuery(ask.list, place);
     case 'appChart': return appChartQuery(ask.chart, ask.subject, place);
     case 'clusterChart': return clusterChartQuery(ask.chart, place);
     case 'usage': return usageQuery(ask.of, place);
@@ -65,6 +68,7 @@ export function parseAsk(value: unknown): MonitoringAsk | undefined {
       return { kind: 'window', question: body.question, subject, seconds };
     }
     case 'cluster': return oneOf(CLUSTER_QUESTIONS, body.question) ? { kind: 'cluster', question: body.question } : undefined;
+    case 'clusterList': return oneOf(CLUSTER_LISTS, body.list) ? { kind: 'clusterList', list: body.list } : undefined;
     case 'appChart': {
       const subject = subjectFrom(body.subject);
       return subject && oneOf(APP_CHARTS, body.chart) ? { kind: 'appChart', chart: body.chart, subject } : undefined;
