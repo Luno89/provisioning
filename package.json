@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "No Wrinkles — spin up Kubernetes clusters on your own hardware or any VPS, and deploy apps to them",
   "private": true,
+  "type": "module",
   "scripts": {
     "postinstall": "node scripts/fix-dnd-kit-hoisting.js",
     "setup": "bash scripts/setup.sh",
@@ -110,8 +111,8 @@
     "fast-xml-parser@^5": "~5.12.1",
     "engine.io@^6": "~6.6.13",
     "terser@^5": "~5.51.4",
-    "ws@^7": "~7.5.14",
     "ws@^8": "~8.23.1",
+    "ws@^7": "~7.5.14",
     "shell-quote@^1": "~1.12.0",
     "cross-spawn@^7": "~7.1.2",
     "qs@^6": "~6.17.1",

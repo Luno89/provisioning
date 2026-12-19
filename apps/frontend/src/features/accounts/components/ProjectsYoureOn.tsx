@@ -5,12 +5,14 @@ import { openProjectUrl } from '../lib/open-project'
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
-export function ProjectsYoureOn() {
+export function ProjectsYoureOn({ refused = false }: { refused?: boolean }) {
   const projects = useQuery({ queryKey: joinKeys.projectsOn(), queryFn: listProjectsOn })
-  if (projects.isError) return <p role="alert" className="text-xs text-rose-300">The projects you are on could not be read: {errorMessage(projects.error)}</p>
-  if (!projects.data || projects.data.projects.length === 0) return null
+  const turnedAway = refused && <p role="status" className="text-sm text-amber-300">That Koala did not let you in: you are not on any of its projects.</p>
+  if (projects.isError) return <>{turnedAway}<p role="alert" className="text-xs text-rose-300">The projects you are on could not be read: {errorMessage(projects.error)}</p></>
+  if (!projects.data || projects.data.projects.length === 0) return turnedAway || null
   return (
     <section className="space-y-2" data-testid="projects-on">
+      {turnedAway}
       <p className="text-sm font-semibold">Projects you&apos;re on</p>
       <ul className="space-y-2">
         {projects.data.projects.map((project) => (

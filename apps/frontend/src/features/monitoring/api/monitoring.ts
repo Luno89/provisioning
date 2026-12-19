@@ -37,7 +37,7 @@ export interface ClusterNumbers {
   cpuShare?: number
   memoryShare?: number
   diskShare?: number
-  podsPending?: number
+  podsWaiting?: number
   podsBroken?: number
 }
 

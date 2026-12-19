@@ -1,8 +1,8 @@
 #!/usr/bin/env node
-const fs = require('node:fs');
-const path = require('node:path');
+import fs from 'node:fs';
+import path from 'node:path';
 
-const ROOT = path.resolve(__dirname, '..');
+const ROOT = path.resolve(import.meta.dirname, '..');
 const PACKAGES = ['@dnd-kit/utilities', '@dnd-kit/accessibility', 'monaco-editor', '@monaco-editor/loader', 'use-sync-external-store'];
 
 for (const pkg of PACKAGES) {

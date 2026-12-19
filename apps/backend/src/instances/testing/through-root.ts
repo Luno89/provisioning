@@ -113,8 +113,9 @@ export async function signInThroughRoot(rootUrl: string, at: string, rootJar: Ja
   remember(instanceJar, answer);
   for (;;) {
     const location = answer.headers.get('location');
-    if (answer.status < 300 || answer.status >= 400 || !location || location.startsWith('/#')) return { instanceJar, landed: answer };
+    if (answer.status < 300 || answer.status >= 400 || !location) return { instanceJar, landed: answer };
     const next = new URL(location, answer.url);
+    if (next.hash.startsWith('#/')) return { instanceJar, landed: answer };
     if (next.origin !== rootOrigin && next.origin !== atOrigin) return { instanceJar, landed: answer };
     const jar = next.origin === rootOrigin ? rootJar : instanceJar;
     answer = await fetch(next, { redirect: 'manual', headers: { ...(next.origin === rootOrigin ? {} : from), cookie: cookieOf(jar) } });

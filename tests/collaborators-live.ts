@@ -143,9 +143,10 @@ async function main(): Promise<void> {
       const id = got(projectId, 'the project');
       await page.getByRole('link', { name: `Open ${NAME}` }).click();
       await reached(watching, 'the owner\'s Koala', (url) => url.origin === KOALA, settled(watching));
-      await seen(watching, 'the project\'s board', page.getByRole('tab', { name: 'Board' }), settled(watching));
-      assert.deepEqual(await page.getByRole('tab').allInnerTexts(), ['Board', 'Files'], 'a collaborator is offered the owner\'s tabs');
+      const views = page.getByRole('tablist', { name: 'Project view' });
+      await seen(watching, 'the project\'s board', views.getByRole('tab', { name: 'Board' }), settled(watching));
       await seen(watching, 'the owner\'s message in the channel', page.getByText(MESSAGE), settled(watching));
+      assert.deepEqual(await views.getByRole('tab').allInnerTexts(), ['Board', 'Files'], 'a collaborator is offered the owner\'s tabs');
       for (const owners of ['Infrastructure', 'Studio']) assert.equal(await page.getByRole('button', { name: owners }).count(), 0, `the sidebar offers ${owners} to a collaborator`);
       const me = await page.request.get(`${KOALA}/api/auth/me`);
       assert.deepEqual(((await me.json()) as { projects: unknown[] }).projects, [{ id, role: 'collaborator' }]);
@@ -178,7 +179,8 @@ async function main(): Promise<void> {
       await reached(pages().theirs, 'their page leaving the Koala for root', (url) => url.origin === ROOT, settled(pages().theirs));
       const on = await theirPage.request.get(`${ROOT}/api/people/projects`);
       assert.deepEqual(((await on.json()) as { projects: unknown[] }).projects, [], 'root still lists the project for them');
-      console.log('  the Koala answers 401, their page is back on root, and root lists nothing for them');
+      await seen(pages().theirs, 'root saying the Koala did not let them in', theirPage.getByRole('status').filter({ hasText: 'That Koala did not let you in: you are not on any of its projects.' }), settled(pages().theirs));
+      console.log('  the Koala answers 401, their page is back on root saying the Koala did not let them in, and root lists nothing for them');
     });
 
     await steps.run();

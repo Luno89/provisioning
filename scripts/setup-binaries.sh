@@ -62,6 +62,11 @@ TEMPORAL_TEST_SERVER_SHA256_LINUX_AMD64=f577ffaa80e775a854a68ef47768f97337ecdf4a
 TEMPORAL_TEST_SERVER_SHA256_LINUX_ARM64=8b9813a69405869953c7f2e7d9df013f4460a073b4f6b0efeb2b8b643cd71c7c
 TEMPORAL_TEST_SERVER_SHA256_DARWIN_AMD64=0feca672941379cd92265e1b6ef99384915bbff7f3384fa0ce8ef9d4e5279778
 TEMPORAL_TEST_SERVER_SHA256_DARWIN_ARM64=ab048e92e846e062adbebbb8e7c825f17bef1fa8d89c2bc2d1c419e775b68a22
+MONGOD_VERSION=8.0.38
+MONGOD_SHA256_LINUX_AMD64=397725794a4be81d74804d052d236b4f00bab601d910160b58a574e23b66c7e4
+MONGOD_SHA256_LINUX_ARM64=b77da8abd42ea7db686897d46a465506b3fa51d24ae742d0a9976c0a666e3799
+MONGOD_SHA256_DARWIN_AMD64=2ae70efb0aaa182477a96f5dc9062ec03d048cf98528d87c20328219020c14c1
+MONGOD_SHA256_DARWIN_ARM64=5c372533187a7789b6b2f4d7856f0651557dfbed572dbe5f4c23f43578fc74df
 PLATFORM_KEY="$(echo "${OS}_${ARCH}" | tr '[:lower:]' '[:upper:]')"
 
 fetch_checked() {
@@ -194,6 +199,22 @@ if [ ! -f "bin/temporal-test-server-${TEMPORAL_TEST_SERVER_VERSION}" ]; then
     mv "temporal-test-server-tmp/${TEST_SERVER_NAME}/temporal-test-server" "bin/temporal-test-server-${TEMPORAL_TEST_SERVER_VERSION}"
     chmod +x "bin/temporal-test-server-${TEMPORAL_TEST_SERVER_VERSION}"
     rm -rf temporal-test-server.tar.gz temporal-test-server-tmp
+fi
+
+if [ ! -f "bin/mongod-${MONGOD_VERSION}" ]; then
+    echo "📥 Downloading the mongod the tests run, the version the pinned mongo image runs..."
+    if [ "$OS" = "darwin" ]; then
+        MONGOD_URL="https://fastdl.mongodb.org/osx/mongodb-macos-$([ "$ARCH" = "amd64" ] && echo x86_64 || echo arm64)-${MONGOD_VERSION}.tgz"
+    else
+        MONGOD_URL="https://fastdl.mongodb.org/linux/mongodb-linux-$([ "$ARCH" = "amd64" ] && echo x86_64 || echo aarch64)-rhel93-${MONGOD_VERSION}.tgz"
+    fi
+    MONGOD_SHA="MONGOD_SHA256_${PLATFORM_KEY}"
+    fetch_checked "$MONGOD_URL" "${!MONGOD_SHA}" mongod.tgz
+    mkdir -p mongod-tmp
+    tar -xzf mongod.tgz -C mongod-tmp
+    mv mongod-tmp/*/bin/mongod "bin/mongod-${MONGOD_VERSION}"
+    chmod +x "bin/mongod-${MONGOD_VERSION}"
+    rm -rf mongod.tgz mongod-tmp
 fi
 
 echo "📥 Terraform's providers, pinned, into a mirror every stack installs from..."

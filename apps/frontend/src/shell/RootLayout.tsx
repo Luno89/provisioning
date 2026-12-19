@@ -114,6 +114,7 @@ export function RootLayout() {
   const joinCode = location.pathname === '/join' ? (location.search as { code?: unknown }).code : undefined;
   const joining = joinCode === undefined ? undefined : String(joinCode);
   const projectsOnPage = location.pathname === '/projects-on';
+  const turnedAway = projectsOnPage && (location.search as { refused?: unknown }).refused !== undefined;
   useEffect(() => {
     const signIn = safeHref(signInUrl.data);
     if (!user && !resume && signIn && !leaving && !joining) window.location.assign(signIn);
@@ -312,7 +313,7 @@ export function RootLayout() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
         <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--bark-700)] bg-[var(--bark-800)] p-8">
-          <ProjectsYoureOn />
+          <ProjectsYoureOn refused={turnedAway} />
           <a href={INSTANCE_GO_URL} className="inline-block text-xs font-semibold text-sky-300 hover:text-sky-200">Your own Koala</a>
         </div>
       </div>
@@ -328,7 +329,7 @@ export function RootLayout() {
   }
 
   if (placement.data && !placement.data.servesTenants) {
-    return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} projectsOn={<ProjectsYoureOn />} />;
+    return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} projectsOn={<ProjectsYoureOn refused={turnedAway} />} />;
   }
 
   const isFullBleed = ['/chat', '/projects', '/studio/agents', '/studio/tools', '/studio/mcp-servers', '/studio/dependencies', '/studio/procedures', '/studio/tree-types'].some((prefix) => location.pathname.startsWith(prefix));

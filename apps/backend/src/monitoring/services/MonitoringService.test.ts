@@ -6,7 +6,7 @@ import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { asPerson, principalOf } from '../../platform/lib/permissions.js';
 import type { ClusterMetadata, DeploymentMetadata } from '../../platform/lib/types.js';
-import { appQuery, appWindowQuery, clusterQuery, koalaQuery, koalaServicesQuery, type AppSubject } from '../lib/monitoring-questions.js';
+import { appQuery, appWindowQuery, clusterListQuery, clusterQuery, koalaQuery, koalaServicesQuery, type AppSubject } from '../lib/monitoring-questions.js';
 import { RULE_LABEL, alertSpec, koalaAlertExpression, type AlertSpec, type PromAlert } from '../lib/monitoring-alerts.js';
 import { inCluster, OWN_SERIES } from '../lib/cluster-scope.js';
 import { MonitoringService, type MonitoringDeps, type PrometheusClient, type Sample } from './MonitoringService.js';
@@ -480,5 +480,32 @@ describe('root\'s own alerts', () => {
     await monitoring.applyOwnRules(koalas);
     const written = applied.map((manifest) => JSON.parse(manifest) as { kind: string; metadata: { name: string } });
     expect(written.map((manifest) => [manifest.kind, manifest.metadata.name])).toEqual([['PrometheusRule', 'koala-instance-alerts']]);
+  });
+});
+
+describe('a machine pressed for room, and the pods evicted for it', () => {
+  it('puts a machine pressed for disk under what needs attention, and never counts pods evicted for it as waiting', async () => {
+    prom.set(clusterQuery('nodes'), 1);
+    prom.answers.set(prom.scoped(clusterListQuery('pressure')), [
+      { metric: { condition: 'DiskPressure' }, value: 1 },
+      { metric: { condition: 'MemoryPressure' }, value: 0 },
+      { metric: { condition: 'PIDPressure' }, value: 0 },
+    ]);
+    const overview = await monitoring.overview(ME);
+    expect(overview.clusters[0]).toMatchObject({ numbers: { podsWaiting: 0, pressure: ['DiskPressure'] } });
+    expect(overview.attention).toMatchObject([{ subject: { kind: 'cluster' }, reasons: ['the machine is low on disk; Kubernetes is evicting pods'] }]);
+  });
+
+  it('shows no pressure as unmeasured when the machine reports no conditions', async () => {
+    prom.set(clusterQuery('nodes'), 1);
+    expect((await monitoring.overview(ME)).clusters[0]!.numbers.pressure).toBeUndefined();
+  });
+
+  it('lists on the cluster\'s page the pods evicted in the last day, where, and why', async () => {
+    prom.set(clusterQuery('nodes'), 1);
+    prom.answers.set(prom.scoped(clusterListQuery('evictedDay')), [{ metric: { namespace: 'monitoring' }, value: 45 }, { metric: { namespace: 'infisical' }, value: 14 }]);
+    prom.answers.set(prom.scoped(clusterListQuery('pressureDay')), [{ metric: { condition: 'DiskPressure' }, value: 1 }, { metric: { condition: 'PIDPressure' }, value: 0 }]);
+    const page = await monitoring.clusterHealth(ME, koalas.id, '1h');
+    expect(page.lines).toContain('59 pods were evicted in the last day, in monitoring (45) and infisical (14), because the machine was low on disk.');
   });
 });

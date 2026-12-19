@@ -1,3 +1,5 @@
+import type { Pressure } from './monitoring-questions.js';
+
 export type HealthState = 'ok' | 'warning' | 'down' | 'unreachable' | 'installing' | 'stopped' | 'offline';
 
 export const STATE_ORDER: Record<HealthState, number> = { down: 0, unreachable: 1, warning: 2, installing: 3, offline: 4, stopped: 5, ok: 6 };
@@ -30,8 +32,36 @@ export interface ClusterNumbers {
   cpuShare?: number | undefined;
   memoryShare?: number | undefined;
   diskShare?: number | undefined;
-  podsPending?: number | undefined;
+  podsWaiting?: number | undefined;
   podsBroken?: number | undefined;
+  pressure?: Pressure[] | undefined;
+  pressureDay?: Pressure[] | undefined;
+  evictedDay?: Evicted[] | undefined;
+}
+
+export interface Evicted {
+  namespace: string;
+  pods: number;
+}
+
+const PRESSED_FOR: Record<Pressure, string> = {
+  DiskPressure: 'low on disk',
+  MemoryPressure: 'low on memory',
+  PIDPressure: 'running out of processes',
+};
+
+export const pressureReason = (pressure: Pressure): string => `the machine is ${PRESSED_FOR[pressure]}; Kubernetes is evicting pods`;
+
+function evictedLine(evicted: Evicted[] | undefined, pressed: Pressure[] | undefined): string {
+  if (!evicted) return 'Evictions in the last day are not measured.';
+  const pods = evicted.reduce((sum, entry) => sum + entry.pods, 0);
+  if (pods === 0) return 'No pods were evicted in the last day.';
+  const where = [...evicted].sort((a, b) => b.pods - a.pods || a.namespace.localeCompare(b.namespace)).map((entry) => `${entry.namespace} (${entry.pods})`);
+  const places = where.length === 1 ? where[0] : `${where.slice(0, -1).join(', ')} and ${where[where.length - 1]}`;
+  const why = pressed?.length
+    ? `, because the machine was ${pressed.map((pressure) => PRESSED_FOR[pressure]).join(' and ')}`
+    : '; why was not measured, as no pressure on the machine was seen then';
+  return `${pods} pod${pods === 1 ? ' was' : 's were'} evicted in the last day, in ${places}${why}.`;
 }
 
 export interface Verdict {
@@ -82,6 +112,7 @@ export function appVerdict(n: AppNumbers, firing: readonly string[]): Verdict {
 export function clusterVerdict(n: ClusterNumbers, firing: readonly string[], onPool = false): Verdict {
   const reasons: string[] = [];
   if ((n.nodesNotReady ?? 0) > 0) reasons.push(`${n.nodesNotReady} of ${n.nodes ?? '?'} machines are not ready`);
+  reasons.push(...(n.pressure ?? []).map(pressureReason));
   if (n.diskShare !== undefined && n.diskShare >= NEARLY_FULL) reasons.push(onPool ? `${percent(n.diskShare)} of its place's storage is claimed` : `the disk is ${percent(n.diskShare)} full`);
   if (n.memoryShare !== undefined && n.memoryShare >= NEARLY_FULL) reasons.push(`memory is ${percent(n.memoryShare)} used`);
   if (n.cpuShare !== undefined && n.cpuShare >= NEARLY_FULL) reasons.push(`CPU is ${percent(n.cpuShare)} busy`);
@@ -135,7 +166,8 @@ export function clusterLines(name: string, verdict: Verdict, n: ClusterNumbers, 
     n.diskShare !== undefined ? `${onPool ? 'storage claimed' : 'disk'} ${percent(n.diskShare)}` : undefined,
   ].filter(Boolean);
   if (used.length) lines.push(onPool ? `In use of its place on Koala's servers: ${used.join(', ')}.` : `In use: ${used.join(', ')}.`);
-  if (n.podsPending) lines.push(`${n.podsPending} pod${n.podsPending === 1 ? ' is' : 's are'} not running.`);
+  if (n.podsWaiting) lines.push(`${n.podsWaiting} pod${n.podsWaiting === 1 ? ' is' : 's are'} waiting to run.`);
+  lines.push(evictedLine(n.evictedDay, n.pressureDay));
   return lines;
 }
 

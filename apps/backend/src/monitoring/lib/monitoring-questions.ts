@@ -101,7 +101,7 @@ export function appWindowQuery(question: WindowQuestion, app: AppSubject, second
   return `avg(avg_over_time(${ofProbes('probe_duration_seconds', app, place)}[${window}]))`;
 }
 
-export const CLUSTER_QUESTIONS = ['nodes', 'nodesNotReady', 'cpuShare', 'memoryShare', 'diskShare', 'podsPending', 'podsBroken'] as const;
+export const CLUSTER_QUESTIONS = ['nodes', 'nodesNotReady', 'cpuShare', 'memoryShare', 'diskShare', 'podsWaiting', 'podsBroken'] as const;
 export type ClusterQuestion = typeof CLUSTER_QUESTIONS[number];
 
 const quota = (place: PoolPlace, resource: string) =>
@@ -115,7 +115,7 @@ function placeQuery(question: ClusterQuestion, place: PoolPlace): string {
     case 'cpuShare': return `sum(${podLevelRate('container_cpu_usage_seconds_total', place)}) / ${quota(place, 'requests.cpu')}`;
     case 'memoryShare': return `sum(${podLevel('container_memory_working_set_bytes', place)}) / ${quota(place, 'requests.memory')}`;
     case 'diskShare': return `sum(kube_persistentvolumeclaim_resource_requests_storage_bytes{namespace=${ns}}) / ${quota(place, 'requests.storage')}`;
-    case 'podsPending': return `count(kube_pod_status_phase{namespace=${ns},phase=~"Pending|Failed|Unknown"} == 1)`;
+    case 'podsWaiting': return `count(kube_pod_status_phase{namespace=${ns},phase=~"Pending|Unknown"} == 1)`;
     case 'podsBroken': return `count(kube_pod_container_status_waiting_reason{namespace=${ns},reason=~"${BROKEN_REASONS}"} == 1)`;
   }
 }
@@ -128,8 +128,28 @@ export function clusterQuery(question: ClusterQuestion, place?: PoolPlace): stri
     case 'cpuShare': return '1 - avg(rate(node_cpu_seconds_total{mode="idle"}[5m]))';
     case 'memoryShare': return '1 - sum(node_memory_MemAvailable_bytes) / sum(node_memory_MemTotal_bytes)';
     case 'diskShare': return `max(1 - node_filesystem_avail_bytes{fstype=~"${REAL_FILESYSTEMS}"} / node_filesystem_size_bytes{fstype=~"${REAL_FILESYSTEMS}"})`;
-    case 'podsPending': return 'count(kube_pod_status_phase{phase=~"Pending|Failed|Unknown"} == 1)';
+    case 'podsWaiting': return 'count(kube_pod_status_phase{phase=~"Pending|Unknown"} == 1)';
     case 'podsBroken': return `count(kube_pod_container_status_waiting_reason{reason=~"${BROKEN_REASONS}"} == 1)`;
+  }
+}
+
+export const PRESSURES = ['DiskPressure', 'MemoryPressure', 'PIDPressure'] as const;
+export type Pressure = typeof PRESSURES[number];
+export const isPressure = (value: unknown): value is Pressure => typeof value === 'string' && (PRESSURES as readonly string[]).includes(value);
+
+export const CLUSTER_LISTS = ['pressure', 'pressureDay', 'evictedDay'] as const;
+export type ClusterList = typeof CLUSTER_LISTS[number];
+
+const PRESSED = `kube_node_status_condition{condition=~"${PRESSURES.join('|')}",status="true"}`;
+
+export function clusterListQuery(list: ClusterList, place?: PoolPlace): string {
+  switch (list) {
+    case 'pressure': return `max by (condition) (${PRESSED})`;
+    case 'pressureDay': return `max by (condition) (max_over_time(${PRESSED}[1d]))`;
+    case 'evictedDay': {
+      const evicted = `kube_pod_status_reason{${place ? `namespace=${label(place.hostNamespace)},` : ''}reason="Evicted"}`;
+      return `count by (namespace) (max by (namespace, pod) (max_over_time(${evicted}[1d])) == 1 unless on(namespace, pod) max by (namespace, pod) (${evicted} offset 1d) == 1)`;
+    }
   }
 }
 
