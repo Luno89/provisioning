@@ -226,13 +226,16 @@ export function scriptedAgent(script: AgentScript, connection: AgentSideConnecti
   };
 }
 
-if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
-  const scriptPath = process.argv[2];
+export function serveScript(scriptPath: string | undefined, stdio: { input: Readable; output: Writable }, host: ScriptHost): AgentSideConnection {
   if (!scriptPath) throw new Error('usage: acp-script-agent <script.json>');
   const script = JSON.parse(readFileSync(scriptPath, 'utf8')) as AgentScript;
   const stream = ndJsonStream(
-    Writable.toWeb(process.stdout) as WritableStream<Uint8Array>,
-    Readable.toWeb(process.stdin) as ReadableStream<Uint8Array>,
+    Writable.toWeb(stdio.output) as WritableStream<Uint8Array>,
+    Readable.toWeb(stdio.input) as ReadableStream<Uint8Array>,
   );
-  new AgentSideConnection((connection) => scriptedAgent(script, connection, processHost), stream);
+  return new AgentSideConnection((connection) => scriptedAgent(script, connection, host), stream);
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === path.resolve(new URL(import.meta.url).pathname)) {
+  serveScript(process.argv[2], { input: process.stdin, output: process.stdout }, processHost);
 }

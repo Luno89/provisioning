@@ -1,9 +1,10 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { PassThrough } from 'node:stream';
+import { describe, expect, it, vi } from 'vitest';
 import { RequestError, type AgentSideConnection } from '@agentclientprotocol/sdk';
-import { scriptedAgent, type ScriptHost } from './acp-script-agent.js';
+import { processHost, scriptedAgent, serveScript, type ScriptHost } from './acp-script-agent.js';
 
 const connection = {} as AgentSideConnection;
 const host: ScriptHost = { printErr: () => undefined, exit: () => new Promise<never>(() => undefined) };
@@ -95,5 +96,34 @@ describe('the scripted ACP agent', () => {
       message: 'Internal error',
       data: 'Failed to resolve provider and model: Configuration value not found: GOOSE_PROVIDER',
     });
+  });
+});
+
+describe('the scripted ACP agent as a program', () => {
+  it('answers ACP on its standard streams as the agent its script names', async () => {
+    const scriptPath = path.join(mkdtempSync(path.join(tmpdir(), 'acp-script-')), 'script.json');
+    writeFileSync(scriptPath, JSON.stringify({ name: 'agy', version: '1.5.0', turns: [] }));
+    const input = new PassThrough();
+    const output = new PassThrough();
+    const answered = new Promise<string>((resolve) => { output.once('data', (chunk: Buffer) => resolve(chunk.toString('utf8'))); });
+
+    serveScript(scriptPath, { input, output }, host);
+    input.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: 1 } })}\n`);
+
+    expect(JSON.parse(await answered)).toMatchObject({ id: 1, result: { agentInfo: { name: 'agy', version: '1.5.0' } } });
+  });
+
+  it('refuses to start without a script, saying how it is run', () => {
+    expect(() => serveScript(undefined, { input: new PassThrough(), output: new PassThrough() }, host)).toThrow('usage: acp-script-agent <script.json>');
+  });
+
+  it('ends its own process with the code a script\'s exit step names', async () => {
+    const exited = vi.spyOn(process, 'exit').mockImplementation((() => undefined) as never);
+    try {
+      await processHost.exit(7);
+      expect(exited).toHaveBeenCalledWith(7);
+    } finally {
+      exited.mockRestore();
+    }
   });
 });
