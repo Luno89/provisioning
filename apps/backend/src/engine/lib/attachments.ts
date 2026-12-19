@@ -28,7 +28,18 @@ const fileIdOf = (entry: unknown): string | undefined => {
   return typeof id === 'string' && id.trim() ? id.trim() : undefined;
 };
 
-export async function readAttachments(value: unknown, find: FindAttachable | undefined, projects: readonly { id: string; name: string }[]): Promise<AttachmentsReading> {
+export interface AttachmentScope {
+  projects: { id: string; name: string }[];
+  onlyIn?: string | undefined;
+}
+
+export function attachmentScope(conversation: { ownerId: string; projectId?: string | undefined }, askerId: string, projects: readonly { id: string; name: string; ownerId?: string | undefined }[]): AttachmentScope | undefined {
+  if (conversation.ownerId === askerId) return { projects: projects.filter((project) => project.ownerId === askerId) };
+  const project = projects.find((candidate) => candidate.id === conversation.projectId && candidate.ownerId === conversation.ownerId);
+  return project ? { projects: [project], onlyIn: project.id } : undefined;
+}
+
+export async function readAttachments(value: unknown, find: FindAttachable | undefined, projects: readonly { id: string; name: string }[], onlyIn?: string | undefined): Promise<AttachmentsReading> {
   if (value === undefined) return { ok: true, attachments: [] };
   if (!Array.isArray(value)) return { ok: false, why: 'attachments must be a list' };
   if (value.length === 0) return { ok: true, attachments: [] };
@@ -40,6 +51,7 @@ export async function readAttachments(value: unknown, find: FindAttachable | und
     if (!fileId) return { ok: false, why: 'each attachment names the file it attaches by its fileId' };
     const file = await find(fileId);
     if (!file) return { ok: false, why: `${fileId} is not a file you keep` };
+    if (onlyIn !== undefined && file.projectId !== onlyIn) return { ok: false, why: `${fileId} is not kept in this project's files` };
     const project = file.projectId ? projects.find((candidate) => candidate.id === file.projectId) : undefined;
     if (file.projectId && !project) return { ok: false, why: `${fileId} is kept in a project that is not yours` };
     attachments.push({

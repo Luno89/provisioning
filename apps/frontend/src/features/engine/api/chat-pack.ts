@@ -32,6 +32,7 @@ export interface ChatConversationMessage {
   id?: string | undefined;
   role: 'user' | 'assistant' | 'notice';
   author?: MessageAuthor | undefined;
+  authorName?: string | undefined;
   attachments?: import('../../files').MessageAttachment[] | undefined;
   notice?: ConversationNotice | undefined;
   content: string;

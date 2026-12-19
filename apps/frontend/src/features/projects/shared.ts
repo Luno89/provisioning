@@ -20,7 +20,7 @@ export interface ProjectListProject {
   can?: readonly ProjectAction[]
 }
 
-export type ProjectAction = 'propose' | 'change' | 'invite' | 'build' | 'promote' | 'see-secrets' | 'see-env'
+export type ProjectAction = 'message' | 'ask' | 'propose' | 'change' | 'invite' | 'build' | 'promote' | 'see-secrets' | 'see-env'
 
 export interface ProjectRow {
   id: string

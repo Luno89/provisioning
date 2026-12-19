@@ -1,8 +1,8 @@
-import { readAttachments, type AttachableFile } from '../lib/attachments.js';
+import { attachmentScope, readAttachments, type AttachableFile } from '../lib/attachments.js';
 import { type Request, Router } from 'express';
-import { allowed, asyncRoute, type Database, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
+import { asyncRoute, type Database, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
 import type { Conversation } from '../lib/conversations.js';
-import { personMessage, titleFrom } from '../lib/conversations.js';
+import { conversationReach, peopleIn, personMessage, titleFrom, withAuthorNames } from '../lib/conversations.js';
 import { conversationContext } from '../lib/conversation-context.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -50,10 +50,15 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
 
   router.get('/:id', asyncRoute(async (req, res) => {
     const principal = principalFrom(req);
-    const found = (await db.engine.getConversations()).find((c) => c.id === req.params.id
-      && (c.ownerId === principal.id || (c.projectId !== undefined && allowed(principal, 'see', { kind: 'project', id: c.projectId, ownerId: c.ownerId }))));
+    const found = conversationReach(await db.engine.getConversations(), principal, String(req.params.id), 'see');
     if (!found) return res.status(404).json({ error: 'No such conversation' });
-    res.json(deps.turns ? await deps.turns.settle(found) : found);
+    const settled = deps.turns ? await deps.turns.settle(found) : found;
+    const names: Record<string, string> = {};
+    for (const id of peopleIn(settled.messages)) {
+      const person = id === principal.id ? undefined : await db.accounts.getUserById(id);
+      if (person) names[id] = person.email;
+    }
+    res.json(withAuthorNames(settled, principal.id, names));
   }));
 
   router.post('/', asyncRoute(async (req, res) => {
@@ -86,15 +91,16 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
   }));
 
   router.post('/:id/messages', asyncRoute(async (req, res) => {
-    const userId = userOf(req).id;
-    const found = (await deps.ownedConversations(userId)).find((c) => c.id === req.params.id);
-    if (!found) return res.status(404).json({ error: 'No such conversation' });
+    const principal = principalFrom(req);
+    const found = conversationReach(await db.engine.getConversations(), principal, String(req.params.id), 'message');
+    const scope = found && attachmentScope(found, principal.id, await db.projects.getProjects());
+    if (!found || !scope) return res.status(404).json({ error: 'No such conversation' });
     if (found.kind !== 'channel') return res.status(409).json({ error: 'Only a project\'s channel takes messages without a turn; this conversation answers every message' });
     const body = fieldsOf(req.body);
     const find = deps.attachable;
-    const attached = await readAttachments(body.attachments, find ? (fileId) => find(userId, fileId) : undefined, (await db.projects.getProjects()).filter((project: { ownerId?: string }) => project.ownerId === userId));
+    const attached = await readAttachments(body.attachments, find ? (fileId) => find(found.ownerId, fileId) : undefined, scope.projects, scope.onlyIn);
     if (!attached.ok) return res.status(400).json({ error: attached.why });
-    const message = personMessage(userId, String(body.content ?? ''), new Date().toISOString(), attached.attachments);
+    const message = personMessage(principal.id, String(body.content ?? ''), new Date().toISOString(), attached.attachments);
     if ('problem' in message) return res.status(400).json({ error: message.problem });
     if (!(await db.engine.appendMessage(found.ownerId, found.id, message))) return res.status(404).json({ error: 'No such conversation' });
     deps.posted?.(found.ownerId, found.id, found.projectId);

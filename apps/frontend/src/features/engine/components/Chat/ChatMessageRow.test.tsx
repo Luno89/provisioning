@@ -9,6 +9,12 @@ describe('ChatMessageRow — User and Assistant turn rendering', () => {
     expect(screen.getByText('What is the cluster status?')).toBeInTheDocument();
   });
 
+  it('names who wrote a message someone else wrote, in place of You', () => {
+    render(<ChatMessageRow message={{ role: 'user', content: 'Ship it on Friday', authorName: 'ann@example.com' }} />);
+    expect(screen.getByText('ann@example.com')).toBeInTheDocument();
+    expect(screen.queryByText('You')).toBeNull();
+  });
+
   it('renders assistant message with thinking disclosure and markdown', () => {
     render(
       <ChatMessageRow

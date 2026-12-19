@@ -40,7 +40,7 @@ const localTarget = (deviceId: string, path: string | undefined, egress: unknown
 });
 
 const BUILD_ACTIONS = ['build', 'promote'] as const;
-const PROJECT_ACTIONS = ['propose', 'change', 'invite', 'build', 'promote', 'see-secrets', 'see-env'] as const;
+const PROJECT_ACTIONS = ['message', 'ask', 'propose', 'change', 'invite', 'build', 'promote', 'see-secrets', 'see-env'] as const;
 
 const idOf = (req: Request): string => String(req.params.id ?? '');
 

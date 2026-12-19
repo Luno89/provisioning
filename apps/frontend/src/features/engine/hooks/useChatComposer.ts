@@ -6,6 +6,7 @@ import { chatModelKeys, chatModelOf, type ChatModel } from '../api/engine.js';
 import { listModels, providerKeys, useDefaultModel, modelOptionLabel, type ModelProvider } from '../../models';
 import { useMachineChoiceLabel } from '../../machines';
 import { postChannelMessage, channelAsksKoala, goesToKoala, rememberChannelAsks, listProjects, projectKeys } from '../../projects';
+import { canOn } from '../../platform';
 import { sentAttachment } from '../../files';
 import { errorMessage } from '../../../api/client.js';
 import { useConversationAutoMode } from './useAutoMode.js';
@@ -28,8 +29,10 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
   const qc = useQueryClient();
 
   const chatProjectId = binding?.projectId ?? conv.activeConversation?.projectId;
-  const projects = useQuery({ queryKey: projectKeys.list(), queryFn: () => listProjects<{ id: string; name: string }>(), enabled: writes && Boolean(chatProjectId) });
+  const projects = useQuery({ queryKey: projectKeys.list(), queryFn: () => listProjects<{ id: string; name: string; can?: readonly string[] | undefined }>(), enabled: Boolean(chatProjectId) });
   const chatProject = chatProjectId ? projects.data?.find((project) => project.id === chatProjectId) : undefined;
+  const asks = writes || canOn(chatProject, 'ask');
+  const posts = writes || (channel ? canOn(chatProject, 'message') : asks);
   const attachments = useChatAttachments(chatProjectId ? { id: chatProjectId, name: chatProject?.name ?? '' } : undefined, conv.ensureConversation);
 
   const { data: agents = [] } = useQuery<Agent[]>({
@@ -114,6 +117,8 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
   };
 
   return {
+    posts,
+    asks,
     attachments,
     activePack,
     modelLabel,

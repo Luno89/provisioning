@@ -54,7 +54,7 @@ export interface Actions {
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
   deployment: 'see' | 'change' | 'use' | 'run';
   machine: 'see' | 'change';
-  project: 'see' | 'propose' | 'change' | 'invite' | 'build' | 'promote' | 'see-secrets' | 'see-env';
+  project: 'see' | 'message' | 'ask' | 'propose' | 'change' | 'invite' | 'build' | 'promote' | 'see-secrets' | 'see-env';
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
   'model-parsers': 'read' | 'refresh';
@@ -126,6 +126,8 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   },
   project: {
     see: { who: ['owner', 'collaborator'], hidden: true, said: 'Project not found' },
+    message: { who: ['owner', 'collaborator'], hidden: true, said: 'Project not found' },
+    ask: { who: ['owner', 'collaborator'], hidden: true, said: 'Project not found' },
     propose: { who: ['owner'], hidden: false, said: 'Only the owner can propose changes to this project.' },
     change: { who: ['owner'], hidden: false, said: 'Only the owner can change this project.' },
     invite: { who: ['owner'], hidden: false, said: 'Only the owner invites people to this project.' },

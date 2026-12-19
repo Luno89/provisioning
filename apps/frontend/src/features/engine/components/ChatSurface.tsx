@@ -117,7 +117,7 @@ export default function ChatSurface({
       requestAnimationFrame(scrollToBottomInstant);
     },
   });
-  const { activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
+  const { posts, asks, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
   const chatAttachments = composerState.attachments;
   const openPersonaDrawer = () => setShowPersonaDrawer(true);
 
@@ -159,12 +159,14 @@ export default function ChatSurface({
       onAttach={chatAttachments.attach}
       onStop={handleStop}
       isStreaming={streaming}
-      {...(activePack ? { activePack } : {})}
-      onOpenPersonaDrawer={openPersonaDrawer}
-      {...(toolCount !== undefined ? { toolCount } : {})}
-      modelLabel={modelLabel}
-      onOpenModelDrawer={() => setShowModelDrawer(true)}
-      {...(conv.selectedConvId && autoMode.on !== undefined ? { autoMode: { on: autoMode.on, switching: autoMode.switching, onToggle: () => void switchAutoMode(!autoMode.on) } } : {})}
+      {...(writes ? {
+        ...(activePack ? { activePack } : {}),
+        onOpenPersonaDrawer: openPersonaDrawer,
+        ...(toolCount !== undefined ? { toolCount } : {}),
+        modelLabel,
+        onOpenModelDrawer: () => setShowModelDrawer(true),
+        ...(conv.selectedConvId && autoMode.on !== undefined ? { autoMode: { on: autoMode.on, switching: autoMode.switching, onToggle: () => void switchAutoMode(!autoMode.on) } } : {}),
+      } : {})}
       {...(channel ? {
         placeholder: channelPlaceholder(askingKoala),
         channelAsk: { on: askingKoala, onToggle: toggleAskingKoala },
@@ -269,7 +271,7 @@ export default function ChatSurface({
                   <div className="text-center space-y-2 text-slate-400" data-testid="channel-empty">
                     <p className="text-[14px] text-slate-200">This is the project&apos;s channel.</p>
                     <p className="text-[12px]">What happens to the project lands here: previews to look at, releases, trees that finish.</p>
-                    {writes && <p className="text-[12px]">Write here to post a note for the project; start with @koala, or turn on Ask Koala below, to ask Koala.</p>}
+                    {posts && <p className="text-[12px]">Write here to post a note for the project; start with @koala, or turn on Ask Koala below, to ask Koala.</p>}
                   </div>
                 ) : (
                   <ChatHero
@@ -306,7 +308,7 @@ export default function ChatSurface({
                           onOpenDocument={showDocument}
                           {...(channel ? {
                             address: addressOf(msg, idx >= localFrom),
-                            ...(writes && !streaming && msg.at && !msg.runId && idx < localFrom ? { onAskKoala: () => askKoalaAbout(msg) } : {}),
+                            ...(asks && !streaming && msg.at && !msg.runId && idx < localFrom ? { onAskKoala: () => askKoalaAbout(msg) } : {}),
                           } : {})}
                         />
                       )}
@@ -369,7 +371,7 @@ export default function ChatSurface({
             )}
 
             <div className={isConversationEmpty ? 'w-full max-w-3xl mx-auto' : 'max-w-4xl mx-auto pointer-events-auto'}>
-              {writes ? composer : <p className="px-4 py-3 text-center text-[12px] text-slate-400" role="note">Only the project&apos;s owner writes here for now.</p>}
+              {posts && composer}
             </div>
           </div>
         </div>

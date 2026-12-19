@@ -32,7 +32,7 @@ import { PROJECT_REMOVAL_PROGRESS_QUERY, type ProjectRemovalStep } from '../../.
 import { temporalRemovalWorkflows } from '../../../../backend/src/accounts/services/AccountRemovalService'
 import { TreeModelsService, treeAgentsFrom } from '../../../../backend/src/models/services/TreeModelsService'
 import { ModelService } from '../../../../backend/src/models/services/ModelService'
-import { conversationsRouter } from '../../../../backend/src/engine/routes/conversations'
+import { conversationsRouter, type ConversationsRouterDeps } from '../../../../backend/src/engine/routes/conversations'
 import { ConversationTurnService } from '../../../../backend/src/engine/services/ConversationTurnService'
 import { extensionServiceFor } from '../../../../backend/src/engine/services/ExtensionService'
 import { createRunStarter, type WorkflowStarter } from '../../../../backend/src/engine-host/registries/run-starter'
@@ -161,7 +161,7 @@ export interface ProjectsSide {
   root: RootServingPeople
 }
 
-export async function projectsOf(site: Site): Promise<ProjectsSide> {
+export async function projectsOf(site: Site, given: { attachable?: ConversationsRouterDeps['attachable'] } = {}): Promise<ProjectsSide> {
   const { api, db } = site
   const machines = await machinesOf(site)
   const temporal = temporalOnPaper()
@@ -237,6 +237,7 @@ export async function projectsOf(site: Site): Promise<ProjectsSide> {
     workspaces: { conclude: async () => undefined },
     turns,
     binding: conversationBinding(db),
+    ...(given.attachable ? { attachable: given.attachable } : {}),
   }))
   const unreached = {} as never
   const models = new ModelService(db, { getAll: async () => [] } as unknown as AppService, unreached, unreached, { read: async () => undefined }, DATA_KEY)

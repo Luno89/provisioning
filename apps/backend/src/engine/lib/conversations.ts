@@ -1,6 +1,8 @@
 import type { ModelReach } from '@koala/harness-types';
 import { attachmentsText, type MessageAttachment } from './attachments.js';
 import type { Artifact, ChildSteps } from '@koala/agent-engine/procedure';
+import { allowed } from '../../platform/lib/permissions.js';
+import type { Principal } from '../../platform/index.js';
 
 export type MessageAuthor = { kind: 'person'; id: string } | { kind: 'agent'; slug: string } | { kind: 'platform' };
 
@@ -152,6 +154,22 @@ export function heardAs(message: Pick<ConversationMessage, 'role' | 'author' | '
 
 export const peopleIn = (messages: readonly Pick<ConversationMessage, 'author'>[]): string[] =>
   [...new Set(messages.flatMap((message) => (message.author?.kind === 'person' ? [message.author.id] : [])))];
+
+export function withAuthorNames<T extends { messages: ConversationMessage[] }>(conversation: T, viewerId: string, names: Readonly<Record<string, string>>): T & { messages: (ConversationMessage & { authorName?: string })[] } {
+  return {
+    ...conversation,
+    messages: conversation.messages.map((message) => {
+      if (message.author?.kind !== 'person' || message.author.id === viewerId) return message;
+      return { ...message, authorName: names[message.author.id] ?? SOMEONE };
+    }),
+  };
+}
+
+export function conversationReach<C extends Pick<Conversation, 'id' | 'ownerId' | 'projectId'>>(conversations: readonly C[], principal: Principal, id: string, action: 'see' | 'message' | 'ask'): C | undefined {
+  return conversations.find((conversation) => conversation.id === id
+    && (conversation.ownerId === principal.id
+      || (conversation.projectId !== undefined && allowed(principal, action, { kind: 'project', id: conversation.projectId, ownerId: conversation.ownerId }))));
+}
 
 export function chatFraming(chat: { kind: ChatKind; item?: 'story' | 'feature' | undefined }, who: string): string | undefined {
   if (chat.kind === 'channel') {
