@@ -252,15 +252,17 @@ describe('a machine following its install while root\'s database stops answering
       await until(async () => handed[0]);
       const said: string[] = [];
       const watching = new AbortController();
+      const held = await keyToken(own)();
       const following = followInstall({
-        rootUrl: alone.url, token: keyToken(own), fetch, say: (line) => { said.push(line); }, section: (title) => { said.push(`# ${title}`); },
+        rootUrl: alone.url, token: async () => held, fetch, say: (line) => { said.push(line); }, section: (title) => { said.push(`# ${title}`); },
         interrupted: watching.signal, reopening: reopening(20),
       });
       await untilWhile(following, () => (said.includes('# Putting Koala on this machine') ? true : undefined));
       await alone.sides.watched!.close();
       await own.close();
       alone.installs.wake('bo');
-      await until(async () => (said.some((line) => /^The connection to root dropped \(.+\); following again$/.test(line)) ? true : undefined));
+      await untilWhile(following, () => (said.some((line) => /^The connection to root dropped \(.+\); following again$/.test(line)) ? true : undefined));
+      await untilWhile(following, () => (said.some((line) => /^root cannot be reached yet \(.+\); following again$/.test(line)) ? true : undefined));
       watching.abort(new Error('the person stopped watching'));
       expect(await following).toBe('interrupted');
     } finally {
