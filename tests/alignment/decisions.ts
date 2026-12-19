@@ -1423,8 +1423,12 @@ export const DECISIONS: Decision[] = [
     id: 'vulnerabilities-never-block',
     subject: 'Whether known vulnerabilities block ship',
     terms: ['vulnerabilit', 'npm audit'],
-    words: [{ at: '2026-11-09', text: 'thats a guideline it shouldn\'t block anything' }],
-    reading: 'Known vulnerabilities are listed, never a block.',
+    words: [
+      { at: '2026-11-09', text: 'thats a guideline it shouldn\'t block anything' },
+      { at: '2026-12-18T21:24', text: 'is there anything actually fixing the package issues?' },
+      { at: '2026-12-18T21:26', answering: 'A worker takes each one through npm run deps:update, one package per commit, each run through the tiers it reaches; one whose fix needs a major bump or a parent upgrade comes back to you rather than forced.', text: 'Yeah lets do it' },
+    ],
+    reading: 'Known vulnerabilities are listed, never a block. Each fix that is due is taken, one package per commit through the tiers it reaches; one that needs a major bump or a parent upgrade goes to the owner rather than being forced.',
   },
   {
     id: 'flaky-tests-are-flaky-code',

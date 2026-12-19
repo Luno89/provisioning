@@ -106,6 +106,8 @@
   "overrides": {
     "seroval": "1.6.11",
     "decode-uri-component": "$decode-uri-component",
-    "fast-xml-parser": "5.12.0"
+    "fast-xml-parser": "5.12.1",
+    "engine.io": "6.6.13",
+    "terser": "5.51.4"
   }
 }
