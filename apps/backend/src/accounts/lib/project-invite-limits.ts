@@ -1,5 +1,6 @@
 import { inviteExpired } from '../../platform/lib/invite-codes.js';
 import type { InviteMetadata } from '../../platform/index.js';
+import { collaboratorInviteOf } from './project-people.js';
 
 export interface InviteLimits {
   accounts: number;
@@ -17,15 +18,19 @@ export const limitsProblem = (input: { accounts?: unknown; perHour?: unknown }):
   return undefined;
 };
 
+const counts = (invite: InviteMetadata, now: Date): boolean => {
+  if (invite.usedBy) return invite.makesAccount === true;
+  return collaboratorInviteOf(invite) !== undefined && !invite.withdrawnAt && !inviteExpired(invite, now);
+};
+
 export function accountsMadeBy(invites: readonly InviteMetadata[], inviterId: string, now: Date): number {
-  return invites.filter((invite) => invite.createdBy === inviterId && invite.project && invite.makesAccount && (invite.usedBy || !inviteExpired(invite, now))).length;
+  return invites.filter((invite) => invite.createdBy === inviterId && invite.project && counts(invite, now)).length;
 }
 
 export function projectInviteRefusal(
   invites: readonly InviteMetadata[],
   inviter: { id: string; operator: boolean; inviteAccounts?: number | undefined },
   limits: InviteLimits,
-  makesAccount: boolean,
   now: Date,
 ): string | undefined {
   if (inviter.operator) return undefined;
@@ -35,11 +40,10 @@ export function projectInviteRefusal(
     const minutes = Math.max(1, Math.ceil((sent[sent.length - limits.perHour]! + HOUR_MS - now.getTime()) / 60_000));
     return `You have sent ${sent.length} project invites in the last hour, the most an hour allows; try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`;
   }
-  if (!makesAccount) return undefined;
   const allowed = inviter.inviteAccounts ?? limits.accounts;
   const made = accountsMadeBy(invites, inviter.id, now);
   if (made >= allowed) {
-    return `Your project invites have brought ${made} new ${made === 1 ? 'person' : 'people'} to Koala, as many as you may (${allowed}); an admin can raise it, or invite someone who already has an account.`;
+    return `Your project invites have brought ${made} new ${made === 1 ? 'person' : 'people'} to Koala, as many as you may (${allowed}); an admin can raise it, or withdraw an invite still waiting.`;
   }
   return undefined;
 }

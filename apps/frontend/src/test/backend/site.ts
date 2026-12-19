@@ -132,7 +132,7 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
   if (!throughRoot) app.use('/api', auth.requireAuth)
   app.use(express.json({ limit: JSON_LIMITS.signedIn }))
   if (world) world.mount(app, { authService, codeKey: CODE_KEY, devices })
-  app.use('/api/auth', authRouter({ db, authService, auth, devices, codeKey: CODE_KEY, appUrl: origin, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: !asInstance, revocations, passwords, apiClients: new OwnerApiClients(db.instances) }))
+  app.use('/api/auth', authRouter({ db, authService, auth, devices, codeKey: CODE_KEY, appUrl: origin, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: !asInstance, instanceOwnerId: asInstance ? INSTANCE_OWNER : undefined, revocations, passwords, apiClients: new OwnerApiClients(db.instances) }))
   if (!asInstance) app.use('/api/auth/password', passwordRouter({ passwords, devices }))
   refuseWorkOfDeletingProjects(app, db)
   const api = express.Router()

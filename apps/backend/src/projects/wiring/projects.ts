@@ -1,6 +1,7 @@
 import { bindChatWithItsFiles } from '../../files/index.js';
 import type { Server as SocketServer } from 'socket.io';
-import { type Database, type SecretKey, type ProjectMetadata, secretNotice, getTemporalClient, servesTenants, type Principal, type RoleConfig } from '../../platform/index.js';
+import { type Database, type SecretKey, secretNotice, getTemporalClient, servesTenants, type RoleConfig } from '../../platform/index.js';
+import type { ProjectReach } from '../lib/project-reach.js';
 import { usersPrivateOnceGiteaIsUp } from '../services/gitea-start.js';
 import { groveAgentOf, resolveTreeType, renderStarterFiles, versionVars } from '../lib/tree-types.js';
 import { PROJECT_REMOVAL_PROGRESS_QUERY, type ProjectRemovalStep } from '../lib/project-removal.js';
@@ -40,6 +41,8 @@ import { treesRouter } from '../routes/trees.js';
 import { plansRouter } from '../routes/plans.js';
 import { branchesRouter } from '../routes/branches.js';
 import { leavesRouter } from '../routes/leaves.js';
+import { projectPeopleRouter } from '../routes/people.js';
+import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import type { Mounts } from '../../platform/index.js';
 
 const PUSHED_NOTICES: readonly string[] = ['preview-ready'];
@@ -150,7 +153,8 @@ export interface ProjectsWiringDeps {
   workspaceConclusions: Pick<WorkspaceConclusionService, 'conclude'>;
   workspaceRepos: ReturnType<typeof createWorkspaceRepoResolver>;
   concluded: (ownerId: string, conversationId: string | undefined) => void;
-  getOwnedProject: (id: string, principal: Principal) => Promise<ProjectMetadata | undefined>;
+  projectReach: ProjectReach;
+  rootToken: (() => Promise<string>) | undefined;
 }
 
 export interface ProjectsWiring {
@@ -177,14 +181,19 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
     needs: core.restoredNeeds,
   });
   tenant.use('/api/projects', projectsRouter({
-    db, projectRepoService, temporalBridge, getOwnedProject: deps.getOwnedProject,
+    db, projectRepoService, temporalBridge, projectReach: deps.projectReach,
     giteaService: gitea, clusterService: deps.clusters, removal: projectRemoval, channels,
+  }));
+  const { instance } = deps.role;
+  tenant.use('/api/projects', projectPeopleRouter({
+    db,
+    people: instance && deps.rootToken ? new ProjectPeopleAtRoot({ rootUrl: instance.rootUrl, instanceId: instance.id, token: deps.rootToken }) : undefined,
   }));
   tenant.use('/api/items', itemChatsRouter({ items: itemChats }));
   tenant.use('/api/projects', projectChannelRouter({
     channels,
     conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),
-    getOwnedProject: deps.getOwnedProject,
+    projectReach: deps.projectReach,
   }));
 
   const treeModels = new TreeModelsService({ store: db.projects, models: deps.models, agentOf: treeAgentsFrom(deps.registry), machineProblems: new OwnersMachines(db.machines).problems, groups: platformGroups });

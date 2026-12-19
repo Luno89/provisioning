@@ -1,6 +1,7 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import axios from 'axios';
 import { filesRouter, FILE_TYPE_HEADER, shareRouter } from './files.js';
+import { projectReachIn } from '../../projects/index.js';
 import { mountRouter, type Harness, TEST_USER } from '../../platform/routes/test-harness.js';
 import { FileService } from '../services/FileService.js';
 import type { Database } from '../../platform/lib/db-interface.js';
@@ -29,7 +30,7 @@ async function mount(): Promise<{ harness: Harness; objects: () => MemoryObjectS
       shared = files;
       return filesRouter({
         files,
-        getOwnedProject: async (id) => (await db.projects.getProjects()).find((project) => project.id === id && project.ownerId === TEST_USER.id),
+        projectReach: projectReachIn(db.projects),
         getOwnedConversation: async (ownerId, id) => db.engine.getConversation(ownerId, id),
       });
     },

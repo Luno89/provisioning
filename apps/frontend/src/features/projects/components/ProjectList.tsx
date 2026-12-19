@@ -7,11 +7,10 @@ import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '..
 import { joinProjectRows, type ProjectListTree, type ProjectListProject } from '../shared.js'
 import { ProjectCard } from './ProjectCard.js'
 
-export function ProjectList({ onOpenTree, onOpenProject, onNewTree, onNewProject }: {
+export function ProjectList({ onOpenTree, onOpenProject, making }: {
   onOpenTree: (treeId: string) => void
   onOpenProject: (projectId: string) => void
-  onNewTree: () => void
-  onNewProject: () => void
+  making?: { onNewTree: () => void; onNewProject: () => void }
 }) {
   const { data: trees = [], isLoading: treesLoading } = useQuery<ProjectListTree[]>({
     queryKey: groveKeys.trees(),
@@ -42,20 +41,20 @@ export function ProjectList({ onOpenTree, onOpenProject, onNewTree, onNewProject
             Everything Koala is working on, and every repository it builds and deploys.
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        {making && <div className="flex items-center gap-2">
           <button
-            onClick={onNewTree}
+            onClick={making.onNewTree}
             className="bg-[var(--leaf-stem)] hover:bg-[var(--leaf)] text-white px-3.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
           >
             <Plus size={15} /> New Tree
           </button>
           <button
-            onClick={onNewProject}
+            onClick={making.onNewProject}
             className="bg-blue-600 hover:bg-blue-500 text-white px-3.5 py-1.5 rounded-md text-xs font-semibold flex items-center gap-1.5 shadow-sm transition-all"
           >
             <Plus size={15} /> New Project
           </button>
-        </div>
+        </div>}
       </header>
 
       {isLoading ? (

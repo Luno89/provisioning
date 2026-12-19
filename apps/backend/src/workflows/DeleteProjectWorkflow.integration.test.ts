@@ -27,10 +27,17 @@ const quietDeletion = (over: Partial<ProjectDeletionActivities> = {}): ProjectDe
   SweepProjectActivity: async () => ({ open: [], apps: 0, workspaces: 0, secrets: 0 }),
   ...deletedForGood([]),
   ArchiveProjectActivity: async () => ({ keptUntil: '2027-02-19T10:00:00.000Z' }),
+  TellRootProjectDeletedActivity: async () => ({ told: 'root' }),
   ...over,
 });
 
-const nothingFrozen = { AwaitProjectWorkActivity: async () => ({ frozen: [], killed: [], machines: [] }), RestartWorkerActivity: async () => 'restarted' as const };
+const keptOrGone = (seen: string[]): Pick<ProjectDeletionActivities, 'ArchiveProjectActivity' | 'TellRootProjectDeletedActivity'> & ReturnType<typeof deletedForGood> => ({
+  ...deletedForGood(seen),
+  ArchiveProjectActivity: async () => { seen.push('archived'); return { keptUntil: '2027-02-19T10:00:00.000Z' }; },
+  TellRootProjectDeletedActivity: async () => { seen.push('root told'); return { told: 'root' }; },
+});
+
+const nothingFrozen ={ AwaitProjectWorkActivity: async () => ({ frozen: [], killed: [], machines: [] }), RestartWorkerActivity: async () => 'restarted' as const };
 
 async function deleting(activities: ProjectDeletionActivities, projectId: string, mode: 'archive' | 'permanent', ending: (ended: Promise<unknown>) => Promise<void>) {
   const taskQueue = uniqueName(`delete-${projectId}-test`);
@@ -75,8 +82,7 @@ describe('deleting a project for good through Temporal', () => {
         seen.push(`sweep ${passes}`);
         return passes === 1 ? { open: [work('late-run')], apps: 0, workspaces: 1, secrets: 0 } : { open: [], apps: 0, workspaces: 0, secrets: 0 };
       },
-      ...deletedForGood(seen),
-      ArchiveProjectActivity: async () => { seen.push('archived'); return { keptUntil: '2027-02-19T10:00:00.000Z' }; },
+      ...keptOrGone(seen),
     };
     const taskQueue = uniqueName('delete-project-test');
     const worker = await testWorker(temporal.env, { taskQueue, workflows: 'DeleteProjectWorkflow.ts', activities });
@@ -97,7 +103,7 @@ describe('deleting a project for good through Temporal', () => {
       });
     }))));
     expect(seen.filter((step) => !step.startsWith('await ') && !step.startsWith('restart '))).toEqual([
-      'stop', 'webhook', 'apps', 'destroy shop in shop-1a2b3c', 'workspaces', 'secrets',
+      'stop', 'root told', 'webhook', 'apps', 'destroy shop in shop-1a2b3c', 'workspaces', 'secrets',
       'sweep 1', 'sweep 2',
       'repositories', 'files', 'records',
     ]);
@@ -152,13 +158,12 @@ describe('deleting a project for good through Temporal', () => {
       RemoveProjectWorkspacesActivity: async () => { seen.push('workspaces'); return 0; },
       RemoveProjectSecretsActivity: async () => { seen.push('secrets'); return { workspace: false, readers: 0 }; },
       SweepProjectActivity: async () => { seen.push('sweep'); return { open: [], apps: 0, workspaces: 0, secrets: 0 }; },
-      ...deletedForGood(seen),
-      ArchiveProjectActivity: async () => { seen.push('archived'); return { keptUntil: '2027-02-19T10:00:00.000Z' }; },
+      ...keptOrGone(seen),
     };
     const deletions = await deleting(activities, 'p2', 'archive', async (ended) => {
       expect(await ended).toMatchObject({ archived: true, repositories: [], files: 0, records: {} });
     });
-    expect(seen, 'the webhook goes at once, so a push to the kept code builds nothing').toEqual(['stop', 'webhook', 'apps', 'workspaces', 'secrets', 'sweep', 'archived']);
+    expect(seen, 'the people on it lose it before anything else goes, and the webhook goes at once, so a push to the kept code builds nothing').toEqual(['stop', 'root told', 'webhook','apps', 'workspaces', 'secrets', 'sweep', 'archived']);
     expect(latest(deletions)).toMatchObject({ phase: 'archived', keptUntil: '2027-02-19T10:00:00.000Z' });
   });
 

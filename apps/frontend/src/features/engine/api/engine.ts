@@ -98,7 +98,7 @@ export async function dropTask(taskId: string): Promise<void> {
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
- * Mirrors the summary `routes/engine.ts` serves at GET /engine/extensions, which is the authority.
+ * Mirrors the summary apps/backend/src/engine/routes/engine.ts serves at GET /engine/extensions, which is the authority.
  */
 export interface ExtensionSummary {
   id: string

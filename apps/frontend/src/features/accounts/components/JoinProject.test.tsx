@@ -1,0 +1,104 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent } from '@testing-library/react'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { JoinProject } from './JoinProject'
+import * as accountsApi from '../api'
+import { INSTANCE_GO_URL } from '../../instances'
+import { pendingJoin, forgetJoin } from '../lib/pending-join'
+
+vi.mock('../api', async (orig) => ({
+  ...(await orig<typeof accountsApi>()),
+  getInvitation: vi.fn(),
+  joinProject: vi.fn(),
+}))
+
+const ANN_INVITES_BO = { projectName: 'Shop', inviterEmail: 'ann@example.com', email: 'bo@example.com', state: 'open' as const }
+const BO = { id: 'bo', email: 'bo@example.com' }
+
+const renderJoin = (props: Partial<Parameters<typeof JoinProject>[0]> = {}) => {
+  const onSignIn = vi.fn()
+  const onSignOut = vi.fn()
+  render(
+    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+      <JoinProject code="abc" user={null} onSignIn={onSignIn} onSignOut={onSignOut} {...props} />
+    </QueryClientProvider>,
+  )
+  return { onSignIn, onSignOut }
+}
+
+describe('joining a project at root, from the emailed link', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    forgetJoin()
+  })
+
+  it('lets the invited address join after making its account with the invite, which spent it, and opens the project', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue({ ...ANN_INVITES_BO, state: 'used' })
+    vi.mocked(accountsApi.joinProject).mockResolvedValue({ instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop' })
+    renderJoin({ user: BO })
+    fireEvent.click(await screen.findByRole('button', { name: 'Join' }))
+    expect((await screen.findByRole('link', { name: 'Open Shop' })).getAttribute('href')).toBe(`${INSTANCE_GO_URL}?project=p1`)
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('names the project and who invited them, and to someone signed out offers to sign in or make their account, keeping the invite for after', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue(ANN_INVITES_BO)
+    const { onSignIn } = renderJoin()
+    expect(await screen.findByText('Join Shop')).toBeDefined()
+    expect(screen.getByText('ann@example.com invited bo@example.com to work on it with them.')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign in or make your account' }))
+    expect(onSignIn).toHaveBeenCalled()
+    expect(pendingJoin()).toEqual({ code: 'abc', email: 'bo@example.com' })
+  })
+
+  it('joins someone signed in as the invited address, then opens the project on its owner\'s Koala', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue(ANN_INVITES_BO)
+    vi.mocked(accountsApi.joinProject).mockResolvedValue({ instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop' })
+    renderJoin({ user: BO })
+    fireEvent.click(await screen.findByRole('button', { name: 'Join' }))
+    const open = await screen.findByRole('link', { name: 'Open Shop' })
+    expect(open.getAttribute('href')).toBe(`${INSTANCE_GO_URL}?project=p1`)
+    expect(accountsApi.joinProject).toHaveBeenCalledWith('abc')
+  })
+
+  it('tells someone signed in as another address whom the invite is for, and offers to sign out', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue(ANN_INVITES_BO)
+    const { onSignOut } = renderJoin({ user: { id: 'cy', email: 'cy@example.com' } })
+    expect(await screen.findByText('This invite is for bo@example.com, and you are signed in as cy@example.com.')).toBeDefined()
+    expect(screen.queryByRole('button', { name: 'Join' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }))
+    expect(onSignOut).toHaveBeenCalled()
+  })
+
+  it('says an invite was used, expired or withdrawn, and to ask whoever sent it for a new one', async () => {
+    for (const [state, said, viewer] of [
+      ['used', 'This invite has already been used; ask whoever sent it for a new one. The projects you are on are on your home page.', null],
+      ['used', 'This invite has already been used; ask whoever sent it for a new one. The projects you are on are on your home page.', { id: 'cy', email: 'cy@example.com' }],
+      ['expired', 'This invite has expired; ask whoever sent it for a new one.', BO],
+      ['withdrawn', 'This invite was withdrawn; ask whoever sent it for a new one.', BO],
+    ] as const) {
+      vi.mocked(accountsApi.getInvitation).mockResolvedValue({ ...ANN_INVITES_BO, state })
+      const { unmount } = render(
+        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+          <JoinProject code={state} user={viewer} onSignIn={vi.fn()} onSignOut={vi.fn()} />
+        </QueryClientProvider>,
+      )
+      expect((await screen.findByRole('alert')).textContent).toBe(said)
+      unmount()
+    }
+  })
+
+  it('says root\'s refusal of the join, and that there is no such invite', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue(ANN_INVITES_BO)
+    vi.mocked(accountsApi.joinProject).mockRejectedValue(Object.assign(new Error('x'), { isAxiosError: true, response: { status: 410, data: { error: 'This invite has already been used; ask whoever sent it for a new one' } } }))
+    renderJoin({ user: BO })
+    fireEvent.click(await screen.findByRole('button', { name: 'Join' }))
+    expect((await screen.findByRole('alert')).textContent).toBe('This invite has already been used; ask whoever sent it for a new one')
+  })
+
+  it('says there is no such invite', async () => {
+    vi.mocked(accountsApi.getInvitation).mockRejectedValue(Object.assign(new Error('x'), { isAxiosError: true, response: { status: 404, data: { error: 'There is no such invite' } } }))
+    renderJoin({ user: BO })
+    expect((await screen.findByRole('alert')).textContent).toBe('There is no such invite')
+  })
+})

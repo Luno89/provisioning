@@ -1,11 +1,12 @@
 import { Router, type Request } from 'express';
-import { asyncRoute, fieldsOf, ownedBy } from '../../platform/index.js';
+import { asyncRoute, fieldsOf, principalFrom } from '../../platform/index.js';
+import { groveSeenBy } from '../lib/grove-view.js';
 import type { GroveDeletionService } from '../services/GroveDeletionService.js';
 import type { GroveOrderService } from '../services/GroveOrderService.js';
 import type { ProjectsStore } from '../store.js';
 
 export interface BranchesRouterDeps {
-  db: Pick<ProjectsStore, 'getBranches'>;
+  db: Pick<ProjectsStore, 'getTrees' | 'getBranches'>;
   deletion: Pick<GroveDeletionService, 'deleteBranch'>;
   order: Pick<GroveOrderService, 'orderStories'>;
 }
@@ -19,7 +20,7 @@ export function branchesRouter(deps: BranchesRouterDeps): Router {
   const router = Router();
 
   router.get('/', asyncRoute(async (req, res) => {
-    const branches = ownedBy(await deps.db.getBranches(), userOf(req).id);
+    const { branches } = groveSeenBy(principalFrom(req), { trees: await deps.db.getTrees(), branches: await deps.db.getBranches(), leaves: [] });
     res.json([...branches].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
   }));
 

@@ -26,6 +26,7 @@ export const E2E_STEPS: GateStep[] = [
   { name: 'the mechanics checks', script: 'test:checks-live' },
   { name: 'v1 in a browser: signed in through root, this machine and its GPUs, vLLM and then TabbyAPI on NVIDIA or Radiance on AMD deployed through the wizard and chatted with', script: 'test:v1-live' },
   { name: 'an Odoo release cut over and rolled back, its story played by a scripted model', script: 'test:odoo-release-live' },
+  { name: 'a person invited to a project makes their account at root, is signed in to the owner\'s Koala for that project alone, and is cut off when removed', script: 'test:collaborators-live' },
 ];
 
 export const LAYER_STEPS: GateStep[] = [

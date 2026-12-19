@@ -2,20 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { principalOf } from '../../platform/lib/permissions.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { ProjectInviteLimitsService } from './ProjectInviteLimitsService.js';
+import { inviteLimitsWorld, SHOP as shop } from '../testing/invite-limits-world.js';
 
-const now = new Date('2026-10-26T12:00:00.000Z');
-
-async function setUp() {
-  const db = memoryDatabase();
-  for (const user of [
-    { id: 'ann', email: 'ann@example.com' },
-    { id: 'root-admin', email: 'admin@example.com', roles: ['operator' as const] },
-    { id: 'space-1', email: 'space-1@checks', space: { person: 'ann', checkRunId: 'c', scenarioId: 's', models: 'borrowed' as const, world: {} } },
-  ]) await db.accounts.saveUser({ twoFactorEnabled: false, createdAt: 't', emailVerified: true, ...user });
-  await db.accounts.saveInvite({ id: 'i1', codeHash: 'h1', createdBy: 'ann', createdAt: '2026-10-26T11:00:00.000Z', expiresAt: '2026-11-09T11:00:00.000Z', email: 'cy@example.com', project: { name: 'Shop', role: 'client', join: 'j' }, makesAccount: true });
-  await db.accounts.saveInvite({ id: 'i2', codeHash: 'h2', createdBy: 'ann', createdAt: '2026-10-26T11:00:00.000Z', expiresAt: '2026-11-09T11:00:00.000Z', email: 'bo@example.com', project: { name: 'Shop', role: 'client', join: 'k' }, makesAccount: false });
-  return { db, service: new ProjectInviteLimitsService({ store: db.accounts, principalFor: (user) => principalOf(user, { role: 'root' }), now: () => now }) };
-}
+const setUp = () => inviteLimitsWorld(memoryDatabase());
 
 describe('how many people a person\'s project invites may bring to Koala', () => {
   it('starts at ten accounts and twenty invites an hour, and lists everyone but admins and check spaces with what their invites made', async () => {
@@ -26,7 +15,7 @@ describe('how many people a person\'s project invites may bring to Koala', () =>
 
   it('counts only the invites still open, and shows a person\'s own allowance beside what they made', async () => {
     const { db, service } = await setUp();
-    await db.accounts.saveInvite({ id: 'i3', codeHash: 'h3', createdBy: 'ann', createdAt: '2026-10-01T00:00:00.000Z', expiresAt: '2026-10-15T00:00:00.000Z', email: 'old@example.com', project: { name: 'Shop', role: 'client', join: 'l' }, makesAccount: true });
+    await db.accounts.saveInvite({ id: 'i3', codeHash: 'h3', createdBy: 'ann', createdAt: '2026-10-01T00:00:00.000Z', expiresAt: '2026-10-15T00:00:00.000Z', email: 'old@example.com', project: shop });
     await service.setOwn('ann', 4);
     expect((await service.overview()).people).toEqual([{ id: 'ann', email: 'ann@example.com', made: 1, own: 4 }]);
   });

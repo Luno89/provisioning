@@ -7,5 +7,5 @@ export const signedInShell = (): void => {
   vi.mocked(listClusters).mockResolvedValue([])
   vi.mocked(listDeployments).mockResolvedValue([])
   vi.mocked(listProviders).mockResolvedValue([])
-  vi.mocked(getMe).mockResolvedValue({ id: 'u1', email: 'u@example.com' })
+  vi.mocked(getMe).mockResolvedValue({ id: 'u1', email: 'u@example.com', permissions: { use: true } })
 }

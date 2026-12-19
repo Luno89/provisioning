@@ -1,8 +1,10 @@
+import { afterAll } from 'vitest'
 import type { Client, WorkflowHandle } from '@temporalio/client'
+import { projectPeopleRouter } from '../../../../backend/src/projects/routes/people'
+import { rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
 import { WorkflowNotFoundError } from '@temporalio/common'
-import type { Principal } from '../../../../backend/src/platform/lib/permissions'
-import { authorize } from '../../../../backend/src/platform/lib/permissions'
 import type { ProjectMetadata } from '../../../../backend/src/platform/lib/types'
+import { projectReachIn, type ProjectReach } from '../../../../backend/src/projects/lib/project-reach'
 import type { Site } from './site'
 import { DATA_KEY, machinesOf, type Machines } from './machines'
 import { outsideThisTier } from './outside'
@@ -155,7 +157,8 @@ export interface ProjectsSide {
   registry: ReturnType<typeof createStoredAgentRegistry>
   agents: ReturnType<typeof directoryFromDatabase>
   channels: ProjectChannelService
-  getOwnedProject: (id: string, principal: Principal) => Promise<ProjectMetadata | undefined>
+  projectReach: ProjectReach
+  root: RootServingPeople
 }
 
 export async function projectsOf(site: Site): Promise<ProjectsSide> {
@@ -184,10 +187,7 @@ export async function projectsOf(site: Site): Promise<ProjectsSide> {
     binding: conversationBinding(db),
     machines: (ownerId, choice) => machines.machines.choiceProblem(ownerId, choice),
   })
-  const getOwnedProject = async (id: string, principal: Principal) => {
-    const project = (await db.projects.getProjects()).find((p) => p.id === id)
-    return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined
-  }
+  const projectReach = projectReachIn(db.projects)
   const channels = new ProjectChannelService({
     conversation: (ownerId, id) => db.engine.getConversation(ownerId, id),
     save: (conversation) => db.engine.saveConversation(conversation),
@@ -219,12 +219,15 @@ export async function projectsOf(site: Site): Promise<ProjectsSide> {
     needs: outsideThisTier<RestoredNeeds>('Gitea and Infisical'),
   })
   const projectRepos = outsideThisTier<ProjectRepoService>('Gitea')
-  api.use('/projects', projectsRouter({ db, projectRepoService: projectRepos, temporalBridge: bridge, getOwnedProject, giteaService: gitea, clusterService: clusters, removal, channels }))
+  api.use('/projects', projectsRouter({ db, projectRepoService: projectRepos, temporalBridge: bridge, projectReach, giteaService: gitea, clusterService: clusters, removal, channels }))
   api.use('/items', itemChatsRouter({ items: itemChats }))
+  const root = await rootServingPeople()
+  afterAll(() => root.close())
+  api.use('/projects', projectPeopleRouter({ db, people: root.koala() }))
   api.use('/projects', projectChannelRouter({
     channels,
     conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),
-    getOwnedProject,
+    projectReach,
   }))
   api.use('/conversations', conversationsRouter({
     db,
@@ -271,7 +274,7 @@ export async function projectsOf(site: Site): Promise<ProjectsSide> {
     ownNamespaces: ownNamespacesFrom(db.infrastructure),
   }))
   api.use('/secret-requests', secretRequestsRouter({ secrets: new SecretRequestService({ store: db.projects, vault: outsideThisTier('Infisical') }) }))
-  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, getOwnedProject }
+  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, projectReach, root }
 }
 
 export interface ReleasesSide {
@@ -314,7 +317,7 @@ export function releasesOf(site: Site, side: ProjectsSide): ReleasesSide {
         await db.infrastructure.saveDeploymentInfo(mode === 'local' ? { id: deploymentId, localExposureUrl: `http://${deploymentId}.localhost` } : { id: deploymentId, publicExposureUrl: `https://${deploymentId}.koala.test` })
       },
     }),
-    getOwnedProject: side.getOwnedProject,
+    projectReach: side.projectReach,
   }))
   const customizations = new CustomizationsService({
     projects: () => db.projects.getProjects(),
@@ -329,7 +332,7 @@ export function releasesOf(site: Site, side: ProjectsSide): ReleasesSide {
     savePlan: (proposal) => db.projects.savePlanProposal(proposal),
     treeTypeOf: async (project) => (await treeTypeOfProject(db.projects, project))?.id ?? ODOO_TREE_TYPE,
   })
-  api.use('/projects', customizationsRouter({ customizations, getOwnedProject: side.getOwnedProject, channelOf: async (project) => (await side.channels.ensure(project))?.id }))
+  api.use('/projects', customizationsRouter({ customizations, projectReach: side.projectReach, channelOf: async (project) => (await side.channels.ensure(project))?.id }))
   const imports = new ClientImportService({
     projects: () => db.projects.getProjects(),
     saveProject: (patch) => db.projects.saveProjectInfo(patch),
@@ -343,7 +346,7 @@ export function releasesOf(site: Site, side: ProjectsSide): ReleasesSide {
     latestBuild: async (project) => latestBuildOf(await db.releases.getPipelineRuns(), project.id),
     releases,
   })
-  api.use('/projects', clientImportRouter({ imports, getOwnedProject: side.getOwnedProject }))
-  api.use('/projects', releasesRouter({ releases, getOwnedProject: side.getOwnedProject, signIns: () => { throw new Error('a project\'s sign-ins are read from Infisical, which the integration tier never reaches') } }))
+  api.use('/projects', clientImportRouter({ imports, projectReach: side.projectReach }))
+  api.use('/projects', releasesRouter({ releases, projectReach: side.projectReach, signIns: () => { throw new Error('a project\'s sign-ins are read from Infisical, which the integration tier never reaches') } }))
   return { exposed }
 }

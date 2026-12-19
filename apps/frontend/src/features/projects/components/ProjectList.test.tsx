@@ -22,8 +22,7 @@ function renderList(handlers: Partial<Parameters<typeof ProjectList>[0]> = {}) {
       <ProjectList
         onOpenTree={vi.fn()}
         onOpenProject={vi.fn()}
-        onNewTree={vi.fn()}
-        onNewProject={vi.fn()}
+        making={{ onNewTree: vi.fn(), onNewProject: vi.fn() }}
         {...handlers}
       />
     </QueryClientProvider>,
@@ -78,11 +77,20 @@ describe('ProjectList', () => {
     const onNewTree = vi.fn()
     const onNewProject = vi.fn()
 
-    renderList({ onNewTree, onNewProject })
+    renderList({ making: { onNewTree, onNewProject } })
     fireEvent.click(screen.getByText('New Tree'))
     fireEvent.click(screen.getByText('New Project'))
 
     expect(onNewTree).toHaveBeenCalled()
     expect(onNewProject).toHaveBeenCalled()
+  })
+
+  it('offers to make nothing to someone who may only work on the projects listed', () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([])
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={qc}><ProjectList onOpenTree={vi.fn()} onOpenProject={vi.fn()} /></QueryClientProvider>)
+    expect(screen.queryByText('New Tree')).toBeNull()
+    expect(screen.queryByText('New Project')).toBeNull()
   })
 })

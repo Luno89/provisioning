@@ -1,12 +1,13 @@
 import { Router, type Request } from 'express';
-import { asyncRoute, fieldsOf, ownedBy, trimmedText } from '../../platform/index.js';
+import { asyncRoute, fieldsOf, ownedBy, principalFrom, trimmedText } from '../../platform/index.js';
+import { groveSeenBy } from '../lib/grove-view.js';
 import type { Leaf } from '../lib/leaves.js';
 import type { ProjectsStore } from '../store.js';
 import type { GroveRunService } from '../services/GroveRunService.js';
 import type { GroveDeletionService } from '../services/GroveDeletionService.js';
 
 export interface LeavesRouterDeps {
-  db: Pick<ProjectsStore, 'getLeaves'>;
+  db: Pick<ProjectsStore, 'getTrees' | 'getBranches' | 'getLeaves'>;
   runs: Pick<GroveRunService, 'retryLeaf' | 'cancelLeaf' | 'settleClaim'>;
   deletion: Pick<GroveDeletionService, 'deleteLeaf'>;
 }
@@ -23,7 +24,7 @@ export function leavesRouter(deps: LeavesRouterDeps): Router {
     ownedBy(await deps.db.getLeaves(), userOf(req).id).find((leaf) => leaf.id === idOf(req));
 
   router.get('/', asyncRoute(async (req, res) => {
-    const leaves = ownedBy(await deps.db.getLeaves(), userOf(req).id);
+    const { leaves } = groveSeenBy(principalFrom(req), { trees: await deps.db.getTrees(), branches: await deps.db.getBranches(), leaves: await deps.db.getLeaves() });
     const branchId = req.query.branchId;
     res.json(typeof branchId === 'string' ? leaves.filter((leaf) => leaf.branchId === branchId) : leaves);
   }));

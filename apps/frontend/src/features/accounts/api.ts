@@ -1,4 +1,5 @@
 import { api } from '../../api/client'
+import type { Invitation, Joined, ProjectsOn } from './types'
 import { apiPath } from '@koala/engine-core/url-path'
 import type { SessionListed, Invite, MintedInvite, MyRemovalProgress, PasswordReset, PersonEntry, ProjectInviteLimits, ProjectInvitePerson, Proof, RemovalPreview, RemovalStarted, RemovalState, TwoFactorChange, TwoFactorSaved } from './types'
 
@@ -72,3 +73,17 @@ export const sendConfirmCode = (): Promise<void> =>
 
 export const saveTwoFactor = (change: TwoFactorChange, proof: Proof): Promise<TwoFactorSaved> =>
   api.post<TwoFactorSaved>('/auth/2fa/settings', { ...change, ...proof }).then((r) => r.data)
+
+export const joinKeys = {
+  invitation: (code: string) => ['people', 'invitation', code] as const,
+  projectsOn: () => ['people', 'projects-on'] as const,
+}
+
+export const getInvitation = (code: string): Promise<Invitation> =>
+  api.get<Invitation>(apiPath`/people/invitation/${code}`).then((r) => r.data)
+
+export const joinProject = (code: string): Promise<Joined> =>
+  api.post<Joined>('/people/join', { code }).then((r) => r.data)
+
+export const listProjectsOn = (): Promise<ProjectsOn> =>
+  api.get<ProjectsOn>('/people/projects').then((r) => r.data)

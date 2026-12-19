@@ -92,6 +92,9 @@ export const providerSignInUrl = (resume: InteractionPath, id: string, invite?: 
 export const confirmAgainUrl = (next: string): string =>
   `${SITE_BASE}/api/auth/oidc/start?${new URLSearchParams({ confirm: '1', next }).toString()}`
 
+export const projectsOnPlace = (): Promise<string | null> =>
+  api.get<{ url: string | null }>('/auth/projects-on').then((r) => r.data.url)
+
 export const accountRemovalPlace =(): Promise<string | null> =>
   api.get<{ url: string | null }>('/auth/account-removal').then((r) => r.data.url)
 

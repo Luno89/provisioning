@@ -11,7 +11,7 @@ import {
   machineClientMetadata, metricsClientMetadata, refusedClientOf, tokenRefusalLine, webSessionVouches, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
-import type { LocalAgentDeviceMetadata } from '../../platform/index.js';
+import type { LocalAgentDeviceMetadata, ProjectMember } from '../../platform/index.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceReach } from './InstanceReach.js';
 import { isBuiltInPkceExempt, ownerClaimsForAppType } from '../../infrastructure/index.js';
@@ -132,6 +132,12 @@ export class RootProvider {
     }
     if (indicator !== runResourceOf((client as KoalaClient).clientId)) throw new errors.InvalidTarget('root serves no such resource');
     return { audience: indicator, scope: RUN_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: RUN_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
+  }
+
+  private async projectsAt(client: { clientId: string }, accountId: string): Promise<string[]> {
+    const kind = kindOf(client);
+    if (kind.kind !== 'instance' || kind.owner === accountId) return [];
+    return (await this.store.accounts.projectMembers({ personId: accountId })).filter((member) => member.instanceId === client.clientId).map((member) => member.projectId);
   }
 
   private async liveSignIn(accountId: string, clientId: string): Promise<boolean> {
@@ -372,7 +378,8 @@ export class RootProvider {
       findAccount: async (ctx, sub) => {
         const user = await this.store.accounts.getUserById(sub);
         if (!user || user.removal) return undefined;
-        const client = ctx.oidc.client ? kindOf(ctx.oidc.client) : undefined;
+        const asking = ctx.oidc.client;
+        const client = asking ? kindOf(asking) : undefined;
         const display = user.email.split('@')[0] || user.email;
         return {
           accountId: sub,
@@ -384,7 +391,7 @@ export class RootProvider {
               email_verified: user.emailVerified !== false,
               name: display,
               preferred_username: user.email,
-              ...(client ? { [KOALA_CLAIMS]: claimsFor(user, client) } : {}),
+              ...(client && asking ? { [KOALA_CLAIMS]: claimsFor(user, client, await this.projectsAt(asking, sub)) } : {}),
               ...extra,
             };
           },
@@ -469,7 +476,7 @@ export class RootProvider {
         const client = ctx.oidc.client;
         if (!accountId || !client) return undefined;
         const kind = kindOf(client);
-        if (signInRefusal(kind, accountId)) return undefined;
+        if (signInRefusal(kind, accountId, await this.projectsAt(client, accountId))) return undefined;
         const existing = ctx.oidc.result?.consent?.grantId || ctx.oidc.session?.grantIdFor(client.clientId);
         const grant = (existing ? await this.provider.Grant.find(existing) : undefined) ?? new this.provider.Grant({ clientId: client.clientId, accountId });
         grant.addOIDCScope(kind.kind === 'app-sso' ? appSsoScope : signInScope);
@@ -500,7 +507,7 @@ export class RootProvider {
 
   private async resultFor(details: Awaited<ReturnType<Provider['interactionDetails']>>, accountId: string, signedInAt?: number | undefined): Promise<{ result: InteractionResults; merge: boolean }> {
     const client = await this.provider.Client.find(String(details.params.client_id ?? ''));
-    const refusal = client ? signInRefusal(kindOf(client), accountId) : 'root does not know what is asking you to sign in';
+    const refusal = client ? signInRefusal(kindOf(client), accountId, await this.projectsAt(client, accountId)) : 'root does not know what is asking you to sign in';
     if (refusal) return { result: { error: 'access_denied', error_description: refusal }, merge: false };
     if (details.prompt.name === 'login') return { result: { login: { accountId, ...(signedInAt === undefined ? {} : { ts: signedInAt }) } }, merge: false };
     const grant = (details.grantId ? await this.provider.Grant.find(details.grantId) : undefined) ?? new this.provider.Grant({ clientId: client!.clientId, accountId });
@@ -687,20 +694,30 @@ export class RootProvider {
     await this.store.instances.deleteOwnerApiClients(event.personId);
     const clientIds = await this.store.instances.oidcForgetAccount(event.personId, event.kept?.rootSid);
     const own = (await this.store.instances.getInstances(event.personId)).filter((instance) => instance.signIn).map((instance) => instance.id);
-    for (const clientId of new Set([...clientIds, ...own])) {
-      const client = await this.registration(clientId);
-      if (!client) continue;
-      const delivery: LogoutDelivery = {
-        id: crypto.randomUUID(),
-        clientId,
-        url: String(clientMetadata(client).backchannel_logout_uri),
-        subject: event.personId,
-        revokedAt: event.at,
-        why: event.because,
-      };
-      await this.store.instances.enqueueLogout(delivery);
-    }
+    const joined = (await this.store.accounts.projectMembers({ personId: event.personId })).map((member) => member.instanceId);
+    for (const clientId of new Set([...clientIds, ...own, ...joined])) await this.enqueueLogout(clientId, event.personId, event.at, event.because);
     void this.deliverAndSchedule();
+  }
+
+  async removedFromProject(member: ProjectMember, at: string): Promise<void> {
+    const left = !(await this.store.accounts.projectMembers({ personId: member.personId })).some((held) => held.instanceId === member.instanceId);
+    await this.enqueueLogout(member.instanceId, member.personId, at, 'removed-from-project', member.projectId, left);
+    void this.deliverAndSchedule();
+  }
+
+  private async enqueueLogout(clientId: string, subject: string, revokedAt: string, why: AccessRevoked['because'], projectId?: string, left = false): Promise<void> {
+    const client = await this.registration(clientId);
+    if (!client) return;
+    await this.store.instances.enqueueLogout({
+      id: crypto.randomUUID(),
+      clientId,
+      url: String(clientMetadata(client).backchannel_logout_uri),
+      subject,
+      revokedAt,
+      why,
+      ...(projectId ? { projectId } : {}),
+      ...(left ? { left: true as const } : {}),
+    });
   }
 
   keepDelivering(again: Reopening = reopening()): void {
@@ -727,7 +744,7 @@ export class RootProvider {
   }
 
   async logoutToken(delivery: LogoutDelivery): Promise<string> {
-    const claims = logoutClaims(this.settings.issuer, delivery.clientId, { subject: delivery.subject, at: delivery.revokedAt, why: delivery.why }, Math.floor(this.now() / 1000));
+    const claims = logoutClaims(this.settings.issuer, delivery.clientId, { subject: delivery.subject, at: delivery.revokedAt, why: delivery.why, projectId: delivery.projectId, left: delivery.left }, Math.floor(this.now() / 1000));
     return new SignJWT({ ...claims })
       .setProtectedHeader({ alg: SIGNING_ALG, typ: LOGOUT_TYP, kid: this.settings.signing.kid })
       .sign(this.settings.signing.privateKey);

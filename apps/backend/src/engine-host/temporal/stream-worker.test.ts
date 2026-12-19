@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { createTurnLogBus, notifyProjectDeletion, notifyTurnLog, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, createTurnLogBus, GROVE_CHANGED, notifyConversationMessage, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, projectRoom, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
 import { PROJECT_DELETION } from '../../projects/index.js';
 import type { EngineEvent } from '@koala/agent-engine';
 import type { TurnLogEntry } from '../../engine/lib/turn-log.js';
@@ -14,11 +14,46 @@ const rooms = () => {
 afterEach(() => { vi.useRealTimers(); });
 
 describe('telling browsers where a project\'s deletion stands', () => {
-  it('sends it to its owner\'s browsers only', () => {
+  it('sends it to its owner\'s browsers and to those of the people on the project, and nobody else', () => {
     const { io, sent } = rooms();
     const event = { projectId: 'p1', progress: { seq: 1, phase: 'deleting' as const, work: [], parts: {} } };
     notifyProjectDeletion(io)('u1', event);
-    expect(sent).toEqual([{ room: userRoom('u1'), channel: PROJECT_DELETION, payload: event }]);
+    expect(sent).toEqual([
+      { room: userRoom('u1'), channel: PROJECT_DELETION, payload: event },
+      { room: projectRoom('p1'), channel: PROJECT_DELETION, payload: event },
+    ]);
+  });
+});
+
+describe('telling the owner\'s browsers that who is on their projects changed', () => {
+  it('tells the owner alone, never the people on the project', () => {
+    const { io, sent } = rooms();
+    notifyPeopleChanged(io)('u1');
+    expect(sent).toEqual([{ room: userRoom('u1'), channel: PROJECT_PEOPLE_CHANGED, payload: {} }]);
+  });
+});
+
+describe('telling browsers that a conversation has a new message', () => {
+  it('tells the owner\'s browsers, and those of the people on the project when it is the project\'s', () => {
+    const { io, sent } = rooms();
+    notifyConversationMessage(io)('u1', 'channel-p1', 'p1');
+    notifyConversationMessage(io)('u1', 'private');
+    expect(sent).toEqual([
+      { room: userRoom('u1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'channel-p1' } },
+      { room: projectRoom('p1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'channel-p1' } },
+      { room: userRoom('u1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'private' } },
+    ]);
+  });
+});
+
+describe('telling browsers that an owner\'s trees changed', () => {
+  it('tells the owner\'s browsers and those of the people on the owner\'s projects', () => {
+    const { io, sent } = rooms();
+    notifyGroveChanged(io)('u1');
+    expect(sent).toEqual([
+      { room: userRoom('u1'), channel: GROVE_CHANGED, payload: {} },
+      { room: collaboratorsRoom('u1'), channel: GROVE_CHANGED, payload: {} },
+    ]);
   });
 });
 

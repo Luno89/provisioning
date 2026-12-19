@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach } from 'vitest';
 import axios from 'axios';
 import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test-harness.js';
-import { authorize, type Principal } from '../../platform/lib/permissions.js';
+import { projectReachIn } from '../../projects/index.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import type { DeploymentMetadata } from '../../platform/lib/types.js';
 import { ProjectAppService } from '../services/ProjectAppService.js';
@@ -10,10 +10,7 @@ import { projectAppRouter } from './project-app.js';
 let h: Harness | undefined;
 afterEach(async () => { await h?.close(); h = undefined; });
 
-const ownedProject = (db: Database) => async (id: string, principal: Principal) => {
-  const project = (await db.projects.getProjects()).find((entry) => entry.id === id);
-  return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined;
-};
+const ownedProject = (db: Database) => projectReachIn(db.projects);
 
 const exposedAt = (mode: 'local' | 'public'): Partial<DeploymentMetadata> => (mode === 'local'
   ? { localExposureUrl: 'http://shop.localhost:8000' }
@@ -31,7 +28,7 @@ const mount = async () => {
           await db.infrastructure.saveDeploymentInfo({ id: deploymentId, ...exposedAt(mode) });
         },
       }),
-      getOwnedProject: ownedProject(db),
+      projectReach: ownedProject(db),
     }),
   });
   await h.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', createdAt: 'then' });

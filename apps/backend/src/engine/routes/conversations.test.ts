@@ -28,7 +28,7 @@ const mount = (drop: readonly (keyof ConversationsRouterDeps)[] = []) => routesI
     ownedProjects: async (userId) => (await db.projects.getProjects()).filter((project) => project.ownerId === userId),
     workspaces,
     turns,
-    posted: (ownerId, conversationId) => { posted.push(`${ownerId}/${conversationId}`); },
+    posted: (ownerId, conversationId, projectId) => { posted.push(`${ownerId}/${conversationId}${projectId ? ` in ${projectId}` : ''}`); },
     binding: async () => binding,
     attachable: async (ownerId, fileId) => attachable[`${ownerId}:${fileId}`],
     };
@@ -79,6 +79,20 @@ describe('creating, listing and reading conversations', () => {
 
 });
 
+describe('a project\'s conversations, for someone the owner put on the project', () => {
+  it('opens the project\'s channel and its threads, and none of the owner\'s other chats or another project\'s', async () => {
+    await app.db.engine.saveConversation(chat({ id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1' }));
+    await app.db.engine.saveConversation(chat({ id: 'thread-p1', ownerId: 'ann', projectId: 'p1' }));
+    await app.db.engine.saveConversation(chat({ id: 'private', ownerId: 'ann' }));
+    await app.db.engine.saveConversation(chat({ id: 'channel-p2', ownerId: 'ann', kind: 'channel', projectId: 'p2' }));
+    app.setUser({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] });
+    expect(await app.get('/api/conversations/channel-p1')).toMatchObject({ status: 200, data: { id: 'channel-p1', ownerId: 'ann' } });
+    expect(await app.get('/api/conversations/thread-p1')).toMatchObject({ status: 200, data: { id: 'thread-p1' } });
+    expect((await app.get('/api/conversations/private')).status).toBe(404);
+    expect((await app.get('/api/conversations/channel-p2')).status).toBe(404);
+  });
+});
+
 describe('a conversation bound to something', () => {
   it('binds to a tree the person owns, and refuses one they do not', async () => {
     await app.db.projects.saveTree({ id: 'mine', ownerId: TEST_USER.id, name: 'Mine', type: 'software', projectIds: [], createdAt: 'a', updatedAt: 'a' });
@@ -105,10 +119,10 @@ describe('a conversation bound to something', () => {
 
 describe('posting in a channel', () => {
   it('posts a message the person wrote, tells the process it landed, and answers 201', async () => {
-    await app.db.engine.saveConversation(chat({ kind: 'channel' }));
+    await app.db.engine.saveConversation(chat({ kind: 'channel', projectId: 'p1' }));
     const sent = await app.post<{ message: { content: string } }>('/api/conversations/c1/messages', { content: 'ship it' });
     expect(sent).toMatchObject({ status: 201, data: { message: { content: 'ship it' } } });
-    expect(posted).toEqual([`${TEST_USER.id}/c1`]);
+    expect(posted).toEqual([`${TEST_USER.id}/c1 in p1`]);
     expect((await app.db.engine.getConversation(TEST_USER.id, 'c1'))?.messages).toHaveLength(1);
   });
 

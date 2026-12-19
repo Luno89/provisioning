@@ -10,14 +10,16 @@ import { testPayloadBlobs } from '../../platform/lib/test-database.js';
 import type { Database } from '../../platform/index.js';
 import { generateIdentityKey, identityKeysFrom } from '../../instances/lib/identity-token.js';
 import { machineAccessAt, machineAccessCheckedAt } from '../../instances/testing/registration-code.js';
+import { testKeys } from '../../platform/testing/keys.js';
+
+const BROWSER_KEYS = testKeys('browser-sockets');
 
 type SocketAuth = SocketsWiringDeps['auth'];
 
-export function socketAuth(over: { signedIn?: (cookie: string | undefined) => Awaited<ReturnType<SocketAuth['sessionOf']>>; principalFor?: SocketAuth['principalFor'] } = {}): SocketAuth {
+export function socketAuth(over: { signedIn?: (cookie: string | undefined) => Awaited<ReturnType<SocketAuth['sessionOf']>> } = {}): SocketAuth {
   return {
     sessionOf: async (req) => over.signedIn?.(req.headers.cookie),
     sessionHandle: (_req, _res, next) => { next(); },
-    principalFor: over.principalFor ?? (() => { throw new Error('nobody signs in to these sockets'); }),
   };
 }
 
@@ -47,6 +49,24 @@ export async function servedAgentSockets(given: Omit<Parameters<typeof agentSock
       await new Promise<void>((done) => server.close(() => done()));
     },
   };
+}
+
+export async function servedBrowserSockets(
+  db: Parameters<typeof agentSockets>[0]['db'] & Pick<Database, 'machines'>,
+  signedIn: (cookie: string | undefined) => Awaited<ReturnType<SocketAuth['sessionOf']>>,
+  ownerId: string,
+  closers: Array<() => Promise<void> | void>,
+): Promise<{ io: SocketServer; url: string }> {
+  const served = await servedAgentSockets({
+    db, payloadKey: BROWSER_KEYS.payload, dataKey: BROWSER_KEYS.data,
+    role: { role: 'instance', instance: { id: 'inst-1', ownerId, rootUrl: 'http://root.test' } },
+    auth: socketAuth({ signedIn }),
+    machines: onlineMachines(db.machines),
+    clusters: { access: {}, getById: async () => undefined } as never,
+    apps: { getById: async () => undefined } as never,
+  });
+  closers.push(served.close);
+  return { io: served.io, url: served.url };
 }
 
 export interface AgentAccess {

@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
@@ -9,21 +9,29 @@ import * as deploymentsApi from '../features/infrastructure/api/deployments';
 import * as credentialsApi from '../features/infrastructure/api/credentials';
 import * as authApi from '../features/platform/api';
 import * as identityApi from '../features/instances/api/identity';
+import * as accountsApi from '../features/accounts/api';
+import { forgetJoin, pendingJoin, rememberJoin } from '../features/accounts/lib/pending-join';
 import * as instancesApi from '../features/instances/api/instances';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
 import { INSTANCE_GO_URL } from '../features/instances';
 import { replacedLocation } from '../test/location';
+import { router } from './router';
 import { signedInShell } from '../test/signed-in';
 
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof clustersApi>, 'listClusters'));
 vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
 vi.mock('../features/infrastructure/api/credentials', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof credentialsApi>, 'listProviders'));
 vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'signInPlace'));
-vi.mock('../features/instances/api/identity', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof identityApi>, 'getMyInstance'));
+vi.mock('../features/accounts/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof accountsApi>, 'getInvitation', 'joinProject', 'listProjectsOn'));
+vi.mock('../features/instances/api/identity',async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof identityApi>, 'getMyInstance'));
 vi.mock('../features/instances/api/instances', async (importOriginal) => ({
   ...(await importOriginal<typeof instancesApi>()),
   useMySetup: vi.fn(() => ({ data: null, isPending: false })),
 }));
+
+beforeEach(() => {
+  vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [] });
+});
 
 const show = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -102,6 +110,36 @@ describe('an owner held back from their Koala', () => {
     vi.mocked(instancesApi.useMySetup).mockRestore();
   });
 
+  it('shows someone with no Koala the projects they are on first, with adding a machine below', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }] });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+    show();
+    const open = await screen.findByRole('link', { name: 'Open Shop' });
+    expect(open.compareDocumentPosition(await screen.findByTestId('add-a-machine')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps someone with a Koala of their own at root to see the projects they are on, and sends them on from anywhere else', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }] });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false });
+    show();
+    act(() => { router.history.push('/projects-on'); });
+    expect(await screen.findByRole('link', { name: 'Open Shop' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Your own Koala' }).getAttribute('href')).toBe(INSTANCE_GO_URL);
+    expect(assign).not.toHaveBeenCalled();
+    act(() => { router.history.push('/'); });
+  });
+
+  it('takes someone back to a kept invite once they are signed in, and joins them there', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue({ projectName: 'Shop', inviterEmail: 'ann@example.com', email: 'u@example.com', state: 'open' });
+    vi.mocked(accountsApi.joinProject).mockResolvedValue({ instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop' });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+    rememberJoin({ code: 'abc', email: 'u@example.com' });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Join' }));
+    expect(await screen.findByRole('link', { name: 'Open Shop' })).toBeInTheDocument();
+    expect(pendingJoin()).toBeUndefined();
+  });
+
   it('says their Koala is not answering, and sends them on as soon as root reaches it again', async () => {
     const since = '2026-10-29T10:00:00.000Z';
     const watched = (reachable: boolean) => ({ data: { watch: { notifyWhenUnreachable: true, reach: { reachable, ...(reachable ? {} : { unreachableSince: since }) } } }, isPending: false }) as never;
@@ -167,6 +205,28 @@ describe('where a signed-out person goes', () => {
     show();
     await waitFor(() => expect(assign).toHaveBeenCalledWith(START));
     expect(screen.queryByRole('button', { name: /^sign in$/i })).toBeNull();
+  });
+
+  it('shows an emailed invite to someone signed out, goes nowhere by itself, and keeps the invite for the sign-up root resumes', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue({ projectName: 'Shop', inviterEmail: 'ann@example.com', email: 'bo@example.com', state: 'open' });
+    const page = show();
+    act(() => { router.history.push('/join?code=abc'); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in or make your account' }));
+    expect(assign).toHaveBeenCalledWith(START);
+    expect(assign).toHaveBeenCalledTimes(1);
+    expect(pendingJoin()).toEqual({ code: 'abc', email: 'bo@example.com' });
+    act(() => { router.history.push('/'); });
+    page.unmount();
+    forgetJoin();
+  });
+
+  it('fills the sign-up root resumes with the invite kept for it', async () => {
+    rememberJoin({ code: 'abc', email: 'bo@example.com' });
+    window.history.replaceState({}, '', `/?resume=${encodeURIComponent('/oidc/interaction/u1')}`);
+    show();
+    expect(await screen.findByDisplayValue('abc')).toBeInTheDocument();
+    expect(screen.getByDisplayValue('bo@example.com')).toBeInTheDocument();
+    forgetJoin();
   });
 
   it('says where sign-in could not be found rather than showing a form with nowhere to go', async () => {
@@ -252,6 +312,36 @@ describe('signing out of a Koala', () => {
     await vi.mocked(authApi.getMe).mock.results.at(-1)?.value;
     expect(screen.getByRole('button', { name: 'Log Out' })).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe('a collaborator on the owner\'s Koala', () => {
+  beforeEach(() => {
+    signedInShell();
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use: false } });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+  });
+
+  it('lands on the projects they are on from anywhere else, and reads nothing that is only the owner\'s', async () => {
+    show();
+    act(() => { router.history.push('/infrastructure'); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects'));
+    expect(await screen.findByText('/infrastructure is only for this Koala\'s owner; here are the projects you are on.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Infrastructure/ })).toBeNull();
+    expect(clustersApi.listClusters).not.toHaveBeenCalled();
+    expect(deploymentsApi.listDeployments).not.toHaveBeenCalled();
+    expect(credentialsApi.listProviders).not.toHaveBeenCalled();
+    act(() => { router.history.push('/projects/tree/t1'); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/tree/t1'));
+    act(() => { router.history.push('/'); });
+  });
+
+  it('lands on the projects from the front page without being told anything was refused', async () => {
+    useShellStore.setState({ notifications: [] });
+    show();
+    act(() => { router.history.push('/'); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects'));
+    expect(useShellStore.getState().notifications).toEqual([]);
   });
 });
 

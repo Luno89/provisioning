@@ -123,3 +123,27 @@ export interface SessionListed {
   device: string | null
   signedInAt: number | null
 }
+
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `Invitation` and `Joined` in apps/backend/src/accounts/services/ProjectPeople.ts and the `projects` that
+ * GET /api/people/projects answers in apps/backend/src/accounts/routes/people.ts; join.integration.test.ts holds them equal.
+ */
+export interface Invitation {
+  projectName: string
+  inviterEmail: string
+  email: string
+  state: 'open' | 'used' | 'expired' | 'withdrawn' | 'hub'
+}
+
+export interface Joined {
+  instanceId: string
+  projectId: string
+  projectName: string
+}
+
+export type ProjectOn = { instanceId: string; projectId: string; name: string; ownerEmail: string } & ({ open: true } | { open: false; offlineSince?: string })
+
+export interface ProjectsOn {
+  projects: ProjectOn[]
+}

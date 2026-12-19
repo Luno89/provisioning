@@ -35,7 +35,7 @@ export interface RootAuthWorld {
   signedIn(id: string): Promise<SignedInAtRoot>;
 }
 
-export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partial<Pick<AuthDeps, 'publicUrl' | 'setupCode' | 'bearer'>> & { revocations?: AccessRevocations | undefined; signing?: IdentityKeyPair | undefined; instanceReach?: InstanceReach | undefined }): RootAuthWorld {
+export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partial<Pick<AuthDeps, 'publicUrl' | 'setupCode' | 'bearer' | 'peopleChanged'>> & { revocations?: AccessRevocations | undefined; signing?: IdentityKeyPair | undefined; instanceReach?: InstanceReach | undefined }): RootAuthWorld {
   const publicUrl = deps.publicUrl ?? 'http://localhost:3001';
   const revocations = deps.revocations ?? new AccessRevocations();
   const sessions = browserSessionsFor('root', publicUrl, { store: db.platform, secret: ROOT_SESSIONS });
@@ -52,7 +52,7 @@ export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partia
     return injectedFetch(own)(url, init);
   };
   const signIn = rootWebSignInFor({ publicUrl, webKeys, keys: { data: ROOT_DATA }, db, revocations, reach, sessions, dependency: { failed: () => undefined } });
-  const auth = createAuth({ db, publicUrl, role: 'root', open: deps.open, setupCode: deps.setupCode, bearer: deps.bearer, throughRoot: { sessions, signIn }, revocations });
+  const auth = createAuth({ db, publicUrl, role: 'root', open: deps.open, setupCode: deps.setupCode, bearer: deps.bearer, throughRoot: { sessions, signIn }, revocations, peopleChanged: deps.peopleChanged ?? (() => undefined) });
 
   const mount = (app: express.Express, accounts: Partial<Omit<InteractionRouterDeps, 'interactions'>> = {}): void => {
     const authService = accounts.authService ?? new AuthService(db, { codeKey: ROOT_DATA });

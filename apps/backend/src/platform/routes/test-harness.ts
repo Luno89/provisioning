@@ -4,10 +4,15 @@ import axios from 'axios';
 import { emptiedEachTime, testDatabase } from '../lib/test-database.js';
 import type { Database } from '../lib/db-interface.js';
 import { errorResponder } from '../middleware/async-route.js';
-import { principalOf, type ClaimSettings } from '../lib/permissions.js';
+import { principalOf, type ClaimSettings, type Principal } from '../lib/permissions.js';
 import type { UserMetadata } from '../lib/types.js';
 
-export type HarnessUser = Pick<UserMetadata, 'id' | 'email'> & Partial<UserMetadata>;
+export type HarnessUser = Pick<UserMetadata, 'id' | 'email'> & Partial<UserMetadata> & { collaboratesOn?: readonly string[] };
+
+const harnessPrincipal = (user: HarnessUser, settings: ClaimSettings): Principal => {
+  const principal = principalOf(user, settings);
+  return { ...principal, claims: [...principal.claims, ...(user.collaboratesOn ?? []).map((project) => ({ role: 'collaborator' as const, project }))] };
+};
 
 export const TEST_USER: HarnessUser = { id: 'test-user', email: 'test@example.com' };
 
@@ -34,7 +39,7 @@ export async function harnessApp(opts: HarnessOptions, db: Database, user: (req:
     const current = user(req);
     if (!current) return opts.open ? next() : res.status(401).json({ error: 'Session missing' });
     (req as unknown as { user: HarnessUser }).user = current;
-    (req as unknown as { principal: ReturnType<typeof principalOf> }).principal = principalOf(current, opts.claims ?? { role: 'root' });
+    (req as unknown as { principal: Principal }).principal = harnessPrincipal(current, opts.claims ?? { role: 'root' });
     next();
   });
   app.use(opts.prefix, await opts.router(db));

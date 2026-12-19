@@ -1,0 +1,49 @@
+import http from 'node:http';
+import type { AddressInfo } from 'node:net';
+import express from 'express';
+import { mock } from 'vitest-mock-extended';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { peopleAtRoot, type PeopleAtRoot } from '../../accounts/testing/project-people.js';
+import { instancesRouter } from '../../instances/routes/instances.js';
+import type { InstanceService } from '../../instances/services/InstanceService.js';
+import type { Database } from '../../platform/index.js';
+import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
+
+export const KOALA_ID = 'inst-ann';
+const SERVICE_TOKEN = 'service-token';
+
+export interface RootServingPeople {
+  url: string;
+  db: Database;
+  sent: PeopleAtRoot['sent'];
+  people: PeopleAtRoot['people'];
+  ownerIs(owner: { id: string; email: string }): Promise<void>;
+  koala(): ProjectPeopleAtRoot;
+  close(): Promise<void>;
+}
+
+export async function rootServingPeople(owner?: { id: string; email: string }): Promise<RootServingPeople> {
+  const db = memoryDatabase();
+  const { people, sent } = peopleAtRoot(db);
+  const instances = mock<Pick<InstanceService, 'ownerOf'>>();
+  const ownerIs = async (who: { id: string; email: string }): Promise<void> => {
+    await db.accounts.saveUser({ ...who, twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    instances.ownerOf.calledWith(KOALA_ID, SERVICE_TOKEN).mockResolvedValue({ ok: true, value: { ownerId: who.id } });
+  };
+  if (owner) await ownerIs(owner);
+  const app = express();
+  app.use(express.json());
+  app.use('/api/instances', instancesRouter({ instances: instances as never, chart: async () => '', people }));
+  const server = http.createServer(app);
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  return {
+    url,
+    db,
+    sent,
+    people,
+    ownerIs,
+    koala: () => new ProjectPeopleAtRoot({ rootUrl: url, instanceId: KOALA_ID, token: async () => SERVICE_TOKEN }),
+    close: () => new Promise<void>((done) => { server.close(() => done()); }),
+  };
+}

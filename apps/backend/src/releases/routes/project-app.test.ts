@@ -1,21 +1,33 @@
 import { describe, expect, it } from 'vitest';
-import { any, mock } from 'vitest-mock-extended';
+import { mock } from 'vitest-mock-extended';
 import type { ProjectMetadata } from '../../platform/lib/types.js';
 import type { ProjectApp } from '../lib/project-app.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
+import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
+import { projectReachIn } from '../../projects/index.js';
+import { ANNS_SHOP, collaboratorOn } from '../../projects/testing/collaborator.js';
 import { projectAppRouter, type ProjectAppRouterDeps } from './project-app.js';
 
-const project = { id: 'p1', name: 'Shop' } as ProjectMetadata;
+const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id } as ProjectMetadata;
 const app: ProjectApp = { id: 'd1', name: 'Shop', status: 'running', local: {}, public: {} };
 
-async function setUp() {
+async function setUp(user: HarnessUser = TEST_USER) {
   const apps = mock<ProjectAppRouterDeps['apps']>();
-  const deps = mock<ProjectAppRouterDeps>({ apps });
-  deps.getOwnedProject.calledWith('p1', any()).mockResolvedValue(project);
-  deps.getOwnedProject.calledWith('p2', any()).mockResolvedValue(undefined);
-  const routes = await routesInProcess({ prefix: '/', router: () => projectAppRouter(deps) });
+  const deps = mock<ProjectAppRouterDeps>({ apps, projectReach: projectReachIn({ getProjects: async () => [project, ANNS_SHOP] }) });
+  const routes = await routesInProcess({ prefix: '/', router: () => projectAppRouter(deps), user });
   return { apps, routes };
 }
+
+describe('a project\'s app for someone the owner put on the project', () => {
+  it('stays the owner\'s: it is neither shown to them nor opened by them', async () => {
+    const { apps, routes } = await setUp(collaboratorOn(ANNS_SHOP.id));
+    const refused = { status: 403, data: { error: 'Only the owner can change this project.' } };
+    expect(await routes.get('/p-ann/app')).toMatchObject(refused);
+    expect(await routes.post('/p-ann/app/open', { mode: 'public' })).toMatchObject(refused);
+    expect(apps.app).not.toHaveBeenCalled();
+    expect(apps.open).not.toHaveBeenCalled();
+  });
+});
 
 describe('a project\'s app', () => {
   it('says where it is, and null before it has one', async () => {

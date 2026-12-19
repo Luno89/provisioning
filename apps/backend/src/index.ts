@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, QUEUES, reportingFetch } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, projectsOnly, QUEUES, reportingFetch } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -19,7 +19,7 @@ import helmet from 'helmet';
 import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor, countedAgainst,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,
   TEMPORAL_JWKS_PATH, temporalTls, temporalTlsProblem, temporalKeysRouter, readinessRouter,
-  authorize, claimSettingsFrom, type Principal, createDatabase, sharedPayloadBlobs, type Database, migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects, decryptValue,
+  claimSettingsFrom, createDatabase, sharedPayloadBlobs, type Database, migrateLegacyOwnership, operatorsFromAdmins, ownUnownedProjects, decryptValue,
   AccessRevocations, browserSessionsFor, SessionSockets, signsInThroughRoot, servesTenants, holdsAccounts, MailService, telemetrySettings, firstAdminSetup, inClusterSlices, runOnce, fenceRecordsDropped,
   backendSettingsFrom, connectTemporalAs, isOff, keepPayloadsIn, SettingsError, type BackendSettings } from './platform/index.js';
 import { startTelemetry } from '@koala/engine-core/telemetry-sdk';
@@ -45,6 +45,7 @@ import { wireActions } from './engine/wiring/actions.js';
 import { PRUNE_FIRST_DELAY_MS, PRUNE_INTERVAL_MS } from './engine-host/sandboxes/prune-images.js';
 import { onKoalasCluster } from './engine-host/sandboxes/kube.js';
 import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellation.js';
+import { notifyPeopleChanged, PROJECT_PEOPLE_CHANGED } from './engine-host/temporal/stream-worker.js';
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
 import { type AppOAuthClients, type AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, OwnerApiClients, START_PATH } from './instances/index.js';
@@ -59,7 +60,7 @@ import {
 } from './infrastructure/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
-import { GiteaService, pushToBuild } from './projects/index.js';
+import { COLLABORATOR_REACHES, GiteaService, projectReachIn, pushToBuild } from './projects/index.js';
 
 import { seedAll } from './scripts/seed-all.js';
 import { collectorEndpoint, collectorSink, freeCpuThrough, NotificationService, PushService, vapidKeysFrom, vapidSubject, webPushSend } from './monitoring/index.js';
@@ -185,6 +186,8 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const gitModuleService = new GitModuleService(db);
   const instanceSide = new InstanceSide(role, { edge: settings.instance?.edge ?? { off: `${role.role} runs no edge; an instance does` }, unreachableAfterMs: settings.tests.unreachableAfterMs }, rootToken);
   instanceSide.watchRoot((ownerId, message) => push.toPerson(ownerId, message), dependencies);
+  const koalaOwner = role.instance?.ownerId;
+  if (koalaOwner) instanceSide.hear(PROJECT_PEOPLE_CHANGED, () => notifyPeopleChanged(io)(koalaOwner));
   const instanceReporter = role.role === 'instance' && role.instance && rootToken
     ? new InstanceReporter({ root: { url: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken } })
     : undefined;
@@ -358,11 +361,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
 
   const setup = settings.root ? firstAdminSetup({ setupCode: settings.root.setupCode, production }, (await db.accounts.getUsers()).length === 0) : undefined;
   if (setup?.say) console.log(`🔑 ${setup.say}`);
-  const auth = createAuth({ db, publicUrl: PUBLIC_URL, role: role.role, open: openRoutesOf(role.role), instanceOwnerId: claimSettings.instanceOwnerId, setupCode: setup?.code, throughRoot: { sessions: browserSessions, signIn: rootSignIn }, ...(signsInThroughRoot(role.role) ? {} : { revocations }), bearer: signsInThroughRoot(role.role) ? runBearersFor(rootSignIn, db, claimSettings) : undefined });
+  const auth = createAuth({ db, publicUrl: PUBLIC_URL, role: role.role, open: openRoutesOf(role.role), instanceOwnerId: claimSettings.instanceOwnerId, setupCode: setup?.code, throughRoot: { sessions: browserSessions, signIn: rootSignIn }, ...(signsInThroughRoot(role.role) ? {} : { revocations, peopleChanged: (change: { instanceId: string }) => late.instances?.tellInstance?.(change.instanceId, PROJECT_PEOPLE_CHANGED) }), bearer: signsInThroughRoot(role.role) ? runBearersFor(rootSignIn, db, claimSettings) : undefined });
   const devices = devicesFor({ auth, store: db.accounts, authService, place: { holdsAccounts: holdsAccounts(role) }, ...(holdsAccounts(role) ? { revocations } : {}) });
   const { requireOperator } = auth;
 
   app.use('/api', auth.requireAuth);
+  if (role.instance) app.use('/api', projectsOnly(COLLABORATOR_REACHES, role.instance.ownerId));
   const jsonParsers = { signedIn: express.json({ limit: JSON_LIMITS.signedIn }), signedOut: express.json({ limit: JSON_LIMITS.signedOut }) };
   app.use((req, res, next) => jsonParsers[jsonLimitFor(req.path, Boolean((req as { user?: unknown }).user))](req, res, next));
   refuseWorkOfDeletingProjects(tenant, db);
@@ -382,7 +386,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   for (const problem of [...signInWith.problems, ...(signInReturn.problem ? [signInReturn.problem] : [])]) console.warn(`[sign-in] ${problem}`);
   const signInProviders = new SignInProviders({ providers: signInWith.providers, publicUrl: PUBLIC_URL, returnUrl: signInReturn.url, accounts: authService });
   app.use('/api/auth', authRouter({
-    db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: holdsAccounts(role), revocations,
+    db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, start: START_PATH, interactionPath: INTERACTION_PATH, accounts: holdsAccounts(role), instanceOwnerId: claimSettings.instanceOwnerId, revocations,
     providers: signInProviders, passwords, apiClients: new OwnerApiClients(db.instances),
   }));
   const interactions = rootProvider ? interactionRouter({ db, authService, auth, devices, codeKey: keys.data, appUrl: APP_URL, interactions: rootProvider, providers: signInProviders }) : undefined;
@@ -434,16 +438,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     modelsChanged: engine.modelsChanged,
   });
 
-  const getOwnedProject = async (id: string, principal: Principal) => {
-    const project = (await db.projects.getProjects()).find((p) => p.id === id);
-    return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined;
-  };
+  const projectReach = projectReachIn(db.projects);
 
-  const files = instanceFiles ? wireFiles({ tenant, db, files: instanceFiles, projectRepos: projectRepoService, gitea: giteaService, getOwnedProject }) : undefined;
+  const files = instanceFiles ? wireFiles({ tenant, db, files: instanceFiles, projectRepos: projectRepoService, gitea: giteaService, projectReach }) : undefined;
   const releases = wireReleases({
     tenant, db, database: { mongo: settings.mongo, dataKey: keys.data }, io, gitea: giteaService, infisical: infisicalService, clusters: clusterService, projectRepos: projectRepoService, temporalBridge, dependencies,
     runs: engineRuns, notices, postNotice, secrets: projectSecrets, agents: agentDirectory, registry: engineRegistry,
-    exposure: appExposureService, channels, getOwnedProject,
+    exposure: appExposureService, channels, projectReach,
   });
   const { odooReleases, releaseSettings, customizations } = releases;
   signInFollowing.followWith({ deployments: db.infrastructure, signIn: appSignIn, releases: odooReleases, configs: temporalBridge });
@@ -506,7 +507,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { treeModels, groveRuns } = wireProjects({
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
     temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
-    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, getOwnedProject,
+    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken,
   });
   const { egress } = await wireActions({
     tenant, db, role, egressKey: keys.egress, temporalBridge, monitoring, releaseSettings,

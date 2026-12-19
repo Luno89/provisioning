@@ -7,7 +7,7 @@ import { ProjectList } from './ProjectList.js'
 import { ProjectDeletions } from './ProjectDeletions.js'
 import { DeletedProjects } from './DeletedProjects.js'
 import { RestoredNotice } from './RestoredNotice.js'
-import { parseHash, formatHash } from '../../platform'
+import { parseHash, formatHash, useCan } from '../../platform'
 import { pageOf, type ProjectPage } from '../hooks/useRouteSync.js'
 import { useChatPanel } from '../hooks/useChatPanel.js'
 
@@ -68,6 +68,9 @@ interface Cluster {
   name: string
 }
 
+const OWNERS_TABS = [['board', 'Board'], ['releases', 'Releases'], ['files', 'Files'], ['settings', 'Settings']] as const
+const COLLABORATORS_TABS = OWNERS_TABS.filter(([id]) => id === 'board' || id === 'files')
+
 function useSafeProjectsRoute() {
   const router = useRouter({ warn: false });
 
@@ -113,6 +116,7 @@ export function Projects({ clusters }: {
   clusters: Cluster[]
 }) {
   const { params: routerParams, navigate } = useSafeProjectsRoute()
+  const uses = useCan()('use')
 
   const getActiveOpen = (): Open | null => {
     if (routerParams?.treeId) {
@@ -191,6 +195,9 @@ export function Projects({ clusters }: {
 
   if (open) {
     const scope = open.kind === 'tree' ? { treeId: open.id } : { projectId: open.id }
+    const tabs = uses ? OWNERS_TABS : COLLABORATORS_TABS
+    const page = tabs.some(([id]) => id === open.page) ? open.page : undefined
+    const refusedTab = open.page && !page ? OWNERS_TABS.find(([id]) => id === open.page)?.[1] : undefined
     return (
       <div className="h-full min-h-0 flex flex-col p-3">
         <div className="shrink-0 flex items-center gap-4 mb-3">
@@ -201,8 +208,8 @@ export function Projects({ clusters }: {
             <ChevronLeft size={14} /> Back to Projects
           </button>
           <div role="tablist" aria-label="Project view" className="flex rounded-md border border-[var(--bark-700)] overflow-hidden text-[12px]">
-            {([['board', 'Board'], ['releases', 'Releases'], ['files', 'Files'], ['settings', 'Settings']] as const).map(([id, label]) => {
-              const on = id === 'board' ? !open.page : open.page === id
+            {tabs.map(([id, label]) => {
+              const on = id === 'board' ? !page : page === id
               return (
                 <button
                   key={id}
@@ -219,15 +226,20 @@ export function Projects({ clusters }: {
           </div>
         </div>
         <ProjectDeletions />
+        {refusedTab && (
+          <div role="status" className="shrink-0 mb-3 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
+            {refusedTab} are only for this project&apos;s owner; here are its board and files.
+          </div>
+        )}
         {open.kind === 'project' && <RestoredNotice projectId={open.id} />}
         <WorkspaceErrorBoundary onBack={closeEntity}>
           <Suspense fallback={<div className="text-slate-400 text-sm py-10 text-center">Loading…</div>}>
-            <ProjectStrip key={`strip-${open.kind}-${open.id}`} {...scope} {...(!open.page ? { channel: { open: chat.open, onToggle: chat.toggle } } : {})} />
-            {open.page === 'settings' ? (
+            <ProjectStrip key={`strip-${open.kind}-${open.id}`} {...scope} {...(!page ? { channel: { open: chat.open, onToggle: chat.toggle } } : {})} />
+            {page === 'settings' ? (
               <ProjectSettings key={`settings-${open.kind}-${open.id}`} {...scope} onDeleted={closeEntity} />
-            ) : open.page === 'releases' ? (
+            ) : page === 'releases' ? (
               <ProjectReleases key={`releases-${open.kind}-${open.id}`} {...scope} />
-            ) : open.page === 'files' ? (
+            ) : page === 'files' ? (
               <ProjectFiles key={`files-${open.kind}-${open.id}`} {...scope} />
             ) : (
               <ProjectBoard
@@ -251,10 +263,9 @@ export function Projects({ clusters }: {
       <ProjectList
         onOpenTree={(id) => openEntity({ kind: 'tree', id })}
         onOpenProject={(id) => openEntity({ kind: 'project', id })}
-        onNewTree={() => setShowNewTree(true)}
-        onNewProject={() => setShowNewProject(true)}
+        {...(uses ? { making: { onNewTree: () => setShowNewTree(true), onNewProject: () => setShowNewProject(true) } } : {})}
       />
-      <DeletedProjects onOpenProject={(id) => openEntity({ kind: 'project', id })} />
+      {uses && <DeletedProjects onOpenProject={(id) => openEntity({ kind: 'project', id })} />}
 
       {showNewTree && (
         <NewTreeDialog

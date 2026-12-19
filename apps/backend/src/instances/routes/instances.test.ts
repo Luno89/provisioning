@@ -11,6 +11,8 @@ import { instancesRouter } from './instances.js';
 import type { Outcome } from '../services/InstanceService.js';
 import type { DependencyWatch } from '../services/DependencyWatch.js';
 import type { InstanceMailLimit } from '../services/InstanceMailLimit.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { peopleAtRoot } from '../../accounts/testing/project-people.js';
 
 type Instances = Parameters<typeof instancesRouter>[0]['instances'];
 
@@ -391,6 +393,43 @@ describe('app OAuth clients on root', () => {
 
     appClients.getAppClientForInstance.mockResolvedValue(undefined);
     expect((await (await on(router)).put(`${prefix}/app-clients/missing/hosts`, { hosts: ['https://odoo.bo.koala.app'] }, { headers: asInstance })).status).toBe(404);
+  });
+});
+
+describe('an instance asking root about the people on one of its projects', () => {
+  const peopleRoute = () => {
+    const db = memoryDatabase();
+    const atRoot = peopleAtRoot(db);
+    const { sent } = atRoot;
+    const { instances, router } = route({ people: atRoot.people });
+    instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'ann' }));
+    instances.ownerOf.calledWith('inst-1', 'wrong').mockResolvedValue(no(401, 'unknown instance or credential'));
+    return { db, router, sent };
+  };
+
+  it('invites by email for its owner, lists who waits, withdraws an invite and removes a person, as itself only', async () => {
+    const { db, router, sent } = peopleRoute();
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    const client = await on(router);
+    const invited = await client.post(`${prefix}/projects/p1/people`, { email: 'bo@example.com', projectName: 'Shop' }, { headers: asInstance });
+    const invitedTo = expect.objectContaining({ email: 'bo@example.com' }) as unknown;
+    expect([invited.status, invited.data]).toEqual([201, expect.objectContaining({ emailed: true, invite: invitedTo })]);
+    expect(sent.map((mail) => mail.to)).toEqual(['bo@example.com']);
+    const listed = await client.get(`${prefix}/projects/p1/people`, { headers: asInstance });
+    expect(listed.data).toEqual({ members: [], invites: [expect.objectContaining({ email: 'bo@example.com' })] });
+    expect((await client.post(`${prefix}/projects/p1/people`, { email: 'cy@example.com' }, { headers: asInstance })).status).toBe(400);
+    expect((await client.get(`${prefix}/projects/p1/people`, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
+    const inviteId = (invited.data as { invite: { id: string } }).invite.id;
+    expect((await client.delete(`${prefix}/projects/p1/invites/${inviteId}`, { headers: asInstance })).status).toBe(200);
+    expect((await client.delete(`${prefix}/projects/p1/invites/${inviteId}`, { headers: asInstance })).status).toBe(404);
+    expect((await client.delete(`${prefix}/projects/p1/people/bo`, { headers: asInstance })).status).toBe(404);
+    expect((await client.post(`${prefix}/projects/p1/deleted`, {}, { headers: asInstance })).data).toEqual({ removed: 0 });
+  });
+
+  it('says root keeps no people when it holds no accounts', async () => {
+    const { instances, router } = route();
+    instances.ownerOf.mockResolvedValue(ok({ ownerId: 'ann' }));
+    expect((await (await on(router)).get(`${prefix}/projects/p1/people`, { headers: asInstance })).status).toBe(404);
   });
 });
 

@@ -4,12 +4,13 @@ import { existsSync } from 'node:fs';
 import { Readable } from 'node:stream';
 import type { Socket } from 'socket.io';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { any, matches, mock } from 'vitest-mock-extended';
+import { matches, mock } from 'vitest-mock-extended';
 import { registerDevice, unregisterDevice } from '../../machines/lib/local-agent-registry.js';
 import { anyOf } from '../../platform/lib/test-matchers.js';
 import type { ProjectMetadata } from '../../platform/lib/types.js';
 import { GiteaConflictError } from '../../projects/services/GiteaService.js';
-import { TEST_USER } from '../../platform/routes/test-harness.js';
+import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
+import { projectReachIn } from '../../projects/index.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
 import { DROP_TYPE, dropBody, type DroppedFile } from '../lib/drops.js';
 import { projectFilesRouter, type ProjectFilesRouterDeps } from './project-files.js';
@@ -20,18 +21,38 @@ const inFolder = { ...deviceProject, id: 'proj-folder', executionTarget: { kind:
 const bare = { id: 'proj-bare', name: 'bare', ownerId: TEST_USER.id, appType: 'gitapp' } as ProjectMetadata;
 const ownerless = { id: 'proj-ownerless', name: 'ownerless', appType: 'gitapp' } as ProjectMetadata;
 
-async function setUp() {
+const annsRepo = { ...repoProject, id: 'proj-ann', giteaOwner: 'ann', giteaRepo: 'shop', ownerId: 'ann' } as ProjectMetadata;
+
+async function setUp(user: HarnessUser = TEST_USER) {
   const projectRepoService = mock<ProjectFilesRouterDeps['projectRepoService']>();
   const giteaService = mock<ProjectFilesRouterDeps['giteaService']>();
   const drops = mock<ProjectFilesRouterDeps['drops']>();
   const storyDrops = mock<ProjectFilesRouterDeps['storyDrops']>();
-  const deps = mock<ProjectFilesRouterDeps>({ projectRepoService, giteaService, drops, storyDrops });
-  for (const project of [repoProject, deviceProject, inFolder, bare, ownerless]) deps.getOwnedProject.calledWith(project.id, any()).mockResolvedValue(project);
-  deps.getOwnedProject.calledWith('ghost', any()).mockResolvedValue(undefined);
+  const projectReach = projectReachIn({ getProjects: async () => [repoProject, deviceProject, inFolder, bare, ownerless, annsRepo] });
+  const deps = mock<ProjectFilesRouterDeps>({ projectRepoService, giteaService, drops, storyDrops, projectReach });
   projectRepoService.editorCredential.calledWith(TEST_USER.id).mockResolvedValue({ token: 'tok-1', username: 'acme' });
-  const routes = await routesInProcess({ prefix: '/', router: () => projectFilesRouter(deps) });
+  projectRepoService.editorCredential.calledWith('ann').mockResolvedValue({ token: 'tok-ann', username: 'ann' });
+  const routes = await routesInProcess({ prefix: '/', router: () => projectFilesRouter(deps), user });
   return { projectRepoService, giteaService, drops, storyDrops, routes };
 }
+
+describe('a project\'s repository for someone the owner put on it', () => {
+  it('is listed and read with the owner\'s credential, and never written by them', async () => {
+    const { giteaService, drops, routes } = await setUp({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['proj-ann'] });
+    giteaService.listDirectory.calledWith('tok-ann', 'ann', 'shop', '', undefined).mockResolvedValue([{ name: 'README.md', path: 'README.md', type: 'file' }] as never);
+    giteaService.getFileContent.calledWith('tok-ann', 'ann', 'shop', 'README.md', undefined).mockResolvedValue({ path: 'README.md', content: 'hi', sha: 's' } as never);
+    expect((await routes.get('/proj-ann/files')).data).toEqual({ path: '', entries: [{ name: 'README.md', path: 'README.md', type: 'file' }] });
+    expect((await routes.get('/proj-ann/files/content?path=README.md')).data).toEqual({ path: 'README.md', content: 'hi', sha: 's' });
+    const refusedWrite = { status: 403, data: { error: 'Only the owner can change this project.' } };
+    expect(await routes.put('/proj-ann/files/content', { path: 'README.md', content: 'bye', sha: 's' })).toMatchObject(refusedWrite);
+    expect(await routes.delete('/proj-ann/files/content?path=README.md&sha=s')).toMatchObject(refusedWrite);
+    expect(await routes.post('/proj-ann/files/drop', undefined, { raw: Buffer.from(''), headers: { 'content-type': DROP_TYPE } })).toMatchObject(refusedWrite);
+    expect((await routes.get('/proj-1/files')).status).toBe(404);
+    expect(giteaService.updateFile).not.toHaveBeenCalled();
+    expect(giteaService.deleteFile).not.toHaveBeenCalled();
+    expect(drops.drop).not.toHaveBeenCalled();
+  });
+});
 
 const sha256 = (text: string) => crypto.createHash('sha256').update(text).digest('hex');
 

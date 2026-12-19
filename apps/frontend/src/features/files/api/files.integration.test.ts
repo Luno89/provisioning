@@ -13,7 +13,7 @@ import { filesRouter, shareRouter } from '../../../../../backend/src/files/route
 import { FileService } from '../../../../../backend/src/files/services/FileService'
 import type { FileEntry } from '../../../../../backend/src/files/lib/file-places'
 import type { FileShare as BackendFileShare } from '../../../../../backend/src/files/lib/file-shares'
-import { authorize } from '../../../../../backend/src/platform/lib/permissions'
+import { projectReachIn } from '../../../../../backend/src/projects/lib/project-reach'
 
 let free = 1024 ** 3
 
@@ -21,10 +21,7 @@ const backend = await startBackend(async ({ api, db }) => {
   const files = new FileService({ files: await storedFilesOnMinio(db, async () => free), shares: db.files })
   api.use('/files', filesRouter({
     files,
-    getOwnedProject: async (id, principal) => {
-      const project = (await db.projects.getProjects()).find((entry) => entry.id === id)
-      return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined
-    },
+    projectReach: projectReachIn(db.projects),
     getOwnedConversation: (ownerId, id) => db.engine.getConversation(ownerId, id),
   }))
   api.use('/share', shareRouter({ files }))

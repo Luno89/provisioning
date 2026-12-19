@@ -1,6 +1,6 @@
 import { readAttachments, type AttachableFile } from '../lib/attachments.js';
 import { type Request, Router } from 'express';
-import { asyncRoute, type Database, fieldsOf, trimmedText } from '../../platform/index.js';
+import { allowed, asyncRoute, type Database, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
 import type { Conversation } from '../lib/conversations.js';
 import { personMessage, titleFrom } from '../lib/conversations.js';
 import { conversationContext } from '../lib/conversation-context.js';
@@ -16,7 +16,7 @@ export interface ConversationsRouterDeps {
     state?(conversationId: string): Promise<'none' | 'running' | 'parked'>;
   } | undefined;
   turns?: { settle(conversation: Conversation): Promise<Conversation> } | undefined;
-  posted?: ((ownerId: string, conversationId: string) => void) | undefined;
+  posted?: ((ownerId: string, conversationId: string, projectId?: string) => void) | undefined;
   binding?: ((ownerId: string, conversationId: string) => Promise<Record<string, string> | undefined>) | undefined;
   attachable?: ((ownerId: string, fileId: string) => Promise<AttachableFile | undefined>) | undefined;
 }
@@ -49,7 +49,9 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
   }));
 
   router.get('/:id', asyncRoute(async (req, res) => {
-    const found = (await deps.ownedConversations(userOf(req).id)).find((c) => c.id === req.params.id);
+    const principal = principalFrom(req);
+    const found = (await db.engine.getConversations()).find((c) => c.id === req.params.id
+      && (c.ownerId === principal.id || (c.projectId !== undefined && allowed(principal, 'see', { kind: 'project', id: c.projectId, ownerId: c.ownerId }))));
     if (!found) return res.status(404).json({ error: 'No such conversation' });
     res.json(deps.turns ? await deps.turns.settle(found) : found);
   }));
@@ -95,7 +97,7 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     const message = personMessage(userId, String(body.content ?? ''), new Date().toISOString(), attached.attachments);
     if ('problem' in message) return res.status(400).json({ error: message.problem });
     if (!(await db.engine.appendMessage(found.ownerId, found.id, message))) return res.status(404).json({ error: 'No such conversation' });
-    deps.posted?.(found.ownerId, found.id);
+    deps.posted?.(found.ownerId, found.id, found.projectId);
     return res.status(201).json({ message });
   }));
 

@@ -36,10 +36,11 @@ Audiobookshelf, Open WebUI and others) and runs agents that work on the person's
 - **A machine** is one of a person's computers, added to their account at root, and is exactly one cluster: native k3s (needed for
   GPU passthrough) or k3d in Docker without it. It starts its cluster when something runs on it and stops it when idle. Its agent
   also runs coding agents (Claude Code, Codex, Gemini, Antigravity, Goose) over ACP.
-- **An instance** is a person's Koala: the instance chart's pods on one of their machines. It serves one owner and
-  signs people in only through root.
-- **Sharing a project, and the hub, are tabled** (owner, 2026-11-20: "we can shelve sharing a project functionality and address it
-  then"); `docs/archive-ledger.md` says where their code is.
+- **An instance** is a person's Koala: the instance chart's pods on one of their machines. It serves one owner, and the
+  collaborators the owner invites to a project, each seeing only the projects they are on; it signs people in only through root.
+- **The hub is archived** (owner, 2026-11-20: "archive it like the pool"); `docs/archive-ledger.md` says where its code is.
+  **Collaborators** (owner, 2026-12-18: "I think the colaborator role is the most important right now"): a project's owner
+  invites people by email; root makes their account and signs them in to the owner's own Koala, limited to that project.
 - **The pool** (trials on Koala's servers, and the move from there to one's own machine) is tabled until the hosted version is out
   (owner, 2026-11-20: "lets table the pool trial until the hosted version is out"); `docs/archive-ledger.md` says where its code is.
 
@@ -144,11 +145,11 @@ on this computer's GPUs. `tests/LAST-PASSED.md` shows when each last passed.
   first account needs the setup code; every later sign-up needs an invite and confirms its email before it is an account (owner,
   2026-10-28). Nothing tells a stranger whether an address has an account.
 - **Who may do what is decided in one place**, the permissions table, which every route, socket handler, service and tool call asks,
-  and the browser asks the same answers. A person is a set of claims (operator, instance owner), never
-  an `isAdmin` shortcut. Adding a permission is a row in the table and a call where the action happens.
+  and the browser asks the same answers. A person is a set of claims (operator, instance owner, collaborator
+  on a project), never an `isAdmin` shortcut. Adding a permission is a row in the table and a call where the action happens.
 - **Every signed token says what it is for**, and a session ends on the server when signed out. Revocation is one event: signing out
-  everywhere, a password or two-factor change or an account's removal ends that person's sessions, connections and
-  runs' grants at once, on root and on every client.
+  everywhere, a password or two-factor change, an account's removal, or a person's removal from a project ends that person's
+  sessions, connections and runs' grants at once (for a project, those on its Koala and its grants), on root and on every client.
 - **Risky changes ask for proof** (owner, 2026-10-30): turning two-factor on or off, changing the password and removing the account
   take a current code or the password. Wrong passwords and codes lock per account, never the person out of their own browser, and
   the person is told once (owner, 2026-10-30).
@@ -295,7 +296,8 @@ Nothing has a deadline: work ends when it finishes, fails for good, or is stoppe
 ## Projects and releases
 
 - A project's channel hears what happens to its work. Koala changes work in a chat only through a card the person approves.
-- Shared projects and their members are tabled with sharing (owner, 2026-11-20); see `docs/archive-ledger.md`.
+- A collaborator reaches a project only through the one check the permissions table answers; only its owner changes its
+  settings, people, secrets and releases.
 - Invites that would make an account are limited per person (owner, 2026-10-26).
 - How a project's builds are released is a procedure its type names. A release that would lose something the person made waits for
   them to see it. The cluster is the truth for which slot is live.
@@ -304,7 +306,8 @@ Nothing has a deadline: work ends when it finishes, fails for good, or is stoppe
 
 - The browser never sends PromQL. What is not measured is said to be unmeasured, never shown as fine.
 - Alerts reach the person once as they fire and once as they resolve.
-- Root sends its own mail; an instance sends through root, only to its owner.
+- Root sends its own mail, a project's invites and what it tells collaborators included; an instance sends through root, only
+  to its owner.
 - Nothing a person typed enters telemetry: ids, counts, durations and names only. Telemetry never waits and never retries.
 - Root and each instance know the other is there through one open connection, not polling.
 

@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import axios from 'axios';
 import { projectsRouter } from './projects.js';
 import { mountRouter, type Harness, TEST_USER } from '../../platform/routes/test-harness.js';
-import { allowed, clusterResource, type Principal } from '../../platform/lib/permissions.js';
+import { allowed, clusterResource } from '../../platform/lib/permissions.js';
+import { projectReachIn } from '../lib/project-reach.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import type { ClusterMetadata, PipelineRunMetadata, ProjectMetadata } from '../../platform/lib/types.js';
 import type { GiteaService } from '../services/GiteaService.js';
@@ -40,10 +41,7 @@ async function mountWithGitea(gitea: Pick<GiteaService, 'getCommit'>): Promise<H
       projectRepoService: { createProject: unused },
       temporalBridge: { promoteProjectBuild: unused, askBuildAgain: unused, withdrawBuild: unused },
       clusterService: { getById: unused },
-      getOwnedProject: async (id: string, principal: Principal) => {
-        const p = (await db.projects.getProjects()).find((x) => x.id === id);
-        return p && allowed(principal, 'see', { kind: 'project', ownerId: p.ownerId }) ? p : undefined;
-      },
+      projectReach: projectReachIn(db.projects),
     }),
   });
 }
@@ -68,10 +66,7 @@ async function mountForCreate(defaultCluster?: string): Promise<Harness> {
           return found && allowed(principal, action, clusterResource(found)) ? found : undefined;
         },
       },
-      getOwnedProject: async (id: string, principal: Principal) => {
-        const p = (await db.projects.getProjects()).find((x) => x.id === id);
-        return p && allowed(principal, 'see', { kind: 'project', ownerId: p.ownerId }) ? p : undefined;
-      },
+      projectReach: projectReachIn(db.projects),
     }),
   });
 }

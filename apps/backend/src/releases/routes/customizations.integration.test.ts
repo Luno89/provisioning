@@ -3,6 +3,7 @@ import axios from 'axios';
 import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test-harness.js';
 import { customizationItems, customizationsOver } from '../testing/customizations-behaviour.js';
 import { customizationsRouter } from './customizations.js';
+import { projectReachIn } from '../../projects/index.js';
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.close(); h = undefined; });
@@ -18,7 +19,7 @@ async function mount(world: Parameters<typeof customizationsOver>[1] = {}, chann
       return customizationsRouter({
         customizations: placed.service,
         channelOf: async () => channel ?? undefined,
-        getOwnedProject: async (id, principal) => (await db.projects.getProjects()).find((project) => project.id === id && project.ownerId === principal.id),
+        projectReach: projectReachIn(db.projects),
       });
     },
   });

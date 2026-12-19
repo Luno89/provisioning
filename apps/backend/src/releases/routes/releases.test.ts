@@ -1,22 +1,40 @@
 import { describe, expect, it } from 'vitest';
-import { any, mock } from 'vitest-mock-extended';
+import { mock } from 'vitest-mock-extended';
 import type { ProjectMetadata } from '../../platform/lib/types.js';
 import type { OdooRelease } from '../lib/odoo-release.js';
-import { TEST_USER } from '../../platform/routes/test-harness.js';
+import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
+import { projectReachIn } from '../../projects/index.js';
+import { ANNS_SHOP, collaboratorOn } from '../../projects/testing/collaborator.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
 import { releasesRouter, type ReleasesRouterDeps } from './releases.js';
 
 const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id } as ProjectMetadata;
 const release = (state: OdooRelease['state']): OdooRelease => ({ id: 'r1', ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'i', state, host: 'h', startedAt: 't', updatedAt: 't' });
 
-async function setUp() {
+async function setUp(user: HarnessUser = TEST_USER) {
   const releases = mock<ReleasesRouterDeps['releases']>();
-  const deps = mock<ReleasesRouterDeps>({ releases });
-  deps.getOwnedProject.calledWith('p1', any()).mockResolvedValue(project);
-  deps.getOwnedProject.calledWith('p2', any()).mockResolvedValue(undefined);
-  const routes = await routesInProcess({ prefix: '/', router: () => releasesRouter(deps) });
+  const deps = mock<ReleasesRouterDeps>({ releases, projectReach: projectReachIn({ getProjects: async () => [project, ANNS_SHOP] }) });
+  const routes = await routesInProcess({ prefix: '/', router: () => releasesRouter(deps), user });
   return { deps, releases, routes };
 }
+
+describe('a project\'s releases for someone the owner put on the project', () => {
+  it('stay the owner\'s: none is listed, shown, decided, tested, released again or rolled back by them', async () => {
+    const { deps, releases, routes } = await setUp(collaboratorOn(ANNS_SHOP.id));
+    const building = { status: 403, data: { error: 'Only the owner can build this project.' } };
+    const promoting = { status: 403, data: { error: 'Only the owner can put this project\'s builds live.' } };
+    expect(await routes.get('/p-ann/releases')).toMatchObject(building);
+    expect(await routes.get('/p-ann/releases/r1/files')).toMatchObject(building);
+    expect(await routes.post('/p-ann/releases/r1/retest')).toMatchObject(building);
+    expect(await routes.get('/p-ann/sign-in')).toMatchObject({ status: 403, data: { error: 'Only the owner can see this project\'s secrets.' } });
+    for (const step of ['cut-over', 'discard', 'again', 'roll-back']) expect(await routes.post(`/p-ann/releases/r1/${step}`)).toMatchObject(promoting);
+    expect(releases.list).not.toHaveBeenCalled();
+    expect(releases.decide).not.toHaveBeenCalled();
+    expect(releases.releaseAgain).not.toHaveBeenCalled();
+    expect(releases.rollBack).not.toHaveBeenCalled();
+    expect(deps.signIns).not.toHaveBeenCalled();
+  });
+});
 
 describe('a project\'s releases', () => {
   it('lists the releases of a project the person owns with their addresses and the roll back on offer, and nothing of one they do not', async () => {
@@ -44,13 +62,12 @@ describe('a project\'s releases', () => {
   });
 
   it('asks for the project\'s owner, not the signed-in person, when the project has one', async () => {
-    const { deps, releases, routes } = await setUp();
-    deps.getOwnedProject.calledWith('shared', any()).mockResolvedValue({ ...project, id: 'shared', ownerId: 'someone-else' });
+    const { releases, routes } = await setUp({ id: 'ann', email: 'ann@example.com' });
     releases.list.mockResolvedValue([]);
     releases.addresses.mockResolvedValue({});
     releases.rollBackOffer.mockResolvedValue(undefined);
-    await routes.get('/shared/releases');
-    expect(releases.list).toHaveBeenCalledWith('someone-else', 'shared');
+    await routes.get('/p-ann/releases');
+    expect(releases.list).toHaveBeenCalledWith('ann', 'p-ann');
   });
 
   it('shows the sign-in its vault holds, never cached, and nothing of a project the person does not own', async () => {

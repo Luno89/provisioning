@@ -1,11 +1,11 @@
 import type { HoldOpen } from '../store.js';
-import type { Database, DependencyRefusals, DependencyReporter, ProjectMetadata, StopsNaming, Workflows } from '../../platform/index.js';
-import { keepPlatformWorkflowRunning, keepTrying, runOnce, type ClusterMetadata, type Principal } from '../../platform/index.js';
+import type { Database, DependencyRefusals, DependencyReporter, StopsNaming, Workflows } from '../../platform/index.js';
+import { keepPlatformWorkflowRunning, keepTrying, runOnce, type ClusterMetadata } from '../../platform/index.js';
 import type { ClusterAccess } from '../../infrastructure/index.js';
 import { ARCHIVE_MIGRATION } from '../lib/files-archive.js';
 import { archiveOldFiles } from '../services/FilesArchive.js';
 import { minioReachFrom } from '../services/MinioArtifactStore.js';
-import type { GiteaService, ProjectRepoService } from '../../projects/index.js';
+import type { GiteaService, ProjectReach, ProjectRepoService } from '../../projects/index.js';
 import { writeFileOnDevice } from '../../machines/index.js';
 import type { MinioSettings } from '../lib/minio-settings.js';
 import { STORED_FILES_SWEEP_ID, STORED_FILES_SWEEP_WORKFLOW, type StoredFilesActivities } from '../lib/stored-files-work.js';
@@ -98,7 +98,7 @@ export interface FilesWiringDeps {
   files: InstanceFiles;
   projectRepos: ProjectRepoService;
   gitea: GiteaService;
-  getOwnedProject: (id: string, principal: Principal) => Promise<ProjectMetadata | undefined>;
+  projectReach: ProjectReach;
 }
 
 export interface FilesWiring {
@@ -119,7 +119,7 @@ export function wireFiles(deps: FilesWiringDeps): FilesWiring {
   tenant.use('/api/projects', projectFilesRouter({
     projectRepoService: projectRepos,
     giteaService: gitea,
-    getOwnedProject: deps.getOwnedProject,
+    projectReach: deps.projectReach,
     drops: repositoryDrops,
     storyDrops: { drop: (...args: Parameters<StoryDropService['drop']>) => {
       if (!storyDrops) throw new Error('stories cannot take dropped code here');
@@ -128,7 +128,7 @@ export function wireFiles(deps: FilesWiringDeps): FilesWiring {
   }));
   tenant.use('/api/files', filesRouter({
     files: fileService,
-    getOwnedProject: deps.getOwnedProject,
+    projectReach: deps.projectReach,
     getOwnedConversation: async (ownerId, id) => {
       const conversation = await db.engine.getConversation(ownerId, id);
       return conversation ? { id: conversation.id, ...(conversation.projectId ? { projectId: conversation.projectId } : {}) } : undefined;

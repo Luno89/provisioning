@@ -4,7 +4,8 @@ import type { SentAttachment } from '../../files'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
- * Authority: `GET /api/projects/:id/channel` in apps/backend/src/projects/routes/project-channel.ts.
+ * Authority: the `channel` and `threads` that GET /api/projects/:id/channel answers in
+ * apps/backend/src/projects/routes/project-channel.ts.
  */
 export interface ProjectChannel {
   channel: { id: string; title: string }

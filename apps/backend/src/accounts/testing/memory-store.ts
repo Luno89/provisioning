@@ -1,5 +1,6 @@
 import { asStored } from '../../platform/testing/as-stored.js';
-import type { InviteMetadata, UserMetadata } from '../../platform/index.js';
+import type { InviteMetadata, ProjectMember, UserMetadata } from '../../platform/index.js';
+import { collaboratorInviteOf, memberId } from '../lib/project-people.js';
 import { collectionIn, copied, keysWhere, MemoryRecords, ownedKeys, removeKeys, removeWhere, type Collections } from '../../platform/testing/memory-records.js';
 import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
 import { ACCOUNT_DATA, type AccountIds, type AccountRelated } from '../lib/account-removal.js';
@@ -8,7 +9,7 @@ import { RESET_CODES_SENT, type PasswordReset } from '../lib/password-reset.js';
 import type { TwoFactorCode } from '../lib/second-factor.js';
 import type { RememberedBrowser } from '../lib/remembered-browsers.js';
 import { SIGN_UP_CODES_SENT, type PendingSignUp } from '../lib/sign-up.js';
-import { FIRST_ADMIN_INVITE, type AccountsStore } from '../store.js';
+import { FIRST_ADMIN_INVITE, memberOf, type AccountsStore, type MembersOf } from '../store.js';
 
 const duplicateEmail = (): Error => Object.assign(new Error('E11000 duplicate key error: email'), { code: 11000 });
 
@@ -19,6 +20,7 @@ interface LegacyAdmin { isAdmin?: boolean }
 export class MemoryAccountsStore implements AccountsStore {
   private readonly users: MemoryRecords<UserMetadata>;
   private readonly invites = new MemoryRecords<InviteMetadata>();
+  private readonly members: MemoryRecords<ProjectMember>;
   private readonly pendingSignUps = new Map<string, Omit<PendingSignUp, 'id'>>();
   private readonly passwordResets: Map<string, Omit<PasswordReset, 'id'>>;
   private readonly twoFactorCodes: Map<string, Omit<TwoFactorCode, 'id'>>;
@@ -27,6 +29,7 @@ export class MemoryAccountsStore implements AccountsStore {
 
   constructor(private readonly collections: Collections = new Map()) {
     this.users = new MemoryRecords(collectionIn<UserMetadata>(collections, 'users'));
+    this.members = new MemoryRecords(collectionIn<ProjectMember>(collections, 'projectMembers'));
     this.passwordResets = collectionIn<Omit<PasswordReset, 'id'>>(collections, 'passwordResets');
     this.twoFactorCodes = collectionIn<Omit<TwoFactorCode, 'id'>>(collections, 'twoFactorCodes');
     this.rememberedBrowsers = collectionIn<Omit<RememberedBrowser, 'id'>>(collections, 'rememberedBrowsers');
@@ -143,6 +146,7 @@ export class MemoryAccountsStore implements AccountsStore {
     };
     for (const name of ACCOUNT_DATA.byOwner) count(name, this.ids(name, ownerId).length);
     for (const name of [...ACCOUNT_DATA.byId, ACCOUNT_DATA.last]) count(name, this.collections.get(name)?.has(ownerId) ? 1 : 0);
+    count('projectMembers', keysWhere(this.collections, 'projectMembers', (row) => row.personId === ownerId || row.ownerId === ownerId).length);
     return left;
   }
 
@@ -155,6 +159,7 @@ export class MemoryAccountsStore implements AccountsStore {
     if (related.watermarkKeys.length) count('memoryWatermarks', removeKeys(this.collections, 'memoryWatermarks', related.watermarkKeys));
     if (related.projectIds.length) count('pipelineRuns', removeWhere(this.collections, 'pipelineRuns', (row) => inList(related.projectIds, row.projectId)));
     count('oidcArtifacts', removeWhere(this.collections, 'oidcArtifacts', (row) => row.accountId === ownerId));
+    count('projectMembers', removeWhere(this.collections, 'projectMembers', (row) => row.personId === ownerId || row.ownerId === ownerId));
     for (const name of ACCOUNT_DATA.byOwner) count(name, removeKeys(this.collections, name, this.ids(name, ownerId)));
     for (const name of ACCOUNT_DATA.byId) count(name, removeKeys(this.collections, name, [ownerId]));
     count(ACCOUNT_DATA.last, removeKeys(this.collections, ACCOUNT_DATA.last, [ownerId]));
@@ -181,10 +186,44 @@ export class MemoryAccountsStore implements AccountsStore {
     return this.claimInviteByHash(inviteCodeHash(code), usedBy, usedAt);
   }
 
-  async claimInviteByHash(codeHash: string, usedBy: string, usedAt: string): Promise<boolean> {
-    const open = this.invites.all().find((invite) => invite.codeHash === codeHash && !('usedBy' in invite));
-    if (!open) return false;
-    return this.invites.change(open.id, (invite) => ({ ...invite, usedBy, usedAt }));
+  claimInviteByHash(codeHash: string, usedBy: string, usedAt: string): Promise<boolean> {
+    return Promise.resolve(this.spendInvite(codeHash, usedBy, usedAt, true));
+  }
+
+  async joinByInvite(codeHash: string, personId: string, at: string): Promise<boolean> {
+    return this.spendInvite(codeHash, personId, at, false);
+  }
+
+  private spendInvite(codeHash: string, usedBy: string, usedAt: string, madeAccount: boolean): boolean {
+    const open = this.invites.all().find((invite) => invite.codeHash === codeHash && !('usedBy' in invite) && !('withdrawnAt' in invite));
+    const member = open ? memberOf(open, usedBy, usedAt) : undefined;
+    if (!open || (!member && !madeAccount)) return false;
+    this.invites.change(open.id, (invite) => ({ ...invite, usedBy, usedAt, ...(member ? { makesAccount: madeAccount } : {}) }));
+    if (member) this.members.put(member);
+    return true;
+  }
+
+  async withdrawInvite(inviteId: string, instanceId: string, projectId: string, at: string): Promise<boolean> {
+    const held = this.invites.get(inviteId);
+    const project = held ? collaboratorInviteOf(held) : undefined;
+    if (!held || project?.instanceId !== instanceId || project.projectId !== projectId || 'usedBy' in held || 'withdrawnAt' in held) return false;
+    return this.invites.change(inviteId, (invite) => ({ ...invite, withdrawnAt: at }));
+  }
+
+  async projectMembers(of: MembersOf): Promise<ProjectMember[]> {
+    return this.members.all()
+      .filter((member) => ('personId' in of ? member.personId === of.personId : member.instanceId === of.instanceId && (!of.projectId || member.projectId === of.projectId)))
+      .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async removeProjectMember(instanceId: string, projectId: string, personId: string): Promise<boolean> {
+    return this.members.delete(memberId(instanceId, projectId, personId));
+  }
+
+  async removeProjectMembers(instanceId: string, projectId: string): Promise<ProjectMember[]> {
+    const members = await this.projectMembers({ instanceId, projectId });
+    for (const member of members) this.members.delete(member.id);
+    return members;
   }
 
   async claimFirstAdmin(userId: string, at: string): Promise<boolean> {

@@ -5,6 +5,7 @@ import { Box, ShieldCheck, AlertTriangle, History, Terminal } from 'lucide-react
 import PipelineLogModal from '../PipelineLogModal.js'
 import { PipelineRunRow, type PipelineRun } from '../PipelineRunRow.js'
 import { buildActionsOf } from '../../lib/build-actions.js'
+import type { ProjectAction } from '../../shared'
 import { askBuildAgain, listProjectRuns, listProjects, patchProject, projectKeys, withdrawBuild } from '../../api/projects.js'
 import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '../../../machines'
 import { ProjectStatusBadge } from '../StatusBadge.js'
@@ -23,6 +24,7 @@ export interface LinkedProject {
   targetClusterId?: string | undefined
   lastBuildStatus?: string | undefined
   executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string } | undefined
+  can?: readonly ProjectAction[] | undefined
 }
 
 interface ProjectExecutionSummary {

@@ -86,6 +86,7 @@ function set(options: { accounts?: boolean; withProviders?: boolean } = {}) {
   app.use(PREFIX, authRouter({
     db, authService, auth: root.auth, devices, codeKey: CODE_KEY, appUrl: APP, passwords, start: START_PATH, interactionPath: INTERACTION_PATH,
     accounts: options.accounts,
+    instanceOwnerId: undefined,
     revocations: root.revocations,
     apiClients: new OwnerApiClients(db.instances),
     providers: options.withProviders === false ? undefined : providers,

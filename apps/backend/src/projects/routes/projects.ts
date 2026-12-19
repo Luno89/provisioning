@@ -1,6 +1,6 @@
 import { Router, type Request, type Response } from 'express';
-import { allowed, asyncRoute, authorize, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
-import type { Database, LocalEgressRule, LocalAgentDeviceMetadata, PartialInfo, PipelineRunMetadata, Principal, ProjectMetadata } from '../../platform/index.js';
+import { allowed, asyncRoute, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
+import type { Database, LocalEgressRule, LocalAgentDeviceMetadata, PartialInfo, PipelineRunMetadata, ProjectMetadata } from '../../platform/index.js';
 import { isWorkspaceLanguage, WorkspaceImageService } from '../../engine/index.js';
 import { v4 as uuidv4 } from 'uuid';
 import { rollupProjectStatus, deploymentForProject } from '../lib/project-status.js';
@@ -11,10 +11,12 @@ import type { ProjectRemovalService } from '../services/ProjectRemovalService.js
 import type { ProjectRepoService } from '../services/ProjectRepoService.js';
 import type { ProjectChannelService } from '../services/ProjectChannelService.js';
 import type { GiteaService } from '../services/GiteaService.js';
+import type { ProjectReach } from '../lib/project-reach.js';
+import { reachedIn } from './reached.js';
 
 export interface ProjectsRouterDeps {
   db: Database;
-  getOwnedProject: (id: string, principal: Principal) => Promise<ProjectMetadata | undefined>;
+  projectReach: ProjectReach;
   projectRepoService: Pick<ProjectRepoService, 'createProject'>;
   temporalBridge: Pick<TemporalBridge, 'promoteProjectBuild' | 'askBuildAgain' | 'withdrawBuild'>;
   giteaService: Pick<GiteaService, 'getCommit'>;
@@ -38,6 +40,7 @@ const localTarget = (deviceId: string, path: string | undefined, egress: unknown
 });
 
 const BUILD_ACTIONS = ['build', 'promote'] as const;
+const PROJECT_ACTIONS = ['propose', 'change', 'invite', 'build', 'promote', 'see-secrets', 'see-env'] as const;
 
 const idOf = (req: Request): string => String(req.params.id ?? '');
 
@@ -54,9 +57,10 @@ const claimedByAnotherProject = (
 
 export function projectsRouter(deps: ProjectsRouterDeps): Router {
   const {
-    db, projectRepoService, temporalBridge, getOwnedProject,
+    db, projectRepoService, temporalBridge,
     giteaService, channels, clusterService,
   } = deps;
+  const reached = reachedIn(deps.projectReach);
   const ownDevice = async (req: Request, deviceId: string): Promise<LocalAgentDeviceMetadata | undefined> => (await db.machines.getLocalAgentDevices())
     .find((d) => d.id === deviceId && allowed(principalFrom(req), 'see', { kind: 'record', noun: 'machine', ownerId: d.ownerId }));
   const router = Router();
@@ -82,19 +86,19 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
 
   router.get('/', asyncRoute(async (req, res) => {
     const projects = await db.projects.getProjects();
-    const mine = projects.filter((p) => !p.removal && allowed(principalFrom(req), 'see', { kind: 'project', ownerId: p.ownerId }));
+    const principal = principalFrom(req);
+    const mine = projects.filter((p) => !p.removal && allowed(principal, 'see', { kind: 'project', id: p.id, ownerId: p.ownerId }));
     const [runs, deployments] = await Promise.all([db.releases.getPipelineRuns(), db.infrastructure.getDeployments()]);
     res.json(mine.map((p) => ({
       ...p,
       ...rollupProjectStatus(p, runs, deploymentForProject(p, deployments)),
+      can: PROJECT_ACTIONS.filter((action) => allowed(principal, action, { kind: 'project', id: p.id, ownerId: p.ownerId })),
     })));
   }));
 
   router.get('/:id/runs', asyncRoute(async (req, res) => {
-    const project = await getOwnedProject(idOf(req), principalFrom(req));
-    if (!project) {
-      return res.status(404).json({ error: 'Project not found' });
-    }
+    const project = await reached(req, res, 'see');
+    if (!project) return;
     const runs = (await db.releases.getPipelineRuns())
       .filter((r) => r.projectId === req.params.id)
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
@@ -185,10 +189,8 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
   }));
 
   router.patch('/:id', asyncRoute(async (req, res) => {
-    const project = await getOwnedProject(idOf(req), principalFrom(req));
-    if (!project) return res.status(404).json({ error: 'Project not found' });
-    const may = authorize(principalFrom(req), 'change', { kind: 'project', id: project.id, ownerId: project.ownerId });
-    if (!may.allowed) return res.status(may.status).json({ error: may.error });
+    const project = await reached(req, res, 'change');
+    if (!project) return;
 
     const body = fieldsOf(req.body);
     const { executionTargetEgress } = body;
@@ -225,14 +227,14 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
   }));
 
   const buildableRun = async (req: Request, res: Response, action: 'build' | 'promote' = 'build'): Promise<{ project: ProjectMetadata; run: PipelineRunMetadata } | undefined> => {
-    const project = await getOwnedProject(idOf(req), principalFrom(req));
-    const run = project && (await db.releases.getPipelineRuns()).find((r) => r.id === req.params.runId && r.projectId === project.id);
-    const may = project && authorize(principalFrom(req), action, { kind: 'project', id: project.id, ownerId: project.ownerId });
-    if (!project) res.status(404).json({ error: 'Project not found' });
-    else if (!run) res.status(404).json({ error: 'Run not found' });
-    else if (may && !may.allowed) res.status(may.status).json({ error: may.error });
-    else return { project, run };
-    return undefined;
+    const project = await reached(req, res, action);
+    if (!project) return undefined;
+    const run = (await db.releases.getPipelineRuns()).find((r) => r.id === req.params.runId && r.projectId === project.id);
+    if (!run) {
+      res.status(404).json({ error: 'Run not found' });
+      return undefined;
+    }
+    return { project, run };
   };
 
   router.post('/:id/runs/:runId/ask', asyncRoute(async (req, res) => {

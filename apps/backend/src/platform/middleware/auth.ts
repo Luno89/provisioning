@@ -31,6 +31,7 @@ export interface AuthDeps {
   throughRoot: ThroughRoot;
   bearer?: ((token: string) => Promise<BearerSignIn>) | undefined;
   revocations?: Pick<AccessRevocations, 'listen'> | undefined;
+  peopleChanged?: ((change: { instanceId: string; projectId: string }) => void) | undefined;
   open: readonly OpenMount[];
 }
 
@@ -59,10 +60,17 @@ export function principalFrom(req: express.Request): Principal {
 
 export type Asker = 'operator' | 'someone' | 'nobody';
 
+export interface HeldSession {
+  user: UserMetadata;
+  principal: Principal;
+  sessionId: string;
+  sessionAt: number;
+}
+
 export interface Auth {
   getCookie: (req: express.Request, name: string) => string | undefined;
   userOf: (req: express.Request) => Promise<UserMetadata | undefined>;
-  sessionOf: (req: IncomingMessage) => Promise<{ user: UserMetadata; sessionId: string; sessionAt: number } | undefined>;
+  sessionOf: (req: IncomingMessage) => Promise<HeldSession | undefined>;
   sessionHandle: (req: IncomingMessage, res: ServerResponse, next: (err?: unknown) => void) => void;
   securedFor: (arrived: { headers: IncomingHttpHeaders; secure: boolean }) => boolean;
   requireAuth: express.RequestHandler;
@@ -123,7 +131,8 @@ type HeldRequest = IncomingMessage & Pick<express.Request, 'session' | 'sessionI
 const ran = (handle: Auth['sessionHandle'], req: IncomingMessage, res: ServerResponse): Promise<void> =>
   new Promise((resolve, reject) => { handle(req, res, (err) => (err ? reject(err instanceof Error ? err : new Error(String(err))) : resolve())); });
 
-export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, throughRoot, bearer, revocations, open }: AuthDeps): Auth {
+export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, throughRoot, bearer, revocations, peopleChanged, open }: AuthDeps): Auth {
+  if (role === 'root' && !peopleChanged) throw new Error('root makes accounts with project invites, so it is told whom to tell when one joins a project');
   if (signsInThroughRoot(role) && revocations) throw new Error(`a ${role} hears revocations from root's back-channel, so it is given none to listen to`);
   if (!signsInThroughRoot(role) && !revocations) throw new Error(`a ${role} ends its own browser sessions when a person's access is revoked, so it is given the revocations to listen to`);
   const { sessions } = throughRoot;
@@ -168,9 +177,9 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
     return person && user ? { person, user } : undefined;
   }
 
-  async function sessionOf(req: IncomingMessage): Promise<{ user: UserMetadata; sessionId: string; sessionAt: number } | undefined> {
+  async function sessionOf(req: IncomingMessage): Promise<HeldSession | undefined> {
     const held = await signedInBy(req as HeldRequest);
-    return held ? { user: held.user, sessionId: (req as HeldRequest).sessionID, sessionAt: held.person.sessionAt } : undefined;
+    return held ? { user: held.user, principal: principalOfPerson(held.person, held.user), sessionId: (req as HeldRequest).sessionID, sessionAt: held.person.sessionAt } : undefined;
   }
 
   async function userOf(req: express.Request): Promise<UserMetadata | undefined> {
@@ -233,6 +242,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   const inviteRefusal = (invite: InviteMetadata | undefined, email: string | undefined): string | null => {
     if (!invite) return 'Invalid invite code';
     if (invite.usedBy) return 'This invite code has already been used';
+    if (invite.withdrawnAt) return 'This invite was withdrawn; ask whoever sent it for a new one';
     if (inviteExpired(invite, new Date())) return 'This invite has expired; ask whoever sent it for a new one';
     if (invite.email && (!email || invite.email.trim().toLowerCase() !== email.trim().toLowerCase())) return `This invite is for ${invite.email}; sign up with that address`;
     return null;
@@ -245,9 +255,13 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   }
 
   async function claimHeldInvite(codeHash: string, newUserId: string, email: string): Promise<string | null> {
-    const refused = inviteRefusal(await db.accounts.getInviteByHash(codeHash), email);
+    const invite = await db.accounts.getInviteByHash(codeHash);
+    const refused = inviteRefusal(invite, email);
     if (refused) return refused;
-    return await db.accounts.claimInviteByHash(codeHash, newUserId, new Date().toISOString()) ? null : 'This invite code has already been used';
+    if (!(await db.accounts.claimInviteByHash(codeHash, newUserId, new Date().toISOString()))) return 'This invite code has already been used';
+    const project = invite?.project;
+    if (project && 'instanceId' in project && 'projectId' in project) peopleChanged?.({ instanceId: project.instanceId, projectId: project.projectId });
+    return null;
   }
 
   async function checkAndConsumeInvite(code: string | undefined, newUserId: string, isFirstUser: boolean, email?: string): Promise<string | null> {

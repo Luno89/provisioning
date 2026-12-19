@@ -1,21 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { testDatabase } from '../../platform/lib/test-database.js';
-import { ProjectInviteLimitsService } from './ProjectInviteLimitsService.js';
-import { principalOf } from '../../platform/lib/permissions.js';
+import { inviteLimitsWorld } from '../testing/invite-limits-world.js';
 
-const now = new Date('2026-10-26T12:00:00.000Z');
-
-async function setUp() {
-  const db = await testDatabase();
-  for (const user of [
-    { id: 'ann', email: 'ann@example.com' },
-    { id: 'root-admin', email: 'admin@example.com', roles: ['operator' as const] },
-    { id: 'space-1', email: 'space-1@checks', space: { person: 'ann', checkRunId: 'c', scenarioId: 's', models: 'borrowed' as const, world: {} } },
-  ]) await db.accounts.saveUser({ twoFactorEnabled: false, createdAt: 't', ...user } as never);
-  await db.accounts.saveInvite({ id: 'i1', createdBy: 'ann', createdAt: '2026-10-26T11:00:00.000Z', expiresAt: '2026-11-09T11:00:00.000Z', email: 'cy@example.com', project: { name: 'Shop', role: 'client', join: 'j' }, makesAccount: true });
-  await db.accounts.saveInvite({ id: 'i2', createdBy: 'ann', createdAt: '2026-10-26T11:00:00.000Z', expiresAt: '2026-11-09T11:00:00.000Z', email: 'bo@example.com', project: { name: 'Shop', role: 'client', join: 'k' }, makesAccount: false });
-  return { db, service: new ProjectInviteLimitsService({ store: db.accounts, principalFor: (user) => principalOf(user, { role: 'root' }), now: () => now }) };
-}
+const setUp = async () => inviteLimitsWorld(await testDatabase());
 
 describe('how many people a person\'s project invites may bring to Koala', () => {
   it('starts at ten accounts and twenty invites an hour, and lists everyone but admins and check spaces with what their invites made', async () => {

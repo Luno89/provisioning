@@ -1,9 +1,9 @@
 import type { Server as SocketServer } from 'socket.io';
 import { ignore } from '@koala/engine-core/failures';
-import { type ClusterMetadata, type Database, type DatabaseSettings, type ProjectMetadata, awaitedNotice, releaseNotice, type Principal } from '../../platform/index.js';
+import { type ClusterMetadata, type Database, type DatabaseSettings, type ProjectMetadata, awaitedNotice, releaseNotice } from '../../platform/index.js';
 import {
   groveRecordsOf, treeTypeOfProject, ODOO_TREE_TYPE, deploymentForProject, type projectSecretsFor, type ProjectChannelService,
-  type ProjectRepoService, type GiteaService,
+  type ProjectRepoService, type GiteaService, type ProjectReach,
 } from '../../projects/index.js';
 import { latestBuildOf, odooVersionOfDockerfile, projectMajor } from '../lib/client-import.js';
 import { buildPlanAt } from '../lib/build-plan.js';
@@ -53,7 +53,7 @@ export interface ReleasesWiringDeps {
   registry: ReturnType<typeof createStoredAgentRegistry>;
   exposure: AppExposureService;
   channels: ProjectChannelService;
-  getOwnedProject: (id: string, principal: Principal) => Promise<ProjectMetadata | undefined>;
+  projectReach: ProjectReach;
 }
 
 export interface ReleasesWiring {
@@ -168,9 +168,9 @@ export function wireReleases(deps: ReleasesWiringDeps): ReleasesWiring {
       deployments: () => db.infrastructure.getDeployments(),
       expose: (deploymentId, mode) => (mode === 'local' ? deps.exposure.exposeLocal(deploymentId) : deps.exposure.exposePublic(deploymentId)),
     }),
-    getOwnedProject: deps.getOwnedProject,
+    projectReach: deps.projectReach,
   }));
-  tenant.use('/api/projects', customizationsRouter({ customizations, getOwnedProject: deps.getOwnedProject, channelOf: async (project) => (await deps.channels.ensure(project))?.id }));
+  tenant.use('/api/projects', customizationsRouter({ customizations, projectReach: deps.projectReach, channelOf: async (project) => (await deps.channels.ensure(project))?.id }));
 
   const clientImports = new ClientImportService({
     projects: () => db.projects.getProjects(),
@@ -192,8 +192,8 @@ export function wireReleases(deps: ReleasesWiringDeps): ReleasesWiring {
     latestBuild: async (project) => latestBuildOf(await db.releases.getPipelineRuns(), project.id),
     releases: odooReleases,
   });
-  tenant.use('/api/projects', clientImportRouter({ imports: clientImports, getOwnedProject: deps.getOwnedProject }));
-  tenant.use('/api/projects', releasesRouter({ releases: odooReleases, getOwnedProject: deps.getOwnedProject, signIns: (project) => secrets.signIns(project, ODOO_RELEASE_SECRETS) }));
+  tenant.use('/api/projects', clientImportRouter({ imports: clientImports, projectReach: deps.projectReach }));
+  tenant.use('/api/projects', releasesRouter({ releases: odooReleases, projectReach: deps.projectReach, signIns: (project) => secrets.signIns(project, ODOO_RELEASE_SECRETS) }));
 
   const letReleasesPull = async (): Promise<number> => {
     const slots = slotCluster();

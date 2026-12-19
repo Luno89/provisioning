@@ -1,8 +1,10 @@
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { describe, it, expect, vi, afterEach } from 'vitest'
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { Projects } from './Projects.js'
 import * as groveApi from '../api/grove.js'
+import * as projectsApi from '../api/projects.js'
+import { useShellStore } from '../../platform'
 import { useDeletionsStore } from '../stores/deletions.js'
 
 vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
@@ -13,10 +15,11 @@ vi.mock('../api/grove.js', async (importOriginal) => ({
 }))
 
 vi.mock('./ProjectList.js', () => ({
-  ProjectList: ({ onOpenTree, onOpenProject }: { onOpenTree: (id: string) => void; onOpenProject: (id: string) => void }) => (
+  ProjectList: ({ onOpenTree, onOpenProject, making }: { onOpenTree: (id: string) => void; onOpenProject: (id: string) => void; making?: { onNewProject: () => void } }) => (
     <div data-testid="project-list">
       <button onClick={() => onOpenTree('tree-1')}>open-tree-1</button>
       <button onClick={() => onOpenProject('proj-1')}>open-proj-1</button>
+      {making && <button onClick={making.onNewProject}>new-project</button>}
     </div>
   ),
 }))
@@ -68,8 +71,46 @@ vi.mock('./Board/index.js', () => ({
   ),
 }))
 
+beforeEach(() => {
+  useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
+})
+
 afterEach(() => {
   window.location.hash = ''
+  useShellStore.getState().setUser(null)
+})
+
+describe('a collaborator on a project', () => {
+  beforeEach(() => {
+    useShellStore.getState().setUser({ id: 'cy', email: 'cy@example.com', permissions: { use: false } })
+  })
+
+  it('sees its board and files, and none of the owner\'s releases, settings, new projects or deleted ones', async () => {
+    window.location.hash = '#/projects/tree/tree-1'
+    const { unmount } = renderProjects()
+    expect(await screen.findByText('Board for tree:tree-1')).toBeInTheDocument()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Board', 'Files'])
+    unmount()
+
+    expect(screen.queryByRole('status')).toBeNull()
+
+    for (const [page, said] of [['settings', 'Settings'], ['releases', 'Releases']] as const) {
+      window.location.hash = `#/projects/tree/tree-1/${page}`
+      const shown = renderProjects()
+      expect(await screen.findByText('Board for tree:tree-1')).toBeInTheDocument()
+      expect(screen.queryByTestId(page)).toBeNull()
+      expect(screen.getByRole('status')).toHaveTextContent(`${said} are only for this project's owner; here are its board and files.`)
+      shown.unmount()
+    }
+  })
+
+  it('lists the projects without offering to make one or showing deleted ones', async () => {
+    window.location.hash = '#/projects'
+    renderProjects()
+    expect(screen.getByTestId('project-list')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'new-project' })).toBeNull()
+    expect(projectsApi.listDeletedProjects).not.toHaveBeenCalled()
+  })
 })
 
 function renderProjects() {

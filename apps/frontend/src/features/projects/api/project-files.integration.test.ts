@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { deleteProjectFile, dropIntoRepository, getProjectFileContent, listProjectFiles, saveProjectFileContent } from './project-files'
 import { startBackend } from '../../../test/backend/site'
 import { outsideThisTier } from '../../../test/backend/outside'
-import { authorize, type Principal } from '../../../../../backend/src/platform/lib/permissions'
+import { projectReachIn } from '../../../../../backend/src/projects/lib/project-reach'
 import { projectFilesRouter } from '../../../../../backend/src/files/routes/project-files'
 import { RepositoryDropService } from '../../../../../backend/src/files/services/RepositoryDropService'
 import type { GiteaService } from '../../../../../backend/src/projects/services/GiteaService'
@@ -15,10 +15,7 @@ const backend = await startBackend(({ api, db }) => {
   api.use('/projects', projectFilesRouter({
     projectRepoService: repos,
     giteaService: gitea,
-    getOwnedProject: async (id: string, principal: Principal) => {
-      const project = (await db.projects.getProjects()).find((p) => p.id === id)
-      return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined
-    },
+    projectReach: projectReachIn(db.projects),
     drops: new RepositoryDropService({
       credential: (ownerId) => repos.editorCredential(ownerId),
       commit: (credential, owner, repo, files, message, branch) => gitea.commitDropFromDisk(credential, owner, repo, files, message, branch),

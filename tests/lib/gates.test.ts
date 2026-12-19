@@ -50,7 +50,7 @@ describe('what a push may carry', () => {
 
 describe('what a measured live suite measures', () => {
   it('measures the dev stack and its pages for the suites that run against it, and nothing when the run is not measured', () => {
-    for (const script of ['test:checks-live', 'test:v1-live', 'test:odoo-release-live']) expect(suiteMeasuring(script, { COUPLING_LIVE: '1' })).toEqual({ devStack: true });
+    for (const script of ['test:checks-live', 'test:v1-live', 'test:odoo-release-live', 'test:collaborators-live']) expect(suiteMeasuring(script, { COUPLING_LIVE: '1' })).toEqual({ devStack: true });
     expect(suiteMeasuring('test:v1-live', {})).toEqual({ off: true });
   });
 

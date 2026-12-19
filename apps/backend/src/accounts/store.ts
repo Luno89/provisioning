@@ -1,7 +1,8 @@
 import { ACCOUNT_DATA, type AccountIds, type AccountRelated } from './lib/account-removal.js';
 import { type AreaStore, fromDoc, toDoc } from '../platform/lib/collection.js';
 import type { Collection, Db, Document } from 'mongodb';
-import type { InviteMetadata, UserMetadata } from '../platform/index.js';
+import type { InviteMetadata, ProjectMember, UserMetadata } from '../platform/index.js';
+import { collaboratorInviteOf, memberId } from './lib/project-people.js';
 import type { InviteLimits } from './lib/project-invite-limits.js';
 import { SIGN_UP_CODES_SENT, type PendingSignUp } from './lib/sign-up.js';
 import { inviteCodeHash } from '../platform/lib/invite-codes.js';
@@ -52,7 +53,30 @@ export interface AccountsStore extends AreaStore {
   saveInvite(invite: InviteMetadata): Promise<void>;
   getInviteLimits(): Promise<Partial<InviteLimits> | undefined>;
   saveInviteLimits(limits: InviteLimits): Promise<void>;
+  joinByInvite(codeHash: string, personId: string, at: string): Promise<boolean>;
+  withdrawInvite(inviteId: string, instanceId: string, projectId: string, at: string): Promise<boolean>;
+  projectMembers(of: MembersOf): Promise<ProjectMember[]>;
+  removeProjectMember(instanceId: string, projectId: string, personId: string): Promise<boolean>;
+  removeProjectMembers(instanceId: string, projectId: string): Promise<ProjectMember[]>;
 }
+
+export type MembersOf = { instanceId: string; projectId?: string | undefined } | { personId: string };
+
+export const memberOf = (invite: InviteMetadata, personId: string, at: string): ProjectMember | undefined => {
+  const project = collaboratorInviteOf(invite);
+  return project ? {
+    id: memberId(project.instanceId, project.projectId, personId),
+    instanceId: project.instanceId,
+    projectId: project.projectId,
+    projectName: project.name,
+    ownerId: invite.createdBy,
+    personId,
+    email: invite.email ?? '',
+    joinedAt: at,
+  } : undefined;
+};
+
+const OPEN_INVITE = { usedBy: { $exists: false }, withdrawnAt: { $exists: false } };
 
 type KeyedDoc = Document & { _id: string };
 
@@ -95,6 +119,10 @@ export class MongoAccountsStore implements AccountsStore {
     return this.db().collection<KeyedDoc>('users');
   }
 
+  private get projectMembersHeld(): Collection<KeyedDoc> {
+    return this.db().collection<KeyedDoc>('projectMembers');
+  }
+
   async ensureIndexes(): Promise<void> {
     await this.users.createIndex({ email: 1 }, { unique: true });
     await this.users.createIndex({ 'signInLinks.issuer': 1, 'signInLinks.subject': 1 });
@@ -105,6 +133,9 @@ export class MongoAccountsStore implements AccountsStore {
     await this.twoFactorCodes.createIndex({ ownerId: 1 });
     await this.rememberedBrowsers.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     await this.rememberedBrowsers.createIndex({ ownerId: 1 });
+    await this.projectMembersHeld.createIndex({ instanceId: 1, projectId: 1, personId: 1 });
+    await this.projectMembersHeld.createIndex({ personId: 1 });
+    await this.projectMembersHeld.createIndex({ ownerId: 1 });
   }
 
   async getInvites(): Promise<InviteMetadata[]> {
@@ -124,9 +155,45 @@ export class MongoAccountsStore implements AccountsStore {
     return this.claimInviteByHash(inviteCodeHash(code), usedBy, usedAt);
   }
 
-  async claimInviteByHash(codeHash: string, usedBy: string, usedAt: string): Promise<boolean> {
-    const claimed = await this.invites.updateOne({ codeHash, usedBy: { $exists: false } }, { $set: { usedBy, usedAt } });
-    return claimed.modifiedCount === 1;
+  claimInviteByHash(codeHash: string, usedBy: string, usedAt: string): Promise<boolean> {
+    return this.spendInvite(codeHash, usedBy, usedAt, true);
+  }
+
+  joinByInvite(codeHash: string, personId: string, at: string): Promise<boolean> {
+    return this.spendInvite(codeHash, personId, at, false);
+  }
+
+  private async spendInvite(codeHash: string, usedBy: string, usedAt: string, madeAccount: boolean): Promise<boolean> {
+    const held = await this.invites.findOne({ codeHash });
+    const member = held ? memberOf(fromDoc<InviteMetadata>(held), usedBy, usedAt) : undefined;
+    if (!member && !madeAccount) return false;
+    const claimed = await this.invites.updateOne({ codeHash, ...OPEN_INVITE }, { $set: { usedBy, usedAt, ...(member ? { makesAccount: madeAccount } : {}) } });
+    if (claimed.modifiedCount !== 1) return false;
+    if (member) {
+      const { id, ...rest } = member;
+      await this.projectMembersHeld.replaceOne({ _id: id }, rest, { upsert: true });
+    }
+    return true;
+  }
+
+  async withdrawInvite(inviteId: string, instanceId: string, projectId: string, at: string): Promise<boolean> {
+    const withdrawn = await this.invites.updateOne({ _id: inviteId, 'project.instanceId': instanceId, 'project.projectId': projectId, ...OPEN_INVITE }, { $set: { withdrawnAt: at } });
+    return withdrawn.modifiedCount === 1;
+  }
+
+  async projectMembers(of: MembersOf): Promise<ProjectMember[]> {
+    const filter = 'personId' in of ? { personId: of.personId } : { instanceId: of.instanceId, ...(of.projectId ? { projectId: of.projectId } : {}) };
+    return (await this.projectMembersHeld.find(filter).sort({ _id: 1 }).toArray()).map((doc) => fromDoc<ProjectMember>(doc));
+  }
+
+  async removeProjectMember(instanceId: string, projectId: string, personId: string): Promise<boolean> {
+    return (await this.projectMembersHeld.deleteOne({ _id: memberId(instanceId, projectId, personId) })).deletedCount === 1;
+  }
+
+  async removeProjectMembers(instanceId: string, projectId: string): Promise<ProjectMember[]> {
+    const members = await this.projectMembers({ instanceId, projectId });
+    await this.projectMembersHeld.deleteMany({ _id: { $in: members.map((member) => member.id) } });
+    return members;
   }
 
   async savePendingSignUp(pending: PendingSignUp): Promise<void> {
@@ -279,6 +346,7 @@ export class MongoAccountsStore implements AccountsStore {
     };
     for (const name of ACCOUNT_DATA.byOwner) await count(name, { ownerId });
     for (const name of [...ACCOUNT_DATA.byId, ACCOUNT_DATA.last]) await count(name, { _id: ownerId });
+    await count('projectMembers', { $or: [{ personId: ownerId }, { ownerId }] });
     return left;
   }
 
@@ -291,6 +359,7 @@ export class MongoAccountsStore implements AccountsStore {
     if (related.watermarkKeys.length) await count('memoryWatermarks', { _id: { $in: [...related.watermarkKeys] } });
     if (related.projectIds.length) await count('pipelineRuns', { projectId: { $in: [...related.projectIds] } });
     await count('oidcArtifacts', { accountId: ownerId });
+    await count('projectMembers', { $or: [{ personId: ownerId }, { ownerId }] });
     for (const name of ACCOUNT_DATA.byOwner) await count(name, { ownerId });
     for (const name of ACCOUNT_DATA.byId) await count(name, { _id: ownerId });
     await count(ACCOUNT_DATA.last, { _id: ownerId });

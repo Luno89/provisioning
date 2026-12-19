@@ -25,6 +25,13 @@ describe('a run grant', () => {
     expect(revokes(owner, { personId: 'owner', because: 'account-removed' })).toBe(true);
   });
 
+  it('is revoked, whoever started it, when its person is removed from the project it works on, and not for another project', () => {
+    expect(revokes(owner, { personId: 'owner', because: 'removed-from-project', projectId: 'p1' })).toBe(true);
+    expect(revokes(owner, { personId: 'owner', because: 'removed-from-project', projectId: 'p2' })).toBe(false);
+    expect(revokes(platform, { personId: 'owner', because: 'removed-from-project', projectId: 'p1' })).toBe(false);
+    expect(revokes(newRunGrant({ id: 'g4', ownerId: 'owner', runId: 'run-4', principal: asPerson('owner'), startedBy: 'platform', projectId: 'p1', now }), { personId: 'owner', because: 'removed-from-project', projectId: 'p1' })).toBe(true);
+  });
+
   it('is revoked or ended once, and an ended grant never comes back', () => {
     const gone = revoked(owner, 'signed-out-everywhere', now);
     expect(gone).toMatchObject({ state: 'revoked', revokedBecause: 'signed-out-everywhere', endedAt: now.toISOString() });

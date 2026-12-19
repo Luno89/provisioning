@@ -8,6 +8,7 @@ import { heldBackMail } from '../lib/instance-mail-limit.js';
 import { redirectUrisForHosts } from '../lib/app-client-hosts.js';
 import { builtInSignInOf } from '../../infrastructure/index.js';
 import { isDeletionProgress, type DeletionProgress } from '../../projects/index.js';
+import type { ProjectPeople } from '../../accounts/index.js';
 
 export interface OwnerRemovalAtRoot {
   removing(ownerId: string): Promise<boolean>;
@@ -26,7 +27,7 @@ const answer = <T,>(res: Response, outcome: { ok: true; value: T } | { ok: false
 
 const notifyOf = (req: Request): unknown => ((req.body ?? {}) as { notifyWhenUnreachable?: unknown }).notifyWhenUnreachable;
 
-export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/:clientId/hosts', '/app-clients/deployment/:deploymentId'];
+export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/:clientId/hosts', '/app-clients/deployment/:deploymentId', '/projects/:projectId/people', '/projects/:projectId/people/:personId', '/projects/:projectId/invites/:inviteId', '/projects/:projectId/deleted'];
 
 export type MyKoalaAction = 'set-up-again';
 
@@ -42,6 +43,7 @@ export function instancesRouter(deps: {
   mailReputation?: Pick<MailReputation, 'view' | 'check'> | undefined;
   ownerRemoval?: OwnerRemovalAtRoot | undefined;
   appClients?: Pick<RootProvider, 'createAppClient' | 'listAppClients' | 'revokeAppClient' | 'revokeDeploymentAppClients' | 'updateAppClientRedirects' | 'getAppClientForInstance'> | undefined;
+  people?: ProjectPeople | undefined;
 }): Router {
   const router = Router();
 
@@ -333,6 +335,49 @@ export function instancesRouter(deps: {
     const deleted = await appClients.revokeAppClient(instanceId, String(req.params.clientId ?? ''));
     if (!deleted) return res.status(404).json({ error: 'no such app OAuth client' });
     return res.json({ revoked: true });
+  }));
+
+  const peopleCaller = async (req: Request, res: Response): Promise<{ instanceId: string; ownerId: string; people: ProjectPeople; projectId: string } | undefined> => {
+    const owner = await ownerOfRequest(req, res);
+    if (!owner) return undefined;
+    if (!deps.people) {
+      res.status(404).json({ error: 'this server keeps no accounts, so no one is on a project here' });
+      return undefined;
+    }
+    return { instanceId: owner.instanceId, ownerId: owner.ownerId, people: deps.people, projectId: String(req.params.projectId ?? '') };
+  };
+
+  router.get('/projects/:projectId/people', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    return res.json(await caller.people.peopleOf(caller.instanceId, caller.projectId));
+  }));
+
+  router.post('/projects/:projectId/people', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    const body = (req.body ?? {}) as { email?: unknown; projectName?: unknown };
+    if (typeof body.projectName !== 'string' || !body.projectName.trim()) return res.status(400).json({ error: 'send the project\'s name as "projectName"' });
+    const sent = await caller.people.invite({ instanceId: caller.instanceId, ownerId: caller.ownerId, projectId: caller.projectId, projectName: body.projectName.trim(), email: body.email });
+    return sent.ok ? res.status(201).json(sent.value) : res.status(sent.status).json({ error: sent.error });
+  }));
+
+  router.delete('/projects/:projectId/invites/:inviteId', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    return answer(res, await caller.people.withdraw(caller.instanceId, caller.projectId, String(req.params.inviteId ?? '')));
+  }));
+
+  router.delete('/projects/:projectId/people/:personId', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    return answer(res, await caller.people.remove(caller.instanceId, caller.projectId, String(req.params.personId ?? '')));
+  }));
+
+  router.post('/projects/:projectId/deleted', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    return answer(res, await caller.people.projectDeleted(caller.instanceId, caller.projectId));
   }));
 
   router.delete('/app-clients/deployment/:deploymentId', asyncRoute(async (req: Request, res: Response) => {

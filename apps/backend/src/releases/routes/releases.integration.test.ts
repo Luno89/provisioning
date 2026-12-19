@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterAll, beforeAll, describe, it, expect } from 'vitest';
 import axios from 'axios';
 import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test-harness.js';
-import { authorize, type Principal } from '../../platform/lib/permissions.js';
+import { projectReachIn } from '../../projects/index.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import type { ClusterMetadata, PipelineRunMetadata, ProjectMetadata } from '../../platform/lib/types.js';
@@ -69,10 +69,7 @@ afterAll(async () => {
   await temporal?.close();
 });
 
-const ownedProject = (db: Database) => async (id: string, principal: Principal) => {
-  const project = (await db.projects.getProjects()).find((entry) => entry.id === id);
-  return project && authorize(principal, 'see', { kind: 'project', ownerId: project.ownerId }).allowed ? project : undefined;
-};
+const ownedProject = (db: Database) => projectReachIn(db.projects);
 
 const release = (over: Partial<OdooRelease> & Pick<OdooRelease, 'id' | 'state'>): OdooRelease => ({
   ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: after, image: 'reg/shop:two', host: 'shop-1a2b3c.apps.local', previewHost: 'shop-1a2b3c-preview.apps.local',
@@ -132,7 +129,7 @@ function harness(state: keyof typeof worlds) {
           now: () => NOW,
           newId: () => 'r2',
         });
-        return releasesRouter({ releases: service, getOwnedProject: ownedProject(db), signIns: (project) => secrets.signIns(project, ODOO_RELEASE_SECRETS) });
+        return releasesRouter({ releases: service, projectReach: ownedProject(db), signIns: (project) => secrets.signIns(project, ODOO_RELEASE_SECRETS) });
       },
     });
     const { db } = h;

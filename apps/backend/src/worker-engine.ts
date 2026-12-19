@@ -7,7 +7,7 @@ import { indexerFrom, indexingFrom, indexOnRecovery, indexPendingMemories, searc
 import { startOnceQuiet } from './engine-host/grove-launcher.js';
 import { SHIPPED_DEPENDENCIES } from './extensions/workspace-dependencies.js';
 import path from 'path';
-import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHomeService, webhookUrlAt, type GroveRunLauncher } from './projects/index.js';
+import { koalasClusterFor, GiteaService, projectSecretsFor, ProjectChannelService, ODOO_TREE_TYPE, treeTypeOfProject, giteaUsernameFor, ProjectRepoService, createSecretVault, treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, renderStarterFiles, groveAgentOf, resolveTreeType, versionVars, TreeHomeService, webhookUrlAt, ProjectPeopleAtRoot, type GroveRunLauncher } from './projects/index.js';
 import { cancelIfRunning, createDatabase, createWorkerLogger, temporalTlsProblem, principalOf, claimSettingsFrom, getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, carryingTrace, telemetrySettings, AccessRevocations, BrowserSessions, publicAddressProblem, encryptValue, engineWorkerSettingsFrom, connectTemporalAs, keepPayloadsIn, SettingsError, type Database, type EngineWorkerSettings, type DependencyStates } from './platform/index.js';
 import { rootSignInFor, workerAppSignIn } from './instances/wiring/sign-in.js';
 import { createWorkspaceRepoResolver, treeOfWorkspace } from './engine-host/sandboxes/workspace-repos.js';
@@ -182,6 +182,10 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     sessions: new BrowserSessions({ store: db.platform, secret: keys.session, securedFor: () => true }),
     dependency: saidFailures('the engine worker', (line) => logger.warn(`[sign-in] ${line}`)),
   });
+  const instance = engineRole.instance;
+  const peopleOfProjects = instance && rootSignIn
+    ? new ProjectPeopleAtRoot({ rootUrl: instance.rootUrl, instanceId: instance.id, token: () => rootSignIn.serviceToken() }, (err) => dependencies.failed('root', err))
+    : { none: `${engineRole.role} keeps no people on its projects; root keeps the people of each person's Koala` };
   const monitoring = monitoringServiceFor({ db, clusters: clusterService, proxy: sharedClusterProxy(clusterAccess) });
   const runTokens = new RunTokens({ store: db.engine, root: rootSignIn ?? { none: `${engineRole.role} runs no runs of a person, so it holds no run tokens` }, dataKey: keys.data, log: (message) => logger.warn(`[run-tokens] ${message}`), refusals: dependencies });
   const runGrants = new RunGrantService({ store: db.engine, tokens: runTokens, signalRevoked: revokeRunSignal(() => temporal.workflow) });
@@ -477,7 +481,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
       memoryIndex: indexingFrom(memoryIndex),
     }),
     ...projectRemoval,
-    ...createProjectDeletionActivities({ work: projectWork, removal: projectRemoval, archive: temporalProjectArchive(async () => temporal, db.projects, QUEUES.engine), told: deletionToldThrough(async () => temporal) }),
+    ...createProjectDeletionActivities({ work: projectWork, removal: projectRemoval, archive: temporalProjectArchive(async () => temporal, db.projects, QUEUES.engine), told: deletionToldThrough(async () => temporal), people: peopleOfProjects }),
     ...createWorkspaceProjectActivities(db),
     ReleaseBrowserTestsActivity: releaseBrowser.ReleaseBrowserTestsActivity,
     ...createCheckRunActivities({

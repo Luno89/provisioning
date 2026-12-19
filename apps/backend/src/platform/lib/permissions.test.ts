@@ -4,7 +4,7 @@ import { noteOnSpan } from '@koala/engine-core/telemetry';
 vi.mock('@koala/engine-core/telemetry', async (actual) => ({ ...(await actual<object>()), noteOnSpan: vi.fn() }));
 import {
   PERMISSIONS, allowed, authorize, claimsOf, clusterResource, principalOf,
-  type Principal, type Resource, sessionPermissions,
+  type Principal, type Resource, sessionPermissions, sessionView,
 } from './permissions.js';
 
 const person = (id: string, extra: Principal['claims'] = []): Principal => ({ kind: 'person', id, claims: [{ role: 'person' }, ...extra] });
@@ -101,6 +101,22 @@ describe('the permissions table', () => {
     }
   });
 
+  it('lets a collaborator see the project they are on and nothing else of it, and nothing of another project or the Koala', () => {
+    const collaborator = person('cy', [{ role: 'collaborator', project: 'p1' }]);
+    const theirs = { kind: 'project', id: 'p1', ownerId: 'owner' } as const;
+    expect(allowed(collaborator, 'see', theirs)).toBe(true);
+    expect(allowed(instanceOwner, 'see', theirs)).toBe(true);
+    for (const action of ['propose', 'change', 'invite', 'build', 'promote', 'see-secrets', 'see-env'] as const) {
+      expect(authorize(collaborator, action, theirs), action).toMatchObject({ allowed: false, status: 403 });
+      expect(allowed(instanceOwner, action, theirs), action).toBe(true);
+    }
+    expect(authorize(collaborator, 'invite', theirs)).toEqual({ allowed: false, status: 403, error: 'Only the owner invites people to this project.' });
+    expect(authorize(collaborator, 'see', { kind: 'project', id: 'p2', ownerId: 'owner' })).toMatchObject({ allowed: false, status: 404 });
+    expect(allowed(collaborator, 'see', { kind: 'project', ownerId: 'owner' })).toBe(false);
+    expect(authorize(person('stranger'), 'see', theirs)).toMatchObject({ allowed: false, status: 404 });
+    expect(authorize(collaborator, 'use', { kind: 'install' })).toEqual({ allowed: false, status: 403, error: 'Only the owner of this Koala uses it beyond the projects they share.' });
+  });
+
   it('gives a record with no owner to nobody', () => {
     expect(allowed(operator, 'see', { kind: 'project' })).toBe(false);
     expect(allowed(someone, 'see', { kind: 'project', ownerId: '' })).toBe(false);
@@ -129,18 +145,28 @@ describe('what the session says a person may do', () => {
     principalOf({ id: 'me', roles }, { role, instanceOwnerId: role === 'instance' ? 'me' : undefined });
 
   it('gives an instance\'s owner its settings and the operator\'s powers there, but no accounts to manage', () => {
-    expect(sessionPermissions(on('instance'), { holdsAccounts: false })).toEqual({
-      administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-own-account': false, 'set-up-again': true,
+    expect(sessionPermissions(on('instance'), { holdsAccounts: false, instanceOwnerId: 'me' })).toEqual({
+      administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-own-account': false, 'set-up-again': true, use: true,
     });
+  });
+
+  it('tells a collaborator they use this Koala only through the projects they are on', () => {
+    const collaborator = person('cy', [{ role: 'collaborator', project: 'p1' }]);
+    expect(sessionPermissions(collaborator, { holdsAccounts: false, instanceOwnerId: 'me' }).use).toBe(false);
   });
 
   it('lets root\'s operator manage accounts and anyone remove their own account where accounts are held', () => {
-    expect(sessionPermissions(on('root', ['operator']), { holdsAccounts: true })['manage-accounts']).toBe(true);
-    expect(sessionPermissions(on('root'), { holdsAccounts: true })).toEqual({
-      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-own-account': true, 'set-up-again': false,
+    expect(sessionPermissions(on('root', ['operator']), { holdsAccounts: true, instanceOwnerId: undefined })['manage-accounts']).toBe(true);
+    expect(sessionPermissions(on('root'), { holdsAccounts: true, instanceOwnerId: undefined })).toEqual({
+      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-own-account': true, 'set-up-again': false, use: false,
     });
   });
 
+  it('names the projects a collaborator is on, and none for the owner, who reaches them all', () => {
+    const collaborator = person('cy', [{ role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2' }]);
+    expect(sessionView({ id: 'cy', email: 'cy@example.com' }, collaborator, { holdsAccounts: false, instanceOwnerId: 'me' }).projects).toEqual([{ id: 'p1', role: 'collaborator' }, { id: 'p2', role: 'collaborator' }]);
+    expect(sessionView({ id: 'me', email: 'me@example.com' }, on('instance'), { holdsAccounts: false, instanceOwnerId: 'me' }).projects).toEqual([]);
+  });
 });
 
 describe('a refusal on the span that is running', () => {

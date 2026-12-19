@@ -1,9 +1,10 @@
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { any, mock } from 'vitest-mock-extended';
+import { mock } from 'vitest-mock-extended';
 import { containing } from '../../platform/lib/test-matchers.js';
 import type { ProjectMetadata } from '../../platform/lib/types.js';
-import { TEST_USER } from '../../platform/routes/test-harness.js';
+import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
+import { projectReachIn } from '../../projects/index.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
 import { equalTo } from '../../platform/testing/matchers.js';
 import { DROP_TYPE, dropBody } from '../lib/drops.js';
@@ -17,17 +18,38 @@ const mine = equalTo({ kind: 'person' as const });
 const inChat = equalTo({ kind: 'conversation' as const, conversationId: 'c1' });
 const inChannel = equalTo({ kind: 'conversation' as const, conversationId: 'channel-p1', projectId: 'p1' });
 
-async function setUp() {
+const annsShop = { id: 'p-ann', name: 'Ann\'s shop', ownerId: 'ann' } as ProjectMetadata;
+const inAnnsShop = equalTo({ kind: 'project' as const, project: annsShop });
+
+async function setUp(user: HarnessUser = TEST_USER) {
   const files = mock<FileService>();
-  const deps = mock<FilesRouterDeps>({ files });
-  deps.getOwnedProject.calledWith('p1', any()).mockResolvedValue(project);
-  deps.getOwnedProject.calledWith('p2', any()).mockResolvedValue(undefined);
+  const deps = mock<FilesRouterDeps>({ files, projectReach: projectReachIn({ getProjects: async () => [project, annsShop] }) });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'c1').mockResolvedValue({ id: 'c1' });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'channel-p1').mockResolvedValue({ id: 'channel-p1', projectId: 'p1' });
   deps.getOwnedConversation.calledWith(TEST_USER.id, 'theirs').mockResolvedValue(undefined);
-  const routes = await routesInProcess({ prefix: '/', router: () => filesRouter(deps) });
+  const routes = await routesInProcess({ prefix: '/', router: () => filesRouter(deps), user });
   return { files, routes };
 }
+
+describe('a project\'s files for someone the owner put on it', () => {
+  it('lists, searches and opens them as the owner\'s, and changes none of them', async () => {
+    const { files, routes } = await setUp({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p-ann'] });
+    files.list.calledWith('ann', inAnnsShop, '').mockResolvedValue({ ok: true, value: [{ name: 'a.pdf', path: 'a.pdf', type: 'file' }] });
+    files.search.calledWith('ann', inAnnsShop, 'a').mockResolvedValue({ ok: true, value: [] });
+    files.download.calledWith('ann', inAnnsShop, 'a.pdf').mockResolvedValue({ ok: true, value: { stream: Readable.from(['pdf']), size: 3, contentType: 'application/pdf' } });
+    expect((await routes.get('/projects/p-ann/list')).data).toEqual([{ name: 'a.pdf', path: 'a.pdf', type: 'file' }]);
+    expect((await routes.get('/projects/p-ann/search?q=a')).data).toEqual([]);
+    expect((await routes.get('/projects/p-ann/content?path=a.pdf')).text).toBe('pdf');
+    const refusedWrite = { status: 403, data: { error: 'Only the owner can change this project.' } };
+    expect(await routes.post('/projects/p-ann/folder', { path: 'x' })).toMatchObject(refusedWrite);
+    expect(await routes.delete('/projects/p-ann/content?path=a.pdf')).toMatchObject(refusedWrite);
+    expect(await routes.post('/projects/p-ann/move', { from: 'a.pdf', to: 'b.pdf' })).toMatchObject(refusedWrite);
+    expect(await routes.post('/projects/p-ann/shares', { path: 'a.pdf', days: 7 })).toMatchObject(refusedWrite);
+    expect((await routes.get('/projects/p1/list')).status).toBe(404);
+    expect(files.makeFolder).not.toHaveBeenCalled();
+    expect(files.remove).not.toHaveBeenCalled();
+  });
+});
 
 const refused = (status: 400 | 404 | 409 | 507, why: string) => ({ ok: false as const, status, why });
 

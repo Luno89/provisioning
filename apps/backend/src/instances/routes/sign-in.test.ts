@@ -18,8 +18,8 @@ const person = { sub: 'u1', email: 'u1@example.com', claims: [{ role: 'person' a
 
 function rig(over: { removalUrl?: string | undefined; confirmations?: RootClientRouterDeps['confirmations'] } = {}) {
   const signIn = mock<SignIn>();
-  const identity = mock<Pick<IdentityService, 'removalUrl'>>();
-  identity.removalUrl.mockReturnValue(over.removalUrl);
+  const identity = mock<Pick<IdentityService, 'rootPageUrl'>>();
+  identity.rootPageUrl.mockImplementation((page) => (over.removalUrl ? over.removalUrl.replace('remove-account', page) : undefined));
   const db = memoryDatabase();
   const sessions = new BrowserSessions({ store: db.platform, secret: 'sign-in-routes-key', securedFor: () => false });
   const router = signInRouter({ signIn, sessions, identity, publicUrl: 'https://instance.example.com', landing: '/chat', confirmations: over.confirmations });
@@ -36,6 +36,11 @@ describe('signing in on an instance through root', () => {
   it('points the browser at root for removing an account, or at nothing', async () => {
     expect((await (await on(rig({ removalUrl: 'https://app.example.com/#/remove-account' }).router)).get(`${prefix}/account-removal`)).data).toEqual({ url: 'https://app.example.com/#/remove-account' });
     expect((await (await on(rig().router)).get(`${prefix}/account-removal`)).data).toEqual({ url: null });
+  });
+
+  it('points the browser at root for the projects its person is on, or at nothing', async () => {
+    expect((await (await on(rig({ removalUrl: 'https://app.example.com/#/remove-account' }).router)).get(`${prefix}/projects-on`)).data).toEqual({ url: 'https://app.example.com/#/projects-on' });
+    expect((await (await on(rig().router)).get(`${prefix}/projects-on`)).data).toEqual({ url: null });
   });
 
   it('sends the person to root, keeping what began the sign-in on the server under the browser\'s session id', async () => {

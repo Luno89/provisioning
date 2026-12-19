@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import ProjectSettings from './index'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
+import * as peopleApi from '../../api/people'
 import * as autoModeApi from '../../../engine/api/auto-mode'
 import * as releaseApi from '../../../releases/api/release-settings'
 import * as modelsApi from '../../../models/api'
@@ -19,6 +20,10 @@ vi.mock('../../api/projects', async (orig) => ({
   ...(await orig<typeof projectsApi>()),
   listProjects: vi.fn(),
   getProjectRemoval: vi.fn(async () => ({ project: { id: 'p1', name: 'shop' }, trees: [], apps: [], conversations: [], repositories: [] })),
+}))
+vi.mock('../../api/people', async (orig) => ({
+  ...(await orig<typeof peopleApi>()),
+  listProjectPeople: vi.fn(),
 }))
 vi.mock('../../../engine/api/auto-mode', async (orig) => ({
   ...(await orig<typeof autoModeApi>()),
@@ -76,6 +81,20 @@ describe('a tree\'s settings', () => {
     expect(screen.getByText('Delete the project')).toBeInTheDocument()
     expect(screen.queryByText('Models')).toBeNull()
     expect(screen.queryByText('Delete the tree')).toBeNull()
+  })
+
+  it('shows People to whoever may invite to the project, and not to someone on it who may not', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(peopleApi.listProjectPeople).mockResolvedValue({ members: [], invites: [] })
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['change', 'invite'] }] as never)
+    const owner = renderIt({ projectId: 'p1' })
+    expect(await screen.findByText('People')).toBeInTheDocument()
+    expect(await screen.findByText('No one else is on this project yet.')).toBeInTheDocument()
+    owner.unmount()
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: [] }] as never)
+    renderIt({ projectId: 'p1' })
+    expect(await screen.findByText('Releases')).toBeInTheDocument()
+    expect(screen.queryByText('People')).toBeNull()
   })
 
   it('puts the tree in auto mode, and shows it on once the tree says so', async () => {

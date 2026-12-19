@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { posix } from 'node:path';
 import ts from 'typescript';
 import { withoutLayer } from '../lib/timings.js';
 
@@ -93,6 +94,38 @@ export function markedRegions(text: string, file: string): Region[] {
     if (open) open.to = lineOf(statement.getEnd());
   }
   return regions;
+}
+
+const NAMED_FILE = /[\w@.-]+(?:\/[\w@.-]+)*\.(?:tsx?|mts|js|mjs|json|ya?ml|sh)\b/g;
+const DECLARED = /\b(?:interface|type|const|let|function|class|enum)\s+([A-Za-z_$][\w$]*)/g;
+const QUOTED = /`([A-Za-z_$][\w$]*)/g;
+
+const placesOf = (named: string, file: string): string[] => {
+  if (/^(apps|packages|tests|scripts|charts)\//.test(named)) return [named];
+  const places: string[] = [];
+  for (let dir = posix.dirname(file); ; dir = posix.dirname(dir)) {
+    places.push(posix.normalize(posix.join(dir, named)));
+    if (dir === '.' || dir === '/' || dir === '') return places;
+  }
+};
+
+const mentions = (text: string, name: string): boolean => new RegExp(`(^|[^\\w$])${name.replace(/\$/g, '\\$')}([^\\w$]|$)`).test(text);
+
+export function markerProblems(text: string, file: string, read: (path: string) => string | undefined): string[] {
+  const lines = text.split('\n');
+  return markedRegions(text, file).flatMap((region) => {
+    const at = `${file}:${region.from}`;
+    const declared = lines.slice(region.from - 1, region.to).flatMap((line) => [...line.matchAll(DECLARED)].map((found) => found[1]!));
+    const quoted = [...region.authority.matchAll(QUOTED)].map((found) => found[1]!);
+    const names = [...new Set([...quoted, ...declared])];
+    const named = [...new Set(region.authority.match(NAMED_FILE) ?? [])];
+    if (named.length === 0) return [`${at} names no file that wins or holds the copies equal`];
+    return named.flatMap((one) => {
+      const held = placesOf(one, file).map(read).find((found) => found !== undefined);
+      if (held === undefined) return [`${at} names ${one}, which is not there`];
+      return names.some((name) => mentions(held, name)) ? [] : [`${at} names ${one}, which mentions none of ${names.join(', ')}`];
+    });
+  });
 }
 
 const coveredBy = (side: Side, other: string, regions: readonly Region[]): boolean =>

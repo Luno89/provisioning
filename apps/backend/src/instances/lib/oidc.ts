@@ -302,10 +302,10 @@ export const appSsoClientMetadata = (client: { clientId: string; ownerId: string
   ...(client.appType ? { koala_app_type: client.appType } : {}),
 });
 
-export function signInRefusal(client: { kind: ClientKind; owner?: string | undefined }, accountId: string): string | undefined {
+export function signInRefusal(client: { kind: ClientKind; owner?: string | undefined }, accountId: string, projects: readonly string[] = []): string | undefined {
   if (client.kind === 'machine' || client.kind === 'machine-metrics') return 'a machine signs no one in';
   if (client.kind === 'app-api') return 'an API client signs no one into a browser';
-  if (client.kind === 'instance' && client.owner !== accountId) return 'this instance belongs to someone else';
+  if (client.kind === 'instance' && client.owner !== accountId && projects.length === 0) return INSTANCE_OF_ANOTHER;
   if (client.kind === 'app-sso' && client.owner !== accountId) return 'this app belongs to someone else';
   return undefined;
 }
@@ -354,17 +354,25 @@ export function clientAt(instance: Pick<InstanceRecord, 'id' | 'ownerId' | 'url'
   return instance.signIn && waiting && installUnfinished(instance.install) ? { waiting } : undefined;
 }
 
-export const claimsFor = (user: ClaimedUser, client: { kind: ClientKind; owner?: string | undefined }): Claim[] =>
-  client.kind === 'root-web' ? claimsOf(user, { role: 'root' }) : claimsOf(user, { role: 'instance', instanceOwnerId: client.owner });
+export const INSTANCE_OF_ANOTHER = 'this instance belongs to someone else';
 
-export const CLAIM_ROLES: readonly Claim['role'][] = ['person', 'operator', 'instance-owner', 'space-of'];
+export const claimsFor = (user: ClaimedUser, client: { kind: ClientKind; owner?: string | undefined }, projects: readonly string[] = []): Claim[] =>
+  client.kind === 'root-web'
+    ? claimsOf(user, { role: 'root' })
+    : [...claimsOf(user, { role: 'instance', instanceOwnerId: client.owner }), ...(client.kind === 'instance' ? projects.map((project): Claim => ({ role: 'collaborator', project })) : [])];
+
+export const CLAIM_ROLES: readonly Claim['role'][] = ['person', 'operator', 'instance-owner', 'space-of', 'collaborator'];
 
 export const claimsShaped = (value: unknown): value is Claim[] =>
   Array.isArray(value) && value.every((claim) => {
     const role = (claim as { role?: unknown } | undefined)?.role;
     if (role === 'space-of') return typeof (claim as { person?: unknown }).person === 'string';
+    if (role === 'collaborator') return typeof (claim as { project?: unknown }).project === 'string';
     return role === 'person' || role === 'operator' || role === 'instance-owner';
   });
+
+export const admittedTo = (owner: string | undefined, subject: string, claims: readonly Claim[]): string | undefined =>
+  subject === owner || claims.some((claim) => claim.role === 'collaborator') ? undefined : INSTANCE_OF_ANOTHER;
 
 export interface LogoutClaims {
   iss: string;
@@ -376,9 +384,11 @@ export interface LogoutClaims {
   events: Record<string, Record<string, never>>;
   koala_revoked_at: string;
   koala_why: RevokedBecause;
+  koala_project?: string;
+  koala_left?: true;
 }
 
-export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string; at: string; why: RevokedBecause }, now: number): LogoutClaims => ({
+export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string; at: string; why: RevokedBecause; projectId?: string | undefined; left?: true | undefined }, now: number): LogoutClaims => ({
   iss: issuer,
   aud: clientId,
   sub: revoked.subject,
@@ -388,6 +398,8 @@ export const logoutClaims = (issuer: string, clientId: string, revoked: { subjec
   events: { [LOGOUT_EVENT]: {} },
   koala_revoked_at: revoked.at,
   koala_why: revoked.why,
+  ...(revoked.projectId ? { koala_project: revoked.projectId } : {}),
+  ...(revoked.left ? { koala_left: true as const } : {}),
 });
 
 export const safeNextPath = (next: unknown): string | undefined =>

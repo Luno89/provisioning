@@ -7,7 +7,7 @@ import { releaseNotice, toastOf, type ToastKind } from '../features/platform';
 import Sidebar from './Sidebar';
 import { SIDEBAR_PAGES, ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
-import { Login } from '../features/accounts';
+import { JoinProject, Login, ProjectsYoureOn, pendingJoin } from '../features/accounts';
 import { AppDeployWizard } from '../features/infrastructure';
 import { AppDashboard } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
@@ -111,17 +111,33 @@ export function RootLayout() {
     if (resume) window.location.assign(resume);
   }, [user]);
   const resume = resumePathFrom(window.location.search);
+  const joinCode = location.pathname === '/join' ? (location.search as { code?: unknown }).code : undefined;
+  const joining = joinCode === undefined ? undefined : String(joinCode);
+  const projectsOnPage = location.pathname === '/projects-on';
   useEffect(() => {
     const signIn = safeHref(signInUrl.data);
-    if (!user && !resume && signIn && !leaving) window.location.assign(signIn);
-  }, [user, resume, signInUrl.data, leaving]);
+    if (!user && !resume && signIn && !leaving && !joining) window.location.assign(signIn);
+  }, [user, resume, signInUrl.data, leaving, joining]);
   const adminPage = (location.pathname === '/admin' && can('manage-accounts')) || ((location.pathname === '/dependencies' || location.pathname === '/mail' || location.pathname === '/monitoring') && can('administer'));
   const removalPage = location.pathname === '/remove-account';
+  const atRoot = Boolean(placement.data && !placement.data.servesTenants);
   useEffect(() => {
-    if (placement.data && !placement.data.servesTenants && placement.data.instance && !placement.data.instance.unreachableSince && !placement.data.instance.signInWaiting && !adminPage && !removalPage) window.location.assign(INSTANCE_GO_URL);
-  }, [placement.data, adminPage, removalPage]);
+    const kept = atRoot && !joining ? pendingJoin() : undefined;
+    if (kept) void navigate({ to: '/join', search: { code: kept.code } as never });
+  }, [atRoot, joining, navigate]);
+  useEffect(() => {
+    if (placement.data && !placement.data.servesTenants && placement.data.instance && !placement.data.instance.unreachableSince && !placement.data.instance.signInWaiting && !adminPage && !removalPage && !projectsOnPage && !joining && !pendingJoin()) window.location.assign(INSTANCE_GO_URL);
+  }, [placement.data, adminPage, removalPage, projectsOnPage, joining]);
 
-  const tenant = Boolean(user) && placement.isSuccess && placement.data.servesTenants;
+  const onKoala = Boolean(user) && placement.isSuccess && placement.data.servesTenants;
+  const tenant = onKoala && can('use');
+  const projectsOnly = onKoala && !can('use');
+  const inProjects = location.pathname === '/projects' || location.pathname.startsWith('/projects/');
+  useEffect(() => {
+    if (!projectsOnly || inProjects) return;
+    if (location.pathname !== '/') pushNotification({ type: 'info', message: `${location.pathname} is only for this Koala's owner; here are the projects you are on.` });
+    void navigate({ to: '/projects', replace: true });
+  }, [projectsOnly, inProjects, navigate, location.pathname, pushNotification]);
   const { data: clusters = [] } = useQuery({ queryKey: clusterKeys.list(), queryFn: listClusters, refetchInterval: 3000, enabled: tenant });
   const { data: deployments = [] } = useQuery({ queryKey: deploymentKeys.list(), queryFn: listDeployments, enabled: tenant });
   const { data: providers = [] } = useQuery({ queryKey: credentialKeys.list(), queryFn: listProviders, enabled: tenant });
@@ -238,6 +254,15 @@ export function RootLayout() {
     );
   }
 
+  const signInAtRoot = () => {
+    const signIn = safeHref(signInUrl.data);
+    if (signIn) window.location.assign(signIn);
+  };
+
+  if (!authLoading && !user && joining && signInUrl.data) {
+    return <JoinProject code={joining} user={null} onSignIn={signInAtRoot} onSignOut={() => void handleLogout()} />;
+  }
+
   if (authLoading || ((!user || again) && signInUrl.isPending) || (!user && !resume && signInUrl.data) || (user && placement.isPending)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans">
@@ -247,7 +272,7 @@ export function RootLayout() {
   }
 
   if ((!user || again) && resume && signInUrl.data) {
-    return <Login resume={resume} start={signInUrl.data} />;
+    return <Login resume={resume} start={signInUrl.data} invite={pendingJoin()} />;
   }
 
   if (!user) {
@@ -279,6 +304,21 @@ export function RootLayout() {
     );
   }
 
+  if (placement.data && !placement.data.servesTenants && joining && user) {
+    return <JoinProject code={joining} user={user} onSignIn={signInAtRoot} onSignOut={() => void handleLogout()} />;
+  }
+
+  if (placement.data && !placement.data.servesTenants && projectsOnPage && placement.data.instance) {
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
+        <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--bark-700)] bg-[var(--bark-800)] p-8">
+          <ProjectsYoureOn />
+          <a href={INSTANCE_GO_URL} className="inline-block text-xs font-semibold text-sky-300 hover:text-sky-200">Your own Koala</a>
+        </div>
+      </div>
+    );
+  }
+
   if (placement.data && !placement.data.servesTenants && removalPage) {
     return <RemoveAccountPage onRemoved={() => setUser(null)} />;
   }
@@ -288,7 +328,7 @@ export function RootLayout() {
   }
 
   if (placement.data && !placement.data.servesTenants) {
-    return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} />;
+    return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} projectsOn={<ProjectsYoureOn />} />;
   }
 
   const isFullBleed = ['/chat', '/projects', '/studio/agents', '/studio/tools', '/studio/mcp-servers', '/studio/dependencies', '/studio/procedures', '/studio/tree-types'].some((prefix) => location.pathname.startsWith(prefix));
@@ -304,7 +344,7 @@ export function RootLayout() {
   return (
     <div className="h-screen max-h-screen bg-[var(--bark-900)] canopy text-slate-100 flex font-sans overflow-hidden">
       <Sidebar pages={SIDEBAR_PAGES} onLogout={handleLogout} />
-      <PendingApprovals />
+      {tenant && <PendingApprovals />}
 
       <main className={`flex-1 min-w-0 h-full min-h-0 ${isFullBleed ? 'p-0 overflow-hidden' : 'p-10 overflow-y-auto'} relative flex flex-col`}>
         <div className="fixed top-6 right-6 z-[60] space-y-3">
@@ -326,7 +366,7 @@ export function RootLayout() {
           })}
         </div>
 
-        <FirstModel />
+        {tenant && <FirstModel />}
         <ShellContextInstance.Provider value={shellContext}>
           <Outlet />
         </ShellContextInstance.Provider>

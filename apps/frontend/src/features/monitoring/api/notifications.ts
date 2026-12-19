@@ -32,7 +32,7 @@ export async function sendTestEmail(): Promise<void> {
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
- * Authority: `PushView` and `PushDevice` in apps/backend/src/monitoring/services/PushService.ts and lib/web-push.ts.
+ * Authority: `PushView` and `PushDevice` in apps/backend/src/monitoring/services/PushService.ts and apps/backend/src/monitoring/lib/web-push.ts.
  */
 export interface PushDevice {
   id: string

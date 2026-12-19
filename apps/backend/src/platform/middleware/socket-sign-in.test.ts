@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Server as SocketServer } from 'socket.io';
 import { tryAgainAfterRefusal } from '@koala/engine-core/socket-again';
-import { signSocketsIn } from './socket-sign-in.js';
+import { principalOfSocket, signSocketsIn } from './socket-sign-in.js';
 
 type Middleware = (socket: unknown, next: (err?: Error) => void) => void;
 
@@ -64,6 +64,20 @@ describe('a backend that stops taking connections', () => {
     expect(tryAgainAfterRefusal(refused)).toBe(false);
     expect(machines.middlewares).toEqual([]);
     expect(machines.disconnectSockets).not.toHaveBeenCalled();
+  });
+
+  it('keeps on a connection the claims its session was signed in with, and none on one it refused', async () => {
+    const { io, main } = socketServer();
+    const principal = { kind: 'person' as const, id: 'bo', claims: [{ role: 'person' as const }, { role: 'collaborator' as const, project: 'p1' }] };
+    const sessionOf = vi.fn(async (request: { cookie?: string }) => (request.cookie === 'bo' ? { user: { id: 'bo', email: 'bo@example.com' }, principal, sessionId: 's1', sessionAt: 1 } : undefined));
+    signSocketsIn(io, { auth: { sessionOf, sessionHandle: vi.fn() } as never, sessionSockets: { track: vi.fn(), forget: vi.fn() } });
+    const signed = { request: { cookie: 'bo' }, data: {} };
+    const refused = { request: {}, data: {} };
+    const middleware = main.middlewares[0]!;
+    expect(await answerOf((_socket, next) => middleware(signed, next))).toBeUndefined();
+    expect((await answerOf((_socket, next) => middleware(refused, next)))?.message).toBe('Unauthorized');
+    expect(principalOfSocket(signed)).toEqual(principal);
+    expect(principalOfSocket(refused)).toBeUndefined();
   });
 
   it('puts its stopping refusal ahead of existing namespace middleware so shutting down beats auth errors', async () => {

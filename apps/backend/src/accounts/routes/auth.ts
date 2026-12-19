@@ -31,6 +31,7 @@ export interface AuthRouterDeps {
   start: string;
   interactionPath: string;
   accounts?: boolean | undefined;
+  instanceOwnerId: string | undefined;
   revocations: Pick<AccessRevocations, 'revoked'>;
   providers?: Pick<SignInProviders, 'offered' | 'returnedElsewhere'> | undefined;
   passwords: Pick<PasswordService, 'newPasswordProblem'>;
@@ -47,7 +48,7 @@ export function authRouter(deps: AuthRouterDeps): Router {
   const uidCookie = cookieNamed(PROVIDER_INTERACTION_COOKIE, sessionCookieOptions.secure);
   const userOf = (req: Request): UserMetadata | undefined => (req as { user?: UserMetadata }).user;
   const bodyOf = (req: Request): Record<string, unknown> => (req.body ?? {}) as Record<string, unknown>;
-  const place = { holdsAccounts: deps.accounts !== false };
+  const place = { holdsAccounts: deps.accounts !== false, instanceOwnerId: deps.instanceOwnerId };
   const signedIn = (user: { id: string; email: string; twoFactorEnabled?: boolean | undefined; passwordHash?: string | undefined }, principal: Principal, held?: HeldConfirmation | undefined) => ({
     ...sessionView(user, principal, place),
     twoFactorEnabled: user.twoFactorEnabled === true,

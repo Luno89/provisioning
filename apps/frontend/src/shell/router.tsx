@@ -7,7 +7,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { RootLayout } from './RootLayout';
-import { ProjectsRoute, VpsCatalogRoute } from './ShellRoutes';
+import { LandingRoute, ProjectsRoute, VpsCatalogRoute } from './ShellRoutes';
 import { ChatPage } from '../features/engine';
 import { TemporalPanel } from '../features/infrastructure';
 import { InfrastructureView } from '../features/infrastructure';
@@ -29,18 +29,30 @@ import SettingsView from './SettingsView';
 
 export const rootRoute = createRootRoute({
   component: RootLayout,
-  notFoundComponent: () => <Navigate to="/chat" replace />,
+  notFoundComponent: LandingRoute,
 });
 
 export const indexRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/',
-  component: () => <Navigate to="/chat" replace />,
+  component: LandingRoute,
 });
 
 export const adminRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/admin',
+  component: () => <Navigate to="/chat" replace />,
+});
+
+export const joinRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/join',
+  component: () => <Navigate to="/chat" replace />,
+});
+
+export const projectsOnRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: '/projects-on',
   component: () => <Navigate to="/chat" replace />,
 });
 
@@ -366,6 +378,8 @@ export const boardRedirect = createRoute({
 export const routeTree = rootRoute.addChildren([
   adminRoute,
   removeAccountRoute,
+  joinRoute,
+  projectsOnRoute,
   indexRoute,
   chatRoute,
   chatConvRoute,

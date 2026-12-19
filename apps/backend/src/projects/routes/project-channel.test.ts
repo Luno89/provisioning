@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Conversation } from '../../engine/index.js';
 import type { ProjectMetadata } from '../../platform/index.js';
-import { TEST_USER } from '../../platform/routes/test-harness.js';
+import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
+import { projectReachIn } from '../lib/project-reach.js';
 import { routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
 import type { ProjectChannelService } from '../services/ProjectChannelService.js';
 import { projectChannelRouter } from './project-channel.js';
@@ -12,11 +13,11 @@ const conversation = (over: Partial<Conversation>): Conversation => ({ id: 'c', 
 
 const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });
 
-async function setUp(conversations: Conversation[], owned: ProjectMetadata | undefined = project) {
+async function setUp(conversations: Conversation[], user: HarnessUser = TEST_USER, held: ProjectMetadata = project) {
   const channels = mock<ProjectChannelService>();
   channels.ensure.mockResolvedValue(conversation({ id: 'channel-p1', title: 'Shop', kind: 'channel', projectId: 'p1', treeId: 't1' }));
-  const router = projectChannelRouter({ channels, conversations: async () => conversations, getOwnedProject: async (id) => (id === owned?.id ? owned : undefined) });
-  const routes = await routesInProcess({ prefix: '/', router: () => router });
+  const router = projectChannelRouter({ channels, conversations: async () => conversations, projectReach: projectReachIn({ getProjects: async () => [held] }) });
+  const routes = await routesInProcess({ prefix: '/', router: () => router, user });
   return { channels, routes };
 }
 
@@ -45,6 +46,15 @@ describe('a project\'s channel', () => {
     const { channels, routes } = await setUp([]);
     expect(plain(await routes.get('/p9/channel'))).toEqual({ status: 404, body: { error: 'Project not found' } });
     expect(channels.ensure).not.toHaveBeenCalled();
+  });
+
+  it('opens for someone the owner put on the project, and stays hidden from someone on another', async () => {
+    const theirs = { ...project, ownerId: 'ann' };
+    const onIt = await setUp([conversation({ id: 'old', title: 'Older', projectId: 'p1', ownerId: 'ann' })], { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] }, theirs);
+    expect(plain(await onIt.routes.get('/p1/channel'))).toMatchObject({ status: 200, body: { channel: { id: 'channel-p1' }, threads: [{ id: 'old' }] } });
+    const elsewhere = await setUp([], { id: 'cy', email: 'cy@example.com', collaboratesOn: ['p2'] }, theirs);
+    expect(plain(await elsewhere.routes.get('/p1/channel'))).toEqual({ status: 404, body: { error: 'Project not found' } });
+    expect(elsewhere.channels.ensure).not.toHaveBeenCalled();
   });
 
   it('answers 409 when the project has no owner and so no channel', async () => {

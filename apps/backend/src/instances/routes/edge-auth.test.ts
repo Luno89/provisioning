@@ -79,7 +79,7 @@ const makeRig = async (signedInUser?: { user: UserMetadata; sid: string }) => {
     sessions: { handle: (_req, _res, next) => next() },
     auth: {
       sessionOf: async () => signedInUser
-        ? { user: signedInUser.user, sessionId: signedInUser.sid, sessionAt: Date.now() }
+        ? { user: signedInUser.user, principal: principalOf(signedInUser.user, claims), sessionId: signedInUser.sid, sessionAt: Date.now() }
         : undefined,
     },
   });

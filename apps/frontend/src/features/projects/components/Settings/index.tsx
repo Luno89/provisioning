@@ -13,6 +13,8 @@ import { TreeDeletePanel } from '../Workspace/TreeDeletePanel'
 import { ProjectDeletePanel } from '../Workspace/ProjectDeletePanel'
 import { TreeWorkspaceFilePanel } from '../Workspace/TreeWorkspaceFilePanel'
 import { TreeSandboxPanel } from '../Workspace/TreeSandboxPanel'
+import { canOn } from '../../../platform'
+import { ProjectPeople } from './ProjectPeople'
 
 function Section({ title, children, danger = false }: { title: string; children: ReactNode; danger?: boolean }) {
   return (
@@ -66,6 +68,11 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
         {tree && (
           <Section title="Sandbox">
             <TreeSandboxPanel treeId={tree.id} />
+          </Section>
+        )}
+        {project && canOn(project, 'invite') && (
+          <Section title="People">
+            <ProjectPeople projectId={project.id} />
           </Section>
         )}
         {project && (
