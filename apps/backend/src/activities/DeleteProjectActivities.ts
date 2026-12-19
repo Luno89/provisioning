@@ -1,9 +1,9 @@
 import { ignore } from '@koala/engine-core/failures';
 import type { Client } from '@temporalio/client';
 import { withWorkFor } from '@koala/engine-core/work-for';
-import { Context } from '@temporalio/activity';
+import { ApplicationFailure, Context } from '@temporalio/activity';
 import { cancelIfRunning, cancelledDetailsIn, DEPENDENCIES, DependencyDownError, frozenWorkersIn, killedIn, machinesOffIn, projectQuery, startedFor, workflowResult, type CancellableWorkflow, type CancelPayload, type HistoryEvent } from '../platform/index.js';
-import { PURGE_PROJECT_WORKFLOW, SERVICE_BACK_SIGNAL, SERVICE_DOWN_SIGNAL, keptUntil, purgeStart, type OpenWork, type ProjectsStore, type ServiceDown } from '../projects/index.js';
+import { PURGE_PROJECT_WORKFLOW, SERVICE_BACK_SIGNAL, SERVICE_DOWN_SIGNAL, keptUntil, purgeStart, type AtRoot, type OpenWork, type ProjectsStore, type ServiceDown } from '../projects/index.js';
 import type { PlanRemovalArgs, ProjectRemovalActivities, RemoveProjectArgs } from './RemoveProjectActivities.js';
 import type { ProjectDeletionMode } from '../platform/index.js';
 
@@ -26,11 +26,16 @@ export interface ProjectArchive {
   keep(projectId: string): Promise<{ keptUntil: string }>;
 }
 
+export type PeopleOfProjects = { deleted(projectId: string): Promise<AtRoot<unknown>> } | { none: string };
+
+export type RootTold = { told: 'root' } | { told: 'no-one'; why: string };
+
 export interface ProjectDeletionDeps {
   work: ProjectWork;
   removal: ProjectRemovalSteps;
   archive: ProjectArchive;
   told: DeletionTold;
+  people: PeopleOfProjects;
 }
 
 export interface MachineOff {
@@ -62,6 +67,7 @@ export interface ProjectDeletionActivities extends ProjectRemovalSteps {
   StopProjectWorkActivity(args: RemoveProjectArgs): Promise<OpenWork[]>;
   SweepProjectActivity(args: RemoveProjectArgs & PlanRemovalArgs): Promise<SweepPass>;
   ArchiveProjectActivity(args: RemoveProjectArgs): Promise<{ keptUntil: string }>;
+  TellRootProjectDeletedActivity(args: RemoveProjectArgs): Promise<RootTold>;
 }
 
 const openWork = (projectId: string): string => `${projectQuery(projectId)} AND ExecutionStatus = "Running"`;
@@ -196,6 +202,14 @@ export function createProjectDeletionActivities(deps: ProjectDeletionDeps): Proj
       const kept = await deps.archive.keep(projectId);
       await deps.archive.archive(projectId);
       return kept;
+    },
+
+    async TellRootProjectDeletedActivity({ projectId }) {
+      if ('none' in deps.people) return { told: 'no-one', why: deps.people.none };
+      const heard = await deps.people.deleted(projectId);
+      if (heard.ok) return { told: 'root' };
+      if (heard.status === 503) throw new DependencyDownError('root', new Date().toISOString(), heard.error);
+      throw ApplicationFailure.nonRetryable(`root refused to hear ${projectId} was deleted: ${heard.error}`);
     },
   }, deps.told);
 }

@@ -137,6 +137,8 @@ describe('an instance as root\'s client', () => {
       sub: 'u2', koala_why: 'removed-from-project', koala_project: 'p1',
     });
     expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u1', at: '2026-10-29T00:00:00.000Z', why: 'signed-out-everywhere' }, 1_800_000_000)).not.toHaveProperty('koala_project');
+    expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u2', at: '2026-10-29T00:00:00.000Z', why: 'removed-from-project', projectId: 'p1', left: true }, 1_800_000_000)).toMatchObject({ koala_project: 'p1', koala_left: true });
+    expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u2', at: '2026-10-29T00:00:00.000Z', why: 'removed-from-project', projectId: 'p1' }, 1_800_000_000)).not.toHaveProperty('koala_left');
   });
 
   it('sends someone on only to a path of its own', () => {

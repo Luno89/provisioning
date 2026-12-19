@@ -385,9 +385,10 @@ export interface LogoutClaims {
   koala_revoked_at: string;
   koala_why: RevokedBecause;
   koala_project?: string;
+  koala_left?: true;
 }
 
-export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string; at: string; why: RevokedBecause; projectId?: string | undefined }, now: number): LogoutClaims => ({
+export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string; at: string; why: RevokedBecause; projectId?: string | undefined; left?: true | undefined }, now: number): LogoutClaims => ({
   iss: issuer,
   aud: clientId,
   sub: revoked.subject,
@@ -398,6 +399,7 @@ export const logoutClaims = (issuer: string, clientId: string, revoked: { subjec
   koala_revoked_at: revoked.at,
   koala_why: revoked.why,
   ...(revoked.projectId ? { koala_project: revoked.projectId } : {}),
+  ...(revoked.left ? { koala_left: true as const } : {}),
 });
 
 export const safeNextPath = (next: unknown): string | undefined =>

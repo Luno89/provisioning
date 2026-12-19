@@ -62,7 +62,7 @@ export async function removalWorkers(world: RemovalWorld, client: Client, queue:
     webhooks: { unhook: async () => 0 },
     files: { removeProjectFiles: async () => 0 },
   });
-  const deletion = createProjectDeletionActivities({ work, removal, archive: temporalProjectArchive(async () => client, db.projects, queue), told: deletionToldThrough(async () => client) });
+  const deletion = createProjectDeletionActivities({ work, removal, archive: temporalProjectArchive(async () => client, db.projects, queue), told: deletionToldThrough(async () => client), people: { deleted: async () => ({ ok: true, value: { removed: 0 } }) } });
   const workers = await Promise.all([
     testWorker(env, { taskQueue: queue, workflowBundle: await bundled(resolve(import.meta.dirname, '..', options.workflows)), activities: { ...deletion, ...options.activities?.(work) } }),
     testWorker(env, { taskQueue: QUEUES.cluster, activities: createFrozenWorkActivities({ work, workers: { restart: async () => 'not-here' }, machines: () => db.machines.getLocalAgentDevices(), machineGone: (deviceId, stop) => db.machines.untilDeviceGone(deviceId, stop) }) }),

@@ -700,11 +700,12 @@ export class RootProvider {
   }
 
   async removedFromProject(member: ProjectMember, at: string): Promise<void> {
-    await this.enqueueLogout(member.instanceId, member.personId, at, 'removed-from-project', member.projectId);
+    const left = !(await this.store.accounts.projectMembers({ personId: member.personId })).some((held) => held.instanceId === member.instanceId);
+    await this.enqueueLogout(member.instanceId, member.personId, at, 'removed-from-project', member.projectId, left);
     void this.deliverAndSchedule();
   }
 
-  private async enqueueLogout(clientId: string, subject: string, revokedAt: string, why: AccessRevoked['because'], projectId?: string): Promise<void> {
+  private async enqueueLogout(clientId: string, subject: string, revokedAt: string, why: AccessRevoked['because'], projectId?: string, left = false): Promise<void> {
     const client = await this.registration(clientId);
     if (!client) return;
     await this.store.instances.enqueueLogout({
@@ -715,6 +716,7 @@ export class RootProvider {
       revokedAt,
       why,
       ...(projectId ? { projectId } : {}),
+      ...(left ? { left: true as const } : {}),
     });
   }
 
@@ -742,7 +744,7 @@ export class RootProvider {
   }
 
   async logoutToken(delivery: LogoutDelivery): Promise<string> {
-    const claims = logoutClaims(this.settings.issuer, delivery.clientId, { subject: delivery.subject, at: delivery.revokedAt, why: delivery.why, projectId: delivery.projectId }, Math.floor(this.now() / 1000));
+    const claims = logoutClaims(this.settings.issuer, delivery.clientId, { subject: delivery.subject, at: delivery.revokedAt, why: delivery.why, projectId: delivery.projectId, left: delivery.left }, Math.floor(this.now() / 1000));
     return new SignJWT({ ...claims })
       .setProtectedHeader({ alg: SIGNING_ALG, typ: LOGOUT_TYP, kid: this.settings.signing.kid })
       .sign(this.settings.signing.privateKey);

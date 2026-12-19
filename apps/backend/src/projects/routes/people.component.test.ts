@@ -10,6 +10,8 @@ import { instancesRouter } from '../../instances/routes/instances.js';
 import type { InstanceService } from '../../instances/services/InstanceService.js';
 import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import { projectPeopleRouter } from './people.js';
+import { createProjectDeletionActivities, type ProjectArchive, type ProjectRemovalSteps, type ProjectWork } from '../../activities/DeleteProjectActivities.js';
+import { DependencyDownError } from '../../platform/index.js';
 
 const OWNER = { id: 'ann', email: 'ann@example.com' };
 const COLLABORATOR = { id: 'bo', email: 'bo@example.com' };
@@ -81,5 +83,25 @@ describe('the people on a project, from its owner\'s Koala', () => {
     const down = await routes.get<{ error: string }>('/api/projects/p1/people');
     expect(down.status).toBe(503);
     expect(down.data.error).toMatch(/^root cannot be reached: /);
+  });
+});
+
+describe('deleting a project its owner shared', () => {
+  const deletionTelling = (rootUrl: string) => createProjectDeletionActivities({
+    work: mock<ProjectWork>(), removal: mock<ProjectRemovalSteps>(), archive: mock<ProjectArchive>(),
+    told: { down: async () => undefined, back: async () => undefined, attempt: () => 1 },
+    people: new ProjectPeopleAtRoot({ rootUrl, instanceId: 'inst-ann', token: async () => 'service-token' }),
+  });
+
+  it('tells root, which withdraws what is waiting and takes everyone off it', async () => {
+    const root = await rootServing();
+    const routes = await koala(root.url);
+    expect((await routes.post('/api/projects/p1/people', { email: 'bo@example.com' })).status).toBe(201);
+    expect(await deletionTelling(root.url).TellRootProjectDeletedActivity({ projectId: 'p1' })).toEqual({ told: 'root' });
+    expect((await routes.get('/api/projects/p1/people')).data).toEqual({ members: [], invites: [] });
+  });
+
+  it('waits on root while it cannot be reached', async () => {
+    await expect(deletionTelling('http://127.0.0.1:9').TellRootProjectDeletedActivity({ projectId: 'p1' })).rejects.toBeInstanceOf(DependencyDownError);
   });
 });

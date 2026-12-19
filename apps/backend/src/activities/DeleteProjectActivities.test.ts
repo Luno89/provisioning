@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Client } from '@temporalio/client';
 import { DependencyDownError } from '../platform/index.js';
 import { historyGrpcError } from '../platform/testing/grpc-errors.js';
-import { createFrozenWorkActivities, tellingWhenDown, temporalProjectWork, type DeletionTold, type ProjectWork } from './DeleteProjectActivities.js';
+import { mock } from 'vitest-mock-extended';
+import { createFrozenWorkActivities, createProjectDeletionActivities, tellingWhenDown, temporalProjectWork, type DeletionTold, type ProjectArchive, type ProjectDeletionDeps, type ProjectRemovalSteps, type ProjectWork } from './DeleteProjectActivities.js';
 import type { ServiceDown } from '../projects/index.js';
 
 const since = '2026-11-21T10:05:00.000Z';
@@ -43,6 +44,30 @@ describe('a step of a deletion waiting on a service that is down', () => {
     await steps.RemoveProjectSecretsActivity(args);
     await expect(steps.RemoveProjectRepositoriesActivity(args)).rejects.toThrow('Gitea refused: 403');
     expect(told).toEqual([]);
+  });
+});
+
+describe('telling root a project is gone, so the people on it lose it', () => {
+  const deletionWith = (people: ProjectDeletionDeps['people']) => createProjectDeletionActivities({ work: {} as ProjectWork, removal: mock<ProjectRemovalSteps>(), archive: mock<ProjectArchive>(), told: telling(1).to, people });
+
+  it('tells root which project went, and says root heard', async () => {
+    const asked: string[] = [];
+    const deletion = deletionWith({ deleted: async (projectId) => { asked.push(projectId); return { ok: true, value: { removed: 2 } }; } });
+    expect(await deletion.TellRootProjectDeletedActivity(args)).toEqual({ told: 'root' });
+    expect(asked).toEqual(['p1']);
+  });
+
+  it('waits on root while it cannot be reached, saying so to the deletion, and stops at a refusal that will not change', async () => {
+    const { told, to } = telling(1);
+    const down = createProjectDeletionActivities({ work: {} as ProjectWork, removal: mock<ProjectRemovalSteps>(), archive: mock<ProjectArchive>(), told: to, people: { deleted: async () => ({ ok: false, status: 503, error: 'root cannot be reached: ECONNREFUSED' }) } });
+    await expect(down.TellRootProjectDeletedActivity(args)).rejects.toBeInstanceOf(DependencyDownError);
+    expect(told).toEqual([['down', expect.objectContaining({ step: 'TellRootProjectDeletedActivity', dependency: 'root', reason: 'root cannot be reached: ECONNREFUSED' })]]);
+    const refused = deletionWith({ deleted: async () => ({ ok: false, status: 403, error: 'This instance is not who it says' }) });
+    await expect(refused.TellRootProjectDeletedActivity(args)).rejects.toMatchObject({ nonRetryable: true, message: 'root refused to hear p1 was deleted: This instance is not who it says' });
+  });
+
+  it('has no one to tell on root itself, and says why', async () => {
+    expect(await deletionWith({ none: 'root keeps the people of a person\'s Koala, not of its own projects' }).TellRootProjectDeletedActivity(args)).toEqual({ told: 'no-one', why: 'root keeps the people of a person\'s Koala, not of its own projects' });
   });
 });
 

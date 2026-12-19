@@ -43,5 +43,6 @@ export { PROJECT_DELETION, ProjectDeletionNotices, type ProjectDeletionChange, t
 export { ARCHIVE_DAYS, PURGE_PROJECT_WORKFLOW, keptUntil, purgeNow, purgeProjectWorkflowId, purgeStart, restoreProject } from './lib/project-archive.js';
 export type { ProjectsStore } from './store.js';
 export { COLLABORATOR_REACHES } from './lib/collaborator-reaches.js';
+export { ProjectPeopleAtRoot, type AtRoot } from './services/ProjectPeopleAtRoot.js';
 export { reachedIn, type ReachedIn } from './routes/reached.js';
 export { projectReachIn, reachOf, type ProjectAction, type ProjectReach, type Reach, type ReachedProject } from './lib/project-reach.js';

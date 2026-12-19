@@ -252,6 +252,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     await this.deps.sessions.endOf({ sub: event.personId });
     const failed = await this.revocations.revoked(event);
     if (failed.length) return { ok: false, error: `not everything ${event.personId} held here could be revoked yet: ${failed.join('; ')}` };
+    if (this.settings.kind === 'instance' && event.personId !== this.settings.owner && (payload.koala_left === true || event.because === 'account-removed')) await this.store.accounts.deleteUser(event.personId);
     return { ok: true };
   }
 

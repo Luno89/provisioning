@@ -1,4 +1,4 @@
-import { defineQuery, defineSignal, proxyActivities, setHandler, workflowInfo } from '@temporalio/workflow';
+import { defineQuery, defineSignal, patched, proxyActivities, setHandler, workflowInfo } from '@temporalio/workflow';
 import { ACTIVITY_RETRY } from '../platform/lib/activity-retry.js';
 import { destroyEach } from './project-apps.js';
 import { PROJECT_REMOVAL_PROGRESS_QUERY, type ProjectRemovalStep } from '../projects/lib/project-removal.js';
@@ -27,6 +27,8 @@ import { ownerIn } from '../platform/lib/workflow-owner.js';
 import { ignore } from '@koala/engine-core/failures';
 
 const steps = proxyActivities<ProjectDeletionActivities>({ retry: ACTIVITY_RETRY, ...LIVE_ACTIVITY });
+
+const PEOPLE_TOLD_PATCH = 'project-people-told-at-root';
 
 const cluster = proxyActivities<FrozenWorkActivities>({ taskQueue: QUEUES.cluster, retry: ACTIVITY_RETRY, ...LIVE_ACTIVITY });
 
@@ -94,6 +96,7 @@ export async function DeleteProjectWorkflow(args: DeleteProjectArgs): Promise<Pr
   try {
     await stop(await steps.StopProjectWorkActivity(args));
     done.push('workflows');
+    if (patched(PEOPLE_TOLD_PATCH)) await steps.TellRootProjectDeletedActivity(args);
     await steps.RemoveProjectWebhookActivity(args);
     let apps = await destroyApps();
     await tell((current) => partDeleted(current, 'apps', 0));

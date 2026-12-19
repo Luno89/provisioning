@@ -364,8 +364,42 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await world.provider.deliverLogouts();
     expect(world.heard).toEqual([having({ personId: 'u2', because: 'removed-from-project', projectId: 'p1' })]);
     expect((await world.whoami(instanceJar)).status).toBe(401);
+    expect(await world.instanceDb.accounts.getUserById('u2')).toBeFalsy();
     const again = await world.signInAs('u2');
     expect(again.landed.status).toBe(403);
+  });
+
+  it('keeps someone here while they are on another project of this Koala, and forgets them once they are on none', async () => {
+    await world.signIn.register();
+    for (const [code, projectId] of [['h1', 'p1'], ['h2', 'p2']] as const) {
+      await world.rootDb.accounts.saveInvite({ id: `i-${projectId}`, codeHash: code, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: 'u2@example.com', project: { instanceId: 'inst-u1', projectId, name: projectId, role: 'collaborator' } });
+      expect(await world.rootDb.accounts.joinByInvite(code, 'u2', '2026-12-18T01:00:00.000Z')).toBe(true);
+    }
+    await world.signInAs('u2');
+    const members = await world.rootDb.accounts.projectMembers({ personId: 'u2' });
+    const removed = async (projectId: string) => {
+      const member = members.find((held) => held.projectId === projectId)!;
+      await world.rootDb.accounts.removeProjectMember('inst-u1', projectId, 'u2');
+      await world.provider.removedFromProject(member, world.revokedAt());
+      await world.provider.deliverLogouts();
+    };
+    await removed('p1');
+    expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u2@example.com' });
+    await removed('p2');
+    expect(await world.instanceDb.accounts.getUserById('u2')).toBeFalsy();
+  });
+
+  it('forgets someone on a project here once root removes their account, and keeps the owner to their own removal', async () => {
+    await world.signIn.register();
+    await world.rootDb.accounts.saveInvite({ id: 'i1', codeHash: 'h1', createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: 'u2@example.com', project: { instanceId: 'inst-u1', projectId: 'p1', name: 'Shop', role: 'collaborator' } });
+    expect(await world.rootDb.accounts.joinByInvite('h1', 'u2', '2026-12-18T01:00:00.000Z')).toBe(true);
+    await world.signInAs('u2');
+    await world.signInAs('u1');
+    await world.provider.revoke({ personId: 'u2', at: world.revokedAt(), because: 'account-removed' });
+    await world.provider.revoke({ personId: 'u1', at: world.revokedAt(), because: 'account-removed' });
+    await world.provider.deliverLogouts();
+    expect(await world.instanceDb.accounts.getUserById('u2')).toBeFalsy();
+    expect(await world.instanceDb.accounts.getUserById('u1')).toBeTruthy();
   });
 
   it('renews the tokens it holds through root once they run out, as the same session, and the session ends once root has revoked it', async () => {

@@ -34,6 +34,7 @@ describe('deleting a project', () => {
     appsFound.splice(0, appsFound.length, [appNamed('shop'), appNamed('blog')]);
     temporal.answers = {
       StopProjectWorkActivity: () => [],
+      TellRootProjectDeletedActivity: () => ({ told: 'root' }),
       RemoveProjectWebhookActivity: () => undefined,
       RemoveProjectAppsActivity: () => appsFound.shift() ?? [],
       AppDestroyStartedActivity: () => undefined,
@@ -64,6 +65,16 @@ describe('deleting a project', () => {
     expect(lastTold()).toMatchObject({ phase: 'deleted', parts: { apps: { state: 'deleted', deleted: 2 }, workspaces: { deleted: 2 }, secrets: { deleted: 2 }, repositories: { deleted: 1 }, files: { deleted: 4 }, records: { deleted: 4 } } });
     expect(told().some((progress) => progress.parts.apps?.state === 'deleting' && progress.parts.apps.left === 1 && progress.parts.apps.deleted === 1)).toBe(true);
     expect(ran().at(-1)).toBe('EngineGroveChangedActivity');
+  });
+
+  it('tells root once its work has stopped, before anything is removed, and a deletion begun before it told root replays as it ran', async () => {
+    await DeleteProjectWorkflow({ projectId: 'p1', mode: 'permanent' });
+    expect(ran().slice(0, 3)).toEqual(['StopProjectWorkActivity', 'TellRootProjectDeletedActivity', 'RemoveProjectWebhookActivity']);
+    temporal.called.splice(0);
+    appsFound.push([]);
+    temporal.unpatched.add('project-people-told-at-root');
+    await DeleteProjectWorkflow({ projectId: 'p1', mode: 'permanent' });
+    expect(ran()).not.toContain('TellRootProjectDeletedActivity');
   });
 
   it('sweeps again until a pass finds nothing, removing an app that arrived while it deleted', async () => {
