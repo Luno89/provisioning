@@ -182,6 +182,7 @@ async function main(): Promise<void> {
 
     steps.dependent('asks-koala', 'they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel', async () => {
       const db = await devKoalaDatabase();
+      await db.init();
       const meshAddresses = (await db.machines.getLocalAgentDevices()).filter((device) => device.ownerId === owner.id && device.meshIp).map((device) => device.meshIp!);
       assert.equal(meshAddresses.length, 1, `the owner should have this computer as their one machine on the mesh, for the Koala to reach the scripted model on: ${JSON.stringify(meshAddresses)}`);
       const scripted = await serveScript({ rules: [{ when: { asked: `${ASKED}[\\s\\S]*${NOTES}` }, reply: { say: ANSWER } }] }, { listen: '0.0.0.0', advertise: meshAddresses[0]! });

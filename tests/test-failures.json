@@ -1469,6 +1469,14 @@
   {
    "at": "2026-12-19T17:28:43.396Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T17-28-27-254Z"
+  },
+  {
+   "at": "2026-12-19T20:40:05.038Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T20-39-30-137Z"
+  },
+  {
+   "at": "2026-12-19T20:45:17.513Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T20-40-40-523Z"
   }
  ],
  "tests/collaborators-live.ts#sees-the-project": [
@@ -1509,6 +1517,12 @@
   {
    "at": "2026-12-19T20:12:19.226Z",
    "why": "a model call whose connection is lost > waits until the server answers its model list again and then asks again from the start: it waits 5 s, then 10 s, as every dependency is asked again: expected 11609 to be greater than or equal to 15000\n    at packages/agent-engine/src/model/model-call.integration.test.ts:118:118\n    118| expect(server.asked[1]!.at - server.asked[0]!.at, 'it waits 5 s, then 10 s, as every dependency is asked again').toBeGreaterThanOrEqual(15_000);"
+  }
+ ],
+ "tests/collaborators-live.ts#asks-koala": [
+  {
+   "at": "2026-12-19T20:40:05.048Z",
+   "why": "they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel: TypeError: Cannot read properties of null (reading 'collection'); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T20-39-30-137Z/run.log"
   }
  ]
 }
