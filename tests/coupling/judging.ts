@@ -100,7 +100,11 @@ export const foldedSaid = (folded: Folded): string[] => [
   ...(folded.unfinished.length > 0 ? [`${folded.unfinished.length} test files their run never said passed or failed (the run was stopped), kept as not passed: ${folded.unfinished.join(', ')}`] : []),
 ];
 
-export const foldStagedIn = (root: string, graph: Graph = judgingGraph(root), now: Readonly<Record<string, string>> = fileHashes(root, HASHED_PATHS)): Folded =>
+export const liveProofSaid = (runs: readonly Run[], store: string): string[] => (runs.some((run) => run.layer === 'vm')
+  ? []
+  : [`no live suite has kept a proof in ${store}, so code only the live suites run counts as no test running it until the soak runs them measured (COUPLING_LIVE=1)`]);
+
+export const foldStagedIn =(root: string, graph: Graph = judgingGraph(root), now: Readonly<Record<string, string>> = fileHashes(root, HASHED_PATHS)): Folded =>
   foldStaged(STAGED, proofStore(root), graph, now);
 
 export function evidenceIn(root: string, graph: Graph, say: (line: string) => void): Evidence {
@@ -117,6 +121,7 @@ export function evidenceIn(root: string, graph: Graph, say: (line: string) => vo
   const { runs, failed }: { runs: Run[]; failed: string[] } = runsFromProofs(chosenProofs(kept, now, historyIn(root, HASHED_PATHS)), graph, now, linesNowIn(root));
   say(`judged from ${runs.length + failed.length} test files' kept proofs, ${folded.runs} of them new from ${folded.ended} runs`);
   if (failed.length > 0) say(`${failed.length} test files failed their last run of this code, so their edges are unproven: ${failed.join(', ')}`);
+  liveProofSaid(runs, store).forEach(say);
 
   const churn: Record<string, number> = {};
   for (const file of git(['log', `--since=${CHURN_SINCE}`, '--name-only', '--format=']).split('\n').filter(Boolean)) churn[file] = (churn[file] ?? 0) + 1;

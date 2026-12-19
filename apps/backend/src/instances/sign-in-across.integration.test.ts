@@ -40,6 +40,19 @@ let databases: ThreeRoles['databases'];
 
 const mailTo = (subject: RegExp) => until(`a mail with a subject matching ${subject}`, async () => mail.received.find((message) => subject.test(mail.subjectOf(message) ?? '')) ?? waiting(`${mail.received.length} mails received, subjects: ${mail.received.map((message) => mail.subjectOf(message)).join(' | ').slice(0, 200)}`));
 
+async function signedUpAtRoot(email: string, inviteCode: string): Promise<string> {
+  const asked = await call(`${root.url}/api/auth/register`, { method: 'POST', body: { email, password: `pw-${STAMP}-${email}-long`, inviteCode } });
+  expect(asked.status, JSON.stringify(asked.body)).toBe(200);
+  const codeMail = await until(`the sign-up code mail to ${email}`, async () => mail.received.find((message) => message.to.includes(email) && /sign-up code/i.test(mail.subjectOf(message) ?? '')) ?? waiting(`${mail.received.length} mails received, subjects: ${mail.received.map((message) => mail.subjectOf(message)).join(' | ').slice(0, 200)}`));
+  const code = /\b(\d{6})\b/.exec(codeMail.data)?.[1];
+  const signingUp = await interactionAt(root.url);
+  const verified = await signingUp.signUp((asked.body as { verify: string }).verify, code);
+  expect(verified.status, await verified.clone().text()).toBe(200);
+  const cookie = (await signingUp.followed(((await verified.json()) as { next: string }).next)).cookie;
+  if (!cookie) throw new Error(`${email} signed up at root and was given no session`);
+  return cookie;
+}
+
 async function signedInThrough(from: Side, target: Side, first: string): Promise<{ session: string; callback: string; startCookie: string }> {
   const handed = await handOff(from, target, first);
   expect(signedInLanding(handed.exchange), `the sign-in did not land: ${handed.exchange.status} ${handed.exchange.body.slice(0, 300)}`).toBe(true);
@@ -135,16 +148,7 @@ describe('signing in across root and an instance, each its own process', () => {
 
   it('someone else with a root account is sent nowhere by root and stopped at the instance\'s door', async () => {
     const invite = await call(`${root.url}/api/admin/invites`, { method: 'POST', body: {}, cookie: owner.cookie });
-    const strangerEmail = `stranger-${STAMP}@across.test`;
-    const asked = await call(`${root.url}/api/auth/register`, { method: 'POST', body: { email: strangerEmail, password: `pw-${STAMP}-stranger-long`, inviteCode: (invite.body as { code: string }).code } });
-    expect(asked.status, JSON.stringify(asked.body)).toBe(200);
-    const codeMail = await until(`the sign-up code mail to ${strangerEmail}`, async () => mail.received.find((message) => message.to.includes(strangerEmail) && /sign-up code/i.test(mail.subjectOf(message) ?? '')) ?? waiting(`${mail.received.length} mails received, subjects: ${mail.received.map((message) => mail.subjectOf(message)).join(' | ').slice(0, 200)}`));
-    const code = /\b(\d{6})\b/.exec(codeMail.data)?.[1];
-    const signingUp = await interactionAt(root.url);
-    const verified = await signingUp.signUp((asked.body as { verify: string }).verify, code);
-    expect(verified.status, await verified.clone().text()).toBe(200);
-    const strangerCookie = (await signingUp.followed(((await verified.json()) as { next: string }).next)).cookie;
-    expect(strangerCookie).toBeTruthy();
+    const strangerCookie = await signedUpAtRoot(`stranger-${STAMP}@across.test`, (invite.body as { code: string }).code);
     expect((await call(`${root.url}/api/identity/go`, { cookie: strangerCookie })).status).toBe(404);
     const atTheDoor = await followSignIn(fetchSide(root.url, strangerCookie), fetchSide(instance.url), new URL(`${instance.url}/api/auth/oidc/start`)).catch((err: Error) => err);
     if (atTheDoor instanceof Error) expect(atTheDoor.message).toMatch(/root stopped the sign-in/);
@@ -266,6 +270,33 @@ describe('signing in across root and an instance, each its own process', () => {
     } finally {
       await rootLease.release();
     }
+  });
+
+  it('the owner puts someone on a project from their Koala; root makes their account with the invite, lists the project for them, and takes it away when the owner removes them', async () => {
+    const instanceDb = createDatabase(databaseSettingsFrom({ ...roles.keys, MONGO_URI: `${mongoUri}${databases.instance}` }));
+    await instanceDb.init();
+    try {
+      await instanceDb.projects.saveProject({ id: `shop-${STAMP}`, name: 'Shop', ownerId: owner.id, appType: 'gitapp', createdAt: '2026-12-19T00:00:00.000Z' });
+    } finally {
+      await instanceDb.close?.();
+    }
+    const email = `bo-${STAMP}@across.test`;
+    const invited = await call(`${instance.url}/api/projects/shop-${STAMP}/people`, { method: 'POST', body: { email }, cookie: session });
+    expect(invited.status, JSON.stringify(invited.body)).toBe(201);
+    const code = new URL((invited.body as { link: string }).link.replace('/#/', '/')).searchParams.get('code');
+    if (!code) throw new Error(`root's invite named no code: ${JSON.stringify(invited.body)}`);
+
+    const bo = await signedUpAtRoot(email, code);
+    const boId = ((await call(`${root.url}/api/auth/me`, { cookie: bo })).body as { id: string }).id;
+    const projectsOn = async () => ((await call(`${root.url}/api/people/projects`, { cookie: bo })).body as { projects: unknown[] }).projects;
+    expect(await projectsOn()).toEqual([{ instanceId, projectId: `shop-${STAMP}`, name: 'Shop', ownerEmail: owner.email, open: true }]);
+    const listed = (await call(`${instance.url}/api/projects/shop-${STAMP}/people`, { cookie: session })).body as { members: Array<{ personId: string; email: string }>; invites: unknown[] };
+    expect(listed.members.map((member) => [member.personId, member.email])).toEqual([[boId, email]]);
+    expect(listed.invites).toEqual([]);
+
+    const removed = await call(`${instance.url}/api/projects/shop-${STAMP}/people/${boId}`, { method: 'DELETE', cookie: session });
+    expect(removed.status, JSON.stringify(removed.body)).toBe(200);
+    expect(await projectsOn()).toEqual([]);
   });
 
   it('signing out everywhere on root ends the instance\'s sessions at once, and revokes a run\'s grant', async () => {

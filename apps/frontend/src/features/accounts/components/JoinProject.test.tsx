@@ -15,14 +15,18 @@ vi.mock('../api', async (orig) => ({
 const ANN_INVITES_BO = { projectName: 'Shop', inviterEmail: 'ann@example.com', email: 'bo@example.com', state: 'open' as const }
 const BO = { id: 'bo', email: 'bo@example.com' }
 
-const renderJoin = (props: Partial<Parameters<typeof JoinProject>[0]> = {}) => {
+type Viewer = { id: string; email: string } | null
+
+const joinAs = (code: string, user: Viewer, onSignIn: () => void, onSignOut: () => void) => (
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    {user === null ? <JoinProject code={code} user={null} onSignIn={onSignIn} /> : <JoinProject code={code} user={user} onSignOut={onSignOut} />}
+  </QueryClientProvider>
+)
+
+const renderJoin = ({ user = null }: { user?: Viewer } = {}) => {
   const onSignIn = vi.fn()
   const onSignOut = vi.fn()
-  render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-      <JoinProject code="abc" user={null} onSignIn={onSignIn} onSignOut={onSignOut} {...props} />
-    </QueryClientProvider>,
-  )
+  render(joinAs('abc', user, onSignIn, onSignOut))
   return { onSignIn, onSignOut }
 }
 
@@ -78,11 +82,7 @@ describe('joining a project at root, from the emailed link', () => {
       ['withdrawn', 'This invite was withdrawn; ask whoever sent it for a new one.', BO],
     ] as const) {
       vi.mocked(accountsApi.getInvitation).mockResolvedValue({ ...ANN_INVITES_BO, state })
-      const { unmount } = render(
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-          <JoinProject code={state} user={viewer} onSignIn={vi.fn()} onSignOut={vi.fn()} />
-        </QueryClientProvider>,
-      )
+      const { unmount } = render(joinAs(state, viewer, vi.fn(), vi.fn()))
       expect((await screen.findByRole('alert')).textContent).toBe(said)
       unmount()
     }

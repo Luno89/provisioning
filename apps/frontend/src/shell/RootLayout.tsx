@@ -269,7 +269,7 @@ export function RootLayout() {
   }
 
   if (!authLoading && !user && joining && signInUrl.data) {
-    return <JoinProject code={joining} user={null} onSignIn={signInAtRoot} onSignOut={() => void handleLogout()} />;
+    return <JoinProject code={joining} user={null} onSignIn={signInAtRoot} />;
   }
 
   if (authLoading || ((!user || again) && signInUrl.isPending) || (!user && !resume && signInUrl.data) || (user && placement.isPending)) {
@@ -314,7 +314,7 @@ export function RootLayout() {
   }
 
   if (placement.data && !placement.data.servesTenants && joining && user) {
-    return <JoinProject code={joining} user={user} onSignIn={signInAtRoot} onSignOut={() => void handleLogout()} />;
+    return <JoinProject code={joining} user={user} onSignOut={() => void handleLogout()} />;
   }
 
   if (placement.data && !placement.data.servesTenants && projectsOnPage && placement.data.instance) {
