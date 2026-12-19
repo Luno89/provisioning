@@ -232,6 +232,22 @@ describe('every field the wizard shows', () => {
   });
 });
 
+describe('where a model server\'s Hugging Face token is kept', () => {
+  it.each(['vllm', 'tabbyapi', 'radiance'])('is named by the page\'s own name, Cloud providers (%s)', async (appType) => {
+    const { user } = setup();
+    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    const said: string[] = [];
+    for (let step = 0; step < 5; step++) {
+      said.push(document.body.textContent ?? '');
+      const next = screen.queryByRole('button', { name: /^Next/ });
+      if (!next) break;
+      await user.click(next);
+    }
+    expect(said.join(' ')).toContain('save it in Cloud providers');
+    expect(said.join(' ')).not.toContain('Cloud Accounts');
+  });
+});
+
 describe('the GPUs a model server is offered', () => {
   const options = (label: RegExp): string[] => Array.from((screen.getByLabelText(label) as HTMLSelectElement).options, (option: HTMLOptionElement) => option.value)
 

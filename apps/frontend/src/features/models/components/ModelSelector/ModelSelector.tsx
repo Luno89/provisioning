@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, ChevronDown, Cpu, Globe, Laptop, Search, Server } from 'lucide-react'
 import { listModels, providerKeys, useDefaultModel, type ModelProvider } from '../../api'
 import { isLocal, sourceOf } from '../../lib/model-groups'
-import { useMachineChoiceLabel } from '../../../machines'
+import { useMachineChoiceLabel, useLocalAgentDevices, machineRows } from '../../../machines'
 import { MachineChoices } from '../../../machines'
 
 export interface ModelSelectorProps {
@@ -95,6 +95,10 @@ export default function ModelSelector({
       gatewayModels: filtered.filter((m) => !isLocal(m)),
     }
   }, [models, search])
+
+  const { data: devices = [] } = useLocalAgentDevices(machines)
+  const machineOffered = machines ? machineRows(devices).length : 0
+  const machineMatches = machines ? machineRows(devices, search).length : 0
 
   const handleSelect = (modelId: string, modelObj?: ModelProvider) => {
     onChange(modelId, modelObj)
@@ -315,13 +319,13 @@ export default function ModelSelector({
             )}
 
             {/* Empty States */}
-            {models.length === 0 && !isLoading && (
+            {models.length === 0 && machineOffered === 0 && !isLoading && (
               <p className="p-4 text-center text-xs text-amber-400">
-                No models connected yet — deploy a model or add an endpoint in Cloud Accounts.
+                No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
               </p>
             )}
 
-            {models.length > 0 && localDeployments.length === 0 && gatewayModels.length === 0 && (
+            {models.length + machineOffered > 0 && localDeployments.length === 0 && gatewayModels.length === 0 && machineMatches === 0 && (
               <p className="p-4 text-center text-xs text-slate-500">
                 No models match "{search}"
               </p>

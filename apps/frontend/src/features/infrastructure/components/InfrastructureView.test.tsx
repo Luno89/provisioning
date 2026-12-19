@@ -424,6 +424,8 @@ describe('the Infrastructure page', () => {
     for (const card of cards) {
       expect(card).toHaveTextContent('Reading its measurements…')
       expect(within(card).queryByRole('meter')).toBeNull()
+      expect(card).toHaveTextContent('being read')
+      expect(card).not.toHaveTextContent('healthy')
     }
   })
 

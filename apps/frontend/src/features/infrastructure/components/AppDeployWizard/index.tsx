@@ -436,8 +436,8 @@ export default function AppDeployWizard({
                 <input id="wizard-hugging-face-access-token-hf-token" type="password" value={wizardData.vllmHfToken} onChange={e => setWizardData({...wizardData, vllmHfToken: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={hasHfAccount ? "Auto-using saved account token (or enter custom token)" : "e.g. hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"} />
                 <p className="text-[11px] text-slate-500 mt-1">
                   {hasHfAccount
-                    ? "Saved token from Cloud Accounts will automatically be used if left blank. Enter a value above only to override."
-                    : "Required for gated models (e.g. Llama 3.2, Gemma 2). Get a Read token at huggingface.co/settings/tokens or save it in Cloud Accounts."}
+                    ? "Saved token from Cloud providers will automatically be used if left blank. Enter a value above only to override."
+                    : "Required for gated models (e.g. Llama 3.2, Gemma 2). Get a Read token at huggingface.co/settings/tokens or save it in Cloud providers."}
                 </p>
               </div>
               <VllmToolCalling
@@ -534,8 +534,8 @@ export default function AppDeployWizard({
                 <input id="wizard-hugging-face-access-token-hf-token-2" type="password" value={wizardData.tabbyHfToken} onChange={e => setWizardData({...wizardData, tabbyHfToken: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={hasHfAccount ? "Auto-using saved account token (or enter custom token)" : "e.g. hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"} />
                 <p className="text-[11px] text-slate-500 mt-1">
                   {hasHfAccount
-                    ? "Saved token from Cloud Accounts will automatically be used if left blank. Enter a value above only to override."
-                    : "Required for gated models or private repos. Get a Read token at huggingface.co/settings/tokens or save it in Cloud Accounts."}
+                    ? "Saved token from Cloud providers will automatically be used if left blank. Enter a value above only to override."
+                    : "Required for gated models or private repos. Get a Read token at huggingface.co/settings/tokens or save it in Cloud providers."}
                 </p>
               </div>
               <div className="pt-2 border-t border-slate-800">
@@ -654,8 +654,8 @@ export default function AppDeployWizard({
                 <input id="wizard-radiance-hf-token" type="password" value={wizardData.radianceHfToken} onChange={e => setWizardData({...wizardData, radianceHfToken: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={hasHfAccount ? "Auto-using saved account token (or enter custom token)" : "e.g. hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"} />
                 <p className="text-[11px] text-slate-500 mt-1">
                   {hasHfAccount
-                    ? "Saved token from Cloud Accounts will automatically be used if left blank. Enter a value above only to override."
-                    : "Required for gated models (e.g. Llama 3.2). Get a Read token at huggingface.co/settings/tokens or save it in Cloud Accounts."}
+                    ? "Saved token from Cloud providers will automatically be used if left blank. Enter a value above only to override."
+                    : "Required for gated models (e.g. Llama 3.2). Get a Read token at huggingface.co/settings/tokens or save it in Cloud providers."}
                 </p>
               </div>
               <div className="pt-2 border-t border-slate-800">
