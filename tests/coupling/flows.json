@@ -642,5 +642,81 @@
         ]
       }
     ]
+  },
+  {
+    "name": "invite-collaborator",
+    "title": "The owner invites someone to a project",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#inviteToProject"
+    ],
+    "concepts": [
+      "store",
+      "calls-out",
+      "dependencies"
+    ],
+    "endings": [
+      {
+        "title": "The project's People list the invite waiting, or say why root refused it",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listProjectPeople"
+        ]
+      },
+      {
+        "title": "Whoever opens the emailed link sees who invited them to what, or why the invite ended",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#getInvitation"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "join-project",
+    "title": "Someone joins a project they were invited to",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#joinProject"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Root lists the project they are on, open or offline since when",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#listProjectsOn"
+        ]
+      },
+      {
+        "title": "The owner's People list them",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listProjectPeople"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "remove-collaborator",
+    "title": "The owner removes someone from a project, or withdraws their invite",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#removeFromProject",
+      "apps/frontend/src/features/projects/api/people.ts#withdrawInvite"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Their sessions on the owner's Koala end at once, and a Koala forgets whoever is on none of its projects",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
+        ]
+      },
+      {
+        "title": "The People list no longer lists them or the invite",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listProjectPeople"
+        ]
+      }
+    ]
   }
 ]
