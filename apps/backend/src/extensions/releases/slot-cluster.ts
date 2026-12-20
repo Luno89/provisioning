@@ -73,6 +73,12 @@ export function releaseCluster(target: ReleaseTarget): string {
   return found.clusterId;
 }
 
+function chartEntry(file: string): string | null {
+  const inside = path.posix.relative(CHART_DIR, path.posix.normalize(file));
+  if (!inside || inside === '..' || inside.startsWith('../') || path.posix.isAbsolute(inside)) return null;
+  return inside;
+}
+
 export function createSlotCluster(deps: { access: SlotClusterAccess; repo: () => Promise<RepoFiles>; registry: RegistryLoginSource; syncVault: VaultSync; beat?: ((detail?: unknown) => void) | undefined }): SlotCluster {
   const { access } = deps;
   const beat = deps.beat ?? (() => {});
@@ -109,14 +115,19 @@ export function createSlotCluster(deps: { access: SlotClusterAccess; repo: () =>
       const repo = await deps.repo();
       const paths = (await repo.listPaths(source.owner, source.repo, source.commit)).filter((file) => file.startsWith(`${CHART_DIR}/`));
       if (!paths.includes(`${CHART_DIR}/Chart.yaml`)) throw ApplicationFailure.nonRetryable(`${source.owner}/${source.repo} has no ${CHART_DIR}/Chart.yaml at ${source.commit}`);
+      const entries = paths.map((file) => {
+        const inside = chartEntry(file);
+        if (inside === null) throw ApplicationFailure.nonRetryable(`${source.owner}/${source.repo} at ${source.commit} has "${file}", which leads outside ${CHART_DIR}, so the release is refused`);
+        return { file, inside };
+      });
       await withScratch(`${target.release}-chart`, async (dir) => {
         const chart = path.join(dir, target.release);
-        for (const file of paths) {
+        for (const { file, inside } of entries) {
           const content = await repo.getRawFile(source.owner, source.repo, file, source.commit);
           if (content === null) continue;
-          const local = path.join(chart, path.relative(CHART_DIR, file));
+          const local = path.join(chart, inside);
           await fs.mkdir(path.dirname(local), { recursive: true });
-          await fs.writeFile(local, content);
+          await fs.writeFile(local, content, { flag: 'wx' });
         }
         await prepare(target);
         await access.helm(releaseCluster(target), ['upgrade', '--install', target.release, chart, '-n', target.namespace, '--create-namespace', ...sets]);
