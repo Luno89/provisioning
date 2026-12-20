@@ -55,6 +55,7 @@ import { CheckList } from '../../../checks'
 import { useChecksStore } from '../../../checks'
 import { unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
+import { isMissing } from '../../../../api/client'
 
 const JsonView = lazy(() => import('./JsonView'))
 const CodeView = lazy(() => import('./CodeView'))
@@ -73,10 +74,11 @@ export default function ProcedureEditor({ procedureId }: { procedureId: string }
   if (loaded.isPending || context.isPending) {
     return <div className="flex h-full items-center justify-center text-sm text-slate-400"><Loader2 size={16} className="mr-2 animate-spin" /> Opening {procedureId}…</div>
   }
-  if (loaded.isError || !loaded.data || context.isError) {
+  const unread = loaded.isError && isMissing(loaded.error) ? undefined : unreadOf({ [`procedure ${procedureId}`]: loaded, 'platform\'s operations': context })
+  if (!loaded.data || !context.data) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-slate-400">
-        <p>{loaded.isError ? errorMessage(loaded.error) : context.isError ? `The platform's operations could not be loaded: ${errorMessage(context.error)}` : `There is no procedure called "${procedureId}".`}</p>
+        {unread ? <ReadFailed unread={unread} className="justify-center" /> : <p>There is no procedure called "{procedureId}".</p>}
         <Link to="/studio/procedures" className="text-[var(--leaf-light)] hover:underline">Back to all procedures</Link>
       </div>
     )

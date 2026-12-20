@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import ToolExplorer from './ToolExplorer'
+import { failingReads } from '../../../../test/read-failed'
 
 const params = vi.hoisted(() => ({ name: undefined as string | undefined, part: undefined as string | undefined }))
 const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
@@ -20,7 +21,10 @@ vi.mock('./ToolEditor', () => stub('editor'))
 vi.mock('../../../checks/components/CheckList', () => stub('checks'))
 vi.mock('../../../checks/components/Coverage', () => stub('coverage'))
 vi.mock('../../../checks/components/ToolNotesPanel', () => stub('learned'))
-vi.mock('../../../checks/shared', () => ({ useScenarios: () => ({ data: [] }), useLevel2Runs: () => ({ data: [] }), useToolNotes: () => ({ data: [{ id: 'n1', tool: 'write_file', status: 'active', title: 'n1', text: 'n1', createdAt: 'a', updatedAt: 'a' }, { id: 'n2', tool: 'get_logs', status: 'trial', title: 'n2', text: 'n2', createdAt: 'a', updatedAt: 'a' }] }) }))
+vi.mock('../../../checks/shared', async () => {
+  const { switchableRead: read } = await import('../../../../test/read-failed')
+  return { useScenarios: read('scenarios', []), useLevel2Runs: read('runs', []), useToolNotes: read('notes', [{ id: 'n1', tool: 'write_file', status: 'active', title: 'n1', text: 'n1', createdAt: 'a', updatedAt: 'a' }, { id: 'n2', tool: 'get_logs', status: 'trial', title: 'n2', text: 'n2', createdAt: 'a', updatedAt: 'a' }]) }
+})
 
 const tool = (name: string, binding: string, effect: string, grantedTo: string[] = []) => ({ name, summary: `${name} does it`, binding, effect, grantedTo, mine: false })
 vi.mock('../../api/workspaceDependencies', async (importOriginal) => ({
@@ -40,6 +44,7 @@ vi.mock('./shared', () => ({
 
 beforeEach(() => {
   seen.props = {}
+  failingReads.clear()
   params.name = undefined
   params.part = undefined
 })
@@ -77,6 +82,16 @@ describe('the tools explorer', () => {
     params.part = undefined
     render(<ToolExplorer />)
     expect(screen.getByText('1 live')).toBeInTheDocument()
+  })
+
+  it('claims nothing at a glance about its checks or what was learned when they could not be read', () => {
+    failingReads.add('runs').add('notes')
+    params.name = 'write_file'
+    render(<ToolExplorer />)
+    for (const notice of screen.getAllByRole('alert')) expect(notice).toHaveTextContent('Koala could not read its check runs: Request failed with status code 502')
+    expect(screen.queryByText('no checks yet')).toBeNull()
+    expect(screen.queryByText('1 live')).toBeNull()
+    expect(screen.getAllByText('could not be read')).toHaveLength(2)
   })
 
   it('starts a new tool from a name, in the shape a tool has to have', async () => {
