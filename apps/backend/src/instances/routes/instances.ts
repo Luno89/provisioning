@@ -312,6 +312,7 @@ export function instancesRouter(deps: {
       ...(body.kind === 'app-sso' && project.projectId !== undefined ? { projectId: project.projectId } : {}),
       redirectUris,
     });
+    if (body.kind === 'app-sso' && project.projectId !== undefined) await deps.people?.appShared(instanceId, project.projectId);
     return res.status(201).json(created);
   }));
 
@@ -331,6 +332,7 @@ export function instancesRouter(deps: {
     if (!redirectUris) return undefined;
     const updated = await appClients.updateAppSignInClient(instanceId, clientId, { redirectUris, projectId: project.projectId });
     if (!updated) return res.status(404).json({ error: 'no such app-sso OAuth client' });
+    if (project.projectId !== undefined) await deps.people?.appShared(instanceId, project.projectId);
     return res.json(updated);
   }));
 

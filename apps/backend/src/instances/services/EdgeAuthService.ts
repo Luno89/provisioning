@@ -144,11 +144,11 @@ export class EdgeAuthService {
   ): Promise<{ ok: true; redirectTo: string } | { ok: false; status: number; error: string }> {
     const host = normalizeHost(typeof rawHost === 'string' ? rawHost : undefined);
     if (!host) return { ok: false, status: 400, error: 'Invalid app host.' };
-    const deployment = await this.deploymentAt(host);
-    if (!deployment) return { ok: false, status: 404, error: 'No exposed app at this host.' };
     const principal = signedIn.principal ?? principalOf(signedIn.user, this.deps.claims);
-    const decision = authorize(principal, 'use', { kind: 'deployment', id: deployment.id, ownerId: deployment.ownerId });
+    const deployment = await this.deploymentAt(host);
+    const decision = authorize(principal, 'use', { kind: 'deployment', id: deployment?.id, ownerId: deployment?.ownerId });
     if (!decision.allowed) return { ok: false, status: decision.status, error: decision.error };
+    if (!deployment) throw new Error(`the permissions table let ${principal.id} use an app at ${host}, where there is none`);
     const path = safeAppPath(rawPath);
     const code = crypto.randomBytes(32).toString('base64url');
     const handoff: StoredHandoff = {
