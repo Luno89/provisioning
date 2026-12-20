@@ -13,7 +13,7 @@ import { AppDashboard } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
 import { useCan, useShellStore, startHistorySync } from '../features/platform';
-import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSocketEvent } from '../features/platform';
+import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSessionChanged, useSocketEvent } from '../features/platform';
 import { againAsked, getMe, logout, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
@@ -72,6 +72,11 @@ export function RootLayout() {
 
   const [whoAsked, setWhoAsked] = useState(0);
   const [whoFailed, setWhoFailed] = useState<string | undefined>(undefined);
+
+  useSessionChanged({
+    signedIn: (data) => { setWhoFailed(undefined); setUser(data); },
+    failed: (err) => { setWhoFailed(errorMessage(err)); },
+  });
 
   useEffect(() => askWhoIsSignedIn(getMe, {
     answered: (data) => {

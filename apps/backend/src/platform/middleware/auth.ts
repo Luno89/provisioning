@@ -16,7 +16,7 @@ import { authorize, principalOf, type Actions, type BearerSignIn, type Principal
 
 export interface ThroughRoot {
   sessions: BrowserSessions;
-  signIn: PersonThroughRoot;
+  signIn: Pick<PersonThroughRoot, 'due' | 'renew' | 'end'>;
 }
 
 export const parseCookie = (cookieHeader: string | undefined, name: string): string | undefined =>
@@ -57,6 +57,8 @@ export function principalFrom(req: express.Request): Principal {
   if (!principal) throw new Error(`${req.method} ${req.path} reached a route that needs a signed-in person without one`);
   return principal;
 }
+
+export const principalThroughRoot = (person: Pick<BrowserPerson, 'sub' | 'claims'>): Principal => ({ kind: 'person', id: person.sub, claims: person.claims });
 
 export type Asker = 'operator' | 'someone' | 'nobody';
 
@@ -152,7 +154,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   const personHeld = async (req: HeldRequest): Promise<BrowserPerson | undefined> => {
     const held = req.session?.person;
     if (!held) return undefined;
-    const fresh = await throughRoot.signIn.fresh(held);
+    const fresh = await sessions.fresh(req.sessionID, held, throughRoot.signIn);
     if (fresh === 'ended') {
       await sessions.end(req as express.Request);
       return undefined;
@@ -169,7 +171,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   };
 
   const principalOfPerson = (person: BrowserPerson, user: UserMetadata): Principal =>
-    signsInThroughRoot(role) ? { kind: 'person', id: person.sub, claims: person.claims } : principalFor(user);
+    signsInThroughRoot(role) ? principalThroughRoot(person) : principalFor(user);
 
   async function signedInBy(req: HeldRequest): Promise<{ person: BrowserPerson; user: UserMetadata } | undefined> {
     const person = await personHeld(req);

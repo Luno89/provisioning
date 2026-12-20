@@ -4,6 +4,8 @@ export const TRY_AGAIN = { tryAgain: true } as const;
 
 export const DEPENDENCY_CHANGED = 'dependency:changed';
 
+export const SESSION_CHANGED = 'session:changed';
+
 export interface DependencyChanged {
   dependency: string;
   state: 'answering' | 'down' | 'refused';

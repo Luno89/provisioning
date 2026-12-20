@@ -1,5 +1,5 @@
 import session from 'express-session';
-import { heldBy, heldOf, type BrowserSessionsOf, type HeldSession } from '../lib/browser-session.js';
+import { heldBy, heldOf, type BrowserSessionsOf, type HeldSession, type RenewingSession, type SessionRenewal } from '../lib/browser-session.js';
 import { attemptsKeptUntil, type LockoutRule, type SignInAttempts } from '../lib/http-limits.js';
 import type { MigrationRecord } from '../lib/migrations.js';
 import { answeringOnce, type PlatformStore } from '../store.js';
@@ -42,6 +42,37 @@ export class MemoryPlatformStore implements PlatformStore {
 
   async browserSessionsOf(sub: string): Promise<Array<{ id: string; held: HeldSession }>> {
     return Object.entries(await this.allSessions()).filter(([, held]) => held.person?.sub === sub).map(([id, held]) => ({ id, held: heldOf(held) }));
+  }
+
+  private readonly renewing = new Map<string, string>();
+
+  private async sessionAt(sid: string): Promise<session.SessionData | undefined> {
+    return new Promise((resolve, reject) => {
+      this.sessions.get(sid, (err, found) => (err ? reject(err as Error) : resolve(found ?? undefined)));
+    });
+  }
+
+  async claimSessionRenewal(sid: string, refresh: string, holder: string): Promise<boolean> {
+    const held = await this.sessionAt(sid);
+    if (held?.person?.tokens.refresh !== refresh || this.renewing.has(sid)) return false;
+    this.renewing.set(sid, holder);
+    return true;
+  }
+
+  async renewingOf(sid: string): Promise<RenewingSession | undefined> {
+    const held = await this.sessionAt(sid);
+    if (!held) return undefined;
+    const holder = this.renewing.get(sid);
+    return { ...(held.person ? { person: held.person } : {}), ...(holder ? { renewing: holder } : {}) };
+  }
+
+  async finishSessionRenewal(sid: string, holder: string, renewal: SessionRenewal): Promise<void> {
+    if (this.renewing.get(sid) !== holder) return;
+    this.renewing.delete(sid);
+    const held = await this.sessionAt(sid);
+    if (!held) return;
+    if (renewal === 'ended') await new Promise<void>((resolve, reject) => { this.sessions.destroy(sid, (err) => (err ? reject(err as Error) : resolve())); });
+    else if (!renewal.kept) await new Promise<void>((resolve, reject) => { this.sessions.set(sid, { ...held, person: renewal.person }, (err) => (err ? reject(err as Error) : resolve())); });
   }
 
   async endBrowserSessions(of: BrowserSessionsOf): Promise<string[]> {

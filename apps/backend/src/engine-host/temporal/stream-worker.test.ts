@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, projectRoom, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, peopleChangedAtRoot, projectRoom, roomsOf, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
 import { PROJECT_DELETION } from '../../projects/index.js';
 import type { EngineEvent } from '@koala/agent-engine';
 import type { TurnLogEntry } from '../../engine/lib/turn-log.js';
@@ -30,6 +30,32 @@ describe('telling the owner\'s browsers that who is on their projects changed', 
     const { io, sent } = rooms();
     notifyPeopleChanged(io)('u1');
     expect(sent).toEqual([{ room: userRoom('u1'), channel: PROJECT_PEOPLE_CHANGED, payload: {} }]);
+  });
+});
+
+describe('the rooms a browser of this Koala is in', () => {
+  it('puts the owner in their own room alone, and someone on projects in their own room, each project\'s room and the room of the owner\'s collaborators', () => {
+    expect(roomsOf({ kind: 'person', id: 'ann', claims: [{ role: 'person' }, { role: 'instance-owner' }] }, 'ann')).toEqual([userRoom('ann')]);
+    expect(roomsOf({ kind: 'person', id: 'bo', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2' }] }, 'ann'))
+      .toEqual([userRoom('bo'), projectRoom('p1'), projectRoom('p2'), collaboratorsRoom('ann')]);
+  });
+
+  it('puts someone on no project here in their own room alone, and on root, which has no owner, no one in a collaborators room', () => {
+    expect(roomsOf({ kind: 'person', id: 'cy', claims: [{ role: 'person' }] }, 'ann')).toEqual([userRoom('cy')]);
+    expect(roomsOf({ kind: 'person', id: 'bo', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] }, undefined)).toEqual([userRoom('bo'), projectRoom('p1')]);
+  });
+});
+
+describe('root telling a Koala who is on its projects', () => {
+  it('names to the Koala the people whose projects there changed, and tells each of them at root', () => {
+    const { io, sent } = rooms();
+    const told: Array<{ instanceId: string; event: string; said: unknown }> = [];
+    peopleChangedAtRoot(io, (instanceId, event, said) => { told.push({ instanceId, event, said }); })({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo', 'cy'] });
+    expect(told).toEqual([{ instanceId: 'inst-ann', event: PROJECT_PEOPLE_CHANGED, said: { people: ['bo', 'cy'] } }]);
+    expect(sent).toEqual([
+      { room: userRoom('bo'), channel: PROJECT_PEOPLE_CHANGED, payload: {} },
+      { room: userRoom('cy'), channel: PROJECT_PEOPLE_CHANGED, payload: {} },
+    ]);
   });
 });
 

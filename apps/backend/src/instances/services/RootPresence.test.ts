@@ -13,18 +13,18 @@ class FakeSocket extends EventEmitter {
   active = true;
   connects = 0;
   closed = false;
-  private readonly any: Array<(event: string) => void> = [];
+  private readonly any: Array<(event: string, said?: unknown) => void> = [];
   connect(): this {
     this.connects += 1;
     return this;
   }
-  onAny(listener: (event: string) => void): this {
+  onAny(listener: (event: string, said?: unknown) => void): this {
     this.any.push(listener);
     return this;
   }
-  hear(event: string): void {
-    for (const listener of this.any) listener(event);
-    this.emit(event);
+  hear(event: string, said?: unknown): void {
+    for (const listener of this.any) listener(event, said);
+    this.emit(event, said);
   }
   dropped = 0;
   disconnect(): this {
@@ -305,5 +305,15 @@ describe('what root tells an instance over the same connection', () => {
     socket.leave();
     socket.arrive();
     expect(said).toEqual(['connected', 'changed', 'connected']);
+  });
+
+  it('hands the handler what root said with the event', () => {
+    const heard: Record<string, (said?: unknown) => void> = {};
+    const told: unknown[] = [];
+    rootPresence({ heard }).start();
+    heard['project-people:changed'] = (said) => told.push(said);
+    socket.arrive();
+    socket.hear('project-people:changed', { people: ['bo'] });
+    expect(told).toEqual([{ people: ['bo'] }]);
   });
 });

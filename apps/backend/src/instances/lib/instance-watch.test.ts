@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_UNREACHABLE_MINUTES, graceLeftMs, hearAlso, instanceReachMail, isDown, nextReach, presenceAuth, reachAtStart, rootReachPush, tellsOwner, unreachableAfterMs, watched,
+  DEFAULT_UNREACHABLE_MINUTES, graceLeftMs, hearAlso, instanceReachMail, isDown, nextReach, peopleNamed, presenceAuth, reachAtStart, rootReachPush, tellsOwner, unreachableAfterMs, watched,
 } from './instance-watch.js';
 import type { InstanceRecord } from './instances.js';
 
@@ -13,6 +13,25 @@ describe('what an instance hears from root', () => {
     hearAlso(heard, 'owner:removing', () => ran.push('told'));
     heard.connect!();
     expect(ran).toEqual(['machines', 'owner removal']);
+  });
+
+  it('hands every handler what root said with the event', () => {
+    const heard: Record<string, (said?: unknown) => void> = {};
+    const ran: unknown[] = [];
+    hearAlso(heard, 'project-people:changed', (said) => ran.push(said));
+    hearAlso(heard, 'project-people:changed', (said) => ran.push(said));
+    heard['project-people:changed']!({ people: ['bo'] });
+    expect(ran).toEqual([{ people: ['bo'] }, { people: ['bo'] }]);
+  });
+
+  it('reads the people root named as changed, and nothing it cannot read as people', () => {
+    expect(peopleNamed({ people: ['bo', 'cy'] })).toEqual(['bo', 'cy']);
+    expect(peopleNamed({ people: [] })).toEqual([]);
+    expect(peopleNamed({ people: ['bo', 7] })).toBeUndefined();
+    expect(peopleNamed({ people: [''] })).toBeUndefined();
+    expect(peopleNamed({})).toBeUndefined();
+    expect(peopleNamed(undefined)).toBeUndefined();
+    expect(peopleNamed('bo')).toBeUndefined();
   });
 });
 

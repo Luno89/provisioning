@@ -1,5 +1,5 @@
 import { io, type ManagerOptions, type Socket, type SocketOptions } from 'socket.io-client';
-import { PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_RETRY_MS, PRESENCE_TOKEN, graceLeftMs, isDown, nextReach, rootReachPush, type Reach } from '../lib/instance-watch.js';
+import { PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_RETRY_MS, PRESENCE_TOKEN, graceLeftMs, isDown, nextReach, rootReachPush, type Heard, type Reach } from '../lib/instance-watch.js';
 
 export interface RootReachView {
   rootUrl: string;
@@ -20,7 +20,7 @@ export interface RootPresenceDeps {
   afterMs: number;
   retryMs?: number | undefined;
   connect?: PresenceConnect | undefined;
-  heard?: Readonly<Record<string, () => void>> | undefined;
+  heard?: Readonly<Record<string, Heard>> | undefined;
   now?: () => Date;
   log?: (message: string) => void;
   dependency?: { wentDown(dependency: 'root', reason: string, since: string): void; answered(dependency: 'root'): void } | undefined;
@@ -56,7 +56,7 @@ export class RootPresence {
       },
     });
     this.socket = socket;
-    socket.onAny((event: string) => this.deps.heard?.[event]?.());
+    socket.onAny((event: string, said?: unknown) => this.deps.heard?.[event]?.(said));
     socket.on(PRESENCE_RENEW, () => {
       this.deps.token().then(
         (token) => { socket.emit(PRESENCE_TOKEN, token); },

@@ -1,5 +1,13 @@
 import type { Claim } from './permissions.js';
 
+const claimKey = (claim: Claim): string => JSON.stringify(Object.entries(claim).sort(([a], [b]) => a.localeCompare(b)));
+
+export function sameClaims(held: readonly Claim[], renewed: readonly Claim[]): boolean {
+  const keys = new Set(held.map(claimKey));
+  const others = new Set(renewed.map(claimKey));
+  return keys.size === others.size && [...keys].every((key) => others.has(key));
+}
+
 export interface BrowserPerson {
   sub: string;
   email: string;
@@ -18,9 +26,25 @@ export interface SignInStarted {
   confirming?: number | undefined;
 }
 
+export type Freshened = BrowserPerson | 'kept' | 'ended';
+
 export interface PersonThroughRoot {
-  fresh(person: BrowserPerson): Promise<BrowserPerson | 'kept' | 'ended'>;
+  due(person: BrowserPerson): boolean;
+  renew(person: BrowserPerson): Promise<Freshened>;
   end(person: BrowserPerson): Promise<string>;
+}
+
+export type SessionRenewal = { kept: true } | { kept: false; person: BrowserPerson } | 'ended';
+
+export interface RenewingSession {
+  person?: BrowserPerson | undefined;
+  renewing?: string | undefined;
+}
+
+export interface SessionsRenewed {
+  renewed: string[];
+  ended: string[];
+  kept: string[];
 }
 
 export type BrowserSessionsOf = { sub: string; except?: string | undefined } | { rootSid: string };

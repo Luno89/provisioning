@@ -28,7 +28,7 @@ export function agentSockets(given: Pick<SocketsWiringDeps, 'io' | 'db' | 'machi
     role: { role: 'instance', instance: { id: 'inst-1', ownerId, rootUrl: 'http://root.test' } },
     payloadBlobs: testPayloadBlobs().blobs,
     auth: socketAuth(),
-    sessionSockets: { track: () => undefined, forget: () => undefined },
+    sessionSockets: { track: () => undefined, forget: () => undefined, follow: () => undefined },
     clusters: {} as never,
     apps: {} as never,
     telemetry: { relay: async () => ({ ok: true }) } as never,
@@ -56,10 +56,11 @@ export async function servedBrowserSockets(
   signedIn: (cookie: string | undefined) => Awaited<ReturnType<SocketAuth['sessionOf']>>,
   ownerId: string,
   closers: Array<() => Promise<void> | void>,
-  seen: Partial<Pick<SocketsWiringDeps, 'clusters' | 'apps'>> = {},
+  seen: Partial<Pick<SocketsWiringDeps, 'clusters' | 'apps' | 'sessionSockets'>> = {},
 ): Promise<{ io: SocketServer; url: string }> {
   const served = await servedAgentSockets({
     db, payloadKey: BROWSER_KEYS.payload, dataKey: BROWSER_KEYS.data,
+    ...(seen.sessionSockets ? { sessionSockets: seen.sessionSockets } : {}),
     role: { role: 'instance', instance: { id: 'inst-1', ownerId, rootUrl: 'http://root.test' } },
     auth: socketAuth({ signedIn }),
     machines: onlineMachines(db.machines),

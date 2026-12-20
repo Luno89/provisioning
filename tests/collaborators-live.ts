@@ -12,6 +12,7 @@ import { until, waiting } from './lib/until.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
 const NAME = `collaborators-check-${Date.now().toString(36)}`;
+const SECOND = `${NAME}-second`;
 const EMAIL = `collaborator-${randomBytes(4).toString('hex')}@example.com`;
 const PASSWORD = randomBytes(18).toString('base64url');
 const MESSAGE = `Here is where the shop stands, ${randomBytes(3).toString('hex')}.`;
@@ -66,6 +67,7 @@ async function main(): Promise<void> {
   let owners: Watched | undefined;
   let theirs: Watched | undefined;
   let projectId: string | undefined;
+  let secondId: string | undefined;
   let link: string | undefined;
   const pages = () => ({ owners: got(owners, 'the owner\'s page'), theirs: got(theirs, 'the invited person\'s page') });
   const steps = liveSteps('collaborators-live', {
@@ -228,12 +230,53 @@ async function main(): Promise<void> {
       console.log('  told why, on Projects, and the Koala answers 403');
     });
 
-    steps.dependent('removed', 'the owner removes them in People; the page they have open on the Koala loses its session, and root lists nothing for them', async () => {
+    steps.dependent('second-project', 'added to a second project while signed in, they see it on the Koala page they have open, with no new sign-in', async () => {
+      const made = await asOwner('/api/projects', { method: 'POST', body: { name: SECOND, giteaRepo: SECOND, createRepo: true } });
+      assert.ok(made.status < 300, `the second project was not made: ${made.status} ${made.body}`);
+      secondId = json<{ id: string }>(made).id;
+      projects.made(secondId);
       const { page } = pages().owners;
-      const id = got(projectId, 'the project');
-      await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
-      await (await seen(pages().owners, `${EMAIL} among the project's people`, page.getByRole('button', { name: `Remove ${EMAIL}` }), settled(pages().owners))).click();
-      await until(`${EMAIL} gone from People`, async () => ((await page.getByRole('button', { name: `Remove ${EMAIL}` }).count()) === 0 ? true : waiting('People still list them')), settled(pages().owners));
+      await page.goto(`${devKoalaPage}/#/projects/project/${secondId}/settings`);
+      await (await seen(pages().owners, 'People\'s address box on the second project', page.getByLabel('Email address to invite'), settled(pages().owners))).fill(EMAIL);
+      const asked = Date.now();
+      await page.getByRole('button', { name: 'Invite' }).click();
+      const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: asked, subject: new RegExp(` invited you to ${SECOND} on Koala$`), ended: settled(pages().owners) });
+      const secondLink = /(\S+\/#\/join\?code=\S+)/.exec(mail)?.[1];
+      assert.ok(secondLink, `the second invite email holds no link to join: ${mail}`);
+
+      const watching = pages().theirs;
+      const koalaPage = watching.page;
+      const sessionBefore = (await koalaPage.context().cookies(KOALA)).find((cookie) => cookie.name.endsWith('koala_sid'))?.value;
+      assert.ok(sessionBefore, 'their browser holds no session on the Koala');
+      const joining = await watched(koalaPage.context());
+      try {
+        await joining.page.goto(secondLink);
+        await seen(joining, 'the second invite naming its project', joining.page.getByText(`Join ${SECOND}`), settled(joining));
+        await (await seen(joining, 'the second invite, to join', joining.page.getByRole('button', { name: 'Join' }), settled(joining))).click();
+        await seen(joining, `the way into ${SECOND}`, joining.page.getByRole('link', { name: `Open ${SECOND}` }), settled(joining));
+        nothingWentWrong(joining, 'joining the second project');
+      } finally {
+        await watchingEnded(joining);
+        await joining.page.close();
+      }
+
+      await koalaPage.goto(`${devKoalaPage}/#/projects`);
+      await seen(watching, `${SECOND} on the Koala page they had open`, koalaPage.getByText(SECOND).first(), settled(watching));
+      const me = await koalaPage.request.get(`${KOALA}/api/auth/me`);
+      assert.deepEqual(new Set(((await me.json()) as { projects: Array<{ id: string }> }).projects.map((project) => project.id)), new Set([got(projectId, 'the project'), secondId]));
+      const sessionAfter = (await koalaPage.context().cookies(KOALA)).find((cookie) => cookie.name.endsWith('koala_sid'))?.value;
+      assert.equal(sessionAfter, sessionBefore, 'they were signed in to the Koala again to see the second project');
+      nothingWentWrong(watching, 'seeing the second project');
+      console.log(`  ${SECOND} shows on their open Koala page in the same session`);
+    });
+
+    steps.dependent('removed', 'the owner removes them in People from both projects; the page they have open on the Koala loses its session, and root lists nothing for them', async () => {
+      const { page } = pages().owners;
+      for (const id of [got(secondId, 'the second project'), got(projectId, 'the project')]) {
+        await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
+        await (await seen(pages().owners, `${EMAIL} among the project's people`, page.getByRole('button', { name: `Remove ${EMAIL}` }), settled(pages().owners))).click();
+        await until(`${EMAIL} gone from People`, async () => ((await page.getByRole('button', { name: `Remove ${EMAIL}` }).count()) === 0 ? true : waiting('People still list them')), settled(pages().owners));
+      }
       const theirPage = pages().theirs.page;
       await until('the collaborator\'s session on the Koala ending', async () => {
         const me = await theirPage.request.get(`${KOALA}/api/auth/me`);
@@ -252,7 +295,7 @@ async function main(): Promise<void> {
     if (theirs) await watchingEnded(theirs);
     await browser?.close();
     await projects.removeMade(async (id) => {
-      const gone = await asOwner(`/api/projects/${id}`, { method: 'DELETE', body: { confirm: NAME, mode: 'permanent' } });
+      const gone = await asOwner(`/api/projects/${id}`, { method: 'DELETE', body: { confirm: id === secondId ? SECOND : NAME, mode: 'permanent' } });
       if (gone.status >= 300) throw new Error(`the suite's project ${id} could not be deleted: ${gone.status} ${gone.body}`);
     });
     await projects.untouched();
