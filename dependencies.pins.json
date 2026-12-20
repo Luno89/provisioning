@@ -2312,12 +2312,20 @@
         {
           "file": "tests/restore-live.ts",
           "pattern": "pgsty/silo:(RELEASE\\.[0-9TZ-]+)"
+        },
+        {
+          "file": "packages/cdktf-infra/lib/logging-values.ts",
+          "pattern": "pgsty/silo\", tag: \"(RELEASE\\.[0-9TZ-]+)@sha256"
         }
       ],
       "shaUses": [
         {
           "file": "charts/instance/values.yaml",
           "pattern": "pgsty/silo:RELEASE\\.[0-9TZ-]+@sha256:([0-9a-f]{64})"
+        },
+        {
+          "file": "packages/cdktf-infra/lib/logging-values.ts",
+          "pattern": "pgsty/silo\", tag: \"RELEASE\\.[0-9TZ-]+@sha256:([0-9a-f]{64})"
         }
       ],
       "released": "2026-12-15T21:22:28Z"

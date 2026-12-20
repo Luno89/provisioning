@@ -1,3 +1,21 @@
+const SILO = { repository: "docker.io/pgsty/silo", tag: "RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f", pullPolicy: "IfNotPresent" } as const;
+
+export const LOKI_STORE = {
+  secret: "loki-store",
+  statefulSet: "loki-minio",
+  image: `${SILO.repository}:${SILO.tag}`,
+  retiredUser: "logs-user",
+} as const;
+
+const STORE_ENV = { user: "LOKI_STORE_USER", password: "LOKI_STORE_PASSWORD" } as const;
+
+const fromStoreSecret = (name: string, key: "rootUser" | "rootPassword") => ({ name, valueFrom: { secretKeyRef: { name: LOKI_STORE.secret, key } } });
+
+const RETIRE_PUBLISHED_USER = [
+  `admin user info myminio ${LOKI_STORE.retiredUser} --json > /tmp/retired-user || true`,
+  `case "$(cat /tmp/retired-user)" in *'"accessKey":"${LOKI_STORE.retiredUser}"'*) runCommand admin user remove myminio ${LOKI_STORE.retiredUser} ;; *XMinioAdminNoSuchUser*) ;; *) cat /tmp/retired-user; exit 1 ;; esac`,
+].join("\n");
+
 export const LOKI_VALUES = {
   deploymentMode: "SingleBinary",
   loki: {
@@ -32,6 +50,8 @@ export const LOKI_VALUES = {
       requests: { cpu: "250m", memory: "256Mi" },
       limits: { cpu: "1", memory: "1Gi" },
     },
+    extraArgs: ["-config.expand-env=true"],
+    extraEnv: [fromStoreSecret(STORE_ENV.user, "rootUser"), fromStoreSecret(STORE_ENV.password, "rootPassword")],
   },
   resultsCache: {
     allocatedMemory: 128,
@@ -53,6 +73,13 @@ export const LOKI_VALUES = {
   bloomGateway: { replicas: 0 },
   minio: {
     enabled: true,
+    image: SILO,
+    mcImage: SILO,
+    existingSecret: LOKI_STORE.secret,
+    rootUser: `\${${STORE_ENV.user}}`,
+    rootPassword: `\${${STORE_ENV.password}}`,
+    users: [],
+    customCommands: [{ command: RETIRE_PUBLISHED_USER }],
   },
   test: {
     enabled: false,

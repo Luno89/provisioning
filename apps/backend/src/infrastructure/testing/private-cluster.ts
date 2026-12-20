@@ -77,6 +77,7 @@ export const PRIVATE_CLUSTERS: Readonly<Record<string, readonly string[]>> = {
   'cluster-monitoring': ['cluster-monitoring'],
   'cluster-monitoring-secret-first': ['cluster-monitoring-secret-first', 'cluster-monitoring-secret-first-koala'],
   'cluster-steps': ['cluster-steps'],
+  'loki-store': ['loki-store'],
   'egress-grants': ['egress-grants'],
   'platform-provision': ['platform-provision'],
   provisionpieceactivity: ['provisionpieceactivity'],
