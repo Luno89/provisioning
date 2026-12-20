@@ -1509,6 +1509,14 @@
   {
    "at": "2026-12-20T11:21:02.890Z",
    "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T11-16-07-411Z"
+  },
+  {
+   "at": "2026-12-20T12:22:25.996Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T11-49-50-242Z"
+  },
+  {
+   "at": "2026-12-20T12:28:38.071Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T12-22-43-474Z"
   }
  ],
  "tests/collaborators-live.ts#sees-the-project": [
