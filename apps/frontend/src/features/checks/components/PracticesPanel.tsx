@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { Practice } from '../api'
 import { ANY_MODEL, EVERY_MODEL, matchesModel, modelChoices } from '../../memory'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { panelClass, primaryButton, quietButton, useDecidePractice, usePractices } from '../shared'
 
 const GROUPS: { status: NonNullable<Practice['status']>; title: string; says: string }[] = [
@@ -28,6 +30,8 @@ export default function PracticesPanel({ agent }: { agent?: string | undefined }
   const models = modelChoices(mine, [])
   const all = mine.filter((practice) => matchesModel(practice, modelFilter))
   const error = live.error ?? retire.error
+  const unread = unreadOf({ practices })
+  if (unread) return <section className={panelClass}><ReadFailed unread={unread} /></section>
   if (mine.length === 0) return null
 
   return (

@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { getBench, saveBench, type BenchSettings } from '../api'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { evalKeys, fieldClass, quietButton, useBench } from '../shared'
 
 type Schedule = Pick<BenchSettings, 'idleMinutes' | 'fullEveryHours'>
@@ -44,7 +46,8 @@ function ScheduleForm({ schedule }: { schedule: Schedule }) {
 
 export default function BenchSchedule() {
   const bench = useBench()
-  if (bench.error) return <p className="text-[11px] text-rose-300">{errorMessage(bench.error)}</p>
+  const unread = unreadOf({ 'bench schedule': bench })
+  if (unread) return <ReadFailed unread={unread} />
   if (!bench.data) return null
   const { idleMinutes, fullEveryHours } = bench.data.settings
   return (
