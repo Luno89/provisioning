@@ -2890,6 +2890,32 @@
       ]
     },
     {
+      "kind": "pypi",
+      "name": "PyJWT",
+      "version": "2.15.1",
+      "sha256": "42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193",
+      "where": "Koala's Odoo image (docker/odoo): the koala_oidc addon checks root's id_token with it",
+      "source": "https://files.pythonhosted.org/packages/50/ca/44de4e75f8aadc457f0634be3b542815078ded46dca30efb960edeecad6e/pyjwt-2.15.1-py3-none-any.whl",
+      "github": "jpadilla/pyjwt",
+      "released": "2026-09-28T18:40:41Z",
+      "osv": {
+        "ecosystem": "PyPI",
+        "name": "PyJWT"
+      },
+      "uses": [
+        {
+          "file": "docker/odoo/requirements.txt",
+          "pattern": "^PyJWT==([0-9.]+) "
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "docker/odoo/requirements.txt",
+          "pattern": "^PyJWT==[0-9.]+ --hash=sha256:([0-9a-f]{64})$"
+        }
+      ]
+    },
+    {
       "kind": "image",
       "name": "library/nextcloud",
       "version": "30.0",
