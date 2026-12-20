@@ -39,14 +39,20 @@ export interface AccountCommand {
   command: readonly string[];
 }
 
+export interface BackChannelLogout {
+  backChannelPath: string;
+}
+
 export interface AppAccounts {
-  endSessions: AccountCommand | 'edge';
+  endSessions: AccountCommand | BackChannelLogout | 'edge';
   disable: AccountCommand | 'none';
 }
 
+export const isAccountCommand = (step: AppAccounts['endSessions'] | AppAccounts['disable']): step is AccountCommand =>
+  typeof step === 'object' && 'command' in step;
+
 export interface LogoutConfig {
   frontChannelPath?: string | undefined;
-  backChannelPath?: string | undefined;
   postLogoutPath?: string | undefined;
 }
 
@@ -297,6 +303,15 @@ export function appRoleClaims(appType: string | undefined, as: string): Readonly
   return roles && value !== undefined ? { [roles.claim]: value } : undefined;
 }
 
+const APP_PATH = /^\/(?!\/)[^?#\s]*$/;
+
+export const isAppPath = (path: string): boolean => APP_PATH.test(path);
+
+export function backChannelPathOf(signIn: AppSignIn | undefined): string | undefined {
+  const ends = signIn?.method === 'oidc' ? signIn.accounts?.endSessions : undefined;
+  return typeof ends === 'object' && 'backChannelPath' in ends ? ends.backChannelPath : undefined;
+}
+
 export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean }): string[] {
   const problems: string[] = [];
   if (signIn.method !== 'oidc') return problems;
@@ -314,11 +329,15 @@ export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean
     for (const step of signIn.delivery) {
       if (step.kind === 'exec') problems.push('custom app specs cannot run exec sign-in steps');
     }
-    if (signIn.accounts && (typeof signIn.accounts.endSessions === 'object' || typeof signIn.accounts.disable === 'object')) {
+    if (signIn.accounts && (isAccountCommand(signIn.accounts.endSessions) || isAccountCommand(signIn.accounts.disable))) {
       problems.push('custom app specs cannot run commands to end sessions or disable accounts');
     }
   }
   if (!signIn.accounts) problems.push('oidc sign-in must say how a person\'s sessions end and how their account is disabled (accounts)');
+  const backChannelPath = backChannelPathOf(signIn);
+  if (backChannelPath !== undefined && !isAppPath(backChannelPath)) {
+    problems.push(`the back-channel logout path "${backChannelPath}" must be a path of the app itself, starting with one "/"`);
+  }
   const roles = signIn.appRoles;
   if (RESERVED_OIDC_CLAIMS.has(roles.claim)) problems.push(`the role claim "${roles.claim}" is reserved and cannot be overridden`);
   for (const [kind, role] of [['normal', roles.normal], ['admin', roles.admin]] as const) {

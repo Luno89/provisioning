@@ -1,23 +1,13 @@
-import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../../../../api/client'
 import { useSocketEvent } from '../../../platform'
-import { getProjectRoles, inviteToProject, listProjectPeople, peopleKeys, PROJECT_PEOPLE_CHANGED, removeFromProject, setPersonRole, withdrawInvite, type InviteSent, type ProjectShare } from '../../api/people'
-import { ownTouches, roleHeld } from '../../lib/project-roles'
+import { getProjectRoles, inviteToProject, listProjectPeople, peopleKeys, PROJECT_PEOPLE_CHANGED, removeFromProject, setPersonRole, withdrawInvite, type ProjectShare } from '../../api/people'
+import { ownTouches } from '../../lib/project-roles'
+import { InviteForm, RoleSelect } from './PersonRole'
 
 const when =(at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 const rowButton = 'rounded-md border border-[var(--bark-700)] px-2 py-0.5 text-[11px] text-slate-300 hover:text-slate-100 disabled:opacity-40'
-
-function NotEmailed({ sent }: { sent: InviteSent }) {
-  if (sent.emailed) return null
-  return (
-    <div className="mt-2 space-y-1 text-[11px]">
-      <p className="text-amber-300">The email did not go: {sent.why ?? 'root did not say why'}. Send them this link yourself:</p>
-      <code className="block break-all text-slate-300">{sent.link}</code>
-    </div>
-  )
-}
 
 export function ProjectPeople({ projectId }: { projectId: string }) {
   const queryClient = useQueryClient()
@@ -25,8 +15,7 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
   const people = useQuery({ queryKey: key, queryFn: () => listProjectPeople(projectId) })
   const reread = () => queryClient.invalidateQueries({ queryKey: key })
   useSocketEvent(PROJECT_PEOPLE_CHANGED, () => { void reread() })
-  const [email, setEmail] = useState('')
-  const invite = useMutation({ mutationFn: (address: string) => inviteToProject(projectId, address), onSuccess: () => { setEmail(''); void reread() } })
+  const invite = useMutation({ mutationFn: (address: string) => inviteToProject(projectId, address), onSuccess: () => { void reread() } })
   const withdraw = useMutation({ mutationFn: (inviteId: string) => withdrawInvite(projectId, inviteId), onSettled: () => { void reread() } })
   const remove = useMutation({ mutationFn: (personId: string) => removeFromProject(projectId, personId), onSettled: () => { void reread() } })
   const roles = useQuery({ queryKey: peopleKeys.roles(projectId), queryFn: () => getProjectRoles(projectId) })
@@ -44,18 +33,7 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
             <li key={member.personId} className="flex flex-wrap items-center gap-2">
               <span className="text-slate-200">{member.email}</span>
               <span className="text-slate-500">joined {when(member.joinedAt)}</span>
-              {roles.data && (
-                <select
-                  aria-label={`Role of ${member.email}`}
-                  value={roleHeld(roles.data, member)?.id ?? ''}
-                  disabled={give.isPending}
-                  onChange={(event) => give.mutate({ personId: member.personId, share: { as: event.target.value, ...(member.plus ? { plus: member.plus } : {}), ...(member.minus ? { minus: member.minus } : {}) } })}
-                  className="rounded-md border border-[var(--bark-700)] bg-transparent px-1 py-0.5 text-[11px] text-slate-200"
-                >
-                  {!roleHeld(roles.data, member) && <option value="">A role this project no longer keeps</option>}
-                  {roles.data.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
-                </select>
-              )}
+              {roles.data && <RoleSelect label={`Role of ${member.email}`} roles={roles.data} share={member} disabled={give.isPending} onPick={(share) => give.mutate({ personId: member.personId, share })} />}
               {ownTouches(member) && <span className="text-slate-500">{ownTouches(member)}</span>}
               <button type="button" className={`ml-auto ${rowButton}`} aria-label={`Remove ${member.email}`} disabled={remove.isPending} onClick={() => remove.mutate(member.personId)}>Remove</button>
             </li>
@@ -69,20 +47,7 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
           ))}
         </ul>
       )}
-      {!people.isError && (
-        <form className="flex items-center gap-2" onSubmit={(event) => { event.preventDefault(); if (email.trim()) invite.mutate(email.trim()) }}>
-          <input
-            type="email"
-            aria-label="Email address to invite"
-            placeholder="name@example.com"
-            value={email}
-            onChange={(event) => setEmail(event.target.value)}
-            className="flex-1 rounded-md border border-[var(--bark-700)] bg-transparent px-2 py-1 text-[12px] text-slate-200"
-          />
-          <button type="submit" className={rowButton} disabled={invite.isPending || !email.trim()}>{invite.isPending ? 'Inviting…' : 'Invite'}</button>
-        </form>
-      )}
-      {invite.data && <NotEmailed sent={invite.data} />}
+      {!people.isError && <InviteForm pending={invite.isPending} sent={invite.data} onInvite={(address, done) => invite.mutate(address, { onSuccess: done })} />}
       {failed && <p role="alert" className="text-[11px] text-rose-300">{errorMessage(failed)}</p>}
     </div>
   )

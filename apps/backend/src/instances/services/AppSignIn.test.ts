@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { saveBackChannelApp } from '../../infrastructure/testing/back-channel-app.js';
 import { AppSignIn, deploymentSignInHosts, type EnsuredAppSignIn } from './AppSignIn.js';
 
 const made = (ensured: EnsuredAppSignIn | { waiting: string } | undefined): EnsuredAppSignIn => {
@@ -85,7 +86,7 @@ describe('AppSignIn', () => {
     const second = made(await service.ensure('dep-1'));
     expect(second?.created).toBe(false);
     expect(clients.create).toHaveBeenCalledTimes(1);
-    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], undefined);
+    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], {});
     expect(second?.bundle).toEqual(first?.bundle);
   });
 
@@ -94,7 +95,16 @@ describe('AppSignIn', () => {
     made(await service.ensure('dep-1'));
     expect(clients.create).toHaveBeenCalledWith(expect.objectContaining({ deploymentId: 'dep-1', projectId: 'p-shop' }));
     made(await service.ensure('dep-1'));
-    expect(clients.updateHosts).toHaveBeenLastCalledWith('app-sso-1', expect.any(Array), 'p-shop');
+    expect(clients.updateHosts).toHaveBeenLastCalledWith('app-sso-1', expect.any(Array), { projectId: 'p-shop' });
+  });
+
+  it('tells root the path an app hears back-channel logout at, by its description, as it registers it and on every sign-in sync after', async () => {
+    const { db, clients, service } = await setupSignIn([dep({ appType: 'chat' })]);
+    await saveBackChannelApp(db, 'chat');
+    made(await service.ensure('dep-1'));
+    expect(clients.create).toHaveBeenCalledWith(expect.objectContaining({ appType: 'chat', backChannelPath: '/oauth/backchannel-logout' }));
+    made(await service.ensure('dep-1'));
+    expect(clients.updateHosts).toHaveBeenLastCalledWith('app-sso-1', expect.any(Array), { backChannelPath: '/oauth/backchannel-logout' });
   });
 
   it('says an unexposed app waits for an address, and gives no sign-in to an app that has none', async () => {
@@ -113,7 +123,7 @@ describe('AppSignIn', () => {
     expect(first).toMatchObject({ synced: true, needsConfigSync: true, ensured: { clientId: 'app-sso-1', created: true } });
     const moved = await service.syncHosts('dep-1');
     expect(moved).toMatchObject({ synced: true, needsConfigSync: true, ensured: { created: false } });
-    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], undefined);
+    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], {});
     expect(await service.syncHosts('minio')).toEqual({ synced: false, needsConfigSync: false });
   });
 

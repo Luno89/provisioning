@@ -793,6 +793,17 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   - contract: the Koala's People route against root's;
   - live: `collaborators-live` grows People: invite to two projects, change one person's permissions, the person leaves one, and
     the launcher lists what is left.
+- Built on `login/5-people-shares`, not merged:
+  - `shares` holds one record per person and thing shared, keyed by Koala, thing and person; `to` is only a project
+    until step 6 stores app shares, so a project's app is listed from its sign-in client (step 4), with the role it gives.
+    The `project-members-become-shares` migration moves the old records once and empties `projectMembers`.
+  - `People` has `everyoneOn`, `sharedWith`, `removeEverywhere` (one email naming what they lost) and `leave` (no email,
+    section 6d). The Koala's People sit in Settings behind the `manage-people` permission, reached at `/api/koala-people`
+    on the Koala and `/api/instances/people` on root. Inviting picks one project; the role is given after joining.
+  - Root's page is the launcher: every project and app shared, grouped by the owner's Koala, each with Leave for a
+    project; with exactly one thing and no Koala of one's own it goes straight there.
+  - Not built here: `removeForGood` and `endSessions` (no app account is kept yet), a person's role on an app, Needs
+    attention saying who left what, and the launcher in the owner's Koala menu (the Koala does not know root's page).
 
 **6. Share an app on its own.**
 - Changes:
@@ -804,6 +815,20 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   - contract: the shared person signs in to the app and is refused another;
   - live: a new suite `sharing-live` on the gate list (`tests/lib/gates.ts`). The owner shares an app with an invited address;
     the person opens its address and lands in it; the owner unshares, and the next request is refused.
+- Built on `login/6-app-shares`, not merged:
+  - A share's `to` is a project or an app; an app's share carries its role (`as`). An invite to an app is its own `app` field
+    beside `project`, so stored invites need no migration; both are read through one shape.
+  - The owner shares from the app's page (People, the app's normal role picked by default) and changes the role or removes it
+    on the Koala's People, which list direct app shares with their role and app invites waiting. The Koala's People still
+    invite to projects only.
+  - An app share the owner made wins over the admin role a project gives on the same app.
+  - The edge needed no change: an `app` claim already lets the person through (step 4). A person who holds only apps and comes
+    to the Koala with no app to go back to is sent to root's launcher, which sends them straight to the one app.
+  - Removing an app share is `removed-from-app`: their sign-in to that app ends and the Koala forgets them if nothing else is
+    shared. No run is scoped to an app, so no run grant is revoked by it. A role change on an app sends no logout: the edge
+    reads only that the claim is there, and ending app sessions is step 7.
+  - Deleting an app removes its shares and invites at root.
+  - `sharing-live` was written, not run.
 
 **7. Ending sessions and managing accounts in apps** (section 6c): back-channel logout to apps, and the `accounts` capabilities with
 their typed operations; each app's operations land in its own slice (Odoo in step 4, the rest in step 8).
@@ -811,6 +836,34 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
   (`sign-in-spec.ts:35-39`, wired); the delivery address comes from the client's hosts.
 - Tests: unit the delivery list; contract a logout token for an app client, verified by `jose` the way an app would; dependency:
   with Open WebUI's slice, its session ends.
+- Built on `login/7-app-logout`, not merged:
+  - The description decides, in one place: `accounts.endSessions` is a command in the app's container, `edge`, or
+    `{ backChannelPath }`. An app that hears back-channel logout gets no command from the Koala to end sessions, and one
+    with a command gets no logout token; `LogoutConfig.backChannelPath`, which nothing read, is gone.
+  - The Koala names the path when it registers the app's client and on every sign-in sync after; root keeps the address
+    (the client's first address and the path) on the client, as its `backchannel_logout_uri`.
+  - Root sends a logout token, signed with the key the app's id_tokens are signed with, to each such app when a share to it
+    or its project ends (not to a project's app the person also holds on its own), when their role on it is lowered,
+    and to each app they signed in to when they sign out everywhere, change their password or two-factor, or their account
+    is removed. It is the queue and the retry the Koala's own logouts already use; oidc-provider's own `backchannelLogout`
+    covers only a session root ends itself, which is not how a share narrows.
+  - A role lowered on an app is a narrowing (`app-role-lowered`): the Koala ends their sessions there and runs the app's
+    command to end sessions (Odoo's `koala-account end-sessions`), and root signs them back in with the lower role. Lowered
+    means losing admin, or normal for another role; between two roles that are neither, any change counts as lowered.
+    Raising sends nothing.
+  - A removal from an app shared on its own disables their account in it and ends its sessions (the same as a project's
+    removal); before this, `removed-from-app` ran nothing in the app.
+  - The edge lets a POST to the exact back-channel path through with no sign-in, since the app checks root's signature.
+  - A logout an app has not taken is listed for the Koala by root (`/api/instances/app-clients/logouts-waiting`) and shown
+    under Needs attention to the owner, with whom, why, since when and the last answer; root cannot be asked is said so.
+  - Root forgets at once, through oidc-provider's own models, the grant and the tokens an app holds for someone removed
+    from it or its project (not an app still shared with them on its own) or whose role on it is lowered, so the app's
+    next refresh is refused; signing out everywhere and the other revocations already forgot every grant of theirs.
+    Removing an app's client drops the logouts waiting for it.
+  - Not built: no built-in app hears back-channel logout yet (Open WebUI, Immich and Nextcloud do, in their own slices), so
+    no app's session is ended by it live.
+  - `sharing-live` gains the lowered role (their open Odoo session ends, they come back as a user, nothing waits under
+    Needs attention); written, not run.
 
 **8. App adapters, one of each kind, Audiobookshelf first** (owner, 2026-12-20: "lets do one of each kind, audiobookshelf first"):
 - **8a. Audiobookshelf.** OIDC set up through its own admin API; brings the `http-setup` adapter.

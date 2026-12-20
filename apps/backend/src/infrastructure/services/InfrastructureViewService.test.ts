@@ -120,6 +120,19 @@ describe('InfrastructureViewService', () => {
     expect((await view.overview({ id: 'person-2' } as Viewer)).boundToWithdrawn).toEqual([]);
   });
 
+  it('tells the owner of this Koala which apps have not taken root\'s logout of someone, and why, to nobody else, and says so when root cannot be asked', async () => {
+    const { all } = deps();
+    const shop = { app: 'dep-shop', name: 'Shop sign-in', email: 'cy@example.com', why: 'removed-from-app' as const, since: '2026-12-20T09:00:00.000Z', attempts: 2, lastError: 'answered 502', lastTriedAt: '2026-12-20T09:02:00.000Z' };
+    let waiting: () => Promise<typeof shop[]> = async () => [shop];
+    const view = new InfrastructureViewService({ ...all, appLogouts: { logoutsWaiting: () => waiting() } });
+    const owner: Principal = { kind: 'person', id: 'owner', claims: [{ role: 'person' }, { role: 'operator' }, { role: 'instance-owner' }] };
+    const member: Principal = { kind: 'person', id: 'member', claims: [{ role: 'person' }] };
+    expect((await view.overview(owner)).appLogouts).toEqual({ waiting: [shop] });
+    expect((await view.overview(member)).appLogouts).toEqual({ waiting: [] });
+    waiting = async () => { throw new Error('root answered 503: it is restarting'); };
+    expect((await view.overview(owner)).appLogouts).toEqual({ waiting: [], unread: 'root answered 503: it is restarting' });
+  });
+
   it('tells whoever runs this Koala that sandboxes\' egress proxy still holds grants from before, and since when, until it is synced', async () => {
     const { all } = deps();
     let behind: { since: string; reason: string } | undefined = { since: '2026-11-17T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' };

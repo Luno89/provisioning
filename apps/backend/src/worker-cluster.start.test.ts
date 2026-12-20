@@ -143,7 +143,7 @@ describe('the cluster worker keeping what its work says in Koala\'s records', ()
 describe('the cluster worker removing an app', () => {
   const root = rootSignInWorld<Served>({
     databases: { root: async () => memoryDatabase(), instance: async () => memoryDatabase() },
-    serve: async (name) => ({ url: `http://127.0.0.1:${name === 'root' ? 4101 : 4102}`, app: express() }),
+    serve: async (name) => ({ url: `http://127.0.0.1:${{ root: 4101, instance: 4102, app: 4103 }[name]}`, app: express() }),
     reach: () => new InstanceReach({ open: true }),
     alias: () => 'http://localhost:4101',
     revokedAt: () => new Date().toISOString(),

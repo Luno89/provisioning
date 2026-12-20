@@ -12,7 +12,7 @@ import type { Outcome } from '../services/InstanceService.js';
 import type { DependencyWatch } from '../services/DependencyWatch.js';
 import type { InstanceMailLimit } from '../services/InstanceMailLimit.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { joinCodeIn, peopleAtRoot } from '../../accounts/testing/project-people.js';
+import { joinCodeIn, peopleAtRoot } from '../../accounts/testing/people.js';
 import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
 
 type Instances = Parameters<typeof instancesRouter>[0]['instances'];
@@ -342,6 +342,7 @@ describe('app OAuth clients on root', () => {
       updateAppSignInClient: vi.fn(),
       revokeAppClient: vi.fn(),
       revokeDeploymentAppClients: vi.fn(),
+      appLogoutsWaiting: vi.fn(),
     };
     const { instances, router } = route({ appClients });
     instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'bo', name: 'bo', domain: 'koala.app' }));
@@ -385,7 +386,7 @@ describe('app OAuth clients on root', () => {
   it('tells the Koala that everyone on a project holds its app once the app\'s sign-in names the project, and names no one for an app on no project', async () => {
     const db = memoryDatabase();
     const atRoot = peopleAtRoot(db);
-    const appClients = { createAppClient: vi.fn(), listAppClients: vi.fn(), getAppClientForInstance: vi.fn(), updateAppSignInClient: vi.fn(), revokeAppClient: vi.fn(), revokeDeploymentAppClients: vi.fn() };
+    const appClients = { createAppClient: vi.fn(), listAppClients: vi.fn(), getAppClientForInstance: vi.fn(), updateAppSignInClient: vi.fn(), revokeAppClient: vi.fn(), revokeDeploymentAppClients: vi.fn(), appLogoutsWaiting: vi.fn() };
     const { instances, router } = route({ appClients, people: atRoot.people });
     instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'ann', name: 'ann', domain: 'koala.app' }));
     await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
@@ -427,6 +428,24 @@ describe('app OAuth clients on root', () => {
 
     appClients.getAppClientForInstance.mockResolvedValue(undefined);
     expect((await (await on(router)).put(`${prefix}/app-clients/missing/hosts`, { hosts: ['https://odoo.bo.koala.app'] }, { headers: asInstance })).status).toBe(404);
+  });
+
+  it('ends every share of a deleted app and withdraws its invites as it forgets the app\'s clients', async () => {
+    const db = memoryDatabase();
+    const books = { app: 'dep-books', name: 'Books', normal: 'user', admin: 'admin', choices: ['user', 'admin'] };
+    const atRoot = peopleAtRoot(db, { apps: { 'inst-1': [books] } });
+    const appClients = { createAppClient: vi.fn(), listAppClients: vi.fn(), getAppClientForInstance: vi.fn(), updateAppSignInClient: vi.fn(), revokeAppClient: vi.fn(), revokeDeploymentAppClients: vi.fn().mockResolvedValue(1), appLogoutsWaiting: vi.fn() };
+    const { instances, router } = route({ appClients, people: atRoot.people });
+    instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'ann' }));
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    await atRoot.people.shareApp({ instanceId: 'inst-1', ownerId: 'ann', app: 'dep-books', email: 'bo@example.com' });
+    expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(atRoot.sent.at(-1)!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    await atRoot.people.shareApp({ instanceId: 'inst-1', ownerId: 'ann', app: 'dep-books', email: 'cy@example.com' });
+    const client = await on(router);
+    const deleted = await client.delete(`${prefix}/app-clients/deployment/dep-books`, { headers: asInstance });
+    expect([deleted.status, deleted.data]).toEqual([200, { deleted: 1 }]);
+    expect(atRoot.removed.map((entry) => [entry.share.personId, entry.share.to.id])).toEqual([['bo', 'dep-books']]);
+    expect(await atRoot.people.everyoneOn('inst-1')).toMatchObject({ people: [], invites: [] });
   });
 });
 
@@ -476,10 +495,70 @@ describe('an instance asking root about the people on one of its projects', () =
     expect((await client.put(`${prefix}/projects/p1/people/bo`, { narrowed: false }, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
   });
 
+  it('lists everyone its projects are shared with, and removes one person from all of them, as itself only', async () => {
+    const { db, router, sent } = peopleRoute();
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    const client = await on(router);
+    for (const [projectId, projectName] of [['p1', 'Shop'], ['p2', 'Blog']] as const) {
+      await client.post(`${prefix}/projects/${projectId}/people`, { email: 'bo@example.com', projectName }, { headers: asInstance });
+      expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(sent.at(-1)!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    }
+    const everyone = await client.get(`${prefix}/people`, { headers: asInstance });
+    expect([everyone.status, everyone.data]).toEqual([200, {
+      people: [{ personId: 'bo', email: 'bo@example.com', apps: [], projects: [
+        { projectId: 'p1', name: 'Shop', joinedAt: '2026-12-18T10:00:00.000Z' },
+        { projectId: 'p2', name: 'Blog', joinedAt: '2026-12-18T10:00:00.000Z' },
+      ] }],
+      invites: [],
+      apps: [],
+    }]);
+    expect((await client.get(`${prefix}/people`, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
+    expect((await client.delete(`${prefix}/people/bo`, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
+    const removed = await client.delete(`${prefix}/people/bo`, { headers: asInstance });
+    expect([removed.status, removed.data]).toEqual([200, { removed: 2 }]);
+    expect((await client.get(`${prefix}/people`, { headers: asInstance })).data).toEqual({ people: [], invites: [], apps: [] });
+    expect((await client.delete(`${prefix}/people/bo`, { headers: asInstance })).status).toBe(404);
+  });
+
+  it('shares one of its apps by email for its owner with the app\'s normal role or one picked, changes it, withdraws an invite and removes the person, as itself only', async () => {
+    const db = memoryDatabase();
+    const books = { app: 'dep-books', name: 'Books', normal: 'user', admin: 'admin', choices: ['user', 'admin'], address: 'https://books.ann.example' };
+    const atRoot = peopleAtRoot(db, { apps: { 'inst-1': [books] } });
+    const { instances, router } = route({ people: atRoot.people });
+    instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'ann' }));
+    instances.ownerOf.calledWith('inst-1', 'wrong').mockResolvedValue(no(401, 'unknown instance or credential'));
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    const client = await on(router);
+
+    const invited = await client.post(`${prefix}/apps/dep-books/people`, { email: 'bo@example.com' }, { headers: asInstance });
+    expect([invited.status, invited.data]).toEqual([201, expect.objectContaining({ emailed: true, invite: expect.objectContaining({ email: 'bo@example.com' }) as unknown })]);
+    expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(atRoot.sent.at(-1)!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    expect((await client.get(`${prefix}/people`, { headers: asInstance })).data).toMatchObject({ people: [{ personId: 'bo', apps: [{ app: 'dep-books', as: 'user' }] }] });
+
+    const set = await client.put(`${prefix}/apps/dep-books/people/bo`, { as: 'admin' }, { headers: asInstance });
+    expect([set.status, set.data]).toEqual([200, { app: 'dep-books', name: 'Books', as: 'admin', joinedAt: '2026-12-18T10:00:00.000Z' }]);
+    expect((await client.put(`${prefix}/apps/dep-books/people/bo`, { as: 'owner' }, { headers: asInstance })).status).toBe(400);
+    expect((await client.put(`${prefix}/apps/dep-books/people/bo`, {}, { headers: asInstance })).status).toBe(400);
+
+    const picked = await client.post(`${prefix}/apps/dep-books/people`, { email: 'cy@example.com', as: 'admin' }, { headers: asInstance });
+    expect((await client.get(`${prefix}/people`, { headers: asInstance })).data).toMatchObject({ invites: [{ email: 'cy@example.com', app: 'dep-books', as: 'admin' }] });
+    const inviteId = (picked.data as { invite: { id: string } }).invite.id;
+    expect((await client.delete(`${prefix}/apps/dep-books/invites/${inviteId}`, { headers: asInstance })).status).toBe(200);
+    expect((await client.delete(`${prefix}/apps/dep-books/invites/${inviteId}`, { headers: asInstance })).status).toBe(404);
+    expect((await client.post(`${prefix}/apps/dep-other/people`, { email: 'cy@example.com' }, { headers: asInstance })).status).toBe(404);
+    expect((await client.post(`${prefix}/apps/dep-books/people`, { email: 'cy@example.com' }, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
+
+    expect((await client.delete(`${prefix}/apps/dep-books/people/bo`, { headers: asInstance })).status).toBe(200);
+    expect(atRoot.removed.map((entry) => entry.share.to)).toEqual([{ kind: 'app', id: 'dep-books', name: 'Books' }]);
+    expect((await client.delete(`${prefix}/apps/dep-books/people/bo`, { headers: asInstance })).status).toBe(404);
+  });
+
   it('says root keeps no people when it holds no accounts', async () => {
     const { instances, router } = route();
     instances.ownerOf.mockResolvedValue(ok({ ownerId: 'ann' }));
     expect((await (await on(router)).get(`${prefix}/projects/p1/people`, { headers: asInstance })).status).toBe(404);
+    expect((await (await on(router)).get(`${prefix}/people`, { headers: asInstance })).status).toBe(404);
+    expect((await (await on(router)).post(`${prefix}/apps/dep-books/people`, { email: 'bo@example.com' }, { headers: asInstance })).status).toBe(404);
   });
 });
 

@@ -12,7 +12,8 @@ import {
 } from '../../api/deployments';
 import { useTabbyImageTags } from '../../../models';
 import { useLogSocket } from '../../../platform';
-import { useShellStore } from '../../../platform';
+import { useCan, useShellStore } from '../../../platform';
+import { AppPeople } from '../../../projects';
 import type { Deployment } from '../../types/deployment';
 import type { Cluster } from '../../types/cluster';
 import { AnsiText } from '../../../../shared/components/AnsiText';
@@ -60,6 +61,7 @@ export default function AppDashboard({
   const [exposurePathInput, setExposurePathInput] = useState('');
 
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy);
+  const can = useCan();
 
   const isApp = showLogModal.type === 'app';
 
@@ -1022,6 +1024,7 @@ export default function AppDashboard({
                           </span>
                         </div>
                         <AppAccessPanel deployment={currentDeployment} />
+                        {can('manage-people') && <AppPeople app={currentDeployment.id} name={currentDeployment.name} />}
                       </div>
                     )}
                  </div>

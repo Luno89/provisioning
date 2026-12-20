@@ -54,6 +54,7 @@ export function rootClientRouter(deps: RootClientRouterDeps): Router {
     }
     await deps.sessions.hold(req, signedIn.person);
     if (signedIn.next?.startsWith(`${EDGE_START_PATH}?`)) return res.redirect(302, signedIn.next);
+    if (signedIn.onlyApps && deps.projectsOn) return res.redirect(302, deps.projectsOn);
     return res.redirect(302, `/#${signedIn.next ?? deps.landing}`);
   }));
 

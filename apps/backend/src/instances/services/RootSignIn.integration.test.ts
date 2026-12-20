@@ -35,6 +35,7 @@ const world = rootSignInWorld<Listening>({
 afterEach(async () => {
   await new Promise((resolve) => world.root.server.close(resolve));
   await new Promise((resolve) => world.instance.server.close(resolve));
+  await new Promise((resolve) => world.app.server.close(resolve));
 });
 
 describe('signing in on an instance through root\'s OpenID provider', () => {

@@ -1,12 +1,14 @@
 import { afterAll } from 'vitest'
 import type { Client, WorkflowHandle } from '@temporalio/client'
 import { projectPeopleRouter } from '../../../../backend/src/projects/routes/people'
-import { rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
+import { koalaPeopleRouter } from '../../../../backend/src/projects/routes/koala-people'
+import { BOOKS, rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
 import { heldOnProject } from '../../../../backend/src/projects/testing/held-on-project'
 import { WorkflowNotFoundError } from '@temporalio/common'
 import type { ProjectMetadata } from '../../../../backend/src/platform/lib/types'
 import { projectReachIn, type ProjectReach } from '../../../../backend/src/projects/lib/project-reach'
-import type { Site } from './site'
+import { startBackend, type Backend, type Site } from './site'
+import { COLLABORATOR_ROLE } from '../../../../backend/src/platform/lib/permissions'
 import { DATA_KEY, machinesOf, type Machines } from './machines'
 import { outsideThisTier } from './outside'
 import { projectsRouter } from '../../../../backend/src/projects/routes/projects'
@@ -163,6 +165,25 @@ export interface ProjectsSide {
   root: RootServingPeople
 }
 
+export interface OwnersPeople {
+  backend: Backend
+  side: ProjectsSide
+  ownersProject(name: string): Promise<string>
+}
+
+export async function ownersPeople(options: Parameters<typeof startBackend>[1] = {}): Promise<OwnersPeople> {
+  let side: ProjectsSide | undefined
+  const backend = await startBackend(async (site) => { side = await projectsOf(site) }, options)
+  const owner = await backend.signIn()
+  await side!.root.ownerIs(owner)
+  const ownersProject = async (name: string): Promise<string> => {
+    const id = `p-${name.toLowerCase()}`
+    await backend.db.projects.saveProject({ id, name, ownerId: owner.id, roles: [COLLABORATOR_ROLE], createdAt: new Date().toISOString() } as ProjectMetadata)
+    return id
+  }
+  return { backend, side: side!, ownersProject }
+}
+
 export async function projectsOf(site: Site, given: { attachable?: ConversationsRouterDeps['attachable'] } = {}): Promise<ProjectsSide> {
   const { api, db } = site
   const machines = await machinesOf(site)
@@ -223,9 +244,10 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   const projectRepos = outsideThisTier<ProjectRepoService>('Gitea')
   api.use('/projects', projectsRouter({ db, projectRepoService: projectRepos, temporalBridge: bridge, projectReach, giteaService: gitea, clusterService: clusters, removal, channels, changed: notifyGroveChanged(site.io) }))
   api.use('/items', itemChatsRouter({ items: itemChats }))
-  const root = await rootServingPeople()
+  const root = await rootServingPeople(undefined, [BOOKS])
   afterAll(() => root.close())
   api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held }))
+  api.use('/koala-people', koalaPeopleRouter({ db, people: root.koala() }))
   api.use('/projects', projectChannelRouter({
     channels,
     conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),

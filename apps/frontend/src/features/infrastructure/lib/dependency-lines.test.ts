@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dependencyLines, egressBehindLine, memoryKeepingLine } from './dependency-lines'
+import { appLogoutLine, dependencyLines, egressBehindLine, memoryKeepingLine } from './dependency-lines'
 import type { DependencyDown } from '../api/infrastructure'
 
 const at = (iso: string) => `at ${iso}`
@@ -80,5 +80,19 @@ describe('the item Needs attention shows while a person\'s memories are not bein
   it('says since when, and why', () => {
     expect(memoryKeepingLine({ since: '2026-11-18T09:00:00.000Z', reason: 'Qdrant "vectors" is deployed but not answering: its pod is not ready' }, at))
       .toBe('Koala has not consolidated your memories since at 2026-11-18T09:00:00.000Z: Qdrant "vectors" is deployed but not answering: its pod is not ready')
+  })
+})
+
+describe('the item Needs attention shows while an app has not taken root\'s logout of someone', () => {
+  const waiting = { app: 'dep-chat', name: 'Chat', why: 'removed-from-app' as const, since: '2026-12-20T09:00:00.000Z', attempts: 1, lastError: 'answered 502', lastTriedAt: '2026-12-20T09:01:00.000Z' }
+
+  it('names who may still be signed in, why they should not be, since when, and what the app last answered', () => {
+    expect(appLogoutLine({ ...waiting, email: 'cy@example.com' }, at))
+      .toBe('cy@example.com may still be signed in to Chat: the app was no longer shared with them at 2026-12-20T09:00:00.000Z. Root has tried 1 time and keeps trying. Last try: answered 502')
+  })
+
+  it('says someone whose account is gone when root no longer knows them', () => {
+    expect(appLogoutLine({ ...waiting, why: 'account-removed', attempts: 4 }, at))
+      .toBe('Someone whose account is gone may still be signed in to Chat: their account is being removed at 2026-12-20T09:00:00.000Z. Root has tried 4 times and keeps trying. Last try: answered 502')
   })
 })

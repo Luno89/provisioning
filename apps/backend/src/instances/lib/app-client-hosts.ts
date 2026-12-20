@@ -1,3 +1,4 @@
+import { isAppPath } from '../../infrastructure/lib/sign-in-spec.js';
 import { labelOfFlat, nestedHost } from './edge-addresses.js';
 
 export interface AllowedAppHostScope {
@@ -71,9 +72,16 @@ export function redirectUrisForHosts(
   return { ok: true, redirectUris: [...uris] };
 }
 
-export const APP_PROJECT_REFUSED = 'send "projectId" as the id of the project the app is on, or leave it out';
+const APP_BACK_CHANNEL_REFUSED = 'send "backChannelPath" as a path of the app itself, starting with one "/", or leave it out';
+const APP_PROJECT_REFUSED = 'send "projectId" as the id of the project the app is on, or leave it out';
 
-export const appProjectOf = (raw: unknown): { ok: true; projectId: string | undefined } | { ok: false } => {
-  if (raw === undefined) return { ok: true, projectId: undefined };
-  return typeof raw === 'string' && raw.trim() ? { ok: true, projectId: raw.trim() } : { ok: false };
+export type AppClientAboutRead =
+  | { ok: true; projectId: string | undefined; backChannelPath: string | undefined }
+  | { ok: false; error: string };
+
+export const appClientAboutOf = (body: { projectId?: unknown; backChannelPath?: unknown }): AppClientAboutRead => {
+  const { projectId, backChannelPath } = body;
+  if (projectId !== undefined && (typeof projectId !== 'string' || !projectId.trim())) return { ok: false, error: APP_PROJECT_REFUSED };
+  if (backChannelPath !== undefined && (typeof backChannelPath !== 'string' || !isAppPath(backChannelPath))) return { ok: false, error: APP_BACK_CHANNEL_REFUSED };
+  return { ok: true, projectId: projectId?.trim(), backChannelPath };
 };

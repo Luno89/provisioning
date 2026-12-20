@@ -455,6 +455,7 @@ export interface InviteMetadata {
   usedAt?: string;
   email?: string | undefined;
   project?: CollaboratorInvite | HubProjectInvite | undefined;
+  app?: AppInvite | undefined;
   makesAccount?: boolean | undefined;
   withdrawnAt?: string | undefined;
 }
@@ -472,13 +473,28 @@ export interface HubProjectInvite {
   join: string;
 }
 
-export interface ProjectMember extends ProjectShare {
-  id: string;
+export interface AppInvite {
   instanceId: string;
-  projectId: string;
-  projectName: string;
-  ownerId: string;
+  app: string;
+  name: string;
+  as: string;
+}
+
+export interface SharedThing {
+  kind: 'project' | 'app';
+  id: string;
+}
+
+export interface ShareKey {
+  instanceId: string;
+  to: SharedThing;
   personId: string;
+}
+
+export interface Share extends ShareKey, ProjectShare {
+  id: string;
+  to: SharedThing & { name: string };
+  ownerId: string;
   email: string;
   joinedAt: string;
 }

@@ -30,7 +30,7 @@ vi.mock('../features/instances/api/instances', async (importOriginal) => ({
 }));
 
 beforeEach(() => {
-  vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [] });
+  vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [], apps: [] });
 });
 
 const show = () => {
@@ -110,12 +110,24 @@ describe('an owner held back from their Koala', () => {
     vi.mocked(instancesApi.useMySetup).mockRestore();
   });
 
-  it('shows someone with no Koala the projects they are on first, with adding a machine below', async () => {
-    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }] });
+  it('shows someone with no Koala everything shared with them first, with adding a machine below', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({
+      projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }],
+      apps: [{ instanceId: 'inst-ann', app: 'odoo-1', name: 'Shop Odoo', address: 'https://shop.ann.example', ownerEmail: 'ann@example.com', open: true }],
+    });
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
     show();
     const open = await screen.findByRole('link', { name: 'Open Shop' });
+    expect(screen.getByRole('link', { name: 'Open Shop Odoo' })).toBeInTheDocument();
     expect(open.compareDocumentPosition(await screen.findByTestId('add-a-machine')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('sends someone with no Koala straight to the one thing shared with them', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }], apps: [] });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+    show();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`${INSTANCE_GO_URL}?project=p1`));
   });
 
   it('tells someone a Koala sent back, with no Koala of their own, that it did not let them in, and keeps adding a machine below', async () => {
@@ -128,7 +140,7 @@ describe('an owner held back from their Koala', () => {
   });
 
   it('keeps someone with a Koala of their own at root to see the projects they are on, and sends them on from anywhere else', async () => {
-    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }] });
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }], apps: [] });
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false });
     show();
     act(() => { router.history.push('/projects-on'); });

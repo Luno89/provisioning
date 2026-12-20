@@ -1,11 +1,11 @@
 import { Router, type Request } from 'express';
 import { asyncRoute, type OpenRoute, type UserMetadata } from '../../platform/index.js';
-import type { ProjectPeople } from '../services/ProjectPeople.js';
+import type { People } from '../services/People.js';
 
 export type KoalaStanding = { open: true } | { open: false; offlineSince?: string | undefined };
 
 export interface PeopleRouterDeps {
-  people: Pick<ProjectPeople, 'invitation' | 'join' | 'projectsOn'>;
+  people: Pick<People, 'invitation' | 'join' | 'sharedWith' | 'leave'>;
   standingOf(instanceId: string): Promise<KoalaStanding>;
 }
 
@@ -30,15 +30,23 @@ export function peopleRouter(deps: PeopleRouterDeps): Router {
   }));
 
   router.get('/projects', asyncRoute(async (req, res) => {
-    const members = await deps.people.projectsOn(userOf(req).id);
-    const projects = await Promise.all(members.map(async (member) => ({
-      instanceId: member.instanceId,
-      projectId: member.projectId,
-      name: member.projectName,
-      ownerEmail: member.ownerEmail,
-      ...(await deps.standingOf(member.instanceId)),
-    })));
-    return res.json({ projects });
+    const shared = await deps.people.sharedWith(userOf(req).id);
+    const standings = new Map(await Promise.all([...new Set([...shared.projects, ...shared.apps].map((thing) => thing.instanceId))]
+      .map(async (instanceId) => [instanceId, await deps.standingOf(instanceId)] as const)));
+    return res.json({
+      projects: shared.projects.map((project) => ({ ...project, ...standings.get(project.instanceId) })),
+      apps: shared.apps.map((app) => ({ ...app, ...standings.get(app.instanceId) })),
+    });
+  }));
+
+  router.delete('/projects/:instanceId/:projectId', asyncRoute(async (req, res) => {
+    const left = await deps.people.leave(userOf(req).id, String(req.params.instanceId ?? ''), { kind: 'project', id: String(req.params.projectId ?? '') });
+    return left.ok ? res.json(left.value) : res.status(left.status).json({ error: left.error });
+  }));
+
+  router.delete('/apps/:instanceId/:app', asyncRoute(async (req, res) => {
+    const left = await deps.people.leave(userOf(req).id, String(req.params.instanceId ?? ''), { kind: 'app', id: String(req.params.app ?? '') });
+    return left.ok ? res.json(left.value) : res.status(left.status).json({ error: left.error });
   }));
 
   return router;

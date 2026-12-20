@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_SPECS, CONSTRUCT_BACKED_TYPES } from './app-spec.js';
 import {
-  appRoleClaims, appRolesOf, BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
+  appRoleClaims, appRolesOf, backChannelPathOf, BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
   signInSummaryOf, validateAppSignIn, type AppSignIn, type SignInValues,
 } from './sign-in-spec.js';
 
@@ -83,6 +83,19 @@ describe('built-in app sign-in descriptions', () => {
     expect(validateAppSignIn(unsaid as unknown as AppSignIn, { builtIn: false })).toContain('oidc sign-in must say how a person\'s sessions end and how their account is disabled (accounts)');
     const edgeOnly: AppSignIn = { ...unsaid, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: 'edge', disable: 'none' } };
     expect(validateAppSignIn(edgeOnly, { builtIn: false })).toEqual([]);
+  });
+
+  it('lets a spec, a custom one too, end sessions through root\'s back-channel logout at a path of the app, and names that path', () => {
+    const { accounts: _accounts, ...odoo } = BUILT_IN_APP_SIGN_IN.odoo as Extract<AppSignIn, { method: 'oidc' }>;
+    const hearing: AppSignIn = { ...odoo, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: { backChannelPath: '/oauth/backchannel-logout' }, disable: 'none' } };
+    expect(validateAppSignIn(hearing, { builtIn: false })).toEqual([]);
+    expect(backChannelPathOf(hearing)).toBe('/oauth/backchannel-logout');
+    expect(backChannelPathOf(BUILT_IN_APP_SIGN_IN.odoo)).toBeUndefined();
+    expect(backChannelPathOf(BUILT_IN_APP_SIGN_IN.vllm)).toBeUndefined();
+    expect(backChannelPathOf(undefined)).toBeUndefined();
+    for (const wrong of ['oauth/logout', '//elsewhere.example/logout', '/logout?next=1', '/logout#x', 'https://elsewhere.example/logout']) {
+      expect(validateAppSignIn({ ...hearing, accounts: { endSessions: { backChannelPath: wrong }, disable: 'none' } }, { builtIn: false })).toContain(`the back-channel logout path "${wrong}" must be a path of the app itself, starting with one "/"`);
+    }
   });
 });
 

@@ -53,7 +53,7 @@ export const roomsOf = (principal: Principal, instanceOwnerId: string | undefine
   ];
 };
 
-export const peopleChangedAtRoot = (io: SocketLike, tellInstance: (instanceId: string, event: string, said: { people: readonly string[] }) => void) => (change: { instanceId: string; projectId: string; people: readonly string[] }): void => {
+export const peopleChangedAtRoot = (io: SocketLike, tellInstance: (instanceId: string, event: string, said: { people: readonly string[] }) => void) => (change: { instanceId: string; projectId?: string | undefined; app?: string | undefined; people: readonly string[] }): void => {
   tellInstance(change.instanceId, PROJECT_PEOPLE_CHANGED, { people: change.people });
   for (const person of change.people) io.to(userRoom(person)).emit(PROJECT_PEOPLE_CHANGED, {});
 };

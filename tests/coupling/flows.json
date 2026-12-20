@@ -674,7 +674,7 @@
         ]
       },
       {
-        "title": "The owner, and everyone on the app's project, lands in the app as themselves with the app's admin role and no second login, and anyone it is not shared with is refused: root answers the app's own client",
+        "title": "The owner, everyone on the app's project and everyone it is shared with on its own lands in the app as themselves with their role on it and no second login, and anyone it is not shared with is refused: root answers the app's own client",
         "entries": [
           "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.ensure"
         ]
@@ -804,6 +804,108 @@
         "title": "The People list no longer lists them or the invite",
         "entries": [
           "apps/frontend/src/features/projects/api/people.ts#listProjectPeople"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "remove-from-koala",
+    "title": "The owner removes someone from everything their Koala shares with them",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#removeFromKoala"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Their sessions on the owner's Koala end at once, and the Koala forgets them",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
+        ]
+      },
+      {
+        "title": "The Koala's People no longer list them, or say why they could not be removed",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"
+        ]
+      },
+      {
+        "title": "Their launcher at root no longer lists what they were removed from",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#listProjectsOn"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "share-app",
+    "title": "The owner shares an app with someone on its own, changes their role on it, or takes it away",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#shareApp",
+      "apps/frontend/src/features/projects/api/people.ts#setAppRole",
+      "apps/frontend/src/features/projects/api/people.ts#removeFromApp",
+      "apps/frontend/src/features/projects/api/people.ts#withdrawAppInvite"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "People, and the app's own People, list them on the app with their role, the invite waiting, or say why root refused",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"
+        ]
+      },
+      {
+        "title": "The invite names the app, and joining it opens the app at its address",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#getInvitation"
+        ]
+      },
+      {
+        "title": "Taken away, their sign-in to the app ends and the app refuses them at their next request",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
+        ]
+      },
+      {
+        "title": "Lowered or taken away, their open session inside the app ends at once, by the command the app's description names",
+        "entries": [
+          "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.revoked"
+        ]
+      },
+      {
+        "title": "An app that has not taken root's logout of them shows under Needs attention, with since when and why, until it does",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "leave-share",
+    "title": "Someone leaves a project or an app shared with them, from their launcher at root",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#leaveShare"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Their launcher no longer lists it, or says why it could not be left",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#listProjectsOn"
+        ]
+      },
+      {
+        "title": "Their sessions on the owner's Koala end, or their sign-in to the app ends, and the owner's People no longer list them on it",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel",
+          "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"
         ]
       }
     ]

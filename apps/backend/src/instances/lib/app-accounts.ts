@@ -1,4 +1,5 @@
-import type { AccountCommand, AppAccounts } from '../../infrastructure/index.js';
+import type { AppAccounts } from '../../infrastructure/index.js';
+import { isAccountCommand } from '../../infrastructure/lib/sign-in-spec.js';
 import type { AccessRevoked } from '../../platform/index.js';
 
 export interface AppWithAccounts {
@@ -14,8 +15,8 @@ export interface AccountWork {
   command: string[];
 }
 
-const run = (app: AppWithAccounts, step: AccountCommand | 'edge' | 'none', personId: string): AccountWork[] =>
-  typeof step === 'object' ? [{ deploymentId: app.id, container: step.container, command: [...step.command, personId] }] : [];
+const run = (app: AppWithAccounts, step: AppAccounts['endSessions'] | AppAccounts['disable'], personId: string): AccountWork[] =>
+  isAccountCommand(step) ? [{ deploymentId: app.id, container: step.container, command: [...step.command, personId] }] : [];
 
 const disabling = (app: AppWithAccounts, personId: string): AccountWork[] =>
   app.ownerId === personId
@@ -31,6 +32,10 @@ export function accountWorkFor(event: AccessRevoked, apps: readonly AppWithAccou
     case 'signed-out-everywhere':
     case 'password-or-2fa':
       return apps.flatMap((app) => run(app, app.accounts.endSessions, event.personId));
+    case 'removed-from-app':
+      return apps.filter((app) => app.id === event.appId && app.ownerId !== event.personId).flatMap((app) => disabling(app, event.personId));
+    case 'app-role-lowered':
+      return apps.filter((app) => app.id === event.appId).flatMap((app) => run(app, app.accounts.endSessions, event.personId));
     case 'role-narrowed':
       return [];
   }

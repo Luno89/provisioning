@@ -2,7 +2,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import { createDatabase } from '../platform/index.js';
 import { hostSettings } from './host-settings.js';
 import { HeadscaleService } from '../infrastructure/index.js';
-import { inService, installUnfinished } from '../instances/index.js';
+import { inService, installUnfinished, removeKoalaRecords } from '../instances/index.js';
 
 export interface RootRemovalInstance {
   installId?: string | undefined;
@@ -47,5 +47,13 @@ export async function RootRemovalMeshActivity({ ownerId }: { ownerId: string }):
 }
 
 export async function RootRemovalRecordsActivity({ ownerId }: { ownerId: string }): Promise<Record<string, number>> {
-  return withDb((db) => db.accounts.removeAccountRecords(ownerId, { watermarkKeys: [], projectIds: [] }));
+  return withDb(async (db) => {
+    const removed: Record<string, number> = {};
+    const add = (counts: Record<string, number>) => {
+      for (const [name, count] of Object.entries(counts)) removed[name] = (removed[name] ?? 0) + count;
+    };
+    for (const instance of await db.instances.getInstances(ownerId)) add(await removeKoalaRecords(db, instance.id));
+    add(await db.accounts.removeAccountRecords(ownerId, { watermarkKeys: [], projectIds: [] }));
+    return removed;
+  });
 }

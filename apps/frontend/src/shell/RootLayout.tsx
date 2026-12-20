@@ -7,7 +7,7 @@ import { releaseNotice, toastOf, type ToastKind } from '../features/platform';
 import Sidebar from './Sidebar';
 import { SIDEBAR_PAGES, ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
-import { JoinProject, Login, ProjectsYoureOn, pendingJoin } from '../features/accounts';
+import { JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
 import { AppDeployWizard } from '../features/infrastructure';
 import { AppDashboard } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
@@ -332,7 +332,7 @@ export function RootLayout() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
         <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--bark-700)] bg-[var(--bark-800)] p-8">
-          <ProjectsYoureOn refused={turnedAway} />
+          <Launcher refused={turnedAway} />
           <a href={INSTANCE_GO_URL} className="inline-block text-xs font-semibold text-sky-300 hover:text-sky-200">Your own Koala</a>
         </div>
       </div>
@@ -348,7 +348,7 @@ export function RootLayout() {
   }
 
   if (placement.data && !placement.data.servesTenants) {
-    return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} projectsOn={<ProjectsYoureOn refused={turnedAway} />} />;
+    return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} projectsOn={<Launcher refused={turnedAway} goStraight={!placement.data.instance} />} />;
   }
 
   const isFullBleed = ['/chat', '/projects', '/studio/agents', '/studio/tools', '/studio/mcp-servers', '/studio/dependencies', '/studio/procedures', '/studio/tree-types'].some((prefix) => location.pathname.startsWith(prefix));

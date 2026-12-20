@@ -6,6 +6,7 @@ import { SIGN_UP_CODES_SENT, type PendingSignUp } from '../lib/sign-up.js';
 import type { TwoFactorCode } from '../lib/second-factor.js';
 import type { RememberedBrowser } from '../lib/remembered-browsers.js';
 import type { AccountsStore } from '../store.js';
+import type { ProjectMemberBefore } from '../lib/shares.js';
 
 const person = (id: string, email = `${id}@example.com`): UserMetadata => ({ id, email, twoFactorEnabled: false, emailVerified: true, createdAt: '2026-10-01T00:00:00.000Z' });
 const loose = (user: UserMetadata, fields: Record<string, unknown>): UserMetadata => ({ ...user, ...fields }) as UserMetadata;
@@ -96,7 +97,7 @@ function emailedCodeContract<T extends { id: string; wrong: number; sent: number
   });
 }
 
-export function accountsStoreContract(make: () => Promise<AccountsStore>): void {
+export function accountsStoreContract(make: () => Promise<AccountsStore>, fromBefore: (members: readonly ProjectMemberBefore[]) => Promise<AccountsStore>): void {
   describe('accounts', () => {
     it('keeps an account as it was saved, replaces it whole when saved again, and forgets it when deleted', async () => {
       const store = await make();
@@ -380,17 +381,19 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>): void 
     });
   });
 
-  describe('who is on a project', () => {
+  describe('what is shared with whom', () => {
     const shop = { instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', role: 'collaborator' as const };
+    const p1 = { kind: 'project' as const, id: 'p1' };
+    const p2 = { kind: 'project' as const, id: 'p2' };
     const collaboratorInvite = (id: string, code: string, email: string, project = shop) => invite(id, code, { createdBy: 'ann', email, expiresAt: '2030-01-01T00:00:00.000Z', project });
 
-    it('records a collaborator the moment their sign-up spends a project invite, as having made an account', async () => {
+    it('records a project shared with someone the moment their sign-up spends a project invite, as having made an account', async () => {
       const store = await make();
       await store.saveInvite(collaboratorInvite('i1', 'code-1', 'cy@example.com'));
       expect(await store.claimInviteByHash(inviteCodeHash('code-1'), 'cy', '2026-12-18T10:00:00.000Z')).toBe(true);
       expect(await store.getInviteByCode('code-1')).toMatchObject({ usedBy: 'cy', makesAccount: true });
-      expect(await store.projectMembers({ instanceId: 'inst-ann', projectId: 'p1' })).toEqual([
-        { id: 'inst-ann:p1:cy', instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann', personId: 'cy', email: 'cy@example.com', joinedAt: '2026-12-18T10:00:00.000Z' },
+      expect(await store.shares({ instanceId: 'inst-ann', to: p1 })).toEqual([
+        { id: 'inst-ann:project:p1:cy', instanceId: 'inst-ann', to: { kind: 'project', id: 'p1', name: 'Shop' }, ownerId: 'ann', personId: 'cy', email: 'cy@example.com', joinedAt: '2026-12-18T10:00:00.000Z' },
       ]);
     });
 
@@ -403,49 +406,72 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>): void 
       expect(await store.joinByInvite(inviteCodeHash('code-2'), 'dee', '2026-12-18T10:02:00.000Z')).toBe(false);
       expect(await store.claimInviteByHash(inviteCodeHash('code-2'), 'dee', '2026-12-18T10:02:00.000Z')).toBe(false);
       expect(await store.getInviteByCode('code-1')).toMatchObject({ usedBy: 'bo', makesAccount: false });
-      expect((await store.projectMembers({ personId: 'bo' })).map((member) => member.id)).toEqual(['inst-ann:p1:bo']);
-      expect(await store.projectMembers({ personId: 'dee' })).toEqual([]);
+      expect((await store.shares({ personId: 'bo' })).map((share) => share.id)).toEqual(['inst-ann:project:p1:bo']);
+      expect(await store.shares({ personId: 'dee' })).toEqual([]);
     });
 
     it('withdraws only an invite still waiting on that project', async () => {
       const store = await make();
       await store.saveInvite(collaboratorInvite('i1', 'code-1', 'bo@example.com'));
       await store.saveInvite(collaboratorInvite('i2', 'code-2', 'cy@example.com', { ...shop, projectId: 'p2' }));
-      expect(await store.withdrawInvite('i2', 'inst-ann', 'p1', '2026-12-18T10:00:00.000Z')).toBe(false);
-      expect(await store.withdrawInvite('i1', 'inst-ann', 'p1', '2026-12-18T10:00:00.000Z')).toBe(true);
-      expect(await store.withdrawInvite('i1', 'inst-ann', 'p1', '2026-12-18T10:01:00.000Z')).toBe(false);
+      expect(await store.withdrawInvite('i2', 'inst-ann', p1, '2026-12-18T10:00:00.000Z')).toBe(false);
+      expect(await store.withdrawInvite('i1', 'inst-ann', p1, '2026-12-18T10:00:00.000Z')).toBe(true);
+      expect(await store.withdrawInvite('i1', 'inst-ann', p1, '2026-12-18T10:01:00.000Z')).toBe(false);
       expect(await store.getInviteByCode('code-1')).toMatchObject({ withdrawnAt: '2026-12-18T10:00:00.000Z' });
       expect(await store.getInviteByCode('code-2')).not.toHaveProperty('withdrawnAt');
     });
 
-    it('removes one person from one project, or everyone from a deleted one, saying whom', async () => {
+    it('shares an app on its own with the role its invite names when the invite is spent, and withdraws only an invite still waiting for that app', async () => {
       const store = await make();
-      for (const [code, who, project] of [['c1', 'bo', shop], ['c2', 'cy', shop], ['c3', 'bo', { ...shop, projectId: 'p2' }]] as const) {
+      const books = { instanceId: 'inst-ann', app: 'odoo-2', name: 'Books', as: 'user' };
+      const booksApp = { kind: 'app' as const, id: 'odoo-2' };
+      await store.saveInvite(invite('a1', 'code-a1', { createdBy: 'ann', email: 'bo@example.com', expiresAt: '2030-01-01T00:00:00.000Z', app: books }));
+      await store.saveInvite(invite('a2', 'code-a2', { createdBy: 'ann', email: 'cy@example.com', expiresAt: '2030-01-01T00:00:00.000Z', app: books }));
+      expect(await store.joinByInvite(inviteCodeHash('code-a1'), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+      expect(await store.shares({ instanceId: 'inst-ann', to: booksApp })).toEqual([
+        { id: 'inst-ann:app:odoo-2:bo', instanceId: 'inst-ann', to: { kind: 'app', id: 'odoo-2', name: 'Books' }, ownerId: 'ann', personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z', as: 'user' },
+      ]);
+      expect(await store.shares({ instanceId: 'inst-ann', to: p1 })).toEqual([]);
+      expect(await store.setShareRole({ instanceId: 'inst-ann', to: booksApp, personId: 'bo' }, { as: 'admin' })).toMatchObject({ as: 'admin' });
+      expect(await store.withdrawInvite('a2', 'inst-ann', p1, '2026-12-18T10:00:00.000Z')).toBe(false);
+      expect(await store.withdrawInvite('a2', 'inst-ann', { kind: 'app', id: 'odoo-3' }, '2026-12-18T10:00:00.000Z')).toBe(false);
+      expect(await store.withdrawInvite('a2', 'inst-ann', booksApp, '2026-12-18T10:00:00.000Z')).toBe(true);
+      expect(await store.getInviteByCode('code-a2')).toMatchObject({ withdrawnAt: '2026-12-18T10:00:00.000Z' });
+      expect((await store.removeSharesTo('inst-ann', booksApp)).map((share) => share.id)).toEqual(['inst-ann:app:odoo-2:bo']);
+    });
+
+    it('removes one share, everything one person holds on one Koala, or everyone from a deleted project, saying what it removed', async () => {
+      const store = await make();
+      for (const [code, who, project] of [['c1', 'bo', shop], ['c2', 'cy', shop], ['c3', 'bo', { ...shop, projectId: 'p2' }], ['c4', 'cy', { ...shop, projectId: 'p2' }], ['c5', 'cy', { ...shop, instanceId: 'inst-dee' }]] as const) {
         await store.saveInvite(collaboratorInvite(code, code, `${who}@example.com`, project));
         await store.joinByInvite(inviteCodeHash(code), who, '2026-12-18T10:00:00.000Z');
       }
-      expect(await store.removeProjectMember('inst-ann', 'p1', 'bo')).toBe(true);
-      expect(await store.removeProjectMember('inst-ann', 'p1', 'bo')).toBe(false);
-      expect((await store.projectMembers({ personId: 'bo' })).map((member) => member.projectId)).toEqual(['p2']);
-      expect((await store.removeProjectMembers('inst-ann', 'p1')).map((member) => member.personId)).toEqual(['cy']);
-      expect(await store.projectMembers({ instanceId: 'inst-ann', projectId: 'p1' })).toEqual([]);
-      expect((await store.projectMembers({ instanceId: 'inst-ann' })).map((member) => member.id)).toEqual(['inst-ann:p2:bo']);
+      expect(await store.removeShare({ instanceId: 'inst-ann', to: p1, personId: 'bo' })).toMatchObject({ personId: 'bo', to: { kind: 'project', id: 'p1', name: 'Shop' } });
+      expect(await store.removeShare({ instanceId: 'inst-ann', to: p1, personId: 'bo' })).toBeUndefined();
+      expect((await store.shares({ personId: 'bo' })).map((share) => share.to.id)).toEqual(['p2']);
+      expect((await store.removeSharesTo('inst-ann', p1)).map((share) => share.personId)).toEqual(['cy']);
+      expect(await store.shares({ instanceId: 'inst-ann', to: p1 })).toEqual([]);
+      expect((await store.removeSharesOf('inst-ann', 'cy')).map((share) => share.id)).toEqual(['inst-ann:project:p2:cy']);
+      expect((await store.shares({ instanceId: 'inst-ann' })).map((share) => share.id)).toEqual(['inst-ann:project:p2:bo']);
+      expect((await store.shares({ personId: 'cy' })).map((share) => share.id)).toEqual(['inst-dee:project:p1:cy']);
+      expect(await store.removeSharesOf('inst-ann', 'nobody')).toEqual([]);
     });
 
     it('keeps the role each person holds on a project and their own additions and removals, replacing them whole, and says when no one is there to change', async () => {
       const store = await make();
       await store.saveInvite(collaboratorInvite('c1', 'c1', 'bo@example.com'));
       await store.joinByInvite(inviteCodeHash('c1'), 'bo', '2026-12-18T10:00:00.000Z');
-      expect(await store.setProjectMemberShare('inst-ann', 'p1', 'bo', { as: 'builder', plus: ['see-env'], minus: ['work'] })).toMatchObject({ personId: 'bo', as: 'builder', plus: ['see-env'], minus: ['work'] });
-      expect((await store.projectMembers({ personId: 'bo' }))[0]).toMatchObject({ as: 'builder', plus: ['see-env'], minus: ['work'] });
-      const plain = await store.setProjectMemberShare('inst-ann', 'p1', 'bo', {});
+      expect(await store.setShareRole({ instanceId: 'inst-ann', to: p1, personId: 'bo' }, { as: 'builder', plus: ['see-env'], minus: ['work'] })).toMatchObject({ personId: 'bo', as: 'builder', plus: ['see-env'], minus: ['work'] });
+      expect((await store.shares({ personId: 'bo' }))[0]).toMatchObject({ as: 'builder', plus: ['see-env'], minus: ['work'] });
+      const plain = await store.setShareRole({ instanceId: 'inst-ann', to: p1, personId: 'bo' }, {});
       expect(plain).not.toHaveProperty('as');
-      expect((await store.projectMembers({ personId: 'bo' }))[0]).toEqual({ id: 'inst-ann:p1:bo', instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann', personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z' });
-      expect(await store.setProjectMemberShare('inst-ann', 'p1', 'cy', { as: 'builder' })).toBeUndefined();
-      expect(await store.projectMembers({ personId: 'cy' })).toEqual([]);
+      expect((await store.shares({ personId: 'bo' }))[0]).toEqual({ id: 'inst-ann:project:p1:bo', instanceId: 'inst-ann', to: { kind: 'project', id: 'p1', name: 'Shop' }, ownerId: 'ann', personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z' });
+      expect(await store.setShareRole({ instanceId: 'inst-ann', to: p1, personId: 'cy' }, { as: 'builder' })).toBeUndefined();
+      expect(await store.setShareRole({ instanceId: 'inst-ann', to: p2, personId: 'bo' }, { as: 'builder' })).toBeUndefined();
+      expect(await store.shares({ personId: 'cy' })).toEqual([]);
     });
 
-    it('removes with an account its memberships and those on its own Koala\'s projects', async () => {
+    it('removes with an account what is shared with it and what its own Koala shares', async () => {
       const store = await make();
       await store.saveInvite(collaboratorInvite('c1', 'c1', 'bo@example.com'));
       await store.joinByInvite(inviteCodeHash('c1'), 'bo', '2026-12-18T10:00:00.000Z');
@@ -453,9 +479,23 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>): void 
       await store.joinByInvite(inviteCodeHash('c2'), 'ann', '2026-12-18T10:00:00.000Z');
       await store.saveInvite({ ...collaboratorInvite('c3', 'c3', 'cy@example.com', { ...shop, instanceId: 'inst-dee' }), createdBy: 'dee' });
       await store.joinByInvite(inviteCodeHash('c3'), 'cy', '2026-12-18T10:00:00.000Z');
-      expect(await store.accountLeftovers('bo')).toEqual({ projectMembers: 2 });
-      expect(await store.removeAccountRecords('bo', nothingRelated)).toEqual({ projectMembers: 2 });
-      expect((await store.projectMembers({ instanceId: 'inst-dee' })).map((member) => member.personId)).toEqual(['cy']);
+      expect(await store.accountLeftovers('bo')).toEqual({ shares: 2 });
+      expect(await store.removeAccountRecords('bo', nothingRelated)).toEqual({ shares: 2 });
+      expect((await store.shares({ instanceId: 'inst-dee' })).map((share) => share.personId)).toEqual(['cy']);
+    });
+
+    it('moves each project membership kept from before shares into a share of that project, keeping its role, once', async () => {
+      const store = await fromBefore([
+        { id: 'inst-ann:p1:bo', instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann', personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z', as: 'builder', minus: ['work'] },
+        { id: 'inst-ann:p2:cy', instanceId: 'inst-ann', projectId: 'p2', projectName: 'Blog', ownerId: 'ann', personId: 'cy', email: 'cy@example.com', joinedAt: '2026-12-19T10:00:00.000Z' },
+      ]);
+      expect(await store.moveProjectMembersToShares()).toEqual({ moved: 2 });
+      expect(await store.shares({ instanceId: 'inst-ann' })).toEqual([
+        { id: 'inst-ann:project:p1:bo', instanceId: 'inst-ann', to: { kind: 'project', id: 'p1', name: 'Shop' }, ownerId: 'ann', personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z', as: 'builder', minus: ['work'] },
+        { id: 'inst-ann:project:p2:cy', instanceId: 'inst-ann', to: { kind: 'project', id: 'p2', name: 'Blog' }, ownerId: 'ann', personId: 'cy', email: 'cy@example.com', joinedAt: '2026-12-19T10:00:00.000Z' },
+      ]);
+      expect(await store.moveProjectMembersToShares()).toEqual({ moved: 0 });
+      expect(await store.accountLeftovers('bo')).toEqual({ shares: 1 });
     });
   });
 

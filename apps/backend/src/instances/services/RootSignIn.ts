@@ -7,7 +7,7 @@ import {
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import type { RunToken, RunTokenRoot } from '../../engine/index.js';
 import {
-  ACCESS_JWT_TYP, admittedTo, APP_SCOPE, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, INSTANCE_OF_ANOTHER, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
+  ACCESS_JWT_TYP, admittedTo, APP_SCOPE, holdsOnlyApps, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, INSTANCE_OF_ANOTHER, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
   SIGN_IN_SCOPES, SIGNING_ALG, type ClientKind,
 } from '../lib/oidc.js';
 import { RootClient } from './RootClient.js';
@@ -40,7 +40,7 @@ export interface Started {
 }
 
 export type SignedIn =
-  | { ok: true; person: BrowserPerson; next?: string | undefined; confirming?: true | undefined }
+  | { ok: true; person: BrowserPerson; next?: string | undefined; confirming?: true | undefined; onlyApps?: true | undefined }
   | { ok: false; status: 400 | 401 | 403; error: string; notOnThisKoala?: true | undefined };
 
 
@@ -196,7 +196,8 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       } as never);
     }
     const next = safeNextPath(started.next);
-    return { ok: true, person, ...(next ? { next } : {}) };
+    const onlyApps = this.settings.kind === 'instance' && holdsOnlyApps(this.settings.owner, person.sub, person.claims);
+    return { ok: true, person, ...(next ? { next } : {}), ...(onlyApps ? { onlyApps: true as const } : {}) };
   }
 
   due(person: BrowserPerson): boolean {
@@ -249,6 +250,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       at: String(payload.koala_revoked_at ?? ''),
       because: payload.koala_why as AccessRevoked['because'],
       ...(typeof payload.koala_project === 'string' ? { projectId: payload.koala_project } : {}),
+      ...(typeof payload.koala_app === 'string' ? { appId: payload.koala_app } : {}),
     };
     if (revoking && !revocationShaped(event)) return { ok: false, error: 'that is not a logout token' };
     if (!(await this.store.instances.takeLogoutToken(String(payload.jti), new Date(Number(payload.exp) * 1000)))) return { ok: false, error: 'that logout token was already taken' };

@@ -7,6 +7,7 @@ import { InstanceUpdates, InstanceWatch } from '../features/instances';
 import { Notifications } from '../features/accounts';
 import { OtherSessions, SignedInSessions } from '../features/accounts';
 import { OwnFiles } from '../features/files'
+import { KoalaPeople } from '../features/projects'
 import { GoogleDriveCard } from '../features/infrastructure';
 
 export default function SettingsView() {
@@ -39,6 +40,7 @@ export default function SettingsView() {
       <OtherSessions />
       {can('change-instance-settings') && <InstanceAddresses />}
       {can('change-instance-settings') && <InstanceUpdates />}
+      {can('manage-people') && <KoalaPeople />}
       <Notifications />
       <InstanceWatch />
       <OwnFiles />
