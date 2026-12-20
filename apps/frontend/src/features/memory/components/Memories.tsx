@@ -8,6 +8,8 @@ import {
 } from '../api';
 import { listModels, providerKeys, useDefaultModel } from '../../models';
 import { useCan } from '../../platform';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 import { ANY_MODEL, EVERY_MODEL, matchesModel, modelChoices, modelLine } from '../lib/memory-models';
 import { ANY_SOURCE, fromOutside, matchesSource, sourceChoices, sourcesLine } from '../lib/memory-sources';
 import type { MemoryCategory, MemoryItem, MemoryScope } from '../types';
@@ -35,21 +37,26 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
   const [modelFilter, setModelFilter] = useState<string>(ANY_MODEL);
   const [sourceFilter, setSourceFilter] = useState<string>(ANY_SOURCE);
 
-  const { data: memories, isLoading } = useQuery({
+  const memoriesRead = useQuery({
     queryKey: memoryKeys.list(),
     queryFn: listMemories,
   });
+  const memories = memoriesRead.data;
 
-  const { data: providers } = useQuery({ queryKey: providerKeys.list(), queryFn: listModels });
-  const { data: defaultModel } = useDefaultModel(true);
+  const providersRead = useQuery({ queryKey: providerKeys.list(), queryFn: listModels });
+  const providers = providersRead.data;
+  const defaultModelRead = useDefaultModel(true);
+  const defaultModel = defaultModelRead.data;
   const models = modelChoices(memories ?? [], providers ?? [], defaultModel?.defaultModelId);
 
   const operator = useCan()('administer');
-  const { data: consolidation } = useQuery({
+  const consolidationRead = useQuery({
     queryKey: memoryKeys.consolidation(),
     queryFn: getConsolidation,
     enabled: operator,
   });
+  const consolidation = consolidationRead.data;
+  const unread = unreadOf({ memories: memoriesRead, models: providersRead, 'default model': defaultModelRead, 'last consolidation': consolidationRead });
 
   const invalidate = () => qc.invalidateQueries({ queryKey: memoryKeys.list() });
 
@@ -180,6 +187,7 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
         )}
       </div>
 
+      {unread && <ReadFailed unread={unread} />}
       {consolidation && (consolidation.deduped > 0 || consolidation.promoted > 0) && (
         <div className="bg-[var(--bark-900)] border border-[var(--bark-600)] rounded-xl p-3 text-[11px] text-slate-400 flex items-center gap-2">
           <Brain size={13} className="text-[var(--leaf-light)] shrink-0" />
@@ -279,8 +287,8 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
         </div>
       )}
 
-      {isLoading ? (
-        <div className="text-center py-8 text-slate-500 text-xs">Loading Memory Bank...</div>
+      {!memories ? (
+        !unread && <div className="text-center py-8 text-slate-500 text-xs">Loading Memory Bank...</div>
       ) : activeList.length === 0 ? (
         <div className="text-center py-8 text-slate-500 text-xs bg-[var(--bark-900)]/40 rounded-xl border border-[var(--bark-600)]">
           No memory items found in this filter.
