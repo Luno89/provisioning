@@ -15,6 +15,7 @@ import {
   type ExecRequest,
   type ExecResult,
 } from '@koala/engine-core';
+import { containedPath, readContained, removablePath, writeContained } from './workspace-path.js';
 
 export interface LocalFsDriverOptions {
   rootDir: string;
@@ -44,8 +45,11 @@ export function createLocalFsDriver(options: LocalFsDriverOptions): EnvironmentD
   const absolute = (requested: string): string =>
     path.resolve(options.rootDir, scopedPath(options.scope, requested));
 
-  const workingDir = (requested?: string): string =>
-    (requested ? absolute(requested) : path.resolve(options.rootDir, scopedPath(options.scope, '.')));
+  const workspace = (): string => path.resolve(options.rootDir, scopedPath(options.scope, '.'));
+
+  const workingDir = (requested?: string): string => (requested ? absolute(requested) : workspace());
+
+  const contained = (requested: string): Promise<string> => containedPath(workspace(), absolute(requested), requested);
 
   return {
     handle: () => handle,
@@ -60,24 +64,22 @@ export function createLocalFsDriver(options: LocalFsDriverOptions): EnvironmentD
     },
 
     async readFile(requested: string): Promise<string> {
-      return fs.readFile(absolute(requested), 'utf8');
+      return readContained(await contained(requested));
     },
 
     async writeFile(requested: string, content: string): Promise<void> {
-      const target = absolute(requested);
-      await fs.mkdir(path.dirname(target), { recursive: true });
-      await fs.writeFile(target, content, 'utf8');
+      await writeContained(await contained(requested), content);
     },
 
     async listDir(requested: string): Promise<DirEntry[]> {
-      const entries = await fs.readdir(absolute(requested), { withFileTypes: true });
+      const entries = await fs.readdir(await contained(requested), { withFileTypes: true });
       return entries
         .filter((entry) => entry.name !== '.git')
         .map((entry) => ({ name: entry.name, type: entry.isDirectory() ? 'dir' as const : 'file' as const }));
     },
 
     async deleteFile(requested: string): Promise<void> {
-      await fs.rm(absolute(requested), { recursive: true, force: true });
+      await fs.rm(await removablePath(workspace(), absolute(requested), requested), { recursive: true, force: true });
     },
   };
 }
