@@ -58,7 +58,8 @@ const backendHolds = async (client: QueryClient): Promise<boolean> => {
 export function shown<T>(find: () => T | null, page: ShownPage, change: () => Promise<unknown>): Promise<T> {
   return getConfig().asyncWrapper(() => new Promise<T>((resolve, reject) => {
     const ends: Array<() => void> = []
-    const end = () => { for (const stop of ends.splice(0)) stop() }
+    let over = false
+    const end = () => { over = true; for (const stop of ends.splice(0)) stop() }
     const look = (): boolean => {
       let found: T | null
       try {
@@ -79,17 +80,29 @@ export function shown<T>(find: () => T | null, page: ShownPage, change: () => Pr
     let comparing = false
     let compareAgain = false
     const idle = () => page.client.isFetching() === 0 && page.client.isMutating() === 0
+    const rendered = async () => {
+      await new Promise((told) => { notifyManager.schedule(() => { told(undefined) }) })
+      await new Promise((painted) => { setImmediate(painted) })
+    }
+    const comparison = async (): Promise<void> => {
+      await rendered()
+      if (over || look()) return
+      if (!idle()) {
+        comparing = false
+        if (compareAgain) { compareAgain = false; holds() }
+        return
+      }
+      const same = await backendHolds(page.client)
+      await rendered()
+      comparing = false
+      if (over || look()) return
+      if (compareAgain) { compareAgain = false; holds(); return }
+      if (same && idle()) cannotCome(`the change is made, the page holds what the backend holds and does not show it; the page shows ${JSON.stringify((document.body.textContent ?? '').slice(0, 2000))}`)
+    }
     const compare = () => {
       if (comparing) { compareAgain = true; return }
       comparing = true
-      backendHolds(page.client).then(async (same) => {
-        await new Promise((told) => { notifyManager.schedule(() => { told(undefined) }) })
-        await new Promise((rendered) => { setImmediate(rendered) })
-        comparing = false
-        if (look()) return
-        if (compareAgain) { compareAgain = false; holds(); return }
-        if (same && idle()) cannotCome(`the change is made, the page holds what the backend holds and does not show it; the page shows ${JSON.stringify((document.body.textContent ?? '').slice(0, 2000))}`)
-      }, (err: unknown) => { comparing = false; end(); reject(err as Error) })
+      comparison().catch((err: unknown) => { comparing = false; end(); reject(err as Error) })
     }
     const holds = () => {
       if (changed && !look() && idle()) compare()
