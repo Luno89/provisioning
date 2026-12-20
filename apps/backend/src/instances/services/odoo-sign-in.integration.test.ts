@@ -1,24 +1,18 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import http from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { promisify } from 'node:util';
-import express from 'express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, waiting, untilFound } from '@koala/provision';
 import { containerProvider, containersOn, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
 import { ODOO_ADMIN_PASSWORD_ENV, ODOO_DATABASE_SETUP, ODOO_FILESTORE } from 'cdktf-infra/odoo-database';
-import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
+import type { DeploymentMetadata } from '../../platform/index.js';
 import { ODOO_20_VARS } from '../../projects/lib/project-templates.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { appSigningKeysFrom, generateAppSigningKey, generateIdentityKey, identityKeysFrom } from '../lib/identity-token.js';
-import { backchannelLogoutUriOf, INTERACTION_PATH, OIDC_PATH } from '../lib/oidc.js';
-import { rootWebFor } from '../testing/root-web.js';
-import { unwatchedMachineTokens } from '../testing/registration-code.js';
+import { backchannelLogoutUriOf, OIDC_PATH } from '../lib/oidc.js';
+import { rootOnLoopback, type RootOnLoopback } from '../testing/root-on-loopback.js';
+import { APP_APIS } from './app-apis.js';
 import { AppSignIn } from './AppSignIn.js';
-import { InstanceReach } from './InstanceReach.js';
-import { RootProvider } from './RootProvider.js';
 
 const execFileAsync = promisify(execFile);
 
@@ -40,8 +34,7 @@ let signingIn = OWNER.id;
 
 const ctx: ContainerContext = { commands: localCommands(process.env) };
 const quiet = { line: () => undefined };
-let rootServer: http.Server | undefined;
-let rootPort = 0;
+let root: RootOnLoopback | undefined;
 let pgPort = 0;
 let odooPort = 0;
 let pgContainer: ContainerProvider | undefined;
@@ -97,35 +90,8 @@ beforeAll(async () => {
   await db.accounts.saveInvite({ id: 'odoo-invite', codeHash: 'odoo-invite-hash', createdBy: OWNER.id, createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: COLLABORATOR.email, project: { instanceId: 'inst-proof', projectId: PROJECT, name: 'Shop', role: 'collaborator' } });
   if (!(await db.accounts.joinByInvite('odoo-invite-hash', COLLABORATOR.id, '2026-12-18T01:00:00.000Z'))) throw new Error('the collaborator could not join the Odoo\'s project');
 
-  const dataKey = generateKey();
-  const appSigning = appSigningKeysFrom(generateAppSigningKey());
-  const rootApp = express();
-  let rp!: RootProvider;
-
-  rootServer = http.createServer(rootApp);
-  await new Promise<void>((done) => rootServer!.listen(0, '127.0.0.1', done));
-  rootPort = (rootServer.address() as AddressInfo).port;
-  const rootUrl = `http://127.0.0.1:${rootPort}`;
-  const issuer = `${rootUrl}${OIDC_PATH}`;
-
-  rp = new RootProvider({
-    issuer,
-    signing: identityKeysFrom(generateIdentityKey()),
-    appSigning,
-    cookieKey: 'odoo-container-proof-cookie-key-at-least-32',
-    proxied: false,
-    reach: new InstanceReach({ open: true }),
-    web: rootWebFor(rootUrl),
-    dataKey,
-    machineTokens: unwatchedMachineTokens,
-  }, db);
-
-  rootApp.get(`${INTERACTION_PATH}/:uid`, (req, res, next) => {
-    void rp.continueInteraction(req, res, { accountId: signingIn, sessionAt: Date.now() }).then((again) => {
-      if (again) throw new Error(`root asked ${signingIn} to sign in again at ${again.resume}`);
-    }).catch(next);
-  });
-  rootApp.use(OIDC_PATH, rp.provider.callback());
+  root = await rootOnLoopback(db, 'odoo-container-proof-cookie-key-at-least-32', () => signingIn);
+  const { rp, rootUrl, issuer, dataKey } = root;
 
   const dep: DeploymentMetadata = {
     id: 'dep-odoo-proof',
@@ -145,6 +111,7 @@ beforeAll(async () => {
     db,
     rootUrl,
     dataKey,
+    apis: APP_APIS,
     clients: {
       create: async (input) => {
         if (input.kind !== 'app-sso') throw new Error('expected app-sso');
@@ -180,7 +147,9 @@ beforeAll(async () => {
   const bundle = ensured.bundle;
   clientSecret = bundle.secretData.KOALA_OIDC_CLIENT_SECRET!;
   expect(bundle.mounts).toEqual([]);
-  setupCommand = bundle.afterReady[0]!.command;
+  const setUpStep = bundle.afterReady[0];
+  if (setUpStep?.kind !== 'exec') throw new Error(`Odoo is set up by a command in its container, yet its description says ${JSON.stringify(setUpStep)}`);
+  setupCommand = setUpStep.command;
 
   pgContainer = containerOf(
     pgContainerName,
@@ -262,7 +231,7 @@ afterAll(async () => {
   if (odooContainer?.remove) await odooContainer.remove(ctx, quiet);
   if (filestoreVolume) await execFileAsync('docker', ['volume', 'rm', filestoreVolume]).catch((err: Error) => { if (!/no such volume/i.test(err.message)) throw err; });
   if (pgContainer?.remove) await pgContainer.remove(ctx, quiet);
-  if (rootServer) await new Promise<void>((done) => rootServer!.close(() => done()));
+  if (root) await root.close();
 }, 60_000);
 
 describe('real Odoo 20 container signing in through real RootProvider (PKCE S256 + RS256)', () => {
@@ -401,9 +370,12 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     ]);
     return stdout.trim();
   };
-  const inOdooContainer = async (_app: unknown, container: string, command: readonly string[]): Promise<void> => {
-    if (container !== 'odoo') throw new Error(`Odoo's description named the container ${container}, which this Odoo does not have`);
-    await execFileAsync('docker', ['exec', odooContainerName, ...command]);
+  const inOdooContainer = {
+    exec: async (_app: unknown, container: string, command: readonly string[]): Promise<void> => {
+      if (container !== 'odoo') throw new Error(`Odoo's description named the container ${container}, which this Odoo does not have`);
+      await execFileAsync('docker', ['exec', odooContainerName, ...command]);
+    },
+    at: async (): Promise<never> => { throw new Error('Odoo is reached by its own commands, never its API'); },
   };
 
   const signInToOdoo = async (who: string): Promise<{ session: OdooSession; cookie: string } | { landed: string }> => {

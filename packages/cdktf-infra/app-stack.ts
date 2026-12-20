@@ -9,8 +9,6 @@ import { WordPressApp } from "./constructs/wordpress.js";
 import { WordPressNativeApp } from "./constructs/wordpress-native.js";
 import { NextcloudApp } from "./constructs/nextcloud.js";
 import { NextcloudNativeApp } from "./constructs/nextcloud-native.js";
-import { AudiobookshelfApp } from "./constructs/audiobookshelf.js";
-import { AudiobookshelfNativeApp } from "./constructs/audiobookshelf-native.js";
 import { PrometheusApp } from "./constructs/prometheus.js";
 import { TemporalApp } from "./constructs/temporal.js";
 import { TraefikApp } from "./constructs/traefik.js";
@@ -76,9 +74,16 @@ export class AppStack extends TerraformStack {
 
     const storageDb = process.env.STORAGE_DB;
     const storageWeb = process.env.STORAGE_WEB;
+    const webImage = { ...(webRepo ? { webRepo } : {}), ...(webTag ? { webTag } : {}) };
+    const dbImage = { ...(dbRepo ? { dbRepo } : {}), ...(dbTag ? { dbTag } : {}), ...(storageDb ? { dbStorage: storageDb } : {}) };
+    const webAndDbChart = { namespace: deploymentName, ...webImage, ...dbImage, ...(storageWeb ? { webStorage: storageWeb } : {}) };
+    const nextcloudPasswords = {
+      ...(process.env.NEXTCLOUD_ADMIN_PASSWORD ? { adminPassword: process.env.NEXTCLOUD_ADMIN_PASSWORD } : {}),
+      ...(process.env.NEXTCLOUD_DB_PASSWORD ? { dbPassword: process.env.NEXTCLOUD_DB_PASSWORD } : {}),
+      ...(process.env.NEXTCLOUD_DB_ROOT_PASSWORD ? { dbRootPassword: process.env.NEXTCLOUD_DB_ROOT_PASSWORD } : {}),
+    };
     const storageLibrary = process.env.STORAGE_LIBRARY;
     const storageConfig = process.env.STORAGE_CONFIG;
-    const storageMetadata = process.env.STORAGE_METADATA;
     const storageServer = process.env.STORAGE_SERVER;
     const storageData = process.env.STORAGE_DATA;
     const storageCache = process.env.STORAGE_CACHE;
@@ -116,35 +121,17 @@ export class AppStack extends TerraformStack {
       if (appType === 'wordpress') {
         new WordPressNativeApp(this, "wordpress-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
-          ...(dbRepo ? { dbRepo } : {}),
-          ...(dbTag ? { dbTag } : {}),
-          ...(storageDb ? { dbStorage: storageDb } : {}),
+          ...webImage,
+          ...dbImage,
           ...vpnProps,
         });
       } else if (appType === 'nextcloud') {
         new NextcloudNativeApp(this, "nextcloud-native", {
           namespace: deploymentName,
-          ...(process.env.NEXTCLOUD_ADMIN_PASSWORD ? { adminPassword: process.env.NEXTCLOUD_ADMIN_PASSWORD } : {}),
-          ...(process.env.NEXTCLOUD_DB_PASSWORD ? { dbPassword: process.env.NEXTCLOUD_DB_PASSWORD } : {}),
-          ...(process.env.NEXTCLOUD_DB_ROOT_PASSWORD ? { dbRootPassword: process.env.NEXTCLOUD_DB_ROOT_PASSWORD } : {}),
+          ...nextcloudPasswords,
           ...(storageWeb ? { webStorage: storageWeb } : {}),
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
-          ...(dbRepo ? { dbRepo } : {}),
-          ...(dbTag ? { dbTag } : {}),
-          ...(storageDb ? { dbStorage: storageDb } : {}),
-          ...vpnProps,
-        });
-      } else if (appType === 'audiobookshelf') {
-        new AudiobookshelfNativeApp(this, "audiobookshelf-native", {
-          namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
-          ...(storageMetadata ? { metadataStorage: storageMetadata } : {}),
-          ...(storageConfig ? { configStorage: storageConfig } : {}),
-          ...(storageLibrary ? { libraryStorage: storageLibrary } : {}),
+          ...webImage,
+          ...dbImage,
           ...vpnProps,
         });
       } else if (appType === 'vllm') {
@@ -209,8 +196,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'openwebui') {
         new OpenWebUiApp(this, "open-webui-app", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(process.env.OPENAI_API_BASE_URL ? { openaiApiBaseUrl: process.env.OPENAI_API_BASE_URL } : {}),
           ...(storageDb ? { storage: storageDb } : {}),
           ...(process.env.WEBUI_ENABLE_WEB_SEARCH === 'false' ? { enableWebSearch: false } : {}),
@@ -221,8 +207,7 @@ export class AppStack extends TerraformStack {
         new HermesAgentApp(this, "hermes-app", {
           namespace: deploymentName,
           ...(process.env.HERMES_DASHBOARD_PASSWORD ? { dashboardAuthPassword: process.env.HERMES_DASHBOARD_PASSWORD } : {}),
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(process.env.OPENAI_API_BASE_URL ? { openaiApiBaseUrl: process.env.OPENAI_API_BASE_URL } : {}),
           ...(storageDb ? { storage: storageDb } : {}),
         });
@@ -230,8 +215,7 @@ export class AppStack extends TerraformStack {
         new PalworldApp(this, "palworld-app", {
           namespace: deploymentName,
           settings: appSettings,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(storageData ? { storage: storageData } : {}),
         });
       } else if (appType === 'gitapp') {
@@ -252,8 +236,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'jellyfin') {
         new JellyfinNativeApp(this, "jellyfin-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(storageConfig ? { configStorage: storageConfig } : {}),
           ...(storageCache ? { cacheStorage: storageCache } : {}),
           ...(storageMedia ? { mediaStorage: storageMedia } : {}),
@@ -262,8 +245,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'plex') {
         new PlexNativeApp(this, "plex-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(storageConfig ? { configStorage: storageConfig } : {}),
           ...(storageMedia ? { mediaStorage: storageMedia } : {}),
           ...vpnProps,
@@ -271,8 +253,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'navidrome') {
         new NavidromeNativeApp(this, "navidrome-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(storageData ? { dataStorage: storageData } : {}),
           ...(storageMusic ? { musicStorage: storageMusic } : {}),
           ...vpnProps,
@@ -280,8 +261,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'kavita') {
         new KavitaNativeApp(this, "kavita-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(storageConfig ? { configStorage: storageConfig } : {}),
           ...(storageManga ? { mangaStorage: storageManga } : {}),
           ...vpnProps,
@@ -289,16 +269,14 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'immich') {
         new ImmichNativeApp(this, "immich-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(storageLibrary ? { libraryStorage: storageLibrary } : {}),
           ...vpnProps,
         });
       } else if (appType === 'papra') {
         new PapraNativeApp(this, "papra-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(storageData ? { dataStorage: storageData } : {}),
           ...(storageMedia ? { mediaStorage: storageMedia } : {}),
           ...vpnProps,
@@ -306,8 +284,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'searxng') {
         new SearxngNativeApp(this, "searxng-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(process.env.SEARXNG_SECRET_KEY ? { secretKey: process.env.SEARXNG_SECRET_KEY } : {}),
           ...(process.env.SEARXNG_ENGINES ? { engines: process.env.SEARXNG_ENGINES } : {}),
           ...vpnProps,
@@ -315,8 +292,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'crawl4ai') {
         new Crawl4aiNativeApp(this, "crawl4ai-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(process.env.CRAWL4AI_API_TOKEN ? { apiToken: process.env.CRAWL4AI_API_TOKEN } : {}),
           ...(process.env.CRAWL4AI_MEMORY_LIMIT ? { memoryLimit: process.env.CRAWL4AI_MEMORY_LIMIT } : {}),
           ...(process.env.CRAWL4AI_SHM_SIZE ? { shmSize: process.env.CRAWL4AI_SHM_SIZE } : {}),
@@ -325,8 +301,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'verdaccio') {
         new VerdaccioNativeApp(this, "verdaccio-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(process.env.VERDACCIO_UPSTREAM ? { upstream: process.env.VERDACCIO_UPSTREAM } : {}),
           ...(process.env.VERDACCIO_STORAGE ? { storage: process.env.VERDACCIO_STORAGE } : {}),
           ...vpnProps,
@@ -334,8 +309,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'homeassistant') {
         new HomeassistantNativeApp(this, "homeassistant-native", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(storageConfig ? { configStorage: storageConfig } : {}),
           ...vpnProps,
         });
@@ -355,42 +329,13 @@ export class AppStack extends TerraformStack {
       }
     } else {
       if (appType === 'wordpress') {
-        new WordPressApp(this, "wordpress-app", {
-          namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
-          ...(dbRepo ? { dbRepo } : {}),
-          ...(dbTag ? { dbTag } : {}),
-          ...(storageDb ? { dbStorage: storageDb } : {}),
-          ...(storageWeb ? { webStorage: storageWeb } : {}),
-        });
+        new WordPressApp(this, "wordpress-app", webAndDbChart);
       } else if (appType === 'nextcloud') {
-        new NextcloudApp(this, "nextcloud-app", {
-          namespace: deploymentName,
-          ...(process.env.NEXTCLOUD_ADMIN_PASSWORD ? { adminPassword: process.env.NEXTCLOUD_ADMIN_PASSWORD } : {}),
-          ...(process.env.NEXTCLOUD_DB_PASSWORD ? { dbPassword: process.env.NEXTCLOUD_DB_PASSWORD } : {}),
-          ...(process.env.NEXTCLOUD_DB_ROOT_PASSWORD ? { dbRootPassword: process.env.NEXTCLOUD_DB_ROOT_PASSWORD } : {}),
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
-          ...(dbRepo ? { dbRepo } : {}),
-          ...(dbTag ? { dbTag } : {}),
-          ...(storageDb ? { dbStorage: storageDb } : {}),
-          ...(storageWeb ? { webStorage: storageWeb } : {}),
-        });
-      } else if (appType === 'audiobookshelf') {
-        new AudiobookshelfApp(this, "audiobookshelf-app", {
-          namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
-          ...(storageMetadata ? { metadataStorage: storageMetadata } : {}),
-          ...(storageConfig ? { configStorage: storageConfig } : {}),
-          ...(storageLibrary ? { libraryStorage: storageLibrary } : {}),
-        });
+        new NextcloudApp(this, "nextcloud-app", { ...webAndDbChart, ...nextcloudPasswords });
       } else if (appType === 'prometheus') {
         new PrometheusApp(this, "prometheus-app", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
           ...(storageServer ? { serverStorage: storageServer } : {}),
         });
       } else if (appType === 'temporal') {
@@ -403,8 +348,7 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'traefik') {
         new TraefikApp(this, "traefik-app", {
           namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
+          ...webImage,
         });
       } else {
         throw new Error(`the app stack knows no app type ${appType} to deploy through a chart`);

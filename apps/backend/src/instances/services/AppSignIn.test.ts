@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { saveBackChannelApp } from '../../infrastructure/testing/back-channel-app.js';
+import type { AppApiAdapter } from './app-apis.js';
 import { AppSignIn, deploymentSignInHosts, type EnsuredAppSignIn } from './AppSignIn.js';
 
 const made = (ensured: EnsuredAppSignIn | { waiting: string } | undefined): EnsuredAppSignIn => {
@@ -49,9 +50,34 @@ async function setupSignIn(
   const db = memoryDatabase();
   await db.accounts.saveUser({ id: 'u1', email: 'owner@example.com' } as never);
   for (const item of deployments) await db.infrastructure.saveDeployment(item);
-  const service = new AppSignIn({ db, clients, rootUrl: 'https://root.example', dataKey: key });
-  return { db, clients, service };
+  const asked: string[] = [];
+  const api: AppApiAdapter = {
+    setUp: async (_http, given, held, keep) => {
+      asked.push(`set up ${given.clientId} holding ${held.password ?? 'no password'} and ${held.apiKey ?? 'no key'}`);
+      await keep({ password: 'made-password' });
+      await keep({ password: 'made-password', apiKey: 'made-key' });
+    },
+    endSessions: async (_http, apiKey, person) => { asked.push(`end ${person.email} with ${apiKey}`); },
+    disable: async (_http, apiKey, person) => { asked.push(`disable ${person.email} with ${apiKey}`); },
+    admit: async (_http, apiKey, person, role) => {
+      if (person.email === 'stuck@example.com') throw new Error('its API refused');
+      asked.push(`admit ${person.email} as ${String(role)} with ${apiKey}`);
+    },
+  };
+  const service = new AppSignIn({ db, clients, rootUrl: 'https://root.example', dataKey: key, apis: { audiobookshelf: api } });
+  return { db, clients, service, asked };
 }
+
+const throughApi = (asked: string[]) => {
+  const at = async (dep: { id: string }) => {
+    asked.push(`reach ${dep.id}`);
+    return async () => new Response('{}');
+  };
+  return {
+    exec: async () => { throw new Error('an app reached through its API runs no commands'); },
+    at,
+  };
+};
 
 describe('AppSignIn', () => {
   it('collects public flat, nested, preview and local origins with primary first', () => {
@@ -142,9 +168,26 @@ describe('AppSignIn', () => {
     });
     const ensured = made(await service.ensure('dep-1'));
     const ran: Array<{ container: string; command: readonly string[] }> = [];
-    await service.applyAfterReady(ensured!.bundle, async (container, command) => { ran.push({ container, command }); });
+    await service.applyAfterReady('dep-1', ensured!.bundle, {
+      exec: async (container, command) => { ran.push({ container, command }); },
+      at: async () => { throw new Error('Odoo is set up by its own command'); },
+    });
     expect(ran).toEqual([{ container: 'odoo', command: ['koala-sign-in-setup'] }]);
     await expect(service.revoke('dep-1')).rejects.toThrow('root unreachable');
+  });
+
+  it('sets an app up through its own API with root\'s client, keeping sealed the administrator it made there and the key to its API, and hands both back next time', async () => {
+    const { db, service, asked } = await setupSignIn([dep({ id: 'books', name: 'books', appType: 'audiobookshelf' })]);
+    const ensured = made(await service.ensure('books'));
+    const run = { exec: async () => { throw new Error('Audiobookshelf runs no commands'); }, at: async () => async () => new Response('{}') };
+
+    await service.applyAfterReady('books', ensured.bundle, run);
+    const stored = (await db.infrastructure.getDeployments())[0]!;
+    expect(stored.appAdminPassword).toBe('made-password');
+    expect(stored.appApiKey).toBe('made-key');
+    await service.applyAfterReady('books', ensured.bundle, run);
+    expect(asked).toEqual(['set up app-sso-1 holding no password and no key', 'set up app-sso-1 holding made-password and made-key']);
+    await expect(service.applyAfterReady(undefined, ensured.bundle, run)).rejects.toThrow('an app set up through its own API needs its deployment record');
   });
 });
 
@@ -157,8 +200,9 @@ describe('what a narrowing of someone\'s access does in the apps they could sign
       dep({ id: 'models', name: 'models', appType: 'vllm', gitappProjectId: 'p1' }),
     ]);
     const ran: string[] = [];
-    await service.revoked({ personId: 'cy', because: 'removed-from-project', projectId: 'p1', at: '2026-12-20T09:00:00.000Z' }, async (app, container, command) => {
-      ran.push(`${app.id} ${container} ${command.join(' ')}`);
+    await service.revoked({ personId: 'cy', because: 'removed-from-project', projectId: 'p1', at: '2026-12-20T09:00:00.000Z' }, {
+      exec: async (app, container, command) => { ran.push(`${app.id} ${container} ${command.join(' ')}`); },
+      at: async () => { throw new Error('Odoo is reached by its own commands'); },
     });
     expect(ran).toEqual(['shop odoo koala-account disable cy', 'shop odoo koala-account end-sessions cy']);
   });
@@ -166,11 +210,50 @@ describe('what a narrowing of someone\'s access does in the apps they could sign
   it('carries on through every app when one cannot be reached, then fails naming each that could not be', async () => {
     const { service } = await setupSignIn([dep({ id: 'shop' }), dep({ id: 'books', name: 'books' })]);
     const ran: string[] = [];
-    await expect(service.revoked({ personId: 'cy', because: 'signed-out-everywhere', at: '2026-12-20T09:00:00.000Z' }, async (app, _container, command) => {
-      if (app.id === 'shop') throw new Error('its cluster did not answer');
-      ran.push(`${app.id} ${command.join(' ')}`);
+    await expect(service.revoked({ personId: 'cy', because: 'signed-out-everywhere', at: '2026-12-20T09:00:00.000Z' }, {
+      exec: async (app, _container, command) => {
+        if (app.id === 'shop') throw new Error('its cluster did not answer');
+        ran.push(`${app.id} ${command.join(' ')}`);
+      },
+      at: async () => { throw new Error('Odoo is reached by its own commands'); },
     })).rejects.toThrow('shop: its cluster did not answer');
     expect(ran).toEqual(['books koala-account end-sessions cy']);
+  });
+
+  it('reaches an app that keeps its accounts behind its API there with the key Koala holds, for the person by the email this Koala knows them by', async () => {
+    const { db, service, asked } = await setupSignIn([dep({ id: 'books', name: 'books', appType: 'audiobookshelf', appApiKey: 'held-key' })]);
+    await db.accounts.saveUser({ id: 'cy', email: 'cy@example.com' } as never);
+    await service.revoked({ personId: 'cy', because: 'removed-from-app', appId: 'books', at: '2026-12-20T09:00:00.000Z' }, throughApi(asked));
+    expect(asked).toEqual(['reach books', 'disable cy@example.com with held-key', 'reach books', 'end cy@example.com with held-key']);
+  });
+
+  it('has nothing to end in an app for someone this Koala never knew, and fails naming the app when it holds no key to the app\'s API yet', async () => {
+    const { db, service, asked } = await setupSignIn([dep({ id: 'books', name: 'books', appType: 'audiobookshelf' })]);
+    await service.revoked({ personId: 'nobody', because: 'signed-out-everywhere', at: '2026-12-20T09:00:00.000Z' }, throughApi(asked));
+    expect(asked).toEqual([]);
+    await db.accounts.saveUser({ id: 'cy', email: 'cy@example.com' } as never);
+    await expect(service.revoked({ personId: 'cy', because: 'signed-out-everywhere', at: '2026-12-20T09:00:00.000Z' }, throughApi(asked)))
+      .rejects.toThrow('books: Koala holds no key to books\'s API yet');
+  });
+});
+
+describe('letting someone back in to the apps that keep their accounts behind their API', () => {
+  const books = (over: Partial<DeploymentMetadata> = {}) => dep({ id: 'books', name: 'books', appType: 'audiobookshelf', appApiKey: 'held-key', ...over });
+
+  it('lets the owner in as the app\'s admin and someone it is shared with as the app role their share names, and nobody else', async () => {
+    const { db, service, asked } = await setupSignIn([books(), dep({ id: 'shop' })]);
+    await db.accounts.saveUser({ id: 'cy', email: 'cy@example.com' } as never);
+    await service.admitted({ sub: 'u1', claims: [{ role: 'person' }] }, throughApi(asked).at);
+    await service.admitted({ sub: 'cy', claims: [{ role: 'person' }, { role: 'app', app: 'books', as: 'user' }] }, throughApi(asked).at);
+    await service.admitted({ sub: 'cy', claims: [{ role: 'person' }, { role: 'app', app: 'shop', as: 'user' }] }, throughApi(asked).at);
+    expect(asked).toEqual(['reach books', 'admit owner@example.com as admin with held-key', 'reach books', 'admit cy@example.com as user with held-key']);
+  });
+
+  it('shows on the app\'s page that someone could not be let back in, and still lets them on into the Koala', async () => {
+    const { db, service, asked } = await setupSignIn([books()]);
+    await db.accounts.saveUser({ id: 'stuck', email: 'stuck@example.com' } as never);
+    await service.admitted({ sub: 'stuck', claims: [{ role: 'app', app: 'books', as: 'user' }] }, throughApi(asked).at);
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ signInStatus: 'failed', signInReason: 'stuck@example.com could not be let back into books: its API refused' });
   });
 });
 

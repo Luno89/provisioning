@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import type { AccessRevocations, Database, DependencyReporter, InstanceClient, LocalAgentDeviceMetadata, Off, PlatformKeys, RoleConfig, SecretKey } from '../../platform/index.js';
 import { ODOO_PROJECT_APP } from '../../releases/index.js';
+import { APP_APIS } from '../services/app-apis.js';
 import { AppOAuthClients } from '../services/AppOAuthClients.js';
 import { AppSignIn } from '../services/AppSignIn.js';
 import { EdgeRevocations } from '../services/EdgeRevocations.js';
@@ -122,7 +123,7 @@ export function workerAppSignIn(deps: { role: RoleConfig; root: Pick<RootClient,
 
 export function instanceAppSignIn(deps: { rootUrl: string; instanceId: string; token: () => Promise<string>; db: Database; dataKey: SecretKey; dependency: DependencyReporter }): { clients: AppOAuthClients; signIn: AppSignIn } {
   const clients = new AppOAuthClients({ rootUrl: deps.rootUrl, instanceId: deps.instanceId, token: deps.token, dependency: deps.dependency }, new EdgeRevocations(deps.db));
-  return { clients, signIn: new AppSignIn({ db: deps.db, clients, rootUrl: deps.rootUrl, dataKey: deps.dataKey }) };
+  return { clients, signIn: new AppSignIn({ db: deps.db, clients, rootUrl: deps.rootUrl, dataKey: deps.dataKey, apis: APP_APIS }) };
 }
 
 export interface SignInFollows {

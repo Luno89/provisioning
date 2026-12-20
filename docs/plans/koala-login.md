@@ -867,6 +867,20 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
 
 **8. App adapters, one of each kind, Audiobookshelf first** (owner, 2026-12-20: "lets do one of each kind, audiobookshelf first"):
 - **8a. Audiobookshelf.** OIDC set up through its own admin API; brings the `http-setup` adapter.
+  - Built on `login/8a-audiobookshelf`, not merged:
+    - Pinned at v3.0.0 by digest, its one deploy path the stored spec; its chart and native constructs and the chart's pin are
+      gone. v3, not v2.39: v2.39's sign-in through OpenID Connect hands the browser a token that never expires.
+    - The `http-setup` adapter is the delivery `api` and an `api` the description names (`adapter`, the Service, its port). Koala
+      reaches the app's Service through the cluster proxy, never a script in the pod. At first set-up it makes the app's
+      administrator, keeps that password and an API key sealed on the deployment, and turns the app's own password sign-in off
+      for root's alone; it refuses an app whose administrator it did not make.
+    - Audiobookshelf has no back-channel logout. Ending someone's sessions deactivates their account and changes its password
+      there, which refuses their access token and every refresh at once; removal deactivates it and keeps its data.
+    - The description's `accounts.admit` says how someone comes back: `api` lets them in again with their current role each
+      time the Koala admits them (a sign-in, or a renewal into other claims) before they reach the app; Odoo's is
+      `at-sign-in`. A failure shows on the app's page and does not stop the sign-in to the Koala.
+    - Audiobookshelf's account is found by the email this Koala knows the person by, since it never shows the `sub`.
+    - `sharing-live` gains the Audiobookshelf: shared, they land as a user, removed, their session ends; written, not run.
 - **8b. Immich.** OIDC from settings, through the file adapter (`IMMICH_CONFIG_FILE`).
 - **8c. Nextcloud.** OIDC through its `user_oidc` app, pinned, built and tested apart, installed by the exec adapter.
 - **8d. Navidrome.** No OIDC: Koala makes the account, and Koala's sign-in page logs them in (section 6b); brings the account

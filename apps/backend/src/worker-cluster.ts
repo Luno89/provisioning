@@ -13,15 +13,16 @@ import { VerifyGpuRuntimeActivity, type VerifyGpuRuntimeArgs } from './activitie
 import { RunPipelineActivity, type RunPipelineArgs } from './activities/RunPipelineActivity.js';
 import {
   ApplyAppSignInActivity, EnsureAppSignInActivity, RevokeAppClientsActivity,
-  type AppSignInService, type ApplyAppSignInArgs, type EnsureAppSignInArgs, type RevokeAppClientsArgs,
+  type AppHttpAt, type AppSignInService, type ApplyAppSignInArgs, type EnsureAppSignInArgs, type RevokeAppClientsArgs,
 } from './activities/AppSignInActivities.js';
+import { dependencyFetch } from '@koala/engine-core/http';
 import type { ClusterSteps } from './activities/cluster-steps.js';
 import type { StartupTold } from './activities/startup-told.js';
 import type { InfrastructureStore } from './infrastructure/index.js';
 import { ProvisionPieceActivity, recordedLines, type GpuReports, type ProvisionLines, type ProvisionPieceRun, type ProvisionPlace } from './activities/ProvisionPieceActivity.js';
 import { type ClusterWorkerSettings, createWorkerLogger, clusterWorkerSettingsFrom, isOff, telemetrySettings } from './platform/index.js';
 import { hostname } from 'node:os';
-import { clusterAccessFrom, InfisicalService, InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ownClusterAnswers, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
+import { appServiceHttp, clusterAccessFrom, InfisicalService, sharedClusterProxy,InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ownClusterAnswers, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
 import { nodeRunner } from './platform/index.js';
 import { GiteaService, ProjectRepoService } from './projects/index.js';
 import { instanceRootClientFor, workerAppSignIn } from './instances/wiring/sign-in.js';
@@ -46,6 +47,7 @@ export interface ClusterSetup {
   lines: ProvisionLines;
   provisioner: Provisioner;
   appSignIn: AppSignInService;
+  appHttp: AppHttpAt;
   startups: StartupTold;
 }
 
@@ -65,7 +67,7 @@ export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, hugg
       RunPipelineActivity: (args: RunPipelineArgs) => RunPipelineActivity(args, steps),
       ProvisionPieceActivity: (run: ProvisionPieceRun) => ProvisionPieceActivity(run, { steps, place: setup.place, gpuReports: setup.gpuReports, lines: setup.lines, attempt: Context.current().info.attempt, signal: Context.current().cancellationSignal }),
       EnsureAppSignInActivity: (args: EnsureAppSignInArgs) => EnsureAppSignInActivity(args, setup.appSignIn),
-      ApplyAppSignInActivity: (args: ApplyAppSignInArgs) => ApplyAppSignInActivity(args, steps, setup.appSignIn),
+      ApplyAppSignInActivity: (args: ApplyAppSignInArgs) => ApplyAppSignInActivity(args, { ...steps, appHttp: setup.appHttp }, setup.appSignIn),
       RevokeAppClientsActivity: (args: RevokeAppClientsArgs) => RevokeAppClientsActivity(args, setup.appSignIn),
 });
 
@@ -113,6 +115,7 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
         lines: recordedLines(db.infrastructure),
         provisioner: new ProvisionAsks({ store: db.infrastructure, koala: settings.koala }),
         appSignIn,
+        appHttp: appServiceHttp(sharedClusterProxy(access), dependencyFetch),
         startups: startupsOn(db.infrastructure),
       }, settings.tests.huggingFaceUrl),
       ...createFrozenWorkActivities({
