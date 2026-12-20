@@ -8,13 +8,17 @@ import {
 } from '../api/credentials';
 import { errorMessage } from '../../../api/client';
 import { driveNoticeFrom } from '../lib/drive-notice';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 import type { ValidationResult, BackupResult } from '../types/credentials';
 
 export default function GoogleDriveCard() {
   const qc = useQueryClient();
   const driveQuery = useQuery({ queryKey: credentialKeys.one('googledrive'), queryFn: getDriveStatus });
   const driveStatus = driveQuery.data ?? null;
+  const driveUnread = unreadOf({ 'Google Drive connection': driveQuery });
   const driveLoading = driveQuery.isPending;
+  const driveUnknown = driveLoading || driveUnread !== undefined;
 
   const refresh = () => qc.invalidateQueries({ queryKey: credentialKeys.all });
 
@@ -102,7 +106,9 @@ export default function GoogleDriveCard() {
             <div>
               <h3 className="font-bold text-white text-lg">Google Drive</h3>
               <div className="flex items-center gap-2 mt-0.5">
-                {driveLoading ? (
+                {driveUnread ? (
+                  <ReadFailed unread={driveUnread} />
+                ) : driveLoading ? (
                   <span className="text-xs text-slate-500 font-semibold">Checking...</span>
                 ) : driveStatus?.email ? (
                   <>
@@ -120,7 +126,7 @@ export default function GoogleDriveCard() {
           </div>
         </div>
 
-        {!driveLoading && !driveStatus?.email && (
+        {!driveUnknown && !driveStatus?.email && (
           <>
             <p className="text-xs text-slate-500 mb-4 leading-relaxed">
               Requires GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET in apps/backend/.env (Drive API enabled,
@@ -137,7 +143,7 @@ export default function GoogleDriveCard() {
           </>
         )}
 
-        {!driveLoading && driveStatus?.email && (
+        {!driveUnknown && driveStatus?.email && (
           <div className="space-y-4">
             <div>
               <div className="flex justify-between items-center mb-2">

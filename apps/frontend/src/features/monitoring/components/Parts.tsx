@@ -3,9 +3,17 @@ import { BellOff, Loader2 } from 'lucide-react'
 import type { AlertEpisode, AlertRule, FiringAlert, HealthState, HistoryState, Range } from '../api/monitoring'
 import { RANGES } from '../api/monitoring'
 import { errorMessage } from '../../../api/client'
+import { unreadOf, type Read } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { useCan } from '../../platform'
 import { ago } from '../../projects'
 import { RANGE_LABELS, STATE_LOOK, useRemoveRule, useSetHistory } from '../shared'
+
+export function HealthNotRead({ read }: { read: Read & { isPending: boolean } }) {
+  if (read.isPending) return <div className="flex items-center gap-2 p-4 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading its monitoring…</div>
+  const unread = unreadOf({ monitoring: read })
+  return unread ? <ReadFailed unread={unread} className="p-4" /> : null
+}
 
 export function StateBadge({ state }: { state: HealthState }) {
   const look = STATE_LOOK[state]

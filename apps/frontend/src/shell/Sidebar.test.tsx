@@ -20,7 +20,7 @@ vi.mock('../features/projects/api/grove.js', async (importOriginal) => ({
   listLeaves: vi.fn().mockResolvedValue([]),
 }));
 
-const { fetchedRunning } = vi.hoisted(() => ({ fetchedRunning: vi.fn() }));
+const { fetchedRunning } = vi.hoisted(() => ({ fetchedRunning: vi.fn(async () => ({ items: [], bench: { paused: false }, keeper: { paused: false, held: 0 } })) }));
 
 vi.mock('../features/infrastructure/api/running', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -106,6 +106,13 @@ describe('the sidebar when the Koala cannot read what it lists', () => {
     vi.mocked(platformApi.projectsOnPlace).mockRejectedValueOnce(failure()).mockResolvedValue(null);
     setup();
     await saysAndRetries('place of the projects you are on');
+  });
+
+  it('says it could not read its running work rather than showing as if nothing runs', async () => {
+    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([]);
+    fetchedRunning.mockRejectedValueOnce(failure());
+    setup();
+    await saysAndRetries('running work');
   });
 });
 

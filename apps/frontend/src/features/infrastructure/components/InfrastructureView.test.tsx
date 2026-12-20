@@ -12,6 +12,7 @@ import type { AppHealthView, ClusterRow, Overview } from '../../monitoring/api/m
 import type { ClusterContents, InfrastructureOverview } from '../api/infrastructure'
 import { ShellContextInstance, type ShellContext } from '../hooks/shell-context'
 import { useShellStore } from '../../platform/stores/shell'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 const params: { tab?: string; kind?: string; id?: string } = {}
 vi.mock('@tanstack/react-router', () => ({ useParams: () => params }))
@@ -637,22 +638,44 @@ describe('the Infrastructure page', () => {
     expect(shell.openDashboard).toHaveBeenCalledWith('cluster', 'c2')
   })
 
-  it('says why what is on a cluster could not be read, rather than showing it empty', async () => {
+  it('says why what is on a cluster could not be read, rather than showing it empty, and shows it once Try again reads it', async () => {
     params.kind = 'cluster'
     params.id = cluster.id
-    vi.mocked(infrastructureApi.getClusterContents).mockRejectedValue(refused('machine-koala is stopped until something runs on it'))
+    vi.mocked(infrastructureApi.getClusterContents).mockRejectedValueOnce(refused('machine-koala is stopped until something runs on it'))
     show()
-    expect(await screen.findByText('machine-koala is stopped until something runs on it')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByTestId('workload-group-apps')).toBeNull()
+    await saysItCouldNotRead('cluster contents', 'machine-koala is stopped until something runs on it', () => screen.findByTestId('workload-group-apps'))
   })
 
-  it('says why a cluster\'s monitoring could not be read', async () => {
+  it('says why a cluster\'s monitoring could not be read, and shows it once Try again reads it', async () => {
     params.kind = 'cluster'
     params.id = cluster.id
-    vi.mocked(monitoringApi.getClusterHealth).mockRejectedValue(refused('Prometheus on machine-koala is not answering since 09:00: its pod is not ready'))
+    vi.mocked(monitoringApi.getClusterHealth).mockRejectedValueOnce(refused('Prometheus on machine-koala is not answering since 09:00: its pod is not ready'))
     show()
-    expect(await screen.findByText('Prometheus on machine-koala is not answering since 09:00: its pod is not ready')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByTestId('cluster-health')).toBeNull()
+    await saysItCouldNotRead('monitoring', 'Prometheus on machine-koala is not answering since 09:00: its pod is not ready', () => screen.findByTestId('cluster-health'))
+  })
+
+  it('says why an app\'s monitoring could not be read, and shows it once Try again reads it', async () => {
+    params.kind = 'app'
+    params.id = 'books'
+    vi.mocked(monitoringApi.getAppHealth).mockRejectedValueOnce(refused('Prometheus on machine-koala is not answering since 09:00: its pod is not ready'))
+    show()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByTestId('app-health')).toBeNull()
+    await saysItCouldNotRead('monitoring', 'Prometheus on machine-koala is not answering since 09:00: its pod is not ready', () => screen.findByTestId('app-health'))
+  })
+
+  it('says it could not read the clusters on a cluster\'s page rather than leaving out its logs and how it goes, and offers them once Try again reads them', async () => {
+    const edge: ClusterRow = { ...cluster, id: 'c2', name: 'edge', own: false }
+    vi.mocked(infrastructureApi.getInfrastructure).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ ...overview, monitoring: { ...monitoring, clusters: [cluster, edge] } })
+    params.kind = 'cluster'
+    params.id = 'c2'
+    show()
+    await screen.findByTestId('cluster-health')
+    await saysItCouldNotRead('clusters and what runs', 'Request failed with status code 502', () => screen.findByRole('link', { name: 'Goes when its machine is removed under My Machines' }))
   })
 
   it('says why a new length of history was not kept', async () => {

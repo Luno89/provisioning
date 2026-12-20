@@ -3,7 +3,8 @@ import {
   getVpsCatalog, refreshVpsCatalog, vpsKeys,
   type VpsOffer, type CatalogResult,
 } from '../api/vps-catalog';
-import { errorMessage } from '../../../api/client';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 import { useCan } from '../../platform';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { RefreshCw, Loader2, AlertTriangle, Check, Server, Info, ArrowUp, ArrowDown } from 'lucide-react';
@@ -38,11 +39,13 @@ export default function VpsCatalog({ embedded = false }: VpsCatalogProps) {
     }).filter(([, v]) => v !== '') as [string, string][],
   );
 
-  const { data, isFetching, refetch, error } = useQuery<CatalogResult>({
+  const catalog = useQuery<CatalogResult>({
     queryKey: vpsKeys.catalog(params.toString()),
     queryFn: () => getVpsCatalog(params),
     staleTime: 5 * 60 * 1000,
   });
+  const { data, isFetching, refetch } = catalog;
+  const unread = unreadOf({ 'server plans': catalog });
 
   const operator = useCan()('administer');
   const refresh = useMutation({
@@ -204,11 +207,7 @@ export default function VpsCatalog({ embedded = false }: VpsCatalogProps) {
         </div>
       )}
 
-      {error && (
-        <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs mb-4">
-          Couldn't load the catalog: {errorMessage(error)}
-        </div>
-      )}
+      {unread && <ReadFailed unread={unread} className="mb-4" />}
 
       <div className="bg-slate-800/40 border border-slate-700/50 rounded-3xl overflow-hidden">
         <table className="w-full text-sm">

@@ -7,6 +7,7 @@ import { ProvisioningCard } from './ProvisioningCard'
 import type { ProvisioningAnswer } from '../api/provisioning'
 import { api } from '../../../api/client'
 import { socketHandlers as handlers } from '../../../test/socket-events'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
 vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post'))
@@ -112,9 +113,10 @@ describe('the "Setting Koala up" card on Infrastructure', () => {
     expect(line.className).toContain('text-slate-400')
   })
 
-  it('says why it cannot show the setup when the answer fails', async () => {
-    vi.mocked(api.get).mockRejectedValue(Object.assign(new Error('Request failed'), { isAxiosError: true, response: { status: 500, data: { error: 'the provisioning records could not be read' } } }))
+  it('says why it cannot show the setup when the answer fails, and shows it once Try again reads it', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(Object.assign(new Error('Request failed'), { isAxiosError: true, response: { status: 500, data: { error: 'the provisioning records could not be read' } } }))
+    answering({ setups: [setup({ state: 'up', pieces: pieces((piece) => ({ ...piece, state: 'up' })), endedAt: '2026-11-18T10:20:00.000Z' })], can: [] })
     renderCard()
-    expect(await screen.findByText('the provisioning records could not be read')).toBeDefined()
+    await saysItCouldNotRead('setup', 'the provisioning records could not be read', () => screen.findByText('Koala\'s services and monitoring are set up (revision 7).'))
   })
 })
