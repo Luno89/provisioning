@@ -1,4 +1,4 @@
-import type { PlanProposal } from '../lib/plan-proposals.js';
+import { treesOfPlan, type PlanProposal } from '../lib/plan-proposals.js';
 import { staleBecause, type StoryNow } from '../lib/plan-staleness.js';
 
 export interface PlanStore {
@@ -44,8 +44,7 @@ export class PlanService {
   }
 
   async forTree(ownerId: string, treeId: string): Promise<PlanProposal[]> {
-    return this.freshen(ownerId, (await this.deps.store.getPlanProposals(ownerId)).filter((proposal) =>
-      proposal.leafPlan?.treeId === treeId || proposal.change?.treeId === treeId || proposal.plan?.treeId === treeId || proposal.adopted?.treeId === treeId));
+    return this.freshen(ownerId, (await this.deps.store.getPlanProposals(ownerId)).filter((proposal) => treesOfPlan(proposal).includes(treeId)));
   }
 
   get(ownerId: string, id: string): Promise<PlanProposal | undefined> {

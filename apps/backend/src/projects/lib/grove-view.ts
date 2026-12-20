@@ -1,4 +1,4 @@
-import { allowed, projectResource, type ProjectRole } from '../../platform/lib/permissions.js';
+import { allowed, authorize, projectResource, type Decision, type ProjectAction, type ProjectRole } from '../../platform/lib/permissions.js';
 import type { Principal } from '../../platform/index.js';
 import type { Branch, Leaf } from './leaves.js';
 import type { Tree } from './trees.js';
@@ -20,6 +20,38 @@ export interface SeenGrove {
   trees: Tree[];
   branches: Branch[];
   leaves: Leaf[];
+}
+
+type Refused = Extract<Decision, { allowed: false }>;
+
+export type GroveRef = { tree: string } | { branch: string } | { leaf: string };
+
+export type GroveReached = { ownerId: string } | { status: 403 | 404; error: string };
+
+export function treeOf(grove: Pick<Grove, 'trees' | 'branches' | 'leaves'>, ref: GroveRef): Tree | undefined {
+  if ('leaf' in ref) {
+    const leaf = grove.leaves.find((held) => held.id === ref.leaf);
+    const tree = leaf ? treeOf(grove, { branch: leaf.branchId }) : undefined;
+    return tree && tree.ownerId === leaf?.ownerId ? tree : undefined;
+  }
+  if ('branch' in ref) {
+    const branch = grove.branches.find((held) => held.id === ref.branch);
+    const tree = branch ? grove.trees.find((held) => held.id === branch.treeId) : undefined;
+    return tree && tree.ownerId === branch?.ownerId ? tree : undefined;
+  }
+  return grove.trees.find((held) => held.id === ref.tree);
+}
+
+export function groveReach(principal: Principal, grove: Grove, ref: GroveRef, action: ProjectAction, missing: string): GroveReached {
+  const tree = treeOf(grove, ref);
+  if (!tree || tree.ownerId === principal.id) return { ownerId: principal.id };
+  const decisions = (tree.projectIds ?? [])
+    .map((id) => grove.projects.find((held) => held.id === id && held.ownerId === tree.ownerId))
+    .filter((project): project is GroveProject => project !== undefined)
+    .map((project) => authorize(principal, action, projectResource(project)));
+  if (decisions.some((decision) => decision.allowed)) return { ownerId: tree.ownerId };
+  const refused = decisions.find((decision): decision is Refused => !decision.allowed && decision.status === 403);
+  return refused ? { status: 403, error: refused.error } : { status: 404, error: missing };
 }
 
 export function groveSeenBy(principal: Principal, grove: Grove): SeenGrove {

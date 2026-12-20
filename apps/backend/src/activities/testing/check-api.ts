@@ -240,7 +240,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
   app.use('/api/artifacts', artifactsRouter({ artifacts: ports.artifacts }));
   app.use('/api/checks', checksRouter({ scripted: ports.scripted }));
   app.use('/api/actions', actionsRouter({ actions: ports.actions }));
-  app.use('/api/plans', plansRouter({ plans }));
+  app.use('/api/plans', plansRouter({ plans, grove: db.projects }));
   app.use('/api/leaves', leavesRouter({ db: db.projects, runs: ports.groveRuns, deletion: ports.groveDeletion }));
   app.use('/api/branches', branchesRouter({ db: db.projects, deletion: ports.groveDeletion, order: ports.groveOrder }));
   app.use('/api/items', itemChatsRouter({ items: itemChats }));

@@ -255,7 +255,7 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
     onSettled: deps.concluded,
     stories: async (ownerId) => (await db.projects.getLeaves()).filter((leaf) => leaf.ownerId === ownerId).map((leaf) => ({ id: leaf.id, title: leaf.title, status: leaf.status })),
   });
-  tenant.use('/api/plans', plansRouter({ plans: planService }));
+  tenant.use('/api/plans', plansRouter({ plans: planService, grove: db.projects }));
   tenant.use('/api/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder }));
   tenant.use('/api/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }));
   return { treeModels, groveRuns, groveDeletion, groveOrder, planService };

@@ -267,7 +267,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     adopter: bridge,
     stories: async (ownerId) => (await db.projects.getLeaves()).filter((leaf) => leaf.ownerId === ownerId).map((leaf) => ({ id: leaf.id, title: leaf.title, status: leaf.status })),
   })
-  api.use('/plans', plansRouter({ plans }))
+  api.use('/plans', plansRouter({ plans, grove: db.projects }))
   api.use('/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder }))
   api.use('/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }))
   api.use('/tree-types', treeTypesRouter({

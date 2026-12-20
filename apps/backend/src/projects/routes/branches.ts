@@ -3,10 +3,10 @@ import { asyncRoute, fieldsOf, principalFrom } from '../../platform/index.js';
 import { groveSeenBy } from '../lib/grove-view.js';
 import type { GroveDeletionService } from '../services/GroveDeletionService.js';
 import type { GroveOrderService } from '../services/GroveOrderService.js';
-import type { ProjectsStore } from '../store.js';
+import { reachIn, type GroveStore } from './grove-reach.js';
 
 export interface BranchesRouterDeps {
-  db: Pick<ProjectsStore, 'getProjects' | 'getTrees' | 'getBranches'>;
+  db: GroveStore;
   deletion: Pick<GroveDeletionService, 'deleteBranch'>;
   order: Pick<GroveOrderService, 'orderStories'>;
 }
@@ -25,7 +25,9 @@ export function branchesRouter(deps: BranchesRouterDeps): Router {
   }));
 
   router.put('/:id/order', asyncRoute(async (req, res) => {
-    const outcome = await deps.order.orderStories(userOf(req).id, idOf(req), fieldsOf(req.body).leafIds);
+    const reached = await reachIn(deps.db, req, { branch: idOf(req) }, 'work', 'Feature not found');
+    if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
+    const outcome = await deps.order.orderStories(reached.ownerId, idOf(req), fieldsOf(req.body).leafIds);
     if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
     res.json(outcome.value);
   }));
