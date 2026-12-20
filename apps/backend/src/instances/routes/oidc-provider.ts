@@ -1,7 +1,8 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, type Auth } from '../../platform/index.js';
-import { asIssuerRequest, LOGOUT_SCRIPT, LOGOUT_SCRIPT_FILE, resumeAt } from '../lib/oidc.js';
+import { asIssuerRequest, LOGOUT_SCRIPT_FILE, resumeAt } from '../lib/oidc.js';
 import type { RootProvider } from '../services/RootProvider.js';
+import { LOGOUT_SCRIPT } from '../services/served-scripts.js';
 
 export function oidcProviderRouter(deps: {
   provider: Pick<RootProvider, 'provider' | 'continueInteraction' | 'issuer' | 'proxied'>;

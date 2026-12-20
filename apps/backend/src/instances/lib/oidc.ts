@@ -3,6 +3,7 @@ import { decodeJwt } from 'jose';
 import { ignore } from '@koala/engine-core/failures';
 import { claimsOf, type ClaimedUser } from '../../platform/lib/permissions.js';
 import type { Claim, RevokedBecause } from '../../platform/index.js';
+import { checkoutSourceOf } from './checkout-source.js';
 import { kidOf, type IdentityKeyPair } from './identity-token.js';
 import { routeUnproven, type InstanceRecord } from './instances.js';
 import { installUnfinished } from './koala-installs.js';
@@ -436,7 +437,34 @@ export const LOGOUT_SCRIPT_FILE = '/logout.js';
 
 export const LOGOUT_SCRIPT_PATH = `${OIDC_PATH}${LOGOUT_SCRIPT_FILE}`;
 
-export const LOGOUT_SCRIPT = "document.forms['op.logoutForm'].submit();\n";
+const BASE64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+
+function vlq(value: number): string {
+  let rest = value < 0 ? (-value << 1) | 1 : value << 1;
+  let out = '';
+  do {
+    const digit = rest & 31;
+    rest >>>= 5;
+    out += BASE64[rest > 0 ? digit | 32 : digit];
+  } while (rest > 0);
+  return out;
+}
+
+function sameMappings(text: string): string {
+  let line = 0;
+  let column = 0;
+  return text.split('\n').map((content, at) => Array.from({ length: content.length }, (_, col) => {
+    const segment = `${vlq(col === 0 ? 0 : 1)}${vlq(0)}${vlq(at - line)}${vlq(col - column)}`;
+    line = at;
+    column = col;
+    return segment;
+  }).join(',')).join(';');
+}
+
+export function servedScript(text: string, path: string): string {
+  const map = { version: 3, sources: [checkoutSourceOf(path)], names: [], mappings: sameMappings(text) };
+  return `${text}\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString('base64')}\n`;
+}
 
 export const logoutPage = (form: string): string =>
   `<!doctype html><meta charset="utf-8"><title>Signing out of Koala</title><body style="font-family:system-ui;padding:2rem">${form.replace('</form>', '<input type="hidden" name="logout" value="yes"/></form>')}<p>Signing this browser out of Koala…</p><script src="${LOGOUT_SCRIPT_PATH}"></script></body>`;
