@@ -42,7 +42,7 @@ const askerOf = (grant: RunGrant): string => {
   return grant.principal.id;
 };
 
-const keyPart =(value: string): string => value.replace(/[^A-Za-z0-9_-]/g, '_');
+const keyPart = (value: string): string => value.replace(/[^A-Za-z0-9_-]/g, '_');
 
 export class RunTokens {
   private readonly holder: string;
