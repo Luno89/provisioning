@@ -41,7 +41,7 @@ interface Parsed { url: string; sourceMapURL?: string }
 interface Taken { scriptId: string; url: string; functions: V8Function[] }
 interface Navigated { frame: { parentId?: string; url: string } }
 
-export interface PageMeasure { end(): Promise<void> }
+export interface PageMeasure { readonly problems: readonly string[]; end(): Promise<void> }
 
 export async function measurePage(context: BrowserContext, page: Page, dir = LIVE, root = ROOT): Promise<PageMeasure> {
   const cdp: CDPSession = await context.newCDPSession(page);
@@ -85,8 +85,11 @@ export async function measurePage(context: BrowserContext, page: Page, dir = LIV
   });
   cdp.on('Debugger.paused', ({ reason }: { reason: string }) => {
     queued(async () => {
-      if (reason === 'EventListener') await take();
-      await cdp.send('Debugger.resume');
+      try {
+        if (reason === 'EventListener') await take();
+      } finally {
+        await cdp.send('Debugger.resume');
+      }
     });
   });
   await cdp.send('Page.enable');
@@ -97,6 +100,7 @@ export async function measurePage(context: BrowserContext, page: Page, dir = LIV
   await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: `addEventListener('${LEAVING}', () => {})` });
 
   return {
+    problems,
     async end() {
       queued(take);
       await taking;
