@@ -784,6 +784,20 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   - contract: the shared person signs in to the app and is refused another;
   - live: a new suite `sharing-live` on the gate list (`tests/lib/gates.ts`). The owner shares an app with an invited address;
     the person opens its address and lands in it; the owner unshares, and the next request is refused.
+- Built on `login/6-app-shares`, not merged:
+  - A share's `to` is a project or an app; an app's share carries its role (`as`). An invite to an app is its own `app` field
+    beside `project`, so stored invites need no migration; both are read through one shape.
+  - The owner shares from the app's page (People, the app's normal role picked by default) and changes the role or removes it
+    on the Koala's People, which list direct app shares with their role and app invites waiting. The Koala's People still
+    invite to projects only.
+  - An app share the owner made wins over the admin role a project gives on the same app.
+  - The edge needed no change: an `app` claim already lets the person through (step 4). A person who holds only apps and comes
+    to the Koala with no app to go back to is sent to root's launcher, which sends them straight to the one app.
+  - Removing an app share is `removed-from-app`: their sign-in to that app ends and the Koala forgets them if nothing else is
+    shared. No run is scoped to an app, so no run grant is revoked by it. A role change on an app sends no logout: the edge
+    reads only that the claim is there, and ending app sessions is step 7.
+  - Deleting an app removes its shares and invites at root.
+  - `sharing-live` was written, not run.
 
 **7. Ending sessions and managing accounts in apps** (section 6c): back-channel logout to apps, and the `accounts` capabilities with
 their typed operations; each app's operations land in its own slice (Odoo in step 4, the rest in step 8).

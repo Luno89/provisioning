@@ -55,7 +55,7 @@ export interface AccountsStore extends AreaStore {
   getInviteLimits(): Promise<Partial<InviteLimits> | undefined>;
   saveInviteLimits(limits: InviteLimits): Promise<void>;
   joinByInvite(codeHash: string, personId: string, at: string): Promise<boolean>;
-  withdrawInvite(inviteId: string, instanceId: string, projectId: string, at: string): Promise<boolean>;
+  withdrawInvite(inviteId: string, instanceId: string, to: SharedThing, at: string): Promise<boolean>;
   shares(of: SharesOf): Promise<Share[]>;
   setShareRole(key: ShareKey, share: ProjectShare): Promise<Share | undefined>;
   removeShare(key: ShareKey): Promise<Share | undefined>;
@@ -178,8 +178,9 @@ export class MongoAccountsStore implements AccountsStore {
     await this.sharesHeld.replaceOne({ _id: id }, rest, { upsert: true });
   }
 
-  async withdrawInvite(inviteId: string, instanceId: string, projectId: string, at: string): Promise<boolean> {
-    const withdrawn = await this.invites.updateOne({ _id: inviteId, 'project.instanceId': instanceId, 'project.projectId': projectId, ...OPEN_INVITE }, { $set: { withdrawnAt: at } });
+  async withdrawInvite(inviteId: string, instanceId: string, to: SharedThing, at: string): Promise<boolean> {
+    const on = to.kind === 'project' ? { 'project.instanceId': instanceId, 'project.projectId': to.id } : { 'app.instanceId': instanceId, 'app.app': to.id };
+    const withdrawn = await this.invites.updateOne({ _id: inviteId, ...on, ...OPEN_INVITE }, { $set: { withdrawnAt: at } });
     return withdrawn.modifiedCount === 1;
   }
 

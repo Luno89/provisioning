@@ -1,6 +1,6 @@
 import { asStored } from '../../platform/testing/as-stored.js';
 import type { InviteMetadata, ProjectShare, Share, SharedThing, ShareKey, UserMetadata } from '../../platform/index.js';
-import { collaboratorInviteOf } from '../lib/project-people.js';
+import { sharedInviteOf } from '../lib/project-people.js';
 import { shareFromMember, shareId, shareOf, type ProjectMemberBefore } from '../lib/shares.js';
 import { SHARE_FIELDS, shareKept } from '../../platform/lib/permissions.js';
 import { collectionIn, copied, keysWhere, MemoryRecords, ownedKeys, removeKeys, removeWhere, type Collections } from '../../platform/testing/memory-records.js';
@@ -205,10 +205,10 @@ export class MemoryAccountsStore implements AccountsStore {
     return true;
   }
 
-  async withdrawInvite(inviteId: string, instanceId: string, projectId: string, at: string): Promise<boolean> {
+  async withdrawInvite(inviteId: string, instanceId: string, to: SharedThing, at: string): Promise<boolean> {
     const held = this.invites.get(inviteId);
-    const project = held ? collaboratorInviteOf(held) : undefined;
-    if (!held || project?.instanceId !== instanceId || project.projectId !== projectId || 'usedBy' in held || 'withdrawnAt' in held) return false;
+    const shared = held ? sharedInviteOf(held) : undefined;
+    if (!held || shared?.instanceId !== instanceId || shared.to.kind !== to.kind || shared.to.id !== to.id || 'usedBy' in held || 'withdrawnAt' in held) return false;
     return this.invites.change(inviteId, (invite) => ({ ...invite, withdrawnAt: at }));
   }
 

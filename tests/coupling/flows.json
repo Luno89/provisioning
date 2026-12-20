@@ -674,7 +674,7 @@
         ]
       },
       {
-        "title": "The owner, and everyone on the app's project, lands in the app as themselves with the app's admin role and no second login, and anyone it is not shared with is refused: root answers the app's own client",
+        "title": "The owner, everyone on the app's project and everyone it is shared with on its own lands in the app as themselves with their role on it and no second login, and anyone it is not shared with is refused: root answers the app's own client",
         "entries": [
           "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.ensure"
         ]
@@ -834,8 +834,42 @@
     ]
   },
   {
+    "name": "share-app",
+    "title": "The owner shares an app with someone on its own, changes their role on it, or takes it away",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#shareApp",
+      "apps/frontend/src/features/projects/api/people.ts#setAppRole",
+      "apps/frontend/src/features/projects/api/people.ts#removeFromApp",
+      "apps/frontend/src/features/projects/api/people.ts#withdrawAppInvite"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "People, and the app's own People, list them on the app with their role, the invite waiting, or say why root refused",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"
+        ]
+      },
+      {
+        "title": "The invite names the app, and joining it opens the app at its address",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#getInvitation"
+        ]
+      },
+      {
+        "title": "Taken away, their sign-in to the app ends and the app refuses them at their next request",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
+        ]
+      }
+    ]
+  },
+  {
     "name": "leave-share",
-    "title": "Someone leaves a project shared with them, from their launcher at root",
+    "title": "Someone leaves a project or an app shared with them, from their launcher at root",
     "entries": [
       "apps/frontend/src/features/accounts/api.ts#leaveShare"
     ],
@@ -850,7 +884,7 @@
         ]
       },
       {
-        "title": "Their sessions on the owner's Koala end, and the owner's People no longer list them on it",
+        "title": "Their sessions on the owner's Koala end, or their sign-in to the app ends, and the owner's People no longer list them on it",
         "entries": [
           "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel",
           "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"

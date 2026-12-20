@@ -33,6 +33,11 @@ export const shareKept = (share: ProjectShare): ProjectShare => ({
   ...(share.minus?.length ? { minus: [...share.minus] } : {}),
 });
 
+export const appRoleOf = (share: { id: string; to: { kind: string }; as?: string | undefined }): string => {
+  if (share.to.kind !== 'app' || share.as === undefined) throw new Error(`the share ${share.id} names no role on an app`);
+  return share.as;
+};
+
 export interface Principal {
   kind: 'person';
   id: string;

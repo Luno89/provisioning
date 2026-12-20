@@ -1,4 +1,4 @@
-import type { KoalaStanding, SharedWithYou } from '../types'
+import type { KoalaStanding, SharedThing, SharedWithYou } from '../types'
 import { openProjectUrl } from './open-project'
 
 export interface LauncherTile {
@@ -6,7 +6,7 @@ export interface LauncherTile {
   kind: 'project' | 'app'
   name: string
   instanceId: string
-  projectId?: string
+  leaves?: SharedThing
   href?: string
   closed?: string
 }
@@ -37,10 +37,10 @@ export function launcherGroups(shared: SharedWithYou): LauncherGroup[] {
     return made
   }
   for (const project of shared.projects) {
-    groupOf(project).tiles.push({ key: `project:${project.instanceId}:${project.projectId}`, kind: 'project', name: project.name, instanceId: project.instanceId, projectId: project.projectId, ...reach(project, openProjectUrl(project.projectId), NO_ADDRESS) })
+    groupOf(project).tiles.push({ key: `project:${project.instanceId}:${project.projectId}`, kind: 'project', name: project.name, instanceId: project.instanceId, leaves: { kind: 'project', id: project.projectId }, ...reach(project, openProjectUrl(project.projectId), NO_ADDRESS) })
   }
   for (const app of shared.apps) {
-    groupOf(app).tiles.push({ key: `app:${app.instanceId}:${app.app}`, kind: 'app', name: app.name, instanceId: app.instanceId, ...reach(app, app.address, NO_ADDRESS) })
+    groupOf(app).tiles.push({ key: `app:${app.instanceId}:${app.app}`, kind: 'app', name: app.name, instanceId: app.instanceId, ...(app.projectId ? {} : { leaves: { kind: 'app' as const, id: app.app } }), ...reach(app, app.address, NO_ADDRESS) })
   }
   return [...groups.values()]
 }

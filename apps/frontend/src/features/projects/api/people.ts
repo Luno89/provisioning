@@ -15,16 +15,38 @@ export interface PeopleOnProject {
 /**
  * ── DUPLICATED, KNOWINGLY ──
  * Authority: `KoalaPeopleView` in apps/backend/src/accounts/lib/project-people.ts, which GET /api/koala-people
- * answers; koala-people.integration.test.ts holds them equal.
+ * answers, and `AppRoleHeld` in apps/backend/src/accounts/services/People.ts; koala-people.integration.test.ts holds
+ * them equal.
  */
+export type AppOfPerson = { app: string; name: string; as: string } & ({ projectId: string } | { joinedAt: string })
+
+export type KoalaInvite = PeopleOnProject['invites'][number] & ({ projectId: string; projectName: string } | { app: string; appName: string; as: string })
+
+export interface ShareableApp {
+  app: string
+  name: string
+  projectId?: string
+  normal: string
+  admin: string
+  choices: string[]
+}
+
 export interface KoalaPeopleList {
   people: {
     personId: string
     email: string
     projects: ({ projectId: string; name: string; joinedAt: string } & ProjectShare)[]
-    apps: { app: string; name: string; projectId: string; as: string }[]
+    apps: AppOfPerson[]
   }[]
-  invites: (PeopleOnProject['invites'][number] & { projectId: string; projectName: string })[]
+  invites: KoalaInvite[]
+  apps: ShareableApp[]
+}
+
+export interface AppRoleHeld {
+  app: string
+  name: string
+  as: string
+  joinedAt: string
 }
 
 /**
@@ -69,6 +91,18 @@ export const listKoalaPeople = (): Promise<KoalaPeopleList> =>
 
 export const removeFromKoala = (personId: string): Promise<void> =>
   api.delete(apiPath`/koala-people/${personId}`).then(() => undefined)
+
+export const shareApp = (app: string, email: string, as?: string): Promise<InviteSent> =>
+  api.post<InviteSent>(apiPath`/koala-people/apps/${app}`, { email, ...(as ? { as } : {}) }).then((r) => r.data)
+
+export const setAppRole = (app: string, personId: string, as: string): Promise<AppRoleHeld> =>
+  api.put<AppRoleHeld>(apiPath`/koala-people/apps/${app}/${personId}`, { as }).then((r) => r.data)
+
+export const removeFromApp = (app: string, personId: string): Promise<void> =>
+  api.delete(apiPath`/koala-people/apps/${app}/${personId}`).then(() => undefined)
+
+export const withdrawAppInvite = (app: string, inviteId: string): Promise<void> =>
+  api.delete(apiPath`/koala-people/apps/${app}/invites/${inviteId}`).then(() => undefined)
 
 export const getProjectRoles = (projectId: string): Promise<ProjectRole[]> =>
   api.get<{ roles: ProjectRole[] }>(apiPath`/projects/${projectId}/roles`).then((r) => r.data.roles)

@@ -20,7 +20,7 @@ export { temporalRemovalWorkflows } from './services/AccountRemovalService.js';
 export type { AccountRemovalWorkflows, RemovalWorkflowState } from './services/AccountRemovalService.js';
 export { AuthService } from './services/AuthService.js';
 export { People } from './services/People.js';
-export type { AppOnKoala, PeopleChange, PeopleDeps } from './services/People.js';
+export type { AppOnKoala, AppRoleChoice, PeopleChange, PeopleDeps } from './services/People.js';
 export type { KoalaPeopleView, ProjectPeopleView } from './lib/project-people.js';
 export { PEOPLE_OPEN, peopleRouter } from './routes/people.js';
 export type { KoalaStanding } from './routes/people.js';

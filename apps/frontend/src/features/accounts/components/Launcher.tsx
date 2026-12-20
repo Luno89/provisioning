@@ -5,15 +5,17 @@ import { heardChange, useSocketEvent } from '../../platform'
 import { PROJECT_PEOPLE_CHANGED } from '../../projects'
 import { joinKeys, leaveShare, listProjectsOn } from '../api'
 import { launcherChoice, type LauncherTile } from '../lib/launcher'
+import type { SharedThing } from '../types'
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 function Tile({ tile }: { tile: LauncherTile }) {
   const client = useQueryClient()
   const leave = useMutation({
-    mutationFn: ({ instanceId, projectId }: { instanceId: string; projectId: string }) => leaveShare(instanceId, projectId),
+    mutationFn: ({ instanceId, thing }: { instanceId: string; thing: SharedThing }) => leaveShare(instanceId, thing),
     onSuccess: () => client.invalidateQueries({ queryKey: joinKeys.projectsOn() }),
   })
+  const leaves = tile.leaves
   return (
     <li className="space-y-1 rounded-md border border-[var(--bark-700)] p-3">
       <div className="flex items-center gap-2">
@@ -23,8 +25,8 @@ function Tile({ tile }: { tile: LauncherTile }) {
       {tile.closed && <p className="text-xs text-amber-300">{tile.closed}</p>}
       <div className="flex items-center gap-3">
         {tile.href && <a href={tile.href} className="text-xs font-semibold text-sky-300 hover:text-sky-200">Open {tile.name}</a>}
-        {tile.projectId && (
-          <button type="button" disabled={leave.isPending} onClick={() => leave.mutate({ instanceId: tile.instanceId, projectId: tile.projectId! })} className="ml-auto text-xs text-slate-400 hover:text-rose-300">
+        {leaves && (
+          <button type="button" disabled={leave.isPending} onClick={() => leave.mutate({ instanceId: tile.instanceId, thing: leaves })} className="ml-auto text-xs text-slate-400 hover:text-rose-300">
             Leave {tile.name}
           </button>
         )}

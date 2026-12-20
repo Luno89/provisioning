@@ -366,7 +366,7 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u2@example.com' });
 
     const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' });
-    await world.provider.removedFromProject(member!, world.revokedAt());
+    await world.provider.removedFrom(member!, world.revokedAt());
     await world.provider.deliverLogouts();
     expect(world.heard).toEqual([having({ personId: 'u2', because: 'removed-from-project', projectId: 'p1' })]);
     expect((await world.whoami(instanceJar)).status).toBe(401);
@@ -385,7 +385,7 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await world.signInAs('u2');
     const removed = async (projectId: string) => {
       const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: projectId }, personId: 'u2' });
-      await world.provider.removedFromProject(member!, world.revokedAt());
+      await world.provider.removedFrom(member!, world.revokedAt());
       await world.provider.deliverLogouts();
     };
     await removed('p1');
@@ -735,6 +735,11 @@ async function joinedProject<S extends Served>(world: SignInWorld<S>, personId: 
   expect(await world.rootDb.accounts.joinByInvite(`h-${personId}-${projectId}`, personId, '2026-12-18T01:00:00.000Z')).toBe(true);
 }
 
+async function sharedApp<S extends Served>(world: SignInWorld<S>, personId: string, app: string, as: string): Promise<void> {
+  await world.rootDb.accounts.saveInvite({ id: `i-${personId}-${app}`, codeHash: `h-${personId}-${app}`, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: `${personId}@example.com`, app: { instanceId: 'inst-u1', app, name: app, as } });
+  expect(await world.rootDb.accounts.joinByInvite(`h-${personId}-${app}`, personId, '2026-12-18T01:00:00.000Z')).toBe(true);
+}
+
 export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): void {
   const appAt = 'https://shop.apps.test';
   const callback = `${appAt}/auth_oauth/signin`;
@@ -799,8 +804,45 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     const { rootJar } = await world.signInAs('u2');
     expect(await signInToApp(shop, rootJar)).toEqual({ claims: having({ sub: 'u2' }) });
     const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' });
-    await world.provider.removedFromProject(member!, world.revokedAt());
+    await world.provider.removedFrom(member!, world.revokedAt());
     expect(await signInToApp(shop, rootJar)).toEqual({ refused: 'this app is not shared with you' });
+  });
+
+  it('signs someone an app is shared with on its own in to it with the role they were given, lets them into this Koala for that app alone, sends them from the Koala itself to root\'s launcher, and refuses them another app', async () => {
+    await world.signIn.register();
+    const books = await appClient('dep-books');
+    const shop = await appClient('dep-shop', 'p1');
+    await sharedApp(world, 'u2', 'dep-books', 'user');
+    const { instanceJar, rootJar, landed } = await world.signInAs('u2');
+    expect([landed.status, landed.headers.get('location')]).toEqual([302, `${world.root.url}/#/projects-on`]);
+    expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'app', app: 'dep-books', as: 'user' }] });
+    expect(await signInToApp(books, rootJar)).toEqual({ claims: having({ sub: 'u2', email: 'u2@example.com', koala_role: 'user' }) });
+    expect(await signInToApp(shop, rootJar)).toEqual({ refused: 'this app is not shared with you' });
+  });
+
+  it('signs someone on a project in to its app with the role the owner gave them there, in place of the admin role the project gives', async () => {
+    await world.signIn.register();
+    const shop = await appClient('dep-shop', 'p1');
+    await joinedProject(world, 'u2', 'p1');
+    await sharedApp(world, 'u2', 'dep-shop', 'user');
+    const { instanceJar, rootJar } = await world.signInAs('u2');
+    expect(await signInToApp(shop, rootJar)).toEqual({ claims: having({ sub: 'u2', koala_role: 'user' }) });
+    expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'user' }] });
+  });
+
+  it('ends at once the session here of someone an app is no longer shared with, forgets them when it was all they had here, and signs them in to it no more', async () => {
+    await world.signIn.register();
+    const books = await appClient('dep-books');
+    await sharedApp(world, 'u2', 'dep-books', 'user');
+    const { instanceJar, rootJar } = await world.signInAs('u2');
+    expect((await world.whoami(instanceJar)).status).toBe(200);
+    const share = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'app', id: 'dep-books' }, personId: 'u2' });
+    await world.provider.removedFrom(share!, world.revokedAt());
+    await world.provider.deliverLogouts();
+    expect(world.heard).toEqual([having({ personId: 'u2', because: 'removed-from-app', appId: 'dep-books' })]);
+    expect((await world.whoami(instanceJar)).status).toBe(401);
+    expect(await world.instanceDb.accounts.getUserById('u2')).toBeFalsy();
+    expect(await signInToApp(books, rootJar)).toEqual({ refused: 'this app is not shared with you' });
   });
 }
 

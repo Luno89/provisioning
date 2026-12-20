@@ -2,7 +2,7 @@ import { afterAll } from 'vitest'
 import type { Client, WorkflowHandle } from '@temporalio/client'
 import { projectPeopleRouter } from '../../../../backend/src/projects/routes/people'
 import { koalaPeopleRouter } from '../../../../backend/src/projects/routes/koala-people'
-import { rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
+import { BOOKS, rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
 import { heldOnProject } from '../../../../backend/src/projects/testing/held-on-project'
 import { WorkflowNotFoundError } from '@temporalio/common'
 import type { ProjectMetadata } from '../../../../backend/src/platform/lib/types'
@@ -244,7 +244,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   const projectRepos = outsideThisTier<ProjectRepoService>('Gitea')
   api.use('/projects', projectsRouter({ db, projectRepoService: projectRepos, temporalBridge: bridge, projectReach, giteaService: gitea, clusterService: clusters, removal, channels, changed: notifyGroveChanged(site.io) }))
   api.use('/items', itemChatsRouter({ items: itemChats }))
-  const root = await rootServingPeople()
+  const root = await rootServingPeople(undefined, [BOOKS])
   afterAll(() => root.close())
   api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held }))
   api.use('/koala-people', koalaPeopleRouter({ db, people: root.koala() }))

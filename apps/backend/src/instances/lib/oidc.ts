@@ -3,7 +3,7 @@ import { decodeJwt } from 'jose';
 import { ignore } from '@koala/engine-core/failures';
 import { claimsOf, shareFrom, shareKept, type ClaimedUser, type ProjectShare } from '../../platform/lib/permissions.js';
 import type { Claim, RevokedBecause } from '../../platform/index.js';
-import type { AppOnKoala } from '../../accounts/index.js';
+import type { AppOnKoala, AppRoleChoice } from '../../accounts/index.js';
 import { checkoutSourceOf } from './checkout-source.js';
 import { kidOf, type IdentityKeyPair } from './identity-token.js';
 import { routeUnproven, type InstanceRecord } from './instances.js';
@@ -387,14 +387,17 @@ export const projectAppShares = (clients: readonly Pick<AppOAuthClient, 'kind' |
     return admin === undefined ? [] : [{ app: client.deploymentId, as: admin }];
   });
 
+export const withOwnAppShares = (fromProjects: readonly AppShareOn[], own: readonly AppShareOn[]): AppShareOn[] =>
+  [...own, ...fromProjects.filter((share) => !own.some((held) => held.app === share.app))];
+
 const originOf = (uri: string | undefined): string | undefined => (uri ? new URL(uri).origin : undefined);
 
-export const appsOnProjects = (clients: readonly Pick<AppOAuthClient, 'kind' | 'deploymentId' | 'name' | 'appType' | 'projectId' | 'redirectUris'>[], adminOf: (appType: string | undefined) => string | undefined): AppOnKoala[] =>
+export const appsOnKoala = (clients: readonly Pick<AppOAuthClient, 'kind' | 'deploymentId' | 'name' | 'appType' | 'projectId' | 'redirectUris'>[], rolesOf: (appType: string | undefined) => AppRoleChoice | undefined): AppOnKoala[] =>
   clients.flatMap((client) => {
-    const as = client.kind === 'app-sso' && client.projectId !== undefined ? adminOf(client.appType) : undefined;
-    if (as === undefined || client.projectId === undefined) return [];
+    const choice = client.kind === 'app-sso' ? rolesOf(client.appType) : undefined;
+    if (!choice) return [];
     const address = originOf(client.redirectUris?.[0]);
-    return [{ app: client.deploymentId, name: client.name, projectId: client.projectId, as, ...(address ? { address } : {}) }];
+    return [{ app: client.deploymentId, name: client.name, ...(client.projectId ? { projectId: client.projectId } : {}), normal: choice.normal, admin: choice.admin, choices: [...choice.choices], ...(address ? { address } : {}) }];
   });
 
 const sharedClaims = (client: { kind: ClientKind }, shares: SharesAt): Claim[] => [
@@ -424,6 +427,9 @@ export const claimsShaped = (value: unknown): value is Claim[] =>
 export const admittedTo = (owner: string | undefined, subject: string, claims: readonly Claim[]): string | undefined =>
   subject === owner || claims.some((claim) => claim.role === 'collaborator' || claim.role === 'app') ? undefined : INSTANCE_OF_ANOTHER;
 
+export const holdsOnlyApps = (owner: string | undefined, subject: string, claims: readonly Claim[]): boolean =>
+  subject !== owner && claims.some((claim) => claim.role === 'app') && !claims.some((claim) => claim.role === 'collaborator');
+
 export interface LogoutClaims {
   iss: string;
   aud: string;
@@ -435,10 +441,11 @@ export interface LogoutClaims {
   koala_revoked_at: string;
   koala_why: RevokedBecause;
   koala_project?: string;
+  koala_app?: string;
   koala_left?: true;
 }
 
-export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string; at: string; why: RevokedBecause; projectId?: string | undefined; left?: true | undefined }, now: number): LogoutClaims => ({
+export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string; at: string; why: RevokedBecause; projectId?: string | undefined; appId?: string | undefined; left?: true | undefined }, now: number): LogoutClaims => ({
   iss: issuer,
   aud: clientId,
   sub: revoked.subject,
@@ -449,6 +456,7 @@ export const logoutClaims = (issuer: string, clientId: string, revoked: { subjec
   koala_revoked_at: revoked.at,
   koala_why: revoked.why,
   ...(revoked.projectId ? { koala_project: revoked.projectId } : {}),
+  ...(revoked.appId ? { koala_app: revoked.appId } : {}),
   ...(revoked.left ? { koala_left: true as const } : {}),
 });
 

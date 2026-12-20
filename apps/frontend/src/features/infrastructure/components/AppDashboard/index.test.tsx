@@ -7,6 +7,7 @@ import * as deploymentsApi from '../../api/deployments';
 import * as modelsApi from '../../../models/api';
 import type { Deployment } from '../../types/deployment';
 import { TOOL_CALL_PARSERS } from '../../../../test/tool-call-parsers';
+import { useShellStore } from '../../../platform';
 
 vi.mock('../../api/deployments', async (importOriginal) => ({
   ...(await importOriginal<typeof deploymentsApi>()),
@@ -21,6 +22,10 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
     { id: 'odoo', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: true, strategies: ['native'], pinned: 'Odoo 20.0' } },
     { id: 'radiance', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: false, strategies: ['native'], gpuOnly: true, pinned: 'Radiance 2.10.0' } },
   ], isLoading: false })),
+}));
+vi.mock('../../../projects', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../projects')>()),
+  AppPeople: ({ app, name }: { app: string; name: string }) => <p data-testid="app-people-of">{app} {name}</p>,
 }));
 vi.mock('../../../models/api', async (importOriginal) => ({
   ...(await importOriginal<typeof modelsApi>()),
@@ -71,6 +76,22 @@ describe('the dashboard', () => {
     screen.getByLabelText('Close dashboard').click();
     expect(onClose).toHaveBeenCalled();
   });
+});
+
+describe('the app\'s People', () => {
+  const exposed = deployment({ isExposedLocally: true, localExposureUrl: 'http://books.localhost' });
+
+  it('offers whoever may manage people the app\'s own People, under its access', () => {
+    useShellStore.setState({ user: { id: 'ann', email: 'ann@example.com', permissions: { 'manage-people': true } } as never });
+    setup(exposed);
+    expect(screen.getByTestId('app-people-of').textContent).toBe('d1 odoo-prod');
+  })
+
+  it('offers no one else the app\'s People', () => {
+    useShellStore.setState({ user: { id: 'bo', email: 'bo@example.com', permissions: { 'manage-people': false } } as never });
+    setup(exposed);
+    expect(screen.queryByTestId('app-people-of')).toBeNull();
+  })
 });
 
 describe('the tabs', () => {

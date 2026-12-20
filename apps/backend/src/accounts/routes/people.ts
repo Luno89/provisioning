@@ -40,7 +40,12 @@ export function peopleRouter(deps: PeopleRouterDeps): Router {
   }));
 
   router.delete('/projects/:instanceId/:projectId', asyncRoute(async (req, res) => {
-    const left = await deps.people.leave(userOf(req).id, String(req.params.instanceId ?? ''), String(req.params.projectId ?? ''));
+    const left = await deps.people.leave(userOf(req).id, String(req.params.instanceId ?? ''), { kind: 'project', id: String(req.params.projectId ?? '') });
+    return left.ok ? res.json(left.value) : res.status(left.status).json({ error: left.error });
+  }));
+
+  router.delete('/apps/:instanceId/:app', asyncRoute(async (req, res) => {
+    const left = await deps.people.leave(userOf(req).id, String(req.params.instanceId ?? ''), { kind: 'app', id: String(req.params.app ?? '') });
     return left.ok ? res.json(left.value) : res.status(left.status).json({ error: left.error });
   }));
 

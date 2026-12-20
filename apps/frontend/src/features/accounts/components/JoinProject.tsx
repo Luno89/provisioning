@@ -3,7 +3,7 @@ import { Loader2, Users } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { getInvitation, joinKeys, joinProject } from '../api'
 import { forgetJoin, rememberJoin } from '../lib/pending-join'
-import type { Invitation } from '../types'
+import type { Invitation, Joined } from '../types'
 import { openProjectUrl } from '../lib/open-project'
 
 const ENDED: Readonly<Record<Exclude<Invitation['state'], 'open'>, string>> = {
@@ -16,6 +16,14 @@ const ENDED: Readonly<Record<Exclude<Invitation['state'], 'open'>, string>> = {
 const sameAddress = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase()
 
 const button = 'rounded-md border border-[var(--bark-600)] px-3 py-1.5 text-[13px] text-slate-200 hover:bg-[var(--bark-700)] disabled:opacity-50'
+
+const opening = 'inline-block rounded-md bg-[var(--leaf-stem)] px-3 py-1.5 text-[13px] font-medium text-white'
+
+function Opened({ joined }: { joined: Joined }) {
+  if ('projectId' in joined) return <a href={openProjectUrl(joined.projectId)} className={opening}>Open {joined.projectName}</a>
+  if (joined.address) return <a href={joined.address} className={opening}>Open {joined.appName}</a>
+  return <p className="text-[13px] text-slate-300">{joined.appName} has no address yet; it opens from your home page once its owner exposes it.</p>
+}
 
 type JoinViewer =
   | { user: null; onSignIn: () => void }
@@ -32,13 +40,17 @@ export function JoinProject(props: { code: string } & JoinViewer) {
     const invited = invitation.data
     const intro = (
       <div className="space-y-1">
-        <p className="flex items-center justify-center gap-2 text-lg font-semibold text-slate-100"><Users size={18} className="text-[var(--leaf)]" /> Join {invited.projectName}</p>
-        <p className="text-[13px] text-slate-400">{invited.inviterEmail} invited {invited.email} to work on it with them.</p>
+        <p className="flex items-center justify-center gap-2 text-lg font-semibold text-slate-100">
+          <Users size={18} className="text-[var(--leaf)]" /> {'appName' in invited ? `Open ${invited.appName}` : `Join ${invited.projectName}`}
+        </p>
+        <p className="text-[13px] text-slate-400">
+          {'appName' in invited ? `${invited.inviterEmail} shared it with ${invited.email}.` : `${invited.inviterEmail} invited ${invited.email} to work on it with them.`}
+        </p>
       </div>
     )
     const spentOnTheirAccount = invited.state === 'used' && user !== null && sameAddress(invited.email, user.email)
     if (invited.state !== 'open' && !spentOnTheirAccount) return <>{intro}<p role="alert" className="text-[13px] text-amber-200">{ENDED[invited.state]}</p></>
-    if (join.data) return <>{intro}<a href={openProjectUrl(join.data.projectId)} className="inline-block rounded-md bg-[var(--leaf-stem)] px-3 py-1.5 text-[13px] font-medium text-white">Open {join.data.projectName}</a></>
+    if (join.data) return <>{intro}<Opened joined={join.data} /></>
     if (props.user === null) {
       const { onSignIn } = props
       return (
@@ -60,7 +72,7 @@ export function JoinProject(props: { code: string } & JoinViewer) {
     return (
       <>
         {intro}
-        <button type="button" className={button} disabled={join.isPending} onClick={() => join.mutate()}>{join.isPending ? 'Joining…' : 'Join'}</button>
+        <button type="button" className={button} disabled={join.isPending} onClick={() => join.mutate()}>{join.isPending ? 'Joining…' : 'appName' in invited ? 'Take it' : 'Join'}</button>
         {join.isError && <p role="alert" className="text-[13px] text-rose-300">{errorMessage(join.error)}</p>}
       </>
     )

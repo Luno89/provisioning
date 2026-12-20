@@ -1,15 +1,16 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute, authorize, principalFrom, type Database } from '../../platform/index.js';
+import { asyncRoute, authorize, fieldsOf, principalFrom, type Database } from '../../platform/index.js';
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 
 export interface KoalaPeopleRouterDeps {
   db: Pick<Database, 'projects'>;
-  people: Pick<ProjectPeopleAtRoot, 'everyone' | 'removeEverywhere'> | undefined;
+  people: Pick<ProjectPeopleAtRoot, 'everyone' | 'removeEverywhere' | 'shareApp' | 'setAppRole' | 'removeFromApp' | 'withdrawAppInvite'> | undefined;
 }
 
 interface Everyone {
   people: { projects: { projectId: string; name: string }[] }[];
-  invites: { projectId: string; projectName: string }[];
+  invites: ({ projectId: string; projectName: string } | { app: string })[];
+  apps: unknown[];
 }
 
 const NO_ROOT = 'Only a Koala signed in through root has people on it';
@@ -40,8 +41,9 @@ export function koalaPeopleRouter(deps: KoalaPeopleRouterDeps): Router {
     if (!listed.ok) return answered(res, listed);
     const names = new Map((await deps.db.projects.getProjects()).filter((project) => !project.removal).map((project) => [project.id, project.name]));
     return res.json({
+      ...listed.value,
       people: listed.value.people.map((person) => ({ ...person, projects: person.projects.map((project) => ({ ...project, name: names.get(project.projectId) ?? project.name })) })),
-      invites: listed.value.invites.map((invite) => ({ ...invite, projectName: names.get(invite.projectId) ?? invite.projectName })),
+      invites: listed.value.invites.map((invite) => ('projectId' in invite ? { ...invite, projectName: names.get(invite.projectId) ?? invite.projectName } : invite)),
     });
   }));
 
@@ -49,6 +51,32 @@ export function koalaPeopleRouter(deps: KoalaPeopleRouterDeps): Router {
     const people = owners(req, res);
     if (!people) return undefined;
     return answered(res, await people.removeEverywhere(String(req.params.personId ?? '')));
+  }));
+
+  router.post('/apps/:app', asyncRoute(async (req, res) => {
+    const people = owners(req, res);
+    if (!people) return undefined;
+    const { email, as } = fieldsOf(req.body);
+    const shared = await people.shareApp(String(req.params.app ?? ''), email, as);
+    return shared.ok ? res.status(201).json(shared.value) : answered(res, shared);
+  }));
+
+  router.put('/apps/:app/:personId', asyncRoute(async (req, res) => {
+    const people = owners(req, res);
+    if (!people) return undefined;
+    return answered(res, await people.setAppRole(String(req.params.app ?? ''), String(req.params.personId ?? ''), fieldsOf(req.body).as));
+  }));
+
+  router.delete('/apps/:app/invites/:inviteId', asyncRoute(async (req, res) => {
+    const people = owners(req, res);
+    if (!people) return undefined;
+    return answered(res, await people.withdrawAppInvite(String(req.params.app ?? ''), String(req.params.inviteId ?? '')));
+  }));
+
+  router.delete('/apps/:app/:personId', asyncRoute(async (req, res) => {
+    const people = owners(req, res);
+    if (!people) return undefined;
+    return answered(res, await people.removeFromApp(String(req.params.app ?? ''), String(req.params.personId ?? '')));
   }));
 
   return router;

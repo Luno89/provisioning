@@ -72,7 +72,16 @@ describe('the launcher at root', () => {
     vi.mocked(accountsApi.listProjectsOn).mockResolvedValue(nothing)
     fireEvent.click(screen.getByRole('button', { name: 'Leave Shop' }))
     await vi.waitFor(() => expect(screen.queryByRole('link', { name: 'Open Shop' })).toBeNull())
-    expect(accountsApi.leaveShare).toHaveBeenLastCalledWith('inst-ann', 'p1')
+    expect(accountsApi.leaveShare).toHaveBeenLastCalledWith('inst-ann', { kind: 'project', id: 'p1' })
+  })
+
+  it('lets the person leave an app shared with them on its own, and offers no leaving of an app that comes with a project', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [shop], apps: [odoo, { ...odoo, app: 'wp-1', name: 'Shop site', projectId: 'p1' }] })
+    vi.mocked(accountsApi.leaveShare).mockResolvedValueOnce(undefined)
+    renderLauncher()
+    fireEvent.click(await screen.findByRole('button', { name: 'Leave Shop Odoo' }))
+    await vi.waitFor(() => expect(accountsApi.leaveShare).toHaveBeenLastCalledWith('inst-ann', { kind: 'app', id: 'odoo-1' }))
+    expect(screen.queryByRole('button', { name: 'Leave Shop site' })).toBeNull()
   })
 
   it('shows nothing when nothing is shared with the person', async () => {

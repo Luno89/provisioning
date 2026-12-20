@@ -8,6 +8,7 @@ export interface LogoutDelivery {
   revokedAt: string;
   why: RevokedBecause;
   projectId?: string | undefined;
+  appId?: string | undefined;
   left?: true | undefined;
   attempts?: number | undefined;
   lastError?: string | undefined;

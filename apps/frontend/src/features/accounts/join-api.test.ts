@@ -24,8 +24,10 @@ describe('joining a project at root, asked about by an invite code whatever it c
     expect(get).toHaveBeenCalledWith('/people/projects')
   })
 
-  it('leaves a project by the Koala and project it names, whatever their ids carry', async () => {
-    expect(await leaveShare(AWKWARD_ID, AWKWARD_ID)).toBeUndefined()
-    expect(del).toHaveBeenCalledWith(`/people/projects/${AWKWARD_SEGMENT}/${AWKWARD_SEGMENT}`)
+  it('leaves a project or an app by the Koala and the thing it names, whatever their ids carry', async () => {
+    expect(await leaveShare(AWKWARD_ID, { kind: 'project', id: AWKWARD_ID })).toBeUndefined()
+    expect(del).toHaveBeenLastCalledWith(`/people/projects/${AWKWARD_SEGMENT}/${AWKWARD_SEGMENT}`)
+    expect(await leaveShare(AWKWARD_ID, { kind: 'app', id: AWKWARD_ID })).toBeUndefined()
+    expect(del).toHaveBeenLastCalledWith(`/people/apps/${AWKWARD_SEGMENT}/${AWKWARD_SEGMENT}`)
   })
 })

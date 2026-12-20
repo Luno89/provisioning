@@ -126,27 +126,30 @@ export interface SessionListed {
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
- * Authority: `Invitation` and `Joined` in apps/backend/src/accounts/services/People.ts and the `projects` and `apps` that
- * GET /api/people/projects answers in apps/backend/src/accounts/routes/people.ts; join.integration.test.ts holds them equal.
+ * Authority: `Invitation` and `Joined` in apps/backend/src/accounts/services/People.ts, `SharedThing` in
+ * apps/backend/src/platform/lib/types.ts, and the `projects` and `apps` that GET /api/people/projects answers in
+ * apps/backend/src/accounts/routes/people.ts; join.integration.test.ts holds them equal.
  */
-export interface Invitation {
-  projectName: string
+export type Invitation = ({ projectName: string } | { appName: string }) & {
   inviterEmail: string
   email: string
   state: 'open' | 'used' | 'expired' | 'withdrawn' | 'hub'
 }
 
-export interface Joined {
-  instanceId: string
-  projectId: string
-  projectName: string
+export type Joined =
+  | { instanceId: string; projectId: string; projectName: string }
+  | { instanceId: string; app: string; appName: string; address?: string }
+
+export interface SharedThing {
+  kind: 'project' | 'app'
+  id: string
 }
 
 export type KoalaStanding = { open: true } | { open: false; offlineSince?: string }
 
 export type ProjectOn = { instanceId: string; projectId: string; name: string; ownerEmail: string } & KoalaStanding
 
-export type AppOn = { instanceId: string; app: string; name: string; address?: string | undefined; ownerEmail: string } & KoalaStanding
+export type AppOn = { instanceId: string; app: string; name: string; address?: string | undefined; ownerEmail: string; projectId?: string | undefined } & KoalaStanding
 
 export interface SharedWithYou {
   projects: ProjectOn[]

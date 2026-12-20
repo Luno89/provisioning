@@ -1,5 +1,5 @@
 import { api } from '../../api/client'
-import type { Invitation, Joined, SharedWithYou } from './types'
+import type { Invitation, Joined, SharedThing, SharedWithYou } from './types'
 import { apiPath } from '@koala/engine-core/url-path'
 import type { SessionListed, Invite, MintedInvite, MyRemovalProgress, PasswordReset, PersonEntry, ProjectInviteLimits, ProjectInvitePerson, Proof, RemovalPreview, RemovalStarted, RemovalState, TwoFactorChange, TwoFactorSaved } from './types'
 
@@ -88,5 +88,5 @@ export const joinProject = (code: string): Promise<Joined> =>
 export const listProjectsOn = (): Promise<SharedWithYou> =>
   api.get<SharedWithYou>('/people/projects').then((r) => r.data)
 
-export const leaveShare = (instanceId: string, projectId: string): Promise<void> =>
-  api.delete(apiPath`/people/projects/${instanceId}/${projectId}`).then(() => undefined)
+export const leaveShare = (instanceId: string, thing: SharedThing): Promise<void> =>
+  api.delete(thing.kind === 'project' ? apiPath`/people/projects/${instanceId}/${thing.id}` : apiPath`/people/apps/${instanceId}/${thing.id}`).then(() => undefined)

@@ -2,10 +2,11 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../../../api/client'
 import { useSocketEvent } from '../../platform'
-import { getProjectRoles, inviteToProject, listKoalaPeople, peopleKeys, PROJECT_PEOPLE_CHANGED, removeFromKoala, removeFromProject, setPersonRole, withdrawInvite, type KoalaPeopleList, type ProjectShare } from '../api/people'
+import { getProjectRoles, inviteToProject, listKoalaPeople, peopleKeys, PROJECT_PEOPLE_CHANGED, removeFromKoala, removeFromProject, setPersonRole, withdrawInvite, type AppOfPerson, type KoalaPeopleList, type ProjectShare } from '../api/people'
 import { listProjects, projectKeys } from '../api/projects'
 import { ownTouches } from '../lib/project-roles'
 import { InviteForm, RoleSelect } from './Settings/PersonRole'
+import { OnApp, ShareRow, WaitingInvite } from './AppShare'
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -19,23 +20,20 @@ function OnProject({ person, project, onChanged }: { person: Person; project: Pe
   const roles = useQuery({ queryKey: peopleKeys.roles(project.projectId), queryFn: () => getProjectRoles(project.projectId) })
   const give = useMutation({ mutationFn: (share: ProjectShare) => setPersonRole(project.projectId, person.personId, share), onSettled: onChanged })
   const remove = useMutation({ mutationFn: () => removeFromProject(project.projectId, person.personId), onSettled: onChanged })
-  const failed = roles.error ?? give.error ?? remove.error
   return (
-    <li className="flex flex-wrap items-center gap-2">
-      <span className="text-slate-200">{project.name}</span>
+    <ShareRow name={project.name} joinedAt={project.joinedAt} removeLabel={`Remove ${person.email} from ${project.name}`} removing={remove.isPending} onRemove={() => remove.mutate()} failed={roles.error ?? give.error ?? remove.error}>
       {roles.data && <RoleSelect label={`Role of ${person.email} on ${project.name}`} roles={roles.data} share={project} disabled={give.isPending} onPick={(share) => give.mutate(share)} />}
       {ownTouches(project) && <span className="text-slate-500">{ownTouches(project)}</span>}
-      <span className="text-slate-500">joined {when(project.joinedAt)}</span>
-      <button type="button" className={`ml-auto ${rowButton}`} aria-label={`Remove ${person.email} from ${project.name}`} disabled={remove.isPending} onClick={() => remove.mutate()}>Remove</button>
-      {failed && <p role="alert" className="w-full text-[11px] text-rose-300">{errorMessage(failed)}</p>}
-    </li>
+    </ShareRow>
   )
 }
 
-function PersonRow({ person, onChanged }: { person: Person; onChanged: () => void }) {
+function PersonRow({ person, shareable, onChanged }: { person: Person; shareable: KoalaPeopleList['apps']; onChanged: () => void }) {
   const [confirming, setConfirming] = useState(false)
   const everywhere = useMutation({ mutationFn: () => removeFromKoala(person.personId), onSettled: onChanged })
-  const names = andList(person.projects.map((project) => project.name))
+  const ownApps = person.apps.filter((app): app is Extract<AppOfPerson, { joinedAt: string }> => 'joinedAt' in app)
+  const withProjects = person.apps.filter((app) => 'projectId' in app)
+  const names = andList([...person.projects.map((project) => project.name), ...ownApps.map((app) => app.name)])
   return (
     <div role="group" aria-label={person.email} className="space-y-1 rounded-md border border-[var(--bark-700)] p-2">
       <div className="flex items-center gap-2">
@@ -50,10 +48,13 @@ function PersonRow({ person, onChanged }: { person: Person; onChanged: () => voi
       )}
       <ul className="space-y-1">
         {person.projects.map((project) => <OnProject key={project.projectId} person={person} project={project} onChanged={onChanged} />)}
+        {ownApps.map((app) => (
+          <OnApp key={app.app} email={person.email} personId={person.personId} held={app} shareable={shareable.find((one) => one.app === app.app)} onChanged={onChanged} />
+        ))}
       </ul>
-      {person.apps.length > 0 && (
+      {withProjects.length > 0 && (
         <ul className="space-y-0.5 text-[11px] text-slate-400">
-          {person.apps.map((app) => <li key={app.app}>{app.name}: {app.as}</li>)}
+          {withProjects.map((app) => <li key={app.app}>{app.name}: {app.as}</li>)}
         </ul>
       )}
       {everywhere.isError && <p role="alert" className="text-[11px] text-rose-300">{errorMessage(everywhere.error)}</p>}
@@ -80,10 +81,12 @@ export function KoalaPeople() {
       {everyone.data && everyone.data.people.length === 0 && everyone.data.invites.length === 0 && (
         <p className="text-sm text-slate-400">Nothing on this Koala is shared with anyone yet.</p>
       )}
-      {everyone.data?.people.map((person) => <PersonRow key={person.personId} person={person} onChanged={reread} />)}
+      {everyone.data?.people.map((person) => <PersonRow key={person.personId} person={person} shareable={everyone.data.apps} onChanged={reread} />)}
       {everyone.data && everyone.data.invites.length > 0 && (
         <ul className="space-y-1 text-[12px]">
-          {everyone.data.invites.map((waiting) => (
+          {everyone.data.invites.map((waiting) => 'app' in waiting ? (
+            <WaitingInvite key={waiting.id} invite={waiting} said={`invited to ${waiting.appName} as ${waiting.as}`} onChanged={reread} />
+          ) : (
             <li key={waiting.id} className="flex items-center gap-2">
               <span className="text-slate-200">{waiting.email}</span>
               <span className="text-slate-500">invited to {waiting.projectName}, waiting, expires {when(waiting.expiresAt)}</span>

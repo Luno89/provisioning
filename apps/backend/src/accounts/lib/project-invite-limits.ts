@@ -1,6 +1,6 @@
 import { inviteExpired } from '../../platform/lib/invite-codes.js';
 import type { InviteMetadata } from '../../platform/index.js';
-import { collaboratorInviteOf } from './project-people.js';
+import { sharedInviteOf } from './project-people.js';
 
 export interface InviteLimits {
   accounts: number;
@@ -18,13 +18,15 @@ export const limitsProblem = (input: { accounts?: unknown; perHour?: unknown }):
   return undefined;
 };
 
+const sharing = (invite: InviteMetadata): boolean => invite.project !== undefined || invite.app !== undefined;
+
 const counts = (invite: InviteMetadata, now: Date): boolean => {
   if (invite.usedBy) return invite.makesAccount === true;
-  return collaboratorInviteOf(invite) !== undefined && !invite.withdrawnAt && !inviteExpired(invite, now);
+  return sharedInviteOf(invite) !== undefined && !invite.withdrawnAt && !inviteExpired(invite, now);
 };
 
 export function accountsMadeBy(invites: readonly InviteMetadata[], inviterId: string, now: Date): number {
-  return invites.filter((invite) => invite.createdBy === inviterId && invite.project && counts(invite, now)).length;
+  return invites.filter((invite) => invite.createdBy === inviterId && sharing(invite) && counts(invite, now)).length;
 }
 
 export function projectInviteRefusal(
@@ -34,7 +36,7 @@ export function projectInviteRefusal(
   now: Date,
 ): string | undefined {
   if (inviter.operator) return undefined;
-  const sent = invites.filter((invite) => invite.createdBy === inviter.id && invite.project && now.getTime() - Date.parse(invite.createdAt) < HOUR_MS)
+  const sent = invites.filter((invite) => invite.createdBy === inviter.id && sharing(invite) && now.getTime() - Date.parse(invite.createdAt) < HOUR_MS)
     .map((invite) => Date.parse(invite.createdAt)).sort((a, b) => a - b);
   if (sent.length >= limits.perHour) {
     const minutes = Math.max(1, Math.ceil((sent[sent.length - limits.perHour]! + HOUR_MS - now.getTime()) / 60_000));

@@ -383,13 +383,41 @@ export function instancesRouter(deps: {
   router.delete('/projects/:projectId/invites/:inviteId', asyncRoute(async (req: Request, res: Response) => {
     const caller = await peopleCaller(req, res);
     if (!caller) return undefined;
-    return answer(res, await caller.people.withdraw(caller.instanceId, caller.projectId, String(req.params.inviteId ?? '')));
+    return answer(res, await caller.people.withdraw(caller.instanceId, { kind: 'project', id: caller.projectId }, String(req.params.inviteId ?? '')));
   }));
 
   router.delete('/projects/:projectId/people/:personId', asyncRoute(async (req: Request, res: Response) => {
     const caller = await peopleCaller(req, res);
     if (!caller) return undefined;
-    return answer(res, await caller.people.remove(caller.instanceId, caller.projectId, String(req.params.personId ?? '')));
+    return answer(res, await caller.people.remove(caller.instanceId, { kind: 'project', id: caller.projectId }, String(req.params.personId ?? '')));
+  }));
+
+  router.post('/apps/:app/people', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    const body = fieldsOf(req.body);
+    const sent = await caller.people.shareApp({ instanceId: caller.instanceId, ownerId: caller.ownerId, app: String(req.params.app ?? ''), email: body.email, ...(body.as === undefined ? {} : { as: body.as }) });
+    return sent.ok ? res.status(201).json(sent.value) : res.status(sent.status).json({ error: sent.error });
+  }));
+
+  router.put('/apps/:app/people/:personId', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    const { as } = fieldsOf(req.body);
+    if (typeof as !== 'string') return res.status(400).json({ error: 'send the person\'s role on the app as "as"' });
+    return answer(res, await caller.people.setAppRole(caller.instanceId, String(req.params.app ?? ''), String(req.params.personId ?? ''), as));
+  }));
+
+  router.delete('/apps/:app/people/:personId', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    return answer(res, await caller.people.remove(caller.instanceId, { kind: 'app', id: String(req.params.app ?? '') }, String(req.params.personId ?? '')));
+  }));
+
+  router.delete('/apps/:app/invites/:inviteId', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    return answer(res, await caller.people.withdraw(caller.instanceId, { kind: 'app', id: String(req.params.app ?? '') }, String(req.params.inviteId ?? '')));
   }));
 
   router.put('/projects/:projectId/people/:personId', asyncRoute(async (req: Request, res: Response) => {
@@ -404,14 +432,16 @@ export function instancesRouter(deps: {
   router.post('/projects/:projectId/deleted', asyncRoute(async (req: Request, res: Response) => {
     const caller = await peopleCaller(req, res);
     if (!caller) return undefined;
-    return answer(res, await caller.people.projectDeleted(caller.instanceId, caller.projectId));
+    return answer(res, await caller.people.deleted(caller.instanceId, { kind: 'project', id: caller.projectId }));
   }));
 
   router.delete('/app-clients/deployment/:deploymentId', asyncRoute(async (req: Request, res: Response) => {
     const caller = await appClientsCaller(req, res);
     if (!caller) return undefined;
     const { instanceId, appClients } = caller;
-    const deleted = await appClients.revokeDeploymentAppClients(instanceId, String(req.params.deploymentId ?? ''));
+    const deploymentId = String(req.params.deploymentId ?? '');
+    const deleted = await appClients.revokeDeploymentAppClients(instanceId, deploymentId);
+    if (deps.people) await deps.people.deleted(instanceId, { kind: 'app', id: deploymentId });
     return res.json({ deleted });
   }));
 

@@ -414,11 +414,30 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>, fromBe
       const store = await make();
       await store.saveInvite(collaboratorInvite('i1', 'code-1', 'bo@example.com'));
       await store.saveInvite(collaboratorInvite('i2', 'code-2', 'cy@example.com', { ...shop, projectId: 'p2' }));
-      expect(await store.withdrawInvite('i2', 'inst-ann', 'p1', '2026-12-18T10:00:00.000Z')).toBe(false);
-      expect(await store.withdrawInvite('i1', 'inst-ann', 'p1', '2026-12-18T10:00:00.000Z')).toBe(true);
-      expect(await store.withdrawInvite('i1', 'inst-ann', 'p1', '2026-12-18T10:01:00.000Z')).toBe(false);
+      expect(await store.withdrawInvite('i2', 'inst-ann', p1, '2026-12-18T10:00:00.000Z')).toBe(false);
+      expect(await store.withdrawInvite('i1', 'inst-ann', p1, '2026-12-18T10:00:00.000Z')).toBe(true);
+      expect(await store.withdrawInvite('i1', 'inst-ann', p1, '2026-12-18T10:01:00.000Z')).toBe(false);
       expect(await store.getInviteByCode('code-1')).toMatchObject({ withdrawnAt: '2026-12-18T10:00:00.000Z' });
       expect(await store.getInviteByCode('code-2')).not.toHaveProperty('withdrawnAt');
+    });
+
+    it('shares an app on its own with the role its invite names when the invite is spent, and withdraws only an invite still waiting for that app', async () => {
+      const store = await make();
+      const books = { instanceId: 'inst-ann', app: 'odoo-2', name: 'Books', as: 'user' };
+      const booksApp = { kind: 'app' as const, id: 'odoo-2' };
+      await store.saveInvite(invite('a1', 'code-a1', { createdBy: 'ann', email: 'bo@example.com', expiresAt: '2030-01-01T00:00:00.000Z', app: books }));
+      await store.saveInvite(invite('a2', 'code-a2', { createdBy: 'ann', email: 'cy@example.com', expiresAt: '2030-01-01T00:00:00.000Z', app: books }));
+      expect(await store.joinByInvite(inviteCodeHash('code-a1'), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+      expect(await store.shares({ instanceId: 'inst-ann', to: booksApp })).toEqual([
+        { id: 'inst-ann:app:odoo-2:bo', instanceId: 'inst-ann', to: { kind: 'app', id: 'odoo-2', name: 'Books' }, ownerId: 'ann', personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z', as: 'user' },
+      ]);
+      expect(await store.shares({ instanceId: 'inst-ann', to: p1 })).toEqual([]);
+      expect(await store.setShareRole({ instanceId: 'inst-ann', to: booksApp, personId: 'bo' }, { as: 'admin' })).toMatchObject({ as: 'admin' });
+      expect(await store.withdrawInvite('a2', 'inst-ann', p1, '2026-12-18T10:00:00.000Z')).toBe(false);
+      expect(await store.withdrawInvite('a2', 'inst-ann', { kind: 'app', id: 'odoo-3' }, '2026-12-18T10:00:00.000Z')).toBe(false);
+      expect(await store.withdrawInvite('a2', 'inst-ann', booksApp, '2026-12-18T10:00:00.000Z')).toBe(true);
+      expect(await store.getInviteByCode('code-a2')).toMatchObject({ withdrawnAt: '2026-12-18T10:00:00.000Z' });
+      expect((await store.removeSharesTo('inst-ann', booksApp)).map((share) => share.id)).toEqual(['inst-ann:app:odoo-2:bo']);
     });
 
     it('removes one share, everything one person holds on one Koala, or everyone from a deleted project, saying what it removed', async () => {
