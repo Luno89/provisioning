@@ -45,6 +45,7 @@ vi.mock('../../checks/api', async (orig) => ({
   ...(await orig<typeof import('../../checks/api')>()),
   getBench: vi.fn(async () => ({ settings: { enabled: false, idleMinutes: 15, fullEveryHours: 24 }, state: { benched: {} } })),
 }))
+vi.mock('../../models/api', async (orig) => (await import('../../../test/mocked-module')).withResolved(orig as () => Promise<typeof import('../../models/api')>, { getModelTraffic: [] }))
 vi.mock('../api/provisioning', async (orig) => ({
   ...(await orig<typeof provisioningApi>()),
   getProvisioning: vi.fn(async () => ({ setups: [{ id: 'provision-machine-koala~1', target: { kind: 'koala', clusterId: 'machine-koala' }, revision: 4, reason: 'revision', state: 'up', pieces: [], startedAt: '2026-11-18T10:00:00.000Z', endedAt: '2026-11-18T10:20:00.000Z' }], can: ['set-up-again'] })),

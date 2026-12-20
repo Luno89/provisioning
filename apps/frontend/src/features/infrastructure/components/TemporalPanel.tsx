@@ -4,6 +4,8 @@ import {
   type WorkflowScope, type WorkflowSummary,
 } from '../api/temporal';
 import { errorMessage } from '../../../api/client';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 import { useCan, useShellStore } from '../../platform';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Activity, CheckCircle, XCircle, Timer, Loader2, ChevronDown, ChevronUp, Server, Hash, Play, Ban } from 'lucide-react';
@@ -115,31 +117,39 @@ export default function TemporalPanel() {
   const [scope, setScope] = useState<WorkflowScope | undefined>(undefined);
   const [expandedWf, setExpandedWf] = useState<string | null>(null);
 
-  const { data: status } = useQuery({
+  const statusRead = useQuery({
     queryKey: temporalKeys.status(),
     queryFn: getTemporalStatus,
     refetchInterval: 10000,
   });
+  const status = statusRead.data;
+  const statusUnread = unreadOf({ 'Temporal connection': statusRead });
 
-  const { data: counts } = useQuery({
+  const countsRead = useQuery({
     queryKey: temporalKeys.workflowCount(scope),
     queryFn: () => getWorkflowCount(scope),
     placeholderData: keepPreviousData,
     refetchInterval: 5000,
   });
+  const counts = countsRead.data;
+  const countsUnread = unreadOf({ 'workflow counts': countsRead });
 
-  const { data: workflowsData, isLoading, error: listError } = useQuery({
+  const workflowsRead = useQuery({
     queryKey: temporalKeys.workflows(scope),
     queryFn: () => listWorkflows(50, scope),
     placeholderData: keepPreviousData,
     refetchInterval: 5000,
   });
+  const { data: workflowsData, isLoading, error: listError } = workflowsRead;
+  const workflowsUnread = unreadOf({ workflows: workflowsRead });
 
-  const { data: wfDetail, isFetching: detailLoading } = useQuery({
+  const detailRead = useQuery({
     queryKey: temporalKeys.workflow(expandedWf ?? ''),
     queryFn: () => (expandedWf ? getWorkflow(expandedWf) : null),
     enabled: !!expandedWf,
   });
+  const { data: wfDetail, isFetching: detailLoading } = detailRead;
+  const detailUnread = unreadOf({ 'workflow details': detailRead });
 
   const workflows: WorkflowSummary[] = workflowsData?.workflows ?? [];
   const canSeeAll = useCan()('see-all-work');
@@ -202,10 +212,12 @@ export default function TemporalPanel() {
               ))}
             </div>
           )}
-          <div className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium ${status?.connected ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
-            <div className={`w-2.5 h-2.5 rounded-full ${status?.connected ? 'bg-green-500' : 'bg-red-500'}`} />
-            {status?.connected ? 'Connected' : 'Disconnected'}
-          </div>
+          {statusUnread ? <ReadFailed unread={statusUnread} /> : status && (
+            <div className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium ${status.connected ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
+              <div className={`w-2.5 h-2.5 rounded-full ${status.connected ? 'bg-green-500' : 'bg-red-500'}`} />
+              {status.connected ? 'Connected' : 'Disconnected'}
+            </div>
+          )}
           {status && !status.connected && (
             <div className="px-4 py-2 rounded-xl text-xs text-red-400 bg-red-500/10">{status.reason}</div>
           )}
@@ -217,7 +229,7 @@ export default function TemporalPanel() {
         </div>
       </header>
 
-      <div className="grid grid-cols-5 gap-4 mb-8">
+      {countsUnread ? <ReadFailed unread={countsUnread} className="mb-8" /> : <div className="grid grid-cols-5 gap-4 mb-8">
         {summaryCards.map(card => (
           <div key={card.label} className="bg-slate-800 rounded-2xl border border-slate-700 p-5">
             <div className="flex items-center gap-3 mb-3">
@@ -229,7 +241,7 @@ export default function TemporalPanel() {
             <div className="text-3xl font-bold">{card.value}</div>
           </div>
         ))}
-      </div>
+      </div>}
 
       <div className="bg-slate-800 rounded-2xl border border-slate-700 overflow-hidden">
         <div className="p-5 border-b border-slate-700 flex justify-between items-center">
@@ -240,11 +252,8 @@ export default function TemporalPanel() {
 
         {isLoading ? (
           <div className="flex items-center justify-center py-16"><Loader2 className="animate-spin text-slate-600" size={32} /></div>
-        ) : listError && workflows.length === 0 ? (
-          <div className="text-center py-16 text-red-400">
-            <p className="font-medium mb-1">The workflows could not be read</p>
-            <p className="text-xs">{errorMessage(listError)}</p>
-          </div>
+        ) : workflowsUnread ? (
+          <ReadFailed unread={workflowsUnread} className="justify-center py-16" />
         ) : workflows.length === 0 ? (
           <div className="text-center py-16 text-slate-500">
             <Activity size={40} className="mx-auto mb-3 opacity-30" />
@@ -305,9 +314,9 @@ export default function TemporalPanel() {
                             {(canSeeAll || (me !== undefined && wfDetail.owner === me)) && wfDetail.status === 'RUNNING' && <CancelWorkflow key={wfDetail.workflowId} workflowId={wfDetail.workflowId} />}
                           </div>
                         </div>
-                      ) : (
-                        <p className="text-xs text-slate-500">Could not load workflow details.</p>
-                      )}
+                      ) : detailUnread ? (
+                        <ReadFailed unread={detailUnread} />
+                      ) : null}
                     </div>
                   )}
                 </div>

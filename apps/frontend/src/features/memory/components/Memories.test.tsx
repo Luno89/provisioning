@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { MemoryItem } from '../types'
 import Memories from './Memories'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
@@ -23,11 +24,13 @@ vi.mock('../../models/api', async () => {
       { id: 'tabby', name: 'Tabby', source: 'deployment', model: 'qwen/q' },
       { id: 'or-1', name: 'Catalogue', source: 'endpoint', model: 'never/used' },
     ]),
-    getDefaultModel: vi.fn(async () => ({ defaultModelId: null, globalModelOverride: false })),
   }
 })
+vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get'))
 
 const { listMemories, createMemory, updateMemory } = await import('../api')
+const { listModels } = await import('../../models/api')
+const { api } = await import('../../../api/client')
 
 const memory = (id: string, title: string, model?: string): MemoryItem => ({
   id, ownerId: 'u', category: 'lessons_learned', scope: 'global', status: 'active', title, text: `${title} text`, createdAt: 'a', updatedAt: 'a', ...(model ? { model } : {}),
@@ -40,7 +43,30 @@ const show = () => {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(api.get).mockResolvedValue({ data: { defaultModelId: null, globalModelOverride: false } })
   vi.mocked(listMemories).mockResolvedValue([memory('m1', 'Quote arguments', 'qwen/q'), memory('m2', 'Old habit', 'old/m'), memory('m3', 'Repo layout')])
+})
+
+describe('what the memories page could not read', () => {
+  it('says it could not read the memories rather than that none are found, and lists them once Try again reads them', async () => {
+    vi.mocked(listMemories).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    show()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByText('No memory items found in this filter.')).toBeNull()
+    await saysItCouldNotRead('memories', 'Request failed with status code 502', () => screen.findByText('Quote arguments'))
+  })
+
+  it('says it could not read the models rather than offering fewer to pick, and offers them once Try again reads them', async () => {
+    vi.mocked(listModels).mockRejectedValueOnce(new Error('Request failed with status code 503'))
+    show()
+    await saysItCouldNotRead('models', 'Request failed with status code 503', () => screen.findAllByRole('option', { name: 'What qwen/q recalls' }))
+  })
+
+  it('says it could not read the default model rather than leaving it out of the models to pick', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show()
+    await saysItCouldNotRead('default model', 'Request failed with status code 500', () => screen.findAllByRole('option', { name: 'What qwen/q recalls' }))
+  })
 })
 
 describe('memories by where they were learned', () => {

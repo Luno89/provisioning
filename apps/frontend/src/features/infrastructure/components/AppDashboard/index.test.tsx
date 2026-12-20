@@ -393,6 +393,16 @@ describe('TabbyAPI\'s memory', () => {
     expect(screen.getByText('Koala could not read how big org/model is from Hugging Face (it answered 503), so it cannot size the memory it needs.')).toBeInTheDocument();
   });
 
+  it('says it could not read the memory plan, with Try again, rather than offering only an example to type', async () => {
+    const refetch = vi.fn(async () => undefined);
+    vi.mocked(deploymentsApi.useResourcePlan).mockReturnValue({ data: undefined, isError: true, error: new Error('Request failed with status code 502'), refetch } as never);
+    const { user } = setup(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' } as Partial<Deployment>), 'storage');
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its memory plan: Request failed with status code 502');
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
   it('says the plan was not checked against the machine when the machine has not said how much memory it has', () => {
     const unbudgeted = 'desk has not said how much memory it has, so whether this fits there is not checked: its agent is from before machines reported their size, or it has not connected since. Once it connects with a current agent, it says.';
     vi.mocked(deploymentsApi.useResourcePlan).mockReturnValue({ data: { applicable: true, memoryLimit: '17G', shmSize: '5Gi', cpuLimit: '10', basis: '3.7 GiB of weights', unbudgeted } } as never);

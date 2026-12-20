@@ -8,6 +8,8 @@ import {
 } from '../api';
 import { listModels, providerKeys, useDefaultModel } from '../../models';
 import { useCan } from '../../platform';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 import { ANY_MODEL, EVERY_MODEL, matchesModel, modelChoices, modelLine } from '../lib/memory-models';
 import { ANY_SOURCE, fromOutside, matchesSource, sourceChoices, sourcesLine } from '../lib/memory-sources';
 import type { MemoryCategory, MemoryItem, MemoryScope } from '../types';
@@ -35,13 +37,17 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
   const [modelFilter, setModelFilter] = useState<string>(ANY_MODEL);
   const [sourceFilter, setSourceFilter] = useState<string>(ANY_SOURCE);
 
-  const { data: memories, isLoading } = useQuery({
+  const memoriesRead = useQuery({
     queryKey: memoryKeys.list(),
     queryFn: listMemories,
   });
+  const { data: memories, isLoading } = memoriesRead;
 
-  const { data: providers } = useQuery({ queryKey: providerKeys.list(), queryFn: listModels });
-  const { data: defaultModel } = useDefaultModel(true);
+  const providersRead = useQuery({ queryKey: providerKeys.list(), queryFn: listModels });
+  const providers = providersRead.data;
+  const defaultRead = useDefaultModel(true);
+  const defaultModel = defaultRead.data;
+  const unread = unreadOf({ memories: memoriesRead, models: providersRead, 'default model': defaultRead });
   const models = modelChoices(memories ?? [], providers ?? [], defaultModel?.defaultModelId);
 
   const operator = useCan()('administer');
@@ -135,6 +141,7 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
         </button>
       </div>
 
+      {unread ? <ReadFailed unread={unread} /> : <>
       <div className="flex items-center gap-1 bg-[var(--bark-900)] p-1 rounded-lg border border-[var(--bark-600)]">
         {[
           { id: 'all', label: 'All Active' },
@@ -495,6 +502,7 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
           })}
         </div>
       )}
+      </>}
     </div>
   );
 }
