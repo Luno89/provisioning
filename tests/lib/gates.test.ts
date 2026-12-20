@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { hotfixFromRecord, newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
-import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
+import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, pinnedSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
@@ -199,13 +199,17 @@ describe('the key a release is signed with', () => {
   const publicKey = 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk= someone@box\n';
 
   it('is one the release before it trusts, whatever its comment says', () => {
-    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', '# who signs releases\nkoala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk= release key\n')).toBeUndefined();
+    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', '# who signs releases\nkoala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk= release key\n', '')).toBeUndefined();
   });
 
-  it('is refused before the suites run when it is missing or the release before it does not trust it', () => {
-    expect(signingKeyProblem(key, undefined, 'v2026.10.30', 'koala-release ssh-ed25519 AAAA')).toContain(`there is no release key at ${key}`);
-    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', undefined)).toContain(`is not in v2026.10.30's ${RELEASE_SIGNERS}`);
-    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', '# koala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk=\n')).toContain('A new key is trusted only through a release');
+  it('is trusted when verify-release.sh pins it, though the release before it does not name it', () => {
+    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', 'koala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIObarGAxlMDfBDgERS4QqqG0x32NMulymqMcMekO6B6D old\n', 'pinned namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk= pinned\n')).toBeUndefined();
+  });
+
+  it('is refused before the suites run when it is missing or neither the release before it nor verify-release.sh trusts it', () => {
+    expect(signingKeyProblem(key, undefined, 'v2026.10.30', 'koala-release ssh-ed25519 AAAA', '')).toContain(`there is no release key at ${key}`);
+    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', undefined, '')).toContain(`is not in v2026.10.30's ${RELEASE_SIGNERS}`);
+    expect(signingKeyProblem(key, publicKey, 'v2026.10.30', '# koala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk=\n', '# pinned ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk=\n')).toContain('nor pinned in scripts/root-node/verify-release.sh');
   });
 
   it('refuses to push a tag that does not verify, and names why', () => {
@@ -225,6 +229,13 @@ describe('the key a release is signed with', () => {
   it('is fingerprinted as ssh-keygen does', () => {
     expect(signerFingerprints('# a comment ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGs4bWFkZXVwLWtleS1mb3ItYS10ZXN0LW9ubHk=\nkoala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIObarGAxlMDfBDgERS4QqqG0x32NMulymqMcMekO6B6D release key\n'))
       .toEqual(['SHA256:KZVUsqr7MAHyZytVVIw9KgX8LJx2fVQHVvh/ctp6d+M']);
+  });
+
+  it('pins koala-release and koala-release-2 in verify-release.sh, the same keys install-root.sh pins', () => {
+    const verifier = readFileSync(new URL('../../scripts/root-node/verify-release.sh', import.meta.url), 'utf8');
+    const installer = readFileSync(new URL('../../scripts/root-node/install-root.sh', import.meta.url), 'utf8');
+    expect(signerFingerprints(pinnedSigners(verifier))).toEqual(['SHA256:KZVUsqr7MAHyZytVVIw9KgX8LJx2fVQHVvh/ctp6d+M', 'SHA256:tRX6dJFQ0OlBZ7J3fjvu5POPZh6uCVDxb9P6LwntfAk']);
+    expect(installerSigners(installer)).toEqual(signerFingerprints(pinnedSigners(verifier)));
   });
 
   it('is what install-root.sh trusts: exactly the keys scripts/root-node/release-signers names', () => {

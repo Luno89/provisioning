@@ -8,6 +8,7 @@ setup() {
   SIGNED_BY=AAAAroot
   NAMES="ssh-ed25519 AAAAnext next"
   PREVIOUS=v2026.12.01
+  PINNED_SIGNERS="ssh-ed25519 AAAApinned pinned"
   fingerprints() { grep -oE 'AAAA[a-z]+' "$1" || true; }
   git() {
     case "$*" in
@@ -76,7 +77,37 @@ setup() {
   SIGNED_BY=AAAAnext
   run after /repo v2026.12.11
   assert_failure
-  assert_output "v2026.12.11 is not signed by a key in v2026.12.01's scripts/root-node/release-signers: error: no signature"
+  assert_output "v2026.12.11 is not signed by a key in v2026.12.01's scripts/root-node/release-signers or pinned in verify-release.sh: error: no signature"
+}
+
+@test "a tag signed by a key verify-release.sh pins is taken, though the release before it does not name that key" {
+  SIGNED_BY=AAAApinned
+  run after /repo image-odoo-20.0-0123456789ab
+  assert_success
+  assert_output 0123456789abcdef0123456789abcdef01234567
+}
+
+@test "with real keys, a pinned key's tag is taken after a release that names another, and an unpinned key's is refused" {
+  unset -f git fingerprints
+  local repo="$BATS_TEST_TMPDIR/repo" keys="$BATS_TEST_TMPDIR/keys" name
+  mkdir -p "$repo/scripts/root-node" "$keys"
+  for name in named pinned stranger; do ssh-keygen -q -t ed25519 -N '' -C "$name" -f "$keys/$name"; done
+  PINNED_SIGNERS="pinned namespaces=\"git\" $(cat "$keys/pinned.pub")"
+  signed() { git -C "$repo" -c gpg.format=ssh -c "user.signingkey=$keys/$1" -c user.name=t -c user.email=t@t tag -s "$2" -m "$2"; }
+  git -C "$repo" init -q
+  printf 'named namespaces="git" %s\n' "$(cat "$keys/named.pub")" > "$repo/scripts/root-node/release-signers"
+  git -C "$repo" add -A
+  git -C "$repo" -c user.name=t -c user.email=t@t commit -qm release
+  signed named v2026.12.01
+  git -C "$repo" -c user.name=t -c user.email=t@t commit -q --allow-empty -m image
+  signed pinned image-odoo-20.0-0123456789ab
+  signed stranger image-odoo-20.0-ba9876543210
+  run after "$repo" image-odoo-20.0-0123456789ab
+  assert_success
+  assert_output "$(git -C "$repo" rev-parse HEAD)"
+  run after "$repo" image-odoo-20.0-ba9876543210
+  assert_failure
+  assert_output --partial "image-odoo-20.0-ba9876543210 is not signed by a key in v2026.12.01's scripts/root-node/release-signers or pinned in verify-release.sh"
 }
 
 @test "the first release has nothing before it to vouch for it" {

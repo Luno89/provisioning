@@ -1500,4 +1500,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Koala installs exactly one MongoDB driver, at the version the pins file names, used by every workspace and connect-mongo alike, and moves it past the critical SRV advisory though Koala never connects with mongodb+srv. The tests\' mongod is a pinned binary checked by its sha256, at the version the pinned mongo image runs, never fetched by a second driver.',
   },
+  {
+    id: 'release-signers-pinned',
+    subject: 'Who may sign a release or a dependency image tag',
+    terms: ['signing key', 'release key', 'koala-release-2', 'accept this key'],
+    words: [
+      { at: '2026-12-20T16:53', text: 'I can\'t get to it right now, I still have it, so make a new signing key so that we can tag images and then we\'ll add it when I can sign in again' },
+      { at: '2026-12-20T16:55', text: 'no you need to make it accept this key, its all on this box why can\'t you?' },
+    ],
+    reading: 'Release and image tags may be signed by the keys pinned in verify-release.sh and install-root.sh, koala-release and koala-release-2 (made on the dev box on 2026-12-20 while koala-release was away from it), and by whoever a signed release adds to scripts/root-node/release-signers. GitHub checks a tag against those pins and the signers the release before it names, never only the tag\'s own release-signers. Root trusts only its own signers file, which changes only through a release its current signers signed, so a root installed before the second key was pinned trusts koala-release alone until it is reinstalled or takes an update koala-release signed.',
+  },
 ];

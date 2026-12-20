@@ -321,9 +321,10 @@ Nothing has a deadline: work ends when it finishes, fails for good, or is stoppe
   back on failure. Rollback is git-based; snapshots are disaster recovery only.
 - **Root moves only onto a signed release** (owner, 2026-10-25), and never builds an image outside a lab. A lab is only a domain
   nothing public resolves.
-- **Who may sign a release** is fixed by the fingerprints in the installer a person runs, then only by root's own signers file,
-  which changes only through a release its current signers signed. GitHub checks a tag against the release before it. No tag
-  vouches for itself and no branch names a signer.
+- **Who may sign a release** is the keys pinned in the installer and verify-release.sh, koala-release and koala-release-2 (owner,
+  2026-12-20: "no you need to make it accept this key, its all on this box why can't you?"), and whoever a signed release adds;
+  root trusts only its own signers file, which changes only through a release its current signers signed, and GitHub checks a
+  tag against the pins and the release before it. No tag vouches for itself and no branch names a signer.
 - **Each DNS provider is one description and one client** (owner, 2026-10-29: Porkbun beside Cloudflare, nothing hardcoded to either).
   Koala never rewrites a DNS record it did not make.
 - Headscale's policy is required; with none it allows everything.
