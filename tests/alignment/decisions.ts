@@ -1464,8 +1464,9 @@ export const DECISIONS: Decision[] = [
       { at: '2026-11-09', text: 'thats a guideline it shouldn\'t block anything' },
       { at: '2026-12-18T21:24', text: 'is there anything actually fixing the package issues?' },
       { at: '2026-12-18T21:26', answering: 'A worker takes each one through npm run deps:update, one package per commit, each run through the tiers it reaches; one whose fix needs a major bump or a parent upgrade comes back to you rather than forced.', text: 'Yeah lets do it' },
+      { at: '2026-12-20T08:56', text: 'we should start running some of the vunerability scans like semgrep' },
     ],
-    reading: 'Known vulnerabilities are listed, never a block. Each fix that is due is taken, one package per commit through the tiers it reaches; one that needs a major bump or a parent upgrade goes to the owner rather than being forced.',
+    reading: 'Known vulnerabilities are listed, never a block. Each fix that is due is taken, one package per commit through the tiers it reaches; one that needs a major bump or a parent upgrade goes to the owner rather than being forced. Koala\'s own code is scanned too, starting with Semgrep: the first scan, its triage and how it would join ship, awaiting the owner\'s sign-off, are docs/plans/semgrep.md.',
   },
   {
     id: 'dependencies-kept-up-to-date',
