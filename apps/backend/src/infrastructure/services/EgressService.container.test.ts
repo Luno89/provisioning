@@ -63,4 +63,24 @@ describe('the egress proxy on a real cluster', () => {
     expect(now).toContain('example.org');
     expect(now).not.toContain('example.com');
   });
+
+  it('a grant written while squid has not begun accepting waits for squid, and leaves it running with the grant in force', async () => {
+    const db = await testDatabase();
+    const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'home', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-egress-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account });
+    const egress = new EgressService({ store: db.infrastructure, proxy: new EgressProxyService({ kube: access, secret: 'egress-test-secret' }), log: () => undefined });
+    await admin('patch', 'deployment', 'egress-proxy', '-n', PROXY_NAMESPACE, '--type', 'json', '-p', JSON.stringify([
+      { op: 'replace', path: '/spec/strategy', value: { type: 'Recreate' } },
+      { op: 'replace', path: '/spec/template/spec/containers/0/command', value: ['sh', '-c', 'mkfifo /tmp/held && read go < /tmp/held && exec squid -N -d 1 -f /etc/squid/squid.conf'] },
+    ]));
+    await untilRolledOut(k3s.cluster, PROXY_NAMESPACE, 'deployment/egress-proxy', k3s.ending);
+    await db.infrastructure.saveEgressRequest({ id: 'r3', ownerId: 'owner', agentSlug: 'executor', host: 'example.net', why: 'docs', status: 'requested', createdAt: 'x', updatedAt: 'x' });
+
+    const allowing = egress.allow('owner', 'r3');
+    await admin('exec', '-n', PROXY_NAMESPACE, 'deploy/egress-proxy', '-c', 'squid', '--', 'sh', '-c', 'until grep -q example.net /etc/squid/grants/acls.conf; do sleep 0.1; done; echo go > /tmp/held');
+
+    expect(await allowing).toMatchObject({ ok: true });
+    const squid = JSON.parse(await admin('get', 'pods', '-n', PROXY_NAMESPACE, '-l', 'app=egress-proxy', '-o', 'json')) as { items: { status: { containerStatuses: { name: string; restartCount: number; state: Record<string, unknown> }[] } }[] };
+    expect(squid.items.map((pod) => pod.status.containerStatuses.map(({ name, restartCount, state }) => ({ name, restartCount, running: 'running' in state })))).toEqual([[{ name: 'squid', restartCount: 0, running: true }]]);
+    expect(await admin('exec', '-n', PROXY_NAMESPACE, 'deploy/egress-proxy', '-c', 'squid', '--', 'cat', '/etc/squid/grants/acls.conf')).toContain('example.net');
+  });
 });

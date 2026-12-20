@@ -36,7 +36,7 @@ export class EgressProxyService {
     }));
     await this.deps.kube.kubectl(koala, [
       'exec', '-n', PROXY_NAMESPACE, 'deploy/egress-proxy', '-c', 'squid', '--', 'sh', '-c',
-      `echo ${b64(passwd)} | base64 -d > /etc/squid/grants/passwd && echo ${b64(acls)} | base64 -d > /etc/squid/grants/acls.conf && squid -k reconfigure -f /etc/squid/squid.conf`,
+      `echo ${b64(passwd)} | base64 -d > /etc/squid/grants/passwd && echo ${b64(acls)} | base64 -d > /etc/squid/grants/acls.conf && until bash -c 'exec 3<>/dev/tcp/127.0.0.1/8888' 2>/dev/null; do sleep 0.1; done && squid -k reconfigure -f /etc/squid/squid.conf`,
     ]);
   }
 }
