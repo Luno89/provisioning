@@ -44,6 +44,11 @@ export const notifyPeopleChanged = (io: SocketLike) => (ownerId: string): void =
   io.to(userRoom(ownerId)).emit(PROJECT_PEOPLE_CHANGED, {});
 };
 
+export const peopleChangedAtRoot = (io: SocketLike, tellInstance: (instanceId: string, event: string) => void) => (change: { instanceId: string; projectId: string; people: readonly string[] }): void => {
+  tellInstance(change.instanceId, PROJECT_PEOPLE_CHANGED);
+  for (const person of change.people) io.to(userRoom(person)).emit(PROJECT_PEOPLE_CHANGED, {});
+};
+
 export const CONVERSATION_MESSAGE = 'conversation-message';
 export const CONVERSATION_NOTICE = 'conversation-notice';
 

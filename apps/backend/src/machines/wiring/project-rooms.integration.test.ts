@@ -3,8 +3,8 @@ import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import type { Claim, Principal } from '../../platform/lib/permissions.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
-import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, notifyConversationMessage, notifyConversationNotice, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
-import { browserSocket, closedAfterEach, servedBrowserSockets } from '../testing/wiring-world.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, notifyConversationMessage, notifyConversationNotice, peopleChangedAtRoot, PROJECT_PEOPLE_CHANGED, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { browserSocket, closedAfterEach, hearing, servedBrowserSockets } from '../testing/wiring-world.js';
 
 const fresh = await emptiedEachTime();
 const closers = closedAfterEach();
@@ -53,6 +53,25 @@ describe('what a browser hears of a project\'s channel', () => {
     await Promise.all([collaborator.done, elsewhere.done]);
     expect(collaborator.heard).toEqual([`${CONVERSATION_MESSAGE} channel-p1`, `${CONVERSATION_NOTICE} channel-p1`]);
     expect(elsewhere.heard).toEqual([]);
+  });
+});
+
+describe('what a browser at root hears when who is on a project changes', () => {
+  it('reaches each person whose projects changed, and tells the project\'s Koala, and nobody else', async () => {
+    const db = await fresh();
+    const { url, io } = await koalaServing(db);
+    const joined = await browserSocket(url, 'session=bo', closers);
+    const heard = hearing<unknown>(joined, PROJECT_PEOPLE_CHANGED);
+    const other = await browserSocket(url, 'session=cy', closers);
+    const elsewhere = hearing<unknown>(other, PROJECT_PEOPLE_CHANGED);
+    const last = hearing<string>(other, 'changed');
+    const told: string[] = [];
+    peopleChangedAtRoot(io, (instanceId, event) => { told.push(`${event} ${instanceId}`); })({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
+    expect(await heard.saidTimes(1)).toEqual([{}]);
+    io.emit('changed', LAST);
+    expect(await last.saidTimes(1)).toEqual([LAST]);
+    expect(elsewhere.said).toEqual([]);
+    expect(told).toEqual([`${PROJECT_PEOPLE_CHANGED} inst-ann`]);
   });
 });
 

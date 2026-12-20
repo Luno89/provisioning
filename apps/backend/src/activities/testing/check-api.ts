@@ -260,7 +260,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
   projects.use(releasesRouter({ releases: ports.releases, projectReach, signIns: async () => [] }));
   projects.use(projectFilesRouter({ projectRepoService: ports.repos, giteaService: ports.gitea, projectReach, drops: ports.repositoryDrops, storyDrops: ports.storyDrops }));
   projects.use(clientImportRouter({ imports: ports.imports, projectReach }));
-  projects.use(projectsRouter({ db, projectReach, projectRepoService: ports.repos, temporalBridge: ports.bridge, giteaService: ports.gitea, clusterService: ports.clusters, channels, removal: ports.removal }));
+  projects.use(projectsRouter({ db, projectReach, projectRepoService: ports.repos, temporalBridge: ports.bridge, giteaService: ports.gitea, clusterService: ports.clusters, channels, removal: ports.removal, changed: () => undefined }));
   app.use('/api/projects', projects);
   app.use('/api/release-settings', releaseSettingsRouter({ settings: ports.releaseSettings }));
   app.use('/api/deployments', deploymentsRouter({ appService: ports.appService, clusterService: ports.clusters, appExposureService: ports.exposure, temporalBridge: ports.bridge, toolCalling: ports.toolCalling, db, io: mock<SocketServer>() }));

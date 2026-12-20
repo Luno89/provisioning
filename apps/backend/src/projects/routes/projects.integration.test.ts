@@ -11,6 +11,9 @@ import { ProjectRepoService } from '../services/ProjectRepoService.js';
 import { unexpectedRefusals } from '../testing/project-repo-behaviour.js';
 import { koalasClusterFor } from '../lib/project-shipping.js';
 import { hereFrom } from '../../infrastructure/lib/cluster-places.js';
+import { testDatabase } from '../../platform/lib/test-database.js';
+import { GROVE_CHANGED, notifyGroveChanged } from '../../engine-host/temporal/stream-worker.js';
+import { browserSocket, closedAfterEach, hearing, servedBrowserSockets } from '../../machines/testing/wiring-world.js';
 
 const project = {
   id: 'proj-1',
@@ -37,6 +40,7 @@ async function mountWithGitea(gitea: Pick<GiteaService, 'getCommit'>): Promise<H
     prefix: '/api/projects',
     router: (db: Database) => projectsRouter({
       db,
+      changed: unused,
       giteaService: gitea,
       projectRepoService: { createProject: unused },
       temporalBridge: { promoteProjectBuild: unused, askBuildAgain: unused, withdrawBuild: unused },
@@ -46,10 +50,12 @@ async function mountWithGitea(gitea: Pick<GiteaService, 'getCommit'>): Promise<H
   });
 }
 
-async function mountForCreate(defaultCluster?: string): Promise<Harness> {
+async function mountForCreate(defaultCluster?: string, over: { db?: Database; changed?: (ownerId: string) => void } = {}): Promise<Harness> {
   return mountRouter({
     prefix: '/api/projects',
+    db: over.db,
     router: (db: Database) => projectsRouter({
+      changed: over.changed ?? (() => undefined),
       db,
       giteaService: { getCommit: unused },
       temporalBridge: { promoteProjectBuild: unused, askBuildAgain: unused, withdrawBuild: unused },
@@ -302,6 +308,31 @@ describe('POST / — execution target', () => {
     })).rejects.toMatchObject({ response: { status: 400 } });
 
     await harness.close();
+  });
+});
+
+describe('POST / — who hears of a new project', () => {
+  const closers = closedAfterEach();
+  const onAProject = { id: 'bo', email: 'bo@example.com', twoFactorEnabled: false, emailVerified: true, createdAt: 'then' };
+  const signedIn = (cookie: string | undefined) => {
+    if (cookie === 'session=owner') return { user: { ...onAProject, id: TEST_USER.id, email: TEST_USER.email }, principal: { kind: 'person' as const, id: TEST_USER.id, claims: [{ role: 'person' as const }, { role: 'instance-owner' as const }] }, sessionId: 'owner-session', sessionAt: 0 };
+    if (cookie === 'session=bo') return { user: onAProject, principal: { kind: 'person' as const, id: 'bo', claims: [{ role: 'person' as const }, { role: 'collaborator' as const, project: 'p-shared' }] }, sessionId: 'bo-session', sessionAt: 0 };
+    return undefined;
+  };
+
+  it('tells the owner\'s open pages and those of the people on the owner\'s projects, so their lists read it', async () => {
+    const db = await testDatabase();
+    const { io, url } = await servedBrowserSockets(db, signedIn, TEST_USER.id, closers);
+    const owner = hearing<unknown>(await browserSocket(url, 'session=owner', closers), GROVE_CHANGED);
+    const collaborator = hearing<unknown>(await browserSocket(url, 'session=bo', closers), GROVE_CHANGED);
+    const harness = await mountForCreate(undefined, { db, changed: notifyGroveChanged(io) });
+    closers.push(harness.close);
+
+    const res = await axios.post<ProjectMetadata>(harness.url('/api/projects'), { name: 'shared-later', giteaRepo: 'shared-later' });
+
+    expect(res.status).toBe(201);
+    expect(await owner.saidTimes(1)).toEqual([{}]);
+    expect(await collaborator.saidTimes(1)).toEqual([{}]);
   });
 });
 

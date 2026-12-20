@@ -39,7 +39,7 @@ describe('a sign-up that spends a project invite', () => {
     expect(await auth.claimHeldInvite(inviteCodeHash('code-1'), 'cy', 'cy@example.com')).toBeNull();
     expect(await auth.claimHeldInvite(inviteCodeHash('code-2'), 'dee', 'dee@example.com')).toBeNull();
     expect(await auth.claimHeldInvite(inviteCodeHash('code-1'), 'eve', 'cy@example.com')).toBe('This invite code has already been used');
-    expect(changes).toEqual([{ instanceId: 'inst-ann', projectId: 'p1' }]);
+    expect(changes).toEqual([{ instanceId: 'inst-ann', projectId: 'p1', people: ['cy'] }]);
   });
 });
 

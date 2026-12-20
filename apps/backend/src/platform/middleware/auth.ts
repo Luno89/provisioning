@@ -31,7 +31,7 @@ export interface AuthDeps {
   throughRoot: ThroughRoot;
   bearer?: ((token: string) => Promise<BearerSignIn>) | undefined;
   revocations?: Pick<AccessRevocations, 'listen'> | undefined;
-  peopleChanged?: ((change: { instanceId: string; projectId: string }) => void) | undefined;
+  peopleChanged?: ((change: { instanceId: string; projectId: string; people: readonly string[] }) => void) | undefined;
   open: readonly OpenMount[];
 }
 
@@ -260,7 +260,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
     if (refused) return refused;
     if (!(await db.accounts.claimInviteByHash(codeHash, newUserId, new Date().toISOString()))) return 'This invite code has already been used';
     const project = invite?.project;
-    if (project && 'instanceId' in project && 'projectId' in project) peopleChanged?.({ instanceId: project.instanceId, projectId: project.projectId });
+    if (project && 'instanceId' in project && 'projectId' in project) peopleChanged?.({ instanceId: project.instanceId, projectId: project.projectId, people: [newUserId] });
     return null;
   }
 

@@ -4,6 +4,10 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProjectsYoureOn } from './ProjectsYoureOn'
 import * as accountsApi from '../api'
 import { INSTANCE_GO_URL } from '../../instances'
+import { PROJECT_PEOPLE_CHANGED } from '../../projects'
+import { socketHandlers as handlers } from '../../../test/socket-events'
+
+vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
 
 vi.mock('../api', async (orig) => ({
   ...(await orig<typeof accountsApi>()),
@@ -47,6 +51,18 @@ describe('Projects you\'re on, at root', () => {
     await vi.waitFor(() => expect(accountsApi.listProjectsOn).toHaveBeenCalled())
     expect(screen.getByRole('status').textContent).toBe('That Koala did not let you in: you are not on any of its projects.')
     expect(container.textContent).toBe('That Koala did not let you in: you are not on any of its projects.')
+  })
+
+  it('reads the list again when root says who is on a project changed, so a project shared with them appears and one they were taken off goes', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [] })
+    renderList()
+    await vi.waitFor(() => expect(accountsApi.listProjectsOn).toHaveBeenCalled())
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }] })
+    await handlers.get(PROJECT_PEOPLE_CHANGED)!({})
+    expect(await screen.findByRole('link', { name: 'Open Shop' })).toBeDefined()
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [] })
+    await handlers.get(PROJECT_PEOPLE_CHANGED)!({})
+    await vi.waitFor(() => expect(screen.queryByRole('link', { name: 'Open Shop' })).toBeNull())
   })
 
   it('says why the list could not be read', async () => {

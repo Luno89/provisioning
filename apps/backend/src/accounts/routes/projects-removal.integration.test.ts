@@ -32,7 +32,7 @@ beforeEach(async () => {
       return projectsRouter({
         db, removal, projectReach: unused,
         projectRepoService: { createProject: unused }, temporalBridge: { promoteProjectBuild: unused, askBuildAgain: unused, withdrawBuild: unused },
-        giteaService: { getCommit: unused }, clusterService: { getById: unused },
+        giteaService: { getCommit: unused }, clusterService: { getById: unused }, changed: unused,
       });
     },
   });
