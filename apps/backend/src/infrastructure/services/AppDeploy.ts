@@ -15,6 +15,7 @@ import type { ContextFit } from '../lib/context-fit.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { withSettingDefaults } from './app-job-args.js';
 import { definedFields, DeployRequestProblem, requestedSettingsOf, type DeployRequest } from '../lib/deploy-request.js';
+import { withdrawnAppRefusal } from '../lib/withdrawn-apps.js';
 import type { ParserPick, ToolCallParsers } from '../../models/index.js';
 
 export interface AppDeployDeps {
@@ -45,6 +46,8 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
       if (config.id && d.id === config.id && sameOwner(d, userId)) return true
       return false
     })
+    const withdrawn = withdrawnAppRefusal(dep?.appType ?? config.appType)
+    if (withdrawn) throw new DeployRequestProblem(withdrawn)
     const newApp = !dep
     const joined = dep && joinedDeployOf(dep, config)
     if (joined) return joined

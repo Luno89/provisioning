@@ -10,7 +10,8 @@ import type { ClusterMetadata, DeploymentMetadata } from '../../platform/lib/typ
 import { ownedQuery, startedFor } from '../../platform/lib/workflow-owner.js';
 
 import { bundled, realTemporalEnvironment } from '../../workflows/testing/temporal-test-env.js';
-import { InfrastructureViewService } from '../services/InfrastructureViewService.js';
+import { InfrastructureViewService, withdrawnBindingsOf } from '../services/InfrastructureViewService.js';
+import type { WithdrawnBinding } from '../lib/withdrawn-apps.js';
 import { ClusterContentsService } from '../services/ClusterContentsService.js';
 import { RunningService } from '../services/RunningService.js';
 import { WorkFailureService } from '../services/WorkFailureService.js';
@@ -199,7 +200,7 @@ async function app(root?: { rootPort: number }) {
         await db.platform.saveDependencyState({ process: 'worker-cluster', dependency: 'gitea', state: 'answering', at: '2026-10-29T10:05:00.000Z' });
       }
       const infrastructure = new InfrastructureViewService({
-        monitoring, contents, running, failures, memory: db.memory,
+        monitoring, contents, running, failures, memory: db.memory, withdrawn: withdrawnBindingsOf(db),
         ...(dependencies ? { dependencies: { own: () => dependencies.down(), workers: () => db.platform.dependencyStates() } } : {}),
       });
       return infrastructureRouter({ infrastructure });
@@ -217,6 +218,7 @@ interface InfrastructureAnswer {
   koala: unknown;
   dependencies: DependencyDown[];
   memoryKeepingDown?: { since: string; reason: string };
+  boundToWithdrawn: WithdrawnBinding[];
 }
 
 const failure: WorkFailure = { id: 'run:r1', ownerId: TEST_USER.id, workflowId: 'r1', kind: 'chat', title: 'Koala answering in "Labels"', opens: { kind: 'chat', id: 'c1' }, reason: 'the model refused', failedAt: '2026-10-17T11:00:00.000Z' };
@@ -252,6 +254,19 @@ describe('/api/infrastructure', () => {
     await harness.close();
     await app();
     expect((await axios.get<InfrastructureAnswer>(harness.url('/api/infrastructure'))).data.dependencies).toEqual([]);
+  });
+
+  it('names the person\'s projects bound to a MinIO app Koala no longer deploys, from what is stored, and no one else\'s', async () => {
+    const { db } = await app();
+    expect((await axios.get<InfrastructureAnswer>(harness.url('/api/infrastructure'))).data.boundToWithdrawn).toEqual([]);
+    await db.infrastructure.saveDeploymentInfo({ id: 'minio-1', name: 'files', appType: 'minio', clusterId: 'c1', strategy: 'native', status: 'running', ownerId: TEST_USER.id });
+    await db.projects.saveProject({ id: 'p2', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', needs: [{ service: 'files' }], createdAt: 'then' } as never);
+    expect((await axios.get<InfrastructureAnswer>(harness.url('/api/infrastructure'))).data.boundToWithdrawn).toEqual([{
+      projectId: 'p2', projectName: 'Shop', appId: 'minio-1', appName: 'files',
+      reason: 'Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused',
+    }]);
+    harness.setUser({ ...TEST_USER, id: 'someone-else', email: 'else@example.com' });
+    expect((await axios.get<InfrastructureAnswer>(harness.url('/api/infrastructure'))).data.boundToWithdrawn).toEqual([]);
   });
 
   it('tells the person when their own memories stopped being consolidated, and why, and no one else', async () => {

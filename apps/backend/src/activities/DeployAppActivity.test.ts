@@ -124,7 +124,7 @@ describe('deploying an app on the cluster it was handed', () => {
     expect(infra.deploy).not.toHaveBeenCalled();
   });
 
-  it('on Koala\'s servers, asks Koala to set its pool place up when it lacks the operator\'s resources, then keeps the app behind a ClusterIP with the pool\'s storage', async () => {
+  it('on Koala\'s servers, asks Koala to set its pool place up when it lacks the operator\'s resources, then keeps the app behind a ClusterIP', async () => {
     const POOL: Reach = { clusterId: 'pool-bob', kind: 'koala' };
     Object.defineProperty(access, 'here', { value: { root: false, poolName: 'bob' }, configurable: true });
     access.kubectl.mockImplementation(async (_target, args) => (args[1] === 'deployments,statefulsets,daemonsets,replicasets,jobs,pods' ? JSON.stringify({ items: [] }) : ''));
@@ -132,7 +132,8 @@ describe('deploying an app on the cluster it was handed', () => {
     expect(provisioner.ensure).toHaveBeenCalledWith({ kind: 'koala', clusterId: 'pool-bob' }, 'missing');
     const [app, ...more] = infra.deploy.mock.calls;
     expect(more).toEqual([]);
-    expect([app![0], app![1]?.env]).toEqual(['app-pool-bob-d1', expect.objectContaining({ APP_SERVICE_TYPE: 'ClusterIP', MINIO_STORAGE: '10Gi' })]);
+    expect([app![0], app![1]?.env]).toEqual(['app-pool-bob-d1', expect.objectContaining({ APP_SERVICE_TYPE: 'ClusterIP' })]);
+    expect(app![1]?.env).not.toHaveProperty('MINIO_STORAGE');
   });
 
   it('asks Koala to set its own cluster up when its monitoring is missing, and puts the app behind a NodePort once it is', async () => {

@@ -56,14 +56,6 @@ export function resolveSearxngDefaults(dep: DeploymentMetadata): DeploymentMetad
   });
 }
 
-export function resolveMinioDefaults(dep: DeploymentMetadata): DeploymentMetadata {
-  if (dep.appType !== 'minio') return dep;
-  return Object.assign({}, dep, {
-    minioRootUser: dep.minioRootUser || 'koala',
-    minioRootPassword: dep.minioRootPassword || randomBytes(24).toString('hex'),
-  });
-}
-
 export function resolveNextcloudDefaults(dep: DeploymentMetadata): DeploymentMetadata {
   if (dep.appType !== 'nextcloud') return dep;
   return Object.assign({}, dep, {
@@ -184,15 +176,12 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     CRAWL4AI_API_TOKEN: a.crawl4aiApiToken || '',
     CRAWL4AI_MEMORY_LIMIT: a.crawl4aiMemoryLimit || '',
     CRAWL4AI_SHM_SIZE: a.crawl4aiShmSize || '',
-    MINIO_ROOT_USER: a.minioRootUser || '',
-    MINIO_ROOT_PASSWORD: a.minioRootPassword || '',
     NEXTCLOUD_ADMIN_PASSWORD: a.nextcloudAdminPassword || '',
     NEXTCLOUD_DB_PASSWORD: a.nextcloudDbPassword || '',
     NEXTCLOUD_DB_ROOT_PASSWORD: a.nextcloudDbRootPassword || '',
     ODOO_DB_PASSWORD: a.odooDbPassword || '',
     ODOO_ADMIN_PASSWORD: a.odooAdminPassword || '',
     HERMES_DASHBOARD_PASSWORD: a.hermesDashboardPassword || '',
-    MINIO_STORAGE: a.minioStorage || '',
     VERDACCIO_UPSTREAM: a.verdaccioUpstream || '',
     VERDACCIO_STORAGE: a.verdaccioStorage || '',
     GITAPP_ENV: a.gitappEnv || '',

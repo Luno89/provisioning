@@ -6,7 +6,8 @@ import {
 describe('what kind of service something is', () => {
   it('maps the backing services an app could bind to', () => {
     expect(bindingTypeFor('mongo')).toBe('mongodb');
-    expect(bindingTypeFor('minio')).toBe('s3');
+    expect(bindingTypeFor('verdaccio')).toBe('npm');
+    expect(bindingTypeFor('minio')).toBeUndefined();
   });
 
   it('gives nothing for something that is not a backing service', () => {

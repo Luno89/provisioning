@@ -112,6 +112,7 @@ const overview: InfrastructureOverview = {
   ],
   dependencies: [],
   signals: [],
+  boundToWithdrawn: [],
 }
 
 const contents: ClusterContents = {
@@ -254,6 +255,20 @@ describe('the Infrastructure page', () => {
     expect(item).toHaveTextContent('Not consolidated')
     expect(item).toHaveTextContent('Your memories')
     expect(item).toHaveTextContent(/Koala has not consolidated your memories since .*2026.*: Qdrant "vectors" is deployed but not answering: its pod is not ready/)
+    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
+  })
+
+  it('names each project bound to a MinIO app Koala no longer deploys, opening the project, rather than calling everything healthy', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
+      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [],
+      dependencies: [], boundToWithdrawn: [{ projectId: 'p1', projectName: 'Shop', appId: 'd1', appName: 'files', reason: 'Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused' }],
+    })
+    show()
+    const item = await screen.findByTestId('attention-bound-to-withdrawn')
+    expect(item).toHaveTextContent('Store no longer offered')
+    expect(item).toHaveTextContent('Shop')
+    expect(item).toHaveTextContent('Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused')
+    expect(item.closest('a')).toHaveAttribute('href', '#/projects/project/p1')
     expect(screen.queryByText(/Everything is healthy/)).toBeNull()
   })
 

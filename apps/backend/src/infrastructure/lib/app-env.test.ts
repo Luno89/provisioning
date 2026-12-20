@@ -1,28 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { buildAppEnv, resolveMinioDefaults, resolveNextcloudDefaults, resolveOdooDefaults, type AppEnvArgs } from './app-env.js';
+import { buildAppEnv, resolveNextcloudDefaults, resolveOdooDefaults, type AppEnvArgs } from './app-env.js';
 import { appTypeFromName } from './app-spec.js';
 import type { DeploymentMetadata } from '../../platform/lib/types.js';
 
 const dep = (over: Partial<DeploymentMetadata>): DeploymentMetadata => ({
   id: 'd1', name: 'x', clusterId: 'c1', status: 'running', ...over,
 } as DeploymentMetadata);
-
-describe('minting credentials before a deployment exists', () => {
-  it('generates a MinIO password, because one made inside the construct is unknowable', () => {
-    const out = resolveMinioDefaults(dep({ appType: 'minio' }));
-    expect(out.minioRootPassword).toMatch(/^[0-9a-f]{48}$/);
-    expect(out.minioRootUser).toBe('koala');
-  });
-
-  it('keeps a password that was already stored, so a redeploy is not a lockout', () => {
-    const out = resolveMinioDefaults(dep({ appType: 'minio', minioRootPassword: 'kept' }));
-    expect(out.minioRootPassword).toBe('kept');
-  });
-
-  it('leaves other app types alone', () => {
-    expect(resolveMinioDefaults(dep({ appType: 'mariadb' })).minioRootPassword).toBeUndefined();
-  });
-});
 
 describe('the app catalog', () => {
   const knownIds = ['minio', 'qdrant', 'quickwit', 'tei', 'crawl4ai', 'odoo'];
@@ -106,10 +89,10 @@ describe('the environment a deploy hands its stack', () => {
   });
 
   it('hands over the other apps\' settings, the app\'s own settings and its storage', () => {
-    const env = buildAppEnv({ ...base, appType: 'searxng', searxngSecretKey: 'sx', searxngEngines: 'ddg', crawl4aiApiToken: 'c4', crawl4aiMemoryLimit: '2Gi', crawl4aiShmSize: '1Gi', minioRootUser: 'root', minioRootPassword: 'mp', nextcloudAdminPassword: 'na', nextcloudDbPassword: 'nd', nextcloudDbRootPassword: 'nr', hermesDashboardPassword: 'hp', minioStorage: '10Gi', verdaccioUpstream: 'https://registry.npmjs.org', verdaccioStorage: '2Gi', gitappEnv: 'A=1', openaiApiBaseUrl: 'http://llm/v1', webuiEnableWebSearch: false, webuiWebSearchEngine: 'brave', webuiWebSearchApiKey: 'wk', appSettings: { theme: 'dark' }, renderedSpec: { kind: 'x' } as never, bindingsJson: '[]', storageEnv: { STORAGE_DATA: '20Gi' } });
+    const env = buildAppEnv({ ...base, appType: 'searxng', searxngSecretKey: 'sx', searxngEngines: 'ddg', crawl4aiApiToken: 'c4', crawl4aiMemoryLimit: '2Gi', crawl4aiShmSize: '1Gi', nextcloudAdminPassword: 'na', nextcloudDbPassword: 'nd', nextcloudDbRootPassword: 'nr', hermesDashboardPassword: 'hp', verdaccioUpstream: 'https://registry.npmjs.org', verdaccioStorage: '2Gi', gitappEnv: 'A=1', openaiApiBaseUrl: 'http://llm/v1', webuiEnableWebSearch: false, webuiWebSearchEngine: 'brave', webuiWebSearchApiKey: 'wk', appSettings: { theme: 'dark' }, renderedSpec: { kind: 'x' } as never, bindingsJson: '[]', storageEnv: { STORAGE_DATA: '20Gi' } });
     expect(env).toMatchObject({
-      SEARXNG_SECRET_KEY: 'sx', SEARXNG_ENGINES: 'ddg', CRAWL4AI_API_TOKEN: 'c4', CRAWL4AI_MEMORY_LIMIT: '2Gi', CRAWL4AI_SHM_SIZE: '1Gi', MINIO_ROOT_USER: 'root', MINIO_ROOT_PASSWORD: 'mp',
-      NEXTCLOUD_ADMIN_PASSWORD: 'na', NEXTCLOUD_DB_PASSWORD: 'nd', NEXTCLOUD_DB_ROOT_PASSWORD: 'nr', HERMES_DASHBOARD_PASSWORD: 'hp', MINIO_STORAGE: '10Gi',
+      SEARXNG_SECRET_KEY: 'sx', SEARXNG_ENGINES: 'ddg', CRAWL4AI_API_TOKEN: 'c4', CRAWL4AI_MEMORY_LIMIT: '2Gi', CRAWL4AI_SHM_SIZE: '1Gi',
+      NEXTCLOUD_ADMIN_PASSWORD: 'na', NEXTCLOUD_DB_PASSWORD: 'nd', NEXTCLOUD_DB_ROOT_PASSWORD: 'nr', HERMES_DASHBOARD_PASSWORD: 'hp',
       VERDACCIO_UPSTREAM: 'https://registry.npmjs.org', VERDACCIO_STORAGE: '2Gi', GITAPP_ENV: 'A=1', OPENAI_API_BASE_URL: 'http://llm/v1', WEBUI_ENABLE_WEB_SEARCH: 'false',
       WEBUI_WEB_SEARCH_ENGINE: 'brave', WEBUI_WEB_SEARCH_API_KEY: 'wk', APP_SETTINGS_JSON: '{"theme":"dark"}', APP_SPEC_JSON: '{"kind":"x"}', BINDINGS_JSON: '[]', STORAGE_DATA: '20Gi',
     });
@@ -130,7 +113,7 @@ describe('the defaults a deploy fills in, held to their exact values', () => {
     const left = Object.entries(buildAppEnv({ serviceType: 'ClusterIP', physicalName: 'desk', strategy: 'helm', namespace: 'shop-1a2b', deploymentId: 'd1', kubeconfigPath: '/k/config', appType: 'odoo', storageEnv: {} })).filter(([name]) => !asked.has(name));
     expect(left.map(([name]) => name).sort()).toEqual([
       'APP_SIGN_IN_JSON', 'APP_SPEC_JSON', 'BINDINGS_JSON', 'CRAWL4AI_API_TOKEN', 'CRAWL4AI_MEMORY_LIMIT', 'CRAWL4AI_SHM_SIZE', 'DB_IMAGE_REPO', 'DB_IMAGE_TAG', 'GITAPP_ENV',
-      'HERMES_DASHBOARD_PASSWORD', 'HF_TOKEN', 'MINIO_ROOT_PASSWORD', 'MINIO_ROOT_USER', 'MINIO_STORAGE', 'MODEL_IMAGE', 'NEXTCLOUD_ADMIN_PASSWORD',
+      'HERMES_DASHBOARD_PASSWORD', 'HF_TOKEN', 'MODEL_IMAGE', 'NEXTCLOUD_ADMIN_PASSWORD',
       'NEXTCLOUD_DB_PASSWORD', 'NEXTCLOUD_DB_ROOT_PASSWORD', 'ODOO_ADMIN_PASSWORD', 'ODOO_DB_PASSWORD', 'ODOO_IMAGE_REPO', 'ODOO_IMAGE_TAG', 'OPENAI_API_BASE_URL', 'POSTGRES_IMAGE_REPO', 'POSTGRES_IMAGE_TAG',
       'RADIANCE_API_KEY', 'RADIANCE_CACHE_PVC', 'RADIANCE_FILE', 'RADIANCE_GPU_RESOURCE', 'RADIANCE_KV_CACHE_DTYPE', 'RADIANCE_MAX_MODEL_LEN', 'RADIANCE_MAX_NUM_SEQS', 'RADIANCE_MODEL',
       'SEARXNG_ENGINES', 'SEARXNG_SECRET_KEY',

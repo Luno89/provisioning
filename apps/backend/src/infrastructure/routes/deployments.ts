@@ -9,6 +9,7 @@ import { resourcePlanOf } from '../services/resource-plan.js';
 import { visibleAppSpecs } from '../lib/app-spec.js';
 import { deploymentConfigPatch, isTexts } from '../lib/deployment-config.js';
 import { pinnedBuildRefusal, unnamedModelRefusal } from '../lib/deploy-request.js';
+import { withdrawnAppRefusal } from '../lib/withdrawn-apps.js';
 import { gpuChangeRefusal } from '../lib/cluster-gpus.js';
 import type { AppService } from '../services/AppService.js';
 import type { ClusterService } from '../services/ClusterService.js';
@@ -250,6 +251,8 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   router.patch('/:id/config', asyncRoute(async (req, res) => {
     const current = await runnable(req, res);
     if (!current) return undefined;
+    const withdrawn = withdrawnAppRefusal(current.appType);
+    if (withdrawn) return res.status(400).json({ error: withdrawn });
     const read = deploymentConfigPatch(req.body);
     if ('problem' in read) return res.status(400).json({ error: read.problem });
     const pinned = pinnedBuildRefusal(current.appType, read.patch);

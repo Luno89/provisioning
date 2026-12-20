@@ -1,7 +1,7 @@
 import { at } from '../../platform/lib/json-shapes.js';
 import { describe, it, expect } from 'vitest';
 import {
-  renderApp, MINIO_SPEC, type AppSpec,
+  renderApp, JELLYFIN_SPEC, type AppSpec,
   CONSTRUCT_BACKED_TYPES, APP_CATALOGUE_META, NATIVE_APP_UI_DEFAULTS,
   constructBackedToSeed, seedConstructBackedTypes, seedAppSpecs, BUILT_IN_SPECS, appTypeFromName,
   type StoredAppSpec,
@@ -15,8 +15,28 @@ const store = (existing: StoredAppSpec[] = []) => {
       const i = rows.findIndex((r) => r.id === spec.id);
       if (i >= 0) rows[i] = spec; else rows.push(spec);
     },
+    deleteAppSpec: async (id: string) => {
+      const i = rows.findIndex((r) => r.id === id);
+      if (i >= 0) rows.splice(i, 1);
+    },
     rows,
   };
+};
+
+const STORE_SPEC: AppSpec = {
+  id: 'minio',
+  image: 'pgsty/minio:RELEASE.2026-03-14T12-00-00Z',
+  args: ['server', '/data', '--console-address', ':9001'],
+  ports: [{ name: 's3', port: 9000 }, { name: 'console', port: 9001 }],
+  env: [
+    { name: 'MINIO_ROOT_USER', fromSecret: 'root_user', generate: 'username' },
+    { name: 'MINIO_ROOT_PASSWORD', fromSecret: 'root_password', generate: 'password' },
+  ],
+  volumes: [{ path: '/data', size: '100Gi' }],
+  liveness: { path: '/minio/health/live', port: 9000, initialDelaySeconds: 10, periodSeconds: 20 },
+  readiness: { path: '/minio/health/ready', port: 9000, initialDelaySeconds: 5, periodSeconds: 10 },
+  resources: { limits: { memory: '2Gi', cpu: '2000m' }, requests: { memory: '256Mi', cpu: '100m' } },
+  ingressPort: 9001,
 };
 
 const ctx = {
@@ -26,8 +46,8 @@ const ctx = {
   secrets: { root_user: 'koala', root_password: 'deadbeef' },
 };
 
-describe('minio, rendered from a spec', () => {
-  const out = renderApp(MINIO_SPEC, ctx);
+describe('an S3 store with a disk, secrets and probes, rendered from a spec', () => {
+  const out = renderApp(STORE_SPEC,ctx);
 
   it('creates the namespace the construct does', () => {
     expect(out.namespace).toEqual({ metadata: { name: 'minio' } });
@@ -52,7 +72,7 @@ describe('minio, rendered from a spec', () => {
   it('builds the same container, down to the args and probes', () => {
     const container = at(out.deployment, 'spec', 'template', 'spec', 'container', 0);
     expect(at(container, 'name')).toBe('minio');
-    expect(at(container, 'image')).toBe('pgsty/silo:RELEASE.2026-12-16T00-00-00Z');
+    expect(at(container, 'image')).toBe('pgsty/minio:RELEASE.2026-03-14T12-00-00Z');
     expect(at(container, 'args')).toEqual(['server', '/data', '--console-address', ':9001']);
     expect(at(container, 'port')).toEqual([
       { containerPort: 9000, name: 's3' },
@@ -109,7 +129,7 @@ describe('minio, rendered from a spec', () => {
 
 describe('the rules that stay code', () => {
   it('forces Recreate when there is a volume', () => {
-    expect(at(renderApp(MINIO_SPEC, ctx).deployment, 'spec', 'strategy')).toEqual({ type: 'Recreate' });
+    expect(at(renderApp(STORE_SPEC,ctx).deployment, 'spec', 'strategy')).toEqual({ type: 'Recreate' });
   });
 
   it('leaves the strategy default when there is none', () => {
@@ -123,12 +143,12 @@ describe('the rules that stay code', () => {
 
 describe('what a deployment may override', () => {
   it('takes a bigger disk without touching the spec', () => {
-    const out = renderApp(MINIO_SPEC, { ...ctx, storage: { '/data': '500Gi' } });
+    const out = renderApp(STORE_SPEC,{ ...ctx, storage: { '/data': '500Gi' } });
     expect(at(out.pvcs[0]!.spec, 'resources', 'requests', 'storage')).toBe('500Gi');
   });
 
   it('takes a memory limit, leaving the requests alone', () => {
-    const container = at(renderApp(MINIO_SPEC, { ...ctx, memoryLimit: '8Gi' }).deployment, 'spec', 'template', 'spec', 'container', 0);
+    const container = at(renderApp(STORE_SPEC,{ ...ctx, memoryLimit: '8Gi' }).deployment, 'spec', 'template', 'spec', 'container', 0);
     expect(at(container, 'resources', 'limits', 'memory')).toBe('8Gi');
     expect(at(container, 'resources', 'limits', 'cpu')).toBe('2000m');
     expect(at(container, 'resources', 'requests', 'memory')).toBe('256Mi');
@@ -191,7 +211,7 @@ describe('config files (render a ConfigMap, mount it read-only, copy-then-substi
   });
 
   it('does not create a ConfigMap when there are no config files', () => {
-    expect(renderApp(MINIO_SPEC, ctx).configMap).toBeUndefined();
+    expect(renderApp(STORE_SPEC,ctx).configMap).toBeUndefined();
   });
 });
 
@@ -246,12 +266,12 @@ describe('securityContext (pod-level UID/GID only)', () => {
   });
 
   it('is absent when not set', () => {
-    expect(at(renderApp(MINIO_SPEC, ctx).deployment, 'spec', 'template', 'spec', 'securityContext')).toBeUndefined();
+    expect(at(renderApp(STORE_SPEC,ctx).deployment, 'spec', 'template', 'spec', 'securityContext')).toBeUndefined();
   });
 });
 
 describe('the contract with the construct', () => {
-  const out = renderApp(MINIO_SPEC, ctx);
+  const out = renderApp(STORE_SPEC,ctx);
 
   it('survives the JSON round trip it actually makes', () => {
     expect(JSON.parse(JSON.stringify(out))).toEqual(out);
@@ -330,9 +350,21 @@ describe('seeding the built-in specs', () => {
     const db = store();
     expect(await seedAppSpecs(db)).toBe(BUILT_IN_SPECS.length);
     expect(db.rows.map((row) => row.id).sort()).toEqual(BUILT_IN_SPECS.map((spec) => spec.id).sort());
-    const minio = db.rows.find((row) => row.id === 'minio');
-    expect(minio).toMatchObject({ builtIn: true, spec: MINIO_SPEC, label: APP_CATALOGUE_META['minio']?.label ?? 'minio', is: APP_CATALOGUE_META['minio']?.is ?? '' });
-    expect(minio?.createdAt).toBe(minio?.updatedAt);
+    const jellyfin = db.rows.find((row) => row.id === 'jellyfin');
+    expect(jellyfin).toMatchObject({ builtIn: true, spec: JELLYFIN_SPEC, label: APP_CATALOGUE_META['jellyfin']?.label ?? 'jellyfin', is: APP_CATALOGUE_META['jellyfin']?.is ?? '' });
+    expect(jellyfin?.createdAt).toBe(jellyfin?.updatedAt);
+  });
+
+  it('offers no MinIO app, and takes the MinIO row an earlier Koala seeded out of the catalogue, edited or not, leaving a person\'s own spec alone', async () => {
+    const old = '2026-01-01T00:00:00.000Z';
+    const seeded: StoredAppSpec = { id: 'minio', label: 'MinIO Object Storage', is: 'S3-compatible object storage', provides: [], spec: { ...STORE_SPEC, image: 'pgsty/minio:old' }, builtIn: true, editedAt: old, createdAt: old, updatedAt: old };
+    const theirs: StoredAppSpec = { id: 'my-store', label: 'mine', spec: { ...STORE_SPEC, id: 'my-store', image: 'someone/store:1' }, builtIn: false, ownerId: 'ann', createdAt: old, updatedAt: old };
+    const db = store([seeded, theirs]);
+    await seedAppSpecs(db);
+    expect(BUILT_IN_SPECS.map((spec) => spec.id)).not.toContain('minio');
+    expect(APP_CATALOGUE_META['minio']).toBeUndefined();
+    expect(db.rows.map((row) => row.id)).not.toContain('minio');
+    expect(db.rows.find((row) => row.id === 'my-store')).toEqual(theirs);
   });
 
   it('seeds nothing on a second pass', async () => {
@@ -343,21 +375,21 @@ describe('seeding the built-in specs', () => {
 
   it('refreshes a row whose spec changed, keeping when it was first made', async () => {
     const old = '2026-01-01T00:00:00.000Z';
-    const stale: StoredAppSpec = { id: 'minio', label: 'old', is: 'old', provides: [], spec: { ...MINIO_SPEC, image: 'old:1' }, builtIn: true, createdAt: old, updatedAt: old };
+    const stale: StoredAppSpec = { id: 'jellyfin', label: 'old', is: 'old', provides: [], spec: { ...JELLYFIN_SPEC, image: 'old:1' }, builtIn: true, createdAt: old, updatedAt: old };
     const db = store([stale]);
     expect(await seedAppSpecs(db)).toBe(BUILT_IN_SPECS.length);
-    const row = db.rows.find((one) => one.id === 'minio');
-    expect(row?.spec).toEqual(MINIO_SPEC);
+    const row = db.rows.find((one) => one.id === 'jellyfin');
+    expect(row?.spec).toEqual(JELLYFIN_SPEC);
     expect(row?.createdAt).toBe(old);
     expect(row?.updatedAt).not.toBe(old);
   });
 
   it('leaves a row the person edited alone', async () => {
     const old = '2026-01-01T00:00:00.000Z';
-    const edited: StoredAppSpec = { id: 'minio', label: 'mine', is: 'mine', provides: [], spec: { ...MINIO_SPEC, image: 'mine:1' }, builtIn: true, editedAt: old, createdAt: old, updatedAt: old };
+    const edited: StoredAppSpec = { id: 'jellyfin', label: 'mine', is: 'mine', provides: [], spec: { ...JELLYFIN_SPEC, image: 'mine:1' }, builtIn: true, editedAt: old, createdAt: old, updatedAt: old };
     const db = store([edited]);
     await seedAppSpecs(db);
-    expect(db.rows.find((one) => one.id === 'minio')).toEqual(edited);
+    expect(db.rows.find((one) => one.id === 'jellyfin')).toEqual(edited);
   });
 });
 
@@ -384,7 +416,7 @@ describe('a spec deploy\'s secrets', () => {
     const secrets = specSecrets('crawl4ai', spec, { crawl4aiApiToken: 'recorded-token' }, () => 'generated');
     expect(secrets).toEqual({ api_token: 'recorded-token', other: 'generated' });
     expect(specSecrets('crawl4ai', spec, {}, () => 'generated').api_token).toBe('generated');
-    expect(specSecrets('minio', { env: [{ name: 'U', fromSecret: 'root_user', generate: 'username' }, { name: 'P', fromSecret: 'root_password', generate: 'password' }] },
-      { minioRootUser: 'admin', minioRootPassword: 'pw' }, () => 'x')).toEqual({ root_user: 'admin', root_password: 'pw' });
+    expect(specSecrets('searxng', { env: [{ name: 'K', fromSecret: 'secret_key', generate: 'password' }, { name: 'U', fromSecret: 'root_user', generate: 'username' }] },
+      { searxngSecretKey: 'recorded-key' }, (kind) => kind)).toEqual({ secret_key: 'recorded-key', root_user: 'username' });
   });
 });

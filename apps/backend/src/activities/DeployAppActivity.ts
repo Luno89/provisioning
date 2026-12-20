@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { ApplicationFailure } from '@temporalio/common';
 import {
-  renderApp, specSecrets, minioStorageFor, specStorageFor, visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
+  renderApp, specSecrets, visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
   type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, planHostMemory,
   parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, type SignInBundle, unsizedModel } from '../infrastructure/index.js';
 import { setupTarget } from './setup-target.js';
@@ -105,7 +105,6 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     openwebui: { repo: 'ghcr.io/open-webui/open-webui', tag: 'main' },
     hermes: { repo: 'nousresearch/hermes-agent', tag: 'latest' },
     palworld: { repo: 'thijsvanloef/palworld-server-docker', tag: 'latest' },
-    minio: { repo: 'pgsty/silo', tag: 'RELEASE.2026-12-16T00-00-00Z' },
     verdaccio: { repo: 'verdaccio/verdaccio', tag: 'latest' },
   };
 
@@ -229,16 +228,12 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
       const secrets = specSecrets(args.appType, stored.spec, {
         crawl4aiApiToken: args.crawl4aiApiToken,
         searxngSecretKey: args.searxngSecretKey,
-        minioRootUser: args.minioRootUser,
-        minioRootPassword: args.minioRootPassword,
       }, (kind) => (kind === 'username' ? 'koala' : randomBytes(24).toString('hex')));
-      const storage = specStorageFor(args.appType, placedOnPool(Boolean(access.here.poolName), reach), args);
       renderedSpec = renderApp(stored.spec, {
         id: deploymentId,
         namespace: namespace,
         serviceType: appServiceType(placedOnPool(Boolean(access.here.poolName), reach)),
         secrets,
-        ...(storage ? { storage } : {}),
       });
       console.log(`[DeployAppActivity] ${args.appType} deploying from a stored spec, not a construct`);
     }
@@ -288,12 +283,10 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
   const onPool = placedOnPool(Boolean(access.here.poolName), reach);
   const tabbyMemoryLimit = args.tabbyMemoryLimit || (tabbyMemoryPlan ? `${Math.ceil(tabbyMemoryPlan.limitBytes / 1e9)}G` : undefined);
   const tabbyShmSize = args.tabbyShmSize || (tabbyMemoryPlan ? `${Math.ceil(tabbyMemoryPlan.shmBytes / 1024 ** 3)}Gi` : undefined);
-  const minioStorage = minioStorageFor(onPool, args.minioStorage);
   const env = buildAppEnv({
     ...envSettingsOf(args),
     ...(tabbyMemoryLimit ? { tabbyMemoryLimit } : {}),
     ...(tabbyShmSize ? { tabbyShmSize } : {}),
-    ...(minioStorage ? { minioStorage } : {}),
     hfToken: modelHfToken(args),
     modelPreDownloaded: args.modelPreDownloaded === true,
     modelImage: args.modelImage,
