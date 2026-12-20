@@ -52,7 +52,7 @@ describe('minio, rendered from a spec', () => {
   it('builds the same container, down to the args and probes', () => {
     const container = at(out.deployment, 'spec', 'template', 'spec', 'container', 0);
     expect(at(container, 'name')).toBe('minio');
-    expect(at(container, 'image')).toBe('pgsty/minio:RELEASE.2026-03-14T12-00-00Z');
+    expect(at(container, 'image')).toBe('pgsty/silo:RELEASE.2026-12-16T00-00-00Z');
     expect(at(container, 'args')).toEqual(['server', '/data', '--console-address', ':9001']);
     expect(at(container, 'port')).toEqual([
       { containerPort: 9000, name: 's3' },

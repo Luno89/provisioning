@@ -200,7 +200,7 @@ function probeFor(probe: SpecProbe) {
 
 export const MINIO_SPEC: AppSpec = {
   id: 'minio',
-  image: 'pgsty/minio:RELEASE.2026-03-14T12-00-00Z',
+  image: 'pgsty/silo:RELEASE.2026-12-16T00-00-00Z',
   args: ['server', '/data', '--console-address', ':9001'],
   ports: [{ name: 's3', port: 9000 }, { name: 'console', port: 9001 }],
   env: [

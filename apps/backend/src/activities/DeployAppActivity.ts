@@ -105,7 +105,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     openwebui: { repo: 'ghcr.io/open-webui/open-webui', tag: 'main' },
     hermes: { repo: 'nousresearch/hermes-agent', tag: 'latest' },
     palworld: { repo: 'thijsvanloef/palworld-server-docker', tag: 'latest' },
-    minio: { repo: 'pgsty/minio', tag: 'RELEASE.2026-03-14T12-00-00Z' },
+    minio: { repo: 'pgsty/silo', tag: 'RELEASE.2026-12-16T00-00-00Z' },
     verdaccio: { repo: 'verdaccio/verdaccio', tag: 'latest' },
   };
 
