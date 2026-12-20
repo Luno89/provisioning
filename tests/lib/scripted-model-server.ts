@@ -2,11 +2,13 @@ import { randomBytes } from 'node:crypto';
 import { createServer, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { answerFrom, SCRIPTED_MODEL, scriptedFrames, type CheckScript, type ScriptContext, type ScriptMessage, type ScriptRequest } from '../../apps/backend/src/checks/index.js';
+import { keeperAnswer } from './memory-keeper-turn.js';
 
 export interface ScriptedModelServer {
   baseUrl: string;
   key: string;
   answered(): number[];
+  keeperTurns(): number;
   misses(): string[];
   close(): Promise<void>;
 }
@@ -21,6 +23,7 @@ const bodyOf = async (req: IncomingMessage): Promise<string> => {
 
 export async function serveScript(script: CheckScript, options: { listen: string; advertise?: string; context?: () => Promise<ScriptContext> }): Promise<ScriptedModelServer> {
   const key = randomBytes(24).toString('base64url');
+  let keeperTurns = 0;
   const answered: number[] = [];
   const misses: string[] = [];
   const server = createServer((req, res) => {
@@ -35,14 +38,16 @@ export async function serveScript(script: CheckScript, options: { listen: string
         messages: Array.isArray(parsed.messages) ? parsed.messages : [],
         tools: (parsed.tools ?? []).map((tool) => tool.function?.name ?? '').filter(Boolean),
       };
-      const outcome = answerFrom(script, request, options.context ? await options.context() : NO_CONTEXT);
+      const keeper = keeperAnswer(request);
+      const outcome = keeper ? { answer: keeper } : answerFrom(script, request, options.context ? await options.context() : NO_CONTEXT);
       if ('miss' in outcome) {
         misses.push(outcome.miss);
         return json(422, { error: { message: outcome.miss } });
       }
-      answered.push(outcome.rule);
+      if ('rule' in outcome) answered.push(outcome.rule);
+      else keeperTurns += 1;
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache' });
-      for (const frame of scriptedFrames(outcome.answer, text.length, (index) => `call_${answered.length}_${index}`)) {
+      for (const frame of scriptedFrames(outcome.answer, text.length, (index) => `call_${answered.length + keeperTurns}_${index}`)) {
         if (res.destroyed) return undefined;
         res.write(frame.data);
         if (frame.pauseMs) await new Promise((resolve) => setTimeout(resolve, frame.pauseMs));
@@ -64,6 +69,7 @@ export async function serveScript(script: CheckScript, options: { listen: string
     baseUrl: `http://${options.advertise ?? options.listen}:${port}/v1`,
     key,
     answered: () => [...answered],
+    keeperTurns: () => keeperTurns,
     misses: () => [...misses],
     close: () => new Promise<void>((resolve, reject) => {
       server.closeAllConnections();

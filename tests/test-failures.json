@@ -1517,6 +1517,22 @@
   {
    "at": "2026-12-20T12:28:38.071Z",
    "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T12-22-43-474Z"
+  },
+  {
+   "at": "2026-12-20T12:47:50.530Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T12-47-09-405Z"
+  },
+  {
+   "at": "2026-12-20T13:18:20.073Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-07-40-762Z"
+  },
+  {
+   "at": "2026-12-20T13:36:42.064Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-36-36-703Z"
+  },
+  {
+   "at": "2026-12-20T14:20:58.639Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-36-51-040Z"
   }
  ],
  "tests/collaborators-live.ts#sees-the-project": [
@@ -1563,12 +1579,28 @@
   {
    "at": "2026-12-19T20:40:05.048Z",
    "why": "they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel: TypeError: Cannot read properties of null (reading 'collection'); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T20-39-30-137Z/run.log"
+  },
+  {
+   "at": "2026-12-20T13:18:20.077Z",
+   "why": "they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel: Error: the scripted answer on the owner's page: the scripted model had no answer for what Koala asked: the script has no answer for a request offering search_memories, save_memory, read_run, asked \"A conversation with the person has reached a conclusion (it has gone quiet). Remember what in it will still matter in later conversations: what the person prefers, what they decided, facts about their\" (not shown; the page is at http://dev.localhost:5173/#/projects/project/9874e22c-c2cd-4c37-b9f2-36d0fd583ff1 and says: NO WRINKLES · Platform Operations · Koala); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-07-40-762Z/run.log"
   }
  ],
  "apps/frontend/src/features/engine/components/ChatSurface.test.tsx": [
   {
    "at": "2026-12-20T10:30:00.000Z",
    "why": "ChatSurface — unified persona-pack chat surface > keeps a file attached in a project's chat among that project's files, named for it on the message sent: failed once in a full unit tier and passed alone; the file was attached before the projects list had loaded, so the attachment kept an empty project name and the message said \"in the project's files\" for \"in Shop's files\""
+  }
+ ],
+ "tests/collaborators-live.ts#invited": [
+  {
+   "at": "2026-12-20T12:47:50.534Z",
+   "why": "the owner invites an address from the project's People, which list it waiting, and root emails it the link: locator.click: Target page, context or browser has been closed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T12-47-09-405Z/run.log"
+  }
+ ],
+ "tests/collaborators-live.ts#owner-signs-in": [
+  {
+   "at": "2026-12-20T13:36:42.068Z",
+   "why": "the owner signs in on root's page and lands on their own Koala: Error: root's sign-in form: your Koala at http://127.0.0.1:30320 stopped answering: fetch failed (not shown; the page is at http://koala.localhost:5175/ and shows no text); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-36-36-703Z/run.log"
   }
  ]
 }

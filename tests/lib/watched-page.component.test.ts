@@ -6,7 +6,7 @@ import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { freshPlaces } from './fresh-places.js';
 import { onLoopback } from './loopback.js';
 import { until, waiting } from './until.js';
-import { reached, seen, watched, type Watched } from './watched-page.js';
+import { pressed, reached, seen, watched, type Watched } from './watched-page.js';
 
 const aPlace = freshPlaces('watched-page-');
 
@@ -99,6 +99,66 @@ describe('a wait on what a browser shows keeps the page each time why it waits c
         .rejects.toThrow('the next page: the test has seen what it waited for');
       await keptFor(watching, said, 'the next page', root, port);
       expect(said.some((line) => line.includes('says: NO WRINKLES · Platform Operations · Koala'))).toBe(true);
+    } finally {
+      await closed(server, browser);
+    }
+  });
+});
+
+const PROMPT = '<div role="dialog" aria-label="Give Koala a model" style="position:fixed;inset:0;background:rgba(0,0,0,.6)"><p>Give Koala a model to think with</p></div>';
+
+function people(): Server {
+  return createServer((request, response) => {
+    response.setHeader('content-type', 'text/html');
+    const prompt = request.url === '/prompted' ? PROMPT : '';
+    response.end(`<html><body><form onsubmit="event.preventDefault(); document.body.insertAdjacentHTML('beforeend', '<p>invited</p>')"><label>Email address to invite <input></label><button type="submit">Invite</button></form>${prompt}</body></html>`);
+  });
+}
+
+describe('pressing what a browser shows', () => {
+  const said: string[] = [];
+
+  async function opened(path: string): Promise<{ watching: Watched; server: Server; browser: Browser }> {
+    said.splice(0);
+    vi.spyOn(console, 'log').mockImplementation((line: string) => { said.push(line); });
+    const server = people();
+    const port = await onLoopback(server);
+    const browser = await chromium.launch();
+    const watching = await watched(await browser.newContext(), {});
+    await watching.page.goto(`http://127.0.0.1:${port}${path}`);
+    return { watching, server, browser };
+  }
+
+  async function closed(server: Server, browser: Browser): Promise<void> {
+    vi.restoreAllMocks();
+    await browser.close();
+    server.close();
+  }
+
+  it('presses it once it is on the page and nothing covers it', async () => {
+    const { watching, server, browser } = await opened('/');
+    try {
+      await pressed(watching, 'Invite', watching.page.getByRole('button', { name: 'Invite' }));
+      await seen(watching, 'the invite made', watching.page.getByText('invited', { exact: true }));
+      expect(await watching.page.getByText('invited', { exact: true }).count()).toBe(1);
+    } finally {
+      await closed(server, browser);
+    }
+  });
+
+  it('says what covers it while it waits, ends at once when the caller names why, and never presses what lies under', async () => {
+    const { watching, server, browser } = await opened('/prompted');
+    try {
+      const prompt = watching.page.getByRole('dialog');
+      let asked = 0;
+      const covering = async (): Promise<string | undefined> => {
+        asked += 1;
+        return asked > 1 && (await prompt.isVisible()) ? `a dialog covers the page: ${await prompt.getAttribute('aria-label')}` : undefined;
+      };
+      await expect(pressed(watching, 'Invite', watching.page.getByRole('button', { name: 'Invite' }), covering))
+        .rejects.toThrow('Invite: a dialog covers the page: Give Koala a model');
+      expect(said.some((line) => line.startsWith('    still waiting for Invite (covered by dialog "Give Koala a model";')), said.join('\n')).toBe(true);
+      expect(await watching.page.getByText('invited', { exact: true }).count()).toBe(0);
     } finally {
       await closed(server, browser);
     }

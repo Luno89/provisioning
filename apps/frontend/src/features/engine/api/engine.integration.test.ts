@@ -13,6 +13,7 @@ import { extensionServiceFor } from '../../../../../backend/src/engine/services/
 import { createRunStarter, type StartedRun as BackendStartedRun, type WorkflowStarter } from '../../../../../backend/src/engine-host/registries/run-starter'
 import { createStoredAgentRegistry } from '../../../../../backend/src/engine-host/registries/registry'
 import { directoryFromDatabase } from '../../../../../backend/src/engine-host/registries/agent-directory'
+import { notifyConversationMessage } from '../../../../../backend/src/engine-host/temporal/stream-worker'
 import { conversationBinding } from '../../../../../backend/src/engine-host/conversation-binding'
 import { accountDefaultOf } from '../../../../../backend/src/machines/lib/machine-runs'
 import type { Conversation } from '../../../../../backend/src/engine/lib/conversations'
@@ -40,7 +41,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
     published: (ownerId) => extensions.groups(ownerId),
     accountDefault: async (ownerId) => accountDefaultOf(await db.accounts.getUserById(ownerId)),
   })
-  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true })
+  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(site.io) })
   const workflows: WorkflowStarter = {
     start: async (workflowType, options) => {
       started.push({ workflowType, ...options })

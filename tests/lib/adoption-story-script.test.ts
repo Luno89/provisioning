@@ -74,12 +74,6 @@ describe('the adoption story played by a script, as Koala asks it', () => {
     expect(answerFrom(script, asked(JUDGE_TOOLS, CLAIM, ['run_command', { command: 'check' }, 'odoo-check: FAILED']), NO_CONTEXT)).toHaveProperty('miss');
   });
 
-  it('has the memory keeper, which runs on the same default model as the story goes, keep nothing and say so', () => {
-    const said = answer(asked(['search_memories', 'save_memory', 'forget_memory', 'read_run'], 'A conversation with the person has reached a conclusion (something was decided in it). Remember what in it will still matter in later conversations.'));
-    expect(said.calls).toEqual([]);
-    expect(said.say).toBe('Nothing here needs remembering beyond what the project already holds.');
-  });
-
   it('has the task\'s judge check the module itself, record the work as met, then say so', () => {
     const tools = ['read_file', 'list_dir', 'run_command', 'record_verdict'];
     const work = `work: I exported 2 customizations into addons/${MODULE}.\n\nexpected: addons/${MODULE} holds the exported files unchanged and odoo-check passes on it`;
