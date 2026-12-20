@@ -314,7 +314,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     principalFor: (user) => principalOf(user, claimSettingsFrom(role)),
     mail: deps.mail,
     removed: (share, at) => provider.removedFrom(share, at),
-    narrowed: (share, at) => provider.narrowedOnProject(share, at),
+    narrowed: (share, at) => provider.narrowed(share, at),
     changed: peopleChanged,
     appsOn: (instanceId) => provider.appsOn(instanceId),
     rootUrl: publicUrl,

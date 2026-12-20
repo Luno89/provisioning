@@ -70,13 +70,29 @@ export interface AppOAuthClient {
   authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined;
   redirectUris?: string[] | undefined;
   projectId?: string | undefined;
+  backchannelLogoutUri?: string | undefined;
   createdAt: string;
 }
 
 export interface AppSignInClientUpdate {
   redirectUris: string[];
   projectId: string | undefined;
+  backchannelLogoutUri: string | undefined;
 }
+
+export interface AppLogoutWaiting {
+  app: string;
+  name: string;
+  email?: string | undefined;
+  why: RevokedBecause;
+  since: string;
+  attempts: number;
+  lastError: string;
+  lastTriedAt: string;
+}
+
+export const backchannelLogoutUriOf = (redirectUris: readonly string[], path: string | undefined): string | undefined =>
+  path === undefined || redirectUris[0] === undefined ? undefined : `${new URL(redirectUris[0]).origin}${path}`;
 
 export interface AppOAuthClientView {
   clientId: string;
@@ -294,7 +310,7 @@ export const appApiClientMetadata = (client: { clientId: string; ownerId: string
   koala_deployment: client.deploymentId,
 });
 
-export const appSsoClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; appType?: string | undefined; projectId?: string | undefined; secret: string; redirectUris: readonly string[]; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined; signingAlg?: 'RS256' | 'Ed25519' | undefined }): Record<string, unknown> => ({
+export const appSsoClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; appType?: string | undefined; projectId?: string | undefined; secret: string; redirectUris: readonly string[]; backchannelLogoutUri?: string | undefined; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined; signingAlg?: 'RS256' | 'Ed25519' | undefined }): Record<string, unknown> => ({
   client_id: client.clientId,
   client_secret: client.secret,
   token_endpoint_auth_method: client.authMethod ?? 'client_secret_basic',
@@ -309,6 +325,7 @@ export const appSsoClientMetadata = (client: { clientId: string; ownerId: string
   koala_deployment: client.deploymentId,
   ...(client.appType ? { koala_app_type: client.appType } : {}),
   ...(client.projectId ? { koala_project: client.projectId } : {}),
+  ...(client.backchannelLogoutUri ? { backchannel_logout_uri: client.backchannelLogoutUri, backchannel_logout_session_required: false } : {}),
 });
 
 export function signInRefusal(client: { kind: ClientKind; owner?: string | undefined; deploymentId?: string | undefined }, accountId: string, shares: SharesAt = NO_SHARES): string | undefined {

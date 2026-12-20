@@ -44,4 +44,25 @@ describe('what a narrowing of someone\'s access does to their accounts in the ap
   it('leaves the apps alone when only what their project role lets them do on the Koala narrowed', () => {
     expect(accountWorkFor(event({ because: 'role-narrowed', projectId: 'p1' }), apps)).toEqual([]);
   });
+
+  it('disables their account and ends its sessions in the one app no longer shared with them, but never the app owner\'s own', () => {
+    expect(accountWorkFor(event({ because: 'removed-from-app', appId: 'books' }), apps)).toEqual([
+      { deploymentId: 'books', container: 'odoo', command: ['koala-account', 'disable', 'cy'] },
+      { deploymentId: 'books', container: 'odoo', command: ['koala-account', 'end-sessions', 'cy'] },
+    ]);
+    expect(accountWorkFor(event({ personId: 'owner-1', because: 'removed-from-app', appId: 'books' }), apps)).toEqual([]);
+  });
+
+  it('ends their sessions in the one app where their role was lowered, keeping the account', () => {
+    expect(accountWorkFor(event({ because: 'app-role-lowered', appId: 'shop' }), apps)).toEqual([
+      { deploymentId: 'shop', container: 'odoo', command: ['koala-account', 'end-sessions', 'cy'] },
+    ]);
+  });
+
+  it('runs nothing to end the sessions of an app that hears root\'s back-channel logout, since root ends them there itself', () => {
+    const chat: AppWithAccounts = { id: 'chat', ownerId: 'owner-1', accounts: { endSessions: { backChannelPath: '/oauth/backchannel-logout' }, disable: 'none' } };
+    expect(accountWorkFor(event({ because: 'signed-out-everywhere' }), [chat])).toEqual([]);
+    expect(accountWorkFor(event({ because: 'app-role-lowered', appId: 'chat' }), [chat])).toEqual([]);
+    expect(accountWorkFor(event({ because: 'removed-from-app', appId: 'chat' }), [chat])).toEqual([]);
+  });
 });

@@ -214,10 +214,10 @@ export class MongoInstancesStore implements InstancesStore {
   }
 
   async updateAppSignInClient(clientId: string, update: AppSignInClientUpdate): Promise<boolean> {
-    const change = update.projectId === undefined
-      ? { $set: { redirectUris: update.redirectUris }, $unset: { projectId: '' } }
-      : { $set: { redirectUris: update.redirectUris, projectId: update.projectId } };
-    const result = await this.appOAuthClients.updateOne({ _id: clientId as never }, change);
+    const optional = { projectId: update.projectId, backchannelLogoutUri: update.backchannelLogoutUri };
+    const set = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
+    const unset = Object.fromEntries(Object.entries(optional).filter(([, value]) => value === undefined).map(([field]) => [field, '']));
+    const result = await this.appOAuthClients.updateOne({ _id: clientId as never }, { $set: { redirectUris: update.redirectUris, ...set }, ...(Object.keys(unset).length ? { $unset: unset } : {}) });
     return result.matchedCount > 0;
   }
 

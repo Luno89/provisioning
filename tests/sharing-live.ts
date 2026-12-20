@@ -176,6 +176,42 @@ async function main(): Promise<void> {
       console.log(`  ${EMAIL} holds admin on ${NAME}`);
     });
 
+    steps.dependent('role-lowered', 'signed in to the app again as its admin, they lose that role when the owner gives them the normal one back: their open session in the app ends at once, and they come back as a user', async () => {
+      const watching = pages().theirs;
+      const { page } = watching;
+      const at = got(appAt, 'the app\'s address');
+      const inTheApp = async (): Promise<{ username?: string; is_system?: boolean } | undefined> => {
+        await page.goto(devRootPage);
+        await reached(watching, 'their page inside the app', (url) => url.origin === at && /^\/(odoo|web)(\/|$)/.test(url.pathname) && !url.searchParams.has('oauth_error'), settled(watching));
+        const info = await page.request.post(`${at}/web/session/get_session_info`, { data: { jsonrpc: '2.0', method: 'call', params: {} } });
+        return ((await info.json()) as { result?: { username?: string; is_system?: boolean } }).result;
+      };
+      await page.goto(`${at}/web/session/logout`);
+      const asAdmin = await inTheApp();
+      assert.equal(asAdmin?.is_system, true, `signing in again after the owner gave them admin did not make them the app's admin: ${JSON.stringify(asAdmin)}`);
+
+      const owners = pages().owners;
+      const role = await seen(owners, `${EMAIL}'s role on ${NAME}`, owners.page.getByRole('combobox', { name: `Role of ${EMAIL} on ${NAME}` }), settled(owners));
+      await role.selectOption('user');
+      await until('their role on the app the normal one at root', async () => {
+        const listed = json<{ people: Array<{ email: string; apps: Array<{ app: string; as: string }> }> }>(await asOwner('/api/koala-people'));
+        const held = listed.people.find((person) => person.email === EMAIL)?.apps.find((app) => app.app === appId)?.as;
+        return held === 'user' ? true : waiting(`root holds ${JSON.stringify(held)}`);
+      }, settled(owners));
+      await until('their session at the app ended', async () => {
+        const asked = await page.request.get(`${at}/odoo`, { headers: { accept: 'application/json' }, maxRedirects: 0 });
+        return asked.status() === 401 ? true : waiting(`the app still answers them ${asked.status()}`);
+      }, either(settled(owners), appFailed));
+      const back = await inTheApp();
+      assert.equal(back?.username, EMAIL, `the app signed them back in as ${JSON.stringify(back?.username)}`);
+      assert.equal(back?.is_system, false, 'their open session in the app outlived the lowering: they are still its admin');
+      const infra = json<{ appLogouts?: { waiting: unknown[]; unread?: string } }>(await asOwner('/api/infrastructure'));
+      assert.deepEqual(infra.appLogouts, { waiting: [] }, `the owner's Needs attention lists a logout the app did not take: ${JSON.stringify(infra.appLogouts)}`);
+      nothingWentWrong(owners, 'lowering their role on the app');
+      nothingWentWrong(watching, 'coming back to the app after the lowering');
+      console.log(`  their admin session in ${NAME} ended when the role was lowered; they are back as a user`);
+    });
+
     steps.dependent('unshared', 'the owner removes them from the app in People; their next request at the app is refused, and root lists nothing for them', async () => {
       const { page } = pages().owners;
       await pressed(pages().owners, `Remove ${EMAIL} from ${NAME}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${NAME}` }), settled(pages().owners));

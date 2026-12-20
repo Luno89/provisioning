@@ -272,6 +272,31 @@ describe('the Infrastructure page', () => {
     expect(screen.queryByText(/Everything is healthy/)).toBeNull()
   })
 
+  it('names each app that has not taken root\'s logout of someone, since when and why, and says so when root could not be asked, rather than calling everything healthy', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
+      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [], dependencies: [], boundToWithdrawn: [],
+      appLogouts: { waiting: [{ app: 'dep-chat', name: 'chat sign-in', email: 'cy@example.com', why: 'app-role-lowered', since: '2026-12-20T09:00:00.000Z', attempts: 3, lastError: 'answered 502', lastTriedAt: '2026-12-20T09:05:00.000Z' }] },
+    })
+    show()
+    const item = await screen.findByTestId('attention-app-logout')
+    expect(item).toHaveTextContent('Still signed in')
+    expect(item).toHaveTextContent('chat sign-in')
+    expect(item).toHaveTextContent(/cy@example\.com may still be signed in to chat sign-in: their role on the app was lowered .*2026.*\. Root has tried 3 times and keeps trying\. Last try: answered 502/)
+    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
+  })
+
+  it('says when the apps\' logouts could not be read from root, rather than calling everything healthy', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
+      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [], dependencies: [], boundToWithdrawn: [],
+      appLogouts: { waiting: [], unread: 'root answered 503' },
+    })
+    show()
+    const item = await screen.findByTestId('attention-app-logouts-unread')
+    expect(item).toHaveTextContent('Whether your apps took every logout')
+    expect(item).toHaveTextContent('Root could not be asked, so an app still holding someone\'s session would not show here: root answered 503')
+    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
+  })
+
   it('scrolls to the section an old address names', async () => {
     const scrolled = vi.fn()
     HTMLElement.prototype.scrollIntoView = scrolled

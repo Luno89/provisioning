@@ -92,6 +92,12 @@ export interface AppRoleChoice {
   choices: readonly string[];
 }
 
+const appRoleRank = (choice: AppRoleChoice, role: string): number =>
+  role === choice.admin ? 2 : role === choice.normal ? 1 : 0;
+
+export const appRoleLowered = (choice: AppRoleChoice, from: string, to: string): boolean =>
+  from !== to && appRoleRank(choice, to) <= appRoleRank(choice, from);
+
 export interface AppOnKoala extends AppRoleChoice {
   app: string;
   name: string;

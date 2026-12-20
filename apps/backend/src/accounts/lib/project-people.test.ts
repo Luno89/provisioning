@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InviteMetadata } from '../../platform/index.js';
-import { appInviteMail, collaboratorInviteOf, invitationState, joinRefusal, joinLink, peopleView, projectInviteMail, removedMail, deletedMail, removedEverywhereMail, sharedInviteOf } from './project-people.js';
+import { appInviteMail, appRoleLowered, collaboratorInviteOf, invitationState, joinRefusal, joinLink, peopleView, projectInviteMail, removedMail, deletedMail, removedEverywhereMail, sharedInviteOf } from './project-people.js';
 
 const now = new Date('2026-12-18T12:00:00.000Z');
 const project = { instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', role: 'collaborator' as const };
@@ -84,5 +84,22 @@ describe('what root writes to a collaborator', () => {
   it('tells them once when they were removed from everything on someone\'s Koala, naming each thing', () => {
     expect(removedEverywhereMail('ann@example.com', ['Shop'])).toEqual({ subject: 'You were removed from ann@example.com\'s Koala', text: 'You are no longer on Shop on ann@example.com\'s Koala; it no longer opens for you.' });
     expect(removedEverywhereMail('ann@example.com', ['Shop', 'Blog\nBcc: x', 'Archive'])).toEqual({ subject: 'You were removed from ann@example.com\'s Koala', text: 'You are no longer on Archive, Blog Bcc: x and Shop on ann@example.com\'s Koala; they no longer open for you.' });
+  });
+});
+
+describe('whether a new role on an app lowers someone there', () => {
+  const books = { normal: 'user', admin: 'admin', choices: ['guest', 'user', 'admin', 'reader'] };
+
+  it('lowers them when they lose the admin role, or the normal one for another, and not when they are raised or keep it', () => {
+    expect(appRoleLowered(books, 'admin', 'user')).toBe(true);
+    expect(appRoleLowered(books, 'user', 'guest')).toBe(true);
+    expect(appRoleLowered(books, 'admin', 'guest')).toBe(true);
+    expect(appRoleLowered(books, 'user', 'admin')).toBe(false);
+    expect(appRoleLowered(books, 'guest', 'user')).toBe(false);
+    expect(appRoleLowered(books, 'user', 'user')).toBe(false);
+  });
+
+  it('counts a move between two roles that are neither normal nor admin as lowering, since which gives less cannot be told', () => {
+    expect(appRoleLowered(books, 'guest', 'reader')).toBe(true);
   });
 });

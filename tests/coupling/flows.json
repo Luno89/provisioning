@@ -870,6 +870,18 @@
         "entries": [
           "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
         ]
+      },
+      {
+        "title": "Lowered or taken away, their open session inside the app ends at once, by the command the app's description names",
+        "entries": [
+          "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.revoked"
+        ]
+      },
+      {
+        "title": "An app that has not taken root's logout of them shows under Needs attention, with since when and why, until it does",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure"
+        ]
       }
     ]
   },

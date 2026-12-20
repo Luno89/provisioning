@@ -292,6 +292,16 @@ describe('sharing an app on its own', () => {
     expect(await people.setAppRole('inst-ann', 'odoo-2', 'cy', 'user')).toEqual({ ok: false, status: 404, error: 'That app is not shared with that person' });
   });
 
+  it('ends their sign-in to the app when the owner lowers their role there, and not when it is raised or kept', async () => {
+    const { people, sent, narrowed } = await setUp('sends', [books]);
+    await sharedBooks(people, sent, 'bo');
+    await people.setAppRole('inst-ann', 'odoo-2', 'bo', 'user');
+    await people.setAppRole('inst-ann', 'odoo-2', 'bo', 'admin');
+    expect(narrowed).toEqual([]);
+    expect(await people.setAppRole('inst-ann', 'odoo-2', 'bo', 'user')).toMatchObject({ ok: true, value: { as: 'user' } });
+    expect(narrowed).toEqual([{ share: expect.objectContaining({ personId: 'bo', to: { kind: 'app', id: 'odoo-2', name: 'Books' }, as: 'user' }) as unknown, at: now.toISOString() }]);
+  });
+
   it('removing them ends the share and their sign-in on that Koala and tells them, and leaving does the same without an email', async () => {
     const { people, sent, removed, changes } = await setUp('sends', [books]);
     await sharedBooks(people, sent, 'bo');

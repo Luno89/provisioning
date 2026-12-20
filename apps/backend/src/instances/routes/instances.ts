@@ -5,7 +5,8 @@ import type { RootProvider } from '../services/RootProvider.js';
 import type { DependencyWatch } from '../services/DependencyWatch.js';
 import type { InstanceMailLimit } from '../services/InstanceMailLimit.js';
 import { heldBackMail } from '../lib/instance-mail-limit.js';
-import { APP_PROJECT_REFUSED, appProjectOf, redirectUrisForHosts } from '../lib/app-client-hosts.js';
+import { appClientAboutOf, redirectUrisForHosts } from '../lib/app-client-hosts.js';
+import { backchannelLogoutUriOf } from '../lib/oidc.js';
 import { builtInSignInOf } from '../../infrastructure/index.js';
 import { isDeletionProgress, type DeletionProgress } from '../../projects/index.js';
 import type { People } from '../../accounts/index.js';
@@ -42,7 +43,7 @@ export function instancesRouter(deps: {
   dependencies?: Pick<DependencyWatch, 'view' | 'check' | 'forRelease'> | undefined;
   mailReputation?: Pick<MailReputation, 'view' | 'check'> | undefined;
   ownerRemoval?: OwnerRemovalAtRoot | undefined;
-  appClients?: Pick<RootProvider, 'createAppClient' | 'listAppClients' | 'revokeAppClient' | 'revokeDeploymentAppClients' | 'updateAppSignInClient' | 'getAppClientForInstance'> | undefined;
+  appClients?: Pick<RootProvider, 'createAppClient' | 'listAppClients' | 'revokeAppClient' | 'revokeDeploymentAppClients' | 'updateAppSignInClient' | 'getAppClientForInstance' | 'appLogoutsWaiting'> | undefined;
   people?: People | undefined;
 }): Router {
   const router = Router();
@@ -279,11 +280,11 @@ export function instancesRouter(deps: {
     const caller = await appClientsCaller(req, res);
     if (!caller) return undefined;
     const { instanceId, appClients } = caller;
-    const body = (req.body ?? {}) as { deploymentId?: unknown; kind?: unknown; name?: unknown; appType?: unknown; hosts?: unknown; projectId?: unknown };
+    const body = (req.body ?? {}) as { deploymentId?: unknown; kind?: unknown; name?: unknown; appType?: unknown; hosts?: unknown; projectId?: unknown; backChannelPath?: unknown };
     if (typeof body.deploymentId !== 'string' || !body.deploymentId.trim()) return res.status(400).json({ error: 'send "deploymentId"' });
     if (body.kind !== 'app-api' && body.kind !== 'app-sso') return res.status(400).json({ error: 'send "kind" as "app-api" or "app-sso"' });
-    const project = appProjectOf(body.projectId);
-    if (!project.ok) return res.status(400).json({ error: APP_PROJECT_REFUSED });
+    const about = appClientAboutOf(body);
+    if (!about.ok) return res.status(400).json({ error: about.error });
     const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim().slice(0, 80) : body.kind;
     let appType: string | undefined;
     let authMethod: 'client_secret_basic' | 'client_secret_post' | undefined;
@@ -309,10 +310,17 @@ export function instancesRouter(deps: {
       name,
       appType,
       authMethod,
-      ...(body.kind === 'app-sso' && project.projectId !== undefined ? { projectId: project.projectId } : {}),
+      ...(body.kind === 'app-sso' && about.projectId !== undefined ? { projectId: about.projectId } : {}),
+      ...(body.kind === 'app-sso' && redirectUris ? { backchannelLogoutUri: backchannelLogoutUriOf(redirectUris, about.backChannelPath) } : {}),
       redirectUris,
     });
     return res.status(201).json(created);
+  }));
+
+  router.get('/app-clients/logouts-waiting', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await appClientsCaller(req, res);
+    if (!caller) return undefined;
+    return res.json({ waiting: await caller.appClients.appLogoutsWaiting(caller.instanceId) });
   }));
 
   router.put('/app-clients/:clientId/hosts', asyncRoute(async (req: Request, res: Response) => {
@@ -324,12 +332,12 @@ export function instancesRouter(deps: {
     if (!existing || existing.kind !== 'app-sso') return res.status(404).json({ error: 'no such app-sso OAuth client' });
     const row = builtInSignInOf(existing.appType);
     if (!row || row.method !== 'oidc') return res.status(400).json({ error: `app type "${existing.appType ?? ''}" does not use OIDC sign-in` });
-    const body = (req.body ?? {}) as { hosts?: unknown; projectId?: unknown };
-    const project = appProjectOf(body.projectId);
-    if (!project.ok) return res.status(400).json({ error: APP_PROJECT_REFUSED });
+    const body = (req.body ?? {}) as { hosts?: unknown; projectId?: unknown; backChannelPath?: unknown };
+    const about = appClientAboutOf(body);
+    if (!about.ok) return res.status(400).json({ error: about.error });
     const redirectUris = checkedAppRedirects(body.hosts, row.oidc.redirectPaths, caller, res);
     if (!redirectUris) return undefined;
-    const updated = await appClients.updateAppSignInClient(instanceId, clientId, { redirectUris, projectId: project.projectId });
+    const updated = await appClients.updateAppSignInClient(instanceId, clientId, { redirectUris, projectId: about.projectId, backchannelLogoutUri: backchannelLogoutUriOf(redirectUris, about.backChannelPath) });
     if (!updated) return res.status(404).json({ error: 'no such app-sso OAuth client' });
     return res.json(updated);
   }));

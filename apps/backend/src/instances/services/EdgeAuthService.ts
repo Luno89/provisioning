@@ -8,6 +8,8 @@ import {
   edgeCookieName, formatEdgeSetCookie, identityHeadersOf, isBrowserRequest, matchedDeploymentOrigin, matchesDeploymentHost, normalizeHost, safeAppPath,
   signEdgeCookie, verifyEdgeCookie,
 } from '../lib/edge-auth.js';
+import { backChannelPathOf } from '../../infrastructure/index.js';
+import { appSignInSpecOf } from './AppSignIn.js';
 import { EdgeRevocations } from './EdgeRevocations.js';
 import type { RootSignIn } from './RootSignIn.js';
 
@@ -99,6 +101,9 @@ export class EdgeAuthService {
     const deployment = await this.deploymentAt(host);
     if (!deployment) return { kind: 'deny', status: 403, error: 'No exposed app at this host.' };
     if (deployment.publicAccess === 'public') return { kind: 'allow', headers: {} };
+    if (input.method === 'POST' && input.uri !== undefined && input.uri === backChannelPathOf(await appSignInSpecOf(this.deps.db, deployment.appType))) {
+      return { kind: 'allow', headers: {} };
+    }
 
     const bearer = bearerFrom(input.authorization);
     if (bearer) {

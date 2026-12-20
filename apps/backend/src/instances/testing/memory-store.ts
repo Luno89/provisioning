@@ -335,8 +335,13 @@ export class MemoryInstancesStore implements InstancesStore {
   async updateAppSignInClient(clientId: string, update: AppSignInClientUpdate): Promise<boolean> {
     const found = this.appClients.get(clientId);
     if (!found) return false;
-    const { projectId: _was, ...rest } = found;
-    this.appClients.set(clientId, asStored(copied({ ...rest, redirectUris: update.redirectUris, ...(update.projectId === undefined ? {} : { projectId: update.projectId }) })));
+    const { projectId: _was, backchannelLogoutUri: _wasHeard, ...rest } = found;
+    this.appClients.set(clientId, asStored(copied({
+      ...rest,
+      redirectUris: update.redirectUris,
+      ...(update.projectId === undefined ? {} : { projectId: update.projectId }),
+      ...(update.backchannelLogoutUri === undefined ? {} : { backchannelLogoutUri: update.backchannelLogoutUri }),
+    })));
     return true;
   }
 

@@ -342,6 +342,7 @@ describe('app OAuth clients on root', () => {
       updateAppSignInClient: vi.fn(),
       revokeAppClient: vi.fn(),
       revokeDeploymentAppClients: vi.fn(),
+      appLogoutsWaiting: vi.fn(),
     };
     const { instances, router } = route({ appClients });
     instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'bo', name: 'bo', domain: 'koala.app' }));
@@ -408,7 +409,7 @@ describe('app OAuth clients on root', () => {
     const db = memoryDatabase();
     const books = { app: 'dep-books', name: 'Books', normal: 'user', admin: 'admin', choices: ['user', 'admin'] };
     const atRoot = peopleAtRoot(db, { apps: { 'inst-1': [books] } });
-    const appClients = { createAppClient: vi.fn(), listAppClients: vi.fn(), getAppClientForInstance: vi.fn(), updateAppSignInClient: vi.fn(), revokeAppClient: vi.fn(), revokeDeploymentAppClients: vi.fn().mockResolvedValue(1) };
+    const appClients = { createAppClient: vi.fn(), listAppClients: vi.fn(), getAppClientForInstance: vi.fn(), updateAppSignInClient: vi.fn(), revokeAppClient: vi.fn(), revokeDeploymentAppClients: vi.fn().mockResolvedValue(1), appLogoutsWaiting: vi.fn() };
     const { instances, router } = route({ appClients, people: atRoot.people });
     instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'ann' }));
     await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });

@@ -26,4 +26,10 @@ describe('a person\'s access taken away', () => {
     expect(revocationShaped({ ...event, because: 'removed-from-app', projectId: 'p1' })).toBe(false);
     expect(REVOKED_SAID['removed-from-app']).toBe('the app was no longer shared with them');
   });
+
+  it('reads a role lowered on an app only when it names the app', () => {
+    expect(revocationShaped({ ...event, because: 'app-role-lowered', appId: 'dep-shop' })).toBe(true);
+    expect(revocationShaped({ ...event, because: 'app-role-lowered' })).toBe(false);
+    expect(REVOKED_SAID['app-role-lowered']).toBe('their role on the app was lowered');
+  });
 });

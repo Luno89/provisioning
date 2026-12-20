@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { decryptValue, looksEncrypted, REVOKED_SAID, type AccessRevoked, type Database, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
 import { accountWorkFor, type AppWithAccounts } from '../lib/app-accounts.js';
 import {
-  builtInSignInOf, renderSignInBundle, validateAppSignIn,
+  backChannelPathOf, builtInSignInOf, renderSignInBundle, validateAppSignIn,
   type AppSignIn as AppSignInSpec, type SignInBundle, type SignInValues,
 } from '../../infrastructure/index.js';
 import { deploymentPublicHosts } from '../lib/edge-auth.js';
@@ -79,19 +79,23 @@ export function deploymentSignInHosts(dep: Pick<
   return ordered;
 }
 
+export async function appSignInSpecOf(db: Pick<Database, 'infrastructure'>, appType: string | undefined): Promise<AppSignInSpec | undefined> {
+  if (!appType) return undefined;
+  const stored = (await db.infrastructure.getAppSpecs()).find((spec) => spec.id === appType);
+  if (stored?.signIn) {
+    const builtIn = builtInSignInOf(appType) !== undefined;
+    const problems = validateAppSignIn(stored.signIn, { builtIn });
+    if (problems.length > 0) throw new Error(`invalid sign-in spec for ${appType}: ${problems.join('; ')}`);
+    return stored.signIn;
+  }
+  return builtInSignInOf(appType);
+}
+
 export class AppSignIn {
   constructor(private readonly deps: AppSignInDeps) {}
 
-  private async specOf(dep: DeploymentMetadata): Promise<AppSignInSpec | undefined> {
-    if (!dep.appType) return undefined;
-    const stored = (await this.deps.db.infrastructure.getAppSpecs()).find((spec) => spec.id === dep.appType);
-    if (stored?.signIn) {
-      const builtIn = builtInSignInOf(dep.appType) !== undefined;
-      const problems = validateAppSignIn(stored.signIn, { builtIn });
-      if (problems.length > 0) throw new Error(`invalid sign-in spec for ${dep.appType}: ${problems.join('; ')}`);
-      return stored.signIn;
-    }
-    return builtInSignInOf(dep.appType);
+  private specOf(dep: DeploymentMetadata): Promise<AppSignInSpec | undefined> {
+    return appSignInSpecOf(this.deps.db, dep.appType);
   }
 
   private plainSecret(raw: string): string {
@@ -113,8 +117,10 @@ export class AppSignIn {
     let clientId = dep.ssoClientId;
     let clientSecret = dep.ssoClientSecret ? this.plainSecret(dep.ssoClientSecret) : undefined;
     let created = false;
+    const backChannelPath = backChannelPathOf(spec);
+    const about = { ...(dep.gitappProjectId ? { projectId: dep.gitappProjectId } : {}), ...(backChannelPath ? { backChannelPath } : {}) };
     if (clientId && clientSecret) {
-      await this.deps.clients.updateHosts(clientId, hosts, dep.gitappProjectId);
+      await this.deps.clients.updateHosts(clientId, hosts, about);
     } else {
       const registered = await this.deps.clients.create({
         deploymentId: dep.id,
@@ -122,7 +128,7 @@ export class AppSignIn {
         name: `${dep.name} sign-in`,
         appType: dep.appType,
         hosts,
-        ...(dep.gitappProjectId ? { projectId: dep.gitappProjectId } : {}),
+        ...about,
       });
       clientId = registered.clientId;
       clientSecret = registered.clientSecret;

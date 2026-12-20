@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { appRoleOf, holds, inviteCodeHash, inviteExpiry, newInviteCode, type InviteMetadata, type MailMessage, type Principal, type ProjectShare, type Share, type SharedThing, type UserMetadata } from '../../platform/index.js';
 import { DEFAULT_INVITE_LIMITS, projectInviteRefusal, type InviteLimits } from '../lib/project-invite-limits.js';
-import { appInviteMail, deletedMail, invitationState, joinLink, joinRefusal, koalaPeopleView, memberView, peopleView, projectInviteMail, removedEverywhereMail, removedMail, sharedInviteOf, sharedWithView, waitingOn, type AppOnKoala, type InvitationState, type KoalaPeopleView, type ProjectPeopleView, type SharedWithPerson } from '../lib/project-people.js';
+import { appInviteMail, appRoleLowered, deletedMail, invitationState, joinLink, joinRefusal, koalaPeopleView, memberView, peopleView, projectInviteMail, removedEverywhereMail, removedMail, sharedInviteOf, sharedWithView, waitingOn, type AppOnKoala, type InvitationState, type KoalaPeopleView, type ProjectPeopleView, type SharedWithPerson } from '../lib/project-people.js';
 import { appThing, projectThing } from '../lib/shares.js';
 import { emailProblem, normalEmail } from '../lib/sign-up.js';
 import type { AccountsStore } from '../store.js';
@@ -198,8 +198,10 @@ export class People {
     if (!app) return { ok: false, status: 404, error: APP_NOT_SIGNING_IN };
     const wrongRole = roleRefusal(app, as);
     if (wrongRole) return { ok: false, status: 400, error: wrongRole };
-    const share = await this.deps.store.setShareRole({ instanceId, to: appThing(appId), personId }, { as: as as string });
-    if (!share) return { ok: false, status: 404, error: NOT_HELD.app.owner };
+    const held = (await this.deps.store.shares({ instanceId, to: appThing(appId) })).find((share) => share.personId === personId);
+    const share = held && await this.deps.store.setShareRole({ instanceId, to: appThing(appId), personId }, { as: as as string });
+    if (!held || !share) return { ok: false, status: 404, error: NOT_HELD.app.owner };
+    if (appRoleLowered(app, appRoleOf(held), appRoleOf(share))) await this.deps.narrowed(share, this.now().toISOString());
     this.deps.changed(changeOn(instanceId, share.to, [personId]));
     return { ok: true, value: { app: share.to.id, name: share.to.name, as: appRoleOf(share), joinedAt: share.joinedAt } };
   }

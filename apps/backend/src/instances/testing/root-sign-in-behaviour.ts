@@ -9,10 +9,11 @@ import type { DependencyId } from '../../platform/lib/dependencies.js';
 import type { AccessRevoked } from '../../platform/lib/revocations.js';
 import { sessionView, type Principal } from '../../platform/lib/permissions.js';
 import { AccessRevocations } from '../../platform/services/AccessRevocations.js';
-import { APP_SCOPE, appResourceOf, claimsFor, clientMetadata, CONFIRMING_MAX_AGE, publicJwkOf, RUN_TOKEN_SECONDS, runResourceOf, SERVICE_TOKEN_SECONDS } from '../lib/oidc.js';
+import { APP_SCOPE, appResourceOf, claimsFor, clientMetadata, CONFIRMING_MAX_AGE, LOGOUT_EVENT, publicJwkOf, RUN_TOKEN_SECONDS, runResourceOf, SERVICE_TOKEN_SECONDS } from '../lib/oidc.js';
 import { generateIdentityKey, identityKeysFrom, type IdentityKeyPair } from '../lib/identity-token.js';
 import { createHash, randomBytes } from 'node:crypto';
-import { createRemoteJWKSet, decodeJwt, jwtVerify, SignJWT } from 'jose';
+import { createRemoteJWKSet, decodeJwt, decodeProtectedHeader, jwtVerify, SignJWT } from 'jose';
+import express from 'express';
 import { clientKeysFrom, clientPublicJwkOf, KEY_REPLACEMENT_REFUSED, MACHINE_KEY_DAYS, MACHINE_REGISTRATION_REFUSED, MACHINE_SCOPE, machineClientOf, metricsClientFrom, METRICS_SCOPE, newClientKey, rootTokenUrlOf, type MachineClient, type MetricsClient } from '@koala/engine-core/root-client';
 import { RootProvider } from '../services/RootProvider.js';
 import { RootClient } from '../services/RootClient.js';
@@ -44,7 +45,7 @@ export { SESSION_ID_COOKIE, cookieOf, remember, sessionIdOf, type Jar, type Serv
 
 export interface SignInWorldOptions<S extends Served> {
   databases: { root: () => Promise<Database>; instance: () => Promise<Database> };
-  serve: (name: 'root' | 'instance') => Promise<S>;
+  serve: (name: 'root' | 'instance' | 'app') => Promise<S>;
   reach: () => InstanceReach;
   alias: (root: S) => string;
   revokedAt: () => string;
@@ -55,6 +56,7 @@ export interface SignInWorldOptions<S extends Served> {
 export interface SignInWorld<S extends Served> {
   readonly root: S;
   readonly instance: S;
+  readonly app: S;
   readonly rootDb: Database;
   readonly instanceDb: Database;
   readonly provider: RootProvider;
@@ -86,6 +88,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
   let instanceDb: Database;
   let root: S;
   let instance: S;
+  let app: S;
   let provider: RootProvider;
   let signIn: RootSignIn;
   let sessions: BrowserSessions;
@@ -105,6 +108,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     instanceDb = await options.databases.instance();
     root = await options.serve('root');
     instance = await options.serve('instance');
+    app = await options.serve('app');
     offset = 0;
     heard.length = 0;
     rootDown.length = 0;
@@ -178,6 +182,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
   return {
     get root() { return root; },
     get instance() { return instance; },
+    get app() { return app; },
     get rootDb() { return rootDb; },
     get instanceDb() { return instanceDb; },
     get provider() { return provider; },
@@ -424,7 +429,7 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     const onShop = await grants.issue({ ownerId: 'u1', runId: 'run-shop', principal: { kind: 'person', id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'builder' }] }, startedBy: 'person', projectId: 'p1' });
     const onBlog = await grants.issue({ ownerId: 'u1', runId: 'run-blog', principal: { kind: 'person', id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p2' }] }, startedBy: 'person', projectId: 'p2' });
     const narrowed = await world.rootDb.accounts.setShareRole({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' }, { as: 'builder', minus: ['work'] });
-    await world.provider.narrowedOnProject(narrowed!, world.revokedAt());
+    await world.provider.narrowed(narrowed!, world.revokedAt());
     await world.provider.deliverLogouts();
     expect(world.heard).toEqual([having({ personId: 'u2', because: 'role-narrowed', projectId: 'p1' })]);
     expect((await world.whoami(instanceJar)).status).toBe(401);
@@ -747,15 +752,16 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     instanceId: 'inst-u1', ownerId: 'u1', deploymentId, kind: 'app-sso', name: deploymentId, appType: 'odoo', authMethod: 'client_secret_basic', redirectUris: [callback], ...(projectId ? { projectId } : {}),
   });
 
-  const signInToApp = async (client: { clientId: string; clientSecret: string }, rootJar: Jar): Promise<{ claims: Record<string, unknown> } | { refused: string }> => {
+  const idTokenFor = async (client: { clientId: string; clientSecret: string; redirectUris?: string[] | undefined }, rootJar: Jar): Promise<{ idToken: string } | { refused: string }> => {
     const verifier = randomBytes(32).toString('base64url');
+    const returnTo = client.redirectUris?.[0] ?? callback;
     const asked = new URL(`${world.root.url}/oidc/auth`);
     for (const [name, value] of Object.entries({
-      client_id: client.clientId, response_type: 'code', scope: 'openid profile email', redirect_uri: callback, state: 'st', nonce: 'nc',
+      client_id: client.clientId, response_type: 'code', scope: 'openid profile email', redirect_uri: returnTo, state: 'st', nonce: 'nc',
       code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
     })) asked.searchParams.set(name, value);
     let next = asked;
-    while (next.origin !== appAt) {
+    while (next.origin !== new URL(returnTo).origin) {
       const answer = await fetch(next, { redirect: 'manual', headers: { cookie: cookieOf(rootJar) } });
       remember(rootJar, answer);
       const location = answer.headers.get('location');
@@ -767,12 +773,43 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     const tokens = await fetch(`${world.root.url}/oidc/token`, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString('base64')}` },
-      body: new URLSearchParams({ grant_type: 'authorization_code', code: next.searchParams.get('code') ?? '', redirect_uri: callback, code_verifier: verifier }),
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: next.searchParams.get('code') ?? '', redirect_uri: returnTo, code_verifier: verifier }),
     });
     if (!tokens.ok) throw new Error(`root gave the app no tokens (${tokens.status}): ${await tokens.text()}`);
     const { id_token: idToken } = await tokens.json() as { id_token: string };
-    return { claims: decodeJwt(idToken) };
+    return { idToken };
   };
+
+  const signInToApp = async (client: { clientId: string; clientSecret: string; redirectUris?: string[] | undefined }, rootJar: Jar): Promise<{ claims: Record<string, unknown> } | { refused: string }> => {
+    const got = await idTokenFor(client, rootJar);
+    return 'idToken' in got ? { claims: decodeJwt(got.idToken) } : got;
+  };
+
+  const hearingLogouts = async (deploymentId: string, projectId?: string) => {
+    const path = `/oauth/backchannel-logout/${deploymentId}`;
+    const heard: Array<Record<string, unknown>> = [];
+    const answering = { status: 200 };
+    const client = await world.provider.createAppClient({
+      instanceId: 'inst-u1', ownerId: 'u1', deploymentId, kind: 'app-sso', name: `${deploymentId} app`, appType: 'odoo', authMethod: 'client_secret_basic',
+      redirectUris: [`${world.app.url}/auth/${deploymentId}`], backchannelLogoutUri: `${world.app.url}${path}`, ...(projectId ? { projectId } : {}),
+    });
+    world.app.app.post(path, express.urlencoded({ extended: false }), asyncRoute(async (req, res) => {
+      if (answering.status !== 200) return void res.sendStatus(answering.status);
+      try {
+        const { payload, protectedHeader } = await jwtVerify(String((req.body as { logout_token?: unknown }).logout_token), createRemoteJWKSet(new URL(`${world.root.url}/oidc/jwks`)), {
+          issuer: `${world.root.url}/oidc`, audience: client.clientId, typ: 'logout+jwt', requiredClaims: ['iat', 'jti', 'events'],
+        });
+        heard.push({ ...payload, alg: protectedHeader.alg });
+        res.sendStatus(200);
+      } catch (err) {
+        heard.push({ refused: (err as Error).message });
+        res.sendStatus(400);
+      }
+    }));
+    return { client, heard, answering };
+  };
+
+  const loggedOut = (sub: string): unknown => having({ sub, events: { [LOGOUT_EVENT]: {} } });
 
   it('signs someone on a project in to its app as themselves with the app\'s admin role, and their Koala lets them through to it', async () => {
     await world.signIn.register();
@@ -843,6 +880,92 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect((await world.whoami(instanceJar)).status).toBe(401);
     expect(await world.instanceDb.accounts.getUserById('u2')).toBeFalsy();
     expect(await signInToApp(books, rootJar)).toEqual({ refused: 'this app is not shared with you' });
+  });
+
+  it('signs someone out of an app that hears back-channel logout once it is no longer shared with them, with a logout token the app checks by root\'s keys alone, and sends nothing to an app that does not hear one', async () => {
+    await world.signIn.register();
+    const chat = await hearingLogouts('dep-chat');
+    await appClient('dep-books');
+    await sharedApp(world, 'u2', 'dep-chat', 'user');
+    await sharedApp(world, 'u2', 'dep-books', 'user');
+    const { rootJar } = await world.signInAs('u2');
+    const signedIn = await idTokenFor(chat.client, rootJar);
+    if (!('idToken' in signedIn)) throw new Error(`u2 could not sign in to the app: ${signedIn.refused}`);
+
+    const books = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'app', id: 'dep-books' }, personId: 'u2' });
+    await world.provider.removedFrom(books!, world.revokedAt());
+    expect((await world.rootDb.instances.pendingLogouts()).map((waiting) => waiting.clientId)).toEqual(['inst-u1']);
+    await world.provider.deliverLogouts();
+
+    const share = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'app', id: 'dep-chat' }, personId: 'u2' });
+    await world.provider.removedFrom(share!, world.revokedAt());
+    expect((await world.rootDb.instances.pendingLogouts()).map((waiting) => waiting.clientId).sort()).toEqual([chat.client.clientId, 'inst-u1'].sort());
+    await world.provider.deliverLogouts();
+    expect(chat.heard).toEqual([having({ sub: 'u2', aud: chat.client.clientId, events: { [LOGOUT_EVENT]: {} }, alg: decodeProtectedHeader(signedIn.idToken).alg })]);
+    expect(chat.heard[0]).not.toHaveProperty('nonce');
+    expect(world.heard).toEqual([having({ because: 'removed-from-app', appId: 'dep-books' }), having({ personId: 'u2', because: 'removed-from-app', appId: 'dep-chat' })]);
+    expect(await world.rootDb.instances.pendingLogouts()).toEqual([]);
+  });
+
+  it('signs someone out of the app and out of this Koala when the owner lowers their role there, and signs them back in with the lower role', async () => {
+    await world.signIn.register();
+    const chat = await hearingLogouts('dep-chat');
+    await sharedApp(world, 'u2', 'dep-chat', 'admin');
+    const { instanceJar, rootJar } = await world.signInAs('u2');
+    expect(await signInToApp(chat.client, rootJar)).toEqual({ claims: having({ sub: 'u2', koala_role: 'admin' }) });
+
+    const lowered = await world.rootDb.accounts.setShareRole({ instanceId: 'inst-u1', to: { kind: 'app', id: 'dep-chat' }, personId: 'u2' }, { as: 'user' });
+    await world.provider.narrowed(lowered!, world.revokedAt());
+    await world.provider.deliverLogouts();
+    expect(world.heard).toEqual([having({ personId: 'u2', because: 'app-role-lowered', appId: 'dep-chat' })]);
+    expect(chat.heard).toEqual([loggedOut('u2')]);
+    expect((await world.whoami(instanceJar)).status).toBe(401);
+    expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u2@example.com' });
+
+    expect(await signInToApp(chat.client, rootJar)).toEqual({ claims: having({ sub: 'u2', koala_role: 'user' }) });
+    const again = await world.signInAs('u2', world.instance, rootJar);
+    expect(await (await world.whoami(again.instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'app', app: 'dep-chat', as: 'user' }] });
+  });
+
+  it('signs someone out of the apps they signed in to when they sign out everywhere, and out of a project\'s apps when removed from it, but not one shared with them on its own', async () => {
+    await world.signIn.register();
+    const shop = await hearingLogouts('dep-shop', 'p1');
+    const blog = await hearingLogouts('dep-blog', 'p1');
+    await joinedProject(world, 'u2', 'p1');
+    await sharedApp(world, 'u2', 'dep-blog', 'user');
+    const { rootJar } = await world.signInAs('u2');
+    expect(await signInToApp(shop.client, rootJar)).toEqual({ claims: having({ sub: 'u2' }) });
+
+    await world.provider.revoke({ personId: 'u2', at: world.revokedAt(), because: 'signed-out-everywhere' });
+    await world.provider.deliverLogouts();
+    expect(shop.heard).toEqual([loggedOut('u2')]);
+    expect(blog.heard).toEqual([]);
+
+    const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' });
+    await world.provider.removedFrom(member!, world.revokedAt());
+    await world.provider.deliverLogouts();
+    expect(shop.heard).toEqual([loggedOut('u2'), loggedOut('u2')]);
+    expect(blog.heard).toEqual([]);
+  });
+
+  it('keeps a logout the app did not take, tries it again, and lists it for the Koala until the app takes it', async () => {
+    await world.signIn.register();
+    const chat = await hearingLogouts('dep-chat');
+    await sharedApp(world, 'u2', 'dep-chat', 'user');
+    chat.answering.status = 503;
+    const at = world.revokedAt();
+    const share = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'app', id: 'dep-chat' }, personId: 'u2' });
+    await world.provider.removedFrom(share!, at);
+    await world.provider.deliverLogouts();
+    expect(await world.provider.appLogoutsWaiting('inst-u1')).toEqual([
+      { app: 'dep-chat', name: 'dep-chat app', email: 'u2@example.com', why: 'removed-from-app', since: at, attempts: 1, lastError: 'answered 503', lastTriedAt: matching(/^\d{4}-/) },
+    ]);
+    expect(await world.provider.appLogoutsWaiting('inst-other')).toEqual([]);
+
+    chat.answering.status = 200;
+    await world.provider.deliverLogouts();
+    expect(chat.heard).toEqual([loggedOut('u2')]);
+    expect(await world.provider.appLogoutsWaiting('inst-u1')).toEqual([]);
   });
 }
 

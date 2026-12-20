@@ -66,6 +66,7 @@ export interface RunningWiringDeps {
   dependencies?: InfrastructureViewDeps['dependencies'];
   signals?: InfrastructureViewDeps['signals'];
   egress?: InfrastructureViewDeps['egress'];
+  appLogouts?: InfrastructureViewDeps['appLogouts'];
 }
 
 export function wireRunning(deps: RunningWiringDeps): { running: RunningService } {
@@ -110,7 +111,7 @@ export function wireRunning(deps: RunningWiringDeps): { running: RunningService 
     koala: deps.koala,
   });
   tenant.use('/api/infrastructure', infrastructureRouter({
-    infrastructure: new InfrastructureViewService({ monitoring, contents: clusterContents, running, failures: workFailures, memory: db.memory, withdrawn: withdrawnBindingsOf(db), dependencies: deps.dependencies, signals: deps.signals, egress: deps.egress }),
+    infrastructure: new InfrastructureViewService({ monitoring, contents: clusterContents, running, failures: workFailures, memory: db.memory, withdrawn: withdrawnBindingsOf(db), dependencies: deps.dependencies, signals: deps.signals, egress: deps.egress, appLogouts: deps.appLogouts }),
   }));
   return { running };
 }

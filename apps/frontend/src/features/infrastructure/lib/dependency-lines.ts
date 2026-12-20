@@ -1,4 +1,5 @@
-import type { DependencyDown, EgressBehind, KoalaProcess, MemoryKeepingDown } from '../api/infrastructure'
+import { revokedSaid } from '../../engine'
+import type { AppLogoutWaiting, DependencyDown, EgressBehind, KoalaProcess, MemoryKeepingDown } from '../api/infrastructure'
 
 export interface DependencyLine {
   key: string
@@ -91,3 +92,7 @@ export const egressBehindLine = (behind: EgressBehind, when: (at: string) => str
 
 export const memoryKeepingLine = (down: MemoryKeepingDown, when: (at: string) => string = shownTime): string =>
   `Koala has not consolidated your memories since ${when(down.since)}: ${down.reason}`
+
+export const appLogoutLine = (waiting: AppLogoutWaiting, when: (at: string) => string = shownTime): string =>
+  `${waiting.email ?? 'Someone whose account is gone'} may still be signed in to ${waiting.name}: ${revokedSaid(waiting.why)} ${when(waiting.since)}. `
+  + `Root has tried ${waiting.attempts} ${waiting.attempts === 1 ? 'time' : 'times'} and keeps trying. Last try: ${waiting.lastError}`

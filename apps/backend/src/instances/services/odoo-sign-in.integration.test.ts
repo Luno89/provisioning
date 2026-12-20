@@ -13,7 +13,7 @@ import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
 import { ODOO_20_VARS } from '../../projects/lib/project-templates.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { appSigningKeysFrom, generateAppSigningKey, generateIdentityKey, identityKeysFrom } from '../lib/identity-token.js';
-import { INTERACTION_PATH, OIDC_PATH } from '../lib/oidc.js';
+import { backchannelLogoutUriOf, INTERACTION_PATH, OIDC_PATH } from '../lib/oidc.js';
 import { rootWebFor } from '../testing/root-web.js';
 import { unwatchedMachineTokens } from '../testing/registration-code.js';
 import { AppSignIn } from './AppSignIn.js';
@@ -148,6 +148,7 @@ beforeAll(async () => {
     clients: {
       create: async (input) => {
         if (input.kind !== 'app-sso') throw new Error('expected app-sso');
+        const redirectUris = input.hosts.map((host) => `${host.replace(/\/+$/, '')}/auth_oauth/signin`);
         const created = await rp.createAppClient({
           instanceId: 'inst-proof',
           ownerId: OWNER.id,
@@ -157,12 +158,14 @@ beforeAll(async () => {
           appType: input.appType,
           authMethod: 'client_secret_basic',
           projectId: input.projectId,
-          redirectUris: input.hosts.map((host) => `${host.replace(/\/+$/, '')}/auth_oauth/signin`),
+          redirectUris,
+          backchannelLogoutUri: backchannelLogoutUriOf(redirectUris, input.backChannelPath),
         });
         return { ...created, issuer, tokenEndpoint: `${issuer}/token` };
       },
-      updateHosts: async (clientId, hosts, projectId) => {
-        const updated = await rp.updateAppSignInClient('inst-proof', clientId, { redirectUris: hosts.map((host) => `${host.replace(/\/+$/, '')}/auth_oauth/signin`), projectId });
+      updateHosts: async (clientId, hosts, about) => {
+        const redirectUris = hosts.map((host) => `${host.replace(/\/+$/, '')}/auth_oauth/signin`);
+        const updated = await rp.updateAppSignInClient('inst-proof', clientId, { redirectUris, projectId: about.projectId, backchannelLogoutUri: backchannelLogoutUriOf(redirectUris, about.backChannelPath) });
         if (!updated) throw new Error('client missing');
         return updated;
       },
@@ -463,7 +466,7 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
     const held = await signInToOdoo(COLLABORATOR.id);
     if (!('cookie' in held)) throw new Error(`the collaborator could not sign in: ${held.landed}`);
-    expect(await rootDb.accounts.removeProjectMember('inst-proof', PROJECT, COLLABORATOR.id)).toBe(true);
+    expect(await rootDb.accounts.removeShare({ instanceId: 'inst-proof', to: { kind: 'project', id: PROJECT }, personId: COLLABORATOR.id })).toMatchObject({ personId: COLLABORATOR.id });
 
     await appSignIn.revoked({ personId: COLLABORATOR.id, because: 'removed-from-project', projectId: PROJECT, at: new Date().toISOString() }, inOdooContainer);
 

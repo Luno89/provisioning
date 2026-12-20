@@ -836,6 +836,31 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
   (`sign-in-spec.ts:35-39`, wired); the delivery address comes from the client's hosts.
 - Tests: unit the delivery list; contract a logout token for an app client, verified by `jose` the way an app would; dependency:
   with Open WebUI's slice, its session ends.
+- Built on `login/7-app-logout`, not merged:
+  - The description decides, in one place: `accounts.endSessions` is a command in the app's container, `edge`, or
+    `{ backChannelPath }`. An app that hears back-channel logout gets no command from the Koala to end sessions, and one
+    with a command gets no logout token; `LogoutConfig.backChannelPath`, which nothing read, is gone.
+  - The Koala names the path when it registers the app's client and on every sign-in sync after; root keeps the address
+    (the client's first address and the path) on the client, as its `backchannel_logout_uri`.
+  - Root sends a logout token, signed with the key the app's id_tokens are signed with, to each such app when a share to it
+    or its project ends (not to a project's app the person also holds on its own), when their role on it is lowered,
+    and to each app they signed in to when they sign out everywhere, change their password or two-factor, or their account
+    is removed. It is the queue and the retry the Koala's own logouts already use; oidc-provider's own `backchannelLogout`
+    covers only a session root ends itself, which is not how a share narrows.
+  - A role lowered on an app is a narrowing (`app-role-lowered`): the Koala ends their sessions there and runs the app's
+    command to end sessions (Odoo's `koala-account end-sessions`), and root signs them back in with the lower role. Lowered
+    means losing admin, or normal for another role; between two roles that are neither, any change counts as lowered.
+    Raising sends nothing.
+  - A removal from an app shared on its own disables their account in it and ends its sessions (the same as a project's
+    removal); before this, `removed-from-app` ran nothing in the app.
+  - The edge lets a POST to the exact back-channel path through with no sign-in, since the app checks root's signature.
+  - A logout an app has not taken is listed for the Koala by root (`/api/instances/app-clients/logouts-waiting`) and shown
+    under Needs attention to the owner, with whom, why, since when and the last answer; root cannot be asked is said so.
+  - Not built: no built-in app hears back-channel logout yet (Open WebUI, Immich and Nextcloud do, in their own slices), so
+    no app's session is ended by it live; a logout waiting for an app whose client is then deleted stays queued; the app
+    client's grants are not forgotten on a removal (root refuses their next sign-in, and the edge refuses them).
+  - `sharing-live` gains the lowered role (their open Odoo session ends, they come back as a user, nothing waits under
+    Needs attention); written, not run.
 
 **8. App adapters, one of each kind, Audiobookshelf first** (owner, 2026-12-20: "lets do one of each kind, audiobookshelf first"):
 - **8a. Audiobookshelf.** OIDC set up through its own admin API; brings the `http-setup` adapter.

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { principalOf, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { EDGE_APP_CALLBACK_PATH, EDGE_START_PATH, signEdgeCookie } from '../lib/edge-auth.js';
+import { saveBackChannelApp } from '../../infrastructure/testing/back-channel-app.js';
 import { EdgeAuthService } from './EdgeAuthService.js';
 
 const SESSION_KEY = 'edge-test-session-key-at-least-32-chars';
@@ -38,6 +39,23 @@ function setUp(checkAppToken?: NonNullable<ConstructorParameters<typeof EdgeAuth
   });
   return { db, service };
 }
+
+describe('root\'s back-channel logout at the edge', () => {
+  it('lets a post through to the exact path an app hears back-channel logout at, since the app checks root\'s signature itself, and nothing else of the app without a sign-in', async () => {
+    const { db, service } = setUp();
+    await saveBackChannelApp(db, 'chat');
+    await db.infrastructure.saveDeployment(dep({ id: 'dep-chat', name: 'chat', appType: 'chat', publicHostname: 'chat-desk.nowrinkles.app', publicExposureUrl: 'https://chat-desk.nowrinkles.app' }));
+    await db.infrastructure.saveDeployment(dep());
+    const posted = (host: string, uri: string, method = 'POST') => service.checkForwardAuth({ host, uri, proto: 'https', method, accept: 'application/json' });
+
+    expect(await posted('chat-desk.nowrinkles.app', '/oauth/backchannel-logout')).toEqual({ kind: 'allow', headers: {} });
+    expect(await posted('chat-desk.nowrinkles.app', '/oauth/backchannel-logout', 'GET')).toMatchObject({ kind: 'deny', status: 401 });
+    expect(await posted('chat-desk.nowrinkles.app', '/oauth/backchannel-logout/more')).toMatchObject({ kind: 'deny', status: 401 });
+    expect(await posted('chat-desk.nowrinkles.app', '/oauth/backchannel-logout?next=/admin')).toMatchObject({ kind: 'deny', status: 401 });
+    expect(await posted('chat-desk.nowrinkles.app', '/api/chats')).toMatchObject({ kind: 'deny', status: 401 });
+    expect(await posted('odoo-desk.nowrinkles.app', '/oauth/backchannel-logout')).toMatchObject({ kind: 'deny', status: 401 });
+  });
+});
 
 describe('instance edge auth service', () => {
   it('redirects unauthenticated browsers to instance handoff and denies unauthenticated API calls with 401', async () => {

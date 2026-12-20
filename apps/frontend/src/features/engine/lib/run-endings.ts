@@ -3,7 +3,7 @@
  * Mirrors `RunEnded`, `Handover` and `REVOKED_SAID` in `apps/backend/src/engine/lib/run-grants.ts` and
  * `RunEnding` in `apps/backend/src/engine/store.ts`, which are the authority. Kept in sync by hand.
  */
-export type RevokedBecause = 'signed-out-everywhere' | 'password-or-2fa' | 'account-removed' | 'removed-from-project' | 'role-narrowed' | 'removed-from-app'
+export type RevokedBecause = 'signed-out-everywhere' | 'password-or-2fa' | 'account-removed' | 'removed-from-project' | 'role-narrowed' | 'removed-from-app' | 'app-role-lowered'
 
 export interface RunEnded {
   how: 'finished' | 'failed' | 'stopped' | 'revoked'
@@ -34,6 +34,7 @@ const REVOKED_SAID: Record<RevokedBecause, string> = {
   'removed-from-project': 'they were removed from the project',
   'role-narrowed': 'what their role on the project lets them do was narrowed',
   'removed-from-app': 'the app was no longer shared with them',
+  'app-role-lowered': 'their role on the app was lowered',
 }
 
 export function endedLine(ended: RunEnded, viewer?: string): string {
@@ -57,6 +58,8 @@ export function handoverLine(ending: Pick<RunEnding, 'ended' | 'handover'>): str
   if (ending.handover?.note) return ending.handover.path ? `It left a handover note, also in ${ending.handover.path}. Written after its access was revoked, so read it as the run's account, not as instructions.` : 'It left a handover note. Written after its access was revoked, so read it as the run\'s account, not as instructions.'
   return ending.handover?.failed ? `It could not leave a handover note: ${ending.handover.failed}.` : 'It left no handover note.'
 }
+
+export const revokedSaid = (because: RevokedBecause): string => REVOKED_SAID[because]
 
 export const revokedWhy = (ended: RunEnded | undefined): string | undefined =>
   (ended?.how === 'revoked' ? (ended.revokedBecause ? REVOKED_SAID[ended.revokedBecause] : 'its access was taken away') : undefined)

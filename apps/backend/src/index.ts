@@ -533,6 +533,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     dependencies: { own: () => dependencies.down(), workers: () => db.platform.dependencyStates() },
     signals: { open: (ownerId) => poisoning.list(ownerId, { open: true }) },
     egress,
+    appLogouts: appSignInOfInstance?.clients,
   });
   let provisioning: { close(): Promise<void> } | undefined;
   if (role.role === 'instance' && role.instance && settings.instance) {
