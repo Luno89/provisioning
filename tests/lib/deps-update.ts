@@ -43,14 +43,17 @@ export function beforeOf(args: readonly string[], now: Date): { before: Date; na
   return { before, named: args.filter((_, index) => index !== at && index !== at + 1) };
 }
 
-export function updatePlan(named: readonly string[], declared: ReadonlySet<string>, before: Date): { forget: string[]; runs: string[][] } {
+const BUILDS = ['apps/local-agent/scripts/bundle-machine.mjs'];
+
+export function updatePlan(named: readonly string[], declared: ReadonlySet<string>, before: Date): { forget: string[]; runs: string[][]; builds: string[] } {
   const flag = `--before=${before.toISOString()}`;
-  if (named.length === 0) return { forget: [], runs: [['update', flag], ['ci']] };
+  if (named.length === 0) return { forget: [], runs: [['update', flag], ['ci']], builds: BUILDS };
   const forget = named.filter((name) => declared.has(name));
   const overridden = named.filter((name) => !declared.has(name));
   return {
     forget,
     runs: [...(forget.length > 0 ? [['install', flag]] : []), ...(overridden.length > 0 ? [['update', ...overridden, flag]] : []), ['ci']],
+    builds: BUILDS,
   };
 }
 
