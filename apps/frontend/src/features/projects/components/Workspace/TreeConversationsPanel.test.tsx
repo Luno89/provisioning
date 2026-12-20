@@ -32,6 +32,21 @@ describe('TreeConversationsPanel', () => {
     expect(onNew).toHaveBeenCalled()
   })
 
+  it('says the Koala could not read the conversations instead of saying there are none, and lists them once it answers again', async () => {
+    vi.mocked(chatPackApi.listChatConversations).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+      .mockResolvedValue([{ id: 'c1', title: 'Add metrics', treeId: 't1' }])
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <TreeConversationsPanel binding={{ treeId: 't1' }} selected={{ kind: 'tree', id: 't1' }} onSelect={vi.fn()} />
+      </QueryClientProvider>,
+    )
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its conversations: Request failed with status code 500')
+    expect(screen.queryByText('No conversations here yet.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Add metrics')).toBeInTheDocument()
+  })
+
   it('lists a project\'s conversations, and offers no new one when told not to', async () => {
     vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([
       { id: 'c1', title: 'About the project', projectId: 'p1' },

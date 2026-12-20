@@ -172,6 +172,24 @@ describe('a project\'s board', () => {
     await waitFor(() => expect(within(epic).getAllByTestId('feature-lane').map((lane) => lane.textContent?.slice(0, 9))).toEqual(['The proof', 'The field']))
   })
 
+  it('says the Koala could not read the projects, and shows the board once the person tries again and it answers', async () => {
+    vi.mocked(projectsApi.listProjects).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    renderBoard({ projectId: 'p1' })
+    const failure = await screen.findByRole('alert')
+    expect(failure).toHaveTextContent('Koala could not read its projects: Request failed with status code 500')
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('region', { name: 'Delivery instructions' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says the Koala could not read the stories rather than calling an open story gone', async () => {
+    vi.mocked(groveApi.listLeaves).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    renderBoard({ treeId: 't1', initialBranchId: 'b1', initialLeafId: 'l1' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its stories: Request failed with status code 502')
+    expect(screen.queryByText('This story is no longer on the board.')).toBeNull()
+  })
+
   it('gives each card of a column with more than one a handle to drag it by', async () => {
     vi.mocked(groveApi.listLeaves).mockResolvedValue([
       { id: 'l1', branchId: 'b1', title: 'Module installs', status: 'pending', updatedAt: 't' },

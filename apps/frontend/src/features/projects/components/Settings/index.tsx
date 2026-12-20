@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import Reading from '../Reading'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { AutoModeSwitch, ProjectMcpServers } from '../../../engine'
 import { useTreeAutoMode } from '../../../engine'
 import { useProjectWork } from '../../hooks/useProjectWork'
@@ -41,10 +42,11 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
   projectId?: string | undefined
   onDeleted: () => void
 }) {
-  const { tree, project, reading } = useProjectWork({ treeId, projectId })
+  const { tree, project, reading, unread } = useProjectWork({ treeId, projectId })
   const imported = useClientImport(project?.id)
   useRouteSync(treeId ? { kind: 'tree', treeId, page: 'settings' } : projectId ? { kind: 'project', projectId, page: 'settings' } : undefined)
 
+  if (unread) return <ReadFailed unread={unread} className="px-3 py-6" />
   if (reading) return <Reading label="Reading its settings…" className="px-3 py-6" />
   if (!tree && !project) return <p className="px-3 py-6 text-[12px] text-slate-400">There is nothing here: it may have been deleted.</p>
 

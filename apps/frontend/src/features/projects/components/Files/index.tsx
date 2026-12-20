@@ -6,6 +6,7 @@ import { TabBar } from '../ProjectEditor/TabBar.js'
 import { useOpenFiles } from '../ProjectEditor/useOpenFiles.js'
 import { isDirty } from '../ProjectEditor/shared.js'
 import Reading from '../Reading'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { RepositoryFiles } from '../../../files'
 import { ProjectStoredFiles } from '../../../files'
 import { StoredFilePreview } from '../../../files'
@@ -15,7 +16,7 @@ import { useProjectWork } from '../../hooks/useProjectWork'
 import { useRouteSync } from '../../hooks/useRouteSync'
 
 export default function ProjectFiles({ treeId, projectId }: { treeId?: string | undefined; projectId?: string | undefined }) {
-  const { project, reading } = useProjectWork({ treeId, projectId })
+  const { project, reading, unread } = useProjectWork({ treeId, projectId })
   useRouteSync(treeId ? { kind: 'tree', treeId, page: 'files' } : projectId ? { kind: 'project', projectId, page: 'files' } : undefined)
   const {
     openFiles, activePath, setActivePath, active,
@@ -25,6 +26,7 @@ export default function ProjectFiles({ treeId, projectId }: { treeId?: string | 
   const [storedOpen, setStoredOpen] = useState<string | undefined>()
   const explorer = useResizableWidth('files-explorer-width', 256, 180, () => Math.max(240, Math.round((typeof window !== 'undefined' ? window.innerWidth : 1200) * 0.35)))
 
+  if (unread) return <ReadFailed unread={unread} className="px-3 py-6" />
   if (reading) return <Reading label="Reading its files…" className="px-3 py-6" />
   if (!project) return <p className="px-3 py-6 text-[12px] text-slate-400" data-testid="no-files">This work has no repository of its own, so there are no files to show.</p>
 

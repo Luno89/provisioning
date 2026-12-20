@@ -4,6 +4,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
 import { createProject as createProjectApi } from '../api/projects.js'
 import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '../../machines'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 interface Cluster {
   id: string
@@ -18,10 +20,12 @@ export function NewProjectDialog({ clusters, onClose, onCreated }: {
   const qc = useQueryClient()
   const [deviceId, setDeviceId] = useState('')
 
-  const { data: localAgents = [] } = useQuery<LocalAgentDevice[]>({
+  const machinesRead = useQuery<LocalAgentDevice[]>({
     queryKey: localAgentKeys.list(),
     queryFn: listLocalAgentDevices,
   })
+  const localAgents = machinesRead.data ?? []
+  const machinesUnread = unreadOf({ machines: machinesRead })
 
   const createProject = useMutation({
     mutationFn: (payload: unknown) => createProjectApi(payload),
@@ -85,7 +89,8 @@ export function NewProjectDialog({ clusters, onClose, onCreated }: {
               <option value="">Sandboxed cluster (default)</option>
               {localAgents.map((d) => <option key={d.id} value={d.id}>{d.name}{d.online ? '' : ' (offline)'}</option>)}
             </select>
-            {localAgents.length === 0 && (
+            {machinesUnread && <ReadFailed unread={machinesUnread} className="mt-1" />}
+            {machinesRead.isSuccess && localAgents.length === 0 && (
               <p className="text-[11px] text-slate-500 mt-1">
                 No machines registered yet — add one under My Machines to run leaves locally instead.
               </p>
