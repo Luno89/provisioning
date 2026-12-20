@@ -130,7 +130,7 @@ describe.each([
         expect(await devTools('language_server_wanted', '$PATH')).toMatch(/is installed in \/home\/person\/\.local\/bin, but your PATH finds no typescript-language-server[^\n]*\nended 1$/);
         expect(await devTools('language_server_wanted', '"$HOME/.local/bin:$PATH"')).toMatch(/^typescript-language-server [\d.]+ is here already\nended 0$/);
         expect(await box.asPerson(`PATH="$HOME/.local/bin:$PATH" node ${REPO}/tests/lib/language-server-asked.ts ${REPO}`)).toBe(`workspace ${REPO_TYPESCRIPT}`);
-        expect(await devTools('typescript_lsp_plugin_wanted', '"$HOME/.local/bin:$PATH"')).toMatch(/^Claude Code \(claude\) is not on your PATH, so setup cannot give it typescript-lsp@claude-plugins-official[^\n]*then run npm run setup again\.\nended 1$/);
+        expect(await devTools('typescript_lsp_plugin_wanted', '"$HOME/.local/bin:$PATH"')).toBe('Skipped Claude Code\'s typescript-lsp@claude-plugins-official plugin: Claude Code (claude) is not on your PATH. Once it is installed, claude plugin install typescript-lsp@claude-plugins-official --scope user adds it.\nended 0');
         expect(await box.ranAsRoot()).toEqual([...vmOnly, ...rest]);
 
         progress.step('setup, as the person, once everything is there');

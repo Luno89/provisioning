@@ -94,13 +94,11 @@ calls() { cat "$CALLS" 2>/dev/null || true; }
   assert_equal "$("$TOOLS/theirs/typescript-language-server" --version)" 4.0.0
 }
 
-@test "without Claude Code on PATH setup stops, naming the plugin it could not give and how to get Claude Code" {
+@test "without Claude Code on PATH setup skips the plugin, saying what it skipped, why, and the command that adds it later" {
   rm "$TOOLS/claude"
   run typescript_lsp_plugin_wanted
-  assert_failure
-  assert_output --partial "Claude Code (claude) is not on your PATH"
-  assert_output --partial "typescript-lsp@claude-plugins-official"
-  assert_output --partial "then run npm run setup again"
+  assert_success
+  assert_output "Skipped Claude Code's typescript-lsp@claude-plugins-official plugin: Claude Code (claude) is not on your PATH. Once it is installed, claude plugin install typescript-lsp@claude-plugins-official --scope user adds it."
 }
 
 @test "Claude Code without the TypeScript plugin gets it installed for the person alone" {

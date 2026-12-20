@@ -4,7 +4,6 @@ TS_LANGUAGE_SERVER_VERSION=6.1.0
 TS_LANGUAGE_SERVER_SHA256=7e32f3958f4ce9f6e5d7169dd091602456896d2768a62a32b5abc62ea51767b0
 TS_LANGUAGE_SERVER_PREFIX="$HOME/.local"
 TYPESCRIPT_LSP_PLUGIN=typescript-lsp@claude-plugins-official
-CLAUDE_CODE_SETUP=https://code.claude.com/docs/en/setup
 
 dev_tool_refused() {
   echo "$*" >&2
@@ -71,8 +70,10 @@ typescript_lsp_plugin_state() {
 
 typescript_lsp_plugin_wanted() {
   local state
-  type -P claude >/dev/null \
-    || dev_tool_refused "Claude Code (claude) is not on your PATH, so setup cannot give it ${TYPESCRIPT_LSP_PLUGIN}, the plugin its LSP tool needs here. Install Claude Code as ${CLAUDE_CODE_SETUP} says, then run npm run setup again."
+  if ! type -P claude >/dev/null; then
+    echo "Skipped Claude Code's ${TYPESCRIPT_LSP_PLUGIN} plugin: Claude Code (claude) is not on your PATH. Once it is installed, claude plugin install ${TYPESCRIPT_LSP_PLUGIN} --scope user adds it."
+    return 0
+  fi
   state="$(typescript_lsp_plugin_state)" || exit 1
   case "$state" in
     on) echo "Claude Code's ${TYPESCRIPT_LSP_PLUGIN} plugin is installed already" ;;
