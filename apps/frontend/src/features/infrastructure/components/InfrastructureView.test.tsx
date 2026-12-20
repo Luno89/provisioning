@@ -464,8 +464,12 @@ describe('the Infrastructure page', () => {
   it('says it could not read what needs attention and the clusters\' measurements, rather than that nothing is measured, and shows them once Try again reads them', async () => {
     vi.mocked(infrastructureApi.getInfrastructure).mockRejectedValueOnce(new Error('Request failed with status code 502'))
     show()
-    const notice = await screen.findByRole('alert')
-    expect(notice).toHaveTextContent('Koala could not read its clusters and what runs: Request failed with status code 502')
+    const notices = await screen.findAllByRole('alert')
+    expect(notices.map((shown) => shown.textContent)).toEqual([
+      'Koala could not read its clusters and what runs: Request failed with status code 502Try again',
+      'Koala could not read its report about itself: Request failed with status code 502Try again',
+    ])
+    const notice = notices[0]!
     for (const card of screen.getAllByTestId('cluster-card')) {
       expect(within(card).queryByRole('meter')).toBeNull()
       expect(card).not.toHaveTextContent('not measured')

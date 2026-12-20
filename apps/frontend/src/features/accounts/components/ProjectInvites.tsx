@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { dangerPanel, emailField, quietButton, useProjectInviteLimits, useSetOwnInviteAccounts, useSetProjectInviteLimits } from '../shared'
 import type { ProjectInvitePerson } from '../types'
 
@@ -54,11 +56,12 @@ function Person({ person, accounts }: { person: ProjectInvitePerson; accounts: n
 
 export function ProjectInvites() {
   const limits = useProjectInviteLimits()
+  const unread = unreadOf({ 'project invite limits': limits })
   return (
     <div className={dangerPanel} data-testid="project-invites">
       <h4 className="text-lg font-bold text-white mb-1">Project invites</h4>
       <p className="text-xs text-slate-400 mb-4">Inviting someone to a shared project makes an invite to Koala too. These say how many new people one person&apos;s invites may bring, and how many invites they may send an hour; inviting someone who already has an account brings no one new. Admins are not limited.</p>
-      {limits.isError && <div role="alert" className="text-sm text-red-300">{errorMessage(limits.error)}</div>}
+      {unread && <ReadFailed unread={unread} />}
       {limits.data && (
         <>
           <Defaults key={`${limits.data.accounts}-${limits.data.perHour}`} accounts={limits.data.accounts} perHour={limits.data.perHour} />

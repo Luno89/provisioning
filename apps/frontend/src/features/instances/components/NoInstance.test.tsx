@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 import NoInstance from './NoInstance'
 import { api } from '../../../api/client'
 
@@ -51,6 +52,31 @@ describe('choosing a name before bringing a machine in', () => {
     expect(await screen.findByText('Waiting for your machine to run the command and connect')).toBeInTheDocument()
   })
 
+  it('says it could not read their instance rather than that they have none, and offers making one only once Try again reads that there is none', async () => {
+    let failed = false
+    const answers = vi.mocked(api.get).getMockImplementation()!
+    vi.mocked(api.get).mockImplementation(async (url: string, config?: { params?: unknown }) => {
+      if (url === '/instances/mine' && !failed) { failed = true; throw new Error('Request failed with status code 503') }
+      return answers(url, config)
+    })
+    renderPage()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByText("You don't have an instance yet")).toBeNull()
+    expect(screen.queryByRole('button', { name: /Use my own machine/ })).toBeNull()
+    await saysItCouldNotRead('instance', 'Request failed with status code 503', () => screen.findByTestId('add-a-machine'))
+  })
+
+  it('says it could not check the name rather than leaving the name empty and the button off without a word, and checks it again on Try again', async () => {
+    let failed = false
+    const answers = vi.mocked(api.get).getMockImplementation()!
+    vi.mocked(api.get).mockImplementation(async (url: string, config?: { params?: unknown }) => {
+      if (url === '/instances/name-check' && !failed) { failed = true; throw new Error('Request failed with status code 502') }
+      return answers(url, config)
+    })
+    renderPage()
+    await saysItCouldNotRead('check of this name', 'Request failed with status code 502', () => screen.findByText('https://luno.koala.dev'))
+  })
+
   it('puts Koala on a machine already on the account', async () => {
     renderPage()
     await screen.findByText('https://luno.koala.dev')
@@ -83,6 +109,20 @@ describe('root\'s page when the owner\'s instance is not answering', () => {
     expect(screen.getByRole('link', { name: 'Try to open it anyway' })).toHaveAttribute('href', expect.stringMatching(/\/identity\/go$/))
     fireEvent.click(await screen.findByRole('checkbox', { name: /Email me when my instance stops answering/ }))
     await waitFor(() => expect(put).toHaveBeenCalledWith('/instances/mine/watch', { notifyWhenUnreachable: false }))
+  })
+
+  it('says it could not read whether root emails them while it is down, rather than leaving the switch out, and shows it once Try again reads it', async () => {
+    mineNotAnswering()
+    const answers = vi.mocked(api.get).getMockImplementation()!
+    let failed = false
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url === '/instances/mine' && !failed) { failed = true; throw new Error('Request failed with status code 500') }
+      return answers(url)
+    })
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><NoInstance hasInstance unreachableSince="2026-10-29T10:00:00.000Z" onLogout={() => {}} /></QueryClientProvider>)
+    expect(await screen.findByText('Your instance is not answering')).toBeInTheDocument()
+    await saysItCouldNotRead('instance', 'Request failed with status code 500', () => screen.findByRole('checkbox', { name: /Email me when my instance stops answering/ }))
   })
 
   it('says why root no longer sends anyone to it when root knows, rather than guessing the machine is off', async () => {
