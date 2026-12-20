@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TreeSandboxPanel } from './TreeSandboxPanel.js'
 import * as groveApi from '../../api/grove.js'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/grove.js', async (importOriginal) => ({
   ...(await importOriginal<typeof groveApi>()),
@@ -21,6 +22,14 @@ function renderPanel() {
 
 describe('TreeSandboxPanel', () => {
   beforeEach(() => { vi.clearAllMocks() })
+
+  it('says it could not read the sandbox rather than blaming the cluster, with Try again, and says how it is once Koala answers', async () => {
+    vi.mocked(groveApi.getTreeWorkspace).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ state: 'parked' })
+    renderPanel()
+    expect(await screen.findByRole('alert')).toBeTruthy()
+    expect(screen.queryByText(/Could not reach the cluster/)).toBeNull()
+    await saysItCouldNotRead('tree\'s sandbox', 'Request failed with status code 502', () => screen.findByText(/files are kept on its volume/))
+  })
 
   it('says the files are kept while the pod is parked', async () => {
     vi.mocked(groveApi.getTreeWorkspace).mockResolvedValue({ state: 'parked' })

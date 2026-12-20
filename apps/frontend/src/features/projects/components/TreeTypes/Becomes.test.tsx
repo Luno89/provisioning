@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Becomes } from './Becomes'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/grove', async (original) => ({
   ...(await original<typeof import('../../api/grove')>()),
@@ -24,8 +25,15 @@ describe('what a tree type becomes', () => {
   })
 
   it('says why when it cannot be described', async () => {
-    vi.mocked(getTreeTypeDescription).mockRejectedValue(Object.assign(new Error('There is no tree type "nope".'), { isAxiosError: false }))
+    vi.mocked(getTreeTypeDescription).mockRejectedValue(Object.assign(new Error('There is no tree type "nope".'), { isAxiosError: false, response: { status: 404 } }))
     show('nope')
     expect(await screen.findByText(/no tree type "nope"/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull()
+  })
+
+  it('says it could not read the description when Koala did not answer, with Try again, and shows it once it does', async () => {
+    vi.mocked(getTreeTypeDescription).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue('Odoo addons (odoo-addons): customisations')
+    show('odoo-addons')
+    await saysItCouldNotRead('description of this tree type', 'Request failed with status code 502', () => screen.findByText(/customisations/))
   })
 })

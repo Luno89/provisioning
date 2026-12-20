@@ -8,6 +8,8 @@ import { movePrompt, replacePrompt, roomText } from '../lib/file-upload'
 import type { FileScope, StoredFile } from '../types'
 import DropTarget from './DropTarget'
 import StoredFilePreview from './StoredFilePreview'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { useStoredChanges, useStoredFiles, useStoredSearch, useStoredUpload, type Move, type UploadProgress } from '../shared'
 
 const row = 'group flex items-center gap-1 rounded px-1 py-0.5 text-[12px]'
@@ -140,16 +142,18 @@ function Entry({ entry, depth, browsing, flat = false }: { entry: StoredFile; de
 function FolderList({ dir, depth, browsing }: { dir: string; depth: number; browsing: Browsing }) {
   const listed = useStoredFiles(browsing.scope, dir)
   const pad = { paddingLeft: depth * 12 + 14 }
-  if (listed.isPending) return <p className="text-[11px] text-slate-500" style={pad}><Loader2 size={11} className="inline animate-spin" /> Loading…</p>
-  if (listed.isError) return <p className="text-[11px] text-red-300" style={pad}>{errorMessage(listed.error)}</p>
+  const unread = unreadOf({ [dir ? `files in ${dir}` : 'files']: listed })
+  if (unread) return <div style={pad}><ReadFailed unread={unread} /></div>
+  if (!listed.data) return <p className="text-[11px] text-slate-500" style={pad}><Loader2 size={11} className="inline animate-spin" /> Loading…</p>
   if (!listed.data.length) return <p className="text-[11px] italic text-slate-600" style={pad}>{depth > 0 ? 'Empty' : 'Nothing here yet. Drop files here, or upload them.'}</p>
   return <>{sortEntries(listed.data, browsing.sort.by, browsing.sort.descending).map((entry) => <Entry key={entry.path} entry={entry} depth={depth} browsing={browsing} />)}</>
 }
 
 function Found({ query, browsing }: { query: string; browsing: Browsing }) {
   const found = useStoredSearch(browsing.scope, query)
-  if (found.isPending) return <p className="text-[11px] text-slate-500"><Loader2 size={11} className="inline animate-spin" /> Looking…</p>
-  if (found.isError) return <p className="text-[11px] text-red-300">{errorMessage(found.error)}</p>
+  const unread = unreadOf({ [`files called anything like “${query}”`]: found })
+  if (unread) return <ReadFailed unread={unread} />
+  if (!found.data) return <p className="text-[11px] text-slate-500"><Loader2 size={11} className="inline animate-spin" /> Looking…</p>
   if (!found.data.length) return <p className="text-[11px] italic text-slate-600">No file is called anything like “{query}”.</p>
   return <>{sortEntries(found.data, browsing.sort.by, browsing.sort.descending).map((entry) => <Entry key={entry.path} entry={entry} depth={0} browsing={browsing} flat />)}</>
 }

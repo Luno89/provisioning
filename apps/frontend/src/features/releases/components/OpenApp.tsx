@@ -5,6 +5,8 @@ import { getProjectApp, openProjectApp, projectAppKeys, type ExposureMode } from
 import { releaseKeys } from '../api/releases.js'
 import { errorMessage } from '../../../api/client.js'
 import { safeHref } from '../../../shared/lib/safe-href'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const hostOf = (address: string): string => {
   try {
@@ -31,6 +33,8 @@ export function OpenApp({ projectId, which = 'app' }: { projectId: string; which
   })
 
   const current = app.data
+  const unread = unreadOf({ 'project\'s app': app })
+  if (unread) return <ReadFailed unread={unread} />
   if (!current || current.status !== 'running') return null
 
   const choose = (mode: ExposureMode) => {

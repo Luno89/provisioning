@@ -3,6 +3,7 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import DocumentPanel from './DocumentPanel';
 import * as documentsApi from '../api/documents';
+import { saysItCouldNotRead } from '../../../test/read-failed';
 
 vi.mock('../api/documents', async (importOriginal) => ({
   ...(await importOriginal<typeof documentsApi>()),
@@ -46,12 +47,19 @@ describe('DocumentPanel', () => {
   });
 
   it('says why when the file cannot be opened, and closes', async () => {
-    readDocument.mockRejectedValue({ response: { data: { error: 'research/r1/findings.md has not been saved to research-c1' } } });
+    readDocument.mockRejectedValue({ response: { status: 404, data: { error: 'research/r1/findings.md has not been saved to research-c1' } } });
     const onClose = vi.fn();
     renderPanel(onClose);
 
     expect(await screen.findByText('research/r1/findings.md has not been saved to research-c1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Close document' }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('says it could not read the file when Koala did not answer, with Try again, and shows it once it does', async () => {
+    readDocument.mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ workspace: 'conversation-c1', path: 'research/r1/findings.md', owner: 'koala-u1', repo: 'research-c1', ref: 'main', content: '# Findings\n\nPort 5432.' });
+    renderPanel();
+    await saysItCouldNotRead('file research/r1/findings.md', 'Request failed with status code 502', () => screen.findByText('Port 5432.'));
   });
 });

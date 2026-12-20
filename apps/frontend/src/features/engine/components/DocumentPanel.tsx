@@ -2,7 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { X, Loader2, FileText } from 'lucide-react';
 import Markdown from '../../../shared/components/Markdown.js';
 import { documentKeys, readDocument } from '../api/documents';
-import { errorMessage } from '../../../api/client';
+import { errorMessage, isMissing } from '../../../api/client';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 import type { DocumentAddress } from '../types/documents';
 
 const useDocument = (address: DocumentAddress) => useQuery({
@@ -11,7 +13,9 @@ const useDocument = (address: DocumentAddress) => useQuery({
 });
 
 export function DocumentPanel({ file, onClose }: { file: DocumentAddress; onClose: () => void }) {
-  const { data, isPending, isError, error } = useDocument(file);
+  const read = useDocument(file);
+  const { data, isPending, isError, error } = read;
+  const unread = isError && isMissing(error) ? undefined : unreadOf({ [`file ${file.path}`]: read });
   const markdown = file.path.endsWith('.md');
 
   return (
@@ -40,7 +44,8 @@ export function DocumentPanel({ file, onClose }: { file: DocumentAddress; onClos
         {isPending && (
           <div className="flex items-center gap-2 text-slate-400"><Loader2 size={14} className="animate-spin" /> Opening…</div>
         )}
-        {isError && <div className="text-red-300">{errorMessage(error)}</div>}
+        {isError && isMissing(error) && <div className="text-red-300">{errorMessage(error)}</div>}
+        {unread && <ReadFailed unread={unread} />}
         {data && (markdown
           ? <Markdown>{data.content}</Markdown>
           : <pre className="whitespace-pre-wrap font-mono text-[12px] text-slate-300">{data.content}</pre>)}

@@ -41,21 +41,22 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
     queryKey: memoryKeys.list(),
     queryFn: listMemories,
   });
-  const { data: memories, isLoading } = memoriesRead;
+  const memories = memoriesRead.data;
 
   const providersRead = useQuery({ queryKey: providerKeys.list(), queryFn: listModels });
   const providers = providersRead.data;
-  const defaultRead = useDefaultModel(true);
-  const defaultModel = defaultRead.data;
-  const unread = unreadOf({ memories: memoriesRead, models: providersRead, 'default model': defaultRead });
+  const defaultModelRead = useDefaultModel(true);
+  const defaultModel = defaultModelRead.data;
   const models = modelChoices(memories ?? [], providers ?? [], defaultModel?.defaultModelId);
 
   const operator = useCan()('administer');
-  const { data: consolidation } = useQuery({
+  const consolidationRead = useQuery({
     queryKey: memoryKeys.consolidation(),
     queryFn: getConsolidation,
     enabled: operator,
   });
+  const consolidation = consolidationRead.data;
+  const unread = unreadOf({ memories: memoriesRead, models: providersRead, 'default model': defaultModelRead, 'last consolidation': consolidationRead });
 
   const invalidate = () => qc.invalidateQueries({ queryKey: memoryKeys.list() });
 
@@ -141,7 +142,6 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
         </button>
       </div>
 
-      {unread ? <ReadFailed unread={unread} /> : <>
       <div className="flex items-center gap-1 bg-[var(--bark-900)] p-1 rounded-lg border border-[var(--bark-600)]">
         {[
           { id: 'all', label: 'All Active' },
@@ -187,6 +187,7 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
         )}
       </div>
 
+      {unread && <ReadFailed unread={unread} />}
       {consolidation && (consolidation.deduped > 0 || consolidation.promoted > 0) && (
         <div className="bg-[var(--bark-900)] border border-[var(--bark-600)] rounded-xl p-3 text-[11px] text-slate-400 flex items-center gap-2">
           <Brain size={13} className="text-[var(--leaf-light)] shrink-0" />
@@ -286,8 +287,8 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
         </div>
       )}
 
-      {isLoading ? (
-        <div className="text-center py-8 text-slate-500 text-xs">Loading Memory Bank...</div>
+      {!memories ? (
+        !unread && <div className="text-center py-8 text-slate-500 text-xs">Loading Memory Bank...</div>
       ) : activeList.length === 0 ? (
         <div className="text-center py-8 text-slate-500 text-xs bg-[var(--bark-900)]/40 rounded-xl border border-[var(--bark-600)]">
           No memory items found in this filter.
@@ -502,7 +503,6 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
           })}
         </div>
       )}
-      </>}
     </div>
   );
 }

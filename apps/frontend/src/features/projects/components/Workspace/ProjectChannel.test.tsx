@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProjectChannel } from './ProjectChannel'
 import * as channelApi from '../../api/project-channel'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../../engine/components/ChatSurface.js', () => ({
   default: ({ conversationId, channel, binding }: { conversationId: string; channel?: boolean; binding?: { projectId?: string } }) => (
@@ -19,6 +20,12 @@ describe('a project\'s channel', () => {
   it('opens the project\'s own conversation as a channel', async () => {
     render(<QueryClientProvider client={new QueryClient()}><ProjectChannel projectId="p1" /></QueryClientProvider>)
     expect(await screen.findByTestId('chat')).toHaveTextContent('channel-p1 channel=true project=p1')
+  })
+
+  it('says it could not open the channel, with Try again, and opens it once Koala answers', async () => {
+    vi.mocked(channelApi.getProjectChannel).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ProjectChannel projectId="p1" /></QueryClientProvider>)
+    await saysItCouldNotRead('channel', 'Request failed with status code 502', () => screen.findByTestId('chat'))
   })
 })
 

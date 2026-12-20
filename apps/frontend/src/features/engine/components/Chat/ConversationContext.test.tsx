@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ConversationContext } from './ConversationContext'
 import * as chatPackApi from '../../api/chat-pack'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/chat-pack', async (orig) => ({ ...(await orig<typeof chatPackApi>()), getConversationContext: vi.fn() }))
 
@@ -34,6 +35,12 @@ describe('what Koala sees, shown in the chat', () => {
     expect(screen.getByTestId('context-exact').textContent).toBe(text)
     fireEvent.click(screen.getByRole('button', { name: 'Show it formatted' }))
     expect(screen.getByRole('region', { name: 'Story' })).toBeInTheDocument()
+  })
+
+  it('says it could not read what Koala sees rather than showing nothing, and shows it once Try again reads it', async () => {
+    vi.mocked(chatPackApi.getConversationContext).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ given: { treeId: 't1', leafId: 'l1', story }, text })
+    renderContext()
+    await saysItCouldNotRead('context for this conversation', 'Request failed with status code 502', () => screen.findByTestId('conversation-context'))
   })
 
   it('says it goes that goes to Koala in a channel, and is absent when the conversation is about nothing', async () => {
