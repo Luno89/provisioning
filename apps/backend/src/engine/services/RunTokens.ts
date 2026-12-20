@@ -10,7 +10,7 @@ export interface RunToken {
 }
 
 export interface RunTokenRoot {
-  runToken(runId: string, space?: string): Promise<RunToken>;
+  runToken(runId: string, personId: string, space?: string): Promise<RunToken>;
   renewRunToken(refreshToken: string): Promise<RunToken>;
   endRunToken(refreshToken: string): Promise<void>;
 }
@@ -37,7 +37,12 @@ function revokedUnlessRefused(err: unknown): void {
 const spaceActedAs = (grant: RunGrant): string | undefined =>
   grant.principal.claims.some((claim) => claim.role === 'space-of') ? grant.principal.id : undefined;
 
-const keyPart = (value: string): string => value.replace(/[^A-Za-z0-9_-]/g, '_');
+const askerOf = (grant: RunGrant): string => {
+  for (const claim of grant.principal.claims) if (claim.role === 'space-of') return claim.person;
+  return grant.principal.id;
+};
+
+const keyPart =(value: string): string => value.replace(/[^A-Za-z0-9_-]/g, '_');
 
 export class RunTokens {
   private readonly holder: string;
@@ -81,7 +86,7 @@ export class RunTokens {
     const held = (await this.deps.store.getRunGrantTokens(grantId)).find((token) => token.key === key);
     if (held && held.expiresAt - this.now() > RENEW_WITHIN_MS) return decryptValue(held.access, this.deps.dataKey);
 
-    const got = held ? await root.renewRunToken(decryptValue(held.refresh, this.deps.dataKey)) : await root.runToken(grant.runId, space);
+    const got = held ? await root.renewRunToken(decryptValue(held.refresh, this.deps.dataKey)) : await root.runToken(grant.runId, askerOf(grant), space);
     const next: HeldRunToken = {
       key,
       turn: (held?.turn ?? 0) + 1,

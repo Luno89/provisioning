@@ -266,10 +266,9 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     return { accessToken: tokens.access_token, refreshToken: tokens.refresh_token, expiresAt: this.now() + (tokens.expires_in ?? 0) * 1000 };
   }
 
-  async runToken(runId: string, space?: string): Promise<RunToken> {
-    if (!this.settings.owner) throw new Error(`this ${this.settings.kind} serves no owner to act for`);
+  async runToken(runId: string, personId: string, space?: string): Promise<RunToken> {
     const tokens = await client.genericGrantRequest(await this.config(), TOKEN_EXCHANGE, {
-      subject_token: this.settings.owner,
+      subject_token: personId,
       subject_token_type: OWNER_TOKEN_TYPE,
       resource: runResourceOf(this.settings.clientId),
       koala_run: runId,

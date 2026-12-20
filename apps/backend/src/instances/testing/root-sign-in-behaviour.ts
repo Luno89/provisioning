@@ -636,6 +636,11 @@ export async function logoutKeptFromAPrivateAddress<S extends Served>(world: Sig
   expect((await world.whoami(instanceJar)).status).toBe(200);
 }
 
+async function joinedProject<S extends Served>(world: SignInWorld<S>, personId: string, projectId: string): Promise<void> {
+  await world.rootDb.accounts.saveInvite({ id: `i-${personId}-${projectId}`, codeHash: `h-${personId}-${projectId}`, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: `${personId}@example.com`, project: { instanceId: 'inst-u1', projectId, name: projectId, role: 'collaborator' } });
+  expect(await world.rootDb.accounts.joinByInvite(`h-${personId}-${projectId}`, personId, '2026-12-18T01:00:00.000Z')).toBe(true);
+}
+
 export function runTokensThroughRoot<S extends Served>(world: SignInWorld<S>): void {
   const runTokenOf = async (accessToken: string) => (await jwtVerify(accessToken, createRemoteJWKSet(new URL(`${world.root.url}/oidc/jwks`)), {
     issuer: `${world.root.url}/oidc`, audience: runResourceOf('inst-u1'), typ: 'at+jwt',
@@ -647,7 +652,7 @@ export function runTokensThroughRoot<S extends Served>(world: SignInWorld<S>): v
     const owner = (await world.rootDb.accounts.getUserById('u1'))!;
     const atStart = claimsFor(owner, { kind: 'instance', owner: 'u1' });
 
-    const run = await world.signIn.runToken('run-1');
+    const run = await world.signIn.runToken('run-1', 'u1');
     expect(await runTokenOf(run.accessToken)).toMatchObject({ sub: 'u1', koala_run: 'run-1', act: { sub: 'inst-u1' }, koala_claims: atStart });
 
     await world.rootDb.accounts.saveUser({ ...owner, space: { person: 'u2' } } as never);
@@ -660,7 +665,7 @@ export function runTokensThroughRoot<S extends Served>(world: SignInWorld<S>): v
   it('gives a run a token that lives five minutes, and each renewal of it too', async () => {
     await world.signIn.register();
     await world.signInAs('u1');
-    const run = await world.signIn.runToken('run-1');
+    const run = await world.signIn.runToken('run-1', 'u1');
     const lifetime = async (accessToken: string) => {
       const { exp, iat } = await runTokenOf(accessToken);
       return (exp ?? 0) - (iat ?? 0);
@@ -672,25 +677,55 @@ export function runTokensThroughRoot<S extends Served>(world: SignInWorld<S>): v
   it('names the check space a run token was asked for, through every renewal, and names none when none was asked for', async () => {
     await world.signIn.register();
     await world.signInAs('u1');
-    const inSpace = await world.signIn.runToken('check-1', 'space-a');
+    const inSpace = await world.signIn.runToken('check-1', 'u1', 'space-a');
     expect(await runTokenOf(inSpace.accessToken)).toMatchObject({ sub: 'u1', koala_run: 'check-1', koala_space: 'space-a' });
     expect(await runTokenOf((await world.signIn.renewRunToken(inSpace.refreshToken)).accessToken)).toMatchObject({ koala_run: 'check-1', koala_space: 'space-a' });
-    expect(await runTokenOf((await world.signIn.runToken('run-1')).accessToken)).not.toHaveProperty('koala_space');
+    expect(await runTokenOf((await world.signIn.runToken('run-1', 'u1')).accessToken)).not.toHaveProperty('koala_space');
   });
 
   it('gives no run token for a person not signed in to this instance, none once they sign out everywhere, and none for a run that ended', async () => {
     await world.signIn.register();
-    await expect(world.signIn.runToken('run-1')).rejects.toThrow(/not signed in to this Koala/);
+    await expect(world.signIn.runToken('run-1', 'u1')).rejects.toThrow(/not signed in to this Koala/);
 
     await world.signInAs('u1');
-    const ended = await world.signIn.runToken('run-ended');
+    const ended = await world.signIn.runToken('run-ended', 'u1');
     await world.signIn.endRunToken(ended.refreshToken);
     await expect(world.signIn.renewRunToken(ended.refreshToken)).rejects.toThrow();
 
-    const live = await world.signIn.runToken('run-live');
+    const live = await world.signIn.runToken('run-live', 'u1');
     await world.provider.revoke({ personId: 'u1', at: world.revokedAt(), because: 'signed-out-everywhere' });
     await expect(world.signIn.renewRunToken(live.refreshToken)).rejects.toThrow();
-    await expect(world.signIn.runToken('run-after')).rejects.toThrow(/not signed in to this Koala/);
+    await expect(world.signIn.runToken('run-after', 'u1')).rejects.toThrow(/not signed in to this Koala/);
+  });
+
+  const onProject = (personId: string, projectId: string) => joinedProject(world, personId, projectId);
+
+  it('gives a run someone on a project asked for a token of theirs, stamped with their claims on this Koala as the run started, through every renewal', async () => {
+    await world.signIn.register();
+    await onProject('u2', 'p1');
+    await world.signInAs('u2');
+    const theirs = [{ role: 'person' }, { role: 'collaborator', project: 'p1' }];
+
+    const run = await world.signIn.runToken('run-2', 'u2');
+    expect(await runTokenOf(run.accessToken)).toMatchObject({ sub: 'u2', koala_run: 'run-2', act: { sub: 'inst-u1' }, koala_claims: theirs });
+
+    await onProject('u2', 'p2');
+    const renewed = await world.signIn.renewRunToken(run.refreshToken);
+    expect(await runTokenOf(renewed.accessToken)).toMatchObject({ sub: 'u2', koala_run: 'run-2', koala_claims: theirs });
+  });
+
+  it('gives no run token for someone on no project of this Koala though root signed them in, nor for someone on one who is not signed in here', async () => {
+    await world.signIn.register();
+    await world.signInAs('u2');
+    await expect(world.signIn.runToken('run-stranger', 'u2')).rejects.toThrow(/u2 is on nothing of this Koala, so no run acts for them/);
+
+    await onProject('u2', 'p1');
+    await expect(world.signIn.runToken('run-early', 'u2')).rejects.toThrow(/not signed in to this Koala/);
+    await world.signInAs('u2');
+    const live = await world.signIn.runToken('run-live', 'u2');
+    await world.provider.revoke({ personId: 'u2', at: world.revokedAt(), because: 'signed-out-everywhere' });
+    await expect(world.signIn.renewRunToken(live.refreshToken)).rejects.toThrow();
+    await expect(world.signIn.runToken('run-after', 'u2')).rejects.toThrow(/not signed in to this Koala/);
   });
 }
 
@@ -738,7 +773,7 @@ export function runBearersThroughRoot<S extends Served>(world: SignInWorld<S>): 
     await world.signIn.register();
     await world.signInAs('u1');
     await liveGrant('run-1');
-    const run = await world.signIn.runToken('run-1');
+    const run = await world.signIn.runToken('run-1', 'u1');
     const me = await asBearer(run.accessToken);
     expect(me.status).toBe(200);
     expect(await me.json()).toMatchObject({ id: 'u1', claims: claimsFor((await world.rootDb.accounts.getUserById('u1'))!, { kind: 'instance', owner: 'u1' }) });
@@ -746,15 +781,30 @@ export function runBearersThroughRoot<S extends Served>(world: SignInWorld<S>): 
     await world.instanceDb.engine.saveRunGrant({ ...(await world.instanceDb.engine.getRunGrantOfRun('run-1'))!, state: 'ended' });
     const after = await asBearer(run.accessToken);
     expect([after.status, (await after.json() as { error: string }).error]).toEqual([401, 'Unauthorized: run run-1 has ended']);
-    const unknown = await asBearer((await world.signIn.runToken('run-never')).accessToken);
+    const unknown = await asBearer((await world.signIn.runToken('run-never', 'u1')).accessToken);
     expect([unknown.status, (await unknown.json() as { error: string }).error]).toEqual([401, 'Unauthorized: run run-never is not known here']);
+  });
+
+  it('takes the token of a run someone on a project asked for as theirs, with their project claim and none of the owner\'s, and refuses it for a run of another person', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    await world.signInAs('u2');
+    const collaborator: Principal = { kind: 'person', id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] };
+    await liveGrant('run-2', collaborator);
+    const me = await asBearer((await world.signIn.runToken('run-2', 'u2')).accessToken);
+    expect([me.status, await me.json()]).toEqual([200, having({ id: 'u2', claims: collaborator.claims, permissions: having({ administer: false }) })]);
+
+    await world.signInAs('u1');
+    await liveGrant('run-1');
+    const crossed = await asBearer((await world.signIn.runToken('run-1', 'u2')).accessToken);
+    expect([crossed.status, (await crossed.json() as { error: string }).error]).toEqual([401, 'Unauthorized: run run-1 is not this person\'s']);
   });
 
   it('refuses a run\'s token once root takes its person\'s access away, as soon as the logout lands', async () => {
     await world.signIn.register();
     await world.signInAs('u1');
     await liveGrant('run-1');
-    const run = await world.signIn.runToken('run-1');
+    const run = await world.signIn.runToken('run-1', 'u1');
     expect((await asBearer(run.accessToken)).status).toBe(200);
     await world.provider.revoke({ personId: 'u1', at: world.revokedAt(), because: 'signed-out-everywhere' });
     await world.provider.deliverLogouts();
@@ -789,11 +839,11 @@ export function runBearersThroughRoot<S extends Served>(world: SignInWorld<S>): 
     const space = (id: string, person: string) => world.instanceDb.accounts.saveUser({ id, email: `${id}@spaces.koala`, emailVerified: true, twoFactorEnabled: false, createdAt: '2026-11-21T00:00:00.000Z', space: { person } } as never);
     await space('space-a', 'u1');
     await space('space-x', 'u2');
-    const mine = await asBearer((await world.signIn.runToken('check-1', 'space-a')).accessToken);
+    const mine = await asBearer((await world.signIn.runToken('check-1', 'u1', 'space-a')).accessToken);
     expect(await mine.json()).toMatchObject({ id: 'space-a', claims: [{ role: 'person' }, { role: 'space-of', person: 'u1' }] });
-    const theirs = await asBearer((await world.signIn.runToken('check-1', 'space-x')).accessToken);
+    const theirs = await asBearer((await world.signIn.runToken('check-1', 'u1', 'space-x')).accessToken);
     expect([theirs.status, (await theirs.json() as { error: string }).error]).toEqual([401, 'Unauthorized: space-x is not a check space of this run\'s person']);
-    const gone = await asBearer((await world.signIn.runToken('check-1', 'space-gone')).accessToken);
+    const gone = await asBearer((await world.signIn.runToken('check-1', 'u1', 'space-gone')).accessToken);
     expect([gone.status, (await gone.json() as { error: string }).error]).toEqual([401, 'Unauthorized: space-gone is not a check space of this run\'s person']);
   });
 }
