@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { principalOf, type DeploymentMetadata } from '../../platform/index.js';
+import { principalOf, type Claim, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { EDGE_APP_CALLBACK_PATH, EDGE_START_PATH, signEdgeCookie } from '../lib/edge-auth.js';
 import { EdgeAuthService } from './EdgeAuthService.js';
@@ -143,6 +143,20 @@ describe('instance edge auth service', () => {
     const otherClaims = [{ role: 'person' as const }, { role: 'collaborator' as const, project: 'p2' }, { role: 'app' as const, app: 'dep-2', as: 'admin' }];
     expect(await service.startHandoff({ sessionId: 'sid-dee', user: { ...member, id: 'dee', email: 'dee@example.com' }, principal: { kind: 'person', id: 'dee', claims: otherClaims } }, 'odoo-desk.nowrinkles.app', '/odoo'))
       .toEqual({ ok: false, status: 404, error: 'Deployment not found' });
+  });
+
+  it('starts someone on the app\'s project on their way in, and refuses a stranger, someone removed from the project and anyone at an address with no app the same way', async () => {
+    const { db, service } = setUp();
+    await db.infrastructure.saveDeployment(dep({ gitappProjectId: 'p1' }));
+    const person = (id: string, claims: readonly Claim[]) =>
+      ({ sessionId: `sid-${id}`, user: { id, email: `${id}@example.com`, emailVerified: true, twoFactorEnabled: false, createdAt: '2026-12-10T00:00:00Z' }, principal: { kind: 'person' as const, id, claims } });
+    const onTheProject = person('cy', [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-1', as: 'admin' }]);
+    expect(await service.startHandoff(onTheProject, 'odoo-desk.nowrinkles.app', '/web/login')).toMatchObject({ ok: true, redirectTo: expect.stringMatching(/^https:\/\/odoo-desk\.nowrinkles\.app\//) as unknown });
+
+    const refused = await service.startHandoff(person('dee', [{ role: 'person' }]), 'odoo-desk.nowrinkles.app', '/web/login');
+    expect(refused).toMatchObject({ ok: false });
+    expect(await service.startHandoff(person('cy', [{ role: 'person' }, { role: 'collaborator', project: 'p2' }]), 'odoo-desk.nowrinkles.app', '/web/login')).toEqual(refused);
+    expect(await service.startHandoff(onTheProject, 'nothing-here.nowrinkles.app', '/web/login')).toEqual(refused);
   });
 
   it('rejects a valid cookie replayed against a different app host', async () => {

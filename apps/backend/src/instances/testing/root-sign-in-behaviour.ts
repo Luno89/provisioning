@@ -781,6 +781,18 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }] });
   });
 
+  it('gives someone signed in here before their project had its app the app\'s claim once root says so, in the same session with no new sign-in', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    const { instanceJar } = await world.signInAs('u2');
+    expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] });
+    await appClient('dep-shop', 'p1');
+
+    expect(await world.sessions.renewOf('u2', world.signIn)).toEqual({ renewed: [sessionIdOf(instanceJar)], ended: [], kept: [] });
+
+    expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }] });
+  });
+
   it('signs the app\'s owner in as its admin, and refuses someone the app is not shared with', async () => {
     await world.signIn.register();
     const shop = await appClient('dep-shop', 'p1');

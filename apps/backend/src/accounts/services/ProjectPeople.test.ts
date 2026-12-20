@@ -132,6 +132,18 @@ describe('a person\'s role on a project', () => {
   });
 });
 
+describe('a project gaining an app', () => {
+  it('tells its Koala at once that everyone on the project now holds the app, and names no one on another project', async () => {
+    const { people, sent, changes } = await setUp();
+    await people.invite({ ...shop, email: 'bo@example.com' });
+    await people.join(linkIn(sent[0]!.message.text), { id: 'bo', email: 'bo@example.com' });
+    await people.appShared('inst-ann', 'p1');
+    expect(changes.at(-1)).toEqual({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
+    await people.appShared('inst-ann', 'p2');
+    expect(changes.at(-1)).toEqual({ instanceId: 'inst-ann', projectId: 'p2', people: [] });
+  });
+});
+
 describe('removing someone from a project', () => {
   it('ends their membership, ends their sign-in on that Koala, and tells them', async () => {
     const { people, sent, removed, changes } = await setUp();

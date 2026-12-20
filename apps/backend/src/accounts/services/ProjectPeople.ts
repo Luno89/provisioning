@@ -162,6 +162,11 @@ export class ProjectPeople {
     return { ok: true, value: memberView(member) };
   }
 
+  async appShared(instanceId: string, projectId: string): Promise<void> {
+    const members = await this.deps.store.projectMembers({ instanceId, projectId });
+    this.deps.changed({ instanceId, projectId, people: members.map((member) => member.personId) });
+  }
+
   async remove(instanceId: string, projectId: string, personId: string): Promise<PeopleOutcome<Record<string, never>>> {
     const member = (await this.deps.store.projectMembers({ instanceId, projectId })).find((held) => held.personId === personId);
     if (!member || !(await this.deps.store.removeProjectMember(instanceId, projectId, personId))) return { ok: false, status: 404, error: 'That person is not on this project' };

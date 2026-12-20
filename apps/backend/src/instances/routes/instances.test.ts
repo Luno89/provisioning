@@ -382,6 +382,31 @@ describe('app OAuth clients on root', () => {
     expect(unsupported.status).toBe(400);
   });
 
+  it('tells the Koala that everyone on a project holds its app once the app\'s sign-in names the project, and names no one for an app on no project', async () => {
+    const db = memoryDatabase();
+    const atRoot = peopleAtRoot(db);
+    const appClients = { createAppClient: vi.fn(), listAppClients: vi.fn(), getAppClientForInstance: vi.fn(), updateAppSignInClient: vi.fn(), revokeAppClient: vi.fn(), revokeDeploymentAppClients: vi.fn() };
+    const { instances, router } = route({ appClients, people: atRoot.people });
+    instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'ann', name: 'ann', domain: 'koala.app' }));
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    const client = await on(router);
+    await client.post(`${prefix}/projects/p-shop/people`, { email: 'bo@example.com', projectName: 'Shop' }, { headers: asInstance });
+    expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(atRoot.sent[0]!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    const told = atRoot.changes.length;
+    appClients.createAppClient.mockResolvedValue({ clientId: 'app-1', clientSecret: 'sec', kind: 'app-sso', appType: 'odoo' });
+    appClients.getAppClientForInstance.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo', deploymentId: 'dep-1', name: 'Odoo', createdAt: '2026-10-01T00:00:00.000Z' });
+    appClients.updateAppSignInClient.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo' });
+
+    expect((await client.post(`${prefix}/app-clients`, { deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo', appType: 'odoo', hosts: ['https://odoo-ann.koala.app'] }, { headers: asInstance })).status).toBe(201);
+    expect(atRoot.changes.length).toBe(told);
+    expect((await client.post(`${prefix}/app-clients`, { deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo', appType: 'odoo', hosts: ['https://odoo-ann.koala.app'], projectId: 'p-shop' }, { headers: asInstance })).status).toBe(201);
+    expect(atRoot.changes.slice(told)).toEqual([{ instanceId: 'inst-1', projectId: 'p-shop', people: ['bo'] }]);
+    expect((await client.put(`${prefix}/app-clients/app-1/hosts`, { hosts: ['https://odoo-ann.koala.app'], projectId: 'p-shop' }, { headers: asInstance })).status).toBe(200);
+    expect(atRoot.changes.slice(told)).toEqual([{ instanceId: 'inst-1', projectId: 'p-shop', people: ['bo'] }, { instanceId: 'inst-1', projectId: 'p-shop', people: ['bo'] }]);
+    expect((await client.put(`${prefix}/app-clients/app-1/hosts`, { hosts: ['https://odoo-ann.koala.app'] }, { headers: asInstance })).status).toBe(200);
+    expect(atRoot.changes.length).toBe(told + 2);
+  });
+
   it('updates redirect URIs on PUT /app-clients/:clientId/hosts and refuses foreign hosts or unknown clients', async () => {
     const { appClients, router } = withClients();
     appClients.getAppClientForInstance.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo', deploymentId: 'dep-1', name: 'Odoo', createdAt: '2026-10-01T00:00:00.000Z' });
