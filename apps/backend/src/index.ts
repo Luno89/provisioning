@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, principalThroughRoot, projectsOnly, QUEUES, reportingFetch } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, principalThroughRoot, projectsOnly, QUEUES, reportingFetch, type DeploymentMetadata } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -56,7 +56,7 @@ import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
-  reportHuggingFaceTo, execInAppPods,
+  reportHuggingFaceTo, execInAppPods, appServiceHttp, namespaceOf, type AppApi,
 } from './infrastructure/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
@@ -436,8 +436,9 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   appOAuthClients = appSignInOfInstance?.clients;
   appSignIn = appSignInOfInstance?.signIn;
   if (appSignInOfInstance) {
-    const inAppPods = execInAppPods(clusterService.access);
-    revocations.listen((event) => appSignInOfInstance.signIn.revoked(event, inAppPods));
+    const toAppApi = appServiceHttp(clusterProxyService, dependencyFetch);
+    const reachApps = { exec: execInAppPods(clusterService.access), at: (dep: DeploymentMetadata, api: AppApi) => toAppApi(dep.clusterId, namespaceOf(dep), api) };
+    revocations.listen((event) => appSignInOfInstance.signIn.revoked(event, reachApps));
   }
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));
