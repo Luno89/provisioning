@@ -138,5 +138,31 @@ function keptWait<T extends Found>(watching: Watched, what: string, look: (waits
 export const seen = (watching: Watched, what: string, target: Locator, ended?: Ended): Promise<Locator> =>
   keptWait(watching, what, async (waits) => (await target.first().isVisible() ? target.first() : waits(`not shown; ${await whereAndWhat(watching)}`)), ended);
 
-export const reached = (watching: Watched, what: string, at: (url: URL) => boolean, ended?: Ended): Promise<URL> =>
+interface InPage {
+  getBoundingClientRect(): { x: number; y: number; width: number; height: number };
+  contains(other: InPage): boolean;
+  closest(selector: string): InPage | null;
+  getAttribute(name: string): string | null;
+  tagName: string;
+  outerHTML: string;
+}
+
+export async function pressed(watching: Watched, what: string, target: Locator, ended?: Ended): Promise<void> {
+  const reachable = await keptWait(watching, what, async (waits) => {
+    const one = target.first();
+    if (!(await one.isVisible())) return waits(`not shown; ${await whereAndWhat(watching)}`);
+    const cover = await one.evaluate((element: InPage) => {
+      const box = element.getBoundingClientRect();
+      const top = (globalThis as unknown as { document: { elementFromPoint(x: number, y: number): InPage | null } }).document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
+      if (!top || element === top || element.contains(top)) return null;
+      const over = top.closest('[role="dialog"]') ?? top;
+      const label = over.getAttribute('aria-label');
+      return label ? `${over.getAttribute('role') ?? over.tagName.toLowerCase()} "${label}"` : over.outerHTML.slice(0, 160);
+    });
+    return cover ? waits(`covered by ${cover}; ${await whereAndWhat(watching)}`) : one;
+  }, ended);
+  await reachable.click();
+}
+
+export const reached =(watching: Watched, what: string, at: (url: URL) => boolean, ended?: Ended): Promise<URL> =>
   keptWait(watching, what, async (waits) => { const now = new URL(watching.page.url()); return at(now) ? now : waits(await whereAndWhat(watching)); }, ended);
