@@ -123,4 +123,4 @@ exec npx concurrently --kill-others-on-fail \
   --prefix-colors "red,yellow,white,gray,gray,cyan,green,blue" \
   "${ROOT_PROCESSES[@]}" \
   "npx tsx ${ROOT}/apps/backend/src/scripts/dev-machine.ts --revision ${KOALA_REVISION}" \
-  "until k3s kubectl --kubeconfig ${KUBECONFIG_FILE} -n nowrinkles logs -f --prefix --all-containers --max-log-requests 20 -l 'app.kubernetes.io/part-of=nowrinkles-instance,app.kubernetes.io/component in (backend,worker-host,worker-cluster,worker-engine)'; do sleep 5; done"
+  "npx tsx ${ROOT}/apps/backend/src/scripts/dev-koala-logs.ts ${KUBECONFIG_FILE}"
