@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { errorMessage } from '../../../../api/client'
+import { errorMessage, isMissing } from '../../../../api/client'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { useSocketEvent } from '../../../platform'
 import { getProjectRoles, inviteToProject, listProjectPeople, peopleKeys, PROJECT_PEOPLE_CHANGED, removeFromProject, setPersonRole, withdrawInvite, type InviteSent, type ProjectShare } from '../../api/people'
 import { ownTouches, roleHeld } from '../../lib/project-roles'
@@ -31,10 +33,13 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
   const remove = useMutation({ mutationFn: (personId: string) => removeFromProject(projectId, personId), onSettled: () => { void reread() } })
   const roles = useQuery({ queryKey: peopleKeys.roles(projectId), queryFn: () => getProjectRoles(projectId) })
   const give = useMutation({ mutationFn: ({ personId, share }: { personId: string; share: ProjectShare }) => setPersonRole(projectId, personId, share), onSettled: () => { void reread() } })
-  const failed = people.error ?? roles.error ?? invite.error ?? withdraw.error ?? remove.error ?? give.error
+  const kept = people.isError && isMissing(people.error)
+  const failed = (kept ? people.error : undefined) ?? invite.error ?? withdraw.error ?? remove.error ?? give.error
+  const unread = kept ? undefined : unreadOf({ 'people on this project': people, roles })
 
   return (
     <div className="space-y-3" data-testid="project-people">
+      {unread && <ReadFailed unread={unread} />}
       {people.data && people.data.members.length === 0 && people.data.invites.length === 0 && (
         <p className="text-slate-400">No one else is on this project yet.</p>
       )}

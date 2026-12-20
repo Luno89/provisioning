@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProjectDeletePanel } from './ProjectDeletePanel'
 import * as projectsApi from '../../api/projects'
 import { useDeletionsStore } from '../../stores/deletions'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/projects', async (importOriginal) => ({
   ...(await importOriginal<typeof projectsApi>()),
@@ -40,6 +41,13 @@ describe('deleting a project from its page', () => {
     vi.clearAllMocks()
     useDeletionsStore.setState({ followed: [] })
     vi.mocked(projectsApi.getProjectRemoval).mockResolvedValue(PREVIEW)
+  })
+
+  it('says it could not read what goes with the project, with Try again, and says it once Koala answers', async () => {
+    vi.mocked(projectsApi.getProjectRemoval).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    renderPanel()
+    fireEvent.click(screen.getByRole('button', { name: /Delete this project/ }))
+    await saysItCouldNotRead('list of what goes with this project', 'Request failed with status code 502', () => screen.findByText('Deleted now:'))
   })
 
   it('says what goes now and what is kept until the date it names, and offers both ways to delete once the name is typed', async () => {

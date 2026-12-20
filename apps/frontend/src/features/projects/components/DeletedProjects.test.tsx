@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DeletedProjects } from './DeletedProjects'
 import * as projectsApi from '../api/projects'
 import { useDeletionsStore } from '../stores/deletions'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api/projects', async (importOriginal) => ({
   ...(await importOriginal<typeof projectsApi>()),
@@ -32,6 +33,12 @@ describe('Deleted projects', () => {
     const row = await screen.findByRole('listitem', { name: 'shop' })
     expect(row).toHaveTextContent('Deleted on 21 November 2026')
     expect(row).toHaveTextContent('Deleted for good on 19 February 2027')
+  })
+
+  it('says it could not read the deleted projects, with Try again, and lists them once Koala answers', async () => {
+    vi.mocked(projectsApi.listDeletedProjects).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    renderDeleted()
+    await saysItCouldNotRead('deleted projects', 'Request failed with status code 502', () => screen.findByRole('listitem', { name: 'shop' }))
   })
 
   it('shows nothing when no project is kept', async () => {

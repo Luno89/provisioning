@@ -14,6 +14,9 @@ import { engineKeys } from '../../../engine'
 import { RunControls, StopRun } from '../../../engine'
 import { RunEnded, RunSignals, endingOf } from '../../../engine'
 import { keyedBy, useWorkSource } from '../../lib/work-source'
+import { isMissing } from '../../../../api/client'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const OUTCOME_TONE: Record<string, string> = { ok: 'text-emerald-300 bg-emerald-500/10' }
 
@@ -58,6 +61,7 @@ function RunProcedure({ procedureId, turnId, current, events }: { procedureId: s
   const [chosen, setChosen] = useState<string[]>([])
   const [follow, setFollow] = useState(true)
   const procedure = stored.data?.procedure
+  const unread = unreadOf({ ...(stored.isError && isMissing(stored.error) ? {} : { [`procedure ${procedureId}`]: stored }), 'platform\'s operations': context })
 
   const followed = useMemo(() => {
     if (!current || !procedure || !context.data) return []
@@ -94,12 +98,10 @@ function RunProcedure({ procedureId, turnId, current, events }: { procedureId: s
             <Loader2 size={14} className="animate-spin" aria-hidden="true" /> Opening {procedureId}…
           </p>
         )}
-        {stored.isError && (
+        {stored.isError && isMissing(stored.error) && (
           <p className="flex h-full items-center justify-center text-xs text-rose-400">The procedure "{procedureId}" is not here any more, so it cannot be drawn.</p>
         )}
-        {context.isError && (
-          <p className="flex h-full items-center justify-center text-xs text-rose-400">The platform's operations could not be loaded, so the procedure cannot be drawn.</p>
-        )}
+        {unread && <ReadFailed unread={unread} className="h-full justify-center" />}
         {procedure && context.data && (
           <ReactFlowProvider>
             <ProcedureCanvas

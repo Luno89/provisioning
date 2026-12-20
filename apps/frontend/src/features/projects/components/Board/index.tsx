@@ -23,6 +23,7 @@ import { StoryDrops } from './StoryDrops'
 import { storyFolder } from '../../../files'
 import Reading from '../Reading'
 import ReadFailed from '../../../../shared/components/ReadFailed'
+import { unreadOf, unreadOfEach } from '../../../../shared/lib/unread'
 import { useRouteSync } from '../../hooks/useRouteSync'
 import { buildBoard, byRank, featureOnly, storyRunIds, type Epic } from './board'
 import { StoryTasks } from './StoryTasks'
@@ -88,22 +89,25 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
   const releases = useQuery({ queryKey: keyedBy(source, releaseKeys.list(project?.id ?? '')), queryFn: () => source.listReleases(project!.id), enabled: canOn(project, 'see-builds'), refetchInterval: every })
   const runs = useQuery<PipelineRun[]>({ queryKey: keyedBy(source, ['project-runs', project?.id ?? '']), queryFn: () => source.listProjectRuns(project!.id), enabled: Boolean(project), ...(source.pushed ? {} : { refetchInterval: every }) })
 
-  const asking = useQueries({
+  const treeRuns = useQueries({
     queries: projectTrees.map((entry) => ({ queryKey: keyedBy(source, groveKeys.run(entry.id)), queryFn: () => source.getTreeRun(entry.id), enabled: source.can('see-owners-records'), refetchInterval: every })),
-    combine: askingOf,
+    combine: (results) => ({ asking: askingOf(results), unread: unreadOfEach('trees\' runs', results) }),
   })
+  const asking = treeRuns.asking
 
   const storyTurns = useMemo(() => {
     const turns = new Map<string, string[]>()
     for (const runId of storyRunIds(leaves)) turns.set(turnOfRun(runId), [...(turns.get(turnOfRun(runId)) ?? []), runId])
     return [...turns]
   }, [leaves])
-  const endings = useQueries({
+  const storyEndings = useQueries({
     queries: storyTurns.map(([turnId, runIds]) => ({ queryKey: keyedBy(source, engineKeys.endings(runIds)), queryFn: () => source.listRunEndings(turnId, runIds), refetchInterval: every })),
-    combine: (results) => results.flatMap((result) => result.data ?? []),
+    combine: (results) => ({ endings: results.flatMap((result) => result.data ?? []), unread: unreadOfEach('how stories\' runs ended', results) }),
   })
+  const endings = storyEndings.endings
 
   const treeTypes = useQuery({ queryKey: groveKeys.treeTypes(), queryFn: listTreeTypes, staleTime: Infinity, enabled: source.pushed && source.can('see-owners-records') })
+  const marksUnread = unreadOf({ tasks, releases, builds: runs, 'tree types': treeTypes }) ?? treeRuns.unread ?? storyEndings.unread
   const epics = useMemo(() => buildBoard({
     trees: projectTrees,
     types: treeTypes.data,
@@ -189,6 +193,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
         {main.kind === 'board' && (
           <>
             {unread && <ReadFailed unread={unread} className="px-1 py-2" />}
+            {!unread && marksUnread && <ReadFailed unread={marksUnread} className="px-1 py-2" />}
             {!unread && reading && <Reading label="Reading its features and stories…" className="px-1 py-2" />}
 
             {settled && epics.length === 0 && project && !binding && (

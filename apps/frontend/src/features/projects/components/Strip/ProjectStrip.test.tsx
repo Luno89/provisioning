@@ -172,6 +172,16 @@ describe('the strip when the Koala cannot read what it shows', () => {
     expect(refetch).toHaveBeenCalled()
   })
 
+  it('opens what waits on the person when whether the tree asks anything could not be read, saying so there', async () => {
+    vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
+    vi.mocked(groveApi.getTreeRun).mockRejectedValue(failure)
+    renderStrip()
+    const strip = await screen.findByTestId('project-strip')
+    const waiting = await within(strip).findByTestId('strip-waiting-tree')
+    expect(within(waiting).getByRole('alert')).toHaveTextContent('Koala could not read its run of Delivery Labels: Request failed with status code 500')
+    expect(strip.querySelector('[data-waiting]')).not.toBeNull()
+  })
+
   it('opens what waits on the person when what waits could not be read', async () => {
     vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
     cardsUnreads.push({ what: 'secret requests', error: failure, retry: () => undefined })
