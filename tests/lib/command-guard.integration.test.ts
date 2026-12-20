@@ -47,19 +47,26 @@ describe('the guard every Bash and file tool call passes through, holding the ow
     expect(bash('npm run lint | tail -5 && git commit -m x').why).toMatch(/exit code/);
   });
 
-  it('refuses starting the whole soak, the release check or the VM suites in rounds by hand, which are the nightly run\'s', () => {
+  it('refuses the VM suites in rounds and the live suites together by hand, which are the nightly run\'s', () => {
+    for (const command of [
+      'npm run test:vm-live mesh routing',
+      'npm run test:e2e',
+      'npx tsx tests/release.ts --check',
+    ]) {
+      expect(bash(command).refused, command).toBe(true);
+    }
+    expect(bash('npm run test:e2e').why).toMatch(/Claude's own guard.*nightly run's.*npm run test:<name>-live/s);
+  });
+
+  it('lets the whole soak run when the owner asks for it (owner, 2026-12-19: "ok run the soak")', () => {
     for (const command of [
       'npm run soak',
       'cd /home/luno/Code/koala-soak && npm run soak > soak.log 2>&1',
       'npm run release:check',
-      'npm run test:vm-live mesh routing',
-      'npm run test:e2e',
-      'npx tsx tests/release.ts --check',
       'npx tsx tests/soak.ts',
     ]) {
-      expect(bash(command).refused, command).toBe(true);
+      expect(bash(command).refused, command).toBe(false);
     }
-    expect(bash('npm run soak').why).toMatch(/Claude's own guard.*nightly run's.*npm run test:<name>-live/s);
   });
 
   it('lets one live or VM suite that tests what changed run alone (owner, 2026-12-14: "you still need to be able to run this")', () => {

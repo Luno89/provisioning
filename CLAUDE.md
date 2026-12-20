@@ -92,7 +92,7 @@ npm run dev          # root and its worker on this computer; this computer joins
 
 npm run ship         # the merge lane on this commit, then push main; Claude runs it with --no-push at least once a day and pushes on the owner's say
 npm run gate -- <step>  # one ship step alone, its pass kept for this commit
-npm run soak         # the live and VM suites on this commit, on its schedule each night; the owner's alone by hand (release:check is the same)
+npm run soak         # the live and VM suites on this commit, on its schedule each night; by hand only when the owner asks (release:check is the same)
 npm run soak:schedule  # installs the soak's nightly timer, run by the owner
 npm run release      # a signed tag on a commit that shipped and soaked (-- --commit <sha> names an older one); GitHub builds and publishes the image
 
