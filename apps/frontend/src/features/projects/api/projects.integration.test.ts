@@ -7,6 +7,7 @@ import { dismissSecretRequest, listConversationSecretRequests, listTreeSecretReq
 import type { DeletedProject, DeletionProgress, ProjectDeletion, ProjectDeletionEvent, ProjectRemovalPreview, RestoredProject } from '../types/project-removal'
 import type { DeletedProject as BackendDeleted, ProjectRemovalService } from '../../../../../backend/src/projects/services/ProjectRemovalService'
 import { PROJECT_DELETION } from '../types/project-removal'
+import { PROJECT_ACTIONS, type ProjectListProject } from '../shared'
 import { startBackend } from '../../../test/backend/site'
 import { projectsOf, type ProjectsSide } from '../../../test/backend/projects'
 import type { Wire } from '../../../test/backend/wire'
@@ -56,6 +57,11 @@ describe('a project, as the projects pages ask for it', () => {
     const listed = await listProjects<{ id: string; name: string; status?: string }>()
     expect(listed).toHaveLength(2)
     expect(listed.find((project) => project.id === projectId)).toMatchObject({ name: 'Desk work', status: 'no-build' })
+  })
+
+  it('says on each project every action the browser knows, all of them for its owner, in the server\'s words', async () => {
+    const listed = await listProjects<ProjectListProject>()
+    expect(listed.find((project) => project.id === projectId)?.can).toEqual([...PROJECT_ACTIONS])
   })
 
   it('changes how its work is approved and reads the project back', async () => {

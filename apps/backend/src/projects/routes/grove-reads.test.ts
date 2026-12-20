@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { TreeWorkspaces } from '../../engine-host/sandboxes/tree-workspaces.js';
 import type { TreeModelsService } from '../../models/index.js';
+import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
 import { projectsOnly } from '../../platform/middleware/projects-only.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
@@ -18,6 +19,7 @@ import { treesRouter } from './trees.js';
 
 async function annsKoala() {
   const db = memoryDatabase();
+  for (const id of ['p1', 'p2']) await db.projects.saveProject({ id, name: id, ownerId: 'ann', appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: 't' });
   await db.projects.saveTree({ id: 'shop', ownerId: 'ann', name: 'shop', type: 'api-service', projectIds: ['p1'], createdAt: 't', updatedAt: '2026-02-01' });
   await db.projects.saveTree({ id: 'blog', ownerId: 'ann', name: 'blog', type: 'api-service', projectIds: ['p2'], createdAt: 't', updatedAt: '2026-01-01' });
   await db.projects.saveBranch({ id: 'checkout', ownerId: 'ann', treeId: 'shop', title: 'checkout', createdAt: 't', updatedAt: 't' });

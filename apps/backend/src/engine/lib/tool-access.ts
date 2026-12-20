@@ -1,4 +1,4 @@
-import { authorize, allowed, type Actions, type Principal, type Resource } from '../../platform/lib/permissions.js';
+import { authorize, allowed, type Actions, type Principal, type ProjectResource, type Resource } from '../../platform/lib/permissions.js';
 
 export const PROJECT_REFS = ['projectId', 'project', 'treeId', 'branchId', 'leafId', 'leafIds', 'taskId'] as const;
 export type ProjectRef = typeof PROJECT_REFS[number];
@@ -67,13 +67,13 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccess>> = {
   propose_deploy_project: project('propose'),
   propose_adopt_customizations: project('propose'),
   propose_release_change: project('propose', ['treeType']),
-  start_task: project('change'),
-  mark_done: project('change'),
-  mark_failed: project('change'),
-  mark_waiting: project('change'),
-  claim_leaf: project('change'),
-  settle_leaf: project('change'),
-  run_tree: project('change'),
+  start_task: project('work'),
+  mark_done: project('work'),
+  mark_failed: project('work'),
+  mark_waiting: project('work'),
+  claim_leaf: project('work'),
+  settle_leaf: project('work'),
+  run_tree: project('work'),
   change_workspace: project('change'),
   export_customizations: project('change'),
   run_command: project('change'),
@@ -116,8 +116,10 @@ export const mcpToolAccess = (tool: { effect?: string | undefined }): ToolAccess
 export const accessOf = (name: string, tool: { effect?: string | undefined } | undefined, mcp: boolean): ToolAccess =>
   TOOL_ACCESS[name] ?? (mcp ? mcpToolAccess(tool ?? {}) : OWN_TOOL_ACCESS);
 
+export type ResolvedProject = ProjectResource;
+
 export interface ProjectResolution {
-  project?: { id: string; ownerId: string } | undefined;
+  project?: ResolvedProject | undefined;
   outside?: string | undefined;
 }
 
@@ -134,7 +136,7 @@ export function resourceFor(access: ToolAccess, ownerId: string, args: Readonly<
     case 'project': {
       if (access.ownerOnlyWhen?.some((name) => args[name] !== undefined)) return { resource: { kind: 'record', noun: 'project', ownerId }, action: 'change' };
       if (resolved.outside) return { outside: resolved.outside };
-      if (resolved.project) return { resource: { kind: 'project', id: resolved.project.id, ownerId: resolved.project.ownerId }, action: access.action };
+      if (resolved.project) return { resource: resolved.project, action: access.action };
       return { resource: { kind: 'record', noun: 'project', ownerId }, action: access.action === 'see' ? 'see' : 'change' };
     }
   }
@@ -173,14 +175,14 @@ export const answersCollaborator = (principal: Principal, ownerId: string): bool
 export const withheldWhy = (principal: Principal, ownerId: string): string =>
   answersCollaborator(principal, ownerId) ? 'it reaches beyond the project the collaborator who asked is on' : WITHHELD_WHY;
 
-export function offerable(access: ToolAccess, principal: Principal, ownerId: string, projectId?: string | undefined): boolean {
+export function offerable(access: ToolAccess, principal: Principal, ownerId: string, project?: ResolvedProject | undefined): boolean {
   switch (access.on) {
     case 'nothing': return true;
     case 'install': return allowed(principal, access.action, { kind: 'install' });
     case 'self':
     case 'deployment':
     case 'cluster': return principal.id === ownerId;
-    case 'project': return principal.id === ownerId || (projectId !== undefined && allowed(principal, access.action, { kind: 'project', id: projectId, ownerId }));
+    case 'project': return principal.id === ownerId || (project !== undefined && project.ownerId === ownerId && allowed(principal, access.action, project));
   }
 }
 

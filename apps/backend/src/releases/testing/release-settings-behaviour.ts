@@ -24,7 +24,7 @@ export function releaseSettingsOver(db: Database, hasChart: () => boolean = () =
 
 export async function releaseSettingsWorld(db: Database, owner = 'bo'): Promise<void> {
   await db.projects.saveTreeType({ id: 'odoo-addons', label: 'Odoo', summary: 's', language: 'odoo', produces: 'service', doneMeans: 'd', files: [], release: { agent: 'release', app: 'odoo' } } as unknown as TreeTypeSpec);
-  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: owner, giteaOwner: owner, giteaRepo: 'shop', appType: 'gitapp', createdAt: 'x' });
+  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: owner, giteaOwner: owner, giteaRepo: 'shop', appType: 'gitapp', roles: [], createdAt: 'x' });
   await db.projects.saveTree({ id: 't1', ownerId: owner, name: 'Shop', type: 'odoo-addons', projectIds: ['p1'], createdAt: 'x', updatedAt: 'x' } as never);
 }
 

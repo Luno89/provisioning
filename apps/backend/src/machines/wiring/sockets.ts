@@ -3,7 +3,7 @@ import path from 'path';
 import type { Server as SocketServer } from 'socket.io';
 import {
   type PayloadBlobs, type Database, type Keyring, type SecretKey, type UserMetadata, servesTenants,
-  type RoleConfig, allowed, type Principal, type createAuth, signSocketsIn, principalOfSocket, renewPrincipalOfSocket, type SignedInSockets, type SessionSockets, nodeStreams, type Followed, type Streams,
+  type RoleConfig, allowed, projectResource, type Principal, type createAuth, signSocketsIn, principalOfSocket, renewPrincipalOfSocket, type SignedInSockets, type SessionSockets, nodeStreams, type Followed, type Streams,
 } from '../../platform/index.js';
 import { localAgentStatus, registerDevice, unregisterDevice } from '../lib/local-agent-registry.js';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
@@ -153,8 +153,8 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     const run = (await db.releases.getPipelineRuns()).find((r) => r.id === id);
     if (run) {
       const project = (await db.projects.getProjects()).find((p) => p.id === run.projectId);
-      const owned = project !== undefined && allowed(principal, 'see', { kind: 'project', ownerId: project.ownerId });
-      if (owned && run.logFile) return { ...run, lastLogPath: run.logFile };
+      const seen = project !== undefined && allowed(principal, 'see-builds', projectResource(project));
+      if (seen && run.logFile) return { ...run, lastLogPath: run.logFile };
     }
     return undefined;
   }

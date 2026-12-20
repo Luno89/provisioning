@@ -1,6 +1,6 @@
 import { Router, type Request } from 'express';
 import fs from 'fs/promises';
-import { asyncRoute, allowed, principalFrom, type ClusterMetadata, type Database, type Principal } from '../../platform/index.js';
+import { asyncRoute, allowed, principalFrom, projectResource, type ClusterMetadata, type Database, type Principal } from '../../platform/index.js';
 
 export interface LogsRouterDeps {
   db: Pick<Database, 'releases' | 'projects'>;
@@ -18,7 +18,7 @@ export function logsRouter(deps: LogsRouterDeps): Router {
   const ownPipelineRun = async (id: string, principal: Principal) => {
     const run = (await db.releases.getPipelineRuns()).find((entry) => entry.id === id);
     const project = run ? (await db.projects.getProjects()).find((entry) => entry.id === run.projectId) : undefined;
-    return project && allowed(principal, 'see', { kind: 'project', ownerId: project.ownerId }) ? run : undefined;
+    return project && allowed(principal, 'see-builds', projectResource(project)) ? run : undefined;
   };
 
   router.get('/:type/:id', asyncRoute<{ type: string; id: string }>(async (req, res) => {

@@ -37,7 +37,7 @@ async function deletedWhileStepRuns(step: Step): Promise<DeletedWhileRunning> {
   const owner = uniqueName('owner');
   const project = `${owner}-shop`;
   await world.db.accounts.saveUser({ id: owner, email: `${owner}@example.com`, twoFactorEnabled: false, emailVerified: true, createdAt: at });
-  await world.db.projects.saveProject({ id: project, name: 'shop', ownerId: owner, appType: 'gitapp', createdAt: at });
+  await world.db.projects.saveProject({ id: project, name: 'shop', ownerId: owner, appType: 'gitapp', roles: [], createdAt: at });
   let started!: () => void;
   const running = new Promise<void>((done) => { started = done; });
   const client = testClient(world.env, { interceptors: { workflow: [namesItsWork] } });
@@ -162,7 +162,7 @@ async function whileItsMachineIsOff(then: (off: MachineOff) => Promise<void>): P
   const project = `${owner}-shop`;
   const deviceId = uniqueName('desk');
   await world.db.accounts.saveUser({ id: owner, email: `${owner}@example.com`, twoFactorEnabled: false, emailVerified: true, createdAt: at });
-  await world.db.projects.saveProject({ id: project, name: 'shop', ownerId: owner, appType: 'gitapp', createdAt: at });
+  await world.db.projects.saveProject({ id: project, name: 'shop', ownerId: owner, appType: 'gitapp', roles: [], createdAt: at });
   await world.db.machines.saveLocalAgentDevice({ id: deviceId, ownerId: owner, name: 'Desk', rootDir: '/home/person/koala', createdAt: at, tokenHash: 'hash' });
   const client = testClient(world.env, { interceptors: { workflow: [namesItsWork] } });
   const queue = uniqueName('deleting');

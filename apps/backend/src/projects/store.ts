@@ -11,6 +11,7 @@ import type { Task } from './lib/tasks.js';
 import type { Tree } from './lib/trees.js';
 import type { TreeTypeSpec } from './lib/tree-types.js';
 import { mergeRecord } from '../platform/lib/merge-record.js';
+import { COLLABORATOR_ROLE } from '../platform/lib/permissions.js';
 import { sessionOf, type Tx } from '../platform/lib/transaction.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -19,6 +20,7 @@ export interface ProjectsStore extends AreaStore {
   getProjectGroup(projectId: string): Promise<string | undefined>;
   getProjects(): Promise<ProjectMetadata[]>;
   saveProject(project: ProjectMetadata): Promise<void>;
+  giveProjectsRoles(): Promise<{ projects: number }>;
   saveProjectInfo(project: PartialInfo<ProjectMetadata>): Promise<ProjectMetadata>;
   markDeleting(projectId: string, mark: ProjectDeletionAsked): Promise<boolean>;
   deletion(projectId: string): Promise<ProjectRemoval | undefined>;
@@ -140,6 +142,10 @@ export class MongoProjectsStore implements ProjectsStore {
     return (await this.projects.updateMany({ clientFiles: { $exists: true } }, { $unset: { clientFiles: '' } })).modifiedCount;
   }
 
+  async giveProjectsRoles(): Promise<{ projects: number }> {
+    return { projects: (await this.projects.updateMany({ roles: { $exists: false } }, { $set: { roles: [COLLABORATOR_ROLE] } })).modifiedCount };
+  }
+
   async saveProject(project: ProjectMetadata): Promise<void> {
     const { _id, removal, ...rest } = toDoc(project);
     await this.projects.updateOne(
@@ -196,6 +202,7 @@ export class MongoProjectsStore implements ProjectsStore {
       giteaOwner: merged.giteaOwner || '',
       giteaRepo: merged.giteaRepo || '',
       appType: merged.appType || 'gitapp',
+      roles: merged.roles ?? [COLLABORATOR_ROLE],
       createdAt: merged.createdAt || new Date().toISOString(),
     };
     await this.saveProject(p);

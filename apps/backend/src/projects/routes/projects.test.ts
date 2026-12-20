@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { matches, mock } from 'vitest-mock-extended';
 import { seedWorkspaceImages } from '../../engine/lib/workspace-image-seeds.js';
 import type { ClusterService, TemporalBridge } from '../../infrastructure/index.js';
-import { allowed, clusterResource, type ClusterMetadata, type PipelineRunMetadata, type Principal, type ProjectMetadata } from '../../platform/index.js';
+import { allowed, clusterResource, COLLABORATOR_ROLE, type ClusterMetadata, type PipelineRunMetadata, type Principal, type ProjectMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import type { ProjectRemovalPreview } from '../lib/project-removal.js';
 import type { GiteaService } from '../services/GiteaService.js';
@@ -17,7 +17,7 @@ import { Router } from 'express';
 import { routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
 import { projectsRouter } from './projects.js';
 
-const project: ProjectMetadata = { id: 'proj-1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo', ownerId: TEST_USER.id, appType: 'gitapp', createdAt: '2026-01-01T00:00:00Z' };
+const project: ProjectMetadata = { id: 'proj-1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo', ownerId: TEST_USER.id, appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: '2026-01-01T00:00:00Z' };
 const device = { id: 'dev-1', ownerId: TEST_USER.id, name: 'My Laptop', rootDir: '/x', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' };
 const koalasCluster: ClusterMetadata = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id };
 
@@ -89,10 +89,17 @@ describe('listing projects', () => {
   it('says on each project what the person may do with it, as the routes that do it decide', async () => {
     const mine = await setUp();
     await mine.db.projects.saveProjectInfo(project);
-    expect(((await mine.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['message', 'ask', 'propose', 'change', 'invite', 'build', 'promote', 'see-secrets', 'see-env']);
+    expect(((await mine.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite']);
     const theirs = await setUp(true, COLLABORATOR);
     await theirs.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
-    expect(((await theirs.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['message', 'ask']);
+    expect(((await theirs.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['see', 'message', 'ask', 'work', 'see-builds']);
+  });
+
+  it('says what a member\'s own role, with what the owner added or took away for them, lets them do', async () => {
+    const builder = { id: 'builder', name: 'Builder', actions: ['message', 'build'] as const };
+    const theirs = await setUp(true, { ...TEST_USER, collaboratesOn: [{ project: project.id, as: 'builder', plus: ['see-env'], minus: ['message'] }] });
+    await theirs.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else', roles: [COLLABORATOR_ROLE, { ...builder, actions: [...builder.actions] }] });
+    expect(((await theirs.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['see', 'build', 'see-env']);
   });
 
   it('leaves out a project the moment its deletion is asked for, and one kept under Deleted projects', async () => {
@@ -118,6 +125,13 @@ describe('a project\'s runs', () => {
     await theirs.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
     await theirs.db.releases.savePipelineRunInfo(run());
     expect(((await theirs.routes.get('/proj-1/runs')).data as { can?: string[] }[])[0]?.can).toEqual([]);
+  });
+
+  it('shows a member the builds only while their role lets them see builds, telling them why when it does not', async () => {
+    const narrowed = await setUp(true, { ...TEST_USER, collaboratesOn: [{ project: project.id, minus: ['see-builds'] }] });
+    await narrowed.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
+    await narrowed.db.releases.savePipelineRunInfo(run());
+    expect(plain(await narrowed.routes.get('/proj-1/runs'))).toEqual({ status: 403, body: { error: 'Your role on this project does not let you see its builds and what is live.' } });
   });
 
   it('fetches the commit message from Gitea and keeps it for next time', async () => {
@@ -315,7 +329,7 @@ describe('a project someone may see but not act on', () => {
     const { db, bridge, routes } = await setUp(true, COLLABORATOR);
     await db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
     await db.releases.savePipelineRunInfo(run());
-    expect(plain(await routes.post('/proj-1/runs/run-1/promote'))).toEqual({ status: 403, body: { error: 'Only the owner can put this project\'s builds live.' } });
+    expect(plain(await routes.post('/proj-1/runs/run-1/promote'))).toEqual({ status: 403, body: { error: 'Your role on this project does not let you put its builds live.' } });
     expect(plain(await routes.patch('/proj-1', { autoDeployOnBuild: true }))).toEqual({ status: 403, body: { error: 'Only the owner can change this project.' } });
     expect(bridge.promoteProjectBuild).not.toHaveBeenCalled();
     expect((await db.projects.getProjects())[0]?.autoDeployOnBuild).toBeUndefined();
@@ -327,8 +341,8 @@ describe('a build Temporal refused', () => {
     const { db, bridge, routes } = await setUp(true, COLLABORATOR);
     await db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
     await db.releases.savePipelineRunInfo(run());
-    expect(plain(await routes.post('/proj-1/runs/run-1/ask'))).toEqual({ status: 403, body: { error: 'Only the owner can build this project.' } });
-    expect(plain(await routes.delete('/proj-1/runs/run-1/ask'))).toEqual({ status: 403, body: { error: 'Only the owner can build this project.' } });
+    expect(plain(await routes.post('/proj-1/runs/run-1/ask'))).toEqual({ status: 403, body: { error: 'Your role on this project does not let you build it.' } });
+    expect(plain(await routes.delete('/proj-1/runs/run-1/ask'))).toEqual({ status: 403, body: { error: 'Your role on this project does not let you build it.' } });
     expect(bridge.askBuildAgain).not.toHaveBeenCalled();
     expect(bridge.withdrawBuild).not.toHaveBeenCalled();
   });

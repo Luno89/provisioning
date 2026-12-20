@@ -74,7 +74,7 @@ function harnessWith(workflows: WorkflowStarter | undefined, extensions?: Engine
     prefix: '/api/engine',
     router: (db) => {
       harnessDb = db;
-      return engineRouter({ runs, conversations: () => db.engine.getConversations(), registry, approvals: new ApprovalService({ store: db.engine, runs }), tasks: taskAccess, traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) }, ...(extensions ? { extensions } : {}) });
+      return engineRouter({ runs, conversations: () => db.engine.getConversations(), projects: () => db.projects.getProjects(), registry, approvals: new ApprovalService({ store: db.engine, runs }), tasks: taskAccess, traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) }, ...(extensions ? { extensions } : {}) });
     },
   });
 }
@@ -211,7 +211,7 @@ describe('engine routes', () => {
       router: (database) => {
         db = database;
         const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => workflows, newRunId: () => 'run-fixed', binding: conversationBinding(database) });
-        return engineRouter({ runs, conversations: () => database.engine.getConversations(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: { whoseRun: async () => ({ ownerId: TEST_USER.id, askerId: TEST_USER.id }), runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
+        return engineRouter({ runs, conversations: () => database.engine.getConversations(), projects: () => database.projects.getProjects(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: { whoseRun: async () => ({ ownerId: TEST_USER.id, askerId: TEST_USER.id }), runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
       },
     });
     const stamp = new Date().toISOString();
@@ -264,7 +264,7 @@ describe('engine routes', () => {
         const turns = new ConversationTurnService({ store: database.engine, log: database.engine, running: async () => true });
         let n = 0;
         const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => workflows, newRunId: () => `run-${(n += 1)}`, turns });
-        return engineRouter({ runs, conversations: () => database.engine.getConversations(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: { whoseRun: async () => ({ ownerId: TEST_USER.id, askerId: TEST_USER.id }), runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
+        return engineRouter({ runs, conversations: () => database.engine.getConversations(), projects: () => database.projects.getProjects(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: { whoseRun: async () => ({ ownerId: TEST_USER.id, askerId: TEST_USER.id }), runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
       },
     });
     const stamp = '2026-10-11T17:59:09.231Z';
@@ -325,7 +325,7 @@ describe('engine routes', () => {
       router: (database) => {
         db = database;
         const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => undefined });
-        return engineRouter({ runs, conversations: () => database.engine.getConversations(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: database.engine, runs }), traces: { list: (ownerId, runId) => database.engine.getRunTraces(ownerId, runId) } });
+        return engineRouter({ runs, conversations: () => database.engine.getConversations(), projects: () => database.projects.getProjects(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: database.engine, runs }), traces: { list: (ownerId, runId) => database.engine.getRunTraces(ownerId, runId) } });
       },
     });
     const trace = (sequence: number, ownerId: string) => ({

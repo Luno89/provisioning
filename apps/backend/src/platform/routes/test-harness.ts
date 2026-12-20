@@ -4,14 +4,16 @@ import axios from 'axios';
 import { emptiedEachTime, testDatabase } from '../lib/test-database.js';
 import type { Database } from '../lib/db-interface.js';
 import { errorResponder } from '../middleware/async-route.js';
-import { principalOf, type ClaimSettings, type Principal } from '../lib/permissions.js';
+import { principalOf, type Claim, type ClaimSettings, type Principal } from '../lib/permissions.js';
 import type { UserMetadata } from '../lib/types.js';
 
-export type HarnessUser = Pick<UserMetadata, 'id' | 'email'> & Partial<UserMetadata> & { collaboratesOn?: readonly string[] };
+type Membership = Omit<Extract<Claim, { role: 'collaborator' }>, 'role'>;
+
+export type HarnessUser = Pick<UserMetadata, 'id' | 'email'> & Partial<UserMetadata> & { collaboratesOn?: readonly (string | Membership)[] };
 
 const harnessPrincipal = (user: HarnessUser, settings: ClaimSettings): Principal => {
   const principal = principalOf(user, settings);
-  return { ...principal, claims: [...principal.claims, ...(user.collaboratesOn ?? []).map((project) => ({ role: 'collaborator' as const, project }))] };
+  return { ...principal, claims: [...principal.claims, ...(user.collaboratesOn ?? []).map((on): Claim => ({ role: 'collaborator', ...(typeof on === 'string' ? { project: on } : on) }))] };
 };
 
 export const TEST_USER: HarnessUser = { id: 'test-user', email: 'test@example.com' };

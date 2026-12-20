@@ -15,8 +15,8 @@ beforeEach(async () => {
   harness = await mountRouter({
     prefix: '/api/projects',
     router: async (db) => {
-      await db.projects.saveProject({ id: 'p1', name: 'shop', ownerId: TEST_USER.id, giteaOwner: 'koala-t', giteaRepo: 'shop', appType: 'gitapp', createdAt: 'then' });
-      await db.projects.saveProject({ id: 'p2', name: 'theirs', ownerId: 'someone-else', appType: 'gitapp', createdAt: 'then' });
+      await db.projects.saveProject({ id: 'p1', name: 'shop', ownerId: TEST_USER.id, giteaOwner: 'koala-t', giteaRepo: 'shop', appType: 'gitapp', roles: [], createdAt: 'then' });
+      await db.projects.saveProject({ id: 'p2', name: 'theirs', ownerId: 'someone-else', appType: 'gitapp', roles: [], createdAt: 'then' });
       await db.projects.saveTree({ id: 't1', ownerId: TEST_USER.id, name: 'Shop features', type: 'software', projectIds: ['p1'], createdAt: 'then', updatedAt: 'then' } as never);
       const removal = new ProjectRemovalService({
         store: db,

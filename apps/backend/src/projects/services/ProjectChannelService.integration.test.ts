@@ -6,7 +6,7 @@ import type { ProjectMetadata } from '../../platform/lib/types.js';
 
 const setup = async () => {
   const db = await testDatabase();
-  const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: 'bo', appType: 'gitapp', createdAt: 't' };
+  const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: 'bo', appType: 'gitapp', roles: [], createdAt: 't' };
   await db.projects.saveProject(project);
   const channels = new ProjectChannelService({
     conversation: (ownerId, id) => db.engine.getConversation(ownerId, id),

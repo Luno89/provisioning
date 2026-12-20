@@ -7,7 +7,7 @@ export type Claim =
   | { role: 'operator' }
   | { role: 'instance-owner' }
   | { role: 'space-of'; person: string }
-  | { role: 'collaborator'; project: string };
+  | { role: 'collaborator'; project: string; as?: string | undefined; plus?: readonly ProjectAction[] | undefined; minus?: readonly ProjectAction[] | undefined };
 
 export interface Principal {
   kind: 'person';
@@ -46,6 +46,25 @@ export const holds = (principal: Principal, role: 'operator' | 'instance-owner')
 export const operatorsAmong = <T extends ClaimedUser & { space?: unknown }>(users: readonly T[], settings: ClaimSettings): T[] =>
   users.filter((user) => !user.space && holds(principalOf(user, settings), 'operator'));
 
+export const PROJECT_ACTIONS = ['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite'] as const;
+
+export type ProjectAction = typeof PROJECT_ACTIONS[number];
+
+const HELD_BY_EVERY_MEMBER: ProjectAction = 'see';
+
+const OWNERS_ALONE: readonly ProjectAction[] = ['change', 'invite'];
+
+export const GRANTABLE_PROJECT_ACTIONS: readonly ProjectAction[] = PROJECT_ACTIONS.filter((action) => action !== HELD_BY_EVERY_MEMBER && !OWNERS_ALONE.includes(action));
+
+export interface ProjectRole {
+  id: string;
+  name: string;
+  actions: readonly ProjectAction[];
+  default?: true | undefined;
+}
+
+export const COLLABORATOR_ROLE: ProjectRole = { id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true };
+
 export interface Actions {
   install: 'administer' | 'manage-accounts' | 'see-all-work' | 'use-operator-credentials' | 'open-platform-namespaces' | 'see-platform-dependencies' | 'set-up-again' | 'use';
   'instance-settings': 'change';
@@ -54,7 +73,7 @@ export interface Actions {
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
   deployment: 'see' | 'change' | 'use' | 'run';
   machine: 'see' | 'change';
-  project: 'see' | 'message' | 'ask' | 'propose' | 'change' | 'invite' | 'build' | 'promote' | 'see-secrets' | 'see-env';
+  project: ProjectAction;
   record: 'see' | 'change';
   workflow: 'see' | 'cancel';
   'model-parsers': 'read' | 'refresh';
@@ -62,6 +81,16 @@ export interface Actions {
 }
 
 export type ResourceKind = keyof Actions;
+
+export interface ProjectResource {
+  kind: 'project';
+  id: string;
+  ownerId: string | undefined;
+  roles: readonly ProjectRole[];
+}
+
+export const projectResource = (project: { id: string; ownerId?: string | undefined; roles: readonly ProjectRole[] }): ProjectResource =>
+  ({ kind: 'project', id: project.id, ownerId: project.ownerId, roles: project.roles });
 
 export type Resource =
   | { kind: 'install'; ownerId?: string | undefined }
@@ -71,13 +100,13 @@ export type Resource =
   | { kind: 'cluster'; id: string; ownerId?: string | undefined }
   | { kind: 'deployment'; ownerId?: string | undefined }
   | { kind: 'machine'; ownerId?: string | undefined }
-  | { kind: 'project'; id?: string | undefined; ownerId?: string | undefined }
+  | ProjectResource
   | { kind: 'record'; noun: string; ownerId?: string | undefined }
   | { kind: 'workflow'; owner?: string | undefined }
   | { kind: 'model-parsers' }
   | { kind: 'dependency-states' };
 
-type Who = 'nobody' | 'person' | 'operator' | 'instance-owner' | 'owner' | 'owners-space' | 'self' | 'collaborator';
+type Who = 'nobody' | 'person' | 'operator' | 'instance-owner' | 'owner' | 'owners-space' | 'self' | 'member';
 
 interface Rule {
   who: readonly Who[];
@@ -87,6 +116,7 @@ interface Rule {
 
 const OPERATOR = (said: string): Rule => ({ who: ['operator'], hidden: false, said });
 const OWN = (said: string): Rule => ({ who: ['owner'], hidden: true, said });
+const MEMBER = (said: string): Rule => ({ who: ['owner', 'member'], hidden: true, said });
 
 export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actions[K]]: Rule } } = {
   install: {
@@ -127,16 +157,18 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
     change: OWN('no such machine'),
   },
   project: {
-    see: { who: ['owner', 'collaborator'], hidden: true, said: 'Project not found' },
-    message: { who: ['owner', 'collaborator'], hidden: true, said: 'Project not found' },
-    ask: { who: ['owner', 'collaborator'], hidden: true, said: 'Project not found' },
-    propose: { who: ['owner'], hidden: false, said: 'Only the owner can propose changes to this project.' },
-    change: { who: ['owner'], hidden: false, said: 'Only the owner can change this project.' },
-    invite: { who: ['owner'], hidden: false, said: 'Only the owner invites people to this project.' },
-    build: { who: ['owner'], hidden: false, said: 'Only the owner can build this project.' },
-    promote: { who: ['owner'], hidden: false, said: 'Only the owner can put this project\'s builds live.' },
-    'see-secrets': { who: ['owner'], hidden: false, said: 'Only the owner can see this project\'s secrets.' },
-    'see-env': { who: ['owner'], hidden: false, said: 'Only the owner can see this project\'s environment.' },
+    see: MEMBER('Project not found'),
+    message: MEMBER('Your role on this project does not let you write in it.'),
+    ask: MEMBER('Your role on this project does not let you ask Koala in it.'),
+    propose: MEMBER('Your role on this project does not let you propose changes to it.'),
+    work: MEMBER('Your role on this project does not let you work on its board and plans.'),
+    'see-builds': MEMBER('Your role on this project does not let you see its builds and what is live.'),
+    build: MEMBER('Your role on this project does not let you build it.'),
+    promote: MEMBER('Your role on this project does not let you put its builds live.'),
+    'see-secrets': MEMBER('Your role on this project does not let you see its secrets.'),
+    'see-env': MEMBER('Your role on this project does not let you see its environment.'),
+    change: OWN('Only the owner can change this project.'),
+    invite: OWN('Only the owner invites people to this project.'),
   },
   record: {
     see: OWN('Not found'),
@@ -174,7 +206,20 @@ const ownerOf = (resource: Resource): string | undefined => {
   }
 };
 
-function satisfies(principal: Principal, who: Who, resource: Resource): boolean {
+const membershipOn = (principal: Principal, project: ProjectResource) =>
+  principal.claims.find((claim): claim is Extract<Claim, { role: 'collaborator' }> => claim.role === 'collaborator' && claim.project === project.id);
+
+function memberHolds(principal: Principal, project: ProjectResource, action: ProjectAction): boolean {
+  const membership = membershipOn(principal, project);
+  if (!membership) return false;
+  if (action === HELD_BY_EVERY_MEMBER) return true;
+  if (OWNERS_ALONE.includes(action) || membership.minus?.includes(action)) return false;
+  if (membership.plus?.includes(action)) return true;
+  const role = membership.as === undefined ? project.roles.find((held) => held.default) : project.roles.find((held) => held.id === membership.as);
+  return role?.actions.includes(action) ?? false;
+}
+
+function satisfies(principal: Principal, who: Who, resource: Resource, action: string): boolean {
   if (who === 'nobody') return false;
   if (who === 'person') return principal.claims.some((claim) => claim.role === 'person');
   if (who === 'operator') return holds(principal, 'operator');
@@ -184,9 +229,7 @@ function satisfies(principal: Principal, who: Who, resource: Resource): boolean 
     const owner = ownerOf(resource);
     return owner !== undefined && owner !== '' && owner === principal.id;
   }
-  if (who === 'collaborator') {
-    return resource.kind === 'project' && resource.id !== undefined && principal.claims.some((claim) => claim.role === 'collaborator' && claim.project === resource.id);
-  }
+  if (who === 'member') return resource.kind === 'project' && memberHolds(principal, resource, action as ProjectAction);
   if (who === 'owners-space') {
     const owner = ownerOf(resource);
     return owner !== undefined && owner !== '' && principal.claims.some((claim) => claim.role === 'space-of' && claim.person === owner);
@@ -202,14 +245,24 @@ const DECIDING_CODE = /platform\/(lib\/permissions|middleware\/auth)\.ts$/;
 
 export function authorize<R extends Resource>(principal: Principal, action: Actions[R['kind']], resource: R): Decision {
   const rule = ruleFor(resource.kind, action);
-  if (rule.who.some((who) => satisfies(principal, who, resource))) return { allowed: true };
-  const status = rule.hidden ? 404 : 403;
-  noteOnSpan('koala.refused', { 'koala.action': String(action), 'koala.resource': resource.kind, 'koala.claims': [...new Set(principal.claims.map((claim) => claim.role))].join(','), 'koala.status': status }, DECIDING_CODE);
-  return { allowed: false, status, error: rule.said };
+  if (rule.who.some((who) => satisfies(principal, who, resource, String(action)))) return { allowed: true };
+  const refusal = refusalOf(rule, principal, resource);
+  noteOnSpan('koala.refused', { 'koala.action': String(action), 'koala.resource': resource.kind, 'koala.claims': [...new Set(principal.claims.map((claim) => claim.role))].join(','), 'koala.status': refusal.status }, DECIDING_CODE);
+  return refusal;
 }
+
+function refusalOf(rule: Rule, principal: Principal, resource: Resource): Extract<Decision, { allowed: false }> {
+  if (resource.kind !== 'project') return { allowed: false, status: rule.hidden ? 404 : 403, error: rule.said };
+  return membershipOn(principal, resource) ? { allowed: false, status: 403, error: rule.said } : { allowed: false, status: 404, error: PROJECT_NOT_FOUND };
+}
+
+const PROJECT_NOT_FOUND = 'Project not found';
 
 export const allowed = <R extends Resource>(principal: Principal, action: Actions[R['kind']], resource: R): boolean =>
   authorize(principal, action, resource).allowed;
+
+export const projectActionsOf = (principal: Principal, project: ProjectResource): ProjectAction[] =>
+  PROJECT_ACTIONS.filter((action) => allowed(principal, action, project));
 
 export const clusterResource = (cluster: { id: string; ownerId?: string | undefined }): Resource =>
   ({ kind: 'cluster', id: cluster.id, ownerId: cluster.ownerId });

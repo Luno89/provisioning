@@ -7,7 +7,7 @@ import type { GroveRunService } from '../services/GroveRunService.js';
 import type { GroveDeletionService } from '../services/GroveDeletionService.js';
 
 export interface LeavesRouterDeps {
-  db: Pick<ProjectsStore, 'getTrees' | 'getBranches' | 'getLeaves'>;
+  db: Pick<ProjectsStore, 'getProjects' | 'getTrees' | 'getBranches' | 'getLeaves'>;
   runs: Pick<GroveRunService, 'retryLeaf' | 'cancelLeaf' | 'settleClaim'>;
   deletion: Pick<GroveDeletionService, 'deleteLeaf'>;
 }
@@ -24,7 +24,7 @@ export function leavesRouter(deps: LeavesRouterDeps): Router {
     ownedBy(await deps.db.getLeaves(), userOf(req).id).find((leaf) => leaf.id === idOf(req));
 
   router.get('/', asyncRoute(async (req, res) => {
-    const { leaves } = groveSeenBy(principalFrom(req), { trees: await deps.db.getTrees(), branches: await deps.db.getBranches(), leaves: await deps.db.getLeaves() });
+    const { leaves } = groveSeenBy(principalFrom(req), { projects: await deps.db.getProjects(), trees: await deps.db.getTrees(), branches: await deps.db.getBranches(), leaves: await deps.db.getLeaves() });
     const branchId = req.query.branchId;
     res.json(typeof branchId === 'string' ? leaves.filter((leaf) => leaf.branchId === branchId) : leaves);
   }));

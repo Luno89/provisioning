@@ -26,7 +26,7 @@ vi.mock('../../../releases/components/ReleasesPanel', () => ({ Decision: ({ rele
 vi.mock('../../../releases/components/OpenApp', () => ({ OpenApp: () => <span>Open app</span> }))
 vi.mock('../../../releases/components/SignInReveal', () => ({ SignInReveal: () => <span>Show sign-in</span> }))
 
-const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['build'] }
+const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['see-builds', 'build', 'promote'] }
 const tree = { id: 't1', name: 'Delivery Labels', projectIds: ['p1'], autoMode: true }
 
 const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => render(
@@ -74,6 +74,15 @@ describe('the strip across the top of a project', () => {
     fireEvent.click(runsOn)
     expect(await screen.findByTestId('tree-models')).toHaveTextContent('t1')
     expect(screen.getByRole('checkbox', { name: 'Auto mode' })).toBeInTheDocument()
+  })
+
+  it('shows someone whose role sees the builds what is live, and leaves the preview\'s decision to whoever may put it live', async () => {
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ ...shop, can: ['see', 'see-builds'] }] as never)
+    renderStrip()
+    const strip = await screen.findByTestId('project-strip')
+    expect(await within(strip).findByTestId('strip-live')).toHaveTextContent('Live e5d23798')
+    expect(within(strip).queryByTestId('decision')).toBeNull()
+    expect(strip.querySelector('[data-waiting]')).toBeNull()
   })
 
   it('offers to work the ready stories when nothing runs, has nothing waiting when nothing does, and toggles the chat', async () => {

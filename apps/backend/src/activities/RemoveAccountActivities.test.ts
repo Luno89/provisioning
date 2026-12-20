@@ -60,7 +60,7 @@ beforeEach(async () => {
   await db.engine.saveConversation({ id: 'ana-c1', ownerId: 'ana', title: 'chat', messages: [], createdAt: at, updatedAt: at } as never);
   await db.projects.saveTree({ id: 'bo-t1', ownerId: 'bo', name: 'tree', projectIds: [], createdAt: at, updatedAt: at } as never);
   await db.projects.savePlanProposal({ id: 'prop-1', ownerId: 'bo', conversationId: 'bo-c1', createdAt: at } as never);
-  for (const id of ['bo-shop', 'bo-blog']) await db.projects.saveProject({ id, name: id, ownerId: 'bo', appType: 'gitapp', createdAt: at });
+  for (const id of ['bo-shop', 'bo-blog']) await db.projects.saveProject({ id, name: id, ownerId: 'bo', appType: 'gitapp', roles: [], createdAt: at });
   await db.releases.savePipelineRun({ id: 'r1', projectId: 'bo-shop', status: 'running', temporalWorkflowId: 'pipeline-r1', startedAt: at } as never);
   await db.releases.savePipelineRun({ id: 'r2', projectId: 'bo-shop', status: 'succeeded', temporalWorkflowId: 'pipeline-r2', startedAt: at } as never);
   await db.memory.saveMemoryWatermark('conversation:bo-c1', '4');

@@ -6,6 +6,9 @@ import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.
 import { projectReachIn } from '../../projects/index.js';
 import { ANNS_SHOP, collaboratorOn } from '../../projects/testing/collaborator.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
+import { Router } from 'express';
+import { projectsOnly } from '../../platform/index.js';
+import { COLLABORATOR_REACHES } from '../../projects/index.js';
 import { releasesRouter, type ReleasesRouterDeps } from './releases.js';
 
 const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id } as ProjectMetadata;
@@ -19,20 +22,49 @@ async function setUp(user: HarnessUser = TEST_USER) {
 }
 
 describe('a project\'s releases for someone the owner put on the project', () => {
-  it('stay the owner\'s: none is listed, shown, decided, tested, released again or rolled back by them', async () => {
+  it('are seen by them in the default role, with what each changes, and none is decided, tested, released again or rolled back by them', async () => {
     const { deps, releases, routes } = await setUp(collaboratorOn(ANNS_SHOP.id));
-    const building = { status: 403, data: { error: 'Only the owner can build this project.' } };
-    const promoting = { status: 403, data: { error: 'Only the owner can put this project\'s builds live.' } };
-    expect(await routes.get('/p-ann/releases')).toMatchObject(building);
-    expect(await routes.get('/p-ann/releases/r1/files')).toMatchObject(building);
+    releases.list.mockResolvedValue([release('preview')]);
+    releases.addresses.mockResolvedValue({});
+    releases.files.mockResolvedValue({ files: [] } as never);
+    const building = { status: 403, data: { error: 'Your role on this project does not let you build it.' } };
+    const promoting = { status: 403, data: { error: 'Your role on this project does not let you put its builds live.' } };
+    expect(await routes.get('/p-ann/releases')).toMatchObject({ status: 200, data: { releases: [{ id: 'r1', state: 'preview' }] } });
+    expect(releases.list).toHaveBeenCalledWith('ann', 'p-ann');
+    expect(await routes.get('/p-ann/releases/r1/files')).toMatchObject({ status: 200 });
     expect(await routes.post('/p-ann/releases/r1/retest')).toMatchObject(building);
-    expect(await routes.get('/p-ann/sign-in')).toMatchObject({ status: 403, data: { error: 'Only the owner can see this project\'s secrets.' } });
+    expect(await routes.get('/p-ann/sign-in')).toMatchObject({ status: 403, data: { error: 'Your role on this project does not let you see its secrets.' } });
     for (const step of ['cut-over', 'discard', 'again', 'roll-back']) expect(await routes.post(`/p-ann/releases/r1/${step}`)).toMatchObject(promoting);
-    expect(releases.list).not.toHaveBeenCalled();
     expect(releases.decide).not.toHaveBeenCalled();
     expect(releases.releaseAgain).not.toHaveBeenCalled();
     expect(releases.rollBack).not.toHaveBeenCalled();
     expect(deps.signIns).not.toHaveBeenCalled();
+  });
+});
+
+describe('a project\'s releases through the guard of the owner\'s Koala', () => {
+  it('lets someone on the project through to see them and what each changes, and to nothing that acts on them', async () => {
+    const releases = mock<ReleasesRouterDeps['releases']>();
+    releases.list.mockResolvedValue([]);
+    releases.addresses.mockResolvedValue({});
+    releases.files.mockResolvedValue({ files: [] } as never);
+    const deps = mock<ReleasesRouterDeps>({ releases, projectReach: projectReachIn({ getProjects: async () => [ANNS_SHOP] }) });
+    const koala = await routesInProcess({
+      prefix: '/api', user: collaboratorOn(ANNS_SHOP.id), claims: { role: 'instance', instanceOwnerId: 'ann' },
+      router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'ann')).use('/projects', releasesRouter(deps)),
+    });
+    expect((await koala.get('/api/projects/p-ann/releases')).status).toBe(200);
+    expect((await koala.get('/api/projects/p-ann/releases/r1/files')).status).toBe(200);
+    expect(await koala.post('/api/projects/p-ann/releases/r1/retest')).toMatchObject({ status: 403, data: { error: 'Only the owner of this Koala uses it beyond the projects they share.' } });
+  });
+});
+
+describe('a project\'s releases for someone whose role there does not let them see builds', () => {
+  it('are not listed, and they are told why', async () => {
+    const { releases, routes } = await setUp({ ...collaboratorOn(ANNS_SHOP.id), collaboratesOn: [{ project: ANNS_SHOP.id, minus: ['see-builds'] }] });
+    expect(await routes.get('/p-ann/releases')).toMatchObject({ status: 403, data: { error: 'Your role on this project does not let you see its builds and what is live.' } });
+    expect(await routes.get('/p-ann/releases/r1/files')).toMatchObject({ status: 403 });
+    expect(releases.list).not.toHaveBeenCalled();
   });
 });
 

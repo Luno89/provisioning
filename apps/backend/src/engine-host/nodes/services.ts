@@ -22,6 +22,7 @@ export interface HostNodeServices {
   conversations: import('./conversation-nodes.js').ConversationStore;
   conversationWorkspaces?: Pick<import('../sandboxes/conversation-workspaces.js').ConversationWorkspaces, 'describe' | 'save'> | undefined;
   serverTools?: import('../tools/server-tools.js').ServerTools | undefined;
+  resources?: import('../../engine/index.js').ProjectResolver | undefined;
   images?: { waiting(ownerId: string, agentSlug: string): Promise<string | undefined> } | undefined;
   streamMonitors?: ((request: NodeRequest) => Monitor[]) | undefined;
   operations?: Readonly<Record<string, import('../../extensions/types.js').HostOperationRun>> | undefined;

@@ -135,10 +135,10 @@ function harness(state: keyof typeof worlds) {
     const { db } = h;
     await db.projects.saveGiteaAccount(account);
     await db.infrastructure.saveCluster({ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', ownerId: TEST_USER.id } as ClusterMetadata);
-    const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', giteaOwner: owner, giteaRepo: 'shop', targetClusterId: 'c1', releaseName: 'shop-1a2b3c', requiredSecrets: [{ key: 'ODOO_ADMIN_PASSWORD', source: 'generated' }], createdAt: 'then' };
+    const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', giteaOwner: owner, giteaRepo: 'shop', targetClusterId: 'c1', releaseName: 'shop-1a2b3c', requiredSecrets: [{ key: 'ODOO_ADMIN_PASSWORD', source: 'generated' }], roles: [], createdAt: 'then' };
     const world = worlds[state]!();
     await db.projects.saveProject({ ...project, ...world.project });
-    await db.projects.saveProject({ id: 'p2', name: 'Theirs', ownerId: 'someone-else', appType: 'gitapp', targetClusterId: 'c1', createdAt: 'then' });
+    await db.projects.saveProject({ id: 'p2', name: 'Theirs', ownerId: 'someone-else', appType: 'gitapp', targetClusterId: 'c1', roles: [], createdAt: 'then' });
     await db.infrastructure.saveDeploymentInfo({ id: 'odoo-p1', name: 'Shop', clusterId: 'c1', strategy: 'helm', appType: 'odoo-project', namespace: 'shop-1a2b3c', ownerId: TEST_USER.id, gitappProjectId: 'p1', status: 'running', localExposureUrl: 'http://shop.localhost:8000', previewLocalUrl: 'http://shop-preview.localhost:8000', createdAt: 'then' });
     await db.releases.savePipelineRunInfo({ id: 'b1', projectId: 'p1', commitSha: after, imageTag: 'reg/shop:two', status: 'succeeded', startedAt: 'then' } as PipelineRunMetadata);
     for (const entry of world.releases) await db.releases.saveOdooRelease(entry);

@@ -149,7 +149,7 @@ describe('a project with no repository', () => {
 
   it('is refused past the limit of projects a person may have', async () => {
     const { db, repos } = setUp();
-    for (let index = 0; index < 50; index += 1) await db.projects.saveProject({ id: `p${index}`, name: `p${index}`, ownerId: 'ann', appType: 'local', createdAt: 't' });
+    for (let index = 0; index < 50; index += 1) await db.projects.saveProject({ id: `p${index}`, name: `p${index}`, ownerId: 'ann', appType: 'local', roles: [], createdAt: 't' });
     await expect(repos.register('ann', 'one more')).rejects.toThrow('You already have 50 projects (limit 50).');
     await expect(repos.register('bo', 'fine')).resolves.toMatchObject({ ownerId: 'bo' });
   });
@@ -157,10 +157,10 @@ describe('a project with no repository', () => {
   it('is removed with its records, and unlinked from its trees, when its machine is removed', async () => {
     const { db, repos } = setUp();
     const target = { kind: 'local-device' as const, deviceId: 'dev-1' };
-    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'ann', appType: 'local', executionTarget: target, createdAt: 't' });
-    await db.projects.saveProject({ id: 'other-device', name: 'O', ownerId: 'ann', appType: 'local', executionTarget: { kind: 'local-device', deviceId: 'dev-2' }, createdAt: 't' });
-    await db.projects.saveProject({ id: 'theirs', name: 'T', ownerId: 'bo', appType: 'local', executionTarget: target, createdAt: 't' });
-    await db.projects.saveProject({ id: 'repo-backed', name: 'R', ownerId: 'ann', appType: 'gitapp', giteaOwner: 'o', giteaRepo: 'r', executionTarget: target, createdAt: 't' });
+    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'ann', appType: 'local', executionTarget: target, roles: [], createdAt: 't' });
+    await db.projects.saveProject({ id: 'other-device', name: 'O', ownerId: 'ann', appType: 'local', executionTarget: { kind: 'local-device', deviceId: 'dev-2' }, roles: [], createdAt: 't' });
+    await db.projects.saveProject({ id: 'theirs', name: 'T', ownerId: 'bo', appType: 'local', executionTarget: target, roles: [], createdAt: 't' });
+    await db.projects.saveProject({ id: 'repo-backed', name: 'R', ownerId: 'ann', appType: 'gitapp', giteaOwner: 'o', giteaRepo: 'r', executionTarget: target, roles: [], createdAt: 't' });
     await db.projects.saveTree({ id: 't1', ownerId: 'ann', name: 'T', type: 'api-service', projectIds: ['local', 'other-device'], createdAt: 't', updatedAt: 't' });
     await repos.removeFor('ann', 'dev-1');
     expect((await db.projects.getProjects()).map((entry) => entry.id).sort()).toEqual(['other-device', 'repo-backed', 'theirs']);
@@ -169,7 +169,7 @@ describe('a project with no repository', () => {
 
   it('is nothing to remove when the machine made none', async () => {
     const { db, repos } = setUp();
-    await db.projects.saveProject({ id: 'kept', name: 'K', ownerId: 'ann', appType: 'local', createdAt: 't' });
+    await db.projects.saveProject({ id: 'kept', name: 'K', ownerId: 'ann', appType: 'local', roles: [], createdAt: 't' });
     await repos.removeFor('ann', 'dev-1');
     expect(await db.projects.getProjects()).toHaveLength(1);
   });
@@ -180,7 +180,7 @@ describe('pointing every project\'s build webhook at where Gitea reaches Koala n
     const { db, gitea, repos } = setUp();
     gitea.findRepo.mockResolvedValue(null);
     const made = await repos.createProject('u1', { id: 'p1', name: 'Shop', repo: 'shop', autoDeployOnBuild: true });
-    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', createdAt: 't' });
+    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', roles: [], createdAt: 't' });
     await db.projects.saveProjectInfo({ ...made, id: 'going', giteaRepo: 'going' });
     await db.projects.markDeleting('going', { startedAt: 't', requestedBy: 'u1', mode: 'permanent' });
     gitea.replaceWebhook.mockClear();
@@ -211,14 +211,14 @@ describe('pointing every project\'s build webhook at where Gitea reaches Koala n
 
   it('has no webhook to remove for a project with no repository', async () => {
     const { db, gitea, repos } = setUp();
-    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', createdAt: 't' });
+    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', roles: [], createdAt: 't' });
     expect(await repos.unhook('local')).toBe(0);
     expect(gitea.removeWebhook).not.toHaveBeenCalled();
   });
 
   it('makes no webhook for a project with no repository', async () => {
     const { db, gitea, repos } = setUp();
-    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', createdAt: 't' });
+    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', roles: [], createdAt: 't' });
     await repos.rehook('local');
     expect(gitea.replaceWebhook).not.toHaveBeenCalled();
   });
@@ -309,13 +309,13 @@ describe('making a project with a repository', () => {
 
   it('refuses a project id that is someone else\'s', async () => {
     const { db, repos } = setUp();
-    await db.projects.saveProject({ id: 'p1', name: 'Theirs', ownerId: 'bo', giteaOwner: 'koala-bo', giteaRepo: 'theirs', appType: 'gitapp', createdAt: 't' });
+    await db.projects.saveProject({ id: 'p1', name: 'Theirs', ownerId: 'bo', giteaOwner: 'koala-bo', giteaRepo: 'theirs', appType: 'gitapp', roles: [], createdAt: 't' });
     await expect(repos.createProject('ann', { id: 'p1', name: 'Mine', repo: 'mine', autoDeployOnBuild: true })).rejects.toThrow('project p1 belongs to someone else');
   });
 
   it('is refused past the limit of projects a person may have', async () => {
     const { db, gitea, repos } = setUp();
-    for (let index = 0; index < 50; index += 1) await db.projects.saveProject({ id: `p${index}`, name: `p${index}`, ownerId: 'ann', appType: 'local', createdAt: 't' });
+    for (let index = 0; index < 50; index += 1) await db.projects.saveProject({ id: `p${index}`, name: `p${index}`, ownerId: 'ann', appType: 'local', roles: [], createdAt: 't' });
     await expect(repos.createProject('ann', { name: 'one more', repo: 'more', autoDeployOnBuild: true })).rejects.toThrow('limit 50');
     expect(gitea.createUserAccount).not.toHaveBeenCalled();
   });

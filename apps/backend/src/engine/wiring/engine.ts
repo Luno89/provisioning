@@ -592,7 +592,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     read: (userId, repo, path, ref) => projectRepos.readDocument(userId, repo, path, ref),
   });
   tenant.use('/api/documents', documentsRouter({ documents: documentService }));
-  tenant.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) } }));
+  tenant.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }));
   tenant.use('/api/memories', memoriesRouter({ db, temporalBridge, indexing: memoryIndexing }));
   const poisoning = new PoisoningService({
     store: db.engine,

@@ -518,6 +518,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
     registry,
     models: options.models,
     tools,
+    ...(resources ? { resources } : {}),
     grants: options.runGrants,
     environments,
     images: { waiting: (ownerId: string, agentSlug: string) => workspaceImages.waiting(ownerId, agentSlug) },

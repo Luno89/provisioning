@@ -60,7 +60,7 @@ describe('a secret never reaches the model, a trace, an event or a conversation'
 
   it('holds for a value the person types, one the platform mints, and one the model tries to send', async () => {
     const db = await testDatabase();
-    await db.projects.saveProject({ id: 'project-9', name: 'billing', ownerId: 'user-1', appType: 'gitapp', createdAt: 'now' });
+    await db.projects.saveProject({ id: 'project-9', name: 'billing', ownerId: 'user-1', appType: 'gitapp', roles: [], createdAt: 'now' });
     const tree: Tree = { id: 'tree-1', ownerId: 'user-1', name: 'Billing', type: 'application', goal: 'Take payments.', projectIds: ['project-9'], createdAt: 'now', updatedAt: 'now' };
 
     const conversations = inMemoryConversations();

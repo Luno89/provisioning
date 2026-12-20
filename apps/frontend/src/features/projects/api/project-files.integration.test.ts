@@ -26,7 +26,7 @@ const backend = await startBackend(({ api, db }) => {
 })
 
 const owner = await backend.signIn()
-await backend.db.projects.saveProject({ id: 'no-repo', name: 'No repository', ownerId: owner.id, appType: 'gitapp', createdAt: new Date().toISOString() })
+await backend.db.projects.saveProject({ id: 'no-repo', name: 'No repository', ownerId: owner.id, appType: 'gitapp', roles: [], createdAt: new Date().toISOString() })
 const code = (text: string) => ({ path: 'src/a.ts', file: new Blob([text]) })
 
 describe('a project\'s repository files, as the Files page asks for them', () => {

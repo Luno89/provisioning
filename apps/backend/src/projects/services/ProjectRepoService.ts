@@ -1,5 +1,5 @@
 import crypto from 'crypto';
-import { type Database, type ProjectMetadata, encryptValue, decryptValue, type SecretKey, allowed, asPerson, reopening, keepTrying, stillDown, type DependencyRefusals, type Reopening } from '../../platform/index.js';
+import { type Database, type ProjectMetadata, encryptValue, decryptValue, type SecretKey, allowed, asPerson, COLLABORATOR_ROLE, projectResource, reopening, keepTrying, stillDown, type DependencyRefusals, type Reopening } from '../../platform/index.js';
 import { leftOver, type GiteaTokenPods, type TokenToRevoke } from '../lib/gitea-tokens.js';
 import type { GiteaService, RepoFileEntry } from './GiteaService.js';
 import { ignore } from '@koala/engine-core/failures';
@@ -85,6 +85,7 @@ export class ProjectRepoService {
       ...(opts.language ? { language: opts.language } : {}),
       appType: 'local',
       ...(opts.executionTarget ? { executionTarget: opts.executionTarget } : {}),
+      roles: [COLLABORATOR_ROLE],
       createdAt: new Date().toISOString(),
     };
     await this.db.projects.saveProject(project);
@@ -114,7 +115,7 @@ export class ProjectRepoService {
     const id = input.id ?? crypto.randomUUID();
     const repo = sanitiseRepoName(input.repo);
     const existing = (await this.db.projects.getProjects()).find((p) => p.id === id);
-    if (existing && !allowed(asPerson(ownerId), 'change', { kind: 'project', ownerId: existing.ownerId })) throw new Error(`project ${id} belongs to someone else`);
+    if (existing && !allowed(asPerson(ownerId), 'change', projectResource(existing))) throw new Error(`project ${id} belongs to someone else`);
     if (existing?.webhookSecretEnc && (!input.starter?.length)) return existing;
 
     const creating = !input.existing;

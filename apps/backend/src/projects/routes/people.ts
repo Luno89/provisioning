@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute, authorize, principalFrom, type Database } from '../../platform/index.js';
+import { asyncRoute, authorize, principalFrom, projectResource, type Database } from '../../platform/index.js';
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 
 export interface ProjectPeopleRouterDeps {
@@ -26,7 +26,7 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
       res.status(404).json({ error: 'Project not found' });
       return undefined;
     }
-    const resource = { kind: 'project', id: project.id, ownerId: project.ownerId } as const;
+    const resource = projectResource(project);
     const principal = principalFrom(req);
     const seen = authorize(principal, 'see', resource);
     const decision = seen.allowed ? authorize(principal, 'invite', resource) : seen;

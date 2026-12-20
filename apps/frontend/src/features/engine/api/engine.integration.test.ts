@@ -63,6 +63,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
     endings: { list: async () => [] },
     extensions,
+    projects: () => db.projects.getProjects(),
   }))
   api.use('/conversations', conversationsRouter({
     db,

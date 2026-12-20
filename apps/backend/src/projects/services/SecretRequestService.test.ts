@@ -14,7 +14,7 @@ async function setUp() {
   const vault = mock<VaultBackend>();
   vault.setSecret.mockImplementation(async (projectId, key) => ({ secretReference: `secret://${projectId}/${key}` }));
   const service = new SecretRequestService({ store: db.projects, vault, now: () => 'stamped' });
-  await db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: 'ann', appType: 'gitapp', createdAt: 'now' });
+  await db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: 'ann', appType: 'gitapp', roles: [], createdAt: 'now' });
   await db.projects.saveSecretRequest(request());
   return { db, vault, service };
 }

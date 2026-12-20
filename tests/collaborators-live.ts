@@ -230,7 +230,21 @@ async function main(): Promise<void> {
       console.log('  told why, on Projects, and the Koala answers 403');
     });
 
-    steps.dependent('second-project', 'added to a second project while signed in, they see it on the Koala page they have open, with no new sign-in', async () => {
+    steps.dependent('sees-builds', 'their default role lets them see the project\'s builds and what is live, and not build it or put a build live', async () => {
+      const id = got(projectId, 'the project');
+      const { page } = pages().theirs;
+      const listed = await page.request.get(`${KOALA}/api/projects`);
+      assert.equal(listed.status(), 200, `the Koala answered a collaborator's projects ${listed.status()}`);
+      const theirs = ((await listed.json()) as Array<{ id: string; can?: string[] }>).find((project) => project.id === id);
+      assert.deepEqual(theirs?.can, ['see', 'message', 'ask', 'work', 'see-builds'], `what the Koala says they may do on ${id}`);
+      for (const path of [`/api/projects/${id}/releases`, `/api/projects/${id}/runs`]) {
+        const seenThere = await page.request.get(`${KOALA}${path}`);
+        assert.equal(seenThere.status(), 200, `the Koala answered a collaborator's ${path} ${seenThere.status()}: ${await seenThere.text()}`);
+      }
+      console.log('  builds and releases are theirs to see; building and putting live are not among what they may do');
+    });
+
+    steps.dependent('second-project','added to a second project while signed in, they see it on the Koala page they have open, with no new sign-in', async () => {
       const made = await asOwner('/api/projects', { method: 'POST', body: { name: SECOND, giteaRepo: SECOND, createRepo: true } });
       assert.ok(made.status < 300, `the second project was not made: ${made.status} ${made.body}`);
       secondId = json<{ id: string }>(made).id;

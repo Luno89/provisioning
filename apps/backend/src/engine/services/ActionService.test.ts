@@ -39,7 +39,7 @@ beforeEach(async () => {
   db = memoryDatabase();
   deployer = mock<ActionDeployer>();
   settled = [];
-  await db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: OWNER, appType: 'gitapp', deployEnv: 'A=1', createdAt: 'x' });
+  await db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: OWNER, appType: 'gitapp', deployEnv: 'A=1', roles: [], createdAt: 'x' });
 });
 
 describe('cards the person decides on', () => {

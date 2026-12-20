@@ -13,7 +13,7 @@ describe('searching memories while a project is deleted', () => {
       unindex: async () => undefined,
       search: async (ownerId) => (await db.memory.getMemories(ownerId)).map((memory) => memory.id),
     });
-    await db.projects.saveProject({ id: 'shop', name: 'shop', ownerId: 'u1', appType: 'gitapp', createdAt: 'then' });
+    await db.projects.saveProject({ id: 'shop', name: 'shop', ownerId: 'u1', appType: 'gitapp', roles: [], createdAt: 'then' });
     await db.memory.saveMemory(dnsMemory({ id: 'everywhere', projectId: 'shop' }));
     await db.memory.saveMemory(dnsMemory({ id: 'shop-only', scope: 'project', projectId: 'shop', title: 'The shop deploys on Fridays', text: 'Deploy the shop on Fridays only.' }));
     const search = async () => {

@@ -21,7 +21,7 @@ vi.mock('../LeafDetail', () => ({ default: ({ leaf }: { leaf: { title: string } 
 vi.mock('./ItemChat', () => ({ ItemChat: ({ kind, id }: { kind: string; id: string }) => <div data-testid="item-chat">{`${kind} ${id}`}</div> }))
 vi.mock('../../../engine/components/ChatSurface', () => ({ default: ({ conversationId }: { conversationId: string }) => <div data-testid="chat">{conversationId}</div> }))
 
-const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['build'] }
+const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['see-builds', 'build'] }
 const tree = { id: 't1', name: 'Delivery instructions', projectIds: ['p1'] }
 
 const renderBoard = (props: Parameters<typeof ProjectBoard>[0]) => render(
@@ -56,6 +56,17 @@ describe('a project\'s board', () => {
     renderBoard({ treeId: 't1', chatOpen: false })
     expect(await screen.findByRole('region', { name: 'Delivery instructions' })).toBeInTheDocument()
     expect(screen.queryByTestId('channel')).toBeNull()
+  })
+
+  it('shows a story that went live as live to whoever\'s role sees the project\'s builds', async () => {
+    vi.mocked(groveApi.listLeaves).mockResolvedValue([
+      { id: 'l1', branchId: 'b1', title: 'Module installs', status: 'succeeded', verified: true, landed: { at: '2026-10-09T09:30:00Z', outcome: 'merged' }, updatedAt: '2026-10-09T00:00:00Z' },
+    ] as never)
+    vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [{ id: 'r1', projectId: 'p1', commit: 'e5d23798', state: 'live', slot: 'a', startedAt: '2026-10-09T10:00:00Z', updatedAt: '2026-10-09T10:00:00Z' }], addresses: {} } as never)
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ ...shop, can: ['see', 'see-builds'] }] as never)
+    renderBoard({ treeId: 't1' })
+    const card = await screen.findByTestId('story-card')
+    expect(await within(card).findByText('live')).toBeInTheDocument()
   })
 
   it('tells the person how a story still to be worked gets worked, and says nothing of it on one that is done', async () => {

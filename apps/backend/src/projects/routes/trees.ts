@@ -47,7 +47,7 @@ export function treesRouter(deps: TreesRouterDeps): Router {
   const ownedTrees = async (userId: string) => ownedBy(await db.projects.getTrees(), userId);
 
   router.get('/', asyncRoute(async (req, res) => {
-    const { trees, branches } = groveSeenBy(principalFrom(req), { trees: await db.projects.getTrees(), branches: await db.projects.getBranches(), leaves: [] });
+    const { trees, branches } = groveSeenBy(principalFrom(req), { projects: await db.projects.getProjects(), trees: await db.projects.getTrees(), branches: await db.projects.getBranches(), leaves: [] });
     res.json(
       [...trees]
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))

@@ -1,5 +1,6 @@
 import type { Router } from 'express';
 import type { DependencyId } from './dependencies.js';
+import type { ProjectRole } from './permissions.js';
 import type { CacheOwner, GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
 import type { ClientPublicJwk } from '@koala/engine-core/root-client';
 import { DNS_PROVIDER_NAMES, type DnsProviderName } from '../../infrastructure/lib/dns-providers.js';
@@ -256,6 +257,7 @@ export interface ProjectMetadata {
   releaseName?: string | undefined;
   release?: import('../../releases/index.js').ReleaseHow | undefined;
   channelId?: string | undefined;
+  roles: ProjectRole[];
   createdAt: string;
   /**
    * Where this project's leaves execute. Absent means the K8s sandbox (today's only behaviour).
