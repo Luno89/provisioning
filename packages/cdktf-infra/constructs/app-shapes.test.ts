@@ -4,6 +4,8 @@ import { WordPressNativeApp } from "./wordpress-native.js";
 import { NextcloudNativeApp } from "./nextcloud-native.js";
 import { PrometheusApp } from "./prometheus.js";
 import { TraefikApp } from "./traefik.js";
+import { ImmichNativeApp } from "./immich-native.js";
+import { IMMICH_CACHE_IMAGE, IMMICH_DATABASE_IMAGE, IMMICH_SERVER_IMAGE } from "../lib/immich-images.js";
 
 interface Env { name: string; value?: string; value_from?: { secret_key_ref?: { name: string; key: string } } }
 interface Container { name: string; image: string; env?: Env[]; volume_mount?: { name: string; mount_path: string }[] }
@@ -119,6 +121,37 @@ describe("Prometheus", () => {
 
   it("holds no secret of its own in what it hands Helm", () => {
     expect(JSON.stringify(release({}))).not.toMatch(/password|token|secret/i);
+  });
+});
+
+describe("Immich", () => {
+  interface Full extends Container { args?: string[]; command?: string[] }
+  const resources = () => synth((scope) => new ImmichNativeApp(scope, "app", { namespace: "photos", libraryStorage: "50Gi" }));
+  const pod = () => named(resources().kubernetes_deployment, "immich")?.spec.template.spec as { container: Full[]; volume?: { name: string; persistent_volume_claim?: { claim_name: string }; empty_dir?: { medium?: string } }[] } | undefined;
+  const env = (container: Full | undefined) => Object.fromEntries((container?.env ?? []).map((one) => [one.name, one.value]));
+
+  it("runs the pinned Immich server with its own database and cache beside it in one pod, each answering only that pod", () => {
+    const containers = pod()?.container ?? [];
+    expect(containers.map((one) => [one.name, one.image])).toEqual([
+      ["immich", IMMICH_SERVER_IMAGE],
+      ["database", IMMICH_DATABASE_IMAGE],
+      ["cache", IMMICH_CACHE_IMAGE],
+    ]);
+    expect(env(containers[0])).toMatchObject({ DB_HOSTNAME: "127.0.0.1", DB_PORT: "5432", DB_DATABASE_NAME: "immich", REDIS_HOSTNAME: "127.0.0.1", REDIS_PORT: "6379" });
+    expect(containers[1]?.args).toEqual(expect.arrayContaining(["listen_addresses=127.0.0.1"]));
+    expect(containers[2]?.args).toEqual(["valkey-server", "--bind", "127.0.0.1", "--port", "6379"]);
+  });
+
+  it("keeps the photos and the database on volumes of their own, the photos of the size asked, and is reached through its Service", () => {
+    const r = resources();
+    expect(named(r.kubernetes_persistent_volume_claim, "immich-library-pvc")?.spec.resources.requests.storage).toBe("50Gi");
+    expect(named(r.kubernetes_persistent_volume_claim, "immich-database-pvc")).toBeDefined();
+    const mounts = Object.fromEntries((pod()?.container ?? []).map((one) => [one.name, (one.volume_mount ?? []).map((mount) => mount.mount_path)]));
+    expect(mounts).toMatchObject({ immich: ["/data"], database: expect.arrayContaining(["/var/lib/postgresql/data", "/dev/shm"]) as unknown });
+    const claims = (pod()?.volume ?? []).flatMap((volume) => (volume.persistent_volume_claim ? [nameBehind(r, "kubernetes_persistent_volume_claim", volume.persistent_volume_claim.claim_name)] : []));
+    expect(claims.sort()).toEqual(["immich-database-pvc", "immich-library-pvc"]);
+    expect(named(r.kubernetes_service, "immich")?.spec).toMatchObject({ type: "NodePort", port: [{ port: 2283 }] });
+    expect(plainPasswords(r)).toEqual([]);
   });
 });
 

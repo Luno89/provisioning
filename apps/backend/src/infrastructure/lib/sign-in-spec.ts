@@ -17,7 +17,14 @@ export type DeliveryFileFormat = 'json' | 'yaml' | 'xml' | 'text';
 export type Delivery =
   | { kind: 'env'; map: Readonly<Record<string, SignInValueKey | { value: string }>> }
   | { kind: 'file'; path: string; format: DeliveryFileFormat; template: string; mode: 'mount' | 'seed' }
-  | { kind: 'exec'; container: string; command: readonly string[] };
+  | { kind: 'exec'; container: string; command: readonly string[] }
+  | { kind: 'api' };
+
+export interface AppApi {
+  adapter: string;
+  service: string;
+  port: number;
+}
 
 export interface OidcNeeds {
   redirectPaths: readonly string[];
@@ -46,10 +53,14 @@ export interface BackChannelLogout {
 export interface AppAccounts {
   endSessions: AccountCommand | BackChannelLogout | 'edge';
   disable: AccountCommand | 'none';
+  removeForGood: 'api' | 'none';
 }
 
 export const isAccountCommand = (step: AppAccounts['endSessions'] | AppAccounts['disable']): step is AccountCommand =>
   typeof step === 'object' && 'command' in step;
+
+export const reachesAppApi = (signIn: { delivery: readonly Delivery[]; accounts?: AppAccounts | undefined }): boolean =>
+  signIn.delivery.some((step) => step.kind === 'api') || signIn.accounts?.removeForGood === 'api';
 
 export interface LogoutConfig {
   frontChannelPath?: string | undefined;
@@ -57,7 +68,7 @@ export interface LogoutConfig {
 }
 
 export type AppSignIn =
-  | { method: 'oidc'; oidc: OidcNeeds; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; logout?: LogoutConfig | undefined; addressInConfig: boolean }
+  | { method: 'oidc'; oidc: OidcNeeds; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; api?: AppApi | undefined; logout?: LogoutConfig | undefined; addressInConfig: boolean }
   | { method: 'own-login'; why: string }
   | { method: 'edge-only' }
   | { method: 'not-http' };
@@ -68,7 +79,20 @@ export interface AfterReadyExecStep {
   command: readonly string[];
 }
 
-export type AfterReadyStep = AfterReadyExecStep;
+export interface AppApiSetUp {
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  roleClaim: string;
+}
+
+export interface AfterReadyApiStep {
+  kind: 'api';
+  api: AppApi;
+  given: AppApiSetUp;
+}
+
+export type AfterReadyStep = AfterReadyExecStep | AfterReadyApiStep;
 
 export interface PodContribution {
   secretData: Record<string, string>;
@@ -81,9 +105,11 @@ export interface SignInBundle extends PodContribution {
   secretName: string;
 }
 
+export type OidcSignIn = Extract<AppSignIn, { method: 'oidc' }>;
+
 export interface SignInDelivery<K extends Delivery['kind']> {
   kind: K;
-  render(step: Extract<Delivery, { kind: K }>, values: SignInValues, index: number): PodContribution;
+  render(step: Extract<Delivery, { kind: K }>, values: SignInValues, index: number, signIn: OidcSignIn): PodContribution;
 }
 
 export const RESERVED_OIDC_CLAIMS: ReadonlySet<string> = new Set([
@@ -177,12 +203,30 @@ export const execDeliveryAdapter: SignInDelivery<'exec'> = {
   },
 };
 
+export const apiDeliveryAdapter: SignInDelivery<'api'> = {
+  kind: 'api',
+  render(_step, values, _index, signIn) {
+    if (!signIn.api) throw new Error('a sign-in set up through the app\'s own API names no API');
+    return {
+      secretData: {},
+      env: [],
+      mounts: [],
+      afterReady: [{
+        kind: 'api',
+        api: signIn.api,
+        given: { issuer: values.KOALA_OIDC_ISSUER, clientId: values.KOALA_OIDC_CLIENT_ID, clientSecret: values.KOALA_OIDC_CLIENT_SECRET, roleClaim: signIn.appRoles.claim },
+      }],
+    };
+  },
+};
+
 export type DeliveryRegistry = Readonly<Record<string, SignInDelivery<Delivery['kind']>>>;
 
 export const DEFAULT_DELIVERY_REGISTRY: DeliveryRegistry = {
   env: envDeliveryAdapter as SignInDelivery<Delivery['kind']>,
   file: fileDeliveryAdapter as SignInDelivery<Delivery['kind']>,
   exec: execDeliveryAdapter as SignInDelivery<Delivery['kind']>,
+  api: apiDeliveryAdapter as SignInDelivery<Delivery['kind']>,
 };
 
 export function renderSignInBundle(
@@ -200,7 +244,7 @@ export function renderSignInBundle(
   signIn.delivery.forEach((step, index) => {
     const adapter = registry[step.kind];
     if (!adapter) throw new Error(`no sign-in delivery adapter for kind "${step.kind}"`);
-    const part = adapter.render(step as never, values, index);
+    const part = adapter.render(step as never, values, index, signIn);
     Object.assign(secretData, part.secretData);
     env.push(...part.env);
     mounts.push(...part.mounts);
@@ -238,8 +282,24 @@ const ODOO_SIGN_IN: AppSignIn = {
   accounts: {
     endSessions: { container: 'odoo', command: ['koala-account', 'end-sessions'] },
     disable: { container: 'odoo', command: ['koala-account', 'disable'] },
+    removeForGood: 'none',
   },
   addressInConfig: true,
+};
+
+const IMMICH_SIGN_IN: AppSignIn = {
+  method: 'oidc',
+  oidc: {
+    redirectPaths: ['/auth/login'],
+    pkce: 'S256',
+    tokenAuth: 'client_secret_basic',
+    scopes: ['openid', 'email', 'profile'],
+  },
+  delivery: [{ kind: 'api' }],
+  appRoles: { claim: 'immich_role', normal: 'user', admin: 'admin', values: { user: 'user', admin: 'admin' } },
+  accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', removeForGood: 'api' },
+  api: { adapter: 'immich', service: 'immich', port: 2283 },
+  addressInConfig: false,
 };
 
 const OWN_LOGIN_TODO = (app: string): AppSignIn => ({
@@ -258,7 +318,7 @@ export const BUILT_IN_APP_SIGN_IN: Readonly<Record<string, AppSignIn>> = {
   wordpress: OWN_LOGIN_TODO('WordPress'),
   nextcloud: OWN_LOGIN_TODO('Nextcloud'),
   openwebui: OWN_LOGIN_TODO('Open WebUI'),
-  immich: OWN_LOGIN_TODO('Immich'),
+  immich: IMMICH_SIGN_IN,
   audiobookshelf: OWN_LOGIN_TODO('Audiobookshelf'),
   kavita: OWN_LOGIN_TODO('Kavita'),
   papra: OWN_LOGIN_TODO('Papra'),
@@ -332,7 +392,10 @@ export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean
     if (signIn.accounts && (isAccountCommand(signIn.accounts.endSessions) || isAccountCommand(signIn.accounts.disable))) {
       problems.push('custom app specs cannot run commands to end sessions or disable accounts');
     }
+    if (reachesAppApi(signIn) || signIn.api) problems.push('custom app specs cannot reach an app through its own API');
   }
+  if (reachesAppApi(signIn) && !signIn.api) problems.push('a sign-in that sets up or reaches accounts through the app\'s own API must name that API (api)');
+  if (signIn.api && (!signIn.api.service || !Number.isInteger(signIn.api.port) || signIn.api.port <= 0)) problems.push('the app\'s API must name its Service and a port');
   if (!signIn.accounts) problems.push('oidc sign-in must say how a person\'s sessions end and how their account is disabled (accounts)');
   const backChannelPath = backChannelPathOf(signIn);
   if (backChannelPath !== undefined && !isAppPath(backChannelPath)) {

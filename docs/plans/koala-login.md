@@ -868,6 +868,24 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
 **8. App adapters, one of each kind, Audiobookshelf first** (owner, 2026-12-20: "lets do one of each kind, audiobookshelf first"):
 - **8a. Audiobookshelf.** OIDC set up through its own admin API; brings the `http-setup` adapter.
 - **8b. Immich.** OIDC from settings, through the file adapter (`IMMICH_CONFIG_FILE`).
+  - Built on `login/8b-immich`, not merged. Immich v3.4.2 (2026-11-18) is pinned by digest, with the database and cache images its
+    own compose file names, in one pod and answering only that pod.
+  - Set up through Immich's own API, not the file adapter: a config file turns password sign-in off before Koala has an
+    administrator, so Koala could hold no key for the typed delete. Koala makes Immich's first administrator, keeps its password
+    and an API key sealed on the deployment, then turns sign-in through root on and password sign-in off in Immich's settings.
+  - Removed from a share: root's back-channel logout ends every Immich session of theirs (Immich ends them all when the token
+    names no `sid`), the edge and root refuse them, and their Immich account stays active with its data. Immich's soft delete
+    is not used for this, as Immich purges a soft-deleted user after its own delay, which would not keep the account until
+    removed for good.
+  - Removed for good (their account removed): Koala deletes their Immich account through `DELETE /api/admin/users/:id` with
+    `force`, never the owner's.
+  - A lowered role: root's back-channel logout ends their session, and Immich reads `immich_role` again at the next sign-in.
+  - An Immich administrator cannot end another person's session (`DELETE /api/sessions/:id` checks the session is the caller's
+    own), so the back-channel logout is the only way a session ends.
+  - Not built: Immich's machine learning, and the Immich phone app (its sign-in returns through
+    `/api/oauth/mobile-redirect`, which root's client for Immich does not list).
+  - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains an Immich share;
+    written, not run.
 - **8c. Nextcloud.** OIDC through its `user_oidc` app, pinned, built and tested apart, installed by the exec adapter.
 - **8d. Navidrome.** No OIDC: Koala makes the account, and Koala's sign-in page logs them in (section 6b); brings the account
   adapter and the page.

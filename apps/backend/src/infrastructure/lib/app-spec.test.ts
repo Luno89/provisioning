@@ -329,6 +329,18 @@ describe('construct-backed catalogue entries (Odoo, WordPress, vLLM, ...)', () =
     expect(odoo?.is).toBe(APP_CATALOGUE_META.odoo?.is);
   });
 
+  it('deploys Immich through its construct, on the pinned release with its database and cache, replacing the single-image spec an earlier seed stored', async () => {
+    expect(NATIVE_APP_UI_DEFAULTS.immich).toEqual({ native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: false, strategies: ['native'], pinned: 'Immich v3.4.2' });
+    const db = store();
+    const now = new Date().toISOString();
+    db.rows.push({ id: 'immich', label: 'Immich Photo & Video Backup', is: 'a photo and video library', provides: ['media', 'photos'], spec: { id: 'immich', image: 'ghcr.io/immich-app/immich-server:release', ports: [{ name: 'http', port: 2283 }], volumes: [], resources: { requests: { memory: '256Mi' } } }, builtIn: true, createdAt: now, updatedAt: now });
+    await seedConstructBackedTypes(db);
+    const immich = db.rows.find((r) => r.id === 'immich');
+    expect(immich?.spec).toBeUndefined();
+    expect(immich?.uiDefaults?.pinned).toBe('Immich v3.4.2');
+    expect(immich?.createdAt).toBe(now);
+  });
+
   it('does nothing on a second seed pass', async () => {
     const db = store();
     await seedConstructBackedTypes(db);
