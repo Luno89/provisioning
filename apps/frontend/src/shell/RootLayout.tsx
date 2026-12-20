@@ -25,6 +25,8 @@ import { listDeployments, deploymentKeys, deployApp as deployAppApi, destroyReso
 import { listProviders, credentialKeys } from '../features/infrastructure';
 import { useGroveChanges } from '../features/projects';
 import { safeHref } from '../shared/lib/safe-href';
+import { unreadOf } from '../shared/lib/unread';
+import ReadFailed from '../shared/components/ReadFailed';
 
 const TOAST_TONE: Record<ToastKind, { border: string; icon: string }> = {
   destroyed: { border: 'border-green-500', icon: 'text-green-500' },
@@ -138,9 +140,13 @@ export function RootLayout() {
     if (location.pathname !== '/') pushNotification({ type: 'info', message: `${location.pathname} is only for this Koala's owner; here are the projects you are on.` });
     void navigate({ to: '/projects', replace: true });
   }, [projectsOnly, inProjects, navigate, location.pathname, pushNotification]);
-  const { data: clusters = [] } = useQuery({ queryKey: clusterKeys.list(), queryFn: listClusters, refetchInterval: 3000, enabled: tenant });
-  const { data: deployments = [] } = useQuery({ queryKey: deploymentKeys.list(), queryFn: listDeployments, enabled: tenant });
-  const { data: providers = [] } = useQuery({ queryKey: credentialKeys.list(), queryFn: listProviders, enabled: tenant });
+  const clustersRead = useQuery({ queryKey: clusterKeys.list(), queryFn: listClusters, refetchInterval: 3000, enabled: tenant });
+  const deploymentsRead = useQuery({ queryKey: deploymentKeys.list(), queryFn: listDeployments, enabled: tenant });
+  const providersRead = useQuery({ queryKey: credentialKeys.list(), queryFn: listProviders, enabled: tenant });
+  const clusters = clustersRead.data ?? [];
+  const deployments = deploymentsRead.data ?? [];
+  const providers = providersRead.data ?? [];
+  const shellUnread = unreadOf({ clusters: clustersRead, apps: deploymentsRead, 'cloud providers': providersRead });
 
   const currentDeployment = showLogModal?.type === 'app' ? deployments.find((d) => d.id === showLogModal.id) : null;
   const currentCluster = showLogModal?.type === 'cluster' ? clusters.find((c) => c.id === showLogModal.id) : null;
@@ -380,6 +386,7 @@ export function RootLayout() {
           })}
         </div>
 
+        {tenant && shellUnread && <ReadFailed unread={shellUnread} className="border-b border-[var(--bark-700)] px-4 py-2" />}
         {tenant && <FirstModel />}
         <ShellContextInstance.Provider value={shellContext}>
           <Outlet />

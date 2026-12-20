@@ -199,6 +199,26 @@ describe('a plan that names its service', () => {
     expect(await screen.findByTestId('plan-version')).toHaveTextContent('Odoo 18')
   })
 
+  it('says it could not read the tree types rather than naming no version, and names it once it answers again', async () => {
+    const grove = await import('../../../projects/api/grove')
+    vi.mocked(grove.listTreeTypes).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    render(<PlanProposalCard proposal={proposal({ plan: { ...proposal().plan!, tree: { name: 'Shop', type: 'odoo-addons' } } })} deciding={false} onApprove={() => {}} onReject={() => {}} />)
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('Koala could not read its tree types: Request failed with status code 500')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByTestId('plan-version')).toHaveTextContent('Odoo 20')
+  })
+
+  it('says it could not read the features rather than following none of the stories it added', async () => {
+    const grove = await import('../../../projects/api/grove')
+    vi.mocked(grove.listBranches).mockRejectedValueOnce(new Error('Request failed with status code 503'))
+    render(<PlanProposalCard
+      proposal={proposal({ status: 'adopted', plan: undefined, leafPlan: { treeId: 't1', leafId: 'l1', leafTitle: 'Persists', mode: 'replan', why: 'w', brief: 'b', tasks: [] } })}
+      deciding={false} onApprove={() => {}} onReject={() => {}}
+    />)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its features: Request failed with status code 503')
+  })
+
   it('names no version for a type that has none', async () => {
     render(<PlanProposalCard proposal={proposal()} deciding={false} onApprove={() => {}} onReject={() => {}} />)
     await screen.findByText(/Widget API/)

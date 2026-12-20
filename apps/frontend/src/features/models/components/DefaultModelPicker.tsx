@@ -10,17 +10,21 @@ import { ModelPicker } from './ModelPicker';
 import { errorMessage } from '../../../api/client';
 import { useMachineChoiceLabel } from '../../machines';
 import { useShellStore } from '../../platform';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
 export function DefaultModelPicker() {
   const qc = useQueryClient();
   const [note, setNote] = useState<string | null>(null);
   const setView = useShellStore((s) => s.setView);
 
-  const { data: models = [] } = useQuery<ModelProvider[]>({
+  const modelsRead = useQuery<ModelProvider[]>({
     queryKey: providerKeys.list(),
     queryFn: listModels,
   });
-  const { data: setting } = useDefaultModel(true);
+  const models = modelsRead.data ?? [];
+  const settingRead = useDefaultModel(true);
+  const setting = settingRead.data;
   const currentId = setting?.defaultModelId ?? null;
   const overrides = setting?.globalModelOverride ?? false;
 
@@ -48,6 +52,7 @@ export function DefaultModelPicker() {
 
   const current = models.find((m) => m.id === currentId);
   const machine = useMachineChoiceLabel(currentId);
+  const unread = unreadOf({ models: modelsRead, 'default model': settingRead }) ?? machine.unread;
 
   return (
     <div className="space-y-2">
@@ -66,8 +71,12 @@ export function DefaultModelPicker() {
           ? <span className="font-mono text-amber-300">{modelOptionLabel(current)}<span className="font-sans text-amber-400/90"> — cannot run Koala's chats. {current.chatProblem}</span></span>
           : current
           ? <span className="font-mono text-emerald-300">{modelOptionLabel(current)}</span>
-          : machine
-            ? <span className="font-mono text-amber-200">{machine}<span className="font-sans text-slate-500"> — chats and the agents that can hand their work to a machine run on it; checks and the bench still need a model</span></span>
+          : machine.label
+            ? <span className="font-mono text-amber-200">{machine.label}<span className="font-sans text-slate-500"> — chats and the agents that can hand their work to a machine run on it; checks and the bench still need a model</span></span>
+          : unread
+            ? <ReadFailed unread={unread} className="inline-flex" />
+          : !setting || !modelsRead.data
+            ? null
           : currentId
             ? <span className="text-amber-400">{currentId} — no longer in your list</span>
             : <span className="text-amber-400/80">not set — agents naming no model will fail</span>}
@@ -88,7 +97,7 @@ export function DefaultModelPicker() {
           aria-checked={overrides}
           aria-label="Override every agent with the default model"
           onClick={() => toggleOverride.mutate(!overrides)}
-          disabled={toggleOverride.isPending}
+          disabled={toggleOverride.isPending || !setting}
           className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors ${
             overrides ? 'bg-emerald-600' : 'bg-[var(--bark-700,#24332b)]'
           }`}

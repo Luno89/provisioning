@@ -1533,6 +1533,18 @@
   {
    "at": "2026-12-20T14:20:58.639Z",
    "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-36-51-040Z"
+  },
+  {
+   "at": "2026-12-20T19:48:33.346Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T18-40-05-848Z"
+  },
+  {
+   "at": "2026-12-20T19:56:50.047Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T19-53-13-539Z"
+  },
+  {
+   "at": "2026-12-20T20:27:08.651Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T20-23-20-120Z"
   }
  ],
  "tests/collaborators-live.ts#sees-the-project": [
@@ -1601,6 +1613,16 @@
   {
    "at": "2026-12-20T13:36:42.068Z",
    "why": "the owner signs in on root's page and lands on their own Koala: Error: root's sign-in form: your Koala at http://127.0.0.1:30320 stopped answering: fetch failed (not shown; the page is at http://koala.localhost:5175/ and shows no text); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-36-36-703Z/run.log"
+  }
+ ],
+ "tests/collaborators-live.ts#lands-in-odoo": [
+  {
+   "at": "2026-12-20T19:56:50.051Z",
+   "why": "they open the project's Odoo and land in it as themselves, its admin by default, with no second sign-in: Error: their page inside the project's Odoo: the page reported 404 GET /api/edge/start (the page is at http://dev.localhost:5173/api/edge/start?host=collaborators-check-mxw9k0j2.localhost&path=%2Fweb%2Flogin and says: {\"error\":\"Deployment not found\"}); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T19-53-13-539Z/run.log"
+  },
+  {
+   "at": "2026-12-20T20:27:08.655Z",
+   "why": "they open the project's Odoo and land in it as themselves, its admin by default, with no second sign-in: Error: their page inside the project's Odoo: the page reported 400 GET /oidc/auth (the page is at http://koala.localhost:5175/oidc/auth?response_type=code&client_id=app-sso-7a4eaad0026ae7a2f12e5605&redirect_uri=http%3A%2F%2Fcollaborators-check-mxwamqey-bem393.apps.local%2Fauth_oauth); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T20-23-20-120Z/run.log"
   }
  ]
 }

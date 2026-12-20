@@ -349,6 +349,24 @@ describe('the plan a world says', () => {
     expect(own.some((folder) => existsSync(folder))).toBe(false);
   });
 
+  it('sweeps what a gone run left under this run\'s pid before making its own folders there, each then holding this run\'s record', async () => {
+    const { outer, disk, env } = await privateWorld();
+    const roots = [join(outer, TESTS_FOLDER), disk];
+    const own = roots.map((root) => runFolder({ root, checkout: THIS_CHECKOUT, pid: process.pid, started: '' }));
+    for (const folder of own) {
+      await mkdir(folder, { recursive: true });
+      await writeFile(join(folder, RECORD), JSON.stringify({ pid: process.pid, started: '1' }));
+      await writeFile(join(folder, 'left-behind'), 'by the gone run');
+    }
+    const us = await runOf(process.pid, roots[0]!, THIS_CHECKOUT);
+    const remove = await startWorld({ outer, disk, env, say: () => undefined });
+    for (const folder of own) {
+      expect(existsSync(join(folder, 'left-behind'))).toBe(false);
+      expect(JSON.parse(await readFile(join(folder, RECORD), 'utf8'))).toEqual({ pid: us.pid, started: us.started });
+    }
+    await remove();
+  });
+
   it('makes a run started inside another run\'s folder under the same root, never a root nested in the run\'s folder', async () => {
     const { outer, disk } = await privateWorld();
     const parent = runFolder({ root: join(outer, TESTS_FOLDER), checkout: THIS_CHECKOUT, pid: 1, started: '' });

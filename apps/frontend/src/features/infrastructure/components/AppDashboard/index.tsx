@@ -23,6 +23,8 @@ import { ClusterHealth } from '../../../monitoring';
 import { NO_WEB_UI_APP_TYPES } from '../../lib/app-ui';
 import { getSupportedVolumes, getFallbackSize, getVolumeDescription } from '../../lib/app-volumes';
 import { safeHref } from '../../../../shared/lib/safe-href';
+import { unreadOf } from '../../../../shared/lib/unread';
+import ReadFailed from '../../../../shared/components/ReadFailed';
 import { configInputsOf } from '../../lib/app-config-inputs';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
 import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
@@ -63,29 +65,41 @@ export default function AppDashboard({
 
   const isApp = showLogModal.type === 'app';
 
-  const { pods, namespace, checkedAt: podsCheckedAt } = useDeploymentPods(
+  const { pods, namespace, checkedAt: podsCheckedAt, unread: podsUnread } = useDeploymentPods(
     showLogModal.id, isApp && logTab === 'app',
   );
-  const { data: helmStatus } = useHelmStatus(showLogModal.id, isApp && logTab === 'helm');
-  const { data: diagnostics } = useDiagnostics(showLogModal.id, isApp && logTab === 'diagnostics');
-  const { data: availableModules = [], isLoading: loadingModules } = useAvailableModules(
+  const helmRead = useHelmStatus(showLogModal.id, isApp && logTab === 'helm');
+  const helmStatus = helmRead.data;
+  const diagnosticsRead = useDiagnostics(showLogModal.id, isApp && logTab === 'diagnostics');
+  const diagnostics = diagnosticsRead.data;
+  const modulesRead = useAvailableModules(
     currentDeployment?.appType, logTab === 'modules' && !!currentDeployment,
   );
+  const availableModules = modulesRead.data ?? [];
+  const loadingModules = modulesRead.isLoading;
+  const modulesUnread = unreadOf({ modules: modulesRead });
   const { data: resourcePlan } = useResourcePlan(currentDeployment);
-  const { data: catalogue = [] } = useAppCatalogue();
+  const catalogueRead = useAppCatalogue();
+  const catalogue = catalogueRead.data ?? [];
+  const catalogueUnread = unreadOf({ 'app catalogue': catalogueRead });
   const hasDatabaseFor = (appType: string | undefined) =>
     Boolean(catalogue.find((c) => c.id === (appType || 'odoo'))?.uiDefaults?.hasDatabase);
   const pinnedBuildOf = (appType: string | undefined) => catalogue.find((c) => c.id === appType)?.uiDefaults?.pinned;
   const tabbyToolFormats = catalogue.find((c) => c.id === 'tabbyapi')?.uiDefaults?.toolFormats ?? [];
-  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread } = useTabbyImageTags(
+  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread, cachedUnread: tabbyCachedUnread } = useTabbyImageTags(
     currentDeployment?.appType === 'tabbyapi',
   );
 
-  const { data: initialLogs } = useInitialLogs(
+  const initialLogsRead = useInitialLogs(
     showLogModal,
     logTab === 'provision'
       || (isApp && currentDeployment?.status === 'failed' && logTab === 'general'),
   );
+  const initialLogs = initialLogsRead.data;
+  const logUnread = logTab === 'provision' ? unreadOf({ 'provisioning logs': initialLogsRead })
+    : logTab === 'helm' ? unreadOf({ release: helmRead })
+    : logTab === 'diagnostics' ? unreadOf({ diagnostics: diagnosticsRead })
+    : undefined;
 
   useLogSocket({
     room: showLogModal.id,
@@ -93,7 +107,7 @@ export default function AppDashboard({
     onReconnect: () => setSocketLogs(''),
   });
 
-  const tailing = isApp && logTab === 'app' && selectedPod;
+  const tailing = isApp && logTab === 'app' && selectedPod && namespace;
   useLogSocket({
     room: tailing ? showLogModal.id : null,
     event: 'kube-log',
@@ -189,6 +203,7 @@ export default function AppDashboard({
             {showLogModal.type === 'app' && currentDeployment && signsIn(currentDeployment.appType) && (
               <div className="flex flex-wrap items-start gap-2"><AppSignInReveal deploymentId={currentDeployment.id} /></div>
             )}
+            {showLogModal.type === 'app' && catalogueUnread && <ReadFailed unread={catalogueUnread} />}
             <div className="flex gap-4 border-b border-slate-700">
               {showLogModal.type === 'app' ? (
                 <>
@@ -241,7 +256,7 @@ export default function AppDashboard({
                   {podsCheckedAt ? <span className="text-[9px] text-slate-600" title="Last time the pod list was refreshed">checked {new Date(podsCheckedAt).toLocaleTimeString()}</span> : null}
                 </div>
                 <div className="space-y-2">
-                   {pods.length > 0 ? pods.map((p, i) => (
+                   {podsUnread ? <ReadFailed unread={podsUnread} /> : pods.length > 0 ? pods.map((p, i) => (
                      <button key={p?.metadata?.name ?? `pod-${i}`} onClick={() => {setSelectedPod(p.metadata?.name ?? null); setKubeLogs(''); setLastLogAt(null);}} className={`w-full text-left p-3 rounded-lg text-xs transition-all border ${selectedPod === p?.metadata?.name ? 'bg-blue-600/20 border-blue-500 text-blue-100' : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
                        <div className="font-bold truncate">{p?.metadata?.name || 'Unknown'}</div>
                        <div className="flex items-center gap-1.5 mt-1 opacity-70"><div className={`w-1.5 h-1.5 rounded-full ${p?.status?.phase === 'Running' ? 'bg-green-500' : 'bg-yellow-500'}`}></div>{p?.status?.phase || 'Pending'}</div>
@@ -258,7 +273,7 @@ export default function AppDashboard({
                 </div>
                 {loadingModules ? (
                   <div className="flex-1 flex items-center justify-center"><Loader2 className="animate-spin text-slate-600" size={32} /></div>
-                ) : (
+                ) : modulesUnread ? <ReadFailed unread={modulesUnread} /> : (
                   <div className="grid grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar">
                      {availableModules.map((mod) => {
                        const isEnabled = currentDeployment.modules?.includes(mod.id);
@@ -484,6 +499,7 @@ export default function AppDashboard({
                            </select>
                          )}
                          {loadingTabbyImageTags && <p className="text-[11px] text-slate-500 mt-1">Fetching available tags from ghcr.io...</p>}
+                         {tabbyCachedUnread && <ReadFailed unread={tabbyCachedUnread} className="mt-1" />}
                        </div>
                        <div className="flex items-center gap-3 pt-6">
                          <input type="checkbox" id="cfg-tabby-reasoning" checked={configInputs.tabbyReasoning} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyReasoning: e.target.checked }))} className="w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500" />
@@ -1023,7 +1039,8 @@ export default function AppDashboard({
                      {lastLogAt ? `last log ${new Date(lastLogAt).toLocaleTimeString()}` : 'waiting for logs...'}
                    </div>
                  )}
-                 {logTab === 'provision' ? <AnsiText text={((initialLogs?.content || '') + socketLogs) || 'Loading flow...'} /> :
+                 {logUnread ? <ReadFailed unread={logUnread} /> :
+                 logTab === 'provision' ? <AnsiText text={((initialLogs?.content || '') + socketLogs) || 'Loading flow...'} /> :
                  logTab === 'helm' ? <AnsiText text={helmStatus?.content || 'Fetching Helm...'} /> :
                  logTab === 'diagnostics' ? <AnsiText text={diagnostics?.content || 'Scanning cluster for errors...'} /> :
                  (selectedPod ? <AnsiText text={kubeLogs || `Connected...`} /> : 'Select a pod to begin tailing.')}

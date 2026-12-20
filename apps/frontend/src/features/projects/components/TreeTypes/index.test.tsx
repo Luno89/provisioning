@@ -35,6 +35,19 @@ beforeEach(() => {
   params.part = undefined;
 });
 
+describe('the tree types explorer when the Koala cannot read them', () => {
+  it('says so with a way to try again, rather than that the type opened does not exist', async () => {
+    params.typeId = 'mcp-server';
+    vi.mocked(groveApi.listTreeTypes).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue([treeType({})]);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TreeTypes /></QueryClientProvider>);
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its tree types: Request failed with status code 500');
+    expect(screen.queryByText(/There is no tree type called/)).toBeNull();
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByTestId('editor')).toBeInTheDocument();
+  });
+});
+
 describe('the tree types explorer', () => {
   it('groups tree types by what they make', async () => {
     show();

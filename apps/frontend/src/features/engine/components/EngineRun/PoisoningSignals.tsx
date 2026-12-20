@@ -3,6 +3,8 @@ import { errorMessage } from '../../../../api/client'
 import { useRunSignals, useSignalActions } from '../../hooks/usePoisoning'
 import { openSignals, retiresWhat, SEVERITY_WORDS, SIGNAL_TITLES, severityTone } from '../../lib/poisoning'
 import type { SignalView } from '../../types/poisoning'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const TONE = {
   bad: 'text-rose-300',
@@ -52,6 +54,8 @@ export function SignalRow({ signal, className, onChanged }: { signal: SignalView
 export function RunSignals({ runId }: { runId: string | undefined }) {
   const signals = useRunSignals(runId)
   const shown = openSignals(signals.data ?? [])
+  const unread = unreadOf({ 'signals for this run': signals })
+  if (unread) return <ReadFailed unread={unread} />
   if (!shown.length) return null
   return (
     <div className="rounded-md border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs space-y-1.5" data-testid="run-signals">

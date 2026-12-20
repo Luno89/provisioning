@@ -2,6 +2,8 @@ import { Fragment, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronDown, ChevronRight, Plus, Search, type LucideIcon } from 'lucide-react'
 import { shelvesOf } from './explorer-shelves'
+import type { Unread } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export interface ExplorerLink {
   to: string
@@ -41,7 +43,7 @@ export interface PathStep {
 
 const row = 'flex w-full items-center gap-1.5 rounded px-2 py-1 text-left text-xs'
 
-export default function Explorer({ title, groups, selected, path, onNew, newPlaceholder, loading, error, fill = false, children }: {
+export default function Explorer({ title, groups, selected, path, onNew, newPlaceholder, loading, unread, fill = false, children }: {
   title: string
   groups: readonly ExplorerGroup[]
   selected?: { item: string; file?: string | undefined } | undefined
@@ -49,7 +51,7 @@ export default function Explorer({ title, groups, selected, path, onNew, newPlac
   onNew?: ((name: string) => void) | undefined
   newPlaceholder?: string | undefined
   loading?: boolean | undefined
-  error?: string | undefined
+  unread?: Unread | undefined
   fill?: boolean | undefined
   children: ReactNode
 }) {
@@ -162,7 +164,7 @@ export default function Explorer({ title, groups, selected, path, onNew, newPlac
 
         <nav className="min-h-0 flex-1 overflow-y-auto px-1.5 pb-4">
           {loading && <p className="px-2 text-xs text-slate-500">Loading…</p>}
-          {error && <p className="px-2 text-xs text-red-300">{error}</p>}
+          {unread && <ReadFailed unread={unread} className="px-2" />}
           {shelvesOf(shown).map((shelf) => {
             if (!shelf.folder) return shelf.groups.map((group) => renderGroup(group, false))
             const key = `folder:${shelf.folder}`

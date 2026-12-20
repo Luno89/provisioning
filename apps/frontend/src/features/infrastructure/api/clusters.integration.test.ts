@@ -2,13 +2,8 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import { getGpuStatus, listClusters } from './clusters'
 import type { Cluster } from '../types/cluster'
 import { startBackend } from '../../../test/backend/site'
-import { infrastructureOf, type Infrastructure } from '../../../test/backend/infrastructure'
-import { outsideThisTier } from '../../../test/backend/outside'
+import { clustersRoutes, infrastructureOf, type Infrastructure } from '../../../test/backend/infrastructure'
 import type { Wire } from '../../../test/backend/wire'
-import { clustersRouter } from '../../../../../backend/src/infrastructure/routes/clusters'
-import type { ClusterProxyService } from '../../../../../backend/src/infrastructure/services/ClusterProxyService'
-import type { GiteaService } from '../../../../../backend/src/projects/services/GiteaService'
-import type { InfisicalService } from '../../../../../backend/src/infrastructure/services/InfisicalService'
 import type { ClusterMetadata } from '../../../../../backend/src/platform/lib/types'
 import { arrayWith, objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
 
@@ -16,13 +11,7 @@ let infra: Infrastructure | undefined
 
 const backend = await startBackend(async (site) => {
   infra = await infrastructureOf(site)
-  site.api.use('/clusters', clustersRouter({
-    clusterService: infra.clusters,
-    clusterProxyService: outsideThisTier<ClusterProxyService>('the cluster dashboard proxy'),
-    giteaService: outsideThisTier<GiteaService>('Gitea'),
-    infisicalService: outsideThisTier<InfisicalService>('Infisical'),
-    access: infra.clusters.access,
-  }))
+  site.api.use('/clusters', clustersRoutes(infra.clusters))
 })
 
 const owner = await backend.signIn()

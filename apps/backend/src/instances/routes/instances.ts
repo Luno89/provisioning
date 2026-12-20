@@ -314,6 +314,7 @@ export function instancesRouter(deps: {
       ...(body.kind === 'app-sso' && redirectUris ? { backchannelLogoutUri: backchannelLogoutUriOf(redirectUris, about.backChannelPath) } : {}),
       redirectUris,
     });
+    if (body.kind === 'app-sso' && about.projectId !== undefined) await deps.people?.appShared(instanceId, about.projectId);
     return res.status(201).json(created);
   }));
 
@@ -339,6 +340,7 @@ export function instancesRouter(deps: {
     if (!redirectUris) return undefined;
     const updated = await appClients.updateAppSignInClient(instanceId, clientId, { redirectUris, projectId: about.projectId, backchannelLogoutUri: backchannelLogoutUriOf(redirectUris, about.backChannelPath) });
     if (!updated) return res.status(404).json({ error: 'no such app-sso OAuth client' });
+    if (about.projectId !== undefined) await deps.people?.appShared(instanceId, about.projectId);
     return res.json(updated);
   }));
 

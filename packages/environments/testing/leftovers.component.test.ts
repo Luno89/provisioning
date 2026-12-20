@@ -1,9 +1,10 @@
 import { existsSync } from 'node:fs';
-import { chmod, mkdir, rm } from 'node:fs/promises';
+import { chmod, mkdir, readFile, rm, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { localCommands, runSteps } from '@koala/provision';
 import { memoryReporter } from '@koala/provision/testing';
+import { RECORD, runFolderStep } from '../src/applied.js';
 import { checkoutFolder, runFolder, runOf } from '../src/run.js';
 import { leftoversStep } from './leftovers.js';
 import { scratch } from './scratch.js';
@@ -82,6 +83,44 @@ describe('the sweep of what gone test runs left on this machine', () => {
     expect(stillRunning(going.worker)).toBe(true);
     expect(said.slice(-1)).toEqual([`removed the folder of checkout ${deleted}, which is gone: ${checkoutFolder(root, deleted)}`]);
     expect(said).toEqual(expect.arrayContaining(goneCheckoutLines(left, deleted)));
+  });
+
+  it('takes what a gone run left under the pid this run now holds, recorded or not, and leaves a folder this process made with no record yet', async () => {
+    const root = await folder();
+    const ours = await folder();
+    const us = await runOf(process.pid, root, ours);
+    const recorded = runFolder(us);
+    const longBefore = new Date('2001-01-01T00:00:00Z');
+    const left = [
+      () => writeFile(join(recorded, RECORD), JSON.stringify({ pid: process.pid, started: '1' })),
+      () => utimes(recorded, longBefore, longBefore),
+    ];
+    for (const leave of left) {
+      await mkdir(recorded, { recursive: true });
+      await writeFile(join(recorded, 'left-behind'), 'by the gone run');
+      await leave();
+      expect(await sweep(root, ours)).toContain(`removed the folder of gone test run ${process.pid}: ${recorded}`);
+      expect(existsSync(recorded)).toBe(false);
+    }
+
+    await mkdir(recorded, { recursive: true });
+    await writeFile(join(recorded, 'being-made'), 'by this run');
+    await sweep(root, ours);
+    expect(existsSync(join(recorded, 'being-made'))).toBe(true);
+  });
+
+  it('never hands a run the folder a gone run left under the same pid: its folder is not made while it holds that run\'s record, and making it refuses naming the gone run', async () => {
+    const root = await folder();
+    const ours = await folder();
+    const us = await runOf(process.pid, root, ours);
+    await mkdir(runFolder(us), { recursive: true });
+    await writeFile(join(runFolder(us), RECORD), JSON.stringify({ pid: process.pid, started: '1' }));
+    const step = runFolderStep(us);
+    expect(await step.check(ctx)).toEqual({ done: false, why: `${runFolder(us)} holds what gone test run ${process.pid} left` });
+    await expect(runSteps([step], ctx, memoryReporter())).rejects.toThrow(`${runFolder(us)} holds what gone test run ${process.pid} left: the sweep of what gone test runs left removes it before this run's folder is made`);
+    await sweep(root, ours);
+    await runSteps([step], ctx, memoryReporter());
+    expect(JSON.parse(await readFile(join(runFolder(us), RECORD), 'utf8'))).toEqual({ pid: us.pid, started: us.started });
   });
 
   it('takes a gone run whose checkout folder names no checkout, saying so', async () => {

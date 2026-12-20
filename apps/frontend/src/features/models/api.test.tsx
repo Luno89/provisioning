@@ -4,11 +4,13 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const asked = vi.hoisted(() => [] as { method: 'GET' | 'POST'; path: string; body: unknown }[])
+const failing = vi.hoisted(() => new Set<string>())
 
 vi.mock('../../api/client', () => ({
   api: {
     get: async (path: string, config?: { params?: unknown }) => {
       asked.push({ method: 'GET', path, body: config?.params })
+      if (failing.has(path)) throw new Error('Request failed with status code 500')
       const data = path === '/registry/tags'
         ? { tags: [], page: 1, pageSize: 30, total: 0, totalPages: 1, sort: 'newest' }
         : path === '/models/hf-size' ? { bytes: 1 } : []
@@ -60,6 +62,40 @@ describe('what the model wizard asks the backend', () => {
       { method: 'GET', path: '/registry/tags', body: { repo: TABBY_IMAGE_REPO, pageSize: 100 } },
       { method: 'GET', path: '/registry/local-tags', body: { repo: TABBY_IMAGE_REPO } },
     ]))
+  })
+
+  describe('TabbyAPI\'s image tags when Koala cannot read them', () => {
+    afterEach(() => { failing.clear() })
+
+    const holding = (published: string[]) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+      client.setQueryData(['tags', TABBY_IMAGE_REPO, { pageSize: 100 }], published)
+      return {
+        client,
+        wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+      }
+    }
+
+    it('keeps offering the published tags it read, and asks for none to be typed, when reading them again fails', async () => {
+      failing.add('/registry/tags')
+      const { client, wrapper: held } = holding(['latest', 'cu13'])
+      const { result } = renderHook(() => useTabbyImageTags(true), { wrapper: held })
+      await waitFor(() => { expect(client.getQueryState(['tags', TABBY_IMAGE_REPO, { pageSize: 100 }])?.status).toBe('error') })
+      expect(result.current.unread).toBeUndefined()
+      expect(result.current.options.map((option) => option.tag)).toEqual(['', 'latest', 'cu13'])
+    })
+
+    it('says it could not read which images this machine holds, with Try again, rather than marking none cached', async () => {
+      failing.add('/registry/local-tags')
+      const { result } = renderHook(() => useTabbyImageTags(true), { wrapper })
+      await waitFor(() => { expect(result.current.cachedUnread?.what).toBe('TabbyAPI images on this machine') })
+      expect(String(result.current.cachedUnread?.error)).toContain('Request failed with status code 500')
+      failing.clear()
+      const before = asked.filter((ask) => ask.path === '/registry/local-tags').length
+      act(() => { result.current.cachedUnread?.retry() })
+      await waitFor(() => { expect(result.current.cachedUnread).toBeUndefined() })
+      expect(asked.filter((ask) => ask.path === '/registry/local-tags').length).toBe(before + 1)
+    })
   })
 
   it('asks for a model\'s branches by repository', async () => {

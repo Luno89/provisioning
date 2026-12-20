@@ -1,26 +1,18 @@
-import { useEffect, useRef } from 'react'
-import { useMutation, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query'
+import { useMutation, type QueryKey } from '@tanstack/react-query'
 import type { EgressRequest } from '@koala/harness-types'
 import { allowEgress, dismissEgress, egressKeys } from '../../infrastructure'
 import { errorMessage } from '../../../api/client'
+import { useWaitingList } from './useWaitingList'
 
 export function useEgressRequests(key: QueryKey, list: () => Promise<EgressRequest[]>, enabled: boolean, streaming = false) {
-  const qc = useQueryClient()
-  const { data: requests = [] } = useQuery<EgressRequest[]>({ queryKey: key, queryFn: list, enabled })
-
-  const wasStreaming = useRef(streaming)
-  useEffect(() => {
-    if (wasStreaming.current && !streaming) void qc.invalidateQueries({ queryKey: egressKeys.all })
-    wasStreaming.current = streaming
-  }, [streaming, qc])
-
-  const settled = () => { void qc.invalidateQueries({ queryKey: egressKeys.all }) }
+  const { items: requests, unread, settled } = useWaitingList({ key, list, enabled, streaming, settles: egressKeys.all, what: 'internet access requests' })
   const allow = useMutation({ mutationFn: (id: string) => allowEgress(id), onSuccess: settled })
   const dismiss = useMutation({ mutationFn: (id: string) => dismissEgress(id), onSuccess: settled })
   const failed = allow.error ?? dismiss.error
 
   return {
     requests,
+    unread,
     allow: (id: string) => allow.mutate(id),
     dismiss: (id: string) => dismiss.mutate(id),
     busy: allow.isPending || dismiss.isPending,

@@ -53,6 +53,8 @@ import {
 } from './shared'
 import { CheckList } from '../../../checks'
 import { useChecksStore } from '../../../checks'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const JsonView = lazy(() => import('./JsonView'))
 const CodeView = lazy(() => import('./CodeView'))
@@ -157,6 +159,8 @@ function EditorBody({ saved, mine }: { saved: Procedure; mine: boolean }) {
     () => withStoredTraces(activeRun ? tracesFromEvents(activeRun.events) : [], stored.data ?? []),
     [stored.data, activeRun],
   )
+  const unread = unreadOf({ procedures: list, 'steps this run took': stored })
+  const agentsUnread = unreadOf({ 'agents that can run': agents })
 
   const states = useMemo(() => {
     if (replayAt !== undefined) return statesFromTraces(traces, path, replayAt)
@@ -373,6 +377,7 @@ function EditorBody({ saved, mine }: { saved: Procedure; mine: boolean }) {
         {view === 'canvas' && showPalette && !readOnly && <Palette procedure={draft} path={path} editable={editable} onAdd={addFromPalette} />}
 
         <div className="relative flex min-w-0 flex-1 flex-col">
+          {unread && <ReadFailed unread={unread} className="border-b border-[var(--bark-700)] px-3 py-1.5" />}
           {view === 'canvas' && (
             <nav className="flex items-center gap-1 border-b border-[var(--bark-700)] px-2 py-1.5 text-xs" aria-label="Where you are">
               <button type="button" onClick={() => setShowPalette(!showPalette)} aria-label={showPalette ? 'Hide the node list' : 'Show the node list'} title={showPalette ? 'Hide the node list' : 'Show the node list'} className="mr-1 text-slate-500 hover:text-slate-200">
@@ -414,6 +419,7 @@ function EditorBody({ saved, mine }: { saved: Procedure; mine: boolean }) {
               />
             ) : view === 'checks' ? (
               <div className="h-full overflow-auto p-4">
+                {agentsUnread && <ReadFailed unread={agentsUnread} />}
                 <CheckList scope={{ procedure: saved.id }} agents={(agents.data ?? []).map((entry) => entry.slug)} procedures={(list.data?.procedures ?? []).map((entry) => entry.id)} />
               </div>
             ) : (

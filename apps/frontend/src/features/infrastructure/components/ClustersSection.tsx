@@ -48,7 +48,7 @@ export function ClustersSection() {
             {gpuLines(cluster).map((line) => <p key={line} className="text-[11px] text-slate-400">{line}</p>)}
             {view.isPending
               ? <p className="text-[11px] text-slate-500">Reading its measurements…</p>
-              : (
+              : !view.data ? null : (
                 <>
                   <Bar label="CPU" share={health?.numbers.cpuShare} />
                   <Bar label="Memory" share={health?.numbers.memoryShare} />
