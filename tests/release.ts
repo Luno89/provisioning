@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, hotfixFromRecord, newestReleasable, nextVersion, releaseRefusal, shippedThrough, signingKeyProblem, soakedThrough, tagMessage, type StepPassed } from './lib/gates.js';
+import { checkedThrough, failuresSaid, HOTFIX, HOTFIX_STEPS, hotfixFromRecord, newestReleasable, nextVersion, pinnedSigners, releaseRefusal, shippedThrough, signingKeyProblem, soakedThrough, tagMessage, VERIFY_RELEASE, type StepPassed } from './lib/gates.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
 import { auditsOwed, changedNow, commitLedger, git, githubSlug, pushedGates, readIfThere, readRecord, releaseKey, runSteps, signersAt, signTag, tagSignatureProblem, updateRoot, verifyPublished, waitForRelease, writeRecord } from './lib/gate-runs.js';
 
@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   if (!/^v\d{4}\.\d{2}\.\d{2}(-\d+)?$/.test(version)) throw new Error(`${version} is not v<year>.<month>.<day>[-<n>]`);
 
   const key = releaseKey();
-  const keyProblem = signingKeyProblem(key, readIfThere(`${key}.pub`), previous, signersAt(REPO, previous));
+  const keyProblem = signingKeyProblem(key, readIfThere(`${key}.pub`), previous, signersAt(REPO, previous), pinnedSigners(git(REPO, ['show', `${commit}:${VERIFY_RELEASE}`])));
   if (keyProblem) throw new Error(keyProblem);
 
   console.log(HOTFIXING

@@ -403,12 +403,17 @@ export const RELEASE_SIGNERS = 'scripts/root-node/release-signers';
 export const unsignedTagRefusal = (tag: string, problem: string | undefined): string | undefined =>
   problem ? `root would refuse ${tag}: ${problem}. \`npm run release\` signs the tag with your release key.` : undefined;
 
-export function signingKeyProblem(keyPath: string, publicKey: string | undefined, previous: string, signers: string | undefined): string | undefined {
+export function signingKeyProblem(keyPath: string, publicKey: string | undefined, previous: string, signers: string | undefined, pinned: string): string | undefined {
   if (!publicKey) return `there is no release key at ${keyPath} (no ${keyPath}.pub). Make one with \`ssh-keygen -t ed25519 -f ${keyPath}\`, or point KOALA_RELEASE_KEY at yours`;
   const material = publicKey.trim().split(/\s+/).slice(0, 2).join(' ');
-  const trusted = (signers ?? '').split('\n').some((line) => !line.trimStart().startsWith('#') && line.includes(material));
-  return trusted ? undefined : `${keyPath} is not in ${previous}'s ${RELEASE_SIGNERS}, so the Release workflow and root would refuse what it signs. A new key is trusted only through a release: add its public half to ${RELEASE_SIGNERS} beside a key already trusted, release that signed with the trusted key, then sign with the new one`;
+  const trusted = `${signers ?? ''}\n${pinned}`.split('\n').some((line) => !line.trimStart().startsWith('#') && line.includes(material));
+  return trusted ? undefined : `${keyPath} is not in ${previous}'s ${RELEASE_SIGNERS} nor pinned in ${VERIFY_RELEASE}, so the Release workflow and root would refuse what it signs. A new key is trusted through a release (add its public half to ${RELEASE_SIGNERS} beside a key already trusted, release that signed with the trusted key, then sign with the new one) or by the owner pinning it in ${VERIFY_RELEASE} and install-root.sh`;
 }
+
+export const VERIFY_RELEASE = 'scripts/root-node/verify-release.sh';
+
+export const pinnedSigners = (verifier: string): string =>
+  /^PINNED_SIGNERS='([^']*)'$/m.exec(verifier)?.[1] ?? '';
 
 const SIGNER_KEY = /(?:ssh-ed25519|ssh-rsa|ecdsa-sha2-nistp\d+|sk-ssh-ed25519@openssh\.com|sk-ecdsa-sha2-nistp256@openssh\.com) ([A-Za-z0-9+/=]+)/;
 

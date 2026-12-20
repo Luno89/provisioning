@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+import os
+import subprocess
+import sys
+
+OPERATIONS = {
+    'end-sessions': """
+users, ended = env['res.users']._koala_end_sessions(os.environ['KOALA_ACCOUNT_SUBJECT'])
+print('Ended %d Odoo session(s) of %s' % (ended, ', '.join(users.mapped('login')) or 'no account here'))
+""",
+    'disable': """
+users = env['res.users']._koala_disable(os.environ['KOALA_ACCOUNT_SUBJECT'])
+env.cr.commit()
+print('Disabled the Odoo account of %s, its data kept' % (', '.join(users.mapped('login')) or 'no account here'))
+""",
+}
+
+if len(sys.argv) != 3 or sys.argv[1] not in OPERATIONS or not sys.argv[2]:
+    sys.exit('Koala runs this as: koala-account %s <subject>' % '|'.join(OPERATIONS))
+
+missing = [name for name in ('PGHOST', 'PGPORT', 'PGUSER', 'PGPASSWORD', 'PGDATABASE') if not os.environ.get(name)]
+if missing:
+    sys.exit('Koala cannot reach this Odoo\'s accounts: this container has no ' + ', '.join(missing))
+
+child_env = dict(os.environ)
+child_env['KOALA_ACCOUNT_SUBJECT'] = sys.argv[2]
+
+subprocess.run(
+    ['odoo', 'shell', '-d', os.environ['PGDATABASE'], '--no-http'],
+    input='import os\n' + OPERATIONS[sys.argv[1]],
+    text=True,
+    env=child_env,
+    check=True,
+)
