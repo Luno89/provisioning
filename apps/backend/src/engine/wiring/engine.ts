@@ -91,6 +91,7 @@ export interface EngineCoreDeps {
   revocations?: AccessRevocations | undefined;
   runTokens: RunTokens;
   models: Pick<ModelService, 'missing' | 'route'>;
+  posted: (ownerId: string, conversationId: string, projectId?: string) => void;
 }
 
 export interface EngineCore {
@@ -163,6 +164,7 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
   const conversationTurns = new ConversationTurnService({
     store: db.engine,
     log: db.engine,
+    posted: deps.posted,
     running: async (runId) => {
       if (!temporalBridge.isReady()) throw new Error('the backend has not connected to Temporal yet');
       try {

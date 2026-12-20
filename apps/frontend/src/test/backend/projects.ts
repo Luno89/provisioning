@@ -9,7 +9,7 @@ import type { Site } from './site'
 import { DATA_KEY, machinesOf, type Machines } from './machines'
 import { outsideThisTier } from './outside'
 import { projectsRouter } from '../../../../backend/src/projects/routes/projects'
-import { notifyGroveChanged } from '../../../../backend/src/engine-host/temporal/stream-worker'
+import { notifyConversationMessage, notifyGroveChanged } from '../../../../backend/src/engine-host/temporal/stream-worker'
 import { projectChannelRouter } from '../../../../backend/src/projects/routes/project-channel'
 import { itemChatsRouter } from '../../../../backend/src/projects/routes/item-chats'
 import { treesRouter } from '../../../../backend/src/projects/routes/trees'
@@ -179,7 +179,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     published: (ownerId) => extensions.groups(ownerId),
     accountDefault: async (ownerId) => accountDefaultOf(await db.accounts.getUserById(ownerId)),
   })
-  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true })
+  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(site.io) })
   const runs = createRunStarter({
     ...runsActingAsTheirOwner(),
     registry,

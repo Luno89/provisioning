@@ -6,6 +6,7 @@ import type { UserMetadata } from '../../platform/lib/types.js';
 import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, notifyConversationMessage, notifyConversationNotice, peopleChangedAtRoot, PROJECT_PEOPLE_CHANGED, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
 import { browserSocket, closedAfterEach, hearing, servedBrowserSockets } from '../testing/wiring-world.js';
 import { SessionSockets } from '../../platform/services/SessionSockets.js';
+import { ConversationTurnService } from '../../engine/services/ConversationTurnService.js';
 import { SESSION_CHANGED } from '@koala/engine-core/socket-again';
 
 const fresh = await emptiedEachTime();
@@ -55,6 +56,27 @@ describe('what a browser hears of a project\'s channel', () => {
     await Promise.all([collaborator.done, elsewhere.done]);
     expect(collaborator.heard).toEqual([`${CONVERSATION_MESSAGE} channel-p1`, `${CONVERSATION_NOTICE} channel-p1`]);
     expect(elsewhere.heard).toEqual([]);
+  });
+});
+
+describe('what a browser hears when someone on a project asks Koala in its channel', () => {
+  it('is the ask, on the owner\'s page and on everyone\'s on the project, so each reads it and follows its run, and nothing on another project', async () => {
+    const db = await fresh();
+    const { url, io } = await koalaServing(db);
+    await db.engine.saveConversation({ id: 'channel-p1', ownerId: 'ann', title: 'The shop', kind: 'channel', projectId: 'p1', messages: [], createdAt: 'then', updatedAt: 'then' });
+    const owner = await browserOf(url, 'session=ann');
+    const asker = await browserOf(url, 'session=bo');
+    const elsewhere = await browserOf(url, 'session=cy');
+    const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(io) });
+
+    await turns.open({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'run-1', message: '@koala does the card form match these notes?', askedBy: 'bo' });
+    io.emit('changed', LAST);
+    await Promise.all([owner.done, asker.done, elsewhere.done]);
+
+    expect(owner.heard).toEqual([`${CONVERSATION_MESSAGE} channel-p1`]);
+    expect(asker.heard).toEqual([`${CONVERSATION_MESSAGE} channel-p1`]);
+    expect(elsewhere.heard).toEqual([]);
+    expect(await db.engine.getConversation('ann', 'channel-p1')).toMatchObject({ liveTurn: { runId: 'run-1' }, messages: [{ role: 'user', author: { kind: 'person', id: 'bo' }, runId: 'run-1' }] });
   });
 });
 
