@@ -1,9 +1,9 @@
 import { existsSync } from 'node:fs';
-import { appendFile, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { appendFile, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Step } from '@koala/provision';
 import { describedBy, RecordRefused, stepOf, type Description, type RemovableWhenAbsent, type StepRecord, type WorldContext } from './registry.js';
-import { checkoutFolder, gone, readOr, runFolder, type TestRun } from './run.js';
+import { alive, checkoutFolder, gone, readOr, runFolder, startedBy, type TestRun } from './run.js';
 
 export const APPLIED = 'applied.json';
 export const RECORD = '.run';
@@ -75,13 +75,41 @@ export async function appliedStep(run: TestRun, record: StepRecord, held?: Remov
   };
 }
 
+interface RunRecord { pid: number; started: string }
+
+const runRecordIn = async (folder: string): Promise<RunRecord | undefined> => {
+  const text = await readOr(() => readFile(join(folder, RECORD), 'utf8'), gone);
+  return text === undefined ? undefined : JSON.parse(text) as RunRecord;
+};
+
+export async function heldByItsRun(folder: string, pid: number): Promise<boolean> {
+  const record = await runRecordIn(folder);
+  if (record) return alive(record.pid, record.started);
+  const made = await readOr(() => stat(folder), gone);
+  return made !== undefined && startedBy(pid, made.mtimeMs);
+}
+
+async function goneRunIn(folder: string, run: TestRun): Promise<string | undefined> {
+  const record = await runRecordIn(folder);
+  if (record) return record.pid === run.pid && record.started === run.started ? undefined : `gone test run ${record.pid}`;
+  if (!existsSync(folder) || await heldByItsRun(folder, run.pid)) return undefined;
+  return 'a gone test run';
+}
+
 export function runFolderStep(run: TestRun, id = 'run-folder', recordsIn: string = runFolder(run)): Step<WorldContext> {
   const folder = runFolder(run);
+  const leftBy = (whose: string): string => `${folder} holds what ${whose} left`;
   return {
     id,
     title: `This test run's folder, ${folder}`,
-    check: async () => (existsSync(join(folder, RECORD)) ? { done: true } : { done: false, why: `${folder} is not made yet` }),
+    async check() {
+      const whose = await goneRunIn(folder, run);
+      if (whose) return { done: false, why: leftBy(whose) };
+      return existsSync(join(folder, RECORD)) ? { done: true } : { done: false, why: `${folder} is not made yet` };
+    },
     async apply() {
+      const whose = await goneRunIn(folder, run);
+      if (whose) throw new Error(`${leftBy(whose)}: the sweep of what gone test runs left removes it before this run's folder is made`);
       await mkdir(folder, { recursive: true });
       await writeFile(join(checkoutFolder(run.root, run.checkout), CHECKOUT_FILE), run.checkout);
       await writeFile(join(folder, RECORD), JSON.stringify({ pid: run.pid, started: run.started, ...(run.parent === undefined ? {} : { parent: run.parent }) }));

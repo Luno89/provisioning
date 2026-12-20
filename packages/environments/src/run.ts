@@ -84,6 +84,16 @@ export async function alive(pid: number, started?: string): Promise<boolean> {
   return living(await statOf(pid), started);
 }
 
+const USER_HZ = 100;
+
+const bootedAt = async (): Promise<number> => Date.now() - Number((await readFile('/proc/uptime', 'utf8')).split(' ')[0]) * 1000;
+
+export async function startedBy(pid: number, madeAt: number): Promise<boolean> {
+  const stat = await statOf(pid);
+  if (stat === undefined || !living(stat, undefined)) return false;
+  return (await bootedAt()) + (Number(stat.started) / USER_HZ) * 1000 <= madeAt;
+}
+
 export interface ProcessId { pid: number; started: string }
 
 export const aliveNow = (id: ProcessId): boolean => living(statNow(id.pid), id.started);
