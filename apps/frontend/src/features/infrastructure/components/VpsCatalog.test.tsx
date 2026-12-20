@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import VpsCatalog from './VpsCatalog';
 import { useShellStore } from '../../platform';
 import * as vpsApi from '../api/vps-catalog';
+import { saysItCouldNotRead } from '../../../test/read-failed';
 
 vi.mock('../api/vps-catalog', async (importOriginal) => ({
   ...(await importOriginal<typeof vpsApi>()),
@@ -180,6 +181,21 @@ describe('OVH prices for a subsidiary', () => {
       message: 'OVH_SUBSIDIARY=NZ is not an OVHcloud subsidiary; known ones are ASIA, AU, CA',
     }]);
     await waitFor(() => expect(screen.getByText(/OVH_SUBSIDIARY=NZ/)).toBeDefined());
+  });
+});
+
+describe('VpsCatalog when it cannot be read', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('says it could not read the plans, with Try again, and lists them once it reads them', async () => {
+    const answered = { offers: [cpuOnly], sources: [{ provider: 'linode', status: 'ok', offerCount: 1, cached: false }], fetchedAt: new Date().toISOString() } as never;
+    vi.mocked(vpsApi.getVpsCatalog).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue(answered);
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <VpsCatalog />
+      </QueryClientProvider>,
+    );
+    await saysItCouldNotRead('server plans', 'Request failed with status code 502', () => screen.findByText('g6-standard-2'));
   });
 });
 

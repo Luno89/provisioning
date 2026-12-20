@@ -1,13 +1,16 @@
 import { Loader2, Zap } from 'lucide-react'
 import { useGpuStatus } from '../api/clusters'
 import { Section } from '../../monitoring'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 export function GpuPanel({ clusterId }: { clusterId: string }) {
   const gpu = useGpuStatus(clusterId)
   if (gpu.isPending) return <Section title="GPUs"><Loader2 size={12} className="animate-spin text-slate-500" /></Section>
+  const unread = unreadOf({ 'GPU status': gpu })
+  if (unread) return <Section title="GPUs"><ReadFailed unread={unread} /></Section>
   const status = gpu.data
-  if (status === null) return null
-  if (!status) return <Section title="GPUs"><p className="text-[11px] text-slate-500">GPU status could not be read.</p></Section>
+  if (!status) return null
   const total = status.totalCapacity ?? 0
   if (!total) return <Section title="GPUs"><p className="text-[11px] text-slate-500">No GPU on its nodes.</p></Section>
 

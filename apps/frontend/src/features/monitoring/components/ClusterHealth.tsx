@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from 'react'
-import { ExternalLink, Loader2 } from 'lucide-react'
+import { ExternalLink } from 'lucide-react'
 import type { Range } from '../api/monitoring'
 import { clusterDashboardUrl } from '../../infrastructure'
-import { errorMessage } from '../../../api/client'
 import { useCan } from '../../platform'
 import { Chart } from './Chart'
-import { Bar, EpisodeList, FiringList, HistorySetting, RangePicker, Section, StateBadge } from './Parts'
+import { Bar, EpisodeList, FiringList, HealthNotRead, HistorySetting, RangePicker, Section, StateBadge } from './Parts'
 import { CHARTS, windowOf, healthHash, sectionHash, useClusterHealth } from '../shared'
 
 export function ClusterHealth({ clusterId, standalone = false, actions, grafana = true }: { clusterId: string; standalone?: boolean; actions?: ReactNode; grafana?: boolean }) {
@@ -13,8 +12,7 @@ export function ClusterHealth({ clusterId, standalone = false, actions, grafana 
   const can = useCan()
   const health = useClusterHealth(clusterId, range)
 
-  if (health.isPending) return <div className="flex items-center gap-2 p-4 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading its monitoring…</div>
-  if (health.isError) return <p className="p-4 text-[12px] text-rose-300">{errorMessage(health.error)}</p>
+  if (!health.data) return <HealthNotRead read={health} />
 
   const { cluster, lines, series, firing, episodes, apps } = health.data
   const span = windowOf(health.data.range, health.dataUpdatedAt)

@@ -7,11 +7,12 @@ import { koalaFigures, missingTelemetryLine, NOT_MEASURED, reportingLine } from 
 import type { KoalaView } from '../api/infrastructure'
 import { sectionAnchor, useInfrastructure, useKoala } from '../shared'
 
-type KoalaRead = { unread: Unread | undefined; koala: KoalaView | undefined }
+type KoalaRead = { isPending: boolean; unread: Unread | undefined; koala: KoalaView | undefined }
 
 function KoalaPanel({ read, about }: { read: KoalaRead; about: string }) {
+  if (read.isPending) return <Section id={sectionAnchor('koala')} title="Koala"><div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading what Koala reports about itself…</div></Section>
   if (read.unread) return <Section id={sectionAnchor('koala')} title="Koala"><ReadFailed unread={read.unread} /></Section>
-  if (!read.koala) return <Section id={sectionAnchor('koala')} title="Koala"><div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading what Koala reports about itself…</div></Section>
+  if (!read.koala) return null
 
   const { koala } = read
   const measured = koala.state !== 'installing' && koala.state !== 'unreachable'
@@ -44,12 +45,12 @@ function KoalaPanel({ read, about }: { read: KoalaRead; about: string }) {
 
 export function KoalaSection() {
   const view = useInfrastructure()
-  return <KoalaPanel read={{ unread: unreadOf({ 'report about itself': view }), koala: view.data?.koala }} about="What Koala reports about itself: its requests, model calls and work, read from the Prometheus of the cluster this Koala runs in, through its collector." />
+  return <KoalaPanel read={{ isPending: view.isPending, unread: unreadOf({ 'report about itself': view }), koala: view.data?.koala }} about="What Koala reports about itself: its requests, model calls and work, read from the Prometheus of the cluster this Koala runs in, through its collector." />
 }
 
 export function RootKoala() {
   const view = useKoala()
-  return <KoalaPanel read={{ unread: unreadOf({ 'report about itself': view }), koala: view.data }} about="What root reports about itself: its requests and work, read from root's cluster's Prometheus through its collector." />
+  return <KoalaPanel read={{ isPending: view.isPending, unread: unreadOf({ 'report about itself': view }), koala: view.data }} about="What root reports about itself: its requests and work, read from root's cluster's Prometheus through its collector." />
 }
 
 export default KoalaSection
