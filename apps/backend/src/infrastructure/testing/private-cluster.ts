@@ -34,13 +34,16 @@ const K3S_OWN = ['runtimeclass/nvidia', 'crd/helmcharts.helm.cattle.io', 'crd/he
 export const slugOf = (file: string): string => basename(file).replace(/\.((integration|component|contract|dependency|container)\.)?test\.ts/, '').replace(/\.ts$/, '').toLowerCase()
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-const valuesOn = (nodeAddress: string): Record<string, unknown> => ({
+const ENFORCES_NETWORK_POLICIES = new Set(['loki-store']);
+
+const valuesOn = (nodeAddress: string, name: string): Record<string, unknown> => ({
   controlPlane: {
     service: { spec: { type: 'NodePort' } },
     proxy: { extraSANs: [nodeAddress] },
     statefulSet: { persistence: { volumeClaim: { enabled: false } } },
   },
   rbac: { enableVolumeSnapshotRules: { enabled: false } },
+  ...(ENFORCES_NETWORK_POLICIES.has(name) ? { sync: { toHost: { networkPolicies: { enabled: true } } } } : {}),
 });
 
 interface CrdListed { items?: { metadata?: { name?: string }; status?: { conditions?: { type?: string; status?: string }[] } }[] }
@@ -77,6 +80,7 @@ export const PRIVATE_CLUSTERS: Readonly<Record<string, readonly string[]>> = {
   'cluster-monitoring': ['cluster-monitoring'],
   'cluster-monitoring-secret-first': ['cluster-monitoring-secret-first', 'cluster-monitoring-secret-first-koala'],
   'cluster-steps': ['cluster-steps'],
+  'loki-store': ['loki-store'],
   'egress-grants': ['egress-grants'],
   'platform-provision': ['platform-provision'],
   provisionpieceactivity: ['provisionpieceactivity'],
@@ -119,7 +123,7 @@ export async function makePrivateCluster(name: string, shared: SharedK3sOf & { a
   try {
     await access.kubectl(host, ['create', 'namespace', namespace]);
     const nodeAddress = (await access.kubectl(host, ['get', 'nodes', '-o', 'jsonpath={.items[0].status.addresses[?(@.type=="InternalIP")].address}'])).trim();
-    await installVcluster(access, host, TEST_CHARTS, { name: RELEASE, namespace, values: valuesOn(nodeAddress) }, (ms) => new Promise((done) => { setTimeout(done, ms); }));
+    await installVcluster(access, host, TEST_CHARTS, { name: RELEASE, namespace, values: valuesOn(nodeAddress, name) }, (ms) => new Promise((done) => { setTimeout(done, ms); }));
     const nodePort = (await access.kubectl(host, ['get', 'service', RELEASE, '-n', namespace, '-o', 'jsonpath={.spec.ports[?(@.name=="https")].nodePort}'])).trim();
     const signIn = Buffer.from(await access.kubectl(host, ['get', 'secret', vclusterSecret(RELEASE), '-n', namespace, '-o', 'jsonpath={.data.config}']), 'base64').toString('utf8');
     const admin = signIn.replace(/server: \S+/, `server: https://${nodeAddress}:${nodePort}`);

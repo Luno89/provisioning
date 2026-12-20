@@ -4,6 +4,7 @@ import type { ClusterAccess, InfrastructureService, Reach } from '../infrastruct
 import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
 import { METRICS_CLIENT_SECRET } from '@koala/engine-core/root-client';
 import { koalaClusterMonitoring, METRICS_SECRET_MISSING, MONITORING_CHARTS } from '../monitoring/lib/cluster-monitoring.js';
+import { LOKI_STORE } from 'cdktf-infra/logging-values';
 import { installClusterMonitoring } from './cluster-monitoring.js';
 
 const PROBES = 'probes.monitoring.coreos.com\n';
@@ -12,7 +13,7 @@ const SENDING = { url: 'http://100.64.0.7:30320/api/machines/metrics', tokenUrl:
 const DESK: Reach = { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1' };
 const OWN: Reach = { clusterId: 'machine-desk', kind: 'koala' };
 
-function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapshot[][]; charts?: Record<string, string>; telemetry?: boolean; namespaces?: string[]; metricsSecret?: false }) {
+function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapshot[][]; charts?: Record<string, string>; telemetry?: boolean; namespaces?: string[]; metricsSecret?: false; lokiStore?: string; lokiSecret?: true }) {
   const access = mock<ClusterAccess>();
   const reached: Reach[] = [];
   access.kubectl.mockImplementation(async (target, args) => {
@@ -20,7 +21,9 @@ function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapsh
     if (args[0] === 'api-resources') return seen.operator ? PROBES : '';
     if (args[0] === 'get' && args[1] === 'service') return (args[2] === 'blackbox-exporter' && seen.blackbox) || (seen.telemetry && (args[2] === 'otel-collector' || args[2] === 'tempo')) ? `service/${args[2]}` : '';
     if (args[0] === 'get' && args[1] === 'namespaces') return JSON.stringify({ items: (seen.namespaces ?? ['default', 'kube-system']).map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } })) });
+    if (args[0] === 'get' && args[1] === 'secret' && args[2] === LOKI_STORE.secret) return seen.lokiSecret ? `secret/${args[2]}` : '';
     if (args[0] === 'get' && args[1] === 'secret') return seen.metricsSecret === false ? '' : `secret/${args[2]}`;
+    if (args[0] === 'get' && args[1] === 'statefulset' && args[2] === LOKI_STORE.statefulSet) return seen.lokiStore ?? '';
     return '';
   });
   access.apply.mockResolvedValue('');
@@ -79,14 +82,14 @@ describe('monitoring a machine\'s cluster', () => {
   it('gives any other cluster its whole stack, with no token', async () => {
     const steps = cluster({ operator: false, blackbox: false });
     await installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK });
-    expect(steps.access.apply).not.toHaveBeenCalled();
+    expect(steps.access.apply.mock.calls.map(([, manifest]) => (JSON.parse(manifest) as { metadata: { name: string } }).metadata.name)).toEqual([LOKI_STORE.secret]);
     expect(steps.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['shop-box', 'shop-box-observability']);
   });
 });
 
 describe('a cluster whose monitoring is at another version than Koala pins', () => {
   it('applies the operator\'s CRDs of the pinned stack server-side, then upgrades only the stack that is behind', async () => {
-    const steps = cluster({ operator: true, blackbox: true, telemetry: true, charts: { 'kube-prometheus-stack': 'kube-prometheus-stack-88.6.2', 'blackbox-exporter': `prometheus-blackbox-exporter-${MONITORING_CHARTS.blackbox.version}` } });
+    const steps = cluster({ operator: true, blackbox: true, telemetry: true, lokiStore: LOKI_STORE.image, charts: { 'kube-prometheus-stack': 'kube-prometheus-stack-88.6.2', 'blackbox-exporter': `prometheus-blackbox-exporter-${MONITORING_CHARTS.blackbox.version}` } });
     const order: string[] = [];
     steps.access.apply.mockImplementation(async () => { order.push('crds'); return ''; });
     steps.infra.deploy.mockImplementation(async (name) => { order.push(`apply ${name}`); return undefined as never; });
@@ -94,6 +97,51 @@ describe('a cluster whose monitoring is at another version than Koala pins', () 
     expect(steps.access.helm).toHaveBeenCalledWith(OWN, ['show', 'crds', 'kube-prometheus-stack', '--repo', MONITORING_CHARTS.repo, '--version', MONITORING_CHARTS.stack.version]);
     expect(steps.access.apply).toHaveBeenCalledWith(OWN, `# the CRDs of kube-prometheus-stack ${MONITORING_CHARTS.stack.version}`, { serverSide: true });
     expect(order).toEqual(['crds', 'apply machine-desk']);
+  });
+});
+
+describe('the sign-in of the object store Loki keeps its logs in', () => {
+  const secretsApplied = (steps: ReturnType<typeof cluster>) => steps.access.apply.mock.calls
+    .map(([, manifest]) => JSON.parse(manifest) as { kind: string; metadata: { name: string; namespace: string }; stringData: Record<string, string> })
+    .filter((manifest) => manifest.kind === 'Secret');
+
+  it('is made on the cluster, a fresh user and password of its own, before the observability stack that reads it is applied', async () => {
+    const steps = cluster({ operator: false, blackbox: false });
+    const order: string[] = [];
+    steps.access.apply.mockImplementation(async (_target, manifest) => { order.push(`secret ${(JSON.parse(manifest) as { metadata: { name: string } }).metadata.name}`); return ''; });
+    steps.infra.deploy.mockImplementation(async (name) => { order.push(`apply ${name}`); return undefined as never; });
+    await installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK });
+    expect(order).toEqual(['apply shop-box', `secret ${LOKI_STORE.secret}`, 'apply shop-box-observability']);
+
+    const other = cluster({ operator: false, blackbox: false });
+    await installClusterMonitoring(other, { physicalName: 'shop-box-2', reach: DESK });
+    const [made] = secretsApplied(steps);
+    const [elsewhere] = secretsApplied(other);
+    expect(made!.metadata).toEqual({ name: LOKI_STORE.secret, namespace: 'monitoring' });
+    expect(Object.keys(made!.stringData).sort()).toEqual(['rootPassword', 'rootUser']);
+    expect(made!.stringData.rootUser).toMatch(/^[0-9a-f]{16,}$/);
+    expect(made!.stringData.rootPassword).toMatch(/^[0-9a-f]{40,}$/);
+    expect(elsewhere!.stringData.rootUser).not.toBe(made!.stringData.rootUser);
+    expect(elsewhere!.stringData.rootPassword).not.toBe(made!.stringData.rootPassword);
+  });
+
+  it('is kept as it is when the cluster already has it, so Loki\'s store keeps the sign-in its data was written under', async () => {
+    const steps = cluster({ operator: true, blackbox: true, telemetry: true, lokiStore: 'docker.io/pgsty/minio:RELEASE.2026-03-14T12-00-00Z', lokiSecret: true });
+    await installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK });
+    expect(secretsApplied(steps)).toEqual([]);
+    expect(steps.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['shop-box-observability']);
+  });
+
+  it('brings a cluster whose Loki store still runs another build up to the pinned one, and leaves one already on it alone', async () => {
+    const behind = cluster({ operator: true, blackbox: true, telemetry: true, lokiStore: 'docker.io/pgsty/minio:RELEASE.2026-03-14T12-00-00Z' });
+    await installClusterMonitoring(behind, koalaClusterMonitoring(false, OWN));
+    expect(behind.access.kubectl).toHaveBeenCalledWith(OWN, ['get', 'statefulset', LOKI_STORE.statefulSet, '-n', 'monitoring', '--ignore-not-found', '-o', 'jsonpath={.spec.template.spec.containers[0].image}']);
+    expect(secretsApplied(behind).map((manifest) => manifest.metadata.name)).toEqual([LOKI_STORE.secret]);
+    expect(behind.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['machine-desk-observability']);
+
+    const current = cluster({ operator: true, blackbox: true, telemetry: true, lokiStore: LOKI_STORE.image, lokiSecret: true });
+    await installClusterMonitoring(current, koalaClusterMonitoring(false, OWN));
+    expect(current.infra.deploy).not.toHaveBeenCalled();
   });
 });
 

@@ -1,7 +1,7 @@
 import { Construct } from "constructs";
 import { Release } from "../.gen/providers/helm/release/index.js";
 import { NetworkPolicyV1 } from "../.gen/providers/kubernetes/network-policy-v1/index.js";
-import { LOKI_VALUES, PROMTAIL_VALUES } from "../lib/logging-values.js";
+import { LOGGING_NETWORK_POLICIES, LOKI_VALUES, PROMTAIL_VALUES } from "../lib/logging-values.js";
 import { HELM_CEILING_SECONDS } from "../lib/helm-ceiling.js";
 import { chartRepository } from "../lib/chart-source.js";
 
@@ -31,28 +31,6 @@ export class LoggingStack extends Construct {
       values: [JSON.stringify(PROMTAIL_VALUES)],
     });
 
-    new NetworkPolicyV1(this, "loki-netpol", {
-      metadata: {
-        name: "loki-restrict-ingress",
-        namespace: "monitoring",
-      },
-      spec: {
-        podSelector: {
-          matchLabels: {
-            "app.kubernetes.io/instance": "loki",
-          },
-        },
-        policyTypes: ["Ingress"],
-        ingress: [
-          {
-            from: [
-              { podSelector: { matchLabels: { "app.kubernetes.io/instance": "loki" } } },
-              { podSelector: { matchLabels: { "app.kubernetes.io/name": "grafana" } } },
-              { podSelector: { matchLabels: { "app.kubernetes.io/name": "promtail" } } },
-            ],
-          },
-        ],
-      },
-    });
+    for (const [id, policy] of Object.entries(LOGGING_NETWORK_POLICIES)) new NetworkPolicyV1(this, id, policy);
   }
 }
