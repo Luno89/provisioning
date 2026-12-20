@@ -2,6 +2,7 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProjectStrip from './ProjectStrip'
+import { ProjectWork } from '../ProjectWork'
 import { useShellStore } from '../../../platform'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
@@ -31,7 +32,9 @@ const tree = { id: 't1', name: 'Delivery Labels', projectIds: ['p1'], autoMode: 
 
 const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <ProjectStrip treeId="t1" {...(channel ? { channel } : {})} />
+    <ProjectWork treeId="t1">
+      <ProjectStrip treeId="t1" {...(channel ? { channel } : {})} />
+    </ProjectWork>
   </QueryClientProvider>,
 )
 
@@ -83,6 +86,20 @@ describe('the strip across the top of a project', () => {
     expect(await within(strip).findByTestId('strip-live')).toHaveTextContent('Live e5d23798')
     expect(within(strip).queryByTestId('decision')).toBeNull()
     expect(strip.querySelector('[data-waiting]')).toBeNull()
+  })
+
+  it('offers someone on the project whose role holds work to work the ready stories, and someone whose role does not only whether they are worked', async () => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: {} })
+    vi.mocked(groveApi.getTreeRun).mockResolvedValue({ state: 'finished', startedAt: 'x', result: { outcome: 'stopped', awaitingReview: [] } } as never)
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ ...shop, can: ['see', 'work'] }] as never)
+    const working = renderStrip()
+    expect(await screen.findByRole('button', { name: /Work them/ })).toBeInTheDocument()
+    expect(screen.queryByTestId('strip-runs-on')).toBeNull()
+    working.unmount()
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ ...shop, can: ['see', 'message'] }] as never)
+    renderStrip()
+    expect(await screen.findByText('You stopped the last run · 1 story is ready')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Work them/ })).toBeNull()
   })
 
   it('offers to work the ready stories when nothing runs, has nothing waiting when nothing does, and toggles the chat', async () => {

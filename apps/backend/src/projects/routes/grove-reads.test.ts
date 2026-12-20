@@ -74,6 +74,15 @@ describe('the owner\'s board, for someone the owner put on one project', () => {
     expect(deletion.deleteBranch).not.toHaveBeenCalled();
   });
 
+  it('shows whether their project\'s tree is being worked, whatever their role, and nothing of another project\'s', async () => {
+    const { routes, runs } = await annsKoala({ project: 'p1', minus: ['work'] });
+    runs.status.mockResolvedValue({ ok: true, value: { state: 'none' } } as never);
+    expect(await routes.get('/api/trees/shop/run')).toMatchObject({ status: 200, data: { state: 'none' } });
+    expect(runs.status).toHaveBeenCalledWith('ann', 'shop');
+    expect(await routes.get('/api/trees/blog/run')).toMatchObject({ status: 404, data: { error: 'Tree not found' } });
+    expect(runs.status).toHaveBeenCalledTimes(1);
+  });
+
   it('works nothing on another project\'s board, and says why once their role no longer holds work', async () => {
     const { routes, runs } = await annsKoala();
     expect(await routes.post('/api/trees/blog/run', {})).toMatchObject({ status: 404, data: { error: 'Tree not found' } });

@@ -52,7 +52,9 @@ function AttemptError({ error }: { error: string }) {
 }
 
 export default function LeafDetail({ leaf, all = [], treeId, tasks }: { leaf: Leaf; all?: Leaf[]; treeId?: string | undefined; tasks?: { done: number; total: number } | undefined }) {
-  const runs = useWorkSource().can('run-work');
+  const source = useWorkSource();
+  const runs = source.can('run-work');
+  const deletes = source.can('delete-work');
   const qc = useQueryClient();
   const invalidate = () => qc.invalidateQueries({ queryKey: ['leaves'] });
   const call = (fn: () => Promise<unknown>) => ({ mutationFn: fn, onSuccess: invalidate });
@@ -90,8 +92,8 @@ export default function LeafDetail({ leaf, all = [], treeId, tasks }: { leaf: Le
             <button onClick={() => cancel.mutate()} disabled={cancel.isPending} title="Cancel: stop working this story; the rest of the project carries on"
               className="p-1.5 rounded-lg text-slate-500 hover:text-amber-400 hover:bg-[var(--bark-700)] disabled:opacity-50"><CircleSlash size={15} /></button>
           )}
-          <button onClick={() => setConfirmingDelete(true)} title="Delete this story"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-[var(--bark-700)]"><Trash2 size={15} /></button>
+          {deletes && <button onClick={() => setConfirmingDelete(true)} title="Delete this story"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-[var(--bark-700)]"><Trash2 size={15} /></button>}
         </div>}
       </div>
 

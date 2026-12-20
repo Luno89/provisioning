@@ -1,5 +1,6 @@
 import { createContext, useContext } from 'react'
-import { useCan } from '../../platform'
+import { canOn, useCan, type Permitted } from '../../platform'
+import type { ProjectAction } from '../shared'
 import type { QueryKey } from '@tanstack/react-query'
 import { listBranches, listLeaves, listTrees, getTreeRun, orderFeatures, orderStories, type TreeRunStatus } from '../api/grove'
 import { acceptTask, dropTask, listExtensions, listRunEndings, listTasks, type EngineTask, type ExtensionSummary, type RunEnding } from '../../engine'
@@ -17,7 +18,12 @@ import type { LinkedProject } from '../components/Workspace/BuildsDeploysPanel'
 import type { WorkTree } from '../hooks/useProjectWork'
 import type { Procedure } from '@koala/agent-engine/procedure'
 
-export type WorkPower = 'change-work' | 'change-files' | 'run-work' | 'delete-work' | 'threads' | 'story-code' | 'see-owners-records'
+export type WorkPower = 'change-work' | 'change-files' | 'run-work' | 'delete-work' | 'threads' | 'story-code' | 'see-owners-records' | 'answer-runs' | 'decide-tasks'
+
+const PROJECT_WORK: readonly WorkPower[] = ['change-work', 'run-work']
+
+export const projectWorkSource = (source: WorkSource, project: Permitted<ProjectAction> | undefined): WorkSource =>
+  ({ ...source, can: (power) => source.can(power) || (PROJECT_WORK.includes(power) && canOn(project, 'work')) })
 
 export interface WorkSource {
   key: readonly unknown[]

@@ -1,4 +1,4 @@
-import { Router, type Request } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { asyncRoute, type Database, fieldsOf, ownedBy, principalFrom } from '../../platform/index.js';
 import { groveSeenBy } from '../lib/grove-view.js';
 import { reachIn } from './grove-reach.js';
@@ -13,6 +13,9 @@ import type { TreeHomeService } from '../services/TreeHomeService.js';
 import type { GroveOrderService } from '../services/GroveOrderService.js';
 import type { TreeWorkspaceService } from '../services/TreeWorkspaceService.js';
 import type { TreeModelsService } from '../../models/index.js';
+
+const answered = (res: Response, outcome: { ok: true; value: unknown } | { ok: false; status: number; error: string }): Response =>
+  (outcome.ok ? res.json(outcome.value) : res.status(outcome.status).json({ error: outcome.error }));
 
 export interface TreesRouterDeps {
   db: Database;
@@ -96,21 +99,17 @@ export function treesRouter(deps: TreesRouterDeps): Router {
   }));
 
   router.get('/:id/run', asyncRoute(async (req, res) => {
-    const outcome = await runs.status(userOf(req).id, idOf(req));
-    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
-    res.json(outcome.value);
+    const reached = await reachIn(db.projects, req, { tree: idOf(req) }, 'see', 'Tree not found');
+    if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
+    answered(res, await runs.status(reached.ownerId, idOf(req)));
   }));
 
   router.get('/:id/models', asyncRoute(async (req, res) => {
-    const outcome = await deps.models.view(userOf(req).id, idOf(req));
-    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
-    res.json(outcome.value);
+    answered(res, await deps.models.view(userOf(req).id, idOf(req)));
   }));
 
   router.put('/:id/models', asyncRoute(async (req, res) => {
-    const outcome = await deps.models.set(userOf(req).id, idOf(req), req.body);
-    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
-    res.json(outcome.value);
+    answered(res, await deps.models.set(userOf(req).id, idOf(req), req.body));
   }));
 
   const worked = (req: Request) => reachIn(db.projects, req, { tree: idOf(req) }, 'work', 'Tree not found');
@@ -118,9 +117,7 @@ export function treesRouter(deps: TreesRouterDeps): Router {
   router.put('/:id/order', asyncRoute(async (req, res) => {
     const reached = await worked(req);
     if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
-    const outcome = await deps.order.orderFeatures(reached.ownerId, idOf(req), fieldsOf(req.body).branchIds);
-    if (!outcome.ok) return res.status(outcome.status).json({ error: outcome.error });
-    res.json(outcome.value);
+    answered(res, await deps.order.orderFeatures(reached.ownerId, idOf(req), fieldsOf(req.body).branchIds));
   }));
 
   const runAction = (act: 'run' | 'stop') => asyncRoute(async (req, res) => {

@@ -267,9 +267,26 @@ async function main(): Promise<void> {
       }, either(settled(owners), settled(watching)));
       const sessionAfter = (await watching.page.context().cookies(KOALA)).find((cookie) => cookie.name.endsWith('koala_sid'))?.value;
       assert.equal(sessionAfter, sessionBefore, 'they were signed in to the Koala again to hold their new role');
+
+      const db = await devKoalaDatabase();
+      await db.init();
+      const at = new Date().toISOString();
+      const board = { tree: `${id}-board`, branch: `${id}-board-feature`, leaf: `${id}-board-story` };
+      try {
+        await db.projects.saveTree({ id: board.tree, ownerId: owner.id, name: 'Board', type: 'api-service', projectIds: [id], createdAt: at, updatedAt: at });
+        await db.projects.saveBranch({ id: board.branch, ownerId: owner.id, treeId: board.tree, title: 'A feature', createdAt: at, updatedAt: at });
+        await db.projects.saveLeaf({ id: board.leaf, ownerId: owner.id, branchId: board.branch, title: 'A ready story', status: 'pending', createdAt: at, updatedAt: at });
+        await watching.page.goto(`${devKoalaPage}/#/projects/project/${id}`);
+        await seen(watching, 'the board offering a Builder to work the ready story', watching.page.getByTestId('project-strip').getByRole('button', { name: /Work them/ }), settled(watching));
+      } finally {
+        await db.projects.deleteLeaf(board.leaf);
+        await db.projects.deleteBranch(board.branch);
+        await db.projects.deleteTree(board.tree);
+        await db.close();
+      }
       nothingWentWrong(owners, 'giving them a role');
       nothingWentWrong(watching, 'being given a role');
-      console.log('  Builder made and given; their open session may build, in the same session');
+      console.log('  Builder (write, ask Koala, work the board, see builds, build) made and given; their open session may build, in the same session, and their board offers to work its ready story');
     });
 
     steps.dependent('second-project','added to a second project while signed in, they see it on the Koala page they have open, with no new sign-in', async () => {

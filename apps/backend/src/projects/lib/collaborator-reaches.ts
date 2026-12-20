@@ -18,6 +18,7 @@ export const COLLABORATOR_REACHES: readonly Reachable[] = [
   { method: 'GET', path: '/trees' },
   { method: 'GET', path: '/branches' },
   { method: 'GET', path: '/leaves' },
+  { method: 'GET', path: '/trees/:id/run' },
   { method: 'POST', path: '/trees/:id/run' },
   { method: 'POST', path: '/trees/:id/run/stop' },
   { method: 'PUT', path: '/trees/:id/order' },
