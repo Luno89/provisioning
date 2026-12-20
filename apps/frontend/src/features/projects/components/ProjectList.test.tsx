@@ -1,9 +1,11 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, it, expect, vi } from 'vitest'
 import { ProjectList } from './ProjectList.js'
 import * as groveApi from '../api/grove.js'
 import * as projectsApi from '../api/projects.js'
+import * as machinesApi from '../../machines/api.js'
+import { useShellStore } from '../../platform'
 vi.mock('./Strip/ProjectPulse.js', () => ({ ProjectPulse: ({ treeId, projectId }: { treeId?: string; projectId?: string }) => <span data-testid="project-pulse">{treeId ?? ''}{projectId ?? ''}</span> }))
 
 vi.mock('../api/grove.js', async (importOriginal) => ({
@@ -13,6 +15,10 @@ vi.mock('../api/grove.js', async (importOriginal) => ({
 vi.mock('../api/projects.js', async (importOriginal) => ({
   ...(await importOriginal<typeof projectsApi>()),
   listProjects: vi.fn(),
+}))
+vi.mock('../../machines/api.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof machinesApi>()),
+  listLocalAgentDevices: vi.fn(async () => []),
 }))
 
 function renderList(handlers: Partial<Parameters<typeof ProjectList>[0]> = {}) {
@@ -69,6 +75,43 @@ describe('ProjectList', () => {
     renderList()
 
     await waitFor(() => expect(screen.getByText('No projects yet')).toBeInTheDocument())
+  })
+
+  it('says the Koala could not read the projects instead of saying there are none, and lists them once it answers again', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+      .mockResolvedValue([{ id: 'p1', name: 'standalone', giteaOwner: 'acme', giteaRepo: 'standalone' }])
+
+    renderList()
+
+    const failure = await screen.findByRole('alert')
+    expect(failure).toHaveTextContent('Koala could not read its projects: Request failed with status code 500')
+    expect(screen.queryByText('No projects yet')).toBeNull()
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('standalone')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says the Koala could not read the trees instead of listing the projects as if there were none', async () => {
+    vi.mocked(groveApi.listTrees).mockRejectedValueOnce(new Error('Request failed with status code 503'))
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([])
+
+    renderList()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its trees: Request failed with status code 503')
+    expect(screen.queryByText('No projects yet')).toBeNull()
+  })
+
+  it('says the Koala could not read the machines to whoever sees them, and still lists the projects', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'standalone', giteaOwner: 'acme', giteaRepo: 'standalone' }])
+    vi.mocked(machinesApi.listLocalAgentDevices).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
+
+    renderList()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its machines: Request failed with status code 500')
+    expect(screen.getByText('standalone')).toBeInTheDocument()
   })
 
   it('calls onNewTree / onNewProject from the header buttons', () => {

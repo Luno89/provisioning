@@ -4,6 +4,8 @@ import { Plus, Loader2, X } from 'lucide-react';
 import { listTreeTypes, createTree, groveKeys } from '../api/grove';
 import { Becomes } from './TreeTypes/Becomes';
 import type { TreeType } from '../types/grove.js';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
 export default function NewTreeDialog({ onClose, onCreated }: {
   onClose: () => void;
@@ -13,11 +15,13 @@ export default function NewTreeDialog({ onClose, onCreated }: {
   const [pickedType, setPickedType] = useState('');
   const [pickedVersion, setPickedVersion] = useState<string | undefined>(undefined);
 
-  const { data: types = [] } = useQuery<TreeType[]>({
+  const typesRead = useQuery<TreeType[]>({
     queryKey: groveKeys.treeTypes(),
     queryFn: listTreeTypes,
     staleTime: Infinity,
   });
+  const types = typesRead.data ?? [];
+  const typesUnread = unreadOf({ 'tree types': typesRead });
 
   const create = useMutation({
     mutationFn: (body: { name: string; type: string; goal: string; version?: string }) => createTree<{ id: string }>(body),
@@ -67,6 +71,7 @@ export default function NewTreeDialog({ onClose, onCreated }: {
             <label className="text-[11px] font-black uppercase tracking-widest text-slate-500 mb-2 block">
               Type — decides how the work is checked
             </label>
+            {typesUnread && <ReadFailed unread={typesUnread} />}
             <div className="grid gap-2 sm:grid-cols-2">
               {types.map((t) => (
                 <button
