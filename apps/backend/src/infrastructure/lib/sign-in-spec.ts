@@ -34,6 +34,16 @@ export interface AppRoles {
   values: Readonly<Record<string, string | readonly string[]>>;
 }
 
+export interface AccountCommand {
+  container: string;
+  command: readonly string[];
+}
+
+export interface AppAccounts {
+  endSessions: AccountCommand | 'edge';
+  disable: AccountCommand | 'none';
+}
+
 export interface LogoutConfig {
   frontChannelPath?: string | undefined;
   backChannelPath?: string | undefined;
@@ -41,7 +51,7 @@ export interface LogoutConfig {
 }
 
 export type AppSignIn =
-  | { method: 'oidc'; oidc: OidcNeeds; delivery: readonly Delivery[]; appRoles: AppRoles; logout?: LogoutConfig | undefined; addressInConfig: boolean }
+  | { method: 'oidc'; oidc: OidcNeeds; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; logout?: LogoutConfig | undefined; addressInConfig: boolean }
   | { method: 'own-login'; why: string }
   | { method: 'edge-only' }
   | { method: 'not-http' };
@@ -219,6 +229,10 @@ const ODOO_SIGN_IN: AppSignIn = {
     { kind: 'exec', container: 'odoo', command: ['koala-sign-in-setup'] },
   ],
   appRoles: { claim: 'koala_role', normal: 'user', admin: 'admin', values: { user: 'user', admin: 'admin' } },
+  accounts: {
+    endSessions: { container: 'odoo', command: ['koala-account', 'end-sessions'] },
+    disable: { container: 'odoo', command: ['koala-account', 'disable'] },
+  },
   addressInConfig: true,
 };
 
@@ -300,7 +314,11 @@ export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean
     for (const step of signIn.delivery) {
       if (step.kind === 'exec') problems.push('custom app specs cannot run exec sign-in steps');
     }
+    if (signIn.accounts && (typeof signIn.accounts.endSessions === 'object' || typeof signIn.accounts.disable === 'object')) {
+      problems.push('custom app specs cannot run commands to end sessions or disable accounts');
+    }
   }
+  if (!signIn.accounts) problems.push('oidc sign-in must say how a person\'s sessions end and how their account is disabled (accounts)');
   const roles = signIn.appRoles;
   if (RESERVED_OIDC_CLAIMS.has(roles.claim)) problems.push(`the role claim "${roles.claim}" is reserved and cannot be overridden`);
   for (const [kind, role] of [['normal', roles.normal], ['admin', roles.admin]] as const) {

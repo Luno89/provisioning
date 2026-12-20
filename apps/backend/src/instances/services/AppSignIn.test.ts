@@ -138,6 +138,32 @@ describe('AppSignIn', () => {
   });
 });
 
+describe('what a narrowing of someone\'s access does in the apps they could sign in to', () => {
+  it('runs the app\'s own commands for that person on each app it touches, by the app\'s description, and none on an app being removed', async () => {
+    const { service } = await setupSignIn([
+      dep({ id: 'shop', gitappProjectId: 'p1' }),
+      dep({ id: 'other-project', name: 'other', gitappProjectId: 'p2' }),
+      dep({ id: 'going', name: 'going', gitappProjectId: 'p1', status: 'destroying' }),
+      dep({ id: 'models', name: 'models', appType: 'vllm', gitappProjectId: 'p1' }),
+    ]);
+    const ran: string[] = [];
+    await service.revoked({ personId: 'cy', because: 'removed-from-project', projectId: 'p1', at: '2026-12-20T09:00:00.000Z' }, async (app, container, command) => {
+      ran.push(`${app.id} ${container} ${command.join(' ')}`);
+    });
+    expect(ran).toEqual(['shop odoo koala-account disable cy', 'shop odoo koala-account end-sessions cy']);
+  });
+
+  it('carries on through every app when one cannot be reached, then fails naming each that could not be', async () => {
+    const { service } = await setupSignIn([dep({ id: 'shop' }), dep({ id: 'books', name: 'books' })]);
+    const ran: string[] = [];
+    await expect(service.revoked({ personId: 'cy', because: 'signed-out-everywhere', at: '2026-12-20T09:00:00.000Z' }, async (app, _container, command) => {
+      if (app.id === 'shop') throw new Error('its cluster did not answer');
+      ran.push(`${app.id} ${command.join(' ')}`);
+    })).rejects.toThrow('shop: its cluster did not answer');
+    expect(ran).toEqual(['books koala-account end-sessions cy']);
+  });
+});
+
 describe('signing a person in to the project a release brings up', () => {
   const project = (over: Partial<DeploymentMetadata> = {}) => dep({ id: 'dep-p', appType: 'odoo-project', gitappProjectId: 'p1', ...over });
 

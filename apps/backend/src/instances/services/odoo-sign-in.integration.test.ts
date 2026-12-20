@@ -55,6 +55,8 @@ const DB_PASSWORD = `pg-${randomUUID()}`;
 const ADMIN_PASSWORD = `admin-${randomUUID()}`;
 let setupCommand: readonly string[] = [];
 let clientSecret = '';
+let appSignIn!: AppSignIn;
+let rootDb!: ReturnType<typeof memoryDatabase>;
 
 function cookieJar() {
   const cookies = new Map<string, string>();
@@ -88,6 +90,7 @@ beforeAll(async () => {
   filestoreVolume = `koala-odoo-filestore-${suffix}`;
 
   const db = memoryDatabase();
+  rootDb = db;
   await db.accounts.saveUser(OWNER);
   await db.accounts.saveUser(COLLABORATOR);
   await db.accounts.saveUser(STRANGER);
@@ -138,7 +141,7 @@ beforeAll(async () => {
   };
   await db.infrastructure.saveDeployment(dep);
 
-  const appSignIn = new AppSignIn({
+  appSignIn = new AppSignIn({
     db,
     rootUrl,
     dataKey,
@@ -378,7 +381,29 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     expect(dbDump).not.toContain(clientSecret);
   }, 60_000);
 
-  const signInToOdoo = async (who: string): Promise<{ session: { uid?: number; username?: string; is_admin?: boolean; is_system?: boolean } } | { landed: string }> => {
+  type OdooSession = { uid?: number | false | null; username?: string; is_admin?: boolean; is_system?: boolean };
+  const sessionHeld = async (cookie: string): Promise<OdooSession> => {
+    const info = await fetch(`http://odoo.localhost:${odooPort}/web/session/get_session_info`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: {} }),
+    });
+    const body = (await info.json()) as { result?: OdooSession; error?: { data?: { name?: string } } };
+    return body.result ?? { uid: false, username: body.error?.data?.name ?? 'refused' };
+  };
+  const odooAccount = async (login: string): Promise<string> => {
+    const { stdout } = await execFileAsync('docker', [
+      'exec', '-e', `PGPASSWORD=${DB_PASSWORD}`, pgContainerName, 'psql', '-h', '127.0.0.1', '-p', String(pgPort), '-U', 'odoo', '-d', 'odoo',
+      '-tAc', `SELECT active FROM res_users WHERE login = '${login}'`,
+    ]);
+    return stdout.trim();
+  };
+  const inOdooContainer = async (_app: unknown, container: string, command: readonly string[]): Promise<void> => {
+    if (container !== 'odoo') throw new Error(`Odoo's description named the container ${container}, which this Odoo does not have`);
+    await execFileAsync('docker', ['exec', odooContainerName, ...command]);
+  };
+
+  const signInToOdoo = async (who: string): Promise<{ session: OdooSession; cookie: string } | { landed: string }> => {
     signingIn = who;
     const odooJar = cookieJar();
     const rootJar = cookieJar();
@@ -395,23 +420,34 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     };
     const landed = await follow(`${odooBase}/web/login`);
     if (landed.includes('oauth_error')) return { landed };
-    const info = await fetch(`${odooBase}/web/session/get_session_info`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', cookie: odooJar.header() },
-      body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: {} }),
-    });
-    return { session: ((await info.json()) as { result: { uid?: number; username?: string; is_admin?: boolean; is_system?: boolean } }).result };
+    return { session: await sessionHeld(odooJar.header()), cookie: odooJar.header() };
   };
 
   it('makes someone on the Odoo\'s project an account of their own the first time they sign in through root, an admin by default, and finds the same account the next time', async () => {
     await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
     const first = await signInToOdoo(COLLABORATOR.id);
-    expect(first).toEqual({ session: expect.objectContaining({ username: COLLABORATOR.email, is_admin: true, is_system: true }) as unknown });
+    expect(first).toMatchObject({ session: { username: COLLABORATOR.email, is_admin: true, is_system: true } });
     if (!('session' in first)) return;
     expect(first.session.uid).not.toBe(2);
-    expect(await signInToOdoo(COLLABORATOR.id)).toEqual({ session: expect.objectContaining({ uid: first.session.uid, username: COLLABORATOR.email }) as unknown });
-    expect(await signInToOdoo(OWNER.id)).toEqual({ session: expect.objectContaining({ uid: 2, username: OWNER.email, is_system: true }) as unknown });
+    expect(await signInToOdoo(COLLABORATOR.id)).toMatchObject({ session: { uid: first.session.uid, username: COLLABORATOR.email } });
+    expect(await signInToOdoo(OWNER.id)).toMatchObject({ session: { uid: 2, username: OWNER.email, is_system: true } });
   }, 120_000);
+
+  it('ends someone\'s open Odoo session when they sign out everywhere, by the command Odoo\'s description names, and keeps their account for their next sign-in', async () => {
+    await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
+    const held = await signInToOdoo(COLLABORATOR.id);
+    if (!('cookie' in held)) throw new Error(`the collaborator could not sign in: ${held.landed}`);
+    const owners = await signInToOdoo(OWNER.id);
+    if (!('cookie' in owners)) throw new Error(`the owner could not sign in: ${owners.landed}`);
+    expect(await sessionHeld(held.cookie)).toMatchObject({ uid: held.session.uid });
+
+    await appSignIn.revoked({ personId: COLLABORATOR.id, because: 'signed-out-everywhere', at: new Date().toISOString() }, inOdooContainer);
+
+    expect((await sessionHeld(held.cookie)).uid).toBeFalsy();
+    expect(await sessionHeld(owners.cookie)).toMatchObject({ uid: 2 });
+    expect(await odooAccount(COLLABORATOR.email)).toBe('t');
+    expect(await signInToOdoo(COLLABORATOR.id)).toMatchObject({ session: { uid: held.session.uid, is_system: true } });
+  }, 180_000);
 
   it('makes no account for someone the Odoo is not shared with: root refuses them and Odoo says the sign-in failed', async () => {
     await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
@@ -422,4 +458,18 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     ]);
     expect(stdout.trim()).toBe('0');
   }, 60_000);
+
+  it('removed from the project, someone\'s open Odoo session ends at once, their account is disabled with its data kept, and root no longer signs them in', async () => {
+    await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
+    const held = await signInToOdoo(COLLABORATOR.id);
+    if (!('cookie' in held)) throw new Error(`the collaborator could not sign in: ${held.landed}`);
+    expect(await rootDb.accounts.removeProjectMember('inst-proof', PROJECT, COLLABORATOR.id)).toBe(true);
+
+    await appSignIn.revoked({ personId: COLLABORATOR.id, because: 'removed-from-project', projectId: PROJECT, at: new Date().toISOString() }, inOdooContainer);
+
+    expect((await sessionHeld(held.cookie)).uid).toBeFalsy();
+    expect(await odooAccount(COLLABORATOR.email)).toBe('f');
+    expect(await signInToOdoo(COLLABORATOR.id)).toEqual({ landed: expect.stringContaining('oauth_error') as unknown });
+    expect(await signInToOdoo(OWNER.id)).toMatchObject({ session: { uid: 2, is_system: true } });
+  }, 180_000);
 });

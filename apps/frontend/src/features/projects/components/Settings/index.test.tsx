@@ -75,6 +75,16 @@ describe('a tree\'s settings', () => {
     expect(await screen.findByLabelText("How this project's builds are released")).toBeInTheDocument()
   })
 
+  it('says the Koala could not read the projects rather than that there is nothing here', async () => {
+    vi.mocked(projectsApi.listProjects).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    renderIt({ projectId: 'p1' })
+    const failure = await screen.findByRole('alert')
+    expect(failure).toHaveTextContent('Koala could not read its projects: Request failed with status code 500')
+    expect(screen.queryByText('There is nothing here: it may have been deleted.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Delete the project')).toBeInTheDocument()
+  })
+
   it('shows only the project\'s settings for a project with no tree', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([])
     renderIt({ projectId: 'p1' })

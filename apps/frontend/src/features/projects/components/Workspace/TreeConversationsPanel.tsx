@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query'
 import { MessageSquare, Plus } from 'lucide-react'
 import { chatPackKeys, listChatConversations, type ConversationBinding } from '../../../engine'
 import type { SelectedEntity } from './shared.js'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export function TreeConversationsPanel({
   binding, selected, onSelect, onNew, creating,
@@ -12,18 +14,20 @@ export function TreeConversationsPanel({
   onNew?: (() => void) | undefined
   creating?: boolean
 }) {
-  const { data: conversations = [] } = useQuery({
+  const conversationsRead = useQuery({
     queryKey: chatPackKeys.conversations(),
     queryFn: listChatConversations,
     refetchInterval: 15_000,
   })
-  const mine = conversations.filter((conversation) => conversation.kind !== 'channel' && conversation.kind !== 'item' && (binding.treeId
+  const unread = unreadOf({ conversations: conversationsRead })
+  const mine = (conversationsRead.data ?? []).filter((conversation) => conversation.kind !== 'channel' && conversation.kind !== 'item' && (binding.treeId
     ? conversation.treeId === binding.treeId
     : Boolean(binding.projectId) && conversation.projectId === binding.projectId))
 
   return (
     <div className="p-2" data-testid="tree-conversations">
-      {mine.length === 0 && <div className="px-1 py-1 text-[12px] text-slate-500">No conversations here yet.</div>}
+      {unread && <ReadFailed unread={unread} className="px-1 py-1" />}
+      {conversationsRead.isSuccess && mine.length === 0 && <div className="px-1 py-1 text-[12px] text-slate-500">No conversations here yet.</div>}
       {mine.map((conversation) => {
         const isSelected = selected.kind === 'conversation' && selected.id === conversation.id
         return (

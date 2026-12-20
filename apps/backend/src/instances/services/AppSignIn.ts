@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { decryptValue, looksEncrypted, type Database, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
+import { decryptValue, looksEncrypted, REVOKED_SAID, type AccessRevoked, type Database, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
+import { accountWorkFor, type AppWithAccounts } from '../lib/app-accounts.js';
 import {
   builtInSignInOf, renderSignInBundle, validateAppSignIn,
   type AppSignIn as AppSignInSpec, type SignInBundle, type SignInValues,
@@ -18,6 +19,8 @@ export interface AppSignInDeps {
 export type ProjectSignInReady =
   | { secret: Record<string, unknown>; checksum: string; commands: readonly (readonly string[])[] }
   | { waiting: string };
+
+export type AppExec = (dep: DeploymentMetadata, container: string, command: readonly string[]) => Promise<void>;
 
 export const NO_ADDRESS_YET = 'sign-in through Koala is set up once the project has an address';
 export const APP_NO_ADDRESS_YET = 'sign-in through Koala is set up once the app has an address';
@@ -171,6 +174,23 @@ export class AppSignIn {
     exec: (container: string, command: readonly string[]) => Promise<void>,
   ): Promise<void> {
     for (const step of bundle.afterReady) await exec(step.container, step.command);
+  }
+
+  async revoked(event: AccessRevoked, exec: AppExec): Promise<void> {
+    const apps: Array<AppWithAccounts & { dep: DeploymentMetadata }> = [];
+    for (const dep of await this.deps.db.infrastructure.getDeployments()) {
+      if (dep.status === 'destroying') continue;
+      const spec = await this.specOf(dep);
+      if (spec?.method === 'oidc') apps.push({ id: dep.id, ownerId: dep.ownerId, gitappProjectId: dep.gitappProjectId, accounts: spec.accounts, dep });
+    }
+    const failed: string[] = [];
+    for (const work of accountWorkFor(event, apps)) {
+      const app = apps.find((entry) => entry.id === work.deploymentId)!;
+      await exec(app.dep, work.container, work.command).catch((err: unknown) => {
+        failed.push(`${app.dep.name}: ${(err as Error).message}`);
+      });
+    }
+    if (failed.length > 0) throw new Error(`${REVOKED_SAID[event.because]}, yet their accounts could not be reached in every app: ${failed.join('; ')}`);
   }
 
   private async projectDeployment(ownerId: string, projectId: string): Promise<DeploymentMetadata> {

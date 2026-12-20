@@ -51,12 +51,22 @@ describe('built-in app sign-in descriptions', () => {
     expect(appRoleClaims('vllm', 'admin')).toBeUndefined();
   });
 
+  it('has Odoo end a person\'s sessions and disable their account by a command in its own container, the account kept', () => {
+    const odoo = BUILT_IN_APP_SIGN_IN.odoo;
+    expect(odoo).toMatchObject({ accounts: {
+      endSessions: { container: 'odoo', command: ['koala-account', 'end-sessions'] },
+      disable: { container: 'odoo', command: ['koala-account', 'disable'] },
+    } });
+    expect(BUILT_IN_APP_SIGN_IN['odoo-project']).toEqual(odoo);
+  });
+
   it('refuses custom specs that claim a PKCE exemption, a reserved claim for roles, roles they do not give a value, or exec steps', () => {
     const bad: AppSignIn = {
       method: 'oidc',
       oidc: { redirectPaths: ['/cb'], pkce: { unsupported: 'no' }, tokenAuth: 'client_secret_post', scopes: ['openid'] },
       delivery: [{ kind: 'exec', container: 'app', command: ['setup'] }],
       appRoles: { claim: 'sub', normal: 'reader', admin: 'boss', values: { reader: 'reader' } },
+      accounts: { endSessions: { container: 'app', command: ['logout'] }, disable: { container: 'app', command: ['lock'] } },
       addressInConfig: false,
     };
     const problems = validateAppSignIn(bad, { builtIn: false });
@@ -65,6 +75,14 @@ describe('built-in app sign-in descriptions', () => {
     expect(problems).toContain('custom app specs cannot run exec sign-in steps');
     expect(problems).toContain('the role claim "sub" is reserved and cannot be overridden');
     expect(problems).toContain('the admin role "boss" has no value for its claim');
+    expect(problems).toContain('custom app specs cannot run commands to end sessions or disable accounts');
+  });
+
+  it('refuses a spec that does not say how a person\'s sessions there end and how their account is disabled', () => {
+    const { accounts: _accounts, ...unsaid } = BUILT_IN_APP_SIGN_IN.odoo as Extract<AppSignIn, { method: 'oidc' }>;
+    expect(validateAppSignIn(unsaid as unknown as AppSignIn, { builtIn: false })).toContain('oidc sign-in must say how a person\'s sessions end and how their account is disabled (accounts)');
+    const edgeOnly: AppSignIn = { ...unsaid, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: 'edge', disable: 'none' } };
+    expect(validateAppSignIn(edgeOnly, { builtIn: false })).toEqual([]);
   });
 });
 
@@ -91,6 +109,7 @@ describe('sign-in delivery adapters and bundle rendering', () => {
         { kind: 'file', path: '/etc/app/config.yaml', format: 'yaml', template: 'secret: {{KOALA_OIDC_CLIENT_SECRET}}\n', mode: 'seed' },
       ],
       appRoles: { claim: 'groups', normal: 'user', admin: 'admin', values: { user: ['user'], admin: ['admin'] } },
+      accounts: { endSessions: 'edge', disable: 'none' },
       addressInConfig: false,
     };
     const bundle = renderSignInBundle('demo', spec, VALUES);

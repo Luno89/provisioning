@@ -56,7 +56,7 @@ import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
-  reportHuggingFaceTo,
+  reportHuggingFaceTo, execInAppPods,
 } from './infrastructure/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
@@ -435,6 +435,10 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     : undefined;
   appOAuthClients = appSignInOfInstance?.clients;
   appSignIn = appSignInOfInstance?.signIn;
+  if (appSignInOfInstance) {
+    const inAppPods = execInAppPods(clusterService.access);
+    revocations.listen((event) => appSignInOfInstance.signIn.revoked(event, inAppPods));
+  }
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });

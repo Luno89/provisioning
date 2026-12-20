@@ -122,6 +122,18 @@ describe('NewProjectDialog — where leaves run', () => {
     expect(await screen.findByText(/no machines registered yet/i)).toBeInTheDocument();
   });
 
+  it('says the Koala could not read the machines instead of saying none are registered, and offers them once it answers again', async () => {
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue([machine()]);
+
+    renderDialog();
+
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('Koala could not read its machines: Request failed with status code 500');
+    expect(screen.queryByText(/no machines registered yet/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByRole('option', { name: 'My Laptop' })).toBeInTheDocument();
+  });
+
   it('calls onCreated with the new project id', async () => {
     vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([]);
     vi.mocked(projectsApi.createProject).mockResolvedValue({ id: 'p1' });

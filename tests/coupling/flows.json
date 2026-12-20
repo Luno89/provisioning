@@ -795,6 +795,12 @@
         ]
       },
       {
+        "title": "Their open session in each of the project's apps ends at once, and the account Koala made for them there is disabled with its data kept",
+        "entries": [
+          "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.revoked"
+        ]
+      },
+      {
         "title": "The People list no longer lists them or the invite",
         "entries": [
           "apps/frontend/src/features/projects/api/people.ts#listProjectPeople"
