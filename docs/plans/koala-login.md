@@ -738,11 +738,42 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
     which is also why `ownerClaimsForAppType` had never worked for an app that named claims.
   - Odoo makes the account at the first sign-in from the id_token's role claim and sets its groups at every sign-in (the
     `at-sign-in` capability of section 6c), in Koala's own addon. The owner stays bound to `base.user_admin` by the setup
-    script, so `KOALA_OWNER_*` stay. Not built here: `setRole`, `deprovision` and `endSessions` (a lowered role ends the
-    open session; a removal makes the account inactive), the id_token checked with a library (the pinned image has none),
-    and `AppSignIn.projectDeployment` through `projectApps`.
-  - The container test runs against the pinned image; the addon change reaches it only once the image is published from a
-    signed `image-odoo-…` tag and repinned.
+    script, so `KOALA_OWNER_*` stay.
+  - The description's `accounts` says how a person's sessions in the app end and how their account there is disabled:
+    a command in the app's own container (`AccountCommand`), or `edge` and `none` where the app has no way. Odoo's are
+    `koala-account end-sessions <subject>` and `koala-account disable <subject>`, a script in Koala's Odoo image that
+    calls the addon through `odoo shell`. Ending sessions deletes every session in Odoo's session store that belongs to
+    the person's account (Odoo's `res.device` log is written only at a session's first request after sign-in, so revoking
+    by it would miss a session that has made none). Disabling sets `active` false, the data kept; the next sign-in sets it
+    back. The Koala runs them through one path: a listener on its revocations (`AppSignIn.revoked`) works out what each
+    app gets (`accountWorkFor`), and runs the command in every running pod of the app that has the container
+    (`execInAppPods`, through `ClusterAccess`), so both slots of a project's release hear it. Removed from a project:
+    disabled and sessions ended in that project's apps. Account removed: the same in every app, but never the app owner's
+    own account. Signed out everywhere, or a password or two-factor change: sessions ended in every app. A project role
+    narrowed: nothing in the apps (project roles do not reach apps). An app that cannot be reached fails the revocation
+    with its name and why, so root keeps the logout token and delivers it again.
+  - `setRole` is not built, and needs no command for Odoo: the role comes from the claim at every sign-in, so a lowered
+    role is the role at the next sign-in plus ending the open session. Nothing lowers an app role before step 5's shares,
+    so the "lowered while signed in" line of the container test waits for step 5.
+  - The addon checks root's id_token with PyJWT (signature, issuer, audience, expiry, issued-at, subject; the nonce by
+    hand, which PyJWT does not know), pinned in `dependencies.pins.json` as kind `pypi` and installed by pip from
+    `docker/odoo/requirements.txt` with `--require-hashes`.
+  - `AppSignIn.projectDeployment` through `projectApps` is not built.
+  - The image change was built apart on `image/odoo-accounts` (`ecfb80d90`, `docker/odoo` folder `84ec12a2b2f4`) and
+    released the way every image of Koala's own is:
+    1. The signed tag `image-odoo-20.0-84ec12a2b2f4` (signed with `koala-release-2`) on that commit. The suffix is the
+       first 12 characters of `git rev-parse <commit>:docker/odoo`; the workflow refuses any other.
+    2. Pushing it ran the **Dependency image** workflow (`.github/workflows/dependency-image.yml`), which checked the
+       signature, built `docker/odoo`, published `ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4` at
+       `sha256:d4f8d483a2d849bbda8d82be77d520c9ddf3a179127f50f9aefa9f14f977f368`, attested it, and printed that digest under
+       "What to pin".
+    3. The `ghcr.io/luno89/nowrinkles/odoo` pin in `dependencies.pins.json` names that version and digest, and
+       `npm run pins:write` wrote them into `packages/cdktf-infra/constructs/odoo-native.ts` and
+       `apps/backend/src/projects/lib/project-templates.ts`.
+    4. Against that pinned image, pulled by digest, `odoo-sign-in.integration.test.ts` passes all 7, and `pins.test.ts`
+       passes. The soak's `collaborators-live`, whose `lands-in-odoo` step runs on it, is next.
+  - The image refuses a sign-in whose id_token names no `koala_role`, so it is pinned together with the root side that
+    sends one, never ahead of it.
   - `deployment.see` and the sockets' deployment rooms stay the owner's: an app share lets someone into the app, not its
     logs and status on the Koala.
 
