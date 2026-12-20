@@ -3,6 +3,8 @@ import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, ExternalLink, KeyRound, Loader2, Server, XCircle } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { safeHref } from '../../../shared/lib/safe-href'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { useCan } from '../../platform'
 import { Section } from '../../monitoring'
 import { getVpsCatalog, vpsKeys, type VpsOffer } from '../api/vps-catalog'
@@ -115,8 +117,10 @@ export function OrderDetail({ id }: { id: string }) {
   const order = useServerOrder(id)
   const cancel = useCancelServerOrder()
   if (order.isPending) return <div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading the order…</div>
-  if (order.isError) return <p className="text-[12px] text-rose-300">{errorMessage(order.error)}</p>
+  const unread = unreadOf({ 'server order': order })
+  if (unread) return <ReadFailed unread={unread} />
   const current = order.data
+  if (!current) return null
   const following = FOLLOWED.includes(current.state)
   return (
     <div className="space-y-3 rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)]/40 p-4" data-testid="server-order">
@@ -236,6 +240,10 @@ export function HostKoala() {
   const zones = useZoneChecks(useDebounce([domain, ingressDomain].filter(Boolean), 500))
   const dnsProviders = useDnsProviders()
   const signInProviders = useRootSignInProviders(useDebounce(domain, 500))
+  const ordersUnread = unreadOf({ 'server orders': orders })
+  const plansUnread = unreadOf({ 'OVHcloud plans': plans })
+  const signInUnread = unreadOf({ 'sign-in providers': signInProviders })
+  const zonesUnread = unreadOf({ 'domains\' DNS': zones }) ?? ((zones.data ?? []).length > 0 ? unreadOf({ 'DNS providers': dnsProviders }) : undefined)
   const [signIn, setSignIn] = useState<SignInValues>({})
   const chosenSignIn = signInAsks(signIn)
 
@@ -290,6 +298,7 @@ export function HostKoala() {
                   <option value="">{plans.isPending ? 'Reading OVHcloud\'s prices…' : 'Pick a plan'}</option>
                   {offers.map((offer) => <option key={offer.id} value={offer.id}>{offer.label} · {offer.vcpu} vCPU · {offer.ramGb} GB · {offer.diskGb} GB · {money(offer.priceMonthly, offer.currency)}/mo</option>)}
                 </select>
+                {plansUnread && <ReadFailed unread={plansUnread} />}
               </label>
               <label className="space-y-1 text-[11px] text-slate-400">Datacenter
                 <select id="host-koala-datacenter" className={field} value={datacenter} onChange={(event) => setDatacenter(event.target.value)} disabled={!plan}>
@@ -304,7 +313,8 @@ export function HostKoala() {
               <label className="space-y-1 text-[11px] text-slate-400">People's domain (a different registered domain)
                 <input id="host-koala-ingress" className={field} value={ingressDomain} onChange={(event) => setIngressDomain(event.target.value)} placeholder="nowrinkles.app" />
               </label>
-              {(zones.data ?? []).length > 0 && (
+              {zonesUnread && <ReadFailed unread={zonesUnread} className="sm:col-span-2" />}
+              {!zonesUnread && (zones.data ?? []).length > 0 && (
                 <div className="space-y-1 sm:col-span-2">
                   {(zones.data ?? []).map((zone) => (
                     <ZoneLine key={zone.zone} zone={zone} providers={dnsProviders.data ?? []}
@@ -321,8 +331,8 @@ export function HostKoala() {
                 <p className="text-[11px] text-slate-400">
                   People can always sign in with a password. To also offer a provider, register root with it and give its keys here; they are sealed on the order, shown nowhere again, and written into root's .env when it is installed.
                 </p>
-                {signInProviders.isError
-                  ? <p className="text-[11px] text-rose-300">{errorMessage(signInProviders.error)}</p>
+                {signInUnread
+                  ? <ReadFailed unread={signInUnread} />
                   : <SignInChoices providers={signInProviders.data ?? []} values={signIn} onValue={(id, key, value) => setSignIn((values) => withValue(values, id, key, value))} />}
               </div>
               <div className="flex items-center gap-3 sm:col-span-2">
@@ -344,7 +354,7 @@ export function HostKoala() {
 
         <Section title="Root's servers">
           {orders.isPending ? <p className="text-[12px] text-slate-400">Reading…</p>
-            : orders.isError ? <p className="text-[12px] text-rose-300">{errorMessage(orders.error)}</p>
+            : ordersUnread ? <ReadFailed unread={ordersUnread} />
             : (orders.data ?? []).filter((order) => order.state !== 'quoted').length === 0 ? <p className="text-[12px] text-slate-500">None yet.</p>
             : (
               <ul className="space-y-1.5">

@@ -5,6 +5,7 @@ import CloudAccounts from './CloudAccounts';
 import { PROVIDERS } from '../lib/credential-providers';
 import * as credentialsApi from '../api/credentials';
 import type { ProviderStatus } from '../types/credentials';
+import { saysItCouldNotRead } from '../../../test/read-failed';
 
 vi.mock('../api/credentials', async (importOriginal) => ({
   ...(await importOriginal<typeof credentialsApi>()),
@@ -37,6 +38,24 @@ beforeEach(() => {
   listDnsProviders.mockResolvedValue([PORKBUN]);
   vi.clearAllMocks();
   getDriveStatus.mockResolvedValue({});
+});
+
+describe('CloudAccounts when Koala cannot read them', () => {
+  it('says it could not read the accounts rather than showing every provider unconnected, and shows them once Try again reads them', async () => {
+    listDnsProviders.mockResolvedValue([PORKBUN]);
+    listProviders.mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue(providers({ provider: 'huggingface', label: 'Hugging Face', configured: true }));
+    renderScreen();
+    expect(await screen.findByRole('alert')).toBeInTheDocument();
+    expect(screen.queryByText('Hugging Face')).toBeNull();
+    await saysItCouldNotRead('cloud accounts', 'Request failed with status code 500', () => screen.findByText('Hugging Face'));
+  });
+
+  it('says it could not read the DNS providers rather than leaving them out, and shows them once Try again reads them', async () => {
+    listProviders.mockResolvedValue(providers());
+    listDnsProviders.mockRejectedValueOnce(new Error('Request failed with status code 503')).mockResolvedValue([PORKBUN]);
+    renderScreen();
+    await saysItCouldNotRead('DNS providers', 'Request failed with status code 503', () => screen.findByText('Porkbun DNS'));
+  });
 });
 
 describe('CloudAccounts', () => {

@@ -58,6 +58,13 @@ describe('what an app\'s page reads of it, only once it is opened', () => {
     expect(get).toHaveBeenCalledWith(`/deployments/${AWKWARD_SEGMENT}/${path}`)
   })
 
+  it('says its pods could not be read, naming no namespace it did not read, rather than that there are none', async () => {
+    get.mockRejectedValue(new Error('Request failed with status code 502'))
+    const { result } = renderHook(() => useDeploymentPods(AWKWARD_ID, true), { wrapper: withQueries() })
+    await vi.waitFor(() => expect(result.current.unread?.what).toBe('pods'))
+    expect(result.current.namespace).toBeUndefined()
+  })
+
   it('plans the resources only of a TabbyAPI app', async () => {
     const plan = { applicable: true, memoryLimit: '8Gi' }
     get.mockResolvedValue({ data: plan })
