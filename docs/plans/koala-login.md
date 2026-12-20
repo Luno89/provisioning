@@ -727,6 +727,24 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
     user, and the owner as admin; lowered while signed in, the member's open session ends and comes back as an internal user;
     removed, the account is inactive;
   - live: in `collaborators-live`, the collaborator lands in the project's Odoo as admin, and once removed is refused at the edge.
+- Built on `login/4-apps-by-share`, in part:
+  - Root learns which project an app is on from the Koala: the app's sign-in client carries the project, sent when the
+    client is made and on every sign-in sync after. So the app client does have a project, against "app clients need no
+    project" above: root keeps no record of a project's apps, and until step 5's shares exist this is how root knows them.
+    Root derives each project member's app share from it (the app's admin role), so a removal from the project ends the
+    share with no second record to keep in step.
+  - The description's role mapping is `appRoles` (the permissions lint keeps `.roles` for a person's stored roles). Root
+    puts the role claim in the id_token under the `profile` scope: a claim outside every scope never reached the id_token,
+    which is also why `ownerClaimsForAppType` had never worked for an app that named claims.
+  - Odoo makes the account at the first sign-in from the id_token's role claim and sets its groups at every sign-in (the
+    `at-sign-in` capability of section 6c), in Koala's own addon. The owner stays bound to `base.user_admin` by the setup
+    script, so `KOALA_OWNER_*` stay. Not built here: `setRole`, `deprovision` and `endSessions` (a lowered role ends the
+    open session; a removal makes the account inactive), the id_token checked with a library (the pinned image has none),
+    and `AppSignIn.projectDeployment` through `projectApps`.
+  - The container test runs against the pinned image; the addon change reaches it only once the image is published from a
+    signed `image-odoo-…` tag and repinned.
+  - `deployment.see` and the sockets' deployment rooms stay the owner's: an app share lets someone into the app, not its
+    logs and status on the Koala.
 
 **5. One People model, and the launcher.**
 - Changes:
