@@ -62,7 +62,7 @@ export { advisoryFor, batches, DEPENDENCY_SOURCES, dependencySourcesAt, idsFromB
 export type { DependencySources, OsvAdvisory, OsvQuery, Severity } from './lib/osv.js';
 export { ownedBy, withBuiltIns } from './lib/ownership.js';
 export type { PayloadBlobs } from './lib/payload-storage.js';
-export { allowed, asPerson, authorize, claimsOf, clusterResource, COLLABORATOR_ROLE, collaboratingOn, GRANTABLE_PROJECT_ACTIONS, holds, operatorsAmong, PERMISSIONS, principalOf, PROJECT_ACTIONS, projectActionsOf, projectResource, SESSION_PERMISSIONS, sessionPermissions, sessionView } from './lib/permissions.js';
+export { allowed, asPerson, authorize, claimsOf, clusterResource, COLLABORATOR_ROLE, collaboratingOn, GRANTABLE_PROJECT_ACTIONS, holds, operatorsAmong, PERMISSIONS, principalOf, PROJECT_ACTIONS, projectActionsOf, projectResource, rolesOn, SESSION_PERMISSIONS, sessionPermissions, sessionView } from './lib/permissions.js';
 export type { SessionProject } from './lib/permissions.js';
 export type { Actions, BearerSignIn, Claim, ClaimedUser, ClaimSettings, Decision, Principal, ProjectAction, ProjectResource, ProjectRole, Resource, SessionPermission, SessionPlace, SessionView } from './lib/permissions.js';
 export { claimSettingsFrom, holdsAccounts, roleFromEnv, servesTenants, signsInThroughRoot } from './lib/platform-role.js';

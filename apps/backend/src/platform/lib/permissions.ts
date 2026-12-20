@@ -92,6 +92,8 @@ export interface ProjectResource {
 export const projectResource = (project: { id: string; ownerId?: string | undefined; roles: readonly ProjectRole[] }): ProjectResource =>
   ({ kind: 'project', id: project.id, ownerId: project.ownerId, roles: project.roles });
 
+export const rolesOn = (project: { roles: readonly ProjectRole[] }): readonly ProjectRole[] => project.roles;
+
 export type Resource =
   | { kind: 'install'; ownerId?: string | undefined }
   | { kind: 'instance-settings' }

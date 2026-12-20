@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute, authorize, principalFrom, projectResource, type Database } from '../../platform/index.js';
+import { asyncRoute, authorize, fieldsOf, principalFrom, projectResource, rolesOn, type Database, type ProjectMetadata } from '../../platform/index.js';
+import { heldRoleProblem, removedRoles, rolesFrom, type RoleHolder } from '../lib/project-roles.js';
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 
 export interface ProjectPeopleRouterDeps {
@@ -36,6 +37,39 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
     }
     return { id: project.id, name: project.name, people };
   };
+
+  const changedProject = async (req: Request, res: Response): Promise<ProjectMetadata | undefined> => {
+    const project = (await deps.db.projects.getProjects()).find((held) => held.id === String(req.params.id ?? '') && !held.removal);
+    const decision = project ? authorize(principalFrom(req), 'change', projectResource(project)) : { allowed: false as const, status: 404, error: 'Project not found' };
+    if (!decision.allowed) {
+      res.status(decision.status).json({ error: decision.error });
+      return undefined;
+    }
+    return project;
+  };
+
+  router.get('/:id/roles', asyncRoute(async (req, res) => {
+    const project = await changedProject(req, res);
+    if (!project) return undefined;
+    return res.json({ roles: rolesOn(project) });
+  }));
+
+  router.put('/:id/roles', asyncRoute(async (req, res) => {
+    const project = await changedProject(req, res);
+    if (!project) return undefined;
+    const { roles: sent } = fieldsOf(req.body);
+    const asked = rolesFrom(sent);
+    if ('problem' in asked) return res.status(400).json({ error: asked.problem });
+    const before = rolesOn(project);
+    if (removedRoles(before, asked.value).length && deps.people) {
+      const listed = await deps.people.list<{ members: RoleHolder[] }>(project.id);
+      if (!listed.ok) return res.status(listed.status).json({ error: listed.error });
+      const held = heldRoleProblem(before, asked.value, listed.value.members);
+      if (held) return res.status(409).json({ error: held });
+    }
+    await deps.db.projects.saveProjectInfo({ id: project.id, roles: asked.value });
+    return res.json({ roles: asked.value });
+  }));
 
   router.get('/:id/people', asyncRoute(async (req, res) => {
     const project = await ownersProject(req, res);
