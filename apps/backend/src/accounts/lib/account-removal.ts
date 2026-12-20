@@ -107,7 +107,7 @@ export const ACCOUNT_DATA = {
     'scriptedRequests', 'storedFiles', 'turnLogs', 'workspaceDependencies', 'workspaceImages',
   ],
   byId: ['autoModeSettings', 'benchSettings', 'benchStates', 'extensionSettings', 'giteaAccounts', 'keeperSettings', 'memoryKeeping', 'notificationSettings'],
-  related: { memoryWatermarks: 'the keys of its conversations', pipelineRuns: 'its projects', oidcArtifacts: 'its sign-in grants, sessions and tokens at root', projectMembers: 'its memberships, and the memberships of its Koala\'s projects' },
+  related: { memoryWatermarks: 'the keys of its conversations', pipelineRuns: 'its projects', oidcArtifacts: 'its sign-in grants, sessions and tokens at root', shares: 'what is shared with it, and what its Koala shares with others', projectMembers: 'moved into shares once at startup, leaving nothing here to remove' },
   last: 'users',
   shared: ['dependencyChecks', 'dependencyFindings', 'dependencyStates', 'imageToolParsers', 'instanceReleases', 'inviteLimits', 'invites', 'logoutDeliveries', 'migrations', 'model_thinking_profiles', 'pendingSignUps', 'signInAttempts', 'temporal_payload_chunks'],
 } as const;

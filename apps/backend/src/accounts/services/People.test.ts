@@ -1,17 +1,27 @@
 import { describe, expect, it } from 'vitest';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { joinCodeIn as linkIn, peopleAtRoot } from '../testing/project-people.js';
+import { joinCodeIn as linkIn, peopleAtRoot } from '../testing/people.js';
 import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
+import type { AppOnKoala, People } from './People.js';
 
 const now = new Date('2026-12-18T12:00:00.000Z');
 const shop = { instanceId: 'inst-ann', ownerId: 'ann', projectId: 'p1', projectName: 'Shop' };
 
-async function setUp(mail: 'sends' | 'none' | 'fails' = 'sends') {
+const blog = { ...shop, projectId: 'p2', projectName: 'Blog' };
+
+async function setUp(mail: 'sends' | 'none' | 'fails' = 'sends', apps: AppOnKoala[] = []) {
   const db = memoryDatabase();
-  for (const user of [{ id: 'ann', email: 'ann@example.com' }, { id: 'bo', email: 'bo@example.com' }]) {
+  for (const user of [{ id: 'ann', email: 'ann@example.com' }, { id: 'bo', email: 'bo@example.com' }, { id: 'cy', email: 'cy@example.com' }, { id: 'dee', email: 'dee@example.com' }]) {
     await db.accounts.saveUser({ twoFactorEnabled: false, createdAt: 't', emailVerified: true, ...user });
   }
-  return { db, ...peopleAtRoot(db, { mail, now }) };
+  return { db, ...peopleAtRoot(db, { mail, now, apps: { 'inst-ann': apps } }) };
+}
+
+async function joined(people: People, sent: { message: { text: string } }[], project: typeof shop, personId: string): Promise<void> {
+  const invited = await people.invite({ ...project, email: `${personId}@example.com` });
+  if (!invited.ok) throw new Error(invited.error);
+  const outcome = await people.join(linkIn(sent.at(-1)!.message.text), { id: personId, email: `${personId}@example.com` });
+  if (!outcome.ok) throw new Error(outcome.error);
 }
 
 describe('inviting someone to a project', () => {
@@ -78,7 +88,7 @@ describe('joining a project', () => {
     expect(await people.invitation(code)).toEqual({ projectName: 'Shop', inviterEmail: 'ann@example.com', email: 'bo@example.com', state: 'open' });
     expect(await people.join(code, { id: 'bo', email: 'bo@example.com' })).toEqual({ ok: true, value: { instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop' } });
     expect(await people.invitation(code)).toMatchObject({ state: 'used' });
-    expect(await people.projectsOf('bo')).toMatchObject([{ instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann' }]);
+    expect(await people.sharesOf('bo')).toMatchObject([{ instanceId: 'inst-ann', to: { kind: 'project', id: 'p1', name: 'Shop' }, ownerId: 'ann' }]);
     expect((await people.peopleOf('inst-ann', 'p1')).members).toEqual([{ personId: 'bo', email: 'bo@example.com', joinedAt: now.toISOString() }]);
     expect(changes).toEqual([{ instanceId: 'inst-ann', projectId: 'p1', people: [] }, { instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] }]);
   });
@@ -125,8 +135,8 @@ describe('a person\'s role on a project', () => {
 
     const before = changes.length;
     expect(await people.setShare('inst-ann', 'p1', 'bo', { share: { as: 'builder', minus: ['work'] }, narrowed: true })).toMatchObject({ ok: true, value: { as: 'builder', minus: ['work'] } });
-    const narrowedMember = expect.objectContaining({ personId: 'bo', projectId: 'p1', minus: ['work'] }) as unknown;
-    expect(narrowed).toEqual([{ member: narrowedMember, at: now.toISOString() }]);
+    const narrowedShare = expect.objectContaining({ personId: 'bo', to: { kind: 'project', id: 'p1', name: 'Shop' }, minus: ['work'] }) as unknown;
+    expect(narrowed).toEqual([{ share: narrowedShare, at: now.toISOString() }]);
     expect(changes.length).toBe(before + 1);
     expect(await people.setShare('inst-ann', 'p1', 'cy', { share: {}, narrowed: false })).toEqual({ ok: false, status: 404, error: 'That person is not on this project' });
   });
@@ -139,8 +149,8 @@ describe('removing someone from a project', () => {
     await people.join(linkIn(sent[0]!.message.text), { id: 'bo', email: 'bo@example.com' });
     expect(await people.remove('inst-ann', 'p1', 'bo')).toEqual({ ok: true, value: {} });
     expect(changes.at(-1)).toEqual({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
-    expect(await people.projectsOf('bo')).toEqual([]);
-    expect(removed.map((entry) => entry.member.personId)).toEqual(['bo']);
+    expect(await people.sharesOf('bo')).toEqual([]);
+    expect(removed.map((entry) => entry.share.personId)).toEqual(['bo']);
     expect(sent.at(-1)).toEqual({ to: 'bo@example.com', message: { subject: 'You were removed from Shop on Koala', text: 'You are no longer a collaborator on the project "Shop" on Koala; it no longer opens for you.' } });
     expect(await people.remove('inst-ann', 'p1', 'bo')).toEqual({ ok: false, status: 404, error: 'That person is not on this project' });
   });
@@ -153,8 +163,72 @@ describe('removing someone from a project', () => {
     if (!waiting.ok) throw new Error('refused');
     expect(await people.projectDeleted('inst-ann', 'p1')).toEqual({ ok: true, value: { removed: 1 } });
     expect(changes.at(-1)).toEqual({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
-    expect(removed.map((entry) => entry.member.personId)).toEqual(['bo']);
+    expect(removed.map((entry) => entry.share.personId)).toEqual(['bo']);
     expect(sent.at(-1)).toMatchObject({ to: 'bo@example.com', message: { subject: 'Shop was deleted on Koala' } });
     expect(await people.peopleOf('inst-ann', 'p1')).toEqual({ members: [], invites: [] });
+  });
+
+  it('removes them from everything on that Koala at once, ending each share, telling them once, and leaves what they hold elsewhere', async () => {
+    const { people, sent, removed, changes } = await setUp();
+    await joined(people, sent, shop, 'bo');
+    await joined(people, sent, blog, 'bo');
+    await joined(people, sent, { ...shop, instanceId: 'inst-dee', ownerId: 'dee' }, 'bo');
+    expect(await people.removeEverywhere('inst-ann', 'bo')).toEqual({ ok: true, value: { removed: 2 } });
+    expect(removed.map((entry) => entry.share.to.id)).toEqual(['p1', 'p2']);
+    expect((await people.sharesOf('bo')).map((share) => share.instanceId)).toEqual(['inst-dee']);
+    expect(sent.at(-1)).toEqual({ to: 'bo@example.com', message: { subject: 'You were removed from ann@example.com\'s Koala', text: 'You are no longer on Blog and Shop on ann@example.com\'s Koala; they no longer open for you.' } });
+    expect(changes.slice(-2)).toEqual([{ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] }, { instanceId: 'inst-ann', projectId: 'p2', people: ['bo'] }]);
+    expect(await people.removeEverywhere('inst-ann', 'bo')).toEqual({ ok: false, status: 404, error: 'Nothing on this Koala is shared with that person' });
+  });
+});
+
+describe('leaving something shared with you', () => {
+  it('ends the share and their sign-in on that Koala as a removal does, emails nobody, and refuses what they are not on', async () => {
+    const { people, sent, removed, changes } = await setUp();
+    await joined(people, sent, shop, 'bo');
+    const mailed = sent.length;
+    expect(await people.leave('bo', 'inst-ann', 'p1')).toEqual({ ok: true, value: {} });
+    expect(removed.map((entry) => [entry.share.personId, entry.share.to.id])).toEqual([['bo', 'p1']]);
+    expect(sent).toHaveLength(mailed);
+    expect(changes.at(-1)).toEqual({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
+    expect(await people.sharesOf('bo')).toEqual([]);
+    expect(await people.leave('bo', 'inst-ann', 'p1')).toEqual({ ok: false, status: 404, error: 'You are not on that project' });
+  });
+});
+
+describe('everyone a Koala shares something with', () => {
+  it('lists each person once with the projects they are on and their role there, the project apps that come with them, and every invite waiting', async () => {
+    const { people, sent } = await setUp('sends', [{ app: 'odoo-1', name: 'Shop Odoo', projectId: 'p1', as: 'admin', address: 'https://shop.ann.example' }]);
+    await joined(people, sent, shop, 'bo');
+    await joined(people, sent, blog, 'bo');
+    await people.setShare('inst-ann', 'p2', 'bo', { share: { as: 'builder', minus: ['work'] }, narrowed: true });
+    await people.invite({ ...blog, email: 'dee@example.com' });
+    await joined(people, sent, { ...shop, instanceId: 'inst-dee', ownerId: 'dee' }, 'cy');
+    const view = await people.everyoneOn('inst-ann');
+    expect(view.people).toEqual([{
+      personId: 'bo',
+      email: 'bo@example.com',
+      projects: [
+        { projectId: 'p1', name: 'Shop', joinedAt: now.toISOString() },
+        { projectId: 'p2', name: 'Blog', joinedAt: now.toISOString(), as: 'builder', minus: ['work'] },
+      ],
+      apps: [{ app: 'odoo-1', name: 'Shop Odoo', projectId: 'p1', as: 'admin' }],
+    }]);
+    expect(view.invites).toEqual([{ id: expect.any(String) as unknown, email: 'dee@example.com', projectId: 'p2', projectName: 'Blog', createdAt: now.toISOString(), expiresAt: '2027-01-01T12:00:00.000Z' }]);
+  });
+});
+
+describe('what is shared with a person, across every Koala', () => {
+  it('lists each project they are on and each app that comes with it, with its address, by whose Koala', async () => {
+    const { people, sent } = await setUp('sends', [
+      { app: 'odoo-1', name: 'Shop Odoo', projectId: 'p1', as: 'admin', address: 'https://shop.ann.example' },
+      { app: 'wp-1', name: 'Blog site', projectId: 'p2', as: 'admin' },
+    ]);
+    await joined(people, sent, shop, 'bo');
+    expect(await people.sharedWith('bo')).toEqual({
+      projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com' }],
+      apps: [{ instanceId: 'inst-ann', app: 'odoo-1', name: 'Shop Odoo', address: 'https://shop.ann.example', ownerEmail: 'ann@example.com' }],
+    });
+    expect(await people.sharedWith('nobody')).toEqual({ projects: [], apps: [] });
   });
 });

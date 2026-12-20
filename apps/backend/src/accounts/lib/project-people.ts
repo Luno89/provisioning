@@ -1,5 +1,5 @@
 import { inviteExpired } from '../../platform/lib/invite-codes.js';
-import type { CollaboratorInvite, InviteMetadata, MailMessage, ProjectMember, ProjectShare } from '../../platform/index.js';
+import type { CollaboratorInvite, InviteMetadata, MailMessage, ProjectShare, Share } from '../../platform/index.js';
 import { shareKept } from '../../platform/lib/permissions.js';
 
 export type InvitationState = 'open' | 'used' | 'expired' | 'withdrawn' | 'hub';
@@ -39,21 +39,72 @@ export interface ProjectPeopleView {
   invites: { id: string; email: string; createdAt: string; expiresAt: string }[];
 }
 
-export function peopleView(members: readonly ProjectMember[], invites: readonly InviteMetadata[], instanceId: string, projectId: string, now: Date): ProjectPeopleView {
+export function peopleView(members: readonly Share[], invites: readonly InviteMetadata[], instanceId: string, projectId: string, now: Date): ProjectPeopleView {
   return {
-    members: members.filter((member) => member.instanceId === instanceId && member.projectId === projectId)
+    members: members.filter((member) => member.instanceId === instanceId && member.to.kind === 'project' && member.to.id === projectId)
       .map(memberView),
-    invites: invites.filter((invite) => {
-      const project = collaboratorInviteOf(invite);
-      return project?.instanceId === instanceId && project.projectId === projectId && invitationState(invite, now) === 'open';
-    }).map((invite) => ({ id: invite.id, email: invite.email ?? '', createdAt: invite.createdAt, expiresAt: invite.expiresAt ?? '' })),
+    invites: openInvitesOn(invites, instanceId, now).filter(({ project }) => project.projectId === projectId).map(({ invite }) => inviteView(invite)),
   };
 }
 
-export const memberView = (member: ProjectMember): ProjectPeopleView['members'][number] =>
+const openInvitesOn = (invites: readonly InviteMetadata[], instanceId: string, now: Date): { invite: InviteMetadata; project: CollaboratorInvite }[] =>
+  invites.flatMap((invite) => {
+    const project = collaboratorInviteOf(invite);
+    return project?.instanceId === instanceId && invitationState(invite, now) === 'open' ? [{ invite, project }] : [];
+  });
+
+const inviteView = (invite: InviteMetadata): ProjectPeopleView['invites'][number] =>
+  ({ id: invite.id, email: invite.email ?? '', createdAt: invite.createdAt, expiresAt: invite.expiresAt ?? '' });
+
+export const memberView = (member: Share): ProjectPeopleView['members'][number] =>
   ({ personId: member.personId, email: member.email, joinedAt: member.joinedAt, ...shareKept(member) });
 
-export const memberId =(instanceId: string, projectId: string, personId: string): string => `${instanceId}:${projectId}:${personId}`;
+export interface AppOnKoala {
+  app: string;
+  name: string;
+  projectId: string;
+  as: string;
+  address?: string | undefined;
+}
+
+export interface KoalaPeopleView {
+  people: {
+    personId: string;
+    email: string;
+    projects: ({ projectId: string; name: string; joinedAt: string } & ProjectShare)[];
+    apps: { app: string; name: string; projectId: string; as: string }[];
+  }[];
+  invites: (ProjectPeopleView['invites'][number] & { projectId: string; projectName: string })[];
+}
+
+export function koalaPeopleView(shares: readonly Share[], apps: readonly AppOnKoala[], invites: readonly InviteMetadata[], instanceId: string, now: Date): KoalaPeopleView {
+  const people = new Map<string, KoalaPeopleView['people'][number]>();
+  for (const share of shares.filter((held) => held.instanceId === instanceId)) {
+    const person = people.get(share.personId) ?? { personId: share.personId, email: share.email, projects: [], apps: [] };
+    person.projects.push({ projectId: share.to.id, name: share.to.name, joinedAt: share.joinedAt, ...shareKept(share) });
+    person.apps.push(...apps.filter((app) => app.projectId === share.to.id).map(({ app, name, projectId, as }) => ({ app, name, projectId, as })));
+    people.set(share.personId, person);
+  }
+  return {
+    people: [...people.values()],
+    invites: openInvitesOn(invites, instanceId, now).map(({ invite, project }) => ({ ...inviteView(invite), projectId: project.projectId, projectName: project.name })),
+  };
+}
+
+export interface SharedWithPerson {
+  projects: { instanceId: string; projectId: string; name: string; ownerEmail: string }[];
+  apps: { instanceId: string; app: string; name: string; address?: string | undefined; ownerEmail: string }[];
+}
+
+export function sharedWithView(shares: readonly Share[], appsOn: ReadonlyMap<string, readonly AppOnKoala[]>, emailOf: ReadonlyMap<string, string>): SharedWithPerson {
+  const ownerEmail = (share: Share): string => emailOf.get(share.ownerId) ?? 'someone whose account is gone';
+  return {
+    projects: shares.map((share) => ({ instanceId: share.instanceId, projectId: share.to.id, name: share.to.name, ownerEmail: ownerEmail(share) })),
+    apps: shares.flatMap((share) => (appsOn.get(share.instanceId) ?? []).filter((app) => app.projectId === share.to.id)
+      .map(({ app, name, address }) => ({ instanceId: share.instanceId, app, name, ...(address ? { address } : {}), ownerEmail: ownerEmail(share) }))),
+  };
+}
+
 const oneLine = (text: string): string => text.replace(/[\r\n]+/g, ' ').slice(0, 120);
 
 export const joinLink = (rootUrl: string, code: string): string =>
@@ -78,7 +129,17 @@ export const removedMail = (projectName: string): MailMessage => ({
   text: `You are no longer a collaborator on the project "${oneLine(projectName)}" on Koala; it no longer opens for you.`,
 });
 
-export const deletedMail = (projectName: string): MailMessage => ({
+const listed = (names: readonly string[]): string => {
+  const sorted = names.map(oneLine).sort((a, b) => a.localeCompare(b));
+  return sorted.length > 1 ? `${sorted.slice(0, -1).join(', ')} and ${sorted.at(-1)!}` : sorted.join('');
+};
+
+export const removedEverywhereMail = (ownerEmail: string, names: readonly string[]): MailMessage => ({
+  subject: `You were removed from ${oneLine(ownerEmail)}'s Koala`,
+  text: `You are no longer on ${listed(names)} on ${oneLine(ownerEmail)}'s Koala; ${names.length > 1 ? 'they no longer open' : 'it no longer opens'} for you.`,
+});
+
+export const deletedMail =(projectName: string): MailMessage => ({
   subject: `${oneLine(projectName)} was deleted on Koala`,
   text: `The project "${oneLine(projectName)}" you were a collaborator on was deleted by its owner; it no longer opens for you.`,
 });

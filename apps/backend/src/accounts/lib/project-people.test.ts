@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { InviteMetadata } from '../../platform/index.js';
-import { collaboratorInviteOf, invitationState, joinRefusal, joinLink, peopleView, projectInviteMail, removedMail, deletedMail } from './project-people.js';
+import { collaboratorInviteOf, invitationState, joinRefusal, joinLink, peopleView, projectInviteMail, removedMail, deletedMail, removedEverywhereMail } from './project-people.js';
 
 const now = new Date('2026-12-18T12:00:00.000Z');
 const project = { instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', role: 'collaborator' as const };
@@ -34,7 +34,10 @@ describe('a project invite', () => {
   });
 
   it('lists who is on a project and the invites still waiting there, and nothing of another project', () => {
-    const members = [{ id: 'm1', instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann', personId: 'cy', email: 'cy@example.com', joinedAt: '2026-12-18T10:00:00.000Z' }];
+    const members = [
+      { id: 'm1', instanceId: 'inst-ann', to: { kind: 'project' as const, id: 'p1', name: 'Shop' }, ownerId: 'ann', personId: 'cy', email: 'cy@example.com', joinedAt: '2026-12-18T10:00:00.000Z' },
+      { id: 'm2', instanceId: 'inst-ann', to: { kind: 'project' as const, id: 'p2', name: 'Blog' }, ownerId: 'ann', personId: 'eve', email: 'eve@example.com', joinedAt: '2026-12-18T10:00:00.000Z' },
+    ];
     const invites = [
       invite({ id: 'w', email: 'dee@example.com' }),
       invite({ id: 'u', usedBy: 'cy' }),
@@ -60,5 +63,10 @@ describe('what root writes to a collaborator', () => {
   it('tells them when they were removed, or the project was deleted', () => {
     expect(removedMail('Shop')).toEqual({ subject: 'You were removed from Shop on Koala', text: 'You are no longer a collaborator on the project "Shop" on Koala; it no longer opens for you.' });
     expect(deletedMail('Shop')).toEqual({ subject: 'Shop was deleted on Koala', text: 'The project "Shop" you were a collaborator on was deleted by its owner; it no longer opens for you.' });
+  });
+
+  it('tells them once when they were removed from everything on someone\'s Koala, naming each thing', () => {
+    expect(removedEverywhereMail('ann@example.com', ['Shop'])).toEqual({ subject: 'You were removed from ann@example.com\'s Koala', text: 'You are no longer on Shop on ann@example.com\'s Koala; it no longer opens for you.' });
+    expect(removedEverywhereMail('ann@example.com', ['Shop', 'Blog\nBcc: x', 'Archive'])).toEqual({ subject: 'You were removed from ann@example.com\'s Koala', text: 'You are no longer on Archive, Blog Bcc: x and Shop on ann@example.com\'s Koala; they no longer open for you.' });
   });
 });

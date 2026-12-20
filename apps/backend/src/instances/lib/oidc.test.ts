@@ -3,7 +3,7 @@ import { originalPositionFor, TraceMap, type SourceMapInput } from '@jridgewell/
 import { generateIdentityKey, identityKeysFrom } from './identity-token.js';
 import {
   admittedTo, asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, confirmationProblem, instanceClient,
-  logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT_PATH, projectAppShares, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, servedScript, signInRefusal, signInWaitingFor, tokenRefusalLine,
+  appsOnProjects, logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT_PATH, projectAppShares, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, servedScript, signInRefusal, signInWaitingFor, tokenRefusalLine,
   webSessionVouches,
 } from './oidc.js';
 
@@ -48,6 +48,22 @@ describe('who root signs in where', () => {
     expect(projectAppShares(clients, ['p1', 'p2'], adminOf)).toEqual([{ app: 'dep-shop', as: 'admin' }, { app: 'dep-blog', as: 'admin' }]);
     expect(projectAppShares(clients, [], adminOf)).toEqual([]);
     expect(projectAppShares([{ deploymentId: 'dep-x', kind: 'app-sso', appType: 'vllm', projectId: 'p1' }], ['p1'], adminOf)).toEqual([]);
+  });
+
+  it('names each app on a project with its name, project, the role a project member gets there, and the address it answers on', () => {
+    const sso = (deploymentId: string, projectId: string | undefined, redirectUris?: string[]) => ({ deploymentId, kind: 'app-sso' as const, name: `${deploymentId} app`, appType: 'odoo', ...(projectId ? { projectId } : {}), ...(redirectUris ? { redirectUris } : {}) });
+    const clients = [
+      sso('dep-shop', 'p1', ['https://shop.ann.example/auth_oauth/signin', 'https://shop.other.example/auth_oauth/signin']),
+      sso('dep-blog', 'p2'),
+      sso('dep-own', undefined, ['https://own.ann.example/cb']),
+      { deploymentId: 'dep-api', kind: 'app-api' as const, name: 'api', projectId: 'p1' },
+      { ...sso('dep-model', 'p1', ['https://model.ann.example/cb']), appType: 'vllm' },
+    ];
+    const adminOf = (appType: string | undefined) => (appType === 'odoo' ? 'admin' : undefined);
+    expect(appsOnProjects(clients, adminOf)).toEqual([
+      { app: 'dep-shop', name: 'dep-shop app', projectId: 'p1', as: 'admin', address: 'https://shop.ann.example' },
+      { app: 'dep-blog', name: 'dep-blog app', projectId: 'p2', as: 'admin' },
+    ]);
   });
 
   it('lets an instance admit someone root names an app holder there', () => {

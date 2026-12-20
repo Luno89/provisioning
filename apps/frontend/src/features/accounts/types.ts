@@ -126,7 +126,7 @@ export interface SessionListed {
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
- * Authority: `Invitation` and `Joined` in apps/backend/src/accounts/services/ProjectPeople.ts and the `projects` that
+ * Authority: `Invitation` and `Joined` in apps/backend/src/accounts/services/People.ts and the `projects` and `apps` that
  * GET /api/people/projects answers in apps/backend/src/accounts/routes/people.ts; join.integration.test.ts holds them equal.
  */
 export interface Invitation {
@@ -142,8 +142,13 @@ export interface Joined {
   projectName: string
 }
 
-export type ProjectOn = { instanceId: string; projectId: string; name: string; ownerEmail: string } & ({ open: true } | { open: false; offlineSince?: string })
+export type KoalaStanding = { open: true } | { open: false; offlineSince?: string }
 
-export interface ProjectsOn {
+export type ProjectOn = { instanceId: string; projectId: string; name: string; ownerEmail: string } & KoalaStanding
+
+export type AppOn = { instanceId: string; app: string; name: string; address?: string | undefined; ownerEmail: string } & KoalaStanding
+
+export interface SharedWithYou {
   projects: ProjectOn[]
+  apps: AppOn[]
 }

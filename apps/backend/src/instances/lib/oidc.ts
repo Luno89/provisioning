@@ -3,6 +3,7 @@ import { decodeJwt } from 'jose';
 import { ignore } from '@koala/engine-core/failures';
 import { claimsOf, shareFrom, shareKept, type ClaimedUser, type ProjectShare } from '../../platform/lib/permissions.js';
 import type { Claim, RevokedBecause } from '../../platform/index.js';
+import type { AppOnKoala } from '../../accounts/index.js';
 import { checkoutSourceOf } from './checkout-source.js';
 import { kidOf, type IdentityKeyPair } from './identity-token.js';
 import { routeUnproven, type InstanceRecord } from './instances.js';
@@ -384,6 +385,16 @@ export const projectAppShares = (clients: readonly Pick<AppOAuthClient, 'kind' |
   clients.flatMap((client) => {
     const admin = client.kind === 'app-sso' && client.projectId !== undefined && projects.includes(client.projectId) ? adminOf(client.appType) : undefined;
     return admin === undefined ? [] : [{ app: client.deploymentId, as: admin }];
+  });
+
+const originOf = (uri: string | undefined): string | undefined => (uri ? new URL(uri).origin : undefined);
+
+export const appsOnProjects = (clients: readonly Pick<AppOAuthClient, 'kind' | 'deploymentId' | 'name' | 'appType' | 'projectId' | 'redirectUris'>[], adminOf: (appType: string | undefined) => string | undefined): AppOnKoala[] =>
+  clients.flatMap((client) => {
+    const as = client.kind === 'app-sso' && client.projectId !== undefined ? adminOf(client.appType) : undefined;
+    if (as === undefined || client.projectId === undefined) return [];
+    const address = originOf(client.redirectUris?.[0]);
+    return [{ app: client.deploymentId, name: client.name, projectId: client.projectId, as, ...(address ? { address } : {}) }];
   });
 
 const sharedClaims = (client: { kind: ClientKind }, shares: SharesAt): Claim[] => [

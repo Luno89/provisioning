@@ -762,6 +762,17 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   - contract: the Koala's People route against root's;
   - live: `collaborators-live` grows People: invite to two projects, change one person's permissions, the person leaves one, and
     the launcher lists what is left.
+- Built on `login/5-people-shares`, not merged:
+  - `shares` holds one record per person and thing shared, keyed by Koala, thing and person; `to` is only a project
+    until step 6 stores app shares, so a project's app is listed from its sign-in client (step 4), with the role it gives.
+    The `project-members-become-shares` migration moves the old records once and empties `projectMembers`.
+  - `People` has `everyoneOn`, `sharedWith`, `removeEverywhere` (one email naming what they lost) and `leave` (no email,
+    section 6d). The Koala's People sit in Settings behind the `manage-people` permission, reached at `/api/koala-people`
+    on the Koala and `/api/instances/people` on root. Inviting picks one project; the role is given after joining.
+  - Root's page is the launcher: every project and app shared, grouped by the owner's Koala, each with Leave for a
+    project; with exactly one thing and no Koala of one's own it goes straight there.
+  - Not built here: `removeForGood` and `endSessions` (no app account is kept yet), a person's role on an app, Needs
+    attention saying who left what, and the launcher in the owner's Koala menu (the Koala does not know root's page).
 
 **6. Share an app on its own.**
 - Changes:

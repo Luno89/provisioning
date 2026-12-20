@@ -63,6 +63,12 @@ describe('the permissions table', () => {
     expect(allowed(someone, 'change', { kind: 'instance-settings' })).toBe(false);
   });
 
+  it('lets only the instance owner manage the people it shares with, saying so to anyone else', () => {
+    expect(allowed(instanceOwner, 'manage-people', { kind: 'instance-settings' })).toBe(true);
+    expect(authorize(operator, 'manage-people', { kind: 'instance-settings' })).toEqual({ allowed: false, status: 403, error: 'Only the owner of this Koala manages the people on it.' });
+    expect(allowed(person('cy', [{ role: 'collaborator', project: 'p1' }]), 'manage-people', { kind: 'instance-settings' })).toBe(false);
+  });
+
   it('lets a person remove their own account, and only the operator anyone else\'s', () => {
     expect(allowed(someone, 'remove', { kind: 'account', id: 'someone' })).toBe(true);
     expect(authorize(someone, 'remove', { kind: 'account', id: 'other' })).toEqual({ allowed: false, status: 403, error: 'Only an admin can remove someone else\'s account' });
@@ -233,7 +239,7 @@ describe('what the session says a person may do', () => {
 
   it('gives an instance\'s owner its settings and the operator\'s powers there, but no accounts to manage', () => {
     expect(sessionPermissions(on('instance'), { holdsAccounts: false, instanceOwnerId: 'me' })).toEqual({
-      administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-own-account': false, 'set-up-again': true, use: true,
+      administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-people': true, 'manage-own-account': false, 'set-up-again': true, use: true,
     });
   });
 
@@ -245,7 +251,7 @@ describe('what the session says a person may do', () => {
   it('lets root\'s operator manage accounts and anyone remove their own account where accounts are held', () => {
     expect(sessionPermissions(on('root', ['operator']), { holdsAccounts: true, instanceOwnerId: undefined })['manage-accounts']).toBe(true);
     expect(sessionPermissions(on('root'), { holdsAccounts: true, instanceOwnerId: undefined })).toEqual({
-      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-own-account': true, 'set-up-again': false, use: false,
+      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-people': false, 'manage-own-account': true, 'set-up-again': false, use: false,
     });
   });
 

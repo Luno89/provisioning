@@ -803,6 +803,62 @@
     ]
   },
   {
+    "name": "remove-from-koala",
+    "title": "The owner removes someone from everything their Koala shares with them",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#removeFromKoala"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Their sessions on the owner's Koala end at once, and the Koala forgets them",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
+        ]
+      },
+      {
+        "title": "The Koala's People no longer list them, or say why they could not be removed",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"
+        ]
+      },
+      {
+        "title": "Their launcher at root no longer lists what they were removed from",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#listProjectsOn"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "leave-share",
+    "title": "Someone leaves a project shared with them, from their launcher at root",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#leaveShare"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Their launcher no longer lists it, or says why it could not be left",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#listProjectsOn"
+        ]
+      },
+      {
+        "title": "Their sessions on the owner's Koala end, and the owner's People no longer list them on it",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel",
+          "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"
+        ]
+      }
+    ]
+  },
+  {
     "name": "post-in-channel",
     "title": "Someone on a project writes in its channel, with files, and may ask Koala",
     "entries": [

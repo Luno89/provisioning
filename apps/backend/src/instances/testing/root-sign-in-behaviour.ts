@@ -340,7 +340,7 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(await me.json()).toEqual({
       id: 'u1',
       claims: [{ role: 'person' }, { role: 'operator' }, { role: 'instance-owner' }],
-      permissions: { administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-own-account': false, 'set-up-again': true, use: true },
+      permissions: { administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-people': true, 'manage-own-account': false, 'set-up-again': true, use: true },
     });
     expect(await world.instanceDb.accounts.getUserById('u1')).toMatchObject({ email: 'u1@example.com', emailVerified: true });
   });
@@ -365,8 +365,7 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(await me.json()).toMatchObject({ id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }], permissions: having({ administer: false, 'change-instance-settings': false }) });
     expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u2@example.com' });
 
-    const [member] = await world.rootDb.accounts.projectMembers({ personId: 'u2' });
-    await world.rootDb.accounts.removeProjectMember('inst-u1', 'p1', 'u2');
+    const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' });
     await world.provider.removedFromProject(member!, world.revokedAt());
     await world.provider.deliverLogouts();
     expect(world.heard).toEqual([having({ personId: 'u2', because: 'removed-from-project', projectId: 'p1' })]);
@@ -384,11 +383,9 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
       expect(await world.rootDb.accounts.joinByInvite(code, 'u2', '2026-12-18T01:00:00.000Z')).toBe(true);
     }
     await world.signInAs('u2');
-    const members = await world.rootDb.accounts.projectMembers({ personId: 'u2' });
     const removed = async (projectId: string) => {
-      const member = members.find((held) => held.projectId === projectId)!;
-      await world.rootDb.accounts.removeProjectMember('inst-u1', projectId, 'u2');
-      await world.provider.removedFromProject(member, world.revokedAt());
+      const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: projectId }, personId: 'u2' });
+      await world.provider.removedFromProject(member!, world.revokedAt());
       await world.provider.deliverLogouts();
     };
     await removed('p1');
@@ -419,14 +416,14 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await joinedProject(world, 'u2', 'p1');
     await joinedProject(world, 'u2', 'p2');
     const { instanceJar } = await world.signInAs('u2');
-    await world.rootDb.accounts.setProjectMemberShare('inst-u1', 'p1', 'u2', { as: 'builder', plus: ['see-env'] });
+    await world.rootDb.accounts.setShareRole({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' }, { as: 'builder', plus: ['see-env'] });
     expect(await world.sessions.renewOf('u2', world.signIn)).toEqual({ renewed: [sessionIdOf(instanceJar)], ended: [], kept: [] });
     expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'builder', plus: ['see-env'] }, { role: 'collaborator', project: 'p2' }] });
 
     const grants = grantsOver(world.instanceDb.engine);
     const onShop = await grants.issue({ ownerId: 'u1', runId: 'run-shop', principal: { kind: 'person', id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'builder' }] }, startedBy: 'person', projectId: 'p1' });
     const onBlog = await grants.issue({ ownerId: 'u1', runId: 'run-blog', principal: { kind: 'person', id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p2' }] }, startedBy: 'person', projectId: 'p2' });
-    const narrowed = await world.rootDb.accounts.setProjectMemberShare('inst-u1', 'p1', 'u2', { as: 'builder', minus: ['work'] });
+    const narrowed = await world.rootDb.accounts.setShareRole({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' }, { as: 'builder', minus: ['work'] });
     await world.provider.narrowedOnProject(narrowed!, world.revokedAt());
     await world.provider.deliverLogouts();
     expect(world.heard).toEqual([having({ personId: 'u2', because: 'role-narrowed', projectId: 'p1' })]);
@@ -443,7 +440,7 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await world.signIn.register();
     await joinedProject(world, 'u2', 'p1');
     const { instanceJar } = await world.signInAs('u2');
-    await world.rootDb.accounts.removeProjectMember('inst-u1', 'p1', 'u2');
+    await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' });
 
     expect(await world.sessions.renewOf('u2', world.signIn)).toEqual({ renewed: [], ended: [sessionIdOf(instanceJar)], kept: [] });
 
@@ -801,9 +798,8 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await joinedProject(world, 'u2', 'p2');
     const { rootJar } = await world.signInAs('u2');
     expect(await signInToApp(shop, rootJar)).toEqual({ claims: having({ sub: 'u2' }) });
-    const member = (await world.rootDb.accounts.projectMembers({ personId: 'u2' })).find((held) => held.projectId === 'p1')!;
-    await world.rootDb.accounts.removeProjectMember('inst-u1', 'p1', 'u2');
-    await world.provider.removedFromProject(member, world.revokedAt());
+    const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' });
+    await world.provider.removedFromProject(member!, world.revokedAt());
     expect(await signInToApp(shop, rootJar)).toEqual({ refused: 'this app is not shared with you' });
   });
 }

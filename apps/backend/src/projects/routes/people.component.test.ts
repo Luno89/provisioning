@@ -1,32 +1,22 @@
 import { mock } from 'vitest-mock-extended';
-import { afterEach, describe, expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { routesInProcess } from '../../platform/testing/routes.js';
-import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import { projectPeopleRouter } from './people.js';
 import { createProjectDeletionActivities, type ProjectArchive, type ProjectRemovalSteps, type ProjectWork } from '../../activities/DeleteProjectActivities.js';
 import { DependencyDownError } from '../../platform/index.js';
-import { rootServingPeople, type RootServingPeople } from '../testing/root-people.js';
-import { joinCodeIn } from '../../accounts/testing/project-people.js';
+import { COLLABORATOR, KOALA_OWNER as OWNER, koalaAt, rootsClosedAfterEach } from '../testing/root-people.js';
+import { joinCodeIn } from '../../accounts/testing/people.js';
 import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
 import { heldOnProject } from '../testing/held-on-project.js';
 
-const OWNER = { id: 'ann', email: 'ann@example.com' };
-const COLLABORATOR = { id: 'bo', email: 'bo@example.com' };
-const closers: Array<() => Promise<void>> = [];
-afterEach(async () => { for (const close of closers.splice(0)) await close(); });
-
-async function rootServing(): Promise<RootServingPeople> {
-  const root = await rootServingPeople(OWNER);
-  closers.push(root.close);
-  return root;
-}
+const rootServing = rootsClosedAfterEach();
 
 async function koala(rootUrl: string, user = OWNER) {
   const routes = await routesInProcess({
     prefix: '/api/projects',
     user,
-    claims: { role: 'instance', instanceOwnerId: 'ann' },
-    router: (db) => projectPeopleRouter({ db, people: new ProjectPeopleAtRoot({ rootUrl, instanceId: 'inst-ann', token: async () => 'service-token' }), held: heldOnProject().held }),
+    claims: { role: 'instance', instanceOwnerId: OWNER.id },
+    router: (db) => projectPeopleRouter({ db, people: koalaAt(rootUrl), held: heldOnProject().held }),
   });
   await routes.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', roles: [COLLABORATOR_ROLE], createdAt: 't' } as never);
   return routes;
@@ -54,8 +44,8 @@ describe('the people on a project, from its owner\'s Koala', () => {
     expect((await root.people.join(joinCodeIn(root.sent[0]!.message.text), COLLABORATOR)).ok).toBe(true);
     const set = await routes.put('/api/projects/p1/people/bo', { as: 'viewer' });
     expect([set.status, set.data]).toEqual([200, expect.objectContaining({ personId: 'bo', as: 'viewer' })]);
-    expect(await root.db.accounts.projectMembers({ personId: 'bo' })).toEqual([expect.objectContaining({ projectId: 'p1', as: 'viewer' })]);
-    expect(root.narrowed.map(({ member }) => [member.personId, member.as])).toEqual([['bo', 'viewer']]);
+    expect(await root.db.accounts.shares({ personId: 'bo' })).toEqual([expect.objectContaining({ to: { kind: 'project', id: 'p1', name: 'Shop' }, as: 'viewer' })]);
+    expect(root.narrowed.map(({ share }) => [share.personId, share.as])).toEqual([['bo', 'viewer']]);
     expect((await routes.get('/api/projects/p1/people')).data).toMatchObject({ members: [{ personId: 'bo', as: 'viewer' }] });
   });
 
@@ -91,7 +81,7 @@ describe('deleting a project its owner shared', () => {
   const deletionTelling = (rootUrl: string) => createProjectDeletionActivities({
     work: mock<ProjectWork>(), removal: mock<ProjectRemovalSteps>(), archive: mock<ProjectArchive>(),
     told: { down: async () => undefined, back: async () => undefined, attempt: () => 1 },
-    people: new ProjectPeopleAtRoot({ rootUrl, instanceId: 'inst-ann', token: async () => 'service-token' }),
+    people: koalaAt(rootUrl),
   });
 
   it('tells root, which withdraws what is waiting and takes everyone off it', async () => {

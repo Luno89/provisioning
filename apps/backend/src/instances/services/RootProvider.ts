@@ -8,10 +8,11 @@ import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
   ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
   logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
-  machineClientMetadata, metricsClientMetadata, NO_SHARES, projectAppShares, refusedClientOf, tokenRefusalLine, webSessionVouches, type AppSignInClientUpdate, type ProjectShareOn, type SharesAt, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
+  appsOnProjects, machineClientMetadata, metricsClientMetadata, NO_SHARES, projectAppShares, refusedClientOf, tokenRefusalLine, webSessionVouches, type AppSignInClientUpdate, type ProjectShareOn, type SharesAt, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
-import type { LocalAgentDeviceMetadata, ProjectMember } from '../../platform/index.js';
+import type { LocalAgentDeviceMetadata, Share } from '../../platform/index.js';
+import type { AppOnKoala } from '../../accounts/index.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceReach } from './InstanceReach.js';
 import { appRoleClaimNames, appRoleClaims, appRolesOf, isBuiltInPkceExempt } from '../../infrastructure/index.js';
@@ -149,7 +150,7 @@ export class RootProvider {
   }
 
   private async projectsOn(instanceId: string, accountId: string): Promise<ProjectShareOn[]> {
-    return (await this.store.accounts.projectMembers({ personId: accountId })).filter((member) => member.instanceId === instanceId).map((member) => ({ project: member.projectId, ...shareKept(member) }));
+    return (await this.store.accounts.shares({ personId: accountId })).filter((share) => share.instanceId === instanceId && share.to.kind === 'project').map((share) => ({ project: share.to.id, ...shareKept(share) }));
   }
 
   private async sharesAt(client: { clientId: string }, accountId: string): Promise<SharesAt> {
@@ -723,20 +724,24 @@ export class RootProvider {
     await this.store.instances.deleteOwnerApiClients(event.personId);
     const clientIds = await this.store.instances.oidcForgetAccount(event.personId, event.kept?.rootSid);
     const own = (await this.store.instances.getInstances(event.personId)).filter((instance) => instance.signIn).map((instance) => instance.id);
-    const joined = (await this.store.accounts.projectMembers({ personId: event.personId })).map((member) => member.instanceId);
+    const joined = (await this.store.accounts.shares({ personId: event.personId })).map((share) => share.instanceId);
     for (const clientId of new Set([...clientIds, ...own, ...joined])) await this.enqueueLogout(clientId, event.personId, event.at, event.because);
     void this.deliverAndSchedule();
   }
 
-  async removedFromProject(member: ProjectMember, at: string): Promise<void> {
-    const left = !(await this.store.accounts.projectMembers({ personId: member.personId })).some((held) => held.instanceId === member.instanceId);
-    await this.enqueueLogout(member.instanceId, member.personId, at, 'removed-from-project', member.projectId, left);
+  async removedFromProject(share: Share, at: string): Promise<void> {
+    const left = !(await this.store.accounts.shares({ personId: share.personId })).some((held) => held.instanceId === share.instanceId);
+    await this.enqueueLogout(share.instanceId, share.personId, at, 'removed-from-project', share.to.id, left);
     void this.deliverAndSchedule();
   }
 
-  async narrowedOnProject(member: ProjectMember, at: string): Promise<void> {
-    await this.enqueueLogout(member.instanceId, member.personId, at, 'role-narrowed', member.projectId);
+  async narrowedOnProject(share: Share, at: string): Promise<void> {
+    await this.enqueueLogout(share.instanceId, share.personId, at, 'role-narrowed', share.to.id);
     void this.deliverAndSchedule();
+  }
+
+  async appsOnProjects(instanceId: string): Promise<AppOnKoala[]> {
+    return appsOnProjects(await this.store.instances.getAppClients(instanceId), appAdminOf);
   }
 
   private async enqueueLogout(clientId: string, subject: string, revokedAt: string, why: AccessRevoked['because'], projectId?: string, left = false): Promise<void> {

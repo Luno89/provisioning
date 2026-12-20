@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
-import { holds, inviteCodeHash, inviteExpiry, newInviteCode, type InviteMetadata, type MailMessage, type Principal, type ProjectMember, type ProjectShare, type UserMetadata } from '../../platform/index.js';
+import { holds, inviteCodeHash, inviteExpiry, newInviteCode, type InviteMetadata, type MailMessage, type Principal, type ProjectShare, type Share, type UserMetadata } from '../../platform/index.js';
 import { DEFAULT_INVITE_LIMITS, projectInviteRefusal, type InviteLimits } from '../lib/project-invite-limits.js';
-import { collaboratorInviteOf, deletedMail, invitationState, joinLink, joinRefusal, memberView, peopleView, projectInviteMail, removedMail, type InvitationState, type ProjectPeopleView } from '../lib/project-people.js';
+import { collaboratorInviteOf, deletedMail, invitationState, joinLink, joinRefusal, koalaPeopleView, memberView, peopleView, projectInviteMail, removedEverywhereMail, removedMail, sharedWithView, type AppOnKoala, type InvitationState, type KoalaPeopleView, type ProjectPeopleView, type SharedWithPerson } from '../lib/project-people.js';
+import { projectThing } from '../lib/shares.js';
 import { emailProblem, normalEmail } from '../lib/sign-up.js';
 import type { AccountsStore } from '../store.js';
+
+export type { AppOnKoala, KoalaPeopleView, SharedWithPerson } from '../lib/project-people.js';
 
 export type PeopleOutcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409 | 410 | 429; error: string };
 
@@ -13,13 +16,14 @@ export interface PeopleChange {
   people: readonly string[];
 }
 
-export interface ProjectPeopleDeps {
-  store: Pick<AccountsStore, 'getUserById' | 'getInvites' | 'getInviteByCode' | 'saveInvite' | 'getInviteLimits' | 'joinByInvite' | 'withdrawInvite' | 'projectMembers' | 'removeProjectMember' | 'removeProjectMembers' | 'setProjectMemberShare'>;
+export interface PeopleDeps {
+  store: Pick<AccountsStore, 'getUserById' | 'getInvites' | 'getInviteByCode' | 'saveInvite' | 'getInviteLimits' | 'joinByInvite' | 'withdrawInvite' | 'shares' | 'removeShare' | 'removeSharesTo' | 'removeSharesOf' | 'setShareRole'>;
   principalFor(user: Pick<UserMetadata, 'id' | 'roles'>): Principal;
   mail?: { available(): { ok: true } | { ok: false; why: string }; toAddress(to: string, message: MailMessage): Promise<void> } | undefined;
-  removed(member: ProjectMember, at: string): Promise<void>;
-  narrowed(member: ProjectMember, at: string): Promise<void>;
+  removed(share: Share, at: string): Promise<void>;
+  narrowed(share: Share, at: string): Promise<void>;
   changed(change: PeopleChange): void;
+  appsOn(instanceId: string): Promise<AppOnKoala[]>;
   rootUrl: string;
   now?: (() => Date) | undefined;
 }
@@ -53,8 +57,8 @@ export interface Joined {
 
 const STATE_STATUS: Readonly<Record<InvitationState, 403 | 404 | 410>> = { open: 403, used: 410, expired: 410, withdrawn: 410, hub: 410 };
 
-export class ProjectPeople {
-  constructor(private readonly deps: ProjectPeopleDeps) {}
+export class People {
+  constructor(private readonly deps: PeopleDeps) {}
 
   private now(): Date {
     return this.deps.now?.() ?? new Date();
@@ -72,16 +76,27 @@ export class ProjectPeople {
   }
 
   async peopleOf(instanceId: string, projectId: string): Promise<ProjectPeopleView> {
-    const [members, invites] = await Promise.all([this.deps.store.projectMembers({ instanceId, projectId }), this.deps.store.getInvites()]);
-    return peopleView(members, invites, instanceId, projectId, this.now());
+    const [shares, invites] = await Promise.all([this.deps.store.shares({ instanceId, to: projectThing(projectId) }), this.deps.store.getInvites()]);
+    return peopleView(shares, invites, instanceId, projectId, this.now());
   }
 
-  projectsOf(personId: string): Promise<ProjectMember[]> {
-    return this.deps.store.projectMembers({ personId });
+  async everyoneOn(instanceId: string): Promise<KoalaPeopleView> {
+    const [shares, apps, invites] = await Promise.all([this.deps.store.shares({ instanceId }), this.deps.appsOn(instanceId), this.deps.store.getInvites()]);
+    return koalaPeopleView(shares, apps, invites, instanceId, this.now());
   }
 
-  async projectsOn(personId: string): Promise<Array<ProjectMember & { ownerEmail: string }>> {
-    return Promise.all((await this.projectsOf(personId)).map(async (member) => ({ ...member, ownerEmail: await this.emailOf(member.ownerId) })));
+  sharesOf(personId: string): Promise<Share[]> {
+    return this.deps.store.shares({ personId });
+  }
+
+  async sharedWith(personId: string): Promise<SharedWithPerson> {
+    const shares = await this.sharesOf(personId);
+    const instances = [...new Set(shares.map((share) => share.instanceId))];
+    const owners = [...new Set(shares.map((share) => share.ownerId))];
+    const appsOn = new Map(await Promise.all(instances.map(async (instanceId) => [instanceId, await this.deps.appsOn(instanceId)] as const)));
+    const emails = new Map((await Promise.all(owners.map(async (ownerId) => [ownerId, (await this.deps.store.getUserById(ownerId))?.email] as const)))
+      .flatMap(([ownerId, email]) => (email ? [[ownerId, email] as const] : [])));
+    return sharedWithView(shares, appsOn, emails);
   }
 
   private async emailOf(personId: string): Promise<string> {
@@ -95,7 +110,7 @@ export class ProjectPeople {
     const inviter = await this.deps.store.getUserById(request.ownerId);
     if (!inviter || inviter.removal) return { ok: false, status: 404, error: 'Root does not know who is inviting' };
     if (inviter.email.toLowerCase() === email) return { ok: false, status: 400, error: 'You own this project already' };
-    const members = await this.deps.store.projectMembers({ instanceId: request.instanceId, projectId: request.projectId });
+    const members = await this.deps.store.shares({ instanceId: request.instanceId, to: projectThing(request.projectId) });
     if (members.some((member) => member.email === email)) return { ok: false, status: 409, error: `${email} is on this project already` };
     const at = this.now();
     const limits: InviteLimits = { ...DEFAULT_INVITE_LIMITS, ...(await this.deps.store.getInviteLimits()) };
@@ -127,7 +142,7 @@ export class ProjectPeople {
   async join(code: string, person: { id: string; email: string }): Promise<PeopleOutcome<Joined>> {
     const invite = await this.deps.store.getInviteByCode(code);
     const madeTheirAccount = invite?.usedBy === person.id && invite.makesAccount === true ? collaboratorInviteOf(invite) : undefined;
-    if (madeTheirAccount && (await this.deps.store.projectMembers(madeTheirAccount)).some((member) => member.personId === person.id)) {
+    if (madeTheirAccount && (await this.deps.store.shares({ instanceId: madeTheirAccount.instanceId, to: projectThing(madeTheirAccount.projectId) })).some((share) => share.personId === person.id)) {
       return { ok: true, value: { instanceId: madeTheirAccount.instanceId, projectId: madeTheirAccount.projectId, projectName: madeTheirAccount.name } };
     }
     const at = this.now();
@@ -149,33 +164,52 @@ export class ProjectPeople {
     return { ok: true, value: {} };
   }
 
-  private async ended(member: ProjectMember, message: MailMessage): Promise<void> {
-    await this.deps.removed(member, this.now().toISOString());
-    await this.send(member.email, message);
+  private async ended(share: Share): Promise<void> {
+    await this.deps.removed(share, this.now().toISOString());
+    this.deps.changed({ instanceId: share.instanceId, projectId: share.to.id, people: [share.personId] });
   }
 
   async setShare(instanceId: string, projectId: string, personId: string, change: { share: ProjectShare; narrowed: boolean }): Promise<PeopleOutcome<ProjectPeopleView['members'][number]>> {
-    const member = await this.deps.store.setProjectMemberShare(instanceId, projectId, personId, change.share);
-    if (!member) return { ok: false, status: 404, error: 'That person is not on this project' };
-    if (change.narrowed) await this.deps.narrowed(member, this.now().toISOString());
+    const share = await this.deps.store.setShareRole({ instanceId, to: projectThing(projectId), personId }, change.share);
+    if (!share) return { ok: false, status: 404, error: 'That person is not on this project' };
+    if (change.narrowed) await this.deps.narrowed(share, this.now().toISOString());
     this.deps.changed({ instanceId, projectId, people: [personId] });
-    return { ok: true, value: memberView(member) };
+    return { ok: true, value: memberView(share) };
   }
 
   async remove(instanceId: string, projectId: string, personId: string): Promise<PeopleOutcome<Record<string, never>>> {
-    const member = (await this.deps.store.projectMembers({ instanceId, projectId })).find((held) => held.personId === personId);
-    if (!member || !(await this.deps.store.removeProjectMember(instanceId, projectId, personId))) return { ok: false, status: 404, error: 'That person is not on this project' };
-    await this.ended(member, removedMail(member.projectName));
+    const share = await this.deps.store.removeShare({ instanceId, to: projectThing(projectId), personId });
+    if (!share) return { ok: false, status: 404, error: 'That person is not on this project' };
+    await this.deps.removed(share, this.now().toISOString());
+    await this.send(share.email, removedMail(share.to.name));
     this.deps.changed({ instanceId, projectId, people: [personId] });
+    return { ok: true, value: {} };
+  }
+
+  async removeEverywhere(instanceId: string, personId: string): Promise<PeopleOutcome<{ removed: number }>> {
+    const shares = await this.deps.store.removeSharesOf(instanceId, personId);
+    if (!shares.length) return { ok: false, status: 404, error: 'Nothing on this Koala is shared with that person' };
+    for (const share of shares) await this.ended(share);
+    await this.send(shares[0]!.email, removedEverywhereMail(await this.emailOf(shares[0]!.ownerId), shares.map((share) => share.to.name)));
+    return { ok: true, value: { removed: shares.length } };
+  }
+
+  async leave(personId: string, instanceId: string, projectId: string): Promise<PeopleOutcome<Record<string, never>>> {
+    const share = await this.deps.store.removeShare({ instanceId, to: projectThing(projectId), personId });
+    if (!share) return { ok: false, status: 404, error: 'You are not on that project' };
+    await this.ended(share);
     return { ok: true, value: {} };
   }
 
   async projectDeleted(instanceId: string, projectId: string): Promise<PeopleOutcome<{ removed: number }>> {
     const at = this.now().toISOString();
     for (const waiting of (await this.peopleOf(instanceId, projectId)).invites) await this.deps.store.withdrawInvite(waiting.id, instanceId, projectId, at);
-    const members = await this.deps.store.removeProjectMembers(instanceId, projectId);
-    for (const member of members) await this.ended(member, deletedMail(member.projectName));
-    this.deps.changed({ instanceId, projectId, people: members.map((member) => member.personId) });
-    return { ok: true, value: { removed: members.length } };
+    const shares = await this.deps.store.removeSharesTo(instanceId, projectThing(projectId));
+    for (const share of shares) {
+      await this.deps.removed(share, at);
+      await this.send(share.email, deletedMail(share.to.name));
+    }
+    this.deps.changed({ instanceId, projectId, people: shares.map((share) => share.personId) });
+    return { ok: true, value: { removed: shares.length } };
   }
 }

@@ -121,6 +121,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   await migrateLegacyOwnership(db, claimSettings, new Date().toISOString());
   await runOnce(db.platform, 'projects-owned', new Date().toISOString(), () => ownUnownedProjects(db, claimSettings));
   await runOnce(db.platform, 'project-roles-given', new Date().toISOString(), () => db.projects.giveProjectsRoles());
+  await runOnce(db.platform, 'project-members-become-shares', new Date().toISOString(), () => db.accounts.moveProjectMembersToShares());
   await fenceRecordsDropped(db.platform, new Date().toISOString());
   await runOnce(db.platform, 'apps-name-their-project', new Date().toISOString(), async () => {
     const named = appsToName(await db.projects.getProjects(), await db.infrastructure.getDeployments());

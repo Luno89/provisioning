@@ -472,13 +472,21 @@ export interface HubProjectInvite {
   join: string;
 }
 
-export interface ProjectMember extends ProjectShare {
+export interface SharedThing {
+  kind: 'project';
   id: string;
+}
+
+export interface ShareKey {
   instanceId: string;
-  projectId: string;
-  projectName: string;
-  ownerId: string;
+  to: SharedThing;
   personId: string;
+}
+
+export interface Share extends ShareKey, ProjectShare {
+  id: string;
+  to: SharedThing & { name: string };
+  ownerId: string;
   email: string;
   joinedAt: string;
 }

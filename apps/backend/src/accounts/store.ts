@@ -1,8 +1,8 @@
 import { ACCOUNT_DATA, type AccountIds, type AccountRelated } from './lib/account-removal.js';
 import { type AreaStore, fromDoc, toDoc } from '../platform/lib/collection.js';
 import type { Collection, Db, Document } from 'mongodb';
-import type { InviteMetadata, ProjectMember, ProjectShare, UserMetadata } from '../platform/index.js';
-import { collaboratorInviteOf, memberId } from './lib/project-people.js';
+import type { InviteMetadata, ProjectShare, Share, SharedThing, ShareKey, UserMetadata } from '../platform/index.js';
+import { shareFromMember, shareId, shareOf, type ProjectMemberBefore } from './lib/shares.js';
 import { SHARE_FIELDS, shareKept } from '../platform/lib/permissions.js';
 import type { InviteLimits } from './lib/project-invite-limits.js';
 import { SIGN_UP_CODES_SENT, type PendingSignUp } from './lib/sign-up.js';
@@ -56,27 +56,21 @@ export interface AccountsStore extends AreaStore {
   saveInviteLimits(limits: InviteLimits): Promise<void>;
   joinByInvite(codeHash: string, personId: string, at: string): Promise<boolean>;
   withdrawInvite(inviteId: string, instanceId: string, projectId: string, at: string): Promise<boolean>;
-  projectMembers(of: MembersOf): Promise<ProjectMember[]>;
-  removeProjectMember(instanceId: string, projectId: string, personId: string): Promise<boolean>;
-  setProjectMemberShare(instanceId: string, projectId: string, personId: string, share: ProjectShare): Promise<ProjectMember | undefined>;
-  removeProjectMembers(instanceId: string, projectId: string): Promise<ProjectMember[]>;
+  shares(of: SharesOf): Promise<Share[]>;
+  setShareRole(key: ShareKey, share: ProjectShare): Promise<Share | undefined>;
+  removeShare(key: ShareKey): Promise<Share | undefined>;
+  removeSharesTo(instanceId: string, to: SharedThing): Promise<Share[]>;
+  removeSharesOf(instanceId: string, personId: string): Promise<Share[]>;
+  moveProjectMembersToShares(): Promise<{ moved: number }>;
 }
 
-export type MembersOf = { instanceId: string; projectId?: string | undefined } | { personId: string };
+export type SharesOf = { instanceId: string; to?: SharedThing | undefined } | { personId: string };
 
-export const memberOf = (invite: InviteMetadata, personId: string, at: string): ProjectMember | undefined => {
-  const project = collaboratorInviteOf(invite);
-  return project ? {
-    id: memberId(project.instanceId, project.projectId, personId),
-    instanceId: project.instanceId,
-    projectId: project.projectId,
-    projectName: project.name,
-    ownerId: invite.createdBy,
-    personId,
-    email: invite.email ?? '',
-    joinedAt: at,
-  } : undefined;
-};
+const sharesFilter = (of: SharesOf): Record<string, string> =>
+  'personId' in of ? { personId: of.personId } : { instanceId: of.instanceId, ...(of.to ? { 'to.kind': of.to.kind, 'to.id': of.to.id } : {}) };
+
+export const shareMatches = (of: SharesOf) => (share: Share): boolean =>
+  'personId' in of ? share.personId === of.personId : share.instanceId === of.instanceId && (!of.to || (share.to.kind === of.to.kind && share.to.id === of.to.id));
 
 const OPEN_INVITE = { usedBy: { $exists: false }, withdrawnAt: { $exists: false } };
 
@@ -121,7 +115,11 @@ export class MongoAccountsStore implements AccountsStore {
     return this.db().collection<KeyedDoc>('users');
   }
 
-  private get projectMembersHeld(): Collection<KeyedDoc> {
+  private get sharesHeld(): Collection<KeyedDoc> {
+    return this.db().collection<KeyedDoc>('shares');
+  }
+
+  private get projectMembersBefore(): Collection<KeyedDoc> {
     return this.db().collection<KeyedDoc>('projectMembers');
   }
 
@@ -135,9 +133,9 @@ export class MongoAccountsStore implements AccountsStore {
     await this.twoFactorCodes.createIndex({ ownerId: 1 });
     await this.rememberedBrowsers.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
     await this.rememberedBrowsers.createIndex({ ownerId: 1 });
-    await this.projectMembersHeld.createIndex({ instanceId: 1, projectId: 1, personId: 1 });
-    await this.projectMembersHeld.createIndex({ personId: 1 });
-    await this.projectMembersHeld.createIndex({ ownerId: 1 });
+    await this.sharesHeld.createIndex({ instanceId: 1, 'to.kind': 1, 'to.id': 1, personId: 1 });
+    await this.sharesHeld.createIndex({ personId: 1 });
+    await this.sharesHeld.createIndex({ ownerId: 1 });
   }
 
   async getInvites(): Promise<InviteMetadata[]> {
@@ -167,15 +165,17 @@ export class MongoAccountsStore implements AccountsStore {
 
   private async spendInvite(codeHash: string, usedBy: string, usedAt: string, madeAccount: boolean): Promise<boolean> {
     const held = await this.invites.findOne({ codeHash });
-    const member = held ? memberOf(fromDoc<InviteMetadata>(held), usedBy, usedAt) : undefined;
-    if (!member && !madeAccount) return false;
-    const claimed = await this.invites.updateOne({ codeHash, ...OPEN_INVITE }, { $set: { usedBy, usedAt, ...(member ? { makesAccount: madeAccount } : {}) } });
+    const share = held ? shareOf(fromDoc<InviteMetadata>(held), usedBy, usedAt) : undefined;
+    if (!share && !madeAccount) return false;
+    const claimed = await this.invites.updateOne({ codeHash, ...OPEN_INVITE }, { $set: { usedBy, usedAt, ...(share ? { makesAccount: madeAccount } : {}) } });
     if (claimed.modifiedCount !== 1) return false;
-    if (member) {
-      const { id, ...rest } = member;
-      await this.projectMembersHeld.replaceOne({ _id: id }, rest, { upsert: true });
-    }
+    if (share) await this.keepShare(share);
     return true;
+  }
+
+  private async keepShare(share: Share): Promise<void> {
+    const { id, ...rest } = share;
+    await this.sharesHeld.replaceOne({ _id: id }, rest, { upsert: true });
   }
 
   async withdrawInvite(inviteId: string, instanceId: string, projectId: string, at: string): Promise<boolean> {
@@ -183,30 +183,45 @@ export class MongoAccountsStore implements AccountsStore {
     return withdrawn.modifiedCount === 1;
   }
 
-  async projectMembers(of: MembersOf): Promise<ProjectMember[]> {
-    const filter = 'personId' in of ? { personId: of.personId } : { instanceId: of.instanceId, ...(of.projectId ? { projectId: of.projectId } : {}) };
-    return (await this.projectMembersHeld.find(filter).sort({ _id: 1 }).toArray()).map((doc) => fromDoc<ProjectMember>(doc));
+  async shares(of: SharesOf): Promise<Share[]> {
+    return (await this.sharesHeld.find(sharesFilter(of)).sort({ _id: 1 }).toArray()).map((doc) => fromDoc<Share>(doc));
   }
 
-  async setProjectMemberShare(instanceId: string, projectId: string, personId: string, share: ProjectShare): Promise<ProjectMember | undefined> {
+  async setShareRole(key: ShareKey, share: ProjectShare): Promise<Share | undefined> {
     const kept = shareKept(share);
     const unset = SHARE_FIELDS.filter((field) => !(field in kept));
-    const changed = await this.projectMembersHeld.findOneAndUpdate(
-      { _id: memberId(instanceId, projectId, personId) },
+    const changed = await this.sharesHeld.findOneAndUpdate(
+      { _id: shareId(key) },
       { ...(Object.keys(kept).length ? { $set: kept } : {}), ...(unset.length ? { $unset: Object.fromEntries(unset.map((field) => [field, ''])) } : {}) },
       { returnDocument: 'after' },
     );
-    return changed ? fromDoc<ProjectMember>(changed) : undefined;
+    return changed ? fromDoc<Share>(changed) : undefined;
   }
 
-  async removeProjectMember(instanceId: string, projectId: string, personId: string): Promise<boolean> {
-    return (await this.projectMembersHeld.deleteOne({ _id: memberId(instanceId, projectId, personId) })).deletedCount === 1;
+  async removeShare(key: ShareKey): Promise<Share | undefined> {
+    const removed = await this.sharesHeld.findOneAndDelete({ _id: shareId(key) });
+    return removed ? fromDoc<Share>(removed) : undefined;
   }
 
-  async removeProjectMembers(instanceId: string, projectId: string): Promise<ProjectMember[]> {
-    const members = await this.projectMembers({ instanceId, projectId });
-    await this.projectMembersHeld.deleteMany({ _id: { $in: members.map((member) => member.id) } });
-    return members;
+  private async removeSharesWhere(of: SharesOf, also: Record<string, string> = {}): Promise<Share[]> {
+    const shares = (await this.sharesHeld.find({ ...sharesFilter(of), ...also }).sort({ _id: 1 }).toArray()).map((doc) => fromDoc<Share>(doc));
+    await this.sharesHeld.deleteMany({ _id: { $in: shares.map((share) => share.id) } });
+    return shares;
+  }
+
+  removeSharesTo(instanceId: string, to: SharedThing): Promise<Share[]> {
+    return this.removeSharesWhere({ instanceId, to });
+  }
+
+  removeSharesOf(instanceId: string, personId: string): Promise<Share[]> {
+    return this.removeSharesWhere({ instanceId }, { personId });
+  }
+
+  async moveProjectMembersToShares(): Promise<{ moved: number }> {
+    const before = (await this.projectMembersBefore.find({}).toArray()).map((doc) => fromDoc<ProjectMemberBefore>(doc));
+    for (const member of before) await this.keepShare(shareFromMember(member));
+    if (before.length) await this.projectMembersBefore.deleteMany({ _id: { $in: before.map((member) => member.id) } });
+    return { moved: before.length };
   }
 
   async savePendingSignUp(pending: PendingSignUp): Promise<void> {
@@ -359,7 +374,7 @@ export class MongoAccountsStore implements AccountsStore {
     };
     for (const name of ACCOUNT_DATA.byOwner) await count(name, { ownerId });
     for (const name of [...ACCOUNT_DATA.byId, ACCOUNT_DATA.last]) await count(name, { _id: ownerId });
-    await count('projectMembers', { $or: [{ personId: ownerId }, { ownerId }] });
+    await count('shares', { $or: [{ personId: ownerId }, { ownerId }] });
     return left;
   }
 
@@ -372,7 +387,7 @@ export class MongoAccountsStore implements AccountsStore {
     if (related.watermarkKeys.length) await count('memoryWatermarks', { _id: { $in: [...related.watermarkKeys] } });
     if (related.projectIds.length) await count('pipelineRuns', { projectId: { $in: [...related.projectIds] } });
     await count('oidcArtifacts', { accountId: ownerId });
-    await count('projectMembers', { $or: [{ personId: ownerId }, { ownerId }] });
+    await count('shares', { $or: [{ personId: ownerId }, { ownerId }] });
     for (const name of ACCOUNT_DATA.byOwner) await count(name, { ownerId });
     for (const name of ACCOUNT_DATA.byId) await count(name, { _id: ownerId });
     await count(ACCOUNT_DATA.last, { _id: ownerId });

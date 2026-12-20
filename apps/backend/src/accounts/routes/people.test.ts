@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
-import { joinCodeIn, peopleAtRoot } from '../testing/project-people.js';
+import { joinCodeIn, peopleAtRoot } from '../testing/people.js';
 import { peopleRouter, type KoalaStanding } from './people.js';
 
 const prefix = '/api/people';
@@ -13,7 +13,7 @@ async function world(standing: KoalaStanding = { open: true }) {
     user: PERSON,
     open: true,
     router: (db) => {
-      atRoot = peopleAtRoot(db);
+      atRoot = peopleAtRoot(db, { apps: { 'inst-ann': [{ app: 'odoo-1', name: 'Shop Odoo', projectId: 'p1', as: 'admin', address: 'https://shop.ann.example' }] } });
       return peopleRouter({ people: atRoot.people, standingOf: async () => standing });
     },
   });
@@ -39,10 +39,25 @@ describe('root\'s join page', () => {
     expect((await routes.post(`${prefix}/join`, {})).status).toBe(400);
   });
 
-  it('lists the projects a person is on, saying when the owner\'s Koala cannot be reached', async () => {
+  it('lists the projects a person is on and the apps that come with them, saying when the owner\'s Koala cannot be reached', async () => {
     const { routes, invited } = await world({ open: false, offlineSince: '2026-12-18T09:00:00.000Z' });
-    expect((await routes.get(`${prefix}/projects`)).data).toEqual({ projects: [] });
+    expect((await routes.get(`${prefix}/projects`)).data).toEqual({ projects: [], apps: [] });
     await routes.post(`${prefix}/join`, { code: await invited() });
-    expect((await routes.get(`${prefix}/projects`)).data).toEqual({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: false, offlineSince: '2026-12-18T09:00:00.000Z' }] });
+    expect((await routes.get(`${prefix}/projects`)).data).toEqual({
+      projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: false, offlineSince: '2026-12-18T09:00:00.000Z' }],
+      apps: [{ instanceId: 'inst-ann', app: 'odoo-1', name: 'Shop Odoo', address: 'https://shop.ann.example', ownerEmail: 'ann@example.com', open: false, offlineSince: '2026-12-18T09:00:00.000Z' }],
+    });
+  });
+});
+
+describe('leaving a project', () => {
+  it('takes the person off the project they name, after which root no longer lists it, and refuses one they are not on', async () => {
+    const { routes, invited } = await world();
+    await routes.post(`${prefix}/join`, { code: await invited() });
+    const left = await routes.delete(`${prefix}/projects/inst-ann/p1`);
+    expect([left.status, left.data]).toEqual([200, {}]);
+    expect((await routes.get(`${prefix}/projects`)).data).toEqual({ projects: [], apps: [] });
+    const again = await routes.delete(`${prefix}/projects/inst-ann/p1`);
+    expect([again.status, again.data]).toEqual([404, { error: 'You are not on that project' }]);
   });
 });

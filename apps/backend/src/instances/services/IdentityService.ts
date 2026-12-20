@@ -28,9 +28,9 @@ export class IdentityService {
   }
 
   private async holding(personId: string, projectId: string): Promise<InstanceRecord | undefined> {
-    const member = (await this.store.accounts.projectMembers({ personId })).find((held) => held.projectId === projectId);
-    if (!member) return undefined;
-    return (await this.store.instances.getInstances()).find((instance) => instance.id === member.instanceId && instance.url && inService(instance));
+    const share = (await this.store.accounts.shares({ personId })).find((held) => held.to.kind === 'project' && held.to.id === projectId);
+    if (!share) return undefined;
+    return (await this.store.instances.getInstances()).find((instance) => instance.id === share.instanceId && instance.url && inService(instance));
   }
 
   async goUrl(user: { id: string; email: string }, projectId?: string | undefined): Promise<GoTo | undefined> {

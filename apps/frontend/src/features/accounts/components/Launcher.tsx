@@ -1,0 +1,72 @@
+import { useEffect } from 'react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { errorMessage } from '../../../api/client'
+import { heardChange, useSocketEvent } from '../../platform'
+import { PROJECT_PEOPLE_CHANGED } from '../../projects'
+import { joinKeys, leaveShare, listProjectsOn } from '../api'
+import { launcherChoice, type LauncherTile } from '../lib/launcher'
+
+const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+
+function Tile({ tile }: { tile: LauncherTile }) {
+  const client = useQueryClient()
+  const leave = useMutation({
+    mutationFn: ({ instanceId, projectId }: { instanceId: string; projectId: string }) => leaveShare(instanceId, projectId),
+    onSuccess: () => client.invalidateQueries({ queryKey: joinKeys.projectsOn() }),
+  })
+  return (
+    <li className="space-y-1 rounded-md border border-[var(--bark-700)] p-3">
+      <div className="flex items-center gap-2">
+        <span className="text-sm text-slate-100">{tile.name}</span>
+        <span className="text-xs text-slate-500">{tile.kind === 'app' ? 'app' : 'project'}</span>
+      </div>
+      {tile.closed && <p className="text-xs text-amber-300">{tile.closed}</p>}
+      <div className="flex items-center gap-3">
+        {tile.href && <a href={tile.href} className="text-xs font-semibold text-sky-300 hover:text-sky-200">Open {tile.name}</a>}
+        {tile.projectId && (
+          <button type="button" disabled={leave.isPending} onClick={() => leave.mutate({ instanceId: tile.instanceId, projectId: tile.projectId! })} className="ml-auto text-xs text-slate-400 hover:text-rose-300">
+            Leave {tile.name}
+          </button>
+        )}
+      </div>
+      {leave.isError && <p role="alert" className="text-xs text-rose-300">{tile.name} could not be left: {errorMessage(leave.error)}</p>}
+    </li>
+  )
+}
+
+export function Launcher({ refused = false, goStraight = false }: { refused?: boolean; goStraight?: boolean }) {
+  const client = useQueryClient()
+  const shared = useQuery({ queryKey: joinKeys.projectsOn(), queryFn: listProjectsOn })
+  useSocketEvent(PROJECT_PEOPLE_CHANGED, () => heardChange(client, { queryKey: joinKeys.projectsOn() }))
+  const sendsOn = goStraight && !refused
+  const choice = shared.data ? launcherChoice(shared.data, { ownKoala: !sendsOn }) : undefined
+  const going = choice && 'go' in choice ? choice.go : undefined
+  useEffect(() => {
+    if (going) window.location.assign(going)
+  }, [going])
+  const turnedAway = refused && <p role="status" className="text-sm text-amber-300">That Koala did not let you in: you are not on any of its projects.</p>
+  if (shared.isError) return <>{turnedAway}<p role="alert" className="text-xs text-rose-300">What is shared with you could not be read: {errorMessage(shared.error)}</p></>
+  if (!choice) return turnedAway || null
+  if ('go' in choice) {
+    const only = [...shared.data!.projects, ...shared.data!.apps][0]!
+    return <p role="status" className="text-sm text-slate-300">Opening {only.name}…</p>
+  }
+  if (choice.list.length === 0) return turnedAway || null
+  return (
+    <section className="space-y-3" data-testid="projects-on">
+      {turnedAway}
+      <p className="text-sm font-semibold">Shared with you</p>
+      {choice.list.map((group) => (
+        <div key={group.ownerEmail} role="group" aria-label={`${group.ownerEmail}'s Koala`} className="space-y-2">
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-semibold text-slate-300">{group.ownerEmail}&apos;s Koala</span>
+            {group.offlineSince && <span data-testid="koala-offline" className="text-xs text-amber-300">Offline since {when(group.offlineSince)}</span>}
+          </div>
+          <ul className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+            {group.tiles.map((tile) => <Tile key={tile.key} tile={tile} />)}
+          </ul>
+        </div>
+      ))}
+    </section>
+  )
+}

@@ -98,7 +98,7 @@ export { temporalTls, temporalTlsProblem } from '@koala/engine-core/temporal-tls
 export { failureReason } from './lib/temporal-failure.js';
 export { innermostMessage } from './lib/innermost-message.js';
 export { isCloudProvider } from './lib/types.js';
-export type { AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, CollaboratorInvite, DeploymentMetadata, DownloadShown, LoadProgressShown, ModelStartup, StartupPhase, InviteMetadata, ProjectMember, LocalAgentDeviceMetadata, MeshRefusal, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
+export type { AppJobAction, AppJobAsk, AskRefused, AskWaiting, AppSettings, RequestedAppSettings, CloudCredentials, CloudProvider, ClusterMetadata, CollaboratorInvite, DeploymentMetadata, DownloadShown, LoadProgressShown, ModelStartup, StartupPhase, InviteMetadata, Share, ShareKey, SharedThing, LocalAgentDeviceMetadata, MeshRefusal, Mounts, LocalEgressRule, ModelEndpointMetadata, PartialInfo, PendingApprovalMetadata, PipelineRunMetadata, PlatformGrant, ProjectMetadata, ProjectRemoval, ProjectDeletionAsked, ProjectDeletionMode, SignInLink, UserMetadata } from './lib/types.js';
 export { HOST_ACTIVITIES, placesOf, queueOf, QUEUES, roleRuns, WORKFLOWS } from './lib/work-places.js';
 export type { Place } from './lib/work-places.js';
 export { createWorkerLogger } from './lib/worker-logger.js';

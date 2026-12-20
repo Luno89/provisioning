@@ -1,9 +1,10 @@
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
+import { afterEach } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { peopleAtRoot, type PeopleAtRoot } from '../../accounts/testing/project-people.js';
+import { peopleAtRoot, type PeopleAtRoot } from '../../accounts/testing/people.js';
 import { instancesRouter } from '../../instances/routes/instances.js';
 import type { InstanceService } from '../../instances/services/InstanceService.js';
 import type { Database } from '../../platform/index.js';
@@ -11,6 +12,21 @@ import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 
 export const KOALA_ID = 'inst-ann';
 const SERVICE_TOKEN = 'service-token';
+
+export const KOALA_OWNER = { id: 'ann', email: 'ann@example.com' };
+export const COLLABORATOR = { id: 'bo', email: 'bo@example.com' };
+
+export const koalaAt = (rootUrl: string): ProjectPeopleAtRoot => new ProjectPeopleAtRoot({ rootUrl, instanceId: KOALA_ID, token: async () => SERVICE_TOKEN });
+
+export function rootsClosedAfterEach(): () => Promise<RootServingPeople> {
+  const closers: Array<() => Promise<void>> = [];
+  afterEach(async () => { for (const close of closers.splice(0)) await close(); });
+  return async () => {
+    const root = await rootServingPeople(KOALA_OWNER);
+    closers.push(root.close);
+    return root;
+  };
+}
 
 export interface RootServingPeople {
   url: string;
@@ -45,7 +61,7 @@ export async function rootServingPeople(owner?: { id: string; email: string }): 
     narrowed,
     people,
     ownerIs,
-    koala: () => new ProjectPeopleAtRoot({ rootUrl: url, instanceId: KOALA_ID, token: async () => SERVICE_TOKEN }),
+    koala: () => koalaAt(url),
     close: () => new Promise<void>((done) => { server.close(() => done()); }),
   };
 }
