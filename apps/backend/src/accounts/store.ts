@@ -387,6 +387,15 @@ export class MongoAccountsStore implements AccountsStore {
     };
     if (related.watermarkKeys.length) await count('memoryWatermarks', { _id: { $in: [...related.watermarkKeys] } });
     if (related.projectIds.length) await count('pipelineRuns', { projectId: { $in: [...related.projectIds] } });
+    const owned = async (name: string) => (await this.db().collection(name).find({ ownerId }, { projection: { _id: 1 } }).toArray()).map((doc) => String(doc._id));
+    const clientIds = [...await owned('instances'), ...await owned('appOAuthClients')];
+    if (clientIds.length) {
+      const grantIds = (await this.db().collection('oidcArtifacts').find({ model: 'Grant' }).toArray())
+        .filter((doc) => clientIds.includes(String((JSON.parse(String(doc.payload)) as { clientId?: unknown }).clientId)))
+        .map((doc) => String(doc._id).slice('Grant:'.length));
+      if (grantIds.length) await count('oidcArtifacts', { $or: [{ grantId: { $in: grantIds } }, { _id: { $in: grantIds.map((id) => `Grant:${id}`) } }] });
+      await count('logoutDeliveries', { clientId: { $in: clientIds } });
+    }
     await count('oidcArtifacts', { accountId: ownerId });
     await count('shares', { $or: [{ personId: ownerId }, { ownerId }] });
     for (const name of ACCOUNT_DATA.byOwner) await count(name, { ownerId });

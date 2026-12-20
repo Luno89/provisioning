@@ -160,6 +160,13 @@ export class MemoryAccountsStore implements AccountsStore {
     const inList = (list: readonly string[], value: unknown): boolean => typeof value === 'string' && list.includes(value);
     if (related.watermarkKeys.length) count('memoryWatermarks', removeKeys(this.collections, 'memoryWatermarks', related.watermarkKeys));
     if (related.projectIds.length) count('pipelineRuns', removeWhere(this.collections, 'pipelineRuns', (row) => inList(related.projectIds, row.projectId)));
+    const clientIds = [...this.ids('instances', ownerId), ...this.ids('appOAuthClients', ownerId)];
+    if (clientIds.length) {
+      const grantIds = keysWhere(this.collections, 'oidcArtifacts', (row) => row.model === 'Grant' && inList(clientIds, (JSON.parse(String(row.payload)) as { clientId?: unknown }).clientId))
+        .map((key) => key.slice('Grant:'.length));
+      count('oidcArtifacts', removeWhere(this.collections, 'oidcArtifacts', (row) => inList(grantIds, row.grantId)) + removeKeys(this.collections, 'oidcArtifacts', grantIds.map((id) => `Grant:${id}`)));
+      count('logoutDeliveries', removeWhere(this.collections, 'logoutDeliveries', (row) => inList(clientIds, row.clientId)));
+    }
     count('oidcArtifacts', removeWhere(this.collections, 'oidcArtifacts', (row) => row.accountId === ownerId));
     count('shares', removeWhere(this.collections, 'shares', (row) => row.personId === ownerId || row.ownerId === ownerId));
     for (const name of ACCOUNT_DATA.byOwner) count(name, removeKeys(this.collections, name, this.ids(name, ownerId)));

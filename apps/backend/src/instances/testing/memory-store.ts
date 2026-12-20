@@ -34,7 +34,7 @@ export class MemoryInstancesStore implements InstancesStore {
   private readonly watches: Map<string, StoredWatch>;
   private readonly releases = new Map<string, Fields>();
   private readonly artifacts: Map<string, Artifact>;
-  private readonly logouts = new Map<string, LogoutDelivery>();
+  private readonly logouts: Map<string, LogoutDelivery>;
   private readonly logoutsTaken = new Set<string>();
   private readonly findings = new Map<string, Omit<DependencyFinding, 'key'>>();
   private check: DependencyCheck | undefined;
@@ -50,6 +50,7 @@ export class MemoryInstancesStore implements InstancesStore {
     this.artifacts = collectionIn<Artifact>(collections, 'oidcArtifacts');
     this.withdrawalNotices = collectionIn<{ ownerId: string; at: string }>(collections, 'releaseWithdrawalNotices');
     this.appClients = collectionIn<AppOAuthClient>(collections, 'appOAuthClients');
+    this.logouts = collectionIn<LogoutDelivery>(collections, 'logoutDeliveries');
   }
 
   async ensureIndexes(): Promise<void> {}

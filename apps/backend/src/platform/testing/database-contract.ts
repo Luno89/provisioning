@@ -132,6 +132,32 @@ export function databaseContract(make: () => Promise<Database>): void {
       expect(await db.accounts.removeAccountRecords('owner-1', { watermarkKeys: [], projectIds: [] })).toEqual({});
     });
 
+    it('removes with an account everyone\'s sign-ins at root to its Koala and its apps, and the logouts still waiting for them, and leaves another account\'s alone', async () => {
+      const db = await make();
+      const clientsOf = (owner: string) => [`instance-${owner}`, `app-${owner}`];
+      for (const owner of ['owner-1', 'owner-2']) {
+        await db.accounts.saveUser({ id: owner, email: `${owner}@example.com`, createdAt: at } as never);
+        await db.instances.saveInstance({ id: `instance-${owner}`, ownerId: owner, name: `inst${owner.replace(/\W/g, '')}`, createdAt: at } as never);
+        await db.instances.saveAppClient({ clientId: `app-${owner}`, instanceId: `instance-${owner}`, ownerId: owner, deploymentId: 'dep-shop', kind: 'app-sso', name: 'shop', createdAt: at } as never);
+        for (const client of clientsOf(owner)) {
+          await db.instances.oidcUpsert('Grant', `grant-${client}`, { jti: `grant-${client}`, accountId: 'friend', clientId: client });
+          await db.instances.oidcUpsert('RefreshToken', `refresh-${client}`, { jti: `refresh-${client}`, grantId: `grant-${client}`, accountId: 'friend', clientId: client });
+          await db.instances.enqueueLogout({ id: `logout-${client}`, clientId: client, url: `https://${client}.example/logout`, subject: 'friend', revokedAt: at, why: 'removed-from-app' });
+        }
+      }
+
+      expect(await db.accounts.removeAccountRecords('owner-1', { watermarkKeys: [], projectIds: [] })).toEqual({ users: 1, instances: 1, appOAuthClients: 1, oidcArtifacts: 4, logoutDeliveries: 2 });
+      for (const client of clientsOf('owner-1')) {
+        expect(await db.instances.oidcFind('Grant', `grant-${client}`)).toBeUndefined();
+        expect(await db.instances.oidcFind('RefreshToken', `refresh-${client}`)).toBeUndefined();
+      }
+      for (const client of clientsOf('owner-2')) {
+        expect(await db.instances.oidcFind('Grant', `grant-${client}`)).toBeDefined();
+        expect(await db.instances.oidcFind('RefreshToken', `refresh-${client}`)).toBeDefined();
+      }
+      expect((await db.instances.pendingLogouts()).map((logout) => logout.id).sort()).toEqual(['logout-app-owner-2', 'logout-instance-owner-2']);
+    });
+
     it('removes a project\'s records from every area and unlinks the conversations and memories that named it', async () => {
       const db = await make();
       const one = worldOf('owner-1');
