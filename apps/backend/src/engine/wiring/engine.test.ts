@@ -39,6 +39,7 @@ async function wiredForOwner() {
     checks: () => undefined,
     runTokens: tokensNotAsked(db.engine),
     models: { missing: async () => model.missing, route: async () => { throw new Error('nothing in this test asks which model a chat runs on'); } },
+    posted: () => undefined,
   });
   const benchCounted = heard<{ ownerId: string; idleMs: number }>();
   const benchDeps: Pick<BenchDeps, 'store' | 'idleTimer' | 'modelMissing'> = {

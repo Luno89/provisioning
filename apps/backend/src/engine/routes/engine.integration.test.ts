@@ -261,7 +261,7 @@ describe('engine routes', () => {
       prefix: '/api/engine',
       router: (database) => {
         db = database;
-        const turns = new ConversationTurnService({ store: database.engine, log: database.engine, running: async () => true });
+        const turns = new ConversationTurnService({ store: database.engine, log: database.engine, running: async () => true, posted: () => undefined });
         let n = 0;
         const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => workflows, newRunId: () => `run-${(n += 1)}`, turns });
         return engineRouter({ runs, conversations: () => database.engine.getConversations(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: { whoseRun: async () => ({ ownerId: TEST_USER.id, askerId: TEST_USER.id }), runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
