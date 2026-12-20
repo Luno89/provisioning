@@ -7,7 +7,7 @@ import {
   MailReputation, isOff, type BackendSettings, type Off, type DependencyStates,
 } from '../../platform/index.js';
 import type { InstanceRecord } from '../lib/instances.js';
-import type { BrowserSessions, Mounts, StopsNaming, Watching } from '../../platform/index.js';
+import type { BrowserSessions, Mounts, PersonThroughRoot, StopsNaming, Watching } from '../../platform/index.js';
 import type { IdentityService } from '../services/IdentityService.js';
 import { InstanceService, type SetupInstalls } from '../services/InstanceService.js';
 import { InstanceReach } from '../services/InstanceReach.js';
@@ -24,7 +24,20 @@ import { InstancePresence } from '../services/InstancePresence.js';
 import { InstanceWatchSetting } from '../services/InstanceWatchSetting.js';
 import { RootPresence } from '../services/RootPresence.js';
 import { instanceWatchRouter } from '../routes/instance-watch.js';
-import { hearAlso, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOKEN, presenceAuth } from '../lib/instance-watch.js';
+import { hearAlso, peopleNamed, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOKEN, presenceAuth, type Heard } from '../lib/instance-watch.js';
+
+export type TellInstance = (instanceId: string, event: string, said?: unknown) => void;
+
+export const renewedWhenRootSays = (sessions: Pick<BrowserSessions, 'renewOf'>, root: Pick<PersonThroughRoot, 'renew'>, log: (line: string) => void): Heard => (said) => {
+  const people = peopleNamed(said);
+  if (!people) {
+    log(`[sign-in] root said whose access here changed in a form this Koala cannot read (${JSON.stringify(said)}); each of them sees the change at their next renewal`);
+    return;
+  }
+  for (const person of people) {
+    sessions.renewOf(person, root).catch((err: Error) => log(`[sign-in] ${person}'s sessions here could not be renewed (${err.message}); they see the change at their next renewal`));
+  }
+};
 import type { EdgeSettings } from '../lib/edge-settings.js';
 import type { ClusterAccess, InstanceEdge } from '../../infrastructure/index.js';
 import { identityRouter } from '../routes/identity.js';
@@ -63,7 +76,7 @@ export class InstanceSide {
   readonly edge: InstanceEdge | undefined;
   private addresses: InstanceAddresses | undefined;
   private rootPresence: RootPresence | undefined;
-  private readonly heard: Record<string, () => void> = {};
+  private readonly heard: Record<string, Heard> = {};
 
   constructor(private readonly role: RoleConfig, private readonly place: InstanceSidePlace, private readonly rootToken: (() => Promise<string>) | undefined) {
     this.edge = role.instance ? edgeOf(place.edge, () => this.addresses) : undefined;
@@ -82,7 +95,7 @@ export class InstanceSide {
     return this.addresses;
   }
 
-  hear(event: string, handler: () => void): void {
+  hear(event: string, handler: Heard): void {
     hearAlso(this.heard, event, handler);
   }
 
@@ -135,7 +148,7 @@ export interface InstancesWiringDeps {
 
 export interface InstancesWiring {
   instanceService: InstanceService | undefined;
-  tellInstance?: ((instanceId: string, event: string) => void) | undefined;
+  tellInstance?: TellInstance | undefined;
   peopleChanged?: ((change: PeopleChange) => void) | undefined;
 }
 
@@ -273,7 +286,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     presence.start().catch((err: Error) => console.warn(`[instance-presence] ${err.message}`));
   }
 
-  const peopleChanged = peopleChangedAtRoot(deps.io, (instanceId, event) => tellInstance?.(instanceId, event));
+  const peopleChanged = peopleChangedAtRoot(deps.io, (instanceId, event, said) => tellInstance?.(instanceId, event, said));
   const people = new ProjectPeople({
     store: db.accounts,
     principalFor: (user) => principalOf(user, claimSettingsFrom(role)),
@@ -307,14 +320,14 @@ export interface InstancePresenceWiring {
 interface Admitted {
   instance: InstanceRecord;
   until: number;
-  owed: string[];
+  owed: Array<{ event: string; said: unknown }>;
 }
 
 export function wireInstancePresence(
   io: Pick<SocketServer, 'of'>,
   presence: Pick<InstancePresence, 'arrived' | 'left'>,
   wiring: InstancePresenceWiring,
-): (instanceId: string, event: string) => void {
+): TellInstance {
   const { caller } = wiring;
   const now = wiring.now ?? (() => Date.now());
   const namespace = io.of(PRESENCE_NAMESPACE);
@@ -350,7 +363,7 @@ export function wireInstancePresence(
           return;
         }
         held.until = found.until;
-        for (const event of held.owed.splice(0)) socket.emit(event);
+        for (const { event, said } of held.owed.splice(0)) socket.emit(event, said);
       }, (err: Error) => {
         console.warn(`[instance-presence] ${instance.id}'s fresh token could not be checked: ${err.message}; it connects again by itself`);
         socket.disconnect(true);
@@ -362,16 +375,16 @@ export function wireInstancePresence(
     socket.on('disconnect', () => { void presence.left(instance.id, socket.id); });
   });
   wiring.removals((instanceId) => { namespace.in(instanceRoom(instanceId)).disconnectSockets(true); });
-  return (instanceId, event) => {
+  return (instanceId, event, said) => {
     for (const socket of namespace.sockets.values()) {
       const held = admitted.get(socket);
       if (held?.instance.id !== instanceId) continue;
       if (held.until > now()) {
-        socket.emit(event);
+        socket.emit(event, said);
         continue;
       }
       if (held.owed.length === 0) socket.emit(PRESENCE_RENEW);
-      held.owed.push(event);
+      held.owed.push({ event, said });
     }
   };
 }

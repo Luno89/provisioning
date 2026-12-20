@@ -202,6 +202,10 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
 
   fresh(person: BrowserPerson): Promise<Freshened> {
     if (this.now() < person.accessExp) return Promise.resolve(person);
+    return this.renew(person);
+  }
+
+  renew(person: BrowserPerson): Promise<Freshened> {
     const running = this.refreshing.get(person.tokens.refresh);
     if (running) return running;
     const renewing = this.refresh(person).finally(() => this.refreshing.delete(person.tokens.refresh));

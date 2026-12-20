@@ -5,6 +5,8 @@ import type { Claim, Principal } from '../../platform/lib/permissions.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, notifyConversationMessage, notifyConversationNotice, peopleChangedAtRoot, PROJECT_PEOPLE_CHANGED, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
 import { browserSocket, closedAfterEach, hearing, servedBrowserSockets } from '../testing/wiring-world.js';
+import { SessionSockets } from '../../platform/services/SessionSockets.js';
+import { SESSION_CHANGED } from '@koala/engine-core/socket-again';
 
 const fresh = await emptiedEachTime();
 const closers = closedAfterEach();
@@ -20,10 +22,10 @@ const PEOPLE: Record<string, ReturnType<typeof person>> = {
   'session=cy': person('cy', [{ role: 'collaborator', project: 'p2' }]),
 };
 
-const koalaServing = (db: MongoDB) => servedBrowserSockets(db, (cookie) => {
+const koalaServing = (db: MongoDB, sessionSockets?: SessionSockets) => servedBrowserSockets(db, (cookie) => {
   const held = cookie ? PEOPLE[cookie] : undefined;
   return held ? { ...held, sessionId: `${held.user.id}-session`, sessionAt: 0 } : undefined;
-}, 'ann', closers);
+}, 'ann', closers, sessionSockets ? { sessionSockets } : {});
 
 const LAST = 'everyone, last';
 
@@ -65,13 +67,37 @@ describe('what a browser at root hears when who is on a project changes', () => 
     const other = await browserSocket(url, 'session=cy', closers);
     const elsewhere = hearing<unknown>(other, PROJECT_PEOPLE_CHANGED);
     const last = hearing<string>(other, 'changed');
-    const told: string[] = [];
-    peopleChangedAtRoot(io, (instanceId, event) => { told.push(`${event} ${instanceId}`); })({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
+    const told: unknown[] = [];
+    peopleChangedAtRoot(io, (instanceId, event, said) => { told.push({ instanceId, event, said }); })({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
     expect(await heard.saidTimes(1)).toEqual([{}]);
     io.emit('changed', LAST);
     expect(await last.saidTimes(1)).toEqual([LAST]);
     expect(elsewhere.said).toEqual([]);
-    expect(told).toEqual([`${PROJECT_PEOPLE_CHANGED} inst-ann`]);
+    expect(told).toEqual([{ instanceId: 'inst-ann', event: PROJECT_PEOPLE_CHANGED, said: { people: ['bo'] } }]);
+  });
+});
+
+describe('a browser whose session here was renewed with other projects', () => {
+  it('hears the new project\'s room at once, no longer the one it lost, and is told its session changed, while another browser is told nothing', async () => {
+    const db = await fresh();
+    const sessions = new SessionSockets();
+    const { url, io } = await koalaServing(db, sessions);
+    const bo = await browserOf(url, 'session=bo');
+    const boSocket = await browserSocket(url, 'session=bo', closers);
+    const told = hearing<unknown>(boSocket, SESSION_CHANGED);
+    const other = await browserSocket(url, 'session=cy', closers);
+    const otherTold = hearing<unknown>(other, SESSION_CHANGED);
+
+    expect(sessions.renewed('bo-session', { kind: 'person', id: 'bo', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p3' }] })).toBe(2);
+
+    expect(await told.saidTimes(1)).toEqual([{}]);
+    io.to(projectRoom('p1')).emit('changed', 'the board of p1');
+    io.to(projectRoom('p3')).emit('changed', 'the board of p3');
+    io.to(collaboratorsRoom('ann')).emit('changed', 'the owner\'s trees');
+    io.emit('changed', LAST);
+    await bo.done;
+    expect(bo.heard).toEqual(['the board of p3', 'the owner\'s trees']);
+    expect(otherTold.said).toEqual([]);
   });
 });
 

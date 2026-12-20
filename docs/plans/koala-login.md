@@ -631,6 +631,11 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   `instances/testing/root-sign-in-behaviour.ts` (`:650-796` extended): a collaborator's run token carries their claims; a
   stranger's and a signed-out collaborator's are refused; the owner's is unchanged. Live: `collaborators-live` checks the run
   token's subject through the run's record.
+- Built (`eb6cbec41`). Its live check cannot hold as written: a channel run never mints a run token. Refs on
+  `RunTokens.bearerFor` and `RunTokens.bearerForRun` (2026-12-20) find one caller outside tests, the checks API
+  (`worker-engine.ts:490`), so only a check's run carries its bearer today, and no step below has a collaborator's run call the
+  Koala with one. The live proof moves to the first step that does; until one is planned (a machine agent working a
+  collaborator's run through Koala's tools is the likely one), the contract suite is the proof.
 
 **2. A widening reaches the Koala at once.**
 - Changes: `engine-host/temporal/stream-worker.ts:47-49` (people named), `instances/lib/instance-watch.ts:9`, `index.ts:191`,
@@ -643,6 +648,15 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
     sign-in (`root-sign-in-behaviour.ts`);
   - `machines/wiring/project-rooms.integration.test.ts` extended: the socket hears B's room;
   - live: `collaborators-live` adds a second project while signed in and sees it without signing in again.
+- Built on `login/2-widening`. Root names the people to the Koala with `project-people:changed`; the Koala renews each one's
+  held sessions through `RootSignIn.renew` (the refresh grant `fresh` already used, now also asked before the token runs out),
+  ends a session root no longer lets in, keeps one on its last claims while root cannot answer, moves the session's sockets
+  into the rooms the new claims give and tells them `session:changed`. Two things are open:
+  - the flow map cannot show join-project's new ending: the map stops at the injected `ProjectPeopleDeps.changed`, so it
+    never reaches root's tell, the renewal or the socket. The ending is not in `tests/coupling/flows.json` until the map
+    follows injected calls;
+  - a request holding the old refresh token while a renewal rotates it (its access token running out in that same moment)
+    asks root with a used token, and root ends the grant. The in-process guard covers the two only when they overlap.
 
 **3. Project roles and permissions** (the owner's user management; it carries collaborators step 3).
 - Changes:

@@ -1,10 +1,10 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type express from 'express';
-import session from 'express-session';
+import session, { type SessionData } from 'express-session';
 import { arrivedOverHttps, cookieNamed } from '../lib/auth.js';
 import { signsInThroughRoot, type PlatformRole } from '../lib/platform-role.js';
 import { ringOf, type SecretKey } from '../lib/crypto.js';
-import { BROWSER_SESSION_COOKIE, BROWSER_SESSION_SECONDS, sessionsListed, type BrowserPerson, type BrowserSessionsOf, type SessionListed } from '../lib/browser-session.js';
+import { BROWSER_SESSION_COOKIE, BROWSER_SESSION_SECONDS, sessionsListed, type BrowserPerson, type BrowserSessionsOf, type PersonThroughRoot, type SessionListed, type SessionsRenewed } from '../lib/browser-session.js';
 import { deviceLabel } from '../lib/device-label.js';
 import type { PlatformStore } from '../store.js';
 
@@ -22,6 +22,7 @@ const settled = (act: (done: (err?: unknown) => void) => void): Promise<void> =>
 export class BrowserSessions {
   private readonly over: { https: Handler; http: Handler };
   private readonly listeners: Array<(sid: string) => void> = [];
+  private readonly renewals: Array<(sid: string, person: BrowserPerson) => void> = [];
 
   constructor(private readonly deps: BrowserSessionsDeps) {
     const ring = ringOf(deps.secret);
@@ -72,6 +73,37 @@ export class BrowserSessions {
     const ids = await this.deps.store.endBrowserSessions(of);
     this.ended(ids);
     return ids;
+  }
+
+  onRenewed(listener: (sid: string, person: BrowserPerson) => void): void {
+    this.renewals.push(listener);
+  }
+
+  async renewOf(sub: string, root: Pick<PersonThroughRoot, 'renew'>): Promise<SessionsRenewed> {
+    const store = this.deps.store.browserSessions();
+    const done: SessionsRenewed = { renewed: [], ended: [], kept: [] };
+    const held = (await this.deps.store.browserSessionsOf(sub)).map(({ id }) => id).sort();
+    for (const sid of held) {
+      const session = await new Promise<SessionData | null | undefined>((resolve, reject) => {
+        store.get(sid, (err, found) => (err ? reject(err instanceof Error ? err : new Error(String(err))) : resolve(found)));
+      });
+      if (session?.person?.sub !== sub) continue;
+      const renewed = await root.renew(session.person);
+      if (renewed === 'kept') {
+        done.kept.push(sid);
+        continue;
+      }
+      if (renewed === 'ended') {
+        await settled((finished) => store.destroy(sid, finished));
+        this.ended([sid]);
+        done.ended.push(sid);
+        continue;
+      }
+      await settled((finished) => store.set(sid, { ...session, person: renewed }, finished));
+      for (const listener of this.renewals) listener(sid, renewed);
+      done.renewed.push(sid);
+    }
+    return done;
   }
 
   private ended(ids: readonly string[]): void {

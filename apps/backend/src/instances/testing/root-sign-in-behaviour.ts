@@ -17,6 +17,7 @@ import { RootProvider } from '../services/RootProvider.js';
 import { RootClient } from '../services/RootClient.js';
 import type { InstanceReach } from '../services/InstanceReach.js';
 import type { RootSignIn } from '../services/RootSignIn.js';
+import type { BrowserSessions } from '../../platform/services/BrowserSessions.js';
 import { grantsOver } from '../../engine/testing/run-grants.js';
 import { rootWebFor } from './root-web.js';
 import type { InstanceService } from '../services/InstanceService.js';
@@ -57,6 +58,7 @@ export interface SignInWorld<S extends Served> {
   readonly instanceDb: Database;
   readonly provider: RootProvider;
   readonly signIn: RootSignIn;
+  readonly sessions: BrowserSessions;
   readonly instanceAuth: Auth;
   readonly rootService: InstanceService;
   readonly clientKeys: IdentityKeyPair;
@@ -84,6 +86,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
   let instance: S;
   let provider: RootProvider;
   let signIn: RootSignIn;
+  let sessions: BrowserSessions;
   let instanceAuth: Auth;
   let rootService: InstanceService;
   let clientKeys: IdentityKeyPair;
@@ -111,7 +114,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     revocations.listen(async () => { if (broken) throw new Error(broken); });
     const runGrants = grantsOver(instanceDb.engine);
     revocations.listen(async (event) => { await runGrants.revokeGrantsOf(event); });
-    ({ provider, rootService, signIn, instanceAuth, clientKeys, registrationCode, signInAtRoot } = await servedThroughRoot({
+    ({ provider, rootService, signIn, sessions, instanceAuth, clientKeys, registrationCode, signInAtRoot } = await servedThroughRoot({
       rootDb, instanceDb, root, instance, reach: options.reach(), instanceId: 'inst-u1', ownerId: 'u1', revocations,
       dependency: { failed: (dependency, err) => { rootDown.push({ dependency, reason: (err as Error).message }); return err; } },
       now: () => Date.now() + offset,
@@ -176,6 +179,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     get instanceDb() { return instanceDb; },
     get provider() { return provider; },
     get signIn() { return signIn; },
+    get sessions() { return sessions; },
     get instanceAuth() { return instanceAuth; },
     get rootService() { return rootService; },
     get clientKeys() { return clientKeys; },
@@ -387,6 +391,34 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u2@example.com' });
     await removed('p2');
     expect(await world.instanceDb.accounts.getUserById('u2')).toBeFalsy();
+  });
+
+  it('gives someone on one project here, added to another, its claim on their next request once root says so, in the same session with no new sign-in', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    const { instanceJar } = await world.signInAs('u2');
+    const before = (await world.heldPerson(instanceJar))!;
+    await joinedProject(world, 'u2', 'p2');
+    expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] });
+
+    expect(await world.sessions.renewOf('u2', world.signIn)).toEqual({ renewed: [sessionIdOf(instanceJar)], ended: [], kept: [] });
+
+    const me = await world.whoami(instanceJar);
+    expect([me.status, await me.json()]).toEqual([200, having({ id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2' }] })]);
+    const after = (await world.heldPerson(instanceJar))!;
+    expect([after.sub, after.sessionAt, after.rootSid]).toEqual([before.sub, before.sessionAt, before.rootSid]);
+    expect(after.tokens.refresh).not.toBe(before.tokens.refresh);
+  });
+
+  it('ends the session of someone root no longer lets in here when it renews them', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    const { instanceJar } = await world.signInAs('u2');
+    await world.rootDb.accounts.removeProjectMember('inst-u1', 'p1', 'u2');
+
+    expect(await world.sessions.renewOf('u2', world.signIn)).toEqual({ renewed: [], ended: [sessionIdOf(instanceJar)], kept: [] });
+
+    expect((await world.whoami(instanceJar)).status).toBe(401);
   });
 
   it('forgets someone on a project here once root removes their account, and keeps the owner to their own removal', async () => {

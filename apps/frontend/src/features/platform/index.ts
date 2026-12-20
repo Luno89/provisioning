@@ -8,6 +8,7 @@ export type { Permitted, SessionPermission, SessionPermissions } from './lib/per
 export { heardChange } from './lib/heard-change'
 export { koalaQueryClient } from './lib/query-client'
 export { useAskedAgainOnState } from './hooks/useAskedAgainOnState'
+export { useSessionChanged } from './hooks/useSessionChanged'
 export { askWhoIsSignedIn } from './lib/who-is-signed-in'
 export { againAsked, resumePathFrom } from './lib/resume'
 export { formatHash, parseHash, shouldReplace } from './lib/route'

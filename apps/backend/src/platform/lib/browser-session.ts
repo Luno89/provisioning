@@ -20,7 +20,14 @@ export interface SignInStarted {
 
 export interface PersonThroughRoot {
   fresh(person: BrowserPerson): Promise<BrowserPerson | 'kept' | 'ended'>;
+  renew(person: BrowserPerson): Promise<BrowserPerson | 'kept' | 'ended'>;
   end(person: BrowserPerson): Promise<string>;
+}
+
+export interface SessionsRenewed {
+  renewed: string[];
+  ended: string[];
+  kept: string[];
 }
 
 export type BrowserSessionsOf = { sub: string; except?: string | undefined } | { rootSid: string };
