@@ -89,7 +89,7 @@ vi.mock('../../models/api', async (orig) => ({
     { id: 'm1', name: 'First', source: 'endpoint', model: 'm1-model', sourceLabel: 'Primary' },
     { id: 'm2', name: 'Second', source: 'endpoint', model: 'm2-model', sourceLabel: 'Secondary' },
   ] as never),
-  useDefaultModel: () => ({ data: null }),
+  useDefaultModel: vi.fn(),
 }));
 
 vi.mock('../api/agents', async (orig) => ({
@@ -213,6 +213,7 @@ beforeEach(() => {
   machinesRead.error = undefined;
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } });
   vi.mocked(engineApi.chatModelOf).mockImplementation(async (_agent: string, modelId?: string | null) => (modelId ? { modelId } : { problem: 'No models available.' }));
+  vi.mocked(modelsApi.useDefaultModel).mockReturnValue({ data: { defaultModelId: null, globalModelOverride: false }, isError: false, error: null, refetch: async () => undefined } as never);
   vi.mocked(engineApi.startRun).mockImplementation(async () => ({ runId: RUN_ID, agentSlug: 'koala', loopId: 'koala-chat' }) as never);
   vi.mocked(engineApi.cancelRun).mockResolvedValue({ ok: true } as never);
   vi.mocked(engineApi.approveRunCall).mockResolvedValue({ ok: true } as never);
@@ -984,7 +985,18 @@ describe('ChatSurface when the Koala cannot read what the chat shows', () => {
     ['conversations', () => vi.mocked(chatPackApi.listChatConversations)],
     ['agents', () => vi.mocked(agentsApi.listAgents)],
     ['models', () => vi.mocked(modelsApi.listModels)],
+    ['chat model', () => vi.mocked(engineApi.chatModelOf)],
   ];
+
+  it('says it could not read the default model rather than going on as if none were set', async () => {
+    const refetch = vi.fn(async () => undefined);
+    vi.mocked(modelsApi.useDefaultModel).mockReturnValue({ data: undefined, isError: true, error: new Error('Request failed with status code 500'), refetch } as never);
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('Koala could not read its default model: Request failed with status code 500');
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
 
   it.each(reads)('says it could not read its %s rather than showing none, and stops once it answers again', async (what, read) => {
     read().mockRejectedValueOnce(new Error('Request failed with status code 500'));

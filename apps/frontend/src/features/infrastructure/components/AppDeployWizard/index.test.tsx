@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { DEBOUNCE_MS } from '../../../../shared/lib/use-debounce';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppDeployWizard from './index';
 import * as modelsApi from '../../../models/api';
 import * as deploymentsApi from '../../api/deployments';
+import * as credentialsApi from '../../api/credentials';
 import type { Cluster } from '../../types/cluster';
 import type { Deployment } from '../../types/deployment';
 import type { CatalogueEntry } from '../../api/deployments';
@@ -63,6 +64,11 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
   ...(await importOriginal<typeof deploymentsApi>()),
   useAppCatalogue: vi.fn(() => ({ data: catalogueFixture, isLoading: false })),
   useDeployPlan: vi.fn(() => ({ data: undefined, isFetching: false, isError: false, error: null })),
+}));
+
+vi.mock('../../api/credentials', async (importOriginal) => ({
+  ...(await importOriginal<typeof credentialsApi>()),
+  listProviders: vi.fn(() => Promise.resolve([])),
 }));
 
 const modelsApiEmptyPage = {
@@ -676,5 +682,86 @@ describe('picking a model server backend for Open WebUI and Hermes', () => {
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText(/are on a different cluster/i)).toBeInTheDocument();
+  });
+});
+
+describe('what the wizard offers when Koala cannot read it', () => {
+  const failure = new Error('Request failed with status code 500');
+  const unreadQuery = (refetch: () => Promise<unknown>) => ({ data: undefined, isFetching: false, isLoading: false, isError: true, error: failure, refetch });
+  const noticeSaying = async (what: string): Promise<HTMLElement> => {
+    const said = await screen.findByText(`Koala could not read its ${what}: Request failed with status code 500`);
+    return said.closest('[role="alert"]') as HTMLElement;
+  };
+  const walk = async (user: ReturnType<typeof userEvent.setup>, appType: string, steps: number) => {
+    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    for (let step = 0; step < steps; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+  };
+
+  it('says it could not read the app catalogue, with Try again, and goes no further without it', async () => {
+    const refetch = vi.fn(() => Promise.resolve());
+    vi.mocked(deploymentsApi.useAppCatalogue).mockReturnValue(unreadQuery(refetch) as unknown as ReturnType<typeof deploymentsApi.useAppCatalogue>);
+    const { user } = setup();
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    const notice = await noticeSaying('app catalogue');
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('says it could not search Hugging Face rather than that nothing matches', async () => {
+    const refetch = vi.fn(() => Promise.resolve());
+    vi.mocked(modelsApi.useModelSearch).mockReturnValue(unreadQuery(refetch) as unknown as ReturnType<typeof modelsApi.useModelSearch>);
+    const { user } = setup();
+    await walk(user, 'vllm', 2);
+    const notice = await noticeSaying('Hugging Face search');
+    expect(screen.queryByText(/No matches/)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('says it could not read a TabbyAPI model\'s quantization branches rather than that it has none', async () => {
+    const refetch = vi.fn(() => Promise.resolve());
+    vi.mocked(modelsApi.useModelSearch).mockReturnValue({ data: [{ id: 'turboderp/Qwen3-27B-exl3', downloads: 1 }], isFetching: false } as unknown as ReturnType<typeof modelsApi.useModelSearch>);
+    vi.mocked(modelsApi.useHfBranches).mockReturnValue(unreadQuery(refetch) as unknown as ReturnType<typeof modelsApi.useHfBranches>);
+    const { user } = setup();
+    await walk(user, 'tabbyapi', 2);
+    await user.click(screen.getByRole('button', { name: /Qwen3-27B-exl3/ }));
+    const notice = await noticeSaying('quantization branches');
+    expect(screen.queryByText(/No branches found/)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it.each(['vllm', 'tabbyapi', 'radiance'])('says it could not read the saved credentials rather than that no Hugging Face token is saved (%s)', async (appType) => {
+    vi.mocked(credentialsApi.listProviders).mockRejectedValueOnce(failure).mockResolvedValue([{ provider: 'huggingface', configured: true }] as Awaited<ReturnType<typeof credentialsApi.listProviders>>);
+    const { user } = setup();
+    await walk(user, appType, 3);
+    const notice = await noticeSaying('saved credentials');
+    expect(screen.queryByText(/Required for gated models/)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/Account Token Saved/)).toBeInTheDocument();
+  });
+
+  it('says it could not read TabbyAPI\'s tool call formats rather than offering only none', async () => {
+    const refetch = vi.fn(() => Promise.resolve());
+    vi.mocked(modelsApi.useToolCallParsers).mockReturnValue(unreadQuery(refetch) as unknown as ReturnType<typeof modelsApi.useToolCallParsers>);
+    const { user } = setup();
+    await walk(user, 'tabbyapi', 3);
+    await user.click(screen.getByRole('button', { name: /Advanced/ }));
+    const notice = await noticeSaying('tool call formats');
+    expect(screen.queryByLabelText(/^Tool Call Format/)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('says it could not read which TabbyAPI images this machine holds, with Try again', async () => {
+    const retry = vi.fn();
+    vi.mocked(modelsApi.useTabbyImageTags).mockReturnValue({ options: [{ tag: '', cached: false, label: 'the build Koala pins' }], loading: false, cachedUnread: { what: 'TabbyAPI images on this machine', error: failure, retry } });
+    const { user } = setup();
+    await walk(user, 'tabbyapi', 3);
+    await user.click(screen.getByRole('button', { name: /Advanced/ }));
+    const notice = await noticeSaying('TabbyAPI images on this machine');
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
   });
 });

@@ -15,6 +15,8 @@ import { ContextPlanNote } from './ContextPlanNote';
 import { EMPTY_WIZARD_DATA, type WizardData } from '../../lib/wizard-defaults';
 import { deployPayloadOf } from '../../lib/deploy-payload';
 import { errorMessage } from '../../../../api/client';
+import { unreadOf } from '../../../../shared/lib/unread';
+import ReadFailed from '../../../../shared/components/ReadFailed';
 import { chosenGpus, gpuChoicesOf, type GpuChoices, type GpuVendor } from '../../lib/gpu-choices';
 import { nextStep, prevStep, isModelApp, unnamedModel } from './steps';
 import type { Cluster } from '../../types/cluster';
@@ -88,17 +90,21 @@ export default function AppDeployWizard({
 
   const { data: plan, error: planFailure } = useDeployPlan(planBodyOf(settledPlanAsk), wizardStep === 4 && settledPlanAsk !== '' && settledPlanAsk === planAsk);
 
-  const {
-    data: modelSearchResults = [], isFetching: loadingModelSearch,
-  } = useModelSearch(wizardData.appType, modelSearchQuery, wizardStep === 3 && isModelApp(wizardData.appType));
+  const modelSearch = useModelSearch(wizardData.appType, modelSearchQuery, wizardStep === 3 && isModelApp(wizardData.appType));
+  const modelSearchResults = modelSearch.data ?? [];
+  const loadingModelSearch = modelSearch.isFetching;
+  const modelSearchUnread = unreadOf({ 'Hugging Face search': modelSearch });
 
-  const { data: credentials = [] } = useQuery({
+  const credentialsRead = useQuery({
     queryKey: credentialKeys.list(),
     queryFn: listProviders,
   });
-  const hasHfAccount = credentials.some((p) => p.provider === 'huggingface' && p.configured);
+  const credentialsUnread = unreadOf({ 'saved credentials': credentialsRead });
+  const hasHfAccount = (credentialsRead.data ?? []).some((p) => p.provider === 'huggingface' && p.configured);
 
-  const { data: catalogue = [] } = useAppCatalogue();
+  const catalogueRead = useAppCatalogue();
+  const catalogue = catalogueRead.data ?? [];
+  const catalogueUnread = unreadOf({ 'app catalogue': catalogueRead });
   const uiDefaultsFor = (appType: string): AppUiDefaults => catalogue.find((c) => c.id === appType)?.uiDefaults ?? EMPTY_UI_DEFAULTS;
   const catalogueOnlyEntries = catalogue.filter((c) => c.deploysFromSpec);
   // An app that deploys entirely from a stored spec — steps 2-5 would show fields that are
@@ -108,14 +114,18 @@ export default function AppDeployWizard({
   const currentUiDefaults = uiDefaultsFor(wizardData.appType);
   const currentStrategies = currentUiDefaults.strategies ?? [];
 
-  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread } = useTabbyImageTags(
+  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread, cachedUnread: tabbyCachedUnread } = useTabbyImageTags(
     wizardStep === 4 && wizardData.appType === 'tabbyapi',
   );
+  const tabbyParsersUnread = unreadOf({ 'tool call formats': tabbyParsers });
 
-  const { data: tabbyModelBranches = [], isFetching: loadingTabbyModelBranches } = useHfBranches(
+  const tabbyBranchesRead = useHfBranches(
     wizardData.tabbyModel,
     wizardStep === 3 && wizardData.appType === 'tabbyapi',
   );
+  const tabbyModelBranches = useMemo(() => tabbyBranchesRead.data ?? [], [tabbyBranchesRead.data]);
+  const loadingTabbyModelBranches = tabbyBranchesRead.isFetching;
+  const tabbyBranchesUnread = unreadOf({ 'quantization branches': tabbyBranchesRead });
 
   useEffect(() => {
     if (tabbyModelBranches.length > 0 && !wizardData.tabbyRevision) {
@@ -196,6 +206,29 @@ export default function AppDeployWizard({
     </div>
   );
 
+  const renderHfToken = (id: string, value: string, onChange: (token: string) => void, neededFor: string) => (
+    <div>
+      <div className="flex justify-between items-center mb-2">
+        <label htmlFor={id} className="block text-[10px] font-black text-slate-500 uppercase tracking-widest">Hugging Face Access Token (HF_TOKEN)</label>
+        {hasHfAccount && (
+          <span className="text-[10px] font-bold text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded flex items-center gap-1">
+            ✓ Account Token Saved
+          </span>
+        )}
+      </div>
+      <input id={id} type="password" value={value} onChange={e => onChange(e.target.value)} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={hasHfAccount ? "Auto-using saved account token (or enter custom token)" : "e.g. hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"} />
+      {credentialsUnread ? (
+        <ReadFailed unread={credentialsUnread} className="mt-1" />
+      ) : (
+        <p className="text-[11px] text-slate-500 mt-1">
+          {hasHfAccount
+            ? "Saved token from Cloud providers will automatically be used if left blank. Enter a value above only to override."
+            : `Required for ${neededFor}. Get a Read token at huggingface.co/settings/tokens or save it in Cloud providers.`}
+        </p>
+      )}
+    </div>
+  );
+
   const renderModelSearchPicker = (selectedModel: string, onSelect: (id: string) => void, placeholder = 'e.g. llama, mistral, qwen...') => (
     <div>
       <label htmlFor="wizard-search-hugging-face-models" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Search Hugging Face Models</label>
@@ -208,6 +241,8 @@ export default function AppDeployWizard({
       <div className="grid grid-cols-1 gap-2 max-h-64 overflow-y-auto custom-scrollbar pr-1">
         {loadingModelSearch ? (
           <div className="flex items-center gap-2 text-slate-500 text-xs py-3"><Loader2 size={14} className="animate-spin" /> Searching Hugging Face...</div>
+        ) : modelSearchUnread ? (
+          <ReadFailed unread={modelSearchUnread} className="py-3" />
         ) : modelSearchResults.length > 0 ? modelSearchResults.map((m) => (
           <button key={m.id} type="button" onClick={() => onSelect(m.id)} className={`px-4 py-3 rounded-lg text-left text-xs border transition-all ${selectedModel === m.id ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
             <div className="font-bold">{m.id.split('/').pop()}</div>
@@ -304,6 +339,7 @@ export default function AppDeployWizard({
                     </optgroup>
                   )}
                 </select>
+                {catalogueUnread && <ReadFailed unread={catalogueUnread} className="mt-2" />}
               </div>
             </div>
           )}
@@ -388,6 +424,8 @@ export default function AppDeployWizard({
                   <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Bits Per Weight (Quantization)</label>
                   {loadingTabbyModelBranches ? (
                     <div className="flex items-center gap-2 text-slate-500 text-xs py-3"><Loader2 size={14} className="animate-spin" /> Checking available bpw branches...</div>
+                  ) : tabbyBranchesUnread ? (
+                    <ReadFailed unread={tabbyBranchesUnread} className="py-3" />
                   ) : tabbyModelBranches.length > 0 ? (
                     <div className="grid grid-cols-3 gap-2">
                       {tabbyModelBranches.map((b: string) => (
@@ -424,22 +462,7 @@ export default function AppDeployWizard({
                 <ContextPlanNote plan={plan} failure={planFailure} />
               </div>
               {vllmChoices.vendors.length > 0 && <div><label htmlFor="wizard-gpu-vendor" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Vendor</label><select id="wizard-gpu-vendor" value={chosen.vllmGpuVendor} onChange={e => setWizardData({...wizardData, vllmGpuVendor: e.target.value as GpuVendor})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">{vllmChoices.vendors.map((choice) => <option key={choice.vendor} value={choice.vendor}>{choice.label}</option>)}</select></div>}
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label htmlFor="wizard-hugging-face-access-token-hf-token" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest">Hugging Face Access Token (HF_TOKEN)</label>
-                  {hasHfAccount && (
-                    <span className="text-[10px] font-bold text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded flex items-center gap-1">
-                      ✓ Account Token Saved
-                    </span>
-                  )}
-                </div>
-                <input id="wizard-hugging-face-access-token-hf-token" type="password" value={wizardData.vllmHfToken} onChange={e => setWizardData({...wizardData, vllmHfToken: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={hasHfAccount ? "Auto-using saved account token (or enter custom token)" : "e.g. hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"} />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {hasHfAccount
-                    ? "Saved token from Cloud providers will automatically be used if left blank. Enter a value above only to override."
-                    : "Required for gated models (e.g. Llama 3.2, Gemma 2). Get a Read token at huggingface.co/settings/tokens or save it in Cloud providers."}
-                </p>
-              </div>
+              {renderHfToken('wizard-hugging-face-access-token-hf-token', wizardData.vllmHfToken, (vllmHfToken) => setWizardData({ ...wizardData, vllmHfToken }), 'gated models (e.g. Llama 3.2, Gemma 2)')}
               <VllmToolCalling
                 idPrefix="wizard"
                 calling={vllmToolCalling}
@@ -522,22 +545,7 @@ export default function AppDeployWizard({
                 {tabbyChoices.problem && <p className="text-[11px] text-amber-400/90 mt-2">{tabbyChoices.problem}</p>}
                 <p className="text-[11px] text-slate-500 mt-1">TabbyAPI's exllamav3 backend is NVIDIA CUDA-only — there's no CPU or ROCm mode.</p>
               </div>
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label htmlFor="wizard-hugging-face-access-token-hf-token-2" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest">Hugging Face Access Token (HF_TOKEN)</label>
-                  {hasHfAccount && (
-                    <span className="text-[10px] font-bold text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded flex items-center gap-1">
-                      ✓ Account Token Saved
-                    </span>
-                  )}
-                </div>
-                <input id="wizard-hugging-face-access-token-hf-token-2" type="password" value={wizardData.tabbyHfToken} onChange={e => setWizardData({...wizardData, tabbyHfToken: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={hasHfAccount ? "Auto-using saved account token (or enter custom token)" : "e.g. hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"} />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {hasHfAccount
-                    ? "Saved token from Cloud providers will automatically be used if left blank. Enter a value above only to override."
-                    : "Required for gated models or private repos. Get a Read token at huggingface.co/settings/tokens or save it in Cloud providers."}
-                </p>
-              </div>
+              {renderHfToken('wizard-hugging-face-access-token-hf-token-2', wizardData.tabbyHfToken, (tabbyHfToken) => setWizardData({ ...wizardData, tabbyHfToken }), 'gated models or private repos')}
               <div className="pt-2 border-t border-slate-800">
                 <button type="button" onClick={() => setShowTabbyAdvanced(!showTabbyAdvanced)} className="flex items-center gap-2 text-[11px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-200 transition-colors">
                   {showTabbyAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />} Advanced TabbyAPI Arguments
@@ -575,6 +583,7 @@ export default function AppDeployWizard({
                         </select>
                       )}
                       {loadingTabbyImageTags && <p className="text-[11px] text-slate-500 mt-1">Fetching available tags from ghcr.io...</p>}
+                      {tabbyCachedUnread && <ReadFailed unread={tabbyCachedUnread} className="mt-1" />}
                     </div>
                     <div className="flex items-center gap-3">
                       <input type="checkbox" id="wiz-tabby-reasoning" checked={wizardData.tabbyReasoning} onChange={e => setWizardData({...wizardData, tabbyReasoning: e.target.checked})} className="w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500" />
@@ -583,10 +592,12 @@ export default function AppDeployWizard({
                     </div>
                     <div>
                       <label htmlFor="wizard-tool-call-format" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Tool Call Format</label>
-                      <select id="wizard-tool-call-format" value={wizardData.tabbyToolFormat} onChange={e => setWizardData({...wizardData, tabbyToolFormat: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
-                        <option value="">None — tool calls won't be parsed</option>
-                        {(tabbyParsers.data ?? []).map(entry => <option key={entry.parser} value={entry.parser}>{entry.parser}</option>)}
-                      </select>
+                      {tabbyParsersUnread ? <ReadFailed unread={tabbyParsersUnread} /> : (
+                        <select id="wizard-tool-call-format" value={wizardData.tabbyToolFormat} onChange={e => setWizardData({...wizardData, tabbyToolFormat: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
+                          <option value="">None — tool calls won't be parsed</option>
+                          {(tabbyParsers.data ?? []).map(entry => <option key={entry.parser} value={entry.parser}>{entry.parser}</option>)}
+                        </select>
+                      )}
                     </div>
                     <div className="flex items-center gap-3">
                       <input type="checkbox" id="wiz-tabby-inline" checked={wizardData.tabbyInlineModelLoading} onChange={e => setWizardData({...wizardData, tabbyInlineModelLoading: e.target.checked})} className="w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500" />
@@ -642,22 +653,7 @@ export default function AppDeployWizard({
                 <ContextPlanNote plan={plan} failure={planFailure} />
                 <p className="text-[11px] text-slate-500 mt-1">Radiance runs on AMD GPUs only.</p>
               </div>
-              <div>
-                <div className="flex justify-between items-center mb-2">
-                  <label htmlFor="wizard-radiance-hf-token" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest">Hugging Face Access Token (HF_TOKEN)</label>
-                  {hasHfAccount && (
-                    <span className="text-[10px] font-bold text-green-400 bg-green-500/10 border border-green-500/20 px-2 py-0.5 rounded flex items-center gap-1">
-                      ✓ Account Token Saved
-                    </span>
-                  )}
-                </div>
-                <input id="wizard-radiance-hf-token" type="password" value={wizardData.radianceHfToken} onChange={e => setWizardData({...wizardData, radianceHfToken: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={hasHfAccount ? "Auto-using saved account token (or enter custom token)" : "e.g. hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"} />
-                <p className="text-[11px] text-slate-500 mt-1">
-                  {hasHfAccount
-                    ? "Saved token from Cloud providers will automatically be used if left blank. Enter a value above only to override."
-                    : "Required for gated models (e.g. Llama 3.2). Get a Read token at huggingface.co/settings/tokens or save it in Cloud providers."}
-                </p>
-              </div>
+              {renderHfToken('wizard-radiance-hf-token', wizardData.radianceHfToken, (radianceHfToken) => setWizardData({ ...wizardData, radianceHfToken }), 'gated models (e.g. Llama 3.2)')}
               <div className="pt-2 border-t border-slate-800">
                 <button type="button" onClick={() => setShowRadianceAdvanced(!showRadianceAdvanced)} className="flex items-center gap-2 text-[11px] font-black text-slate-400 uppercase tracking-widest hover:text-slate-200 transition-colors">
                   {showRadianceAdvanced ? <ChevronUp size={14} /> : <ChevronDown size={14} />} Advanced Radiance Arguments
@@ -774,7 +770,7 @@ export default function AppDeployWizard({
           )}
         </div>
         {wizardStep === 4 && modelUnnamed && <p className="mt-6 text-[11px] text-amber-400/90" role="alert">Name the model {modelUnnamed} serves to go on.</p>}
-        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && !wizardData.clusterId) || (wizardStep === 4 && (modelUnnamed !== undefined || contextRefused(plan) || (wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '') || (wizardData.appType === 'radiance' && chosen.radianceGpuCount === '')))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
+        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && (!wizardData.clusterId || catalogueUnread !== undefined)) || (wizardStep === 4 && (modelUnnamed !== undefined || contextRefused(plan) || (wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '') || (wizardData.appType === 'radiance' && chosen.radianceGpuCount === '')))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
       </div>
     </div>
   );

@@ -75,7 +75,7 @@ describe('the dashboard', () => {
 
 describe('what the dashboard could not read', () => {
   const failed = (message: string) => ({ data: undefined, isLoading: false, isError: true, error: new Error(message), refetch: vi.fn(async () => undefined) });
-  const hooks = [useHelmStatus, useDiagnostics, useInitialLogs, vi.mocked(deploymentsApi.useAvailableModules), vi.mocked(deploymentsApi.useDeploymentPods), vi.mocked(deploymentsApi.useAppCatalogue)] as const;
+  const hooks = [useHelmStatus, useDiagnostics, useInitialLogs, vi.mocked(deploymentsApi.useAvailableModules), vi.mocked(deploymentsApi.useDeploymentPods), vi.mocked(deploymentsApi.useAppCatalogue), vi.mocked(modelsApi.useTabbyImageTags)] as const;
   const made = hooks.map((hook) => hook.getMockImplementation());
   afterEach(() => { hooks.forEach((hook, index) => hook.mockImplementation(made[index] as never)); });
 
@@ -102,6 +102,15 @@ describe('what the dashboard could not read', () => {
     const notice = screen.getByRole('alert');
     expect(notice).toHaveTextContent('Koala could not read its pods: Request failed with status code 502');
     expect(screen.queryByText('No pods detected.')).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it('says it could not read which TabbyAPI images this machine holds, with Try again, rather than marking none cached', async () => {
+    const retry = vi.fn();
+    vi.mocked(modelsApi.useTabbyImageTags).mockReturnValue({ options: [{ tag: '', cached: false, label: 'the build Koala pins' }], loading: false, cachedUnread: { what: 'TabbyAPI images on this machine', error: new Error('Request failed with status code 502'), retry } });
+    const { user } = setup(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' } as Partial<Deployment>), 'storage');
+    const notice = screen.getByText('Koala could not read its TabbyAPI images on this machine: Request failed with status code 502').closest('[role="alert"]') as HTMLElement;
     await user.click(within(notice).getByRole('button', { name: 'Try again' }));
     expect(retry).toHaveBeenCalled();
   });
