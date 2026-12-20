@@ -68,10 +68,14 @@ describe('a person\'s machines at root', () => {
     expect(await screen.findByText(`Not on your private network: ${reason}`)).toBeDefined()
   })
 
-  it('says why the person\'s machines could not be read rather than show none', async () => {
-    vi.mocked(api.get).mockRejectedValue(new Error('root could not read its machines'))
+  it('says why the person\'s machines could not be read rather than show none, and shows them once Try again reads them', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('root could not read its machines')).mockResolvedValue({ data: { machines: [machine()], joins: [], koala: null } })
     renderPanel()
-    expect((await screen.findByRole('alert')).textContent).toBe('Your machines could not be read: root could not read its machines')
+    const notice = await screen.findByRole('alert')
+    expect(notice.textContent).toBe('Koala could not read its machines: root could not read its machinesTry again')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('desk')).toBeDefined()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('says nothing of either when nothing went wrong', async () => {

@@ -124,14 +124,14 @@ function RunningNow({ tree, leaves, named, works }: { tree: WorkTree; leaves: re
 function RunsOn({ tree, named, open, onToggle }: { tree: WorkTree; named: boolean; open: boolean; onToggle: () => void }) {
   const rows = useQuery({ queryKey: groveKeys.models(tree.id), queryFn: () => getTreeModels(tree.id) })
   const models = useQuery({ queryKey: providerKeys.list(), queryFn: listModels })
-  const machines = useMachineChoiceLabels()
+  const machines = useMachineChoiceLabels((rows.data ?? []).flatMap((row) => (row.chosen && !row.chosen.gone ? [row.chosen.modelId] : [])))
   const auto = useTreeAutoMode(tree.id)
-  const unread = unreadOf({ 'agents\' models': rows, models })
+  const unread = unreadOf({ 'agents\' models': rows, models }) ?? machines.unread
   if (unread) return <ReadFailed unread={unread} />
   if (!rows.data || rows.data.length === 0) return null
 
   const nameOf = (modelId: string): string => {
-    const machine = machines(modelId)
+    const machine = machines.labelOf(modelId)
     if (machine) return machine
     const found = (models.data ?? []).find((model) => model.id === modelId)
     return found ? modelOptionLabel(found) : modelId

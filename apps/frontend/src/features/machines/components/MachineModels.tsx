@@ -8,6 +8,8 @@ import {
 import { bytes } from '../../monitoring';
 import { errorMessage } from '../../../api/client';
 import ConfirmDelete from '../../../shared/components/ConfirmDelete';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
 const modelKey = (model: Pick<MachineDownloadedModel, 'cache' | 'folder'>): string => `${model.cache}/${model.folder}`;
 
@@ -35,6 +37,7 @@ export default function MachineModels({ device }: { device: LocalAgentDevice }) 
     },
   });
 
+  const unread = unreadOf({ [`downloaded models on ${device.name}`]: modelsQuery });
   const data = modelsQuery.data;
   const models = data?.models ?? [];
 
@@ -61,11 +64,7 @@ export default function MachineModels({ device }: { device: LocalAgentDevice }) 
         </p>
       )}
 
-      {device.online && modelsQuery.isError && (
-        <p role="alert" className="text-[11px] text-red-400">
-          Could not read downloaded models: {errorMessage(modelsQuery.error)}
-        </p>
-      )}
+      {device.online && unread && <ReadFailed unread={unread} />}
 
       {device.online && data && models.length === 0 && (
         <p className="text-[11px] text-slate-500">No downloaded models on this machine.</p>

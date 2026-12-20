@@ -10,6 +10,7 @@ import { ModelPicker } from './ModelPicker';
 import { errorMessage } from '../../../api/client';
 import { useMachineChoiceLabel } from '../../machines';
 import { useShellStore } from '../../platform';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
 export function DefaultModelPicker() {
   const qc = useQueryClient();
@@ -48,6 +49,7 @@ export function DefaultModelPicker() {
 
   const current = models.find((m) => m.id === currentId);
   const machine = useMachineChoiceLabel(currentId);
+  const machineUnread = machine.unread;
 
   return (
     <div className="space-y-2">
@@ -66,8 +68,10 @@ export function DefaultModelPicker() {
           ? <span className="font-mono text-amber-300">{modelOptionLabel(current)}<span className="font-sans text-amber-400/90"> — cannot run Koala's chats. {current.chatProblem}</span></span>
           : current
           ? <span className="font-mono text-emerald-300">{modelOptionLabel(current)}</span>
-          : machine
-            ? <span className="font-mono text-amber-200">{machine}<span className="font-sans text-slate-500"> — chats and the agents that can hand their work to a machine run on it; checks and the bench still need a model</span></span>
+          : machine.label
+            ? <span className="font-mono text-amber-200">{machine.label}<span className="font-sans text-slate-500"> — chats and the agents that can hand their work to a machine run on it; checks and the bench still need a model</span></span>
+          : machineUnread
+            ? <ReadFailed unread={machineUnread} className="inline-flex" />
           : currentId
             ? <span className="text-amber-400">{currentId} — no longer in your list</span>
             : <span className="text-amber-400/80">not set — agents naming no model will fail</span>}

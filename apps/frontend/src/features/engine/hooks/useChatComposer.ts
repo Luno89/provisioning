@@ -51,7 +51,6 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
     enabled: writes,
   });
   const models = modelsRead.data ?? [];
-  const unread = unreadOf({ agents: agentsRead, models: modelsRead });
 
   const { data: runsOn } = useQuery<ChatModel>({
     queryKey: chatModelKeys.of(conv.selectedAgentSlug, conv.pinnedModelId, accountDefaultId),
@@ -60,7 +59,9 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
   });
   const runsOnId = runsOn && 'modelId' in runsOn ? runsOn.modelId : undefined;
   const cannotRun = runsOn && 'problem' in runsOn ? runsOn.problem : undefined;
-  const machineLabel = useMachineChoiceLabel(runsOnId);
+  const runsOnMachine = useMachineChoiceLabel(runsOnId);
+  const machineLabel = runsOnMachine.label;
+  const unread = unreadOf({ agents: agentsRead, models: modelsRead }) ?? runsOnMachine.unread;
   const selectedAgent = agents.find((a) => a.slug === conv.selectedAgentSlug);
   const activePack = packOption(selectedAgent);
   const effectiveModel = models.find((m) => m.id === runsOnId);

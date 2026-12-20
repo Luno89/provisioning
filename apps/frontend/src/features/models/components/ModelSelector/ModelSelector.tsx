@@ -5,6 +5,7 @@ import { listModels, providerKeys, useDefaultModel, type ModelProvider } from '.
 import { isLocal, sourceOf } from '../../lib/model-groups'
 import { useMachineChoiceLabel, useLocalAgentDevices, machineRows } from '../../../machines'
 import { MachineChoices } from '../../../machines'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export interface ModelSelectorProps {
   value: string | null | undefined
@@ -42,8 +43,11 @@ export default function ModelSelector({
   const defaultModel = models.find((m) => m.id === defaultModelId)
 
   const selectedModel = models.find((m) => m.id === value)
-  const machineLabel = useMachineChoiceLabel(value)
-  const defaultMachine = useMachineChoiceLabel(defaultModelId)
+  const valueOnMachine = useMachineChoiceLabel(value)
+  const defaultOnMachine = useMachineChoiceLabel(defaultModelId)
+  const machineLabel = valueOnMachine.label
+  const defaultMachine = defaultOnMachine.label
+  const machinesUnread = valueOnMachine.unread ?? defaultOnMachine.unread
 
   const close = () => {
     setOpen(false)
@@ -164,6 +168,8 @@ export default function ModelSelector({
 
         <ChevronDown size={14} className={`shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
+
+      {machinesUnread && <ReadFailed unread={machinesUnread} className="mt-1" />}
 
       {open && (
         <div

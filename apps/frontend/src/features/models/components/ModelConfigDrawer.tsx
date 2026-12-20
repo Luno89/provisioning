@@ -8,6 +8,7 @@ import { useShellStore } from '../../platform';
 import { useMachineChoiceLabel } from '../../machines';
 import { ModelPicker } from './ModelPicker';
 import type { ModelReach } from '@koala/harness-types';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
 const REACHES: { reach: ModelReach; label: string; detail: string }[] = [
   { reach: 'handoffs', label: 'This chat and the agents it hands work to', detail: 'Research, planning and the rest run on it too. An agent that cannot work on a machine, or one set to run somewhere of its own, keeps its own.' },
@@ -52,8 +53,11 @@ export function ModelConfigDrawer({
   const { data: setting } = useDefaultModel(true);
   const defaultModelId = setting?.defaultModelId ?? null;
   const setView = useShellStore((s) => s.setView);
-  const machineLabel = useMachineChoiceLabel(runsOnId);
-  const defaultMachine = useMachineChoiceLabel(defaultModelId);
+  const runsOnMachine = useMachineChoiceLabel(runsOnId);
+  const defaultOnMachine = useMachineChoiceLabel(defaultModelId);
+  const machineLabel = runsOnMachine.label;
+  const defaultMachine = defaultOnMachine.label;
+  const machinesUnread = runsOnMachine.unread ?? defaultOnMachine.unread;
 
   if (!isOpen) return null;
 
@@ -91,6 +95,8 @@ export function ModelConfigDrawer({
             Using:{' '}
             {cannotRun
               ? <span className="text-amber-400">{cannotRun} Pick one below.</span>
+              : machinesUnread
+              ? <ReadFailed unread={machinesUnread} className="inline-flex" />
               : runsOnId && (
                 <span className={`font-mono ${machineLabel ? 'text-amber-200' : 'text-emerald-300'}`}>
                   {machineLabel ?? (runsOn ? modelOptionLabel(runsOn) : runsOnId)}
@@ -135,6 +141,8 @@ export function ModelConfigDrawer({
             inheritOption={{
               label: defaultModel || defaultMachine
                 ? `Follow the account default (${defaultModel ? modelOptionLabel(defaultModel) : defaultMachine})`
+                : defaultModelId
+                ? 'Follow the account default'
                 : 'Follow the account default — none set',
               onSelect: () => { onSelectModel(null); onClose(); },
             }}

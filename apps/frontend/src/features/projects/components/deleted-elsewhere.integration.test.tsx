@@ -16,11 +16,14 @@ import { mountEngine } from '../../../test/backend/engine'
 import { asItOpens, openPage } from '../../../test/backend/hooks'
 import { machinesOf } from '../../../test/backend/machines'
 import { mountModels } from '../../../test/backend/models'
+import { localAgentsRouter } from '../../../../../backend/src/machines/routes/local-agents'
 
 const backend = await startBackend(async (site) => {
   await projectsOf(site)
   mountEngine(site)
-  mountModels(site, await machinesOf(site))
+  const side = await machinesOf(site)
+  mountModels(site, side)
+  site.api.use('/mesh/local-agents', localAgentsRouter({ machines: side.machines }))
 })
 const owner = await backend.signIn()
 useShellStore.getState().setUser(owner)

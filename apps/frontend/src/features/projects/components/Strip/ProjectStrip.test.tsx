@@ -10,6 +10,7 @@ import * as releasesApi from '../../../releases/api/releases'
 import * as modelsApi from '../../../models/api'
 import * as agentsApi from '../../../machines/api'
 import * as autoModeApi from '../../../engine/api/auto-mode'
+import { unreadOf } from '../../../../shared/lib/unread'
 
 vi.mock('../../api/grove', async (orig) => ({
   ...(await orig<typeof groveApi>()),
@@ -18,7 +19,17 @@ vi.mock('../../api/grove', async (orig) => ({
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn(), listProjectRuns: vi.fn(async () => []) }))
 vi.mock('../../../releases/api/releases', async (orig) => ({ ...(await orig<typeof releasesApi>()), listReleases: vi.fn() }))
 vi.mock('../../../models/api', async (orig) => ({ ...(await orig<typeof modelsApi>()), listModels: vi.fn(async () => []) }))
-vi.mock('../../../machines/api', async (orig) => ({ ...(await orig<typeof agentsApi>()), useMachineChoiceLabels: () => (id: string) => (id.startsWith('machine:') ? 'Antigravity · Desk' : undefined) }))
+const { machines } = vi.hoisted(() => ({ machines: { read: { data: [] as unknown, isError: false, error: null as unknown, refetch: async (): Promise<unknown> => undefined } } }))
+vi.mock('../../../machines/api', async (orig) => ({
+  ...(await orig<typeof agentsApi>()),
+  useMachineChoiceLabels: (ids: readonly string[]) => {
+    const asked = ids.some((id) => id.startsWith('machine:'))
+    return {
+      labelOf: (id: string) => (machines.read.data && id.startsWith('machine:') ? 'Antigravity · Desk' : undefined),
+      unread: asked ? unreadOf({ machines: machines.read }) : undefined,
+    }
+  },
+}))
 vi.mock('../../../engine/api/auto-mode', async (orig) => ({ ...(await orig<typeof autoModeApi>()), setTreeAutoMode: vi.fn(async () => true) }))
 const { cardsUnreads } = vi.hoisted(() => ({ cardsUnreads: [] as { what: string; error: unknown; retry: () => void }[] }))
 vi.mock('../Workspace/useTreeCards', () => ({ useTreeCards: () => ({ open: [], waiting: [], pending: [], asking: [], count: 0, unreads: cardsUnreads }) }))
@@ -41,6 +52,7 @@ const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => rende
 
 beforeEach(() => {
   cardsUnreads.length = 0
+  machines.read = { data: [], isError: false, error: null, refetch: async () => undefined }
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
   vi.mocked(groveApi.listTrees).mockResolvedValue([tree] as never)
   vi.mocked(groveApi.listBranches).mockResolvedValue([{ id: 'b1', title: 'Labels', treeId: 't1' }] as never)
@@ -147,6 +159,17 @@ describe('the strip when the Koala cannot read what it shows', () => {
     vi.mocked(groveApi.getTreeModels).mockRejectedValueOnce(failure)
     renderStrip()
     expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its agents\' models: Request failed with status code 500')
+  })
+
+  it('says it could not read the machines an agent was put on rather than naming it by its id, asking only for the machines the tree\'s agents use', async () => {
+    const refetch = vi.fn(async () => undefined)
+    machines.read = { data: undefined, isError: true, error: failure, refetch }
+    renderStrip()
+    const notice = await within(await screen.findByTestId('project-strip')).findByRole('alert')
+    expect(notice).toHaveTextContent('Koala could not read its machines: Request failed with status code 500')
+    expect(screen.queryByTestId('strip-runs-on')).toBeNull()
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    expect(refetch).toHaveBeenCalled()
   })
 
   it('opens what waits on the person when what waits could not be read', async () => {

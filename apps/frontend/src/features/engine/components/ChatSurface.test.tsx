@@ -148,13 +148,15 @@ vi.mock('../../platform/stores/socket.js', () => ({
   getSocket: () => ({ emit: () => undefined }),
 }));
 
-const { machineDevices } = vi.hoisted(() => ({ machineDevices: [] as unknown[] }));
+const { machineDevices, machinesRead } = vi.hoisted(() => ({ machineDevices: [] as unknown[], machinesRead: { error: undefined as Error | undefined, refetch: async (): Promise<unknown> => undefined } }));
 
 vi.mock('../../machines/api', async (orig) => {
   const { machineChoiceLabel } = await import('../../machines/lib/machine-rows');
   return {
     ...(await orig<typeof import('../../machines/api')>()),
-    useMachineChoiceLabel: (id: string | null | undefined) => machineChoiceLabel(id, machineDevices as never),
+    useMachineChoiceLabel: (id: string | null | undefined) => (machinesRead.error
+      ? { label: undefined, unread: id?.startsWith('machine:') ? { what: 'machines', error: machinesRead.error, retry: () => { void machinesRead.refetch(); } } : undefined }
+      : { label: machineChoiceLabel(id, machineDevices as never), unread: undefined }),
   };
 });
 
@@ -208,6 +210,7 @@ beforeEach(() => {
   queryClient.clear();
   useLiveTurnsStore.setState({ turns: {} });
   machineDevices.length = 0;
+  machinesRead.error = undefined;
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } });
   vi.mocked(engineApi.chatModelOf).mockImplementation(async (_agent: string, modelId?: string | null) => (modelId ? { modelId } : { problem: 'No models available.' }));
   vi.mocked(engineApi.startRun).mockImplementation(async () => ({ runId: RUN_ID, agentSlug: 'koala', loopId: 'koala-chat' }) as never);
@@ -1007,6 +1010,19 @@ describe('ChatSurface naming the model a chat runs on', () => {
     expect(await screen.findByRole('button', { name: /Antigravity · Gemini 3 · studio/ })).toBeInTheDocument();
     expect(engineApi.chatModelOf).toHaveBeenCalledWith('koala', null);
     expect(screen.queryByText('No model')).not.toBeInTheDocument();
+  });
+
+  it('says it could not read the machines rather than that the machine the chat runs on is gone', async () => {
+    machinesRead.error = new Error('Request failed with status code 500');
+    const refetch = vi.fn(async () => undefined);
+    machinesRead.refetch = refetch;
+    vi.mocked(engineApi.chatModelOf).mockResolvedValue({ modelId: 'machine:d1:agy:gemini-3' });
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('Koala could not read its machines: Request failed with status code 500');
+    expect(screen.queryByText(/a machine that is gone/)).not.toBeInTheDocument();
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
   });
 
   it('names the model the chat\'s agent runs on when the person picked none', async () => {
