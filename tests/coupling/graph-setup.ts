@@ -12,8 +12,10 @@ import { namedSetup } from '@koala/environments/testing';
 const GRAPH_CLI = join(ROOT, 'tests', 'coupling', 'graph-cli.ts');
 const TSX = join(ROOT, 'node_modules', '.bin', 'tsx');
 
-export default namedSetup('the repo graphs', async (project: TestProject): Promise<() => void> => {
-  const folder = runDiskFolderOf(process.env, DISK_TESTS, `repo-graphs-${process.pid}`, 'a layer\'s repo graphs are held');
+export type GraphsLayer = Pick<TestProject, 'name' | 'provide'>;
+
+export const repoGraphsSetup = (disk: string) => namedSetup('the repo graphs', async (project: GraphsLayer): Promise<() => void> => {
+  const folder = runDiskFolderOf(process.env, disk, `repo-graphs-${process.pid}-${project.name}`, 'a layer\'s repo graphs are held');
   mkdirSync(folder, { recursive: true });
   const names = Object.keys(LAYER_GRAPHS) as LayerGraph[];
   const held: HeldGraphs = Object.fromEntries(names.map((name) => [name, join(folder, `${name}.json`)]));
@@ -22,3 +24,5 @@ export default namedSetup('the repo graphs', async (project: TestProject): Promi
   project.provide('repoGraphs', held);
   return () => { rmSync(folder, { recursive: true, force: true }); };
 });
+
+export default repoGraphsSetup(DISK_TESTS);
