@@ -1,5 +1,6 @@
 import { apiPath } from '@koala/engine-core/url-path';
 import { rootAnswer } from '../../instances/index.js';
+import type { ProjectShare } from '../../platform/index.js';
 
 export type AtRoot<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 
@@ -22,7 +23,7 @@ export class ProjectPeopleAtRoot {
     private readonly fetchImpl: typeof fetch = globalThis.fetch,
   ) {}
 
-  private async root<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<AtRoot<T>> {
+  private async root<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', path: string, body?: unknown): Promise<AtRoot<T>> {
     let response: Response;
     try {
       response = await this.fetchImpl(`${this.place.rootUrl.replace(/\/+$/, '')}/api/instances/projects${path}`, {
@@ -49,6 +50,10 @@ export class ProjectPeopleAtRoot {
 
   withdraw<T>(projectId: string, inviteId: string): Promise<AtRoot<T>> {
     return this.root('DELETE', apiPath`/${projectId}/invites/${inviteId}`);
+  }
+
+  setShare<T>(projectId: string, personId: string, change: ProjectShare & { narrowed: boolean }): Promise<AtRoot<T>> {
+    return this.root('PUT', apiPath`/${projectId}/people/${personId}`, change);
   }
 
   remove<T>(projectId: string, personId: string): Promise<AtRoot<T>> {

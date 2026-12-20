@@ -1,11 +1,17 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute, authorize, fieldsOf, principalFrom, projectResource, rolesOn, type Database, type ProjectMetadata } from '../../platform/index.js';
-import { heldRoleProblem, removedRoles, rolesFrom, type RoleHolder } from '../lib/project-roles.js';
+import { asyncRoute, authorize, fieldsOf, narrows, principalFrom, projectResource, rolesOn, shareFrom, sharedActions, type Database, type ProjectMetadata, type ProjectResource } from '../../platform/index.js';
+import { heldRoleProblem, movedBy, rolesFrom, rolesMoveAnyone, SHARE_SAID, type Holder } from '../lib/project-roles.js';
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
+
+export interface HeldOnProject {
+  narrowed(projectId: string, people: string[]): Promise<void>;
+  changed(people: string[]): void;
+}
 
 export interface ProjectPeopleRouterDeps {
   db: Pick<Database, 'projects'>;
-  people: Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove'> | undefined;
+  people: Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> | undefined;
+  held: HeldOnProject | undefined;
 }
 
 const NO_ROOT = 'Only a Koala signed in through root has people on its projects';
@@ -14,9 +20,10 @@ const answered = <T,>(res: Response, outcome: AtRoot<T>, status = 200) =>
   (outcome.ok ? res.status(status).json(outcome.value) : res.status(outcome.status).json({ error: outcome.error }));
 
 export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
+  if (deps.people && !deps.held) throw new Error('a Koala with people on its projects is told how to reach whoever a role change moves');
   const router = Router();
 
-  const ownersProject = async (req: Request, res: Response): Promise<{ id: string; name: string; people: NonNullable<ProjectPeopleRouterDeps['people']> } | undefined> => {
+  const ownersProject = async (req: Request, res: Response): Promise<{ id: string; name: string; resource: ProjectResource; people: NonNullable<ProjectPeopleRouterDeps['people']> } | undefined> => {
     const { people } = deps;
     if (!people) {
       res.status(404).json({ error: NO_ROOT });
@@ -35,7 +42,7 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
       res.status(decision.status).json({ error: decision.error });
       return undefined;
     }
-    return { id: project.id, name: project.name, people };
+    return { id: project.id, name: project.name, resource, people };
   };
 
   const changedProject = async (req: Request, res: Response): Promise<ProjectMetadata | undefined> => {
@@ -61,14 +68,36 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
     const asked = rolesFrom(sent);
     if ('problem' in asked) return res.status(400).json({ error: asked.problem });
     const before = rolesOn(project);
-    if (removedRoles(before, asked.value).length && deps.people) {
-      const listed = await deps.people.list<{ members: RoleHolder[] }>(project.id);
-      if (!listed.ok) return res.status(listed.status).json({ error: listed.error });
-      const held = heldRoleProblem(before, asked.value, listed.value.members);
-      if (held) return res.status(409).json({ error: held });
-    }
+    const reach = deps.people && deps.held && rolesMoveAnyone(before, asked.value) ? { people: deps.people, held: deps.held } : undefined;
+    const listed = reach ? await reach.people.list<{ members: Holder[] }>(project.id) : undefined;
+    if (listed && !listed.ok) return res.status(listed.status).json({ error: listed.error });
+    const members = listed?.value.members ?? [];
+    const held = heldRoleProblem(before, asked.value, members);
+    if (held) return res.status(409).json({ error: held });
     await deps.db.projects.saveProjectInfo({ id: project.id, roles: asked.value });
+    if (reach) {
+      const { narrowed, changed } = movedBy(project.id, before, asked.value, members);
+      if (narrowed.length) await reach.held.narrowed(project.id, narrowed);
+      if (changed.length) reach.held.changed(changed);
+    }
     return res.json({ roles: asked.value });
+  }));
+
+  router.put('/:id/people/:personId', asyncRoute(async (req, res) => {
+    const project = await ownersProject(req, res);
+    if (!project) return undefined;
+    const body = fieldsOf(req.body);
+    if (body.as !== undefined && typeof body.as !== 'string') return res.status(400).json({ error: 'Send the role by its id.' });
+    const share = shareFrom(body);
+    if (!share) return res.status(400).json({ error: SHARE_SAID });
+    if (share.as && !rolesOn(project.resource).some((role) => role.id === share.as)) return res.status(400).json({ error: `${project.name} has no role called ${share.as}.` });
+    const listed = await project.people.list<{ members: Holder[] }>(project.id);
+    if (!listed.ok) return answered(res, listed);
+    const personId = String(req.params.personId ?? '');
+    const holder = listed.value.members.find((member) => member.personId === personId);
+    if (!holder) return res.status(404).json({ error: 'That person is not on this project' });
+    const narrowed = narrows(sharedActions(project.resource, holder), sharedActions(project.resource, share));
+    return answered(res, await project.people.setShare(project.id, personId, { ...share, narrowed }));
   }));
 
   router.get('/:id/people', asyncRoute(async (req, res) => {

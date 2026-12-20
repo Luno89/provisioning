@@ -1,6 +1,6 @@
 import type { Router } from 'express';
 import type { DependencyId } from './dependencies.js';
-import type { ProjectRole } from './permissions.js';
+import type { ProjectRole, ProjectShare } from './permissions.js';
 import type { CacheOwner, GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
 import type { ClientPublicJwk } from '@koala/engine-core/root-client';
 import { DNS_PROVIDER_NAMES, type DnsProviderName } from '../../infrastructure/lib/dns-providers.js';
@@ -472,7 +472,7 @@ export interface HubProjectInvite {
   join: string;
 }
 
-export interface ProjectMember {
+export interface ProjectMember extends ProjectShare {
   id: string;
   instanceId: string;
   projectId: string;

@@ -1,4 +1,4 @@
-import { GRANTABLE_PROJECT_ACTIONS, type ProjectAction, type ProjectRole } from '../../platform/lib/permissions.js';
+import { GRANTABLE_PROJECT_ACTIONS, narrows, projectResource, sharedActions, type ProjectAction, type ProjectRole, type ProjectShare } from '../../platform/lib/permissions.js';
 
 export interface RoleHolder {
   email: string;
@@ -47,6 +47,34 @@ export const holdersOf = (role: ProjectRole, roles: readonly ProjectRole[], peop
 
 export const removedRoles = (before: readonly ProjectRole[], after: readonly ProjectRole[]): ProjectRole[] =>
   before.filter((role) => !after.some((kept) => kept.id === role.id));
+
+export type Holder = { personId: string } & RoleHolder & ProjectShare;
+
+export const SHARE_SAID = `A person's own additions and removals are from ${listed(GRANTABLE_PROJECT_ACTIONS)}.`;
+
+const sameActions = (one: ProjectRole, other: ProjectRole): boolean =>
+  one.actions.length === other.actions.length && one.actions.every((action) => other.actions.includes(action));
+
+export const rolesMoveAnyone = (before: readonly ProjectRole[], after: readonly ProjectRole[]): boolean =>
+  before.find((role) => role.default)?.id !== after.find((role) => role.default)?.id
+  || before.some((role) => {
+    const kept = after.find((held) => held.id === role.id);
+    return !kept || !sameActions(role, kept);
+  });
+
+export function movedBy(projectId: string, before: readonly ProjectRole[], after: readonly ProjectRole[], people: readonly Holder[]): { narrowed: string[]; changed: string[] } {
+  const was = projectResource({ id: projectId, roles: before });
+  const now = projectResource({ id: projectId, roles: after });
+  const narrowed: string[] = [];
+  const changed: string[] = [];
+  for (const person of people) {
+    const had = sharedActions(was, person);
+    const has = sharedActions(now, person);
+    if (narrows(had, has)) narrowed.push(person.personId);
+    if (narrows(had, has) || narrows(has, had)) changed.push(person.personId);
+  }
+  return { narrowed, changed };
+}
 
 export function heldRoleProblem(before: readonly ProjectRole[], after: readonly ProjectRole[], people: readonly RoleHolder[]): string | undefined {
   for (const role of removedRoles(before, after)) {

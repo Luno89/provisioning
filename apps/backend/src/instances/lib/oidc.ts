@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 import { decodeJwt } from 'jose';
 import { ignore } from '@koala/engine-core/failures';
-import { claimsOf, type ClaimedUser } from '../../platform/lib/permissions.js';
+import { claimsOf, shareFrom, shareKept, type ClaimedUser, type ProjectShare } from '../../platform/lib/permissions.js';
 import type { Claim, RevokedBecause } from '../../platform/index.js';
 import { checkoutSourceOf } from './checkout-source.js';
 import { kidOf, type IdentityKeyPair } from './identity-token.js';
@@ -357,10 +357,15 @@ export function clientAt(instance: Pick<InstanceRecord, 'id' | 'ownerId' | 'url'
 
 export const INSTANCE_OF_ANOTHER = 'this instance belongs to someone else';
 
-export const claimsFor = (user: ClaimedUser, client: { kind: ClientKind; owner?: string | undefined }, projects: readonly string[] = []): Claim[] =>
+export type ProjectShareOn = { project: string } & ProjectShare;
+
+export const claimsFor = (user: ClaimedUser, client: { kind: ClientKind; owner?: string | undefined }, projects: readonly ProjectShareOn[] = []): Claim[] =>
   client.kind === 'root-web'
     ? claimsOf(user, { role: 'root' })
-    : [...claimsOf(user, { role: 'instance', instanceOwnerId: client.owner }), ...(client.kind === 'instance' ? projects.map((project): Claim => ({ role: 'collaborator', project })) : [])];
+    : [...claimsOf(user, { role: 'instance', instanceOwnerId: client.owner }), ...(client.kind === 'instance' ? projects.map(({ project, ...share }): Claim => ({ role: 'collaborator', project, ...shareKept(share) })) : [])];
+
+const collaboratorShaped = (claim: { project?: unknown; as?: unknown; plus?: unknown; minus?: unknown }): boolean =>
+  typeof claim.project === 'string' && shareFrom(claim) !== undefined;
 
 export const CLAIM_ROLES: readonly Claim['role'][] = ['person', 'operator', 'instance-owner', 'space-of', 'collaborator'];
 
@@ -368,7 +373,7 @@ export const claimsShaped = (value: unknown): value is Claim[] =>
   Array.isArray(value) && value.every((claim) => {
     const role = (claim as { role?: unknown } | undefined)?.role;
     if (role === 'space-of') return typeof (claim as { person?: unknown }).person === 'string';
-    if (role === 'collaborator') return typeof (claim as { project?: unknown }).project === 'string';
+    if (role === 'collaborator') return collaboratorShaped(claim as { project?: unknown });
     return role === 'person' || role === 'operator' || role === 'instance-owner';
   });
 

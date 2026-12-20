@@ -1,27 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { COLLABORATOR_ROLE, type ProjectRole } from '../../platform/lib/permissions.js';
+import { COLLABORATOR_ROLE, shareKept, type ProjectRole, type ProjectShare } from '../../platform/lib/permissions.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import { collaboratorOn } from '../testing/collaborator.js';
 import { projectPeopleRouter } from './people.js';
+import { heldOnProject, type HeardOnProject } from '../testing/held-on-project.js';
 
 const OWNER: HarnessUser = { id: 'ann', email: 'ann@example.com' };
 const BUILDER: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'build', 'promote'] };
-type Member = { personId: string; email: string; joinedAt: string; as?: string };
+type Member = { personId: string; email: string; joinedAt: string } & ProjectShare;
+type ShareSet = { projectId: string; personId: string; change: ProjectShare & { narrowed: boolean } };
+type Heard = HeardOnProject & { shares: ShareSet[] };
 
-function rootWith(members: Member[] | 'down'): Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove'> {
+function rootWith(members: Member[] | 'down', heard: Heard): Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> {
   const refused = <T>(): Promise<AtRoot<T>> => Promise.resolve({ ok: false, status: 500, error: 'not asked here' });
+  const down = { ok: false as const, status: 503, error: 'root cannot be reached: ECONNREFUSED' };
   return {
-    list: <T>() => Promise.resolve<AtRoot<T>>(members === 'down' ? { ok: false, status: 503, error: 'root cannot be reached: ECONNREFUSED' } : { ok: true, value: { members, invites: [] } as T }),
+    list: <T>() => Promise.resolve<AtRoot<T>>(members === 'down' ? down : { ok: true, value: { members, invites: [] } as T }),
+    setShare: <T>(projectId: string, personId: string, change: ShareSet['change']) => {
+      if (members === 'down') return Promise.resolve<AtRoot<T>>(down);
+      heard.shares.push({ projectId, personId, change });
+      const held = members.find((member) => member.personId === personId)!;
+      return Promise.resolve<AtRoot<T>>({ ok: true, value: { personId, email: held.email, joinedAt: held.joinedAt, ...shareKept(change) } as T });
+    },
     invite: refused, withdraw: refused, remove: refused,
   };
 }
 
-async function koala(user: HarnessUser, members: Member[] | 'down' = []) {
-  const routes = await routesInProcess({ prefix: '/api/projects', user, claims: { role: 'instance', instanceOwnerId: 'ann' }, router: (db) => projectPeopleRouter({ db, people: rootWith(members) }) });
-  await routes.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: 't' });
-  return routes;
+async function koala(user: HarnessUser, members: Member[] | 'down' = [], roles: ProjectRole[] = [COLLABORATOR_ROLE]) {
+  const heard: Heard = { ...heldOnProject(), shares: [] };
+  const routes = await routesInProcess({ prefix: '/api/projects', user, claims: { role: 'instance', instanceOwnerId: 'ann' }, router: (db) => projectPeopleRouter({ db, people: rootWith(members, heard), held: heard.held }) });
+  await routes.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'gitapp', roles, createdAt: 't' });
+  return { ...routes, heard };
 }
 
 const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });
@@ -68,5 +79,48 @@ describe('a project\'s roles, as its owner keeps them', () => {
     expect(plain(await member.put('/api/projects/p1/roles', { roles: [COLLABORATOR_ROLE] }))).toEqual({ status: 403, body: { error: 'Only the owner can change this project.' } });
     const stranger = await koala({ id: 'di', email: 'di@example.com' });
     expect(plain(await stranger.get('/api/projects/p1/roles'))).toEqual({ status: 404, body: { error: 'Project not found' } });
+  });
+
+  it('reaches whoever a change moves at once: their open page hears it, and those it narrows lose their runs\' grants on the project', async () => {
+    const people: Member[] = [{ personId: 'bo', email: 'bo@example.com', joinedAt: 't', as: 'builder' }, { personId: 'cy', email: 'cy@example.com', joinedAt: 't' }, { personId: 'dee', email: 'dee@example.com', joinedAt: 't', as: 'builder', plus: ['build'] }];
+    const routes = await koala(OWNER, people, [COLLABORATOR_ROLE, BUILDER]);
+    await routes.put('/api/projects/p1/roles', { roles: [COLLABORATOR_ROLE, { ...BUILDER, actions: ['message', 'ask', 'work', 'see-builds', 'build'] }] });
+    expect(routes.heard.narrowed).toEqual([{ projectId: 'p1', people: ['bo', 'dee'] }]);
+    expect(routes.heard.changed).toEqual([['bo', 'dee']]);
+    await routes.put('/api/projects/p1/roles', { roles: [{ ...COLLABORATOR_ROLE, actions: [...COLLABORATOR_ROLE.actions, 'propose'] }, { ...BUILDER, actions: ['message', 'ask', 'work', 'see-builds', 'build'] }] });
+    expect(routes.heard.narrowed).toHaveLength(1);
+    expect(routes.heard.changed.at(-1)).toEqual(['cy']);
+    await routes.put('/api/projects/p1/roles', { roles: [{ ...COLLABORATOR_ROLE, name: 'Helper', actions: [...COLLABORATOR_ROLE.actions, 'propose'] }, { ...BUILDER, actions: ['message', 'ask', 'work', 'see-builds', 'build'] }] });
+    expect(routes.heard.changed).toHaveLength(2);
+  });
+});
+
+describe('the role a person holds on a project', () => {
+  const ON_SHOP: Member[] = [{ personId: 'bo', email: 'bo@example.com', joinedAt: 't' }];
+
+  it('gives someone on the project one of its roles and their own additions and removals, telling root whether it narrows what they may do', async () => {
+    const routes = await koala(OWNER, ON_SHOP, [COLLABORATOR_ROLE, BUILDER]);
+    expect(plain(await routes.put('/api/projects/p1/people/bo', { as: 'builder' }))).toEqual({ status: 200, body: { personId: 'bo', email: 'bo@example.com', joinedAt: 't', as: 'builder' } });
+    expect(routes.heard.shares).toEqual([{ projectId: 'p1', personId: 'bo', change: { as: 'builder', narrowed: false } }]);
+    await routes.put('/api/projects/p1/people/bo', { minus: ['work'], plus: ['see-env'] });
+    expect(routes.heard.shares.at(-1)).toEqual({ projectId: 'p1', personId: 'bo', change: { plus: ['see-env'], minus: ['work'], narrowed: true } });
+  });
+
+  it('refuses a role the project does not keep and what no role may hold, and says when the person is not on the project or root cannot be reached', async () => {
+    const routes = await koala(OWNER, ON_SHOP, [COLLABORATOR_ROLE, BUILDER]);
+    expect(plain(await routes.put('/api/projects/p1/people/bo', { as: 'shipper' }))).toEqual({ status: 400, body: { error: 'Shop has no role called shipper.' } });
+    expect(plain(await routes.put('/api/projects/p1/people/bo', { plus: ['change'] }))).toEqual({ status: 400, body: { error: 'A person\'s own additions and removals are from message, ask, propose, work, see-builds, build, promote, see-secrets and see-env.' } });
+    expect(plain(await routes.put('/api/projects/p1/people/cy', { as: 'builder' }))).toEqual({ status: 404, body: { error: 'That person is not on this project' } });
+    expect(routes.heard.shares).toEqual([]);
+    const down = await koala(OWNER, 'down', [COLLABORATOR_ROLE, BUILDER]);
+    expect(plain(await down.put('/api/projects/p1/people/bo', { as: 'builder' }))).toEqual({ status: 503, body: { error: 'root cannot be reached: ECONNREFUSED' } });
+  });
+
+  it('is its owner\'s alone: someone on the project is told why, anyone else that there is no such project', async () => {
+    const member = await koala(collaboratorOn('p1'), ON_SHOP);
+    expect(plain(await member.put('/api/projects/p1/people/bo', { as: 'collaborator' }))).toMatchObject({ status: 403 });
+    expect(member.heard.shares).toEqual([]);
+    const stranger = await koala({ id: 'di', email: 'di@example.com' }, ON_SHOP);
+    expect(plain(await stranger.put('/api/projects/p1/people/bo', { as: 'collaborator' }))).toEqual({ status: 404, body: { error: 'Project not found' } });
   });
 });

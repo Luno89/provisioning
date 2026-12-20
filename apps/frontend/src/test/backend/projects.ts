@@ -2,6 +2,7 @@ import { afterAll } from 'vitest'
 import type { Client, WorkflowHandle } from '@temporalio/client'
 import { projectPeopleRouter } from '../../../../backend/src/projects/routes/people'
 import { rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
+import { heldOnProject } from '../../../../backend/src/projects/testing/held-on-project'
 import { WorkflowNotFoundError } from '@temporalio/common'
 import type { ProjectMetadata } from '../../../../backend/src/platform/lib/types'
 import { projectReachIn, type ProjectReach } from '../../../../backend/src/projects/lib/project-reach'
@@ -224,7 +225,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   api.use('/items', itemChatsRouter({ items: itemChats }))
   const root = await rootServingPeople()
   afterAll(() => root.close())
-  api.use('/projects', projectPeopleRouter({ db, people: root.koala() }))
+  api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held }))
   api.use('/projects', projectChannelRouter({
     channels,
     conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),

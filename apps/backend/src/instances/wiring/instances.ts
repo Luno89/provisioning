@@ -9,6 +9,7 @@ import {
 import type { InstanceRecord } from '../lib/instances.js';
 import type { BrowserSessions, Mounts, PersonThroughRoot, StopsNaming, Watching } from '../../platform/index.js';
 import type { IdentityService } from '../services/IdentityService.js';
+import type { RunGrantService } from '../../engine/index.js';
 import { InstanceService, type SetupInstalls } from '../services/InstanceService.js';
 import { InstanceReach } from '../services/InstanceReach.js';
 import { InstanceRoutes, socketCaddy } from '../services/InstanceRoutes.js';
@@ -27,6 +28,15 @@ import { instanceWatchRouter } from '../routes/instance-watch.js';
 import { hearAlso, peopleNamed, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOKEN, presenceAuth, type Heard } from '../lib/instance-watch.js';
 
 export type TellInstance = (instanceId: string, event: string, said?: unknown) => void;
+
+export function heldOnProjectThrough(renewed: Heard, grants: Pick<RunGrantService, 'revokeGrantsOf'>): { narrowed(projectId: string, people: string[]): Promise<void>; changed(people: string[]): void } {
+  return {
+    narrowed: async (projectId, people) => {
+      for (const personId of people) await grants.revokeGrantsOf({ personId, because: 'role-narrowed', projectId });
+    },
+    changed: (people) => { renewed({ people }); },
+  };
+}
 
 export function renewedWhenRootSays(sessions: Pick<BrowserSessions, 'renewOf'>, root: Pick<PersonThroughRoot, 'renew'>, dependency: Pick<DependencyStates, 'refused' | 'failed' | 'whenAnswering'>): Heard {
   const owed = new Set<string>();
@@ -303,6 +313,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     principalFor: (user) => principalOf(user, claimSettingsFrom(role)),
     mail: deps.mail,
     removed: (member, at) => provider.removedFromProject(member, at),
+    narrowed: (member, at) => provider.narrowedOnProject(member, at),
     changed: peopleChanged,
     rootUrl: publicUrl,
   });

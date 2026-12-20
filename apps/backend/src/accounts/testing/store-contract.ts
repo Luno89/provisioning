@@ -432,6 +432,19 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>): void 
       expect((await store.projectMembers({ instanceId: 'inst-ann' })).map((member) => member.id)).toEqual(['inst-ann:p2:bo']);
     });
 
+    it('keeps the role each person holds on a project and their own additions and removals, replacing them whole, and says when no one is there to change', async () => {
+      const store = await make();
+      await store.saveInvite(collaboratorInvite('c1', 'c1', 'bo@example.com'));
+      await store.joinByInvite(inviteCodeHash('c1'), 'bo', '2026-12-18T10:00:00.000Z');
+      expect(await store.setProjectMemberShare('inst-ann', 'p1', 'bo', { as: 'builder', plus: ['see-env'], minus: ['work'] })).toMatchObject({ personId: 'bo', as: 'builder', plus: ['see-env'], minus: ['work'] });
+      expect((await store.projectMembers({ personId: 'bo' }))[0]).toMatchObject({ as: 'builder', plus: ['see-env'], minus: ['work'] });
+      const plain = await store.setProjectMemberShare('inst-ann', 'p1', 'bo', {});
+      expect(plain).not.toHaveProperty('as');
+      expect((await store.projectMembers({ personId: 'bo' }))[0]).toEqual({ id: 'inst-ann:p1:bo', instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann', personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z' });
+      expect(await store.setProjectMemberShare('inst-ann', 'p1', 'cy', { as: 'builder' })).toBeUndefined();
+      expect(await store.projectMembers({ personId: 'cy' })).toEqual([]);
+    });
+
     it('removes with an account its memberships and those on its own Koala\'s projects', async () => {
       const store = await make();
       await store.saveInvite(collaboratorInvite('c1', 'c1', 'bo@example.com'));

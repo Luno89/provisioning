@@ -32,7 +32,7 @@ import { appModelRemover, machineBundle as newMachineBundle, machineGatewayTls, 
 import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
-import { InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
+import { heldOnProjectThrough, InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
 import { instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
@@ -189,9 +189,10 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const instanceSide = new InstanceSide(role, { edge: settings.instance?.edge ?? { off: `${role.role} runs no edge; an instance does` }, unreachableAfterMs: settings.tests.unreachableAfterMs }, rootToken);
   instanceSide.watchRoot((ownerId, message) => push.toPerson(ownerId, message), dependencies);
   const koalaOwner = role.instance?.ownerId;
-  if (koalaOwner) {
+  const peopleRenewed = koalaOwner ? renewedWhenRootSays(browserSessions, rootSignIn, dependencies) : undefined;
+  if (koalaOwner && peopleRenewed) {
     instanceSide.hear(PROJECT_PEOPLE_CHANGED, () => notifyPeopleChanged(io)(koalaOwner));
-    instanceSide.hear(PROJECT_PEOPLE_CHANGED, renewedWhenRootSays(browserSessions, rootSignIn, dependencies));
+    instanceSide.hear(PROJECT_PEOPLE_CHANGED, peopleRenewed);
   }
   const instanceReporter = role.role === 'instance' && role.instance && rootToken
     ? new InstanceReporter({ root: { url: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken } })
@@ -515,6 +516,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
     temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
     workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken,
+    held: peopleRenewed ? heldOnProjectThrough(peopleRenewed, engine.runGrants) : undefined,
   });
   const { egress } = await wireActions({
     tenant, db, role, egressKey: keys.egress, temporalBridge, monitoring, releaseSettings,

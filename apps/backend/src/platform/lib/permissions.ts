@@ -7,7 +7,30 @@ export type Claim =
   | { role: 'operator' }
   | { role: 'instance-owner' }
   | { role: 'space-of'; person: string }
-  | { role: 'collaborator'; project: string; as?: string | undefined; plus?: readonly ProjectAction[] | undefined; minus?: readonly ProjectAction[] | undefined };
+  | ({ role: 'collaborator'; project: string } & ProjectShare);
+
+export interface ProjectShare {
+  as?: string | undefined;
+  plus?: readonly ProjectAction[] | undefined;
+  minus?: readonly ProjectAction[] | undefined;
+}
+
+export const SHARE_FIELDS = ['as', 'plus', 'minus'] as const;
+
+const grantableList = (value: unknown): value is ProjectAction[] | undefined =>
+  value === undefined || (Array.isArray(value) && value.every((action) => GRANTABLE_PROJECT_ACTIONS.includes(action as ProjectAction)));
+
+export const shareFrom = (value: { as?: unknown; plus?: unknown; minus?: unknown }): ProjectShare | undefined => {
+  const { as, plus, minus } = value;
+  if ((as !== undefined && typeof as !== 'string') || !grantableList(plus) || !grantableList(minus)) return undefined;
+  return shareKept({ as, plus, minus });
+};
+
+export const shareKept = (share: ProjectShare): ProjectShare => ({
+  ...(share.as ? { as: share.as } : {}),
+  ...(share.plus?.length ? { plus: [...share.plus] } : {}),
+  ...(share.minus?.length ? { minus: [...share.minus] } : {}),
+});
 
 export interface Principal {
   kind: 'person';
@@ -266,7 +289,12 @@ export const allowed = <R extends Resource>(principal: Principal, action: Action
 export const projectActionsOf = (principal: Principal, project: ProjectResource): ProjectAction[] =>
   PROJECT_ACTIONS.filter((action) => allowed(principal, action, project));
 
-export const clusterResource = (cluster: { id: string; ownerId?: string | undefined }): Resource =>
+export const sharedActions = (project: ProjectResource, share: ProjectShare): ProjectAction[] =>
+  projectActionsOf({ kind: 'person', id: `on:${project.id}`, claims: [{ role: 'person' }, { role: 'collaborator', project: project.id, ...shareKept(share) }] }, project);
+
+export const narrows = (before: readonly ProjectAction[], after: readonly ProjectAction[]): boolean => before.some((action) => !after.includes(action));
+
+export const clusterResource =(cluster: { id: string; ownerId?: string | undefined }): Resource =>
   ({ kind: 'cluster', id: cluster.id, ownerId: cluster.ownerId });
 
 export const SESSION_PERMISSIONS = ['administer', 'manage-accounts', 'see-all-work', 'open-platform-namespaces', 'change-instance-settings', 'manage-own-account', 'set-up-again', 'use'] as const;

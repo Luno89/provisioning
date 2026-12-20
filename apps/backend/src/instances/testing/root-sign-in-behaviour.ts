@@ -413,6 +413,31 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(after.tokens.refresh).not.toBe(before.tokens.refresh);
   });
 
+  it('carries a person\'s role on a project in their claim: a widening reaches their session when root says so, and a narrowing ends it and revokes their run on the project, signing them back in with what is left', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    await joinedProject(world, 'u2', 'p2');
+    const { instanceJar } = await world.signInAs('u2');
+    await world.rootDb.accounts.setProjectMemberShare('inst-u1', 'p1', 'u2', { as: 'builder', plus: ['see-env'] });
+    expect(await world.sessions.renewOf('u2', world.signIn)).toEqual({ renewed: [sessionIdOf(instanceJar)], ended: [], kept: [] });
+    expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'builder', plus: ['see-env'] }, { role: 'collaborator', project: 'p2' }] });
+
+    const grants = grantsOver(world.instanceDb.engine);
+    const onShop = await grants.issue({ ownerId: 'u1', runId: 'run-shop', principal: { kind: 'person', id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'builder' }] }, startedBy: 'person', projectId: 'p1' });
+    const onBlog = await grants.issue({ ownerId: 'u1', runId: 'run-blog', principal: { kind: 'person', id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p2' }] }, startedBy: 'person', projectId: 'p2' });
+    const narrowed = await world.rootDb.accounts.setProjectMemberShare('inst-u1', 'p1', 'u2', { as: 'builder', minus: ['work'] });
+    await world.provider.narrowedOnProject(narrowed!, world.revokedAt());
+    await world.provider.deliverLogouts();
+    expect(world.heard).toEqual([having({ personId: 'u2', because: 'role-narrowed', projectId: 'p1' })]);
+    expect((await world.whoami(instanceJar)).status).toBe(401);
+    expect((await world.instanceDb.engine.getRunGrant(onShop.id))?.state).toBe('revoked');
+    expect((await world.instanceDb.engine.getRunGrant(onBlog.id))?.state).toBe('live');
+    expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u2@example.com' });
+
+    const again = await world.signInAs('u2');
+    expect(await (await world.whoami(again.instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'builder', minus: ['work'] }, { role: 'collaborator', project: 'p2' }] });
+  });
+
   it('ends the session of someone root no longer lets in here when it renews them', async () => {
     await world.signIn.register();
     await joinedProject(world, 'u2', 'p1');

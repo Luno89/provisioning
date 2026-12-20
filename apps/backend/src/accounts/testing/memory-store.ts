@@ -1,6 +1,7 @@
 import { asStored } from '../../platform/testing/as-stored.js';
-import type { InviteMetadata, ProjectMember, UserMetadata } from '../../platform/index.js';
+import type { InviteMetadata, ProjectMember, ProjectShare, UserMetadata } from '../../platform/index.js';
 import { collaboratorInviteOf, memberId } from '../lib/project-people.js';
+import { SHARE_FIELDS, shareKept } from '../../platform/lib/permissions.js';
 import { collectionIn, copied, keysWhere, MemoryRecords, ownedKeys, removeKeys, removeWhere, type Collections } from '../../platform/testing/memory-records.js';
 import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
 import { ACCOUNT_DATA, type AccountIds, type AccountRelated } from '../lib/account-removal.js';
@@ -214,6 +215,17 @@ export class MemoryAccountsStore implements AccountsStore {
     return this.members.all()
       .filter((member) => ('personId' in of ? member.personId === of.personId : member.instanceId === of.instanceId && (!of.projectId || member.projectId === of.projectId)))
       .sort((a, b) => a.id.localeCompare(b.id));
+  }
+
+  async setProjectMemberShare(instanceId: string, projectId: string, personId: string, share: ProjectShare): Promise<ProjectMember | undefined> {
+    const id = memberId(instanceId, projectId, personId);
+    const held = this.members.get(id);
+    if (!held) return undefined;
+    const rest: ProjectMember = { ...held };
+    for (const field of SHARE_FIELDS) delete rest[field];
+    const next = { ...rest, ...shareKept(share) };
+    this.members.put(next);
+    return copied(next);
   }
 
   async removeProjectMember(instanceId: string, projectId: string, personId: string): Promise<boolean> {

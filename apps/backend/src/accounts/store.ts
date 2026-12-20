@@ -1,8 +1,9 @@
 import { ACCOUNT_DATA, type AccountIds, type AccountRelated } from './lib/account-removal.js';
 import { type AreaStore, fromDoc, toDoc } from '../platform/lib/collection.js';
 import type { Collection, Db, Document } from 'mongodb';
-import type { InviteMetadata, ProjectMember, UserMetadata } from '../platform/index.js';
+import type { InviteMetadata, ProjectMember, ProjectShare, UserMetadata } from '../platform/index.js';
 import { collaboratorInviteOf, memberId } from './lib/project-people.js';
+import { SHARE_FIELDS, shareKept } from '../platform/lib/permissions.js';
 import type { InviteLimits } from './lib/project-invite-limits.js';
 import { SIGN_UP_CODES_SENT, type PendingSignUp } from './lib/sign-up.js';
 import { inviteCodeHash } from '../platform/lib/invite-codes.js';
@@ -57,6 +58,7 @@ export interface AccountsStore extends AreaStore {
   withdrawInvite(inviteId: string, instanceId: string, projectId: string, at: string): Promise<boolean>;
   projectMembers(of: MembersOf): Promise<ProjectMember[]>;
   removeProjectMember(instanceId: string, projectId: string, personId: string): Promise<boolean>;
+  setProjectMemberShare(instanceId: string, projectId: string, personId: string, share: ProjectShare): Promise<ProjectMember | undefined>;
   removeProjectMembers(instanceId: string, projectId: string): Promise<ProjectMember[]>;
 }
 
@@ -184,6 +186,17 @@ export class MongoAccountsStore implements AccountsStore {
   async projectMembers(of: MembersOf): Promise<ProjectMember[]> {
     const filter = 'personId' in of ? { personId: of.personId } : { instanceId: of.instanceId, ...(of.projectId ? { projectId: of.projectId } : {}) };
     return (await this.projectMembersHeld.find(filter).sort({ _id: 1 }).toArray()).map((doc) => fromDoc<ProjectMember>(doc));
+  }
+
+  async setProjectMemberShare(instanceId: string, projectId: string, personId: string, share: ProjectShare): Promise<ProjectMember | undefined> {
+    const kept = shareKept(share);
+    const unset = SHARE_FIELDS.filter((field) => !(field in kept));
+    const changed = await this.projectMembersHeld.findOneAndUpdate(
+      { _id: memberId(instanceId, projectId, personId) },
+      { ...(Object.keys(kept).length ? { $set: kept } : {}), ...(unset.length ? { $unset: Object.fromEntries(unset.map((field) => [field, ''])) } : {}) },
+      { returnDocument: 'after' },
+    );
+    return changed ? fromDoc<ProjectMember>(changed) : undefined;
   }
 
   async removeProjectMember(instanceId: string, projectId: string, personId: string): Promise<boolean> {

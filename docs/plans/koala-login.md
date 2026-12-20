@@ -855,6 +855,15 @@ this plan would do unless told otherwise.
       the person's Needs attention.
     - You may instead want existing MinIO apps removed outright, with their files moved to the Archive first.
 
+11. **Writing files and running commands in a project's workspace.**
+    - What the code does today, since step 3: a role can let someone work on a project's board and plans, and the tools an agent
+      uses on their behalf for that work follow the same permission.
+    - Writing a file into the project's workspace and running a command there (`write_file`, `run_command`) stay with changing
+      the project, which is yours alone. So someone on the project, whatever their role, has an agent that can read and plan
+      but not write files or run commands there.
+    - Unless you say otherwise, the plan keeps it that way. You may instead want writing and running in the workspace given
+      with working on the board, or made a permission of its own that a role can hold.
+
 ## Later, pinned by the owner
 
 **Koala's own file store off MinIO.** The owner, on MinIO's unmaintained upstream (2026-12-20): "is there an alternative? we should probably not be using something that isn't maintained". Every Koala keeps its files on its own MinIO (CLAUDE.md, Files and data), pinned at

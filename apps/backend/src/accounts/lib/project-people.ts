@@ -1,5 +1,6 @@
 import { inviteExpired } from '../../platform/lib/invite-codes.js';
-import type { CollaboratorInvite, InviteMetadata, MailMessage, ProjectMember } from '../../platform/index.js';
+import type { CollaboratorInvite, InviteMetadata, MailMessage, ProjectMember, ProjectShare } from '../../platform/index.js';
+import { shareKept } from '../../platform/lib/permissions.js';
 
 export type InvitationState = 'open' | 'used' | 'expired' | 'withdrawn' | 'hub';
 
@@ -34,14 +35,14 @@ export function joinRefusal(invite: InviteMetadata | undefined, email: string, n
 }
 
 export interface ProjectPeopleView {
-  members: { personId: string; email: string; joinedAt: string }[];
+  members: ({ personId: string; email: string; joinedAt: string } & ProjectShare)[];
   invites: { id: string; email: string; createdAt: string; expiresAt: string }[];
 }
 
 export function peopleView(members: readonly ProjectMember[], invites: readonly InviteMetadata[], instanceId: string, projectId: string, now: Date): ProjectPeopleView {
   return {
     members: members.filter((member) => member.instanceId === instanceId && member.projectId === projectId)
-      .map(({ personId, email, joinedAt }) => ({ personId, email, joinedAt })),
+      .map(memberView),
     invites: invites.filter((invite) => {
       const project = collaboratorInviteOf(invite);
       return project?.instanceId === instanceId && project.projectId === projectId && invitationState(invite, now) === 'open';
@@ -49,8 +50,10 @@ export function peopleView(members: readonly ProjectMember[], invites: readonly 
   };
 }
 
-export const memberId = (instanceId: string, projectId: string, personId: string): string => `${instanceId}:${projectId}:${personId}`;
+export const memberView = (member: ProjectMember): ProjectPeopleView['members'][number] =>
+  ({ personId: member.personId, email: member.email, joinedAt: member.joinedAt, ...shareKept(member) });
 
+export const memberId =(instanceId: string, projectId: string, personId: string): string => `${instanceId}:${projectId}:${personId}`;
 const oneLine = (text: string): string => text.replace(/[\r\n]+/g, ' ').slice(0, 120);
 
 export const joinLink = (rootUrl: string, code: string): string =>

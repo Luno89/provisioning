@@ -41,7 +41,7 @@ import { treesRouter } from '../routes/trees.js';
 import { plansRouter } from '../routes/plans.js';
 import { branchesRouter } from '../routes/branches.js';
 import { leavesRouter } from '../routes/leaves.js';
-import { projectPeopleRouter } from '../routes/people.js';
+import { projectPeopleRouter, type HeldOnProject } from '../routes/people.js';
 import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import type { Mounts } from '../../platform/index.js';
 
@@ -155,6 +155,7 @@ export interface ProjectsWiringDeps {
   concluded: (ownerId: string, conversationId: string | undefined) => void;
   projectReach: ProjectReach;
   rootToken: (() => Promise<string>) | undefined;
+  held: HeldOnProject | undefined;
 }
 
 export interface ProjectsWiring {
@@ -189,6 +190,7 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   tenant.use('/api/projects', projectPeopleRouter({
     db,
     people: instance && deps.rootToken ? new ProjectPeopleAtRoot({ rootUrl: instance.rootUrl, instanceId: instance.id, token: deps.rootToken }) : undefined,
+    held: deps.held,
   }));
   tenant.use('/api/items', itemChatsRouter({ items: itemChats }));
   tenant.use('/api/projects', projectChannelRouter({
