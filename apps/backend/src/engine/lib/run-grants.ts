@@ -2,7 +2,7 @@ import type { Principal } from '../../platform/index.js';
 
 export const HANDOVER_TOOL = 'leave_handover_note';
 
-import { REVOKED_SAID, type RevokedBecause } from '../../platform/lib/revocations.js';
+import { ON_A_PROJECT, REVOKED_SAID, type RevokedBecause } from '../../platform/lib/revocations.js';
 
 export { REVOKED_BECAUSE, REVOKED_SAID, type RevokedBecause } from '../../platform/lib/revocations.js';
 
@@ -79,7 +79,7 @@ export function newRunGrant(input: {
 export function revokes(grant: RunGrant, revocation: Revocation): boolean {
   if (grant.state !== 'live' || grant.personId !== revocation.personId) return false;
   if (revocation.because === 'account-removed') return true;
-  if (revocation.because === 'removed-from-project') return grant.scope.projectId !== undefined && grant.scope.projectId === revocation.projectId;
+  if (ON_A_PROJECT.includes(revocation.because)) return grant.scope.projectId !== undefined && grant.scope.projectId === revocation.projectId;
   return grant.startedBy === 'person';
 }
 

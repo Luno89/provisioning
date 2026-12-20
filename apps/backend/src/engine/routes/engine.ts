@@ -2,7 +2,7 @@ import type { ExtensionService, ExtensionState } from '../services/ExtensionServ
 import { attachmentScope, readAttachments, type AttachableFile } from '../lib/attachments.js';
 import { Router, type Request, type RequestHandler, type Response } from 'express';
 import { asyncRoute, fieldsOf, principalFrom } from '../../platform/index.js';
-import { collaboratorAgent, conversationReach, NoNoteToAskError, type Conversation } from '../lib/conversations.js';
+import { collaboratorAgent, conversationReach, NoNoteToAskError, type Conversation, type ConversationProject } from '../lib/conversations.js';
 import type { ApprovalService } from '../services/ApprovalService.js';
 import {
   EngineUnavailableError,
@@ -42,7 +42,7 @@ export interface WorkspaceImageAccess {
 export interface EngineRouterDeps {
   runs: RunStarter;
   conversations: () => Promise<Pick<Conversation, 'id' | 'ownerId' | 'projectId' | 'agentSlug'>[]>;
-  projects?: (() => Promise<{ id: string; name: string; ownerId?: string | undefined }[]>) | undefined;
+  projects: () => Promise<Array<ConversationProject & { name: string }>>;
   attachable?: ((ownerId: string, fileId: string) => Promise<AttachableFile | undefined>) | undefined;
   approvals: Pick<ApprovalService, 'approve' | 'answer' | 'cancel'>;
   registry: AgentRegistry;
@@ -223,11 +223,13 @@ export function engineRouter(deps: EngineRouterDeps): Router {
     }
 
     const principal = principalFrom(req);
-    const conversation = typeof conversationId === 'string' ? conversationReach(await deps.conversations(), principal, conversationId, 'ask') : undefined;
-    if (typeof conversationId === 'string' && !conversation) return res.status(404).json({ error: 'No such conversation' });
+    const projects = await deps.projects();
+    const reached = typeof conversationId === 'string' ? conversationReach(await deps.conversations(), projects, principal, conversationId, 'ask') : undefined;
+    if (reached && !('found' in reached)) return res.status(reached.status).json({ error: reached.error });
+    const conversation = reached?.found;
     const asking = conversation && conversation.ownerId !== principal.id ? conversation : undefined;
     const ownerId = conversation?.ownerId ?? principal.id;
-    const scope = attachmentScope(conversation ?? { ownerId }, principal.id, attachments === undefined || !deps.projects ? [] : await deps.projects());
+    const scope = attachmentScope(conversation ?? { ownerId }, principal.id, attachments === undefined ? [] : projects);
     const find = deps.attachable;
     const attached = await readAttachments(attachments, find ? (fileId) => find(ownerId, fileId) : undefined, scope?.projects ?? [], scope?.onlyIn);
     if (!attached.ok) return res.status(400).json({ error: attached.why });

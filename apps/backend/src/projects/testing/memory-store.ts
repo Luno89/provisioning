@@ -1,6 +1,7 @@
 import { asStored } from '../../platform/testing/as-stored.js';
 import { randomUUID } from 'node:crypto';
 import type { PartialInfo, ProjectDeletionAsked, ProjectMetadata, ProjectRemoval } from '../../platform/index.js';
+import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
 import { mergeRecord } from '../../platform/lib/merge-record.js';
 import type { Tx } from '../../platform/lib/transaction.js';
 import { copied, MemoryRecords, collectionIn, removeWhere, updateWhere, type Collections } from '../../platform/testing/memory-records.js';
@@ -146,10 +147,22 @@ export class MemoryProjectsStore implements ProjectsStore {
       giteaOwner: merged.giteaOwner || '',
       giteaRepo: merged.giteaRepo || '',
       appType: merged.appType || 'gitapp',
+      roles: merged.roles ?? [COLLABORATOR_ROLE],
       createdAt: merged.createdAt || new Date().toISOString(),
     };
     await this.saveProject(next);
     return copied(next);
+  }
+
+  async giveProjectsRoles(): Promise<{ projects: number }> {
+    let given = 0;
+    for (const project of this.projects.all()) {
+      const kept: Partial<Pick<ProjectMetadata, 'roles'>> = project;
+      if (kept.roles !== undefined) continue;
+      this.projects.put({ ...project, roles: [COLLABORATOR_ROLE] });
+      given += 1;
+    }
+    return { projects: given };
   }
 
   async forgetClientFiles(): Promise<number> {

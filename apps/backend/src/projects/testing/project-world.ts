@@ -2,7 +2,7 @@ import type { Database } from '../../platform/lib/db-interface.js';
 
 export async function seedTwoProjects(db: Pick<Database, 'projects' | 'engine' | 'releases'>, at: string): Promise<void> {
   for (const id of ['p1', 'p2']) {
-    await db.projects.saveProject({ id, name: `shop-${id}`, ownerId: 'bo', giteaOwner: 'koala-bo', giteaRepo: `shop-${id}`, appType: 'gitapp', createdAt: at });
+    await db.projects.saveProject({ id, name: `shop-${id}`, ownerId: 'bo', giteaOwner: 'koala-bo', giteaRepo: `shop-${id}`, appType: 'gitapp', roles: [], createdAt: at });
   }
   await db.projects.saveGiteaAccount({ ownerId: 'bo', username: 'koala-bo', passwordEnc: 'x', createdAt: at });
   await db.projects.saveTree({ id: 't1', ownerId: 'bo', name: 'Shop features', type: 'software', projectIds: ['p1'], createdAt: at, updatedAt: at } as never);

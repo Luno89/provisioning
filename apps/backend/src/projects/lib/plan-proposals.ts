@@ -1,3 +1,4 @@
+import type { PlanProposal } from '@koala/harness-types';
 import type { ReleaseWays } from './tree-type-description.js';
 import { describeProblem, MAX_TASK_DESCRIPTION, MAX_TASK_ROLE } from './tasks.js';
 import { usableServiceName } from '../../infrastructure/lib/service-name.js';
@@ -340,4 +341,7 @@ export function parseLeafPlan(raw: Record<string, unknown>, world: LeafPlanWorld
     },
   };
 }
+
+export const treesOfPlan = (proposal: Pick<PlanProposal, 'leafPlan' | 'change' | 'plan' | 'adopted'>): string[] =>
+  [proposal.leafPlan?.treeId, proposal.change?.treeId, proposal.plan?.treeId, proposal.adopted?.treeId].filter((id): id is string => id !== undefined);
 

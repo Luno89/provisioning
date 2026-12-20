@@ -1,7 +1,7 @@
 import type { ModelReach } from '@koala/harness-types';
 import { attachmentsText, type MessageAttachment } from './attachments.js';
 import type { Artifact, ChildSteps } from '@koala/agent-engine/procedure';
-import { allowed } from '../../platform/lib/permissions.js';
+import { allowed, authorize, projectResource, type ProjectRole } from '../../platform/lib/permissions.js';
 import type { Principal } from '../../platform/index.js';
 import { DEFAULT_CHAT_AGENT } from '../../memory/lib/conclusions.js';
 
@@ -166,10 +166,26 @@ export function withAuthorNames<T extends { messages: ConversationMessage[] }>(c
   };
 }
 
-export function conversationReach<C extends Pick<Conversation, 'id' | 'ownerId' | 'projectId'>>(conversations: readonly C[], principal: Principal, id: string, action: 'see' | 'message' | 'ask'): C | undefined {
-  return conversations.find((conversation) => conversation.id === id
-    && (conversation.ownerId === principal.id
-      || (conversation.projectId !== undefined && allowed(principal, action, { kind: 'project', id: conversation.projectId, ownerId: conversation.ownerId }))));
+export type ConversationReached<C> = { found: C } | { status: 403 | 404; error: string };
+
+export interface ConversationProject {
+  id: string;
+  ownerId?: string | undefined;
+  roles: readonly ProjectRole[];
+}
+
+const NO_SUCH_CONVERSATION = { status: 404, error: 'No such conversation' } as const;
+
+export function conversationReach<C extends Pick<Conversation, 'id' | 'ownerId' | 'projectId'>>(conversations: readonly C[], projects: readonly ConversationProject[], principal: Principal, id: string, action: 'see' | 'message' | 'ask'): ConversationReached<C> {
+  const conversation = conversations.find((held) => held.id === id);
+  if (!conversation) return NO_SUCH_CONVERSATION;
+  if (conversation.ownerId === principal.id) return { found: conversation };
+  const project = conversation.projectId === undefined ? undefined : projects.find((held) => held.id === conversation.projectId && held.ownerId === conversation.ownerId);
+  if (!project) return NO_SUCH_CONVERSATION;
+  const resource = projectResource(project);
+  if (!allowed(principal, 'see', resource)) return NO_SUCH_CONVERSATION;
+  const decision = authorize(principal, action, resource);
+  return decision.allowed ? { found: conversation } : { status: 403, error: decision.error };
 }
 
 export const collaboratorAgent = (conversation: Pick<Conversation, 'agentSlug'>): string => conversation.agentSlug ?? DEFAULT_CHAT_AGENT;

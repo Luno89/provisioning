@@ -16,6 +16,7 @@ export interface RootServingPeople {
   url: string;
   db: Database;
   sent: PeopleAtRoot['sent'];
+  narrowed: PeopleAtRoot['narrowed'];
   people: PeopleAtRoot['people'];
   ownerIs(owner: { id: string; email: string }): Promise<void>;
   koala(): ProjectPeopleAtRoot;
@@ -24,7 +25,7 @@ export interface RootServingPeople {
 
 export async function rootServingPeople(owner?: { id: string; email: string }): Promise<RootServingPeople> {
   const db = memoryDatabase();
-  const { people, sent } = peopleAtRoot(db);
+  const { people, sent, narrowed } = peopleAtRoot(db);
   const instances = mock<Pick<InstanceService, 'ownerOf'>>();
   const ownerIs = async (who: { id: string; email: string }): Promise<void> => {
     await db.accounts.saveUser({ ...who, twoFactorEnabled: false, createdAt: 't', emailVerified: true });
@@ -41,6 +42,7 @@ export async function rootServingPeople(owner?: { id: string; email: string }): 
     url,
     db,
     sent,
+    narrowed,
     people,
     ownerIs,
     koala: () => new ProjectPeopleAtRoot({ rootUrl: url, instanceId: KOALA_ID, token: async () => SERVICE_TOKEN }),

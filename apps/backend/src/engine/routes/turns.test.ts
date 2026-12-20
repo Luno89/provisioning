@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { Router } from 'express';
-import { projectsOnly } from '../../platform/index.js';
+import { COLLABORATOR_ROLE, projectsOnly } from '../../platform/index.js';
 import { COLLABORATOR_REACHES } from '../../projects/index.js';
 import type { TurnLogEntry } from '../lib/turn-log.js';
 import { TEST_USER } from '../../platform/routes/test-harness.js';
@@ -16,10 +16,13 @@ const started = (runId: string, parentRunId?: string) => ({ type: 'run.started',
 
 let log: ReturnType<typeof mock<Log>>;
 let app: InProcessRoutes;
+let held: { id: string; ownerId: string; roles: typeof COLLABORATOR_ROLE[] }[];
+const projects = async () => held;
 
 beforeEach(async () => {
   log = mock<Log>();
-  app = await routesInProcess({ prefix: '/api/turns', router: () => turnsRouter({ log, now: () => new Date('2026-10-05T12:00:00.000Z') }) });
+  held = [{ id: 'p1', ownerId: 'ann', roles: [COLLABORATOR_ROLE] }, { id: 'p2', ownerId: 'ann', roles: [COLLABORATOR_ROLE] }];
+  app = await routesInProcess({ prefix: '/api/turns', router: () => turnsRouter({ log, projects, now: () => new Date('2026-10-05T12:00:00.000Z') }) });
 });
 
 describe('listing recent turns', () => {
@@ -40,7 +43,7 @@ describe('listing recent turns', () => {
   });
 
   it('takes the time from the clock when none is given', async () => {
-    const plain = await routesInProcess({ prefix: '/api/turns', router: () => turnsRouter({ log }) });
+    const plain = await routesInProcess({ prefix: '/api/turns', router: () => turnsRouter({ log, projects }) });
     log.recent.mockResolvedValue([]);
     expect(await plain.get('/api/turns')).toMatchObject({ status: 200, data: { turns: [] } });
   });
@@ -66,11 +69,20 @@ describe('reading a turn\'s log', () => {
     expect(log.read.mock.calls.map(([ownerId, turnId]) => `${ownerId}:${turnId}`)).toEqual(['ann:channel-turn', 'bo:other-project-turn', 'bo:private-turn']);
   });
 
+  it('reads no turn of the owner\'s for a project this Koala no longer has, whatever the collaborator\'s claim says', async () => {
+    log.place.calledWith('channel-turn').mockResolvedValue({ ownerId: 'ann', conversationId: 'channel-p1', projectId: 'p1' });
+    log.read.mockResolvedValue([]);
+    held = held.filter((project) => project.id !== 'p1');
+    app.setUser({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] });
+    await app.get('/api/turns/channel-turn');
+    expect(log.read.mock.calls.map(([ownerId, turnId]) => `${ownerId}:${turnId}`)).toEqual(['bo:channel-turn']);
+  });
+
   it('lets a collaborator through the guard of the owner\'s Koala to read a turn, never to list the owner\'s turns', async () => {
     log.read.mockResolvedValue([]);
     const guarded = await routesInProcess({
       prefix: '/api', user: { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] }, claims: { role: 'instance', instanceOwnerId: 'ann' },
-      router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'ann')).use('/turns', turnsRouter({ log })),
+      router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'ann')).use('/turns', turnsRouter({ log, projects })),
     });
     expect((await guarded.get('/api/turns/channel-turn')).status).toBe(200);
     expect((await guarded.get('/api/turns')).status).toBe(403);

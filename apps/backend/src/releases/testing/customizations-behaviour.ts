@@ -30,8 +30,8 @@ export async function customizationsOver(db: Database, over: CustomizationsWorld
     exportItems: async (_c: unknown, _t: unknown, slot: string, wanted: unknown) => { exported.push([slot, wanted]); return { module: 'shop_customizations', files: [{ path: 'addons/shop_customizations/__init__.py', content: '' }], refused: [] }; },
   } as unknown as SlotAdapter;
   const cluster = { state: async () => (over.live === false ? { installed: false, live: 'a', tags: { a: undefined, b: undefined } } : { installed: true, live: 'b', tags: { a: 'one', b: 'two' } }) } as unknown as SlotCluster;
-  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: owner, ...(over.noCluster ? {} : { targetClusterId: 'c1' }), giteaOwner: owner, giteaRepo: 'shop', appType: 'gitapp', createdAt: 'x' });
-  await db.projects.saveProject({ id: 'p2', name: 'Other', ownerId: 'u2', targetClusterId: 'c1', giteaOwner: 'u2', giteaRepo: 'other', appType: 'gitapp', createdAt: 'x' });
+  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: owner, ...(over.noCluster ? {} : { targetClusterId: 'c1' }), giteaOwner: owner, giteaRepo: 'shop', appType: 'gitapp', roles: [], createdAt: 'x' });
+  await db.projects.saveProject({ id: 'p2', name: 'Other', ownerId: 'u2', targetClusterId: 'c1', giteaOwner: 'u2', giteaRepo: 'other', appType: 'gitapp', roles: [], createdAt: 'x' });
   if (!over.noTree) await db.projects.saveTree({ id: 't1', ownerId: owner, name: 'Shop', type: 'odoo-addons', projectIds: ['p1'], createdAt: 'x', updatedAt: 'x' } as never);
   for (const branch of over.branches ?? []) await db.projects.saveBranch(branch as never);
   const service = new CustomizationsService({

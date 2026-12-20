@@ -43,7 +43,7 @@ describe('/api/secret-requests', () => {
       prefix: '/api/secret-requests',
       router: (db) => secretRequestsRouter({ secrets: new SecretRequestService({ store: db.projects, vault }) }),
     });
-    await harness.db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: TEST_USER.id, appType: 'gitapp', createdAt: 'now' });
+    await harness.db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: TEST_USER.id, appType: 'gitapp', roles: [], createdAt: 'now' });
     await harness.db.projects.saveSecretRequest(request());
   });
 

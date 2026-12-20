@@ -15,6 +15,7 @@ import { TreeWorkspaceFilePanel } from '../Workspace/TreeWorkspaceFilePanel'
 import { TreeSandboxPanel } from '../Workspace/TreeSandboxPanel'
 import { canOn } from '../../../platform'
 import { ProjectPeople } from './ProjectPeople'
+import { ProjectRoles } from './ProjectRoles'
 
 function Section({ title, children, danger = false }: { title: string; children: ReactNode; danger?: boolean }) {
   return (
@@ -73,6 +74,11 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
         {project && canOn(project, 'invite') && (
           <Section title="People">
             <ProjectPeople projectId={project.id} />
+          </Section>
+        )}
+        {project && canOn(project, 'change') && (
+          <Section title="Roles">
+            <ProjectRoles projectId={project.id} />
           </Section>
         )}
         {project && (

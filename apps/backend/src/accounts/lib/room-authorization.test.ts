@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { allowed, asPerson, clusterResource, principalOf } from '../../platform/lib/permissions.js';
+import { allowed, asPerson, clusterResource, principalOf, projectResource } from '../../platform/lib/permissions.js';
 
 describe('cluster room visibility', () => {
   const alice = asPerson('user-alice');
@@ -23,7 +23,7 @@ describe('cluster room visibility', () => {
 describe('project ownership', () => {
   const alice = principalOf({ id: 'user-alice' }, { role: 'root' });
   const admin = principalOf({ id: 'user-admin', roles: ['operator' as const] }, { role: 'root' });
-  const project = (ownerId?: string) => ({ kind: 'project' as const, ownerId });
+  const project = (ownerId?: string) => projectResource({ id: 'p1', ownerId, roles: [] });
 
   it('lets an owner in', () => {
     expect(allowed(alice, 'see', project('user-alice'))).toBe(true);

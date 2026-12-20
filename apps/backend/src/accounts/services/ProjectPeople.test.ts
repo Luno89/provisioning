@@ -113,6 +113,25 @@ describe('joining a project', () => {
   });
 });
 
+describe('a person\'s role on a project', () => {
+  it('keeps the role and their own additions and removals, shows them among the people, and tells their Koala at once that widened, or ends their sign-in there when narrowed', async () => {
+    const { people, sent, narrowed, changes } = await setUp();
+    await people.invite({ ...shop, email: 'bo@example.com' });
+    await people.join(linkIn(sent[0]!.message.text), { id: 'bo', email: 'bo@example.com' });
+    expect(await people.setShare('inst-ann', 'p1', 'bo', { share: { as: 'builder', plus: ['see-env'] }, narrowed: false })).toEqual({ ok: true, value: { personId: 'bo', email: 'bo@example.com', joinedAt: now.toISOString(), as: 'builder', plus: ['see-env'] } });
+    expect(changes.at(-1)).toEqual({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
+    expect(narrowed).toEqual([]);
+    expect((await people.peopleOf('inst-ann', 'p1')).members).toEqual([{ personId: 'bo', email: 'bo@example.com', joinedAt: now.toISOString(), as: 'builder', plus: ['see-env'] }]);
+
+    const before = changes.length;
+    expect(await people.setShare('inst-ann', 'p1', 'bo', { share: { as: 'builder', minus: ['work'] }, narrowed: true })).toMatchObject({ ok: true, value: { as: 'builder', minus: ['work'] } });
+    const narrowedMember = expect.objectContaining({ personId: 'bo', projectId: 'p1', minus: ['work'] }) as unknown;
+    expect(narrowed).toEqual([{ member: narrowedMember, at: now.toISOString() }]);
+    expect(changes.length).toBe(before + 1);
+    expect(await people.setShare('inst-ann', 'p1', 'cy', { share: {}, narrowed: false })).toEqual({ ok: false, status: 404, error: 'That person is not on this project' });
+  });
+});
+
 describe('removing someone from a project', () => {
   it('ends their membership, ends their sign-in on that Koala, and tells them', async () => {
     const { people, sent, removed, changes } = await setUp();

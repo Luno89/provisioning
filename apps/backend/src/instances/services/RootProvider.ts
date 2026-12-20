@@ -3,12 +3,12 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import Provider, { errors, type Adapter, type AdapterPayload, type ClientMetadata, type Configuration, type InteractionResults, type KoaContextWithOIDC, type ResourceServer } from 'oidc-provider';
 import { machinesKoalaOf } from '../lib/instances.js';
 import { decodeProtectedHeader, SignJWT } from 'jose';
-import { decryptValue, encryptValue, formActionAlso, reopening, type AccessRevoked, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
+import { decryptValue, encryptValue, formActionAlso, reopening, shareKept, type AccessRevoked, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
   ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
   logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
-  machineClientMetadata, metricsClientMetadata, refusedClientOf, tokenRefusalLine, webSessionVouches, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
+  machineClientMetadata, metricsClientMetadata, refusedClientOf, tokenRefusalLine, webSessionVouches, type ProjectShareOn, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { LocalAgentDeviceMetadata, ProjectMember } from '../../platform/index.js';
@@ -134,10 +134,14 @@ export class RootProvider {
     return { audience: indicator, scope: RUN_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: RUN_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
   }
 
-  private async projectsAt(client: { clientId: string }, accountId: string): Promise<string[]> {
+  private async projectsAt(client: { clientId: string }, accountId: string): Promise<ProjectShareOn[]> {
     const kind = kindOf(client);
     if (kind.kind !== 'instance' || kind.owner === accountId) return [];
-    return (await this.store.accounts.projectMembers({ personId: accountId })).filter((member) => member.instanceId === client.clientId).map((member) => member.projectId);
+    return (await this.store.accounts.projectMembers({ personId: accountId })).filter((member) => member.instanceId === client.clientId).map((member) => ({ project: member.projectId, ...shareKept(member) }));
+  }
+
+  private async projectIdsAt(client: { clientId: string }, accountId: string): Promise<string[]> {
+    return (await this.projectsAt(client, accountId)).map((share) => share.project);
   }
 
   private async liveSignIn(accountId: string, clientId: string): Promise<boolean> {
@@ -478,7 +482,7 @@ export class RootProvider {
         const client = ctx.oidc.client;
         if (!accountId || !client) return undefined;
         const kind = kindOf(client);
-        if (signInRefusal(kind, accountId, await this.projectsAt(client, accountId))) return undefined;
+        if (signInRefusal(kind, accountId, await this.projectIdsAt(client, accountId))) return undefined;
         const existing = ctx.oidc.result?.consent?.grantId || ctx.oidc.session?.grantIdFor(client.clientId);
         const grant = (existing ? await this.provider.Grant.find(existing) : undefined) ?? new this.provider.Grant({ clientId: client.clientId, accountId });
         grant.addOIDCScope(kind.kind === 'app-sso' ? appSsoScope : signInScope);
@@ -509,7 +513,7 @@ export class RootProvider {
 
   private async resultFor(details: Awaited<ReturnType<Provider['interactionDetails']>>, accountId: string, signedInAt?: number | undefined): Promise<{ result: InteractionResults; merge: boolean }> {
     const client = await this.provider.Client.find(String(details.params.client_id ?? ''));
-    const refusal = client ? signInRefusal(kindOf(client), accountId, await this.projectsAt(client, accountId)) : 'root does not know what is asking you to sign in';
+    const refusal = client ? signInRefusal(kindOf(client), accountId, await this.projectIdsAt(client, accountId)) : 'root does not know what is asking you to sign in';
     if (refusal) return { result: { error: 'access_denied', error_description: refusal }, merge: false };
     if (details.prompt.name === 'login') return { result: { login: { accountId, ...(signedInAt === undefined ? {} : { ts: signedInAt }) } }, merge: false };
     const grant = (details.grantId ? await this.provider.Grant.find(details.grantId) : undefined) ?? new this.provider.Grant({ clientId: client!.clientId, accountId });
@@ -704,6 +708,11 @@ export class RootProvider {
   async removedFromProject(member: ProjectMember, at: string): Promise<void> {
     const left = !(await this.store.accounts.projectMembers({ personId: member.personId })).some((held) => held.instanceId === member.instanceId);
     await this.enqueueLogout(member.instanceId, member.personId, at, 'removed-from-project', member.projectId, left);
+    void this.deliverAndSchedule();
+  }
+
+  async narrowedOnProject(member: ProjectMember, at: string): Promise<void> {
+    await this.enqueueLogout(member.instanceId, member.personId, at, 'role-narrowed', member.projectId);
     void this.deliverAndSchedule();
   }
 

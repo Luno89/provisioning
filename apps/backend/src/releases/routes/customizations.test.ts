@@ -8,7 +8,7 @@ import { routesInProcess } from '../../platform/testing/routes.js';
 import { equalTo } from '../../platform/testing/matchers.js';
 import { customizationsRouter, type CustomizationsRouterDeps } from './customizations.js';
 
-const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id } as ProjectMetadata;
+const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id, roles: [] } as unknown as ProjectMetadata;
 
 async function setUp(user: HarnessUser = TEST_USER) {
   const customizations = mock<CustomizationsRouterDeps['customizations']>();
@@ -21,7 +21,7 @@ describe('what was made in a project\'s live app, for someone the owner put on t
   it('stays the owner\'s: it is neither read nor adopted by them', async () => {
     const { customizations, routes } = await setUp(collaboratorOn(ANNS_SHOP.id));
     expect(await routes.get('/p-ann/customizations')).toMatchObject({ status: 403, data: { error: 'Only the owner can change this project.' } });
-    expect(await routes.post('/p-ann/customizations/adopt', { refs: ['view:7'] })).toMatchObject({ status: 403, data: { error: 'Only the owner can propose changes to this project.' } });
+    expect(await routes.post('/p-ann/customizations/adopt', { refs: ['view:7'] })).toMatchObject({ status: 403, data: { error: 'Your role on this project does not let you propose changes to it.' } });
     expect(customizations.drift).not.toHaveBeenCalled();
     expect(customizations.propose).not.toHaveBeenCalled();
   });

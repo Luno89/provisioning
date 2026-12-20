@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { Principal } from '../../platform/lib/permissions.js';
+import { COLLABORATOR_ROLE, type Principal } from '../../platform/lib/permissions.js';
 import type { Branch, Leaf } from './leaves.js';
 import type { Tree } from './trees.js';
 import { groveSeenBy } from './grove-view.js';
@@ -9,6 +9,7 @@ const branch = (id: string, treeId: string): Branch => ({ id, ownerId: 'ann', tr
 const leaf = (id: string, branchId: string): Leaf => ({ id, ownerId: 'ann', branchId, title: id } as Leaf);
 
 const grove = {
+  projects: [{ id: 'p1', ownerId: 'ann', roles: [COLLABORATOR_ROLE] }, { id: 'p2', ownerId: 'ann', roles: [COLLABORATOR_ROLE] }],
   trees: [tree('shop', ['p1']), tree('blog', ['p2'])],
   branches: [branch('checkout', 'shop'), branch('posts', 'blog')],
   leaves: [leaf('pay', 'checkout'), leaf('write', 'posts')],
@@ -31,5 +32,9 @@ describe('which of an owner\'s trees a person sees', () => {
 
   it('shows someone on no project nothing', () => {
     expect(ids(groveSeenBy(cy, grove))).toEqual({ trees: [], branches: [], leaves: [] });
+  });
+
+  it('shows someone on a project no tree of a project this Koala no longer has, whatever their claim says', () => {
+    expect(ids(groveSeenBy(bo, { ...grove, projects: grove.projects.filter((project) => project.id !== 'p1') }))).toEqual({ trees: [], branches: [], leaves: [] });
   });
 });

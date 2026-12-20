@@ -19,7 +19,7 @@ const OUTCOME_TONE: Record<string, string> = { ok: 'text-emerald-300 bg-emerald-
 
 export function StoryRun({ run, turnId, events }: { run: RunInstance; turnId: string; events: readonly EngineEvent[] }) {
   const source = useWorkSource()
-  const runs = source.can('run-work')
+  const runs = source.can('answer-runs')
   const endings = useQuery({
     queryKey: keyedBy(source, engineKeys.endings([run.runId])),
     queryFn: () => source.listRunEndings(turnId, [run.runId]),

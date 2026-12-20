@@ -33,7 +33,7 @@ describe('/api/actions', () => {
       actions = new ActionService({ store: db, deployer, onSettled: (ownerId, conversationId) => { settled.push([ownerId, conversationId]); } });
       return actionsRouter({ actions });
     } });
-    await harness.db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: TEST_USER.id, appType: 'gitapp', deployEnv: 'A=1', createdAt: 'x' });
+    await harness.db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: TEST_USER.id, appType: 'gitapp', deployEnv: 'A=1', roles: [], createdAt: 'x' });
   });
 
   afterEach(() => harness.close());
@@ -215,7 +215,7 @@ describe('/api/actions: how builds are released', () => {
         }),
       }) }),
     });
-    await harness.db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: TEST_USER.id, appType: 'gitapp', createdAt: 'x' });
+    await harness.db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: TEST_USER.id, appType: 'gitapp', roles: [], createdAt: 'x' });
   });
 
   afterEach(() => harness.close());

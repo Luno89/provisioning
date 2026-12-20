@@ -30,9 +30,9 @@ const now = new Date().toISOString()
 const at = (minutes: number) => new Date(Date.parse(now) + minutes * 60_000).toISOString()
 
 await backend.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: owner.id, machineId: 'desk' })
-await backend.db.projects.saveProject({ id: 'shop', name: 'Shop', ownerId: owner.id, appType: 'gitapp', targetClusterId: 'machine-desk', releaseName: 'shop-abc123', createdAt: now })
+await backend.db.projects.saveProject({ id: 'shop', name: 'Shop', ownerId: owner.id, appType: 'gitapp', targetClusterId: 'machine-desk', releaseName: 'shop-abc123', roles: [], createdAt: now })
 await backend.db.projects.saveTree({ id: 'tree-shop', ownerId: owner.id, name: 'Shop', type: 'odoo-addons', version: '20', projectIds: ['shop'], createdAt: now, updatedAt: now })
-await backend.db.projects.saveProject({ id: 'plain', name: 'Plain', ownerId: owner.id, appType: 'gitapp', createdAt: now })
+await backend.db.projects.saveProject({ id: 'plain', name: 'Plain', ownerId: owner.id, appType: 'gitapp', roles: [], createdAt: now })
 
 const release = (id: string, state: BackendRelease['state'], minutes: number, extra: Partial<BackendRelease> = {}): BackendRelease => ({
   id, ownerId: owner.id, projectId: 'shop', pipelineRunId: `run-${id}`, commit: `${id}${'0'.repeat(40)}`.slice(0, 40), image: `registry/shop:${id}`, state, host: 'shop.koala.test', startedAt: at(minutes), updatedAt: at(minutes), ...extra,

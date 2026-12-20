@@ -16,7 +16,7 @@ const mount = async (stories?: { id: string; title: string; status: string }[]):
   settled.length = 0;
   h = await mountRouter({
     prefix: '/api/plans',
-    router: (db) => plansRouter({ plans: new PlanService({ store: db.projects, adopter, now: () => 'now', ...(stories ? { stories: async () => stories } : {}), onSettled: (ownerId, conversationId) => { settled.push([ownerId, conversationId]); } }) }),
+    router: (db) => plansRouter({ plans: new PlanService({ store: db.projects, adopter, now: () => 'now', ...(stories ? { stories: async () => stories } : {}), onSettled: (ownerId, conversationId) => { settled.push([ownerId, conversationId]); } }), grove: db.projects }),
   });
   return h!;
 };

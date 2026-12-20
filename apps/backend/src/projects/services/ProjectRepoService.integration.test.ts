@@ -78,7 +78,7 @@ describe('making a project with a repository', () => {
     const { gitea } = fakeGitea();
     const { db, repos } = await made(gitea);
     const shop = await repos.createProject('u1', { id: 'p1', name: 'Shop', repo: 'shop', autoDeployOnBuild: true });
-    await db.projects.saveProject({ id: 'local', name: 'On a machine', ownerId: 'u1', appType: 'local', createdAt: new Date().toISOString() });
+    await db.projects.saveProject({ id: 'local', name: 'On a machine', ownerId: 'u1', appType: 'local', roles: [], createdAt: new Date().toISOString() });
     const later = fakeGitea();
     const moved = new ProjectRepoService(db, later.gitea as never, KEY as never, async (id) => `http://instance.nowrinkles.svc.cluster.local/webhooks/gitea/${id}`, { refusals: unexpectedRefusals });
 

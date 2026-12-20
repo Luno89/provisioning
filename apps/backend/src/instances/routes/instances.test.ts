@@ -12,7 +12,8 @@ import type { Outcome } from '../services/InstanceService.js';
 import type { DependencyWatch } from '../services/DependencyWatch.js';
 import type { InstanceMailLimit } from '../services/InstanceMailLimit.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { peopleAtRoot } from '../../accounts/testing/project-people.js';
+import { joinCodeIn, peopleAtRoot } from '../../accounts/testing/project-people.js';
+import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
 
 type Instances = Parameters<typeof instancesRouter>[0]['instances'];
 
@@ -424,6 +425,22 @@ describe('an instance asking root about the people on one of its projects', () =
     expect((await client.delete(`${prefix}/projects/p1/invites/${inviteId}`, { headers: asInstance })).status).toBe(404);
     expect((await client.delete(`${prefix}/projects/p1/people/bo`, { headers: asInstance })).status).toBe(404);
     expect((await client.post(`${prefix}/projects/p1/deleted`, {}, { headers: asInstance })).data).toEqual({ removed: 0 });
+  });
+
+  it('sets the role a person holds on its project and their own additions and removals, refusing a shape it could not issue', async () => {
+    const { db, router, sent } = peopleRoute();
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    const client = await on(router);
+    await client.post(`${prefix}/projects/p1/people`, { email: 'bo@example.com', projectName: 'Shop' }, { headers: asInstance });
+    expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(sent[0]!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    const set = await client.put(`${prefix}/projects/p1/people/bo`, { as: 'builder', plus: ['see-env'], narrowed: false }, { headers: asInstance });
+    expect([set.status, set.data]).toEqual([200, { personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z', as: 'builder', plus: ['see-env'] }]);
+    expect((await client.get(`${prefix}/projects/p1/people`, { headers: asInstance })).data).toMatchObject({ members: [{ personId: 'bo', as: 'builder', plus: ['see-env'] }] });
+    for (const body of [{ as: 7, narrowed: false }, { plus: ['rule-everything'], narrowed: false }, { minus: 'work', narrowed: false }, { as: 'builder' }]) {
+      expect((await client.put(`${prefix}/projects/p1/people/bo`, body, { headers: asInstance })).status).toBe(400);
+    }
+    expect((await client.put(`${prefix}/projects/p1/people/cy`, { narrowed: false }, { headers: asInstance })).status).toBe(404);
+    expect((await client.put(`${prefix}/projects/p1/people/bo`, { narrowed: false }, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
   });
 
   it('says root keeps no people when it holds no accounts', async () => {

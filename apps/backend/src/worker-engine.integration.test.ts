@@ -91,7 +91,7 @@ const chatOf = (ownerId: string, stream: Awaited<ReturnType<typeof streamingFor>
   prefix: '/api/engine',
   user: { id: ownerId, email: `${ownerId}@example.com` },
   claims: { role: 'instance', instanceOwnerId: ownerId },
-  router: (database) => engineRouter({ runs: stream.runs, conversations: () => database.engine.getConversations(), registry: stream.registry, approvals: new ApprovalService({ store: database.engine, runs: stream.runs }), attachable: (owner, fileId) => stream.fileService.attachable(owner, fileId) }),
+  router: (database) => engineRouter({ runs: stream.runs, conversations: () => database.engine.getConversations(), projects: () => database.projects.getProjects(), registry: stream.registry, approvals: new ApprovalService({ store: database.engine, runs: stream.runs }), attachable: (owner, fileId) => stream.fileService.attachable(owner, fileId) }),
 });
 
 const chattingOnAnInstance = async (ownerId: string) => {

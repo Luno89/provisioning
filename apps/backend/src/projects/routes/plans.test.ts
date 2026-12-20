@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { PlanProposal } from '../lib/plan-proposals.js';
-import { TEST_USER } from '../../platform/routes/test-harness.js';
+import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
+import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { collaboratorOn } from '../testing/collaborator.js';
 import { routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
 import type { PlanService } from '../services/PlanService.js';
 import { plansRouter } from './plans.js';
@@ -10,11 +13,43 @@ const proposal = (over: Partial<PlanProposal> = {}): PlanProposal => ({ id: 'p1'
 
 const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });
 
-async function setUp() {
+async function setUp(user: HarnessUser = TEST_USER) {
   const plans = mock<PlanService>();
-  const routes = await routesInProcess({ prefix: '/', router: () => plansRouter({ plans }) });
+  const grove = memoryDatabase().projects;
+  await grove.saveProject({ id: 'shop', name: 'Shop', ownerId: 'ann', appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: 't' });
+  await grove.saveTree({ id: 't-shop', ownerId: 'ann', name: 'Shop', type: 'api-service', projectIds: ['shop'], createdAt: 't', updatedAt: 't' });
+  await grove.saveTree({ id: 't1', ownerId: TEST_USER.id, name: 'Mine', type: 'api-service', createdAt: 't', updatedAt: 't' });
+  await grove.saveTree({ id: 't-blog', ownerId: 'ann', name: 'Blog', type: 'api-service', createdAt: 't', updatedAt: 't' });
+  const routes = await routesInProcess({ prefix: '/', router: () => plansRouter({ plans, grove }), user });
   return { plans, routes };
 }
+
+describe('the plans of a project, for someone the owner put on it', () => {
+  const annsPlan = (treeId: string) => proposal({ id: 'grow', ownerId: 'ann', plan: { treeId, planDoc: 'd', branches: [] } });
+
+  it('lists its tree\'s plans and decides one while their role holds work, as the owner\'s', async () => {
+    const { plans, routes } = await setUp(collaboratorOn('shop'));
+    plans.forTree.calledWith('ann', 't-shop').mockResolvedValue([annsPlan('t-shop')]);
+    plans.get.calledWith('ann', 'grow').mockResolvedValue(annsPlan('t-shop'));
+    plans.approve.calledWith('ann', 'grow').mockResolvedValue({ ok: true, proposal: annsPlan('t-shop') });
+    plans.reject.calledWith('ann', 'grow', 'later').mockResolvedValue({ ok: true, proposal: annsPlan('t-shop') });
+    expect(await routes.get('/?treeId=t-shop')).toMatchObject({ status: 200, data: [{ id: 'grow' }] });
+    expect(await routes.post('/grow/approve', {})).toMatchObject({ status: 202, data: { id: 'grow' } });
+    expect(await routes.post('/grow/reject', { reason: 'later' })).toMatchObject({ status: 200, data: { id: 'grow' } });
+  });
+
+  it('says why when their role no longer holds work, and knows nothing of a plan for a tree outside the project', async () => {
+    const narrowed = await setUp(collaboratorOn({ project: 'shop', minus: ['work'] }));
+    narrowed.plans.get.calledWith('ann', 'grow').mockResolvedValue(annsPlan('t-shop'));
+    expect(plain(await narrowed.routes.post('/grow/approve', {}))).toEqual({ status: 403, body: { error: 'Your role on this project does not let you work on its board and plans.' } });
+    expect(narrowed.plans.approve).not.toHaveBeenCalled();
+    const outside = await setUp(collaboratorOn('shop'));
+    outside.plans.get.calledWith('ann', 'grow').mockResolvedValue(annsPlan('t-blog'));
+    expect(plain(await outside.routes.post('/grow/approve', {}))).toEqual({ status: 404, body: { error: 'Plan not found' } });
+    expect(plain(await outside.routes.get('/?treeId=t-blog'))).toEqual({ status: 404, body: { error: 'Tree not found' } });
+    expect(outside.plans.approve).not.toHaveBeenCalled();
+  });
+});
 
 describe('listing plans', () => {
   it('lists a tree\'s plans when a tree is named', async () => {

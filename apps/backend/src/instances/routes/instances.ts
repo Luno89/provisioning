@@ -1,5 +1,5 @@
 import { Router, type NextFunction, type Request, type RequestHandler, type Response } from 'express';
-import { mailProblem, MailError, type MailReputation, type MailService, allowed, asyncRoute, principalFrom, type OpenRoute } from '../../platform/index.js';
+import { mailProblem, MailError, type MailReputation, type MailService, allowed, asyncRoute, fieldsOf, principalFrom, shareFrom, type OpenRoute } from '../../platform/index.js';
 import type { InstanceService, StatusReport } from '../services/InstanceService.js';
 import type { RootProvider } from '../services/RootProvider.js';
 import type { DependencyWatch } from '../services/DependencyWatch.js';
@@ -372,6 +372,15 @@ export function instancesRouter(deps: {
     const caller = await peopleCaller(req, res);
     if (!caller) return undefined;
     return answer(res, await caller.people.remove(caller.instanceId, caller.projectId, String(req.params.personId ?? '')));
+  }));
+
+  router.put('/projects/:projectId/people/:personId', asyncRoute(async (req: Request, res: Response) => {
+    const caller = await peopleCaller(req, res);
+    if (!caller) return undefined;
+    const body = fieldsOf(req.body);
+    const share = shareFrom(body);
+    if (!share || typeof body.narrowed !== 'boolean') return res.status(400).json({ error: 'send the role as "as", the person\'s own additions and removals as "plus" and "minus" from what a role may hold, and whether this narrows what they may do as "narrowed"' });
+    return answer(res, await caller.people.setShare(caller.instanceId, caller.projectId, String(req.params.personId ?? ''), { share, narrowed: body.narrowed }));
   }));
 
   router.post('/projects/:projectId/deleted', asyncRoute(async (req: Request, res: Response) => {

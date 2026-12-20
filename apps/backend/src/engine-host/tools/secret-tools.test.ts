@@ -7,8 +7,8 @@ import type { Tree } from '../../projects/lib/trees.js';
 function world(vault?: SecretVault) {
   const requests: SecretRequest[] = [];
   const projects: ProjectMetadata[] = [
-    { id: 'p1', name: 'billing', ownerId: 'u1', appType: 'gitapp', createdAt: 'now' },
-    { id: 'p2', name: 'theirs', ownerId: 'u2', appType: 'gitapp', createdAt: 'now' },
+    { id: 'p1', name: 'billing', ownerId: 'u1', appType: 'gitapp', roles: [], createdAt: 'now' },
+    { id: 'p2', name: 'theirs', ownerId: 'u2', appType: 'gitapp', roles: [], createdAt: 'now' },
   ];
   const trees: Tree[] = [{ id: 't1', ownerId: 'u1', name: 'Billing', type: 'application', goal: 'Pay', projectIds: ['p1'], createdAt: 'now', updatedAt: 'now' }];
   let n = 0;
@@ -106,7 +106,7 @@ describe('list_project_secrets', () => {
       vault,
       stores: {
         requests: { list: async () => [{ id: 'r', ownerId: 'u1', projectId: 'p1', key: 'WEBHOOK_SECRET', description: 'd', secretReference: 'secret://p1/WEBHOOK_SECRET', status: 'requested', createdAt: 'x', updatedAt: 'x' }], save: async () => undefined },
-        projects: { list: async () => [{ id: 'p1', name: 'billing', ownerId: 'u1', appType: 'gitapp', createdAt: 'now', requiredSecrets: [{ key: 'DATABASE_URL', source: 'person' }] }, { id: 'p2', name: 'theirs', ownerId: 'u2', appType: 'gitapp', createdAt: 'now' }], save: async () => undefined },
+        projects: { list: async () => [{ id: 'p1', name: 'billing', ownerId: 'u1', appType: 'gitapp', roles: [], createdAt: 'now', requiredSecrets: [{ key: 'DATABASE_URL', source: 'person' }] }, { id: 'p2', name: 'theirs', ownerId: 'u2', appType: 'gitapp', roles: [], createdAt: 'now' }], save: async () => undefined },
         trees: { list: async () => [] },
       },
     }).list_project_secrets!({ name: 'list_project_secrets', parsed: { projectId: 'p1' }, driver: undefined, caller: { ownerId: 'u1' } });

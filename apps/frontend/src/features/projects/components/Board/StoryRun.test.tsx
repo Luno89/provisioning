@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import type { EngineEvent } from '../../../engine/api/engine'
 import { applyInstanceEvents } from '../../../engine/lib/engine-run-state'
 import { StoryRun } from './StoryRun'
-import { WorkSourceContext, localWorkSourceFor } from '../../lib/work-source'
+import { WorkSourceContext, localWorkSourceFor, projectWorkSource } from '../../lib/work-source'
 
 const source = { ...localWorkSourceFor(true), getProcedure: async (id: string) => ({ procedure: { id, nodes: [] }, mine: false }), listExtensions: async () => [] } as never
 
@@ -72,6 +72,15 @@ describe('a run on a story\'s page', () => {
     expect(screen.getByText('run_command wants to run; allow it?')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Allow' })).toBeTruthy()
     expect(screen.getByRole('button', { name: /Stop/ })).toBeTruthy()
+  })
+
+  it('leaves answering and stopping a run that acts for the owner to the owner, even for someone whose role holds work', async () => {
+    const member = projectWorkSource({ ...localWorkSourceFor(false), getProcedure: async (id: string) => ({ procedure: { id, nodes: [] }, mine: false }), listExtensions: async () => [] } as never, { can: ['see', 'work'] })
+    plainRender(<QueryClientProvider client={new QueryClient()}><WorkSourceContext.Provider value={member}><StoryRun run={runOf(events)} turnId="grove-run-t1~1" events={events} /></WorkSourceContext.Provider></QueryClientProvider>)
+    await screen.findByTestId('canvas')
+    expect(screen.getByTestId('story-run-round').textContent).toContain('The Save button has no text, so match it by class.')
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Stop/ })).toBeNull()
   })
 
   it('stops lighting a step once the run has ended', async () => {

@@ -30,7 +30,7 @@ describe('a project\'s channel over HTTP', () => {
         return both;
       },
     });
-    await h.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', createdAt: 't' });
+    await h.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', roles: [], createdAt: 't' });
     await h.db.engine.saveConversation({ id: 'side', ownerId: TEST_USER.id, title: 'About the discount', projectId: 'p1', messages: [], createdAt: 't', updatedAt: 't' });
 
     const opened = (await axios.get<unknown>(h.url('/api/p1/channel'))).data;

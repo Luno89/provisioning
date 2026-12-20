@@ -16,7 +16,7 @@ async function setUp() {
   const purges = mock<ProjectPurges>();
   const needs = mock<RestoredNeeds>();
   const service = new ProjectRemovalService({ store: db, workflows, purges, needs, now: () => at });
-  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', giteaOwner: 'koala-ann', giteaRepo: 'shop', appType: 'gitapp', createdAt: at });
+  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', giteaOwner: 'koala-ann', giteaRepo: 'shop', appType: 'gitapp', roles: [], createdAt: at });
   await db.projects.saveTree({ id: 't1', ownerId: 'ann', name: 'Shop tree', type: 'odoo-addons', projectIds: ['p1'], createdAt: at, updatedAt: at });
   await db.projects.saveBranch({ id: 'b1', ownerId: 'ann', treeId: 't1', title: 'Pay', createdAt: at, updatedAt: at });
   await db.projects.saveLeaf({ id: 'l1', ownerId: 'ann', branchId: 'b1', title: 'Checkout', status: 'pending', createdAt: at, updatedAt: at });
@@ -180,7 +180,7 @@ describe('a deleted project kept for its 90 days', () => {
 
   it('is restored as "<name> (restored)" when a project of that name exists now, and says so', async () => {
     const { db, service } = await archived();
-    await db.projects.saveProject({ id: 'p2', name: 'Shop', ownerId: 'ann', giteaOwner: 'koala-ann', giteaRepo: 'shop-2', appType: 'gitapp', createdAt: at });
+    await db.projects.saveProject({ id: 'p2', name: 'Shop', ownerId: 'ann', giteaOwner: 'koala-ann', giteaRepo: 'shop-2', appType: 'gitapp', roles: [], createdAt: at });
     expect(await service.restore('ann', 'p1')).toEqual({ ok: true, name: 'Shop (restored)', renamed: true, secrets: [] });
     expect((await db.projects.getProjects()).find((project) => project.id === 'p1')?.name).toBe('Shop (restored)');
   });

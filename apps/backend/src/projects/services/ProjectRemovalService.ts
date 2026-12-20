@@ -1,5 +1,5 @@
 import type { Client } from '@temporalio/client';
-import { type ProjectDeletionMode, type ProjectMetadata, type ProjectRemoval, allowed, asPerson, startedFor } from '../../platform/index.js';
+import { type ProjectDeletionMode, type ProjectMetadata, type ProjectRemoval, allowed, asPerson, projectResource, startedFor } from '../../platform/index.js';
 import { PURGE_PROJECT_WORKFLOW, keptUntil, purgeNow, purgeProjectWorkflowId, restoreProject } from '../lib/project-archive.js';
 import {
   DELETE_PROJECT_WORKFLOW,
@@ -94,7 +94,7 @@ export class ProjectRemovalService {
 
   private async owned(ownerId: string, projectId: string): Promise<LoadedProjectScope | undefined> {
     const loaded = await loadProjectScope(this.deps.store, projectId);
-    return loaded && allowed(asPerson(ownerId), 'change', { kind: 'project', ownerId: loaded.project.ownerId }) ? loaded : undefined;
+    return loaded && allowed(asPerson(ownerId), 'change', projectResource(loaded.project)) ? loaded : undefined;
   }
 
   async preview(ownerId: string, projectId: string): Promise<(ProjectRemovalPreview & { deletion?: ProjectRemoval }) | undefined> {

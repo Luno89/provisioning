@@ -19,6 +19,7 @@ describe('deploying a project\'s build', () => {
     giteaRepo: 'demo',
     appType: 'gitapp',
     targetClusterId: 'cluster-1',
+    roles: [],
     createdAt: '2026-01-01T00:00:00Z',
   };
 

@@ -130,7 +130,7 @@ describe('deleting a project for good through Temporal', () => {
       activities: { RevokeAppClientsActivity: async () => undefined, DestroyAppActivity: async (args: { name: string }) => { if (args.name === 'first') throw ApplicationFailure.nonRetryable('the cluster refused to delete first'); return { status: 'destroyed', msg: '' }; } },
     });
     const db = await testDatabase();
-    await db.projects.saveProject({ id: 'p6', name: 'shop', ownerId: 'bo', appType: 'gitapp', createdAt: 'then' });
+    await db.projects.saveProject({ id: 'p6', name: 'shop', ownerId: 'bo', appType: 'gitapp', roles: [], createdAt: 'then' });
     for (const name of ['first', 'second']) await db.infrastructure.saveDeployment({ id: name, name, clusterId: 'system', strategy: 'helm', appType: 'odoo-project', namespace: `${name}-1a2b3c`, status: 'running', ownerId: 'bo', gitappProjectId: 'p6' } as DeploymentMetadata);
     const real = createProjectRemovalActivities({
       ...mock<ProjectRemovalDeps>(),

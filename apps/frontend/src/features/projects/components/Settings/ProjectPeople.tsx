@@ -2,9 +2,10 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../../../../api/client'
 import { useSocketEvent } from '../../../platform'
-import { inviteToProject, listProjectPeople, peopleKeys, PROJECT_PEOPLE_CHANGED, removeFromProject, withdrawInvite, type InviteSent } from '../../api/people'
+import { getProjectRoles, inviteToProject, listProjectPeople, peopleKeys, PROJECT_PEOPLE_CHANGED, removeFromProject, setPersonRole, withdrawInvite, type InviteSent, type ProjectShare } from '../../api/people'
+import { ownTouches, roleHeld } from '../../lib/project-roles'
 
-const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+const when =(at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 const rowButton = 'rounded-md border border-[var(--bark-700)] px-2 py-0.5 text-[11px] text-slate-300 hover:text-slate-100 disabled:opacity-40'
 
@@ -28,7 +29,9 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
   const invite = useMutation({ mutationFn: (address: string) => inviteToProject(projectId, address), onSuccess: () => { setEmail(''); void reread() } })
   const withdraw = useMutation({ mutationFn: (inviteId: string) => withdrawInvite(projectId, inviteId), onSettled: () => { void reread() } })
   const remove = useMutation({ mutationFn: (personId: string) => removeFromProject(projectId, personId), onSettled: () => { void reread() } })
-  const failed = people.error ?? invite.error ?? withdraw.error ?? remove.error
+  const roles = useQuery({ queryKey: peopleKeys.roles(projectId), queryFn: () => getProjectRoles(projectId) })
+  const give = useMutation({ mutationFn: ({ personId, share }: { personId: string; share: ProjectShare }) => setPersonRole(projectId, personId, share), onSettled: () => { void reread() } })
+  const failed = people.error ?? roles.error ?? invite.error ?? withdraw.error ?? remove.error ?? give.error
 
   return (
     <div className="space-y-3" data-testid="project-people">
@@ -38,9 +41,22 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
       {people.data && (people.data.members.length > 0 || people.data.invites.length > 0) && (
         <ul className="space-y-1">
           {people.data.members.map((member) => (
-            <li key={member.personId} className="flex items-center gap-2">
+            <li key={member.personId} className="flex flex-wrap items-center gap-2">
               <span className="text-slate-200">{member.email}</span>
               <span className="text-slate-500">joined {when(member.joinedAt)}</span>
+              {roles.data && (
+                <select
+                  aria-label={`Role of ${member.email}`}
+                  value={roleHeld(roles.data, member)?.id ?? ''}
+                  disabled={give.isPending}
+                  onChange={(event) => give.mutate({ personId: member.personId, share: { as: event.target.value, ...(member.plus ? { plus: member.plus } : {}), ...(member.minus ? { minus: member.minus } : {}) } })}
+                  className="rounded-md border border-[var(--bark-700)] bg-transparent px-1 py-0.5 text-[11px] text-slate-200"
+                >
+                  {!roleHeld(roles.data, member) && <option value="">A role this project no longer keeps</option>}
+                  {roles.data.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
+                </select>
+              )}
+              {ownTouches(member) && <span className="text-slate-500">{ownTouches(member)}</span>}
               <button type="button" className={`ml-auto ${rowButton}`} aria-label={`Remove ${member.email}`} disabled={remove.isPending} onClick={() => remove.mutate(member.personId)}>Remove</button>
             </li>
           ))}

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { DEPENDENCIES, DependencyStates, type PersonThroughRoot, type SessionsRenewed } from '../../platform/index.js';
-import { renewedWhenRootSays } from './instances.js';
+import { heldOnProjectThrough, renewedWhenRootSays } from './instances.js';
+import { grantsOver } from '../../engine/testing/run-grants.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
 
 const root: Pick<PersonThroughRoot, 'renew'> = { renew: async () => 'kept' };
 
@@ -79,5 +81,23 @@ describe('a Koala told by root whose access here changed', () => {
     await settledSoon();
     expect(asked).toEqual(['bo', 'cy', 'cy']);
     expect(dependency.down()).toEqual([]);
+  });
+});
+
+describe('a Koala whose owner changed what a role on a project may do', () => {
+  it('renews the sessions of whoever it moved, and revokes the grants of those it narrowed on that project alone', async () => {
+    const { asked, sessions } = sessionsAsked();
+    const grants = grantsOver(memoryDatabase().engine);
+    const bo = { kind: 'person' as const, id: 'bo', claims: [{ role: 'person' as const }] };
+    const onShop = await grants.issue({ ownerId: 'ann', runId: 'run-shop', principal: bo, startedBy: 'person', projectId: 'p1' });
+    const onBlog = await grants.issue({ ownerId: 'ann', runId: 'run-blog', principal: bo, startedBy: 'person', projectId: 'p2' });
+    const held = heldOnProjectThrough(renewedWhenRootSays(sessions, root, states()), grants);
+    await held.narrowed('p1', ['bo']);
+    held.changed(['bo', 'cy']);
+    await settledSoon();
+    expect(asked).toEqual(['bo', 'cy']);
+    const narrowedSaid = expect.stringContaining('what their role on the project lets them do was narrowed') as unknown;
+    expect(await grants.check(onShop.id, 'read_file', 'p1')).toEqual({ problem: narrowedSaid });
+    expect(await grants.check(onBlog.id, 'read_file', 'p2')).toEqual({ principal: bo });
   });
 });

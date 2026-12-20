@@ -21,7 +21,7 @@ describe('an account being removed while a step of its run is still writing', ()
     const owner = uniqueName('leaving');
     const kept = `${owner}-kept`;
     await db.accounts.saveUser({ id: owner, email: `${owner}@example.com`, twoFactorEnabled: false, emailVerified: true, removal: { startedAt: at, requestedBy: owner }, createdAt: at });
-    await db.projects.saveProject({ id: kept, name: 'kept', ownerId: owner, appType: 'gitapp', createdAt: at });
+    await db.projects.saveProject({ id: kept, name: 'kept', ownerId: owner, appType: 'gitapp', roles: [], createdAt: at });
     await db.projects.markDeleting(kept, { startedAt: at, requestedBy: owner, mode: 'archive' });
     await db.projects.archive(kept);
 

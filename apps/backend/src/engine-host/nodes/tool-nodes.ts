@@ -20,7 +20,7 @@ const allowedFrom = (settings: Readonly<Record<string, unknown>>): 'granted' | '
   return 'granted';
 };
 
-export function createToolNodes(services: Pick<HostNodeServices, 'registry' | 'serverTools' | 'grants'> & Partial<Pick<HostNodeServices, 'memories'>>): NodeImplementation[] {
+export function createToolNodes(services: Pick<HostNodeServices, 'registry' | 'serverTools' | 'grants' | 'resources'> & Partial<Pick<HostNodeServices, 'memories'>>): NodeImplementation[] {
   return [
     valueImplementation('resolve-tools', async ({ node, inputs, run }) => {
       const persona = inputs.persona as AgentDefinition;
@@ -50,8 +50,9 @@ export function createToolNodes(services: Pick<HostNodeServices, 'registry' | 's
       const notes = services.memories ? notesForRun(await services.memories.list(run.launch.ownerId), typeof model === 'string' && model ? model : undefined) : undefined;
       const delegates = new Set(((inputs.delegates as AgentDefinition[] | undefined) ?? []).map((agent) => agent.slug));
       const heldBack = (tool: { name: string }) => Boolean(run.launch.keptTo) && heldBackFromOthers(tool.name);
+      const { project } = run.launch.projectId && services.resources ? await services.resources.project(run.launch.ownerId, {}, { projectId: run.launch.projectId }) : {};
       const offered = (tool: { name: string; effect?: string | undefined }) => !heldBack(tool)
-        && (delegates.has(tool.name) || offerable(accessOf(tool.name, tool, isMcpToolName(tool.name)), principal, run.launch.ownerId, run.launch.projectId));
+        && (delegates.has(tool.name) || offerable(accessOf(tool.name, tool, isMcpToolName(tool.name)), principal, run.launch.ownerId, project));
       const all = [...resolved.tools, ...chosen];
       const kept = all.filter(offered);
       const tools = notes ? withLearned(kept, notes) : kept;

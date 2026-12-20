@@ -22,9 +22,11 @@ describe('who root signs in where', () => {
     expect(signInRefusal({ kind: 'app-sso', owner: 'u1' }, 'u2', ['p1'])).toBe('this app belongs to someone else');
   });
 
-  it('issues a collaborator a claim per project of the instance they are on, and nothing of its owner\'s', () => {
-    expect(claimsFor({ id: 'u2' }, { kind: 'instance', owner: 'u1' }, ['p1', 'p2'])).toEqual([{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2' }]);
-    expect(claimsFor({ id: 'u2' }, { kind: 'root-web' }, ['p1'])).toEqual([{ role: 'person' }]);
+  it('issues a collaborator a claim per project of the instance they are on, with the role they hold there and their own additions and removals, and nothing of its owner\'s', () => {
+    expect(claimsFor({ id: 'u2' }, { kind: 'instance', owner: 'u1' }, [{ project: 'p1' }, { project: 'p2', as: 'builder', plus: ['see-env'], minus: ['work'] }])).toEqual([
+      { role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2', as: 'builder', plus: ['see-env'], minus: ['work'] },
+    ]);
+    expect(claimsFor({ id: 'u2' }, { kind: 'root-web' }, [{ project: 'p1' }])).toEqual([{ role: 'person' }]);
   });
 
   it('lets an instance admit its owner and whoever root names a collaborator there, and no one else', () => {
@@ -61,6 +63,10 @@ describe('who root signs in where', () => {
   it('reads back only claims it could have issued', () => {
     expect(claimsShaped([{ role: 'person' }, { role: 'collaborator', project: 'p1' }])).toBe(true);
     expect(claimsShaped([{ role: 'collaborator' }])).toBe(false);
+    expect(claimsShaped([{ role: 'collaborator', project: 'p1', as: 'builder', plus: ['build'], minus: ['work'] }])).toBe(true);
+    expect(claimsShaped([{ role: 'collaborator', project: 'p1', as: 7 }])).toBe(false);
+    expect(claimsShaped([{ role: 'collaborator', project: 'p1', plus: ['rule-everything'] }])).toBe(false);
+    expect(claimsShaped([{ role: 'collaborator', project: 'p1', minus: 'work' }])).toBe(false);
     expect(claimsShaped([{ role: 'person' }, { role: 'shared', project: 'p1', as: 'client' }])).toBe(false);
     expect(claimsShaped([{ role: 'root' }])).toBe(false);
     expect(claimsShaped([{ role: 'person' }, { role: 'space-of', person: 'owner' }])).toBe(true);

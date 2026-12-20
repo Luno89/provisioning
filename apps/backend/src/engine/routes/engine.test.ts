@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { mock, mockFn } from 'vitest-mock-extended';
 import { WorkStopped } from '@koala/engine-core/work-for';
 import { Router, type RequestHandler } from 'express';
-import { projectsOnly } from '../../platform/index.js';
+import { COLLABORATOR_ROLE, projectsOnly } from '../../platform/index.js';
 import { COLLABORATOR_REACHES } from '../../projects/index.js';
 import { defineGroup, type EngineExtension } from '@koala/agent-engine/procedure';
 import type { Persona } from '@koala/agent-engine';
@@ -46,7 +46,7 @@ let app: InProcessRoutes;
 
 const mount = (over: Partial<EngineRouterDeps> = {}) => routesInProcess({
   prefix: '/api/engine',
-  router: () => engineRouter({ runs, conversations: async () => [{ id: 'c1', ownerId: TEST_USER.id }], registry, approvals, extensions, tasks, traces, endings, images, ...over }),
+  router: () => engineRouter({ runs, conversations: async () => [{ id: 'c1', ownerId: TEST_USER.id }], projects: async () => [], registry, approvals, extensions, tasks, traces, endings, images, ...over }),
 });
 
 beforeEach(async () => {
@@ -251,7 +251,7 @@ describe('starting a run', () => {
   });
 
   it('attaches files from the person\'s own projects, and refuses ones from anyone else\'s', async () => {
-    const projects = async () => [{ id: 'p1', name: 'Shop', ownerId: TEST_USER.id }, { id: 'p2', name: 'Books', ownerId: 'someone-else' }];
+    const projects = async () => [{ id: 'p1', name: 'Shop', ownerId: TEST_USER.id, roles: [] }, { id: 'p2', name: 'Books', ownerId: 'someone-else', roles: [] }];
     const attachable = mockFn<NonNullable<EngineRouterDeps['attachable']>>();
     attachable.calledWith(TEST_USER.id, 'f1').mockResolvedValue({ id: 'f1', path: 'docs/a.md', size: 4, contentType: 'text/markdown', projectId: 'p1' });
     attachable.calledWith(TEST_USER.id, 'f2').mockResolvedValue({ id: 'f2', path: 'a.md', size: 4, contentType: 'text/markdown', projectId: 'p2' });
@@ -270,7 +270,7 @@ describe('starting a run', () => {
       { id: 'channel-p2', ownerId: 'ann', projectId: 'p2' },
       { id: 'mine', ownerId: 'bo' },
     ];
-    const projects = async () => [{ id: 'p1', name: 'Shop', ownerId: 'ann' }, { id: 'p2', name: 'Books', ownerId: 'ann' }];
+    const projects = async () => [{ id: 'p1', name: 'Shop', ownerId: 'ann', roles: [COLLABORATOR_ROLE] }, { id: 'p2', name: 'Books', ownerId: 'ann', roles: [COLLABORATOR_ROLE] }];
     const files: Record<string, { id: string; path: string; size: number; contentType: string; projectId?: string }> = {
       'ann:f1': { id: 'f1', path: 'chats/channel-p1/plan.md', size: 4, contentType: 'text/markdown', projectId: 'p1' },
       'ann:f2': { id: 'f2', path: 'notes.md', size: 4, contentType: 'text/markdown', projectId: 'p2' },
@@ -288,6 +288,13 @@ describe('starting a run', () => {
         agentSlug: 'helper', message: 'what is left?', conversationId: 'channel-p1',
         attachments: [{ fileId: 'f1', name: 'plan.md', size: 4, type: 'text/markdown', project: { id: 'p1', name: 'Shop' } }],
       });
+    });
+
+    it('starts nothing for a collaborator whose role does not let them ask Koala there, telling them why', async () => {
+      const asking = await mount({ conversations, projects, attachable });
+      asking.setUser({ ...BO, collaboratesOn: [{ project: 'p1', minus: ['ask'] }] });
+      expect(await asking.post('/api/engine/runs', { agent: 'koala', message: 'what is left?', conversationId: 'channel-p1' })).toMatchObject({ status: 403, data: { error: 'Your role on this project does not let you ask Koala in it.' } });
+      expect(runs.start).not.toHaveBeenCalled();
     });
 
     it('runs on Koala when the channel names no agent, and refuses a file kept outside the project', async () => {

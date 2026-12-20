@@ -8,8 +8,30 @@ import { apiPath } from '@koala/engine-core/url-path'
  * apps/backend/src/instances/lib/instance-watch.ts; people.integration.test.ts holds them equal.
  */
 export interface PeopleOnProject {
-  members: { personId: string; email: string; joinedAt: string }[]
+  members: ({ personId: string; email: string; joinedAt: string } & ProjectShare)[]
   invites: { id: string; email: string; createdAt: string; expiresAt: string }[]
+}
+
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `GRANTABLE_PROJECT_ACTIONS`, `ProjectRole` and `ProjectShare` in apps/backend/src/platform/lib/permissions.ts;
+ * people.integration.test.ts holds them equal.
+ */
+export const GRANTABLE_PROJECT_ACTIONS = ['message', 'ask', 'propose', 'work', 'see-builds', 'build', 'promote', 'see-secrets', 'see-env'] as const
+
+export type GrantableAction = typeof GRANTABLE_PROJECT_ACTIONS[number]
+
+export interface ProjectRole {
+  id: string
+  name: string
+  actions: GrantableAction[]
+  default?: true
+}
+
+export interface ProjectShare {
+  as?: string
+  plus?: GrantableAction[]
+  minus?: GrantableAction[]
 }
 
 export interface InviteSent {
@@ -23,7 +45,17 @@ export const PROJECT_PEOPLE_CHANGED = 'project-people:changed'
 
 export const peopleKeys = {
   of: (projectId: string) => ['project-people', projectId] as const,
+  roles: (projectId: string) => ['project-roles', projectId] as const,
 }
+
+export const getProjectRoles = (projectId: string): Promise<ProjectRole[]> =>
+  api.get<{ roles: ProjectRole[] }>(apiPath`/projects/${projectId}/roles`).then((r) => r.data.roles)
+
+export const saveProjectRoles = (projectId: string, roles: readonly ProjectRole[]): Promise<ProjectRole[]> =>
+  api.put<{ roles: ProjectRole[] }>(apiPath`/projects/${projectId}/roles`, { roles }).then((r) => r.data.roles)
+
+export const setPersonRole = (projectId: string, personId: string, share: ProjectShare): Promise<PeopleOnProject['members'][number]> =>
+  api.put<PeopleOnProject['members'][number]>(apiPath`/projects/${projectId}/people/${personId}`, share).then((r) => r.data)
 
 export const listProjectPeople = (projectId: string): Promise<PeopleOnProject> =>
   api.get<PeopleOnProject>(apiPath`/projects/${projectId}/people`).then((r) => r.data)

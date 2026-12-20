@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { holds, inviteCodeHash, inviteExpiry, newInviteCode, type InviteMetadata, type MailMessage, type Principal, type ProjectMember, type UserMetadata } from '../../platform/index.js';
+import { holds, inviteCodeHash, inviteExpiry, newInviteCode, type InviteMetadata, type MailMessage, type Principal, type ProjectMember, type ProjectShare, type UserMetadata } from '../../platform/index.js';
 import { DEFAULT_INVITE_LIMITS, projectInviteRefusal, type InviteLimits } from '../lib/project-invite-limits.js';
-import { collaboratorInviteOf, deletedMail, invitationState, joinLink, joinRefusal, peopleView, projectInviteMail, removedMail, type InvitationState, type ProjectPeopleView } from '../lib/project-people.js';
+import { collaboratorInviteOf, deletedMail, invitationState, joinLink, joinRefusal, memberView, peopleView, projectInviteMail, removedMail, type InvitationState, type ProjectPeopleView } from '../lib/project-people.js';
 import { emailProblem, normalEmail } from '../lib/sign-up.js';
 import type { AccountsStore } from '../store.js';
 
@@ -14,10 +14,11 @@ export interface PeopleChange {
 }
 
 export interface ProjectPeopleDeps {
-  store: Pick<AccountsStore, 'getUserById' | 'getInvites' | 'getInviteByCode' | 'saveInvite' | 'getInviteLimits' | 'joinByInvite' | 'withdrawInvite' | 'projectMembers' | 'removeProjectMember' | 'removeProjectMembers'>;
+  store: Pick<AccountsStore, 'getUserById' | 'getInvites' | 'getInviteByCode' | 'saveInvite' | 'getInviteLimits' | 'joinByInvite' | 'withdrawInvite' | 'projectMembers' | 'removeProjectMember' | 'removeProjectMembers' | 'setProjectMemberShare'>;
   principalFor(user: Pick<UserMetadata, 'id' | 'roles'>): Principal;
   mail?: { available(): { ok: true } | { ok: false; why: string }; toAddress(to: string, message: MailMessage): Promise<void> } | undefined;
   removed(member: ProjectMember, at: string): Promise<void>;
+  narrowed(member: ProjectMember, at: string): Promise<void>;
   changed(change: PeopleChange): void;
   rootUrl: string;
   now?: (() => Date) | undefined;
@@ -151,6 +152,14 @@ export class ProjectPeople {
   private async ended(member: ProjectMember, message: MailMessage): Promise<void> {
     await this.deps.removed(member, this.now().toISOString());
     await this.send(member.email, message);
+  }
+
+  async setShare(instanceId: string, projectId: string, personId: string, change: { share: ProjectShare; narrowed: boolean }): Promise<PeopleOutcome<ProjectPeopleView['members'][number]>> {
+    const member = await this.deps.store.setProjectMemberShare(instanceId, projectId, personId, change.share);
+    if (!member) return { ok: false, status: 404, error: 'That person is not on this project' };
+    if (change.narrowed) await this.deps.narrowed(member, this.now().toISOString());
+    this.deps.changed({ instanceId, projectId, people: [personId] });
+    return { ok: true, value: memberView(member) };
   }
 
   async remove(instanceId: string, projectId: string, personId: string): Promise<PeopleOutcome<Record<string, never>>> {

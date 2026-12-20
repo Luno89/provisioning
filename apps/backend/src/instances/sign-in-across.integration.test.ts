@@ -5,6 +5,7 @@ import { createDatabase } from '../platform/lib/db-interface.js';
 import { databaseSettingsFrom } from '../platform/lib/settings.js';
 import { encryptValue } from '../platform/lib/crypto.js';
 import { loadKeys } from '../platform/lib/keys.js';
+import { COLLABORATOR_ROLE } from '../platform/lib/permissions.js';
 import { startThreeRoles, until, waiting, type ThreeRoles } from '../platform/testing/three-roles.js';
 import { providerCallbackUrl } from '../accounts/lib/sign-in-providers.js';
 import { startStandInIssuer, type StandInIssuer } from '../accounts/testing/stand-in-issuer.js';
@@ -276,7 +277,7 @@ describe('signing in across root and an instance, each its own process', () => {
     const instanceDb = createDatabase(databaseSettingsFrom({ ...roles.keys, MONGO_URI: `${mongoUri}${databases.instance}` }));
     await instanceDb.init();
     try {
-      await instanceDb.projects.saveProject({ id: `shop-${STAMP}`, name: 'Shop', ownerId: owner.id, appType: 'gitapp', createdAt: '2026-12-19T00:00:00.000Z' });
+      await instanceDb.projects.saveProject({ id: `shop-${STAMP}`, name: 'Shop', ownerId: owner.id, appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: '2026-12-19T00:00:00.000Z' });
     } finally {
       await instanceDb.close?.();
     }

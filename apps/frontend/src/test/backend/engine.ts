@@ -129,7 +129,8 @@ export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'at
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
     tasks: { list: (ownerId) => db.projects.getTasks(ownerId), save: (task) => db.projects.saveTask(task) },
     extensions,
-    ...(files ? { attachable: (ownerId: string, fileId: string) => files.attachable(ownerId, fileId), projects: () => db.projects.getProjects() } : {}),
+    projects: () => db.projects.getProjects(),
+    ...(files ? { attachable: (ownerId: string, fileId: string) => files.attachable(ownerId, fileId) } : {}),
   }))
   api.use('/procedures', proceduresRouter({
     procedures: new ProcedureService({
@@ -176,7 +177,7 @@ export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'at
       unseal: (sealed) => decryptValue(sealed, DATA_KEY),
     }),
   }))
-  api.use('/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) } }))
+  api.use('/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }))
   api.use('/documents', documentsRouter({
     documents: new DocumentService({
       repoFor: createWorkspaceRepoResolver({ trees: () => db.projects.getTrees(), projects: () => db.projects.getProjects(), accountOf: async (ownerId) => (await db.projects.getGiteaAccount(ownerId))?.username }),

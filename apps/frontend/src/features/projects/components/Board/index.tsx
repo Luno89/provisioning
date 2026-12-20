@@ -83,7 +83,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
   const side: Side = sideChoice ?? (itemOpen ? { kind: 'item' } : home)
 
   const tasks = useQuery({ queryKey: keyedBy(source, engineKeys.tasks()), queryFn: source.listTasks, enabled: source.can('see-owners-records'), refetchInterval: every })
-  const releases = useQuery({ queryKey: keyedBy(source, releaseKeys.list(project?.id ?? '')), queryFn: () => source.listReleases(project!.id), enabled: canOn(project, 'build'), refetchInterval: every })
+  const releases = useQuery({ queryKey: keyedBy(source, releaseKeys.list(project?.id ?? '')), queryFn: () => source.listReleases(project!.id), enabled: canOn(project, 'see-builds'), refetchInterval: every })
   const runs = useQuery<PipelineRun[]>({ queryKey: keyedBy(source, ['project-runs', project?.id ?? '']), queryFn: () => source.listProjectRuns(project!.id), enabled: Boolean(project), ...(source.pushed ? {} : { refetchInterval: every }) })
 
   const asking = useQueries({

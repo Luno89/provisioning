@@ -50,8 +50,9 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
 
   router.get('/:id', asyncRoute(async (req, res) => {
     const principal = principalFrom(req);
-    const found = conversationReach(await db.engine.getConversations(), principal, String(req.params.id), 'see');
-    if (!found) return res.status(404).json({ error: 'No such conversation' });
+    const reached = conversationReach(await db.engine.getConversations(), await db.projects.getProjects(), principal, String(req.params.id), 'see');
+    if (!('found' in reached)) return res.status(reached.status).json({ error: reached.error });
+    const { found } = reached;
     const settled = deps.turns ? await deps.turns.settle(found) : found;
     const names: Record<string, string> = {};
     for (const id of peopleIn(settled.messages)) {
@@ -92,9 +93,12 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
 
   router.post('/:id/messages', asyncRoute(async (req, res) => {
     const principal = principalFrom(req);
-    const found = conversationReach(await db.engine.getConversations(), principal, String(req.params.id), 'message');
-    const scope = found && attachmentScope(found, principal.id, await db.projects.getProjects());
-    if (!found || !scope) return res.status(404).json({ error: 'No such conversation' });
+    const projects = await db.projects.getProjects();
+    const reached = conversationReach(await db.engine.getConversations(), projects, principal, String(req.params.id), 'message');
+    if (!('found' in reached)) return res.status(reached.status).json({ error: reached.error });
+    const { found } = reached;
+    const scope = attachmentScope(found, principal.id, projects);
+    if (!scope) return res.status(404).json({ error: 'No such conversation' });
     if (found.kind !== 'channel') return res.status(409).json({ error: 'Only a project\'s channel takes messages without a turn; this conversation answers every message' });
     const body = fieldsOf(req.body);
     const find = deps.attachable;
