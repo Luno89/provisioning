@@ -15,6 +15,7 @@ import { storedFilesOnMinio } from '../test/backend/files'
 import { filesRouter } from '../../../backend/src/files/routes/files'
 import { FileService } from '../../../backend/src/files/services/FileService'
 import { projectReachIn } from '../../../backend/src/projects/lib/project-reach'
+import { COLLABORATOR_ROLE } from '../../../backend/src/platform/lib/permissions'
 
 let engine: EngineSite = { started: [] }
 const backend = await startBackend(async (site) => {
@@ -26,7 +27,8 @@ const backend = await startBackend(async (site) => {
 }, { role: 'instance' })
 
 const SHOP = { id: 'p-shop', name: 'Shop' }
-await backend.db.projects.saveProject({ ...SHOP, ownerId: 'owner-1', createdAt: new Date().toISOString() } as ProjectMetadata)
+const shop: ProjectMetadata = { ...SHOP, ownerId: 'owner-1', appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: new Date().toISOString() }
+await backend.db.projects.saveProject(shop)
 await backend.db.projects.saveTree({ id: 't-shop', ownerId: 'owner-1', name: 'Shop', type: 'api-service', projectIds: [SHOP.id], createdAt: 't', updatedAt: 't' })
 await backend.db.projects.saveBranch({ id: 'b-checkout', ownerId: 'owner-1', treeId: 't-shop', title: 'Checkout', createdAt: 't', updatedAt: 't' })
 await backend.db.projects.saveLeaf({ id: 'l-pay', ownerId: 'owner-1', branchId: 'b-checkout', title: 'Pay by card', status: 'pending', createdAt: 't', updatedAt: 't' })
@@ -35,10 +37,20 @@ await backend.db.engine.saveConversation({ id: `channel-${SHOP.id}`, ownerId: 'o
 const bo = await backend.signInOn(SHOP, 'bo@example.com')
 
 const refused: string[] = []
+const unanswered: string[] = []
+const hearsUnanswered = new Set<() => void>()
 api.interceptors.response.use(undefined, (err: AxiosError) => {
-  if (err.response?.status === 403) refused.push(`${err.config?.method?.toUpperCase()} ${err.config?.url}: ${JSON.stringify(err.response.data)}`)
+  const asked = `${err.config?.method?.toUpperCase()} ${err.config?.url}`
+  if (err.response?.status === 403) refused.push(`${asked}: ${JSON.stringify(err.response.data)}`)
+  if (!err.response || err.response.status >= 500) {
+    unanswered.push(`${asked}: ${err.response ? `${err.response.status} ${JSON.stringify(err.response.data)}` : err.message}`)
+    hearsUnanswered.forEach((hear) => hear())
+  }
   throw err
 })
+
+const leftUnanswered = (): Error | undefined =>
+  (unanswered.length > 0 ? new Error(`the page will not show what this waits for; the Koala could not answer ${unanswered.join('; ')}`) : undefined)
 
 const answerTo = (method: string, url: string): Promise<{ status: number; body: unknown }> => new Promise((done) => {
   const seen = (config: { method?: string | undefined; url?: string | undefined } | undefined, status: number, body: unknown): void => {
@@ -60,44 +72,60 @@ afterEach(() => {
   localStorage.clear()
   window.history.replaceState(null, '', '/')
   refused.splice(0)
+  unanswered.splice(0)
 })
 
-const quiet = (client: QueryClient): Promise<void> => new Promise((done) => {
-  const look = () => {
-    if (client.isFetching() !== 0 || client.isMutating() !== 0) return
+const quiet = (client: QueryClient): Promise<void> => new Promise((done, failed) => {
+  const finish = (err?: Error) => {
     stop()
-    done()
+    hearsUnanswered.delete(look)
+    if (err) failed(err)
+    else done()
+  }
+  const look = () => {
+    const cannot = leftUnanswered()
+    if (cannot) return finish(cannot)
+    if (client.isFetching() !== 0 || client.isMutating() !== 0) return
+    finish()
   }
   const stop = client.getQueryCache().subscribe(look)
+  hearsUnanswered.add(look)
   look()
 })
 
 const GIVEN_UP = ['could not', 'There is nothing here', 'only for this Koala\'s owner']
 
 const showing = (ready: () => HTMLElement | null): Promise<void> => new Promise((done, failed) => {
+  const finish = (err?: Error) => {
+    watch.disconnect()
+    hearsUnanswered.delete(look)
+    if (err) failed(err)
+    else done()
+  }
   const look = () => {
     let found: HTMLElement | null
     try {
       found = ready()
     } catch (err) {
-      watch.disconnect()
-      failed(err as Error)
+      finish(err as Error)
       return
     }
     if (found) {
-      watch.disconnect()
-      done()
+      finish()
+      return
+    }
+    const cannot = leftUnanswered()
+    if (cannot) {
+      finish(cannot)
       return
     }
     const text = document.body.textContent ?? ''
     const alert = document.body.querySelector('[role="alert"]')
-    if (alert || GIVEN_UP.some((words) => text.includes(words))) {
-      watch.disconnect()
-      failed(new Error(`the page will not show what this waits for; it shows ${JSON.stringify(text.slice(0, 2000))}`))
-    }
+    if (alert || GIVEN_UP.some((words) => text.includes(words))) finish(new Error(`the page will not show what this waits for; it shows ${JSON.stringify(text.slice(0, 2000))}`))
   }
   const watch = new MutationObserver(look)
   watch.observe(document.body, { childList: true, subtree: true, characterData: true })
+  hearsUnanswered.add(look)
   look()
 })
 
