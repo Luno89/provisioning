@@ -16,7 +16,7 @@ describe('the session guard, when what it asks fails', () => {
     const sessions = new BrowserSessions({ store: db.platform, secret: 'k', securedFor: () => false });
     const auth = createAuth({
       db, publicUrl: 'http://localhost:3001', role: 'instance', open: [],
-      throughRoot: { sessions, signIn: { fresh: () => { throw new Error('no one is signed in here'); }, end: () => { throw new Error('no one is signed in here'); } } },
+      throughRoot: { sessions, signIn: { due: () => { throw new Error('no one is signed in here'); }, renew: () => { throw new Error('no one is signed in here'); }, end: () => { throw new Error('no one is signed in here'); } } },
       bearer: () => Promise.reject(failure),
     });
     const req = { method: 'GET', url: '/anything', path: '/anything', originalUrl: '/api/anything', baseUrl: '/api', headers: { authorization: 'Bearer from-a-machine' } } as unknown as Request;

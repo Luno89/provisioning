@@ -2,7 +2,7 @@ import * as client from 'openid-client';
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import {
   decryptValue, encryptValue, refusedByServer, revocationShaped, type Reopening,
-  type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type PersonThroughRoot, type SecretKey, type SignInStarted,
+  type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type Freshened, type PersonThroughRoot, type SecretKey, type SignInStarted,
 } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import type { RunToken, RunTokenRoot } from '../../engine/index.js';
@@ -43,7 +43,6 @@ export type SignedIn =
   | { ok: true; person: BrowserPerson; next?: string | undefined; confirming?: true | undefined }
   | { ok: false; status: 400 | 401 | 403; error: string; notOnThisKoala?: true | undefined };
 
-export type Freshened = BrowserPerson | 'kept' | 'ended';
 
 export interface CheckedRunToken {
   personId: string;
@@ -200,9 +199,8 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     return { ok: true, person, ...(next ? { next } : {}) };
   }
 
-  fresh(person: BrowserPerson): Promise<Freshened> {
-    if (this.now() < person.accessExp) return Promise.resolve(person);
-    return this.renew(person);
+  due(person: BrowserPerson): boolean {
+    return this.now() >= person.accessExp;
   }
 
   renew(person: BrowserPerson): Promise<Freshened> {

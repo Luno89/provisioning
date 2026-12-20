@@ -7,7 +7,7 @@ import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/ht
 import { serveInProcess } from '../testing/serve-in-process.js';
 import { InstanceReach, type ReachFetchers } from './InstanceReach.js';
 import { RootClient } from './RootClient.js';
-import { appTokensThroughRoot, machinesThroughRoot, rootSignInWorld, signingInThroughRoot, sessionsThroughRoot,logoutKeptFromAPrivateAddress, having, signedByRoot, type Served } from '../testing/root-sign-in-behaviour.js';
+import { appTokensThroughRoot, machinesThroughRoot, rootSignInWorld, signingInThroughRoot, sessionsThroughRoot,logoutKeptFromAPrivateAddress, having, sessionIdOf, signedByRoot, type Served } from '../testing/root-sign-in-behaviour.js';
 
 const containing = (text: string): unknown => expect.stringContaining(text);
 const anyText = (): unknown => expect.any(String);
@@ -221,22 +221,24 @@ describe('an instance keeping its session with root', () => {
     const { instanceJar } = await world.signInAs('u1');
     const person = (await world.heldPerson(instanceJar))!;
     world.root.up = false;
-    expect(await world.signIn.fresh(person)).toBe(person);
+    expect(world.signIn.due(person)).toBe(false);
+    expect(await world.sessions.fresh(sessionIdOf(instanceJar)!, person, world.signIn)).toBe(person);
     expect(world.rootDown).toEqual([]);
   });
 
   it('keeps the person on their last claims while root cannot be reached, says root is down, and ends a person whose refresh token root never gave', async () => {
     const person = await heldOnceItsAccessRunsOut();
     world.root.up = false;
-    expect(await world.signIn.fresh(person)).toBe('kept');
+    expect(world.signIn.due(person)).toBe(true);
+    expect(await world.signIn.renew(person)).toBe('kept');
     expect(world.rootDown).toEqual([having({ dependency: 'root', reason: anyText() })]);
     world.root.up = true;
-    expect(await world.signIn.fresh({ ...person, tokens: { ...person.tokens, refresh: encryptValue('never-issued', 'instance-data-key-for-the-round-trip-0001') } })).toBe('ended');
+    expect(await world.signIn.renew({ ...person, tokens: { ...person.tokens, refresh: encryptValue('never-issued', 'instance-data-key-for-the-round-trip-0001') } })).toBe('ended');
   });
 
   it('asks root once for a person renewed twice at once', async () => {
     const person = await heldOnceItsAccessRunsOut();
-    const [first, second] = await Promise.all([world.signIn.fresh(person), world.signIn.fresh(person)]);
+    const [first, second] = await Promise.all([world.signIn.renew(person), world.signIn.renew(person)]);
     expect(first).toEqual(second);
     expect(first).toMatchObject({ sub: 'u1', tokens: { refresh: anyText() } });
   });
@@ -247,7 +249,7 @@ describe('an instance keeping its session with root', () => {
     const person = (await world.heldPerson(instanceJar))!;
     await world.rootDb.instances.oidcForgetAccount('u1');
     world.offset = 10 * 60 * 60 * 1000;
-    expect(await world.signIn.fresh(person)).toBe('ended');
+    expect(await world.signIn.renew(person)).toBe('ended');
   });
 });
 

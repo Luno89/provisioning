@@ -40,7 +40,7 @@ async function koala() {
   const ended: string[] = [];
   sessions.onRenewed((sid, person) => { renewed.push({ sid, claims: person.claims }); });
   sessions.onEnd((sid) => { ended.push(sid); });
-  return { sessions, put, read, renewed, ended };
+  return { sessions, put, read, renewed, ended, store: db.platform };
 }
 
 describe('renewing the sessions a person holds here when root says their access changed', () => {
@@ -76,5 +76,32 @@ describe('renewing the sessions a person holds here when root says their access 
     expect(renewed).toEqual([]);
     expect(await sessions.renewOf('dee', root({}, asked))).toEqual({ renewed: [], ended: [], kept: [] });
     expect(asked.sort()).toEqual(['r1', 'r2']);
+  });
+
+  it('never spends a refresh token another process is renewing the session with, and reads what that process renewed', async () => {
+    const { sessions, put, read, renewed, store } = await koala();
+    await put('bo-laptop', sessionOf(personOf('bo', 'r1')));
+    const asked: string[] = [];
+    const held = (await read('bo-laptop'))!.person!;
+    expect(await store.claimSessionRenewal('bo-laptop', 'r1', 'another process')).toBe(true);
+
+    expect(await sessions.renewOf('bo', root({}, asked))).toEqual({ renewed: [], ended: [], kept: ['bo-laptop'] });
+    expect(await sessions.fresh('bo-laptop', { ...held, accessExp: 0 }, { ...root({}, asked), due: () => true })).toBe('kept');
+    expect(asked).toEqual([]);
+    expect(renewed).toEqual([]);
+
+    const theirs = { ...held, claims: ON_BOTH, tokens: { ...held.tokens, refresh: 'r1-theirs' } };
+    await store.finishSessionRenewal('bo-laptop', 'another process', { kept: false, person: theirs });
+    expect(await sessions.fresh('bo-laptop', { ...held, accessExp: 0 }, { ...root({}, asked), due: () => true })).toEqual(theirs);
+    expect(asked).toEqual([]);
+  });
+
+  it('asks root nothing for a session whose tokens are still good', async () => {
+    const { sessions, put, read } = await koala();
+    await put('bo-laptop', sessionOf(personOf('bo', 'r1')));
+    const held = (await read('bo-laptop'))!.person!;
+    const asked: string[] = [];
+    expect(await sessions.fresh('bo-laptop', held, { ...root({}, asked), due: () => false })).toBe(held);
+    expect(asked).toEqual([]);
   });
 });

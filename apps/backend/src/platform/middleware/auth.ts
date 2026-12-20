@@ -16,7 +16,7 @@ import { authorize, principalOf, type Actions, type BearerSignIn, type Principal
 
 export interface ThroughRoot {
   sessions: BrowserSessions;
-  signIn: Pick<PersonThroughRoot, 'fresh' | 'end'>;
+  signIn: Pick<PersonThroughRoot, 'due' | 'renew' | 'end'>;
 }
 
 export const parseCookie = (cookieHeader: string | undefined, name: string): string | undefined =>
@@ -154,7 +154,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   const personHeld = async (req: HeldRequest): Promise<BrowserPerson | undefined> => {
     const held = req.session?.person;
     if (!held) return undefined;
-    const fresh = await throughRoot.signIn.fresh(held);
+    const fresh = await sessions.fresh(req.sessionID, held, throughRoot.signIn);
     if (fresh === 'ended') {
       await sessions.end(req as express.Request);
       return undefined;

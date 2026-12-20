@@ -59,6 +59,7 @@ export interface SignInWorld<S extends Served> {
   readonly provider: RootProvider;
   readonly signIn: RootSignIn;
   readonly sessions: BrowserSessions;
+  koalaProcess(): { sessions: BrowserSessions; signIn: RootSignIn };
   readonly instanceAuth: Auth;
   readonly rootService: InstanceService;
   readonly clientKeys: IdentityKeyPair;
@@ -92,6 +93,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
   let clientKeys: IdentityKeyPair;
   let registrationCode: string;
   let signInAtRoot: ThroughRoot['signInAtRoot'];
+  let koalaProcess: ThroughRoot['koalaProcess'];
   let offset = 0;
   const heard: AccessRevoked[] = [];
   const rootDown: Array<{ dependency: DependencyId; reason: string }> = [];
@@ -114,7 +116,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     revocations.listen(async () => { if (broken) throw new Error(broken); });
     const runGrants = grantsOver(instanceDb.engine);
     revocations.listen(async (event) => { await runGrants.revokeGrantsOf(event); });
-    ({ provider, rootService, signIn, sessions, instanceAuth, clientKeys, registrationCode, signInAtRoot } = await servedThroughRoot({
+    ({ provider, rootService, signIn, sessions, instanceAuth, clientKeys, registrationCode, signInAtRoot, koalaProcess } = await servedThroughRoot({
       rootDb, instanceDb, root, instance, reach: options.reach(), instanceId: 'inst-u1', ownerId: 'u1', revocations,
       dependency: { failed: (dependency, err) => { rootDown.push({ dependency, reason: (err as Error).message }); return err; } },
       now: () => Date.now() + offset,
@@ -180,6 +182,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     get provider() { return provider; },
     get signIn() { return signIn; },
     get sessions() { return sessions; },
+    koalaProcess: () => koalaProcess(),
     get instanceAuth() { return instanceAuth; },
     get rootService() { return rootService; },
     get clientKeys() { return clientKeys; },
@@ -421,6 +424,42 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect((await world.whoami(instanceJar)).status).toBe(401);
   });
 
+  it('keeps someone signed in when a request here renews their session with what it read before root\'s word renewed it in another process', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    const { instanceJar } = await world.signInAs('u2');
+    const read = (await world.heldPerson(instanceJar))!;
+    await joinedProject(world, 'u2', 'p2');
+    const other = world.koalaProcess();
+    expect(await other.sessions.renewOf('u2', other.signIn)).toEqual({ renewed: [sessionIdOf(instanceJar)], ended: [], kept: [] });
+    const renewed = (await world.heldPerson(instanceJar))!;
+    world.offset = renewed.accessExp - Date.now() + 1000;
+
+    expect(await world.sessions.fresh(sessionIdOf(instanceJar)!, read, world.signIn)).toEqual(renewed);
+
+    const me = await world.whoami(instanceJar);
+    expect([me.status, await me.json()]).toEqual([200, having({ id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2' }] })]);
+  });
+
+  it('keeps someone signed in when a request here and root\'s word in another process renew their session at the same moment', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    const { instanceJar } = await world.signInAs('u2');
+    const sid = sessionIdOf(instanceJar)!;
+    const read = (await world.heldPerson(instanceJar))!;
+    await joinedProject(world, 'u2', 'p2');
+    world.offset = read.accessExp - Date.now() + 1000;
+    const other = world.koalaProcess();
+
+    const [here, there] = await Promise.all([world.sessions.fresh(sid, read, world.signIn), other.sessions.renewOf('u2', other.signIn)]);
+
+    expect(here).not.toBe('ended');
+    expect(there.ended).toEqual([]);
+    expect((await world.heldPerson(instanceJar))!.tokens.refresh).not.toBe(read.tokens.refresh);
+    const me = await world.whoami(instanceJar);
+    expect([me.status, await me.json()]).toEqual([200, having({ id: 'u2', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2' }] })]);
+  });
+
   it('forgets someone on a project here once root removes their account, and keeps the owner to their own removal', async () => {
     await world.signIn.register();
     await world.rootDb.accounts.saveInvite({ id: 'i1', codeHash: 'h1', createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: 'u2@example.com', project: { instanceId: 'inst-u1', projectId: 'p1', name: 'Shop', role: 'collaborator' } });
@@ -631,7 +670,7 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
     expect(ending.searchParams.get('post_logout_redirect_uri')).toBe(`${world.instance.url}/`);
     expect(ending.searchParams.get('id_token_hint')).toBeTruthy();
     world.offset = held.accessExp - Date.now() + 1000;
-    expect(await world.signIn.fresh(held)).toBe('ended');
+    expect(await world.signIn.renew(held)).toBe('ended');
   });
 
   it('ends root\'s session in that browser once the person confirms, and root\'s logout ends every session here that came from it', async () => {

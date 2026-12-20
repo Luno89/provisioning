@@ -1,15 +1,16 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type express from 'express';
-import session, { type SessionData } from 'express-session';
+import { randomUUID } from 'node:crypto';
+import session from 'express-session';
 import { arrivedOverHttps, cookieNamed } from '../lib/auth.js';
 import { signsInThroughRoot, type PlatformRole } from '../lib/platform-role.js';
 import { ringOf, type SecretKey } from '../lib/crypto.js';
-import { BROWSER_SESSION_COOKIE, BROWSER_SESSION_SECONDS, sessionsListed, type BrowserPerson, type BrowserSessionsOf, type PersonThroughRoot, type SessionListed, type SessionsRenewed } from '../lib/browser-session.js';
+import { BROWSER_SESSION_COOKIE, BROWSER_SESSION_SECONDS, sessionsListed, type BrowserPerson, type BrowserSessionsOf, type Freshened, type PersonThroughRoot, type SessionListed, type SessionsRenewed } from '../lib/browser-session.js';
 import { deviceLabel } from '../lib/device-label.js';
 import type { PlatformStore } from '../store.js';
 
 export interface BrowserSessionsDeps {
-  store: Pick<PlatformStore, 'browserSessions' | 'endBrowserSessions' | 'browserSessionsOf'>;
+  store: Pick<PlatformStore, 'browserSessions' | 'endBrowserSessions' | 'browserSessionsOf' | 'claimSessionRenewal' | 'renewingOf' | 'finishSessionRenewal'>;
   secret: SecretKey;
   securedFor: (arrived: IncomingMessage & { secure?: boolean }) => boolean;
 }
@@ -23,6 +24,7 @@ export class BrowserSessions {
   private readonly over: { https: Handler; http: Handler };
   private readonly listeners: Array<(sid: string) => void> = [];
   private readonly renewals: Array<(sid: string, person: BrowserPerson) => void> = [];
+  private readonly holder = randomUUID();
 
   constructor(private readonly deps: BrowserSessionsDeps) {
     const ring = ringOf(deps.secret);
@@ -79,31 +81,52 @@ export class BrowserSessions {
     this.renewals.push(listener);
   }
 
+  async fresh(sid: string, held: BrowserPerson, root: Pick<PersonThroughRoot, 'due' | 'renew'>): Promise<Freshened> {
+    if (!root.due(held)) return held;
+    const renewed = await this.renewed(sid, held, root);
+    return renewed === 'ended' || renewed === 'kept' ? renewed : renewed.person;
+  }
+
   async renewOf(sub: string, root: Pick<PersonThroughRoot, 'renew'>): Promise<SessionsRenewed> {
-    const store = this.deps.store.browserSessions();
     const done: SessionsRenewed = { renewed: [], ended: [], kept: [] };
     const held = (await this.deps.store.browserSessionsOf(sub)).map(({ id }) => id).sort();
     for (const sid of held) {
-      const session = await new Promise<SessionData | null | undefined>((resolve, reject) => {
-        store.get(sid, (err, found) => (err ? reject(err instanceof Error ? err : new Error(String(err))) : resolve(found)));
-      });
-      if (session?.person?.sub !== sub) continue;
-      const renewed = await root.renew(session.person);
-      if (renewed === 'kept') {
-        done.kept.push(sid);
-        continue;
-      }
+      const person = (await this.deps.store.renewingOf(sid))?.person;
+      if (person?.sub !== sub) continue;
+      const renewed = await this.renewed(sid, person, root);
       if (renewed === 'ended') {
-        await settled((finished) => store.destroy(sid, finished));
         this.ended([sid]);
         done.ended.push(sid);
-        continue;
+      } else if (renewed === 'kept' || !renewed.askedHere) {
+        done.kept.push(sid);
+      } else {
+        for (const listener of this.renewals) listener(sid, renewed.person);
+        done.renewed.push(sid);
       }
-      await settled((finished) => store.set(sid, { ...session, person: renewed }, finished));
-      for (const listener of this.renewals) listener(sid, renewed);
-      done.renewed.push(sid);
     }
     return done;
+  }
+
+  private async renewed(sid: string, held: BrowserPerson, root: Pick<PersonThroughRoot, 'renew'>): Promise<{ person: BrowserPerson; askedHere: boolean } | 'kept' | 'ended'> {
+    const { store } = this.deps;
+    if (!(await store.claimSessionRenewal(sid, held.tokens.refresh, this.holder))) {
+      const stored = await store.renewingOf(sid);
+      if (!stored?.person) return 'ended';
+      return stored.person.tokens.refresh === held.tokens.refresh ? 'kept' : { person: stored.person, askedHere: false };
+    }
+    let answer: Freshened;
+    try {
+      answer = await root.renew(held);
+    } catch (err) {
+      await store.finishSessionRenewal(sid, this.holder, { kept: true });
+      throw err;
+    }
+    if (answer === 'ended' || answer === 'kept') {
+      await store.finishSessionRenewal(sid, this.holder, answer === 'ended' ? 'ended' : { kept: true });
+      return answer;
+    }
+    await store.finishSessionRenewal(sid, this.holder, { kept: false, person: answer });
+    return { person: answer, askedHere: true };
   }
 
   private ended(ids: readonly string[]): void {

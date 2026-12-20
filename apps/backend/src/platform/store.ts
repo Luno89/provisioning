@@ -2,7 +2,7 @@ import type { AreaStore } from './lib/collection.js';
 import type { Db } from 'mongodb';
 import type { Store as SessionStore } from 'express-session';
 import { MongoStore } from 'connect-mongo';
-import { BROWSER_SESSION_SECONDS, type BrowserSessionsOf, heldOf, type HeldSession } from './lib/browser-session.js';
+import { BROWSER_SESSION_SECONDS, type BrowserSessionsOf, heldOf, type HeldSession, type RenewingSession, type SessionRenewal } from './lib/browser-session.js';
 import type { MigrationRecord } from './lib/migrations.js';
 import { attemptsKeptUntil, type LockoutRule, type SignInAttempts } from './lib/http-limits.js';
 import { isDependencyId, type DependencyStateRow } from './lib/dependencies.js';
@@ -36,6 +36,9 @@ export interface PlatformStore extends AreaStore {
   browserSessions(): SessionStore;
   endBrowserSessions(of: BrowserSessionsOf): Promise<string[]>;
   browserSessionsOf(sub: string): Promise<Array<{ id: string; held: HeldSession }>>;
+  claimSessionRenewal(sid: string, refresh: string, holder: string): Promise<boolean>;
+  renewingOf(sid: string): Promise<RenewingSession | undefined>;
+  finishSessionRenewal(sid: string, holder: string, renewal: SessionRenewal): Promise<void>;
   attemptsOf(key: string): Promise<SignInAttempts | undefined>;
   countFailure(key: string, now: number, rule: LockoutRule): Promise<{ before: SignInAttempts | undefined; after: SignInAttempts }>;
   clearAttempts(key: string): Promise<void>;
@@ -91,6 +94,29 @@ export class MongoPlatformStore implements PlatformStore {
         { projection: { _id: 1, 'session.person.sub': 1, 'session.person.rootSid': 1, 'session.signedInFrom': 1 } },
       ).toArray();
     return found.map((doc) => ({ id: String(doc._id), held: heldOf(doc.session) }));
+  }
+
+  async claimSessionRenewal(sid: string, refresh: string, holder: string): Promise<boolean> {
+    const claimed = await this.db().collection(BROWSER_SESSIONS).updateOne(
+      { _id: sid as never, 'session.person.tokens.refresh': refresh, renewing: { $exists: false } },
+      { $set: { renewing: holder } },
+    );
+    return claimed.modifiedCount === 1;
+  }
+
+  async renewingOf(sid: string): Promise<RenewingSession | undefined> {
+    const doc = await this.db().collection<{ _id: string; session: Pick<RenewingSession, 'person'>; renewing?: string }>(BROWSER_SESSIONS)
+      .findOne({ _id: sid }, { projection: { 'session.person': 1, renewing: 1 } });
+    if (!doc) return undefined;
+    return { ...(doc.session.person ? { person: doc.session.person } : {}), ...(doc.renewing ? { renewing: doc.renewing } : {}) };
+  }
+
+  async finishSessionRenewal(sid: string, holder: string, renewal: SessionRenewal): Promise<void> {
+    const sessions = this.db().collection(BROWSER_SESSIONS);
+    const held = { _id: sid as never, renewing: holder };
+    if (renewal === 'ended') await sessions.deleteOne(held);
+    else if (renewal.kept) await sessions.updateOne(held, { $unset: { renewing: '' } });
+    else await sessions.updateOne(held, { $set: { 'session.person': renewal.person }, $unset: { renewing: '' } });
   }
 
   private get dependencyStateRows() {

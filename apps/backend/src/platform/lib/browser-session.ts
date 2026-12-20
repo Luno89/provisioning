@@ -18,10 +18,19 @@ export interface SignInStarted {
   confirming?: number | undefined;
 }
 
+export type Freshened = BrowserPerson | 'kept' | 'ended';
+
 export interface PersonThroughRoot {
-  fresh(person: BrowserPerson): Promise<BrowserPerson | 'kept' | 'ended'>;
-  renew(person: BrowserPerson): Promise<BrowserPerson | 'kept' | 'ended'>;
+  due(person: BrowserPerson): boolean;
+  renew(person: BrowserPerson): Promise<Freshened>;
   end(person: BrowserPerson): Promise<string>;
+}
+
+export type SessionRenewal = { kept: true } | { kept: false; person: BrowserPerson } | 'ended';
+
+export interface RenewingSession {
+  person?: BrowserPerson | undefined;
+  renewing?: string | undefined;
 }
 
 export interface SessionsRenewed {
