@@ -58,6 +58,18 @@ describe('compileExpr', () => {
     expect(run('matches(reply.finishReason, "^len")')).toBe(true);
   });
 
+  it('runs a pattern a model or a person wrote on RE2, so one built to backtrack finishes', () => {
+    const against = { said: `${'a'.repeat(40)}!`, pattern: '^(a+)+$' };
+
+    expect(run('matches(said, pattern)', against)).toBe(false);
+    expect(run('matches(said, "(a|aa)*b")', against)).toBe(false);
+  });
+
+  it('refuses a lookaround or a backreference, naming the dialect it runs', () => {
+    expect(() => run('matches(reply.content, "(?=the)the")')).toThrow(/RE2: no lookarounds or backreferences/);
+    expect(() => run('matches(reply.content, "(a)\\\\1")')).toThrow(/RE2: no lookarounds or backreferences/);
+  });
+
   it('handles literals and escaped quotes', () => {
     expect(run('true')).toBe(true);
     expect(run('false')).toBe(false);

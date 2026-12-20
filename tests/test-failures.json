@@ -1501,6 +1501,22 @@
   {
    "at": "2026-12-19T20:45:17.513Z",
    "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T20-40-40-523Z"
+  },
+  {
+   "at": "2026-12-20T11:15:42.683Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T09-51-40-004Z"
+  },
+  {
+   "at": "2026-12-20T11:21:02.890Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T11-16-07-411Z"
+  },
+  {
+   "at": "2026-12-20T12:22:25.996Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T11-49-50-242Z"
+  },
+  {
+   "at": "2026-12-20T12:28:38.071Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T12-22-43-474Z"
   }
  ],
  "tests/collaborators-live.ts#sees-the-project": [
@@ -1547,6 +1563,12 @@
   {
    "at": "2026-12-19T20:40:05.048Z",
    "why": "they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel: TypeError: Cannot read properties of null (reading 'collection'); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-19T20-39-30-137Z/run.log"
+  }
+ ],
+ "apps/frontend/src/features/engine/components/ChatSurface.test.tsx": [
+  {
+   "at": "2026-12-20T10:30:00.000Z",
+   "why": "ChatSurface — unified persona-pack chat surface > keeps a file attached in a project's chat among that project's files, named for it on the message sent: failed once in a full unit tier and passed alone; the file was attached before the projects list had loaded, so the attachment kept an empty project name and the message said \"in the project's files\" for \"in Shop's files\""
   }
  ]
 }

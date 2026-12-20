@@ -465,7 +465,7 @@ describe('the instance chart', () => {
     expect(service.type).toBeUndefined();
     expect(service.ports).toEqual([{ name: 's3', port: 9000 }]);
     const minio = podOf(find(docs, 'StatefulSet', 'luno-minio')).containers[0]!;
-    expect(minio.image).toMatch(/^pgsty\/minio:RELEASE\.[0-9TZ-]+@sha256:[0-9a-f]{64}$/);
+    expect(minio.image).toMatch(/^pgsty\/silo:RELEASE\.[0-9TZ-]+@sha256:[0-9a-f]{64}$/);
     expect(minio.args).toEqual(['server', '/data']);
     expect(minio.readinessProbe?.httpGet?.path).toBe('/minio/health/ready');
     expect(minio.env).toEqual([

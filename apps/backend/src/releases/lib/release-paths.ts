@@ -1,4 +1,6 @@
-export function globPattern(glob: string): RegExp {
+import { linearPattern, type LinearPattern } from '@koala/engine-core/linear-patterns';
+
+export function globPattern(glob: string): LinearPattern {
   let pattern = '';
   for (let at = 0; at < glob.length; at += 1) {
     const char = glob[at]!;
@@ -10,7 +12,7 @@ export function globPattern(glob: string): RegExp {
     else if (char === '?') pattern += '[^/]';
     else pattern += char.replace(/[.+^${}()|[\]\\]/g, '\\$&');
   }
-  return new RegExp(`^${pattern}$`);
+  return linearPattern(`^${pattern}$`);
 }
 
 export function changedPaths(before: ReadonlyMap<string, string>, after: ReadonlyMap<string, string>): string[] {

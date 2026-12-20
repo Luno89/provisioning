@@ -52,7 +52,7 @@ mongo:
   image: mongo:8.0.38@sha256:bdc216e9d5a6ec2cfdac789b5832fdab64cd32055f59885cae918a92de63c361
 
 minio:
-  image: pgsty/minio:RELEASE.2026-03-14T12-00-00Z@sha256:72e9a7386b009a5d068c12775bc4ebcc4a0e1f58022cf06da9f26b6955fb56d3
+  image: pgsty/silo:RELEASE.2026-12-16T00-00-00Z@sha256:e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f
   bucket: koala
 
 temporal:

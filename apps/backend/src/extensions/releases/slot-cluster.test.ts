@@ -154,6 +154,19 @@ describe('installing the chart a build holds', () => {
     expect(access.helm).toHaveBeenCalledWith('machine-own', ['upgrade', '--install', 'shop-1a2b3c', chartDir, '-n', 'shop-1a2b3c', '--create-namespace', '--set', 'live=a']);
     expect(existsSync(chartDir)).toBe(false);
   });
+
+  it('refuses a chart with an entry that leads out of deploy/chart, writing nothing and reaching no cluster', async () => {
+    for (const escaping of ['deploy/chart/../../../koala-escaped.txt', 'deploy/chart/templates/../../../koala-escaped.txt', 'deploy/chart/..']) {
+      const read: string[] = [];
+      const files = ['deploy/chart/Chart.yaml', escaping];
+      const { access, cluster } = made({ repo: { listPaths: async () => files, getRawFile: async (_o, _r, file) => { read.push(file); return 'planted\n'; } } });
+
+      await expect(cluster.apply(target, source, [])).rejects.toThrow(`bo/shop at c0ffee has "${escaping}", which leads outside deploy/chart, so the release is refused`);
+      expect(read).toEqual([]);
+      expect(access.helm).not.toHaveBeenCalled();
+      expect(access.apply).not.toHaveBeenCalled();
+    }
+  });
 });
 
 describe('the release\'s vault', () => {

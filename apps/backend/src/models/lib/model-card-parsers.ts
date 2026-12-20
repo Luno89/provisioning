@@ -1,5 +1,5 @@
 import type { ModelServerAppType } from '../../platform/index.js';
-import { linearPattern, type LinearPattern } from '../../platform/lib/linear-patterns.js';
+import { linearPattern, type LinearPattern } from '@koala/engine-core/linear-patterns';
 
 const VLLM_CARD_PATTERNS: readonly LinearPattern[] = [
   linearPattern('--tool-call-parser(?:\\s+|=)[\'"`]?([a-z0-9][a-z0-9_-]*)[\'"`]?', { ignoreCase: true }),

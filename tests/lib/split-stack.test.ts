@@ -31,7 +31,7 @@ describe('a split stack of its own', () => {
   });
 
   it('runs the instance\'s MinIO from the chart\'s own image, on loopback, its console off and its keys made for the run', () => {
-    expect(chartMinioImage()).toMatch(/minio:RELEASE\.[^@]+@sha256:[0-9a-f]{64}$/);
+    expect(chartMinioImage()).toMatch(/pgsty\/silo:RELEASE\.[^@]+@sha256:[0-9a-f]{64}$/);
     const first = minioRun(9100);
     const second = minioRun(9100);
     expect(first.args.slice(0, 4)).toEqual(['-p', '127.0.0.1:9100:9000', '-e', 'MINIO_BROWSER=off']);

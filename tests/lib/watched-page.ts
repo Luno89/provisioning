@@ -1,28 +1,46 @@
 import assert from 'node:assert/strict';
-import type { BrowserContext, Locator, Page } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { BrowserContext, CDPSession, Locator, Page } from '@playwright/test';
+import type { Found, Waiting } from '@koala/provision';
 import { measurePage, type PageMeasure } from '../coupling/browser-measure.js';
 import { measuring } from '../coupling/live.js';
+import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { until, waiting } from './until.js';
 
-export interface Watched { page: Page; problems: string[]; navigations?: number; measured?: PageMeasure }
+export type PageReader = Pick<CDPSession, 'send'>;
+export interface Recent { console: string[]; responses: string[] }
+export interface PageKeeping { folder: string; taken: Promise<void>[] }
+export interface Watched { page: Page; problems: string[]; reader: PageReader; navigations?: number; measured?: PageMeasure; recent?: Recent; pages?: PageKeeping }
 
 const EXPECTED = [/^401 GET \/api\/auth\/me$/];
+const RECENT = 40;
 
-export async function watched(context: BrowserContext): Promise<Watched> {
+const remember = (list: string[], line: string): void => {
+  list.push(line);
+  if (list.length > RECENT) list.shift();
+};
+
+export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = process.env): Promise<Watched> {
   context.setDefaultTimeout(0);
   context.setDefaultNavigationTimeout(0);
   const page = await context.newPage();
   const problems: string[] = [];
+  const recent: Recent = { console: [], responses: [] };
   page.on('pageerror', (err) => problems.push(`uncaught: ${err.message}`));
   page.on('console', (message) => {
+    remember(recent.console, `${message.type()}: ${message.text()}`);
     if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) problems.push(`console: ${message.text()}`);
   });
   page.on('response', (response) => {
     if (response.status() < 400) return;
     const said = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
+    remember(recent.responses, said);
     if (!EXPECTED.some((expected) => expected.test(said))) problems.push(said);
   });
-  const watching: Watched = { page, problems, navigations: 0, ...(measuring(process.env) ? { measured: await measurePage(context, page) } : {}) };
+  page.on('requestfailed', (request) => { remember(recent.responses, `failed ${request.method()} ${new URL(request.url()).pathname}: ${request.failure()!.errorText}`); });
+  const evidence = env[EVIDENCE_VARIABLE];
+  const watching: Watched = { page, problems, reader: await context.newCDPSession(page), navigations: 0, recent, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page) } : {}) };
   page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) watching.navigations = (watching.navigations ?? 0) + 1; });
   return watching;
 }
@@ -43,19 +61,82 @@ const endedFor = (watching: Watched, ended?: Ended) => async (): Promise<string 
   return ended?.();
 };
 
-export async function pageSays(page: Page): Promise<string> {
-  const text = await page.locator('body').innerText().catch(() => '');
+interface PageRead { readyState: string; text: string }
+
+const READ = '({ readyState: document.readyState, text: document.body ? document.body.innerText : "" })';
+
+async function readPage(reader: PageReader): Promise<PageRead> {
+  const answer = await reader.send('Runtime.evaluate', { expression: READ, returnByValue: true });
+  if (answer.exceptionDetails) throw new Error(`the page could not be read: ${answer.exceptionDetails.exception?.description ?? answer.exceptionDetails.text}`);
+  return answer.result.value as PageRead;
+}
+
+async function picturePage(reader: PageReader): Promise<Buffer> {
+  const { cssContentSize } = await reader.send('Page.getLayoutMetrics');
+  const shot = await reader.send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: cssContentSize.width, height: cssContentSize.height, scale: 1 } });
+  return Buffer.from(shot.data, 'base64');
+}
+
+export async function pageSays(reader: PageReader): Promise<string> {
+  const { text } = await readPage(reader);
   const lines = text.split('\n').map((line) => line.trim()).filter(Boolean).slice(0, 3).join(' · ');
   return lines.length > 160 ? `${lines.slice(0, 159)}…` : lines;
 }
 
-const whereAndWhat = async (page: Page): Promise<string> => {
-  const says = await pageSays(page);
-  return `the page is at ${page.url()}${says ? ` and says: ${says}` : ' and shows no text'}`;
+const whereAndWhat = async (watching: Watched): Promise<string> => {
+  const says = await pageSays(watching.reader);
+  return `the page is at ${watching.page.url()}${says ? ` and says: ${says}` : ' and shows no text'}`;
 };
 
+const NOT_KEPT = 'its page is not kept: this run was not started through tests/lib/run-live.ts, which keeps it';
+const NOT_ANSWERED = 'the page has not answered yet';
+
+const named = (what: string): string => what.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, reason: string): string {
+  const folder = join(pages.folder, `${String(pages.taken.length + 1).padStart(3, '0')}-${named(waitingFor)}`);
+  mkdirSync(folder, { recursive: true });
+  const picture = join(folder, 'page.png');
+  const text = join(folder, 'text.txt');
+  const state = join(folder, 'state.json');
+  const facts = { waitingFor, reason, at: new Date().toISOString(), url: watching.page.url(), console: [...watching.recent?.console ?? []], responses: [...watching.recent?.responses ?? []] };
+  let readyState = NOT_ANSWERED;
+  let pictured = NOT_ANSWERED;
+  const keepState = (): void => { writeFileSync(state, `${JSON.stringify({ ...facts, readyState, picture: pictured }, null, 1)}\n`); };
+  keepState();
+  writeFileSync(text, `${NOT_ANSWERED}\n`);
+  const notTaken = (err: unknown): string => `could not be taken: ${messageOf(err)}`;
+  const taken = Promise.all([
+    readPage(watching.reader).then((read) => {
+      readyState = read.readyState;
+      writeFileSync(text, `${read.text}\n`);
+    }, (err: unknown) => {
+      readyState = notTaken(err);
+      writeFileSync(text, `${readyState}\n`);
+    }).then(keepState),
+    picturePage(watching.reader).then((png) => {
+      writeFileSync(picture, png);
+      pictured = picture;
+    }, (err: unknown) => { pictured = notTaken(err); }).then(keepState),
+  ]).then(() => undefined, (err: unknown) => { console.error(`the page kept in ${folder} could not all be written: ${messageOf(err)}`); });
+  pages.taken.push(taken);
+  return `its page: ${picture}, ${text}, ${state}`;
+}
+
+function keptWait<T extends Found>(watching: Watched, what: string, look: (waits: (reason: string) => Waiting) => Promise<T | Waiting>, ended?: Ended): Promise<T> {
+  let last: string | undefined;
+  let kept = NOT_KEPT;
+  const waits = (reason: string): Waiting => {
+    if (reason !== last && watching.pages) kept = keepPage(watching, watching.pages, what, reason);
+    last = reason;
+    return waiting(reason);
+  };
+  return until(what, () => look(waits), endedFor(watching, ended), () => kept);
+}
+
 export const seen = (watching: Watched, what: string, target: Locator, ended?: Ended): Promise<Locator> =>
-  until(what, async () => (await target.first().isVisible() ? target.first() : waiting(`not shown; ${await whereAndWhat(watching.page)}`)), endedFor(watching, ended));
+  keptWait(watching, what, async (waits) => (await target.first().isVisible() ? target.first() : waits(`not shown; ${await whereAndWhat(watching)}`)), ended);
 
 export const reached = (watching: Watched, what: string, at: (url: URL) => boolean, ended?: Ended): Promise<URL> =>
-  until(what, async () => { const now = new URL(watching.page.url()); return at(now) ? now : waiting(await whereAndWhat(watching.page)); }, endedFor(watching, ended));
+  keptWait(watching, what, async (waits) => { const now = new URL(watching.page.url()); return at(now) ? now : waits(await whereAndWhat(watching)); }, ended);
