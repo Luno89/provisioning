@@ -58,6 +58,20 @@ describe('the models a tree works with', () => {
     vi.mocked(modelsApi.listModels).mockResolvedValue([tabby, vllm])
   })
 
+  it.each([
+    ['agents\' models', () => vi.mocked(groveApi.getTreeModels).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+    ['models', () => vi.mocked(modelsApi.listModels).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+  ] as const)('says it could not read its %s rather than naming each by its id, and names them once it answers again', async (what, fail) => {
+    vi.mocked(groveApi.getTreeModels).mockResolvedValue([executor, judge])
+    fail()
+    renderIt()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 500`)
+    expect(screen.queryByText('Its own: tabby')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findAllByText('Its own: [TabbyAPI] Qwen3.8-27B · Tabbyapi-Production')).toHaveLength(2)
+  })
+
   it('shows what each agent uses on its own, and keeps a choice for one agent', async () => {
     vi.mocked(groveApi.getTreeModels).mockResolvedValue([executor, judge, planner])
     vi.mocked(groveApi.setTreeModel).mockResolvedValue([executor, { ...judge, chosen: { modelId: 'vllm' } }, planner])

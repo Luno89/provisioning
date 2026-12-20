@@ -7,9 +7,13 @@ import type { Branch } from '../../types/grove'
 import { projectStatus } from '../Board/board'
 import { useTreeCards } from '../Workspace/useTreeCards'
 import { workingOn } from './shared'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 function Live({ projectId }: { projectId: string }) {
   const releases = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId), refetchInterval: 30_000 })
+  const unread = unreadOf({ releases })
+  if (unread) return <ReadFailed unread={unread} />
   if (releases.isPending) return null
   const status = projectStatus(releases.data?.releases ?? [], [])
   return status.live
@@ -18,10 +22,12 @@ function Live({ projectId }: { projectId: string }) {
 }
 
 function Work({ treeId, previewWaiting }: { treeId: string; previewWaiting: boolean }) {
-  const { data: status } = useQuery({ queryKey: groveKeys.run(treeId), queryFn: () => getTreeRun(treeId), refetchInterval: 15_000 })
+  const run = useQuery({ queryKey: groveKeys.run(treeId), queryFn: () => getTreeRun(treeId), refetchInterval: 15_000 })
   const branches = useQuery<Branch[]>({ queryKey: groveKeys.branches(), queryFn: listBranches })
   const leaves = useQuery<Leaf[]>({ queryKey: groveKeys.leaves(), queryFn: listLeaves })
   const cards = useTreeCards(treeId)
+  const unread = unreadOf({ 'tree run': run, features: branches, stories: leaves })
+  const status = run.data
   const own = new Set((branches.data ?? []).filter((branch) => branch.treeId === treeId).map((branch) => branch.id))
   const mine = (leaves.data ?? []).filter((leaf) => own.has(leaf.branchId))
   const working = workingOn(mine)
@@ -30,9 +36,11 @@ function Work({ treeId, previewWaiting }: { treeId: string; previewWaiting: bool
   const waiting = cards.count + asks + (previewWaiting ? 1 : 0)
   return (
     <>
-      {status?.state === 'running'
-        ? <span className="flex items-center gap-1 text-emerald-300"><Loader2 size={11} className="animate-spin" aria-hidden="true" /> {working.length ? `Working on “${working[0]}”${working.length > 1 ? ` and ${working.length - 1} more` : ''}` : 'Working'}</span>
-        : ready > 0 ? <span className="text-slate-400">{ready} {ready === 1 ? 'story' : 'stories'} ready</span> : null}
+      {unread ? <ReadFailed unread={unread} />
+        : status?.state === 'running'
+          ? <span className="flex items-center gap-1 text-emerald-300"><Loader2 size={11} className="animate-spin" aria-hidden="true" /> {working.length ? `Working on “${working[0]}”${working.length > 1 ? ` and ${working.length - 1} more` : ''}` : 'Working'}</span>
+          : ready > 0 ? <span className="text-slate-400">{ready} {ready === 1 ? 'story' : 'stories'} ready</span> : null}
+      {cards.unreads.map((cardsUnread) => <ReadFailed key={cardsUnread.what} unread={cardsUnread} />)}
       {waiting > 0 && <span className="text-amber-300" data-testid="pulse-waiting">{waiting} waiting on you</span>}
     </>
   )

@@ -14,10 +14,13 @@ import { startBackend } from '../../../test/backend/site'
 import { projectsOf } from '../../../test/backend/projects'
 import { mountEngine } from '../../../test/backend/engine'
 import { asItOpens, openPage } from '../../../test/backend/hooks'
+import { machinesOf } from '../../../test/backend/machines'
+import { mountModels } from '../../../test/backend/models'
 
 const backend = await startBackend(async (site) => {
   await projectsOf(site)
   mountEngine(site)
+  mountModels(site, await machinesOf(site))
 })
 const owner = await backend.signIn()
 useShellStore.getState().setUser(owner)
@@ -32,7 +35,7 @@ describe('a tree\'s settings and board, when what they show was deleted in anoth
     const treeId = await aTree('Gone before opening')
     await deleteTree(treeId)
     const { page, on } = opened(<TreeModels treeId={treeId} />)
-    expect((await on(() => screen.queryByRole('alert'), asItOpens)).textContent).toBe('Could not read the tree\'s models: Tree not found')
+    expect((await on(() => screen.queryByRole('alert'), asItOpens)).textContent).toBe('Koala could not read its agents\' models: Tree not foundTry again')
     page.unmount()
   })
 

@@ -12,7 +12,11 @@ import { api } from '../api/client'
 import { deployApp, destroyResource, patchDeploymentConfig, setDeploymentModules } from '../features/infrastructure/api/deployments'
 import { EMPTY_WIZARD_DATA } from '../features/infrastructure/lib/wizard-defaults'
 import { deployPayloadOf } from '../features/infrastructure/lib/deploy-payload'
-import { startBackend } from '../test/backend/site'
+import { SESSION_KEY, startBackend } from '../test/backend/site'
+import { mountEngine } from '../test/backend/engine'
+import { projectsOf } from '../test/backend/projects'
+import { credentialsRouter } from '../../../backend/src/infrastructure/routes/credentials'
+import { CredentialService } from '../../../backend/src/infrastructure/services/CredentialService'
 import { DATA_KEY } from '../test/backend/machines'
 import { outsideThisTier } from '../test/backend/outside'
 import { temporalOnPaper } from '../test/backend/projects'
@@ -92,8 +96,11 @@ const backend = await startBackend(async (site) => {
     db,
     io,
   }))
+  router.use('/credentials', credentialsRouter({ credentialService: new CredentialService(db, DATA_KEY), publicUrl: site.origin, appUrl: site.origin, sessionKey: SESSION_KEY, googleDrive: { off: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set, so backups to Google Drive are off' } }))
+  mountEngine(site)
+  await projectsOf(site)
   sockets = pageSocketsOf(site, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}))
-})
+}, { role: 'instance' })
 
 const owner = await backend.signIn()
 await sockets!.open()

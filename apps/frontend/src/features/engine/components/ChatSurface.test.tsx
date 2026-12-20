@@ -18,6 +18,10 @@ import * as filesApi from '../../files/api/files';
 import * as modelsApi from '../../models/api';
 import * as agentsApi from '../api/agents';
 import * as mcpApi from '../api/mcp';
+import * as secretRequestsApi from '../../projects/api/secret-requests';
+import * as egressApi from '../../infrastructure/api/egress';
+import * as accessApi from '../../infrastructure/api/cluster-access';
+import * as actionsApi from '../api/actions';
 import { useShellStore } from '../../platform';
 
 vi.mock('../api/chat-pack', async (orig) => ({
@@ -37,6 +41,22 @@ vi.mock('../api/mcp', async (orig) => ({
   ...(await orig<typeof import('../api/mcp')>()),
   listMcpServers: vi.fn().mockResolvedValue([]),
   listMcpRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../projects/api/secret-requests', async (orig) => ({
+  ...(await orig<typeof secretRequestsApi>()),
+  listConversationSecretRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../infrastructure/api/egress', async (orig) => ({
+  ...(await orig<typeof egressApi>()),
+  listEgressRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../infrastructure/api/cluster-access', async (orig) => ({
+  ...(await orig<typeof accessApi>()),
+  listAccessRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../api/actions', async (orig) => ({
+  ...(await orig<typeof actionsApi>()),
+  listConversationActions: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../../files/api/files', async (orig) => ({
   ...(await orig<typeof filesApi>()),
@@ -947,6 +967,35 @@ describe('ChatSurface cards', () => {
     await waitFor(() => expect(screen.getAllByTestId('chat-card')).toHaveLength(2));
     fireEvent.click(screen.getByRole('tab', { name: 'Chat' }));
     expect(screen.queryByTestId('chat-cards')).not.toBeInTheDocument();
+  });
+});
+
+describe('ChatSurface when the Koala cannot read what the chat shows', () => {
+  const reads: [string, () => { mockRejectedValueOnce: (error: Error) => unknown }][] = [
+    ['plans', () => vi.mocked(plansApi.listPlans)],
+    ['proposed changes', () => vi.mocked(actionsApi.listConversationActions)],
+    ['secret requests', () => vi.mocked(secretRequestsApi.listConversationSecretRequests)],
+    ['MCP server requests', () => vi.mocked(mcpApi.listMcpRequests)],
+    ['access requests', () => vi.mocked(accessApi.listAccessRequests)],
+    ['internet access requests', () => vi.mocked(egressApi.listEgressRequests)],
+    ['conversations', () => vi.mocked(chatPackApi.listChatConversations)],
+    ['agents', () => vi.mocked(agentsApi.listAgents)],
+    ['models', () => vi.mocked(modelsApi.listModels)],
+  ];
+
+  it.each(reads)('says it could not read its %s rather than showing none, and stops once it answers again', async (what, read) => {
+    read().mockRejectedValueOnce(new Error('Request failed with status code 500'));
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 500`);
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('says it could not read the MCP servers where the chat would offer them, rather than offering none', async () => {
+    vi.mocked(mcpApi.listMcpServers).mockRejectedValueOnce(new Error('Request failed with status code 503'));
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its MCP servers: Request failed with status code 503');
   });
 });
 

@@ -27,6 +27,16 @@ describe('the MCP servers a project lets its people reach', () => {
     expect(screen.getByText(/playwright run inside the project's workspace/)).toBeInTheDocument()
   })
 
+  it('says it could not read the MCP servers rather than that there are none to attach, and lists them once it answers again', async () => {
+    vi.mocked(mcpApi.getMcpCatalogue).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ProjectMcpServers projectId="p1" /></QueryClientProvider>)
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('Koala could not read its MCP servers: Request failed with status code 500')
+    expect(screen.queryByText(/You have no hosted MCP servers/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByLabelText(/notion/)).toBeChecked()
+  })
+
   it('attaches and detaches a server by saving its projects', async () => {
     mount()
     fireEvent.click(await screen.findByLabelText(/github/))

@@ -91,6 +91,17 @@ describe('AgentConfigDrawer', () => {
     expect(container.textContent).toContain('bash');
   });
 
+  it('says it could not read the models rather than that an agent with its own follows the conversation\'s pick, and names it once it answers again', async () => {
+    const modelsApi = await import('../../models/api');
+    vi.mocked(modelsApi.listModels).mockRejectedValueOnce(new Error('Request failed with status code 500'));
+    renderDrawer({ selectedAgentSlug: 'heron' });
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its models: Request failed with status code 500');
+    expect(screen.queryByText(/follows this conversation's model pick/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/m2-model/)).toBeInTheDocument();
+  });
+
   it('commits the drafted agent and closes', async () => {
     const { onSelectAgent, onClose } = renderDrawer({ selectedAgentSlug: 'koala' });
 

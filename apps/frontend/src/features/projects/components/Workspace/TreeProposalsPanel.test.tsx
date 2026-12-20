@@ -5,6 +5,8 @@ import type { ActionProposal, PlanProposal } from '@koala/harness-types'
 import { TreeProposalsPanel } from './TreeProposalsPanel.js'
 import * as plansApi from '../../api/plans.js'
 import * as actionsApi from '../../../engine/api/actions'
+import * as secretRequestsApi from '../../api/secret-requests.js'
+import * as egressApi from '../../../infrastructure/api/egress'
 
 vi.mock('../../api/plans.js', async (importOriginal) => ({
   ...(await importOriginal<typeof plansApi>()),
@@ -18,6 +20,16 @@ vi.mock('../../../engine/api/actions', async (importOriginal) => ({
   listTreeActions: vi.fn(async () => []),
   applyAction: vi.fn(),
   rejectAction: vi.fn(),
+}))
+
+vi.mock('../../api/secret-requests.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof secretRequestsApi>()),
+  listTreeSecretRequests: vi.fn(async () => []),
+}))
+
+vi.mock('../../../infrastructure/api/egress', async (importOriginal) => ({
+  ...(await importOriginal<typeof egressApi>()),
+  listEgressRequests: vi.fn(async () => []),
 }))
 
 vi.mock('@tanstack/react-router', () => ({
@@ -59,6 +71,34 @@ describe('TreeProposalsPanel', () => {
     vi.mocked(plansApi.listTreePlans).mockResolvedValue([])
     renderPanel()
     expect(await screen.findByText('Nothing waits for you.')).toBeTruthy()
+  })
+
+  const failure500 = new Error('Request failed with status code 500')
+  it.each([
+    ['plans', () => vi.mocked(plansApi.listTreePlans).mockRejectedValueOnce(failure500)],
+    ['proposed changes', () => vi.mocked(actionsApi.listTreeActions).mockRejectedValueOnce(failure500)],
+    ['secret requests', () => vi.mocked(secretRequestsApi.listTreeSecretRequests).mockRejectedValueOnce(failure500)],
+    ['internet access requests', () => vi.mocked(egressApi.listEgressRequests).mockRejectedValueOnce(failure500)],
+  ] as const)('says it could not read its %s rather than that nothing waits, and stops once it answers again', async (what, fail) => {
+    vi.mocked(plansApi.listTreePlans).mockResolvedValue([])
+    fail()
+    renderPanel()
+    const failure = await screen.findByRole('alert')
+    expect(failure).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 500`)
+    expect(screen.queryByText('Nothing waits for you.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Nothing waits for you.')).toBeTruthy()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says it could not read what waits even where an empty panel says nothing', async () => {
+    vi.mocked(plansApi.listTreePlans).mockRejectedValueOnce(new Error('Request failed with status code 503'))
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <TreeProposalsPanel treeId="t1" quietWhenEmpty />
+      </QueryClientProvider>,
+    )
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its plans: Request failed with status code 503')
   })
 
   it('refreshes the conversation that proposed it, so its card stops asking', async () => {

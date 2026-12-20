@@ -9,6 +9,8 @@ import { modelOptionLabel } from '../../../models'
 import { useShellStore } from '../../../platform'
 import { ModelPicker } from '../../../models'
 import { wholeTreeChanges } from '../Strip/shared'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const nameOf = (models: readonly ModelProvider[], id: string): string => {
   const found = models.find((model) => model.id === id)
@@ -140,7 +142,8 @@ export function TreeModels({ treeId }: { treeId: string }) {
   const rows = useQuery({ queryKey: groveKeys.models(treeId), queryFn: () => getTreeModels(treeId) })
   const models = useQuery({ queryKey: providerKeys.list(), queryFn: listModels })
 
-  if (rows.error) return <p role="alert" className="text-red-400">Could not read the tree's models: {errorMessage(rows.error)}</p>
+  const unread = unreadOf({ 'agents\' models': rows, models })
+  if (unread) return <ReadFailed unread={unread} />
   if (!rows.data) return null
 
   return (

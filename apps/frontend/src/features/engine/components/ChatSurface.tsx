@@ -29,6 +29,8 @@ import { useCardsLayout } from '../hooks/useCardsLayout.js';
 import { useChatCards } from '../hooks/useChatCards.js';
 import { useChatComposer } from '../hooks/useChatComposer.js';
 import { channelPlaceholder } from '../lib/chat-composer';
+import { unreadOf } from '../../../shared/lib/unread.js';
+import ReadFailed from '../../../shared/components/ReadFailed.js';
 
 export type { ChatMessageRecord };
 
@@ -83,7 +85,9 @@ export default function ChatSurface({
   const { streaming, error, setError } = conv;
   const from = useChatCards(writes ? conv.selectedConvId : null, streaming, conv.pendingApprovals);
   const { mcp, cards } = from;
-  const { data: mcpServers = [] } = useMcpServers(writes);
+  const mcpServersRead = useMcpServers(writes);
+  const mcpServers = mcpServersRead.data ?? [];
+  const mcpServersUnread = unreadOf({ 'MCP servers': mcpServersRead });
 
   const renderedMessages = conv.renderedMessages;
 
@@ -119,6 +123,7 @@ export default function ChatSurface({
   });
   const { posts, asks, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
   const chatAttachments = composerState.attachments;
+  const unreads = [conv.conversationsUnread, composerState.unread, ...from.unreads].filter((unread) => unread !== undefined);
   const openPersonaDrawer = () => setShowPersonaDrawer(true);
 
   const isLoadingThread = conv.loadingConversation && renderedMessages.length === 0 && !streaming;
@@ -209,15 +214,23 @@ export default function ChatSurface({
               <FolderOpen size={13} className={filesOpen ? 'text-emerald-400' : 'text-slate-400'} />
               <span className="hidden sm:inline">Files</span>
             </button>
-            <McpServersMenu
-              servers={mcpServers}
-              enabled={conv.activeConversation?.mcpServers ?? []}
-              busy={mcp.busy}
-              onChoose={mcp.choose}
-            />
+            {mcpServersUnread ? <ReadFailed unread={mcpServersUnread} /> : (
+              <McpServersMenu
+                servers={mcpServers}
+                enabled={conv.activeConversation?.mcpServers ?? []}
+                busy={mcp.busy}
+                onChoose={mcp.choose}
+              />
+            )}
           </>
         ) : undefined}
       />
+      )}
+
+      {unreads.length > 0 && (
+        <div className="flex flex-col gap-1 px-4 py-2 border-b border-[var(--bark-800,#1b2620)]">
+          {unreads.map((unread) => <ReadFailed key={unread.what} unread={unread} />)}
+        </div>
       )}
 
       {cardsLayout === 'tab' && cards.length > 0 && (
