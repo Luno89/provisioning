@@ -687,8 +687,9 @@ export const DECISIONS: Decision[] = [
     terms: ['minio', 'file store', 'object store', 'maintained', 'garage', 'seaweedfs'],
     words: [
       { at: '2026-12-20T08:08', text: 'is there an alternative? we should probably not be using something that isn\'t maintained' },
+      { at: '2026-12-20T08:56', text: 'yeah lets plan to use Garage as long as its safe and maintained' },
     ],
-    reading: 'MinIO\'s community repository is archived, so the instance\'s file store moves to an S3 store that is still maintained; until then Koala runs the community fork\'s current release. Which store, and how existing instances\' files move to it, is docs/plans/file-store.md, open for the owner\'s answers. Everything else in instance-stores holds: records in Mongo, code in Gitea, every other file in the instance\'s one file store.',
+    reading: 'MinIO\'s community repository is archived, so the instance\'s file store moves to Garage; until then Koala runs the community fork\'s current release. Garage is kept on two conditions, each checked rather than assumed: safe, meaning the S3 suite passes against the pinned Garage image for every operation and failure mode Koala relies on and its known advisories at that version are reviewed; and maintained, meaning recent releases, active maintainers and answered security advisories, recorded with sources when the pin is taken and checked again at every bump. If Garage fails either, SeaweedFS is run through the same suite and the choice goes back to the owner. How existing instances\' files move is docs/plans/file-store.md, its other questions still open. Everything else in instance-stores holds: records in Mongo, code in Gitea, every other file in the instance\'s one file store.',
   },
   {
     id: 'outside-dependencies',

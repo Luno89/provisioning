@@ -6,6 +6,9 @@ should probably not be using something that isn't maintained"). The decision it 
 in MinIO"), and CLAUDE.md's "Code is in git; records are in Mongo; every other file is on the instance's own MinIO. There is no
 fallback store." MinIO as an app a person deploys is not this plan's: `docs/plans/koala-login.md` (question 6) removes it.
 
+**Question 1 is answered** (owner, 2026-12-20: "yeah lets plan to use Garage as long as its safe and maintained"). Garage is
+the store, on the two conditions in "Garage's two conditions" below, each a check with a record, not an assumption.
+
 MinIO's community repository was archived on 2026-04-25 and says "THIS REPOSITORY IS NO LONGER MAINTAINED"
 (https://github.com/minio/minio). Koala already runs the community fork, `pgsty/minio:RELEASE.2026-03-14T12-00-00Z`
 (`charts/instance/values.yaml:55`), whose image has since been renamed `docker.io/pgsty/silo`; the `pgsty/minio` tags stop at
@@ -171,9 +174,41 @@ notifications, conditional writes) are ones Koala does not use.
 
 ## 3. The plan
 
-### The recommendation: Garage, decided by the suite
+### The choice: Garage, while it is safe and maintained
 
-Garage, with SeaweedFS run through the same suite beside it until the suite has spoken.
+Garage, chosen by the owner on 2026-12-20, on the two conditions below. SeaweedFS is no longer built beside it; it is the
+candidate the same suite is pointed at if Garage fails a condition.
+
+### Garage's two conditions
+
+**Safe.** Checked by tests and a review, at the pinned version:
+- The S3 suite (next section) passes against the pinned Garage image for every operation and failure mode Koala relies on. Three
+  of them the docs do not settle, so the suite proves them first: a put carrying the AWS SDK's default CRC32 checksum in a
+  streamed trailer stores exactly the bytes sent; a missing object answers `NoSuchKey` on get and `NotFound` on head, which
+  `ObjectStore` reads as missing, not as the store being down; and the health check goes red while Garage's data or metadata
+  folder is gone and green again after.
+- Its known advisories at the pinned version are reviewed: Garage's own security notices and release notes, and OSV for the
+  version (https://osv.dev), each one listed with whether it reaches Koala's use. One that does and is not fixed at a released
+  version fails the condition.
+- Both run again at every bump of the pin: the suite because a bump reruns it (`tests/coupling/versions.ts`), the review because
+  the bump's commit carries it.
+
+**Maintained.** A stated check, recorded with its sources when the pin is taken, beside the pin:
+- a release within the last six months, and the pinned version still a supported major (v1 is end of life; 2.x is current);
+- more than one person merging changes in the last six months, read from the project's forge (git.deuxfleurs.fr) or its GitHub
+  mirror;
+- security reports answered: every advisory published in the last year has a fixed release.
+
+The record is a `maintained` field on the pin's entry in `dependencies.pins.json` (the date checked, each finding and its URL),
+read by the pins test, which refuses a bump without a fresh one. The answers today, from the research for this plan: 2.6.0 on
+2026-11-24 after 2.5.0 on 2026-10-24 (Docker Hub `dxflrs/garage`; https://garagehq.deuxfleurs.fr/blog/2026-11-webadmin-release/),
+three named maintainers and NLnet funding (https://garagehq.deuxfleurs.fr/blog/2026-04-performance-reliability/). The advisory
+check was not done yet: Garage's forge refused automated reads, so it is done by hand when the pin is taken.
+
+**If Garage fails either.** The step that found it stops there and does not ship Garage. SeaweedFS's description is written and
+run through the same S3 suite and the same two checks, and the result goes back to the owner with what Garage failed and what
+SeaweedFS passed; nothing switches stores without their answer. An instance already on Garage stays on its pinned version, which
+keeps working, until then.
 
 - **Why Garage.** It is the smallest thing that does what Koala asks: one daemon, about 1 GB, a documented health endpoint and
   Prometheus metrics, and an admin API that promises no breaking change within a major. Its governance is the least likely to
@@ -182,8 +217,8 @@ Garage, with SeaweedFS run through the same suite beside it until the suite has 
 - **What it costs.** Keys and the bucket are not declarative: a setup step calls its admin API (import the keys the chart made,
   make the bucket, allow each key on it, apply the one-node layout). AGPL is fine for an unmodified image Koala runs beside its
   own code; Koala never links it. v3 is in beta and changes its metrics names and metadata engine; the pin holds 2.x and v3 is a
-  later bump through the suite. It cannot take OAuth (question 4).
-- **Why not the others.** SeaweedFS is the strong second (Apache-2.0, weekly releases, declarative keys, broad S3), but it is
+  later bump through the suite and the two conditions. It cannot take OAuth (question 4).
+- **Why not the others.** SeaweedFS is the fallback the conditions name (Apache-2.0, weekly releases, declarative keys, broad S3), but it is
   several services in one process, documents no S3 readiness answer, its admin UI and WebDAV bind without a password unless set,
   and it rests on one maintainer. RustFS is three months past 1.0, says some S3 tests still fail, has no Prometheus, and is one
   company with a CLA; it is the only one that reads MinIO's disk, which Koala does not need. Ceph wants a raw disk and gigabytes,
@@ -195,8 +230,8 @@ Garage, with SeaweedFS run through the same suite beside it until the suite has 
 
 The store moves from a backend container setup to `packages/environments/src/object-store/`, beside Mongo and Temporal:
 
-- **One description per store**: `defineDependency({ id: 'garage', ... })` (and `seaweedfs` while it is a candidate), each with
-  its product step: start the pinned image, wait for its own health answer, run its setup (keys, bucket, grants), wipe (remove
+- **One description for the store**: `defineDependency({ id: 'garage', ... })` (a `seaweedfs` one is written only if Garage fails
+  a condition), with its product step: start the pinned image, wait for its own health answer, run its setup (keys, bucket, grants), wipe (remove
   every object a stamp names), remove. The step is the one the chart's setup Job and the tests both run (one implementation per
   dependency).
 - **`dependencyContract` holds each description** (set up, ready, wiped, removed), with fresh instances per file, files side by
@@ -264,11 +299,13 @@ Each step is its own commit series, each test watched failing first, at the chea
   `bucket-keys.container.test.ts`. Run against Silo before any store changes, so a fault here is the client's.
 
 **Step 3: the dependency suite.**
-- `packages/environments/src/object-store/` (descriptions for Garage and SeaweedFS, product steps, admin setup), registered in
+- `packages/environments/src/object-store/` (Garage's description, product step, admin setup), registered in
   `DEPENDENCY_MODULES`; `object-store.dependency.test.ts` with `dependencyContract`; `objectStoreContract` moved to
-  `packages/environments/testing/` and grown as above; pins entries for both images.
-- `tests/tiers/dependency-start.ts:9`: the new programs. The suite picks the store (question 1); the loser's description and pin
-  are removed in the same step.
+  `packages/environments/testing/` and grown as above; Garage's pins entry with its `maintained` record and advisory review.
+- The pins test refuses a Garage pin or bump whose `maintained` record is missing or older than the bump.
+- `tests/tiers/dependency-start.ts:9`: Garage's program.
+- This step is where the two conditions are first decided. If either fails, the plan stops here and goes back to the owner with
+  SeaweedFS run through the same suite and checks; steps 4 to 7 wait for their answer.
 
 **Step 4: the chart and settings.**
 - `charts/instance/templates/garage.yaml` (Service, StatefulSet, config from a Secret, `stores/garage`), the setup step's Job
@@ -313,9 +350,7 @@ and `instance-stores` updated through the register.
 Searched first: `npm run said -- minio`, `-- files`, `-- alternative`, `-- drop it as an app`, and the register's
 `instance-stores`, `oauth-token-lifecycle`, `oauth-wherever-it-can`, `no-silent-fallbacks`.
 
-1. **Which store.** What the person sees: nothing, but a store that keeps being maintained. The candidates do everything Koala
-   asks of them; they differ in weight and in who keeps them alive. Recommendation: Garage, picked by the S3 suite run against it
-   and SeaweedFS, with SeaweedFS taken instead only if Garage fails a case Koala relies on.
+1. **Which store.** Answered, 2026-12-20: Garage, as long as it is safe and maintained (section "Garage's two conditions").
 2. **The read from MinIO during the one upgrade that moves the files.** What the person sees: a file uploaded in the seconds
    while the old Koala drains still opens after the upgrade. Without it, that upload fails and is asked again. It is a second path
    for one job, so it is asked. Recommendation: allow it, in that one revision only, removed by the next release, which refuses to
