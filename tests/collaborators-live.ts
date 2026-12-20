@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { chromium, type Browser } from '@playwright/test';
 import { serveScript } from './lib/scripted-model-server.js';
 import { SCRIPTED_MODEL } from '../apps/backend/src/checks/index.js';
+import { NO_ADDRESS_YET } from '../apps/backend/src/instances/index.js';
 import { devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devMailpitApi, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
 import { DROP_TYPE, dropBody } from '../apps/backend/src/files/lib/drops.js';
 import { ODOO_ADDONS_FILES } from '../apps/backend/src/projects/lib/project-templates.js';
@@ -356,7 +357,7 @@ async function main(): Promise<void> {
       console.log(`  ${SECOND} shows on their open Koala page in the same session`);
     });
 
-    steps.dependent('odoo-released', 'the owner drops the Odoo starter on the project\'s repository, and its Odoo goes live at an address of its own', async () => {
+    steps.dependent('odoo-released', 'the owner drops the Odoo starter on the project\'s repository, its Odoo goes live, and the owner\'s Open app gives it an address of its own on this machine', async () => {
       const id = got(projectId, 'the project');
       const registryHost = (await devKoalaEnv()).REGISTRY_PULL_HOST;
       assert.ok(registryHost, 'your Koala names no REGISTRY_PULL_HOST for its images');
@@ -373,12 +374,36 @@ async function main(): Promise<void> {
         const app = json<Array<{ gitappProjectId?: string; signInStatus?: string; signInReason?: string }>>(await asOwner('/api/deployments')).find((dep) => dep.gitappProjectId === id);
         return app?.signInStatus === 'failed' ? `the project's Odoo sign-in failed: ${app.signInReason ?? 'no reason given'}` : undefined;
       };
-      odooAt = await until('the project\'s Odoo live at an address', async () => {
-        const live = json<{ releases: Array<{ state: string }> }>(await asOwner(`/api/projects/${id}/releases`)).releases.some((release) => release.state === 'live');
-        const app = json<Array<{ gitappProjectId?: string; localExposureUrl?: string; publicExposureUrl?: string; signInStatus?: string; signInReason?: string }>>(await asOwner('/api/deployments')).find((dep) => dep.gitappProjectId === id);
+      const isLive = async (): Promise<boolean> => json<{ releases: Array<{ state: string }> }>(await asOwner(`/api/projects/${id}/releases`)).releases.some((release) => release.state === 'live');
+      const owners = pages().owners;
+      await until('the project\'s Odoo live and running', async () => {
+        const live = await isLive();
+        const app = json<{ app: { status: string } | null }>(await asOwner(`/api/projects/${id}/app`)).app;
+        return live && app?.status === 'running' ? true : waiting(`live: ${live}, the app: ${JSON.stringify(app)}`);
+      }, either(releaseFailed, settled(owners)));
+
+      await owners.page.goto(`${devKoalaPage}/#/projects/project/${id}`);
+      await pressed(owners, 'the project\'s Open app', owners.page.getByRole('button', { name: 'Open app' }), either(releaseFailed, settled(owners)));
+      const answered = owners.page.waitForResponse((response) => new URL(response.url()).pathname === `/api/projects/${id}/app/open` && response.request().method() === 'POST', { timeout: 0 });
+      await pressed(owners, 'Open app\'s expose on this machine', owners.page.getByRole('menuitem', { name: /Expose on this machine and open/ }), either(releaseFailed, settled(owners)));
+      const opened = await answered;
+      assert.equal(opened.status(), 200, `Open app answered ${opened.status()}: ${await opened.text()}`);
+      for (const tab of owners.page.context().pages()) if (tab !== owners.page) await tab.close();
+
+      type AppRecord = { gitappProjectId?: string; localExposureUrl?: string; publicExposureUrl?: string; signInStatus?: string; signInReason?: string };
+      const appRecord = async (): Promise<AppRecord | undefined> => json<AppRecord[]>(await asOwner('/api/deployments')).find((dep) => dep.gitappProjectId === id);
+      const signInNeverFollowed: Ended = async () => {
+        const app = await appRecord();
+        return (app?.publicExposureUrl ?? app?.localExposureUrl) && app?.signInStatus === 'waiting' && app.signInReason === NO_ADDRESS_YET
+          ? `the project's Odoo has an address, yet its sign-in still says: ${NO_ADDRESS_YET}`
+          : undefined;
+      };
+      odooAt = await until('the project\'s Odoo live at an address with its sign-in applied', async () => {
+        const live = await isLive();
+        const app = await appRecord();
         const address = app?.publicExposureUrl ?? app?.localExposureUrl;
         return live && address && app?.signInStatus === 'applied' ? new URL(address).origin : waiting(`live: ${live}, the app: ${JSON.stringify(app ?? null)}`);
-      }, either(releaseFailed, settled(pages().owners)));
+      }, either(releaseFailed, signInNeverFollowed, settled(owners)));
       console.log(`  the project's Odoo is live at ${odooAt} with its sign-in through root applied`);
     });
 
