@@ -30,13 +30,13 @@ export default function DependencyExplorer() {
       onNew={(fresh) => setAdding(fresh)}
       newPlaceholder="New workspace dependency's name, then Enter"
       loading={toolbox.loading}
-      error={toolbox.error ? errorMessage(toolbox.error) : undefined}
+      unread={toolbox.unread}
     >
       {adding !== undefined ? (
         <Editor key={`new-${adding}`} form={dependencyForm({ name: adding })} fresh onDone={() => setAdding(undefined)} />
       ) : !name ? (
         <Landing />
-      ) : dependencies.isPending ? null : !chosen ? (
+      ) : !dependencies.data ? null : !chosen ? (
         <p className="text-sm text-slate-400">There is no workspace dependency called {name}.</p>
       ) : chosen.mine ? (
         <Editor key={chosen.name} form={dependencyForm(chosen)} view={chosen} />

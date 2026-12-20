@@ -6,6 +6,8 @@ import { listLlmProviders, credentialKeys, type LlmProviderStatus } from '../../
 import { listClusters, clusterKeys } from '../../infrastructure';
 import { modelOptionLabel } from '../lib/model-label';
 import { MachineChoices, machineRows, useLocalAgentDevices, type LocalAgentDevice } from '../../machines';
+import { unreadOf, type Unread } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 import {
   tierModels, modelRowLabel, formatPrice, formatContext, formatIntelligence, sourceOf,
   type ModelGroup,
@@ -42,29 +44,32 @@ const Tier = ({ label, children }: { label: string; children: React.ReactNode })
  * free models are collected ahead of the vendors.
  */
 export function ModelPicker(props: ModelPickerProps) {
-  return props.machines ? <PickerWithMachines {...props} /> : <Picker {...props} devices={[]} />;
+  return props.machines ? <PickerWithMachines {...props} /> : <Picker {...props} devices={[]} devicesUnread={undefined} />;
 }
 
 function PickerWithMachines(props: ModelPickerProps) {
-  const { data: devices = [] } = useLocalAgentDevices();
-  return <Picker {...props} devices={devices} />;
+  const read = useLocalAgentDevices();
+  return <Picker {...props} devices={read.data ?? []} devicesUnread={unreadOf({ machines: read })} />;
 }
 
 function Picker({
-  models, selectedId, onSelect, defaultModelId, inheritOption, onConfigure, autoFocus = false, machines, devices,
-}: ModelPickerProps & { devices: readonly LocalAgentDevice[] }) {
+  models, selectedId, onSelect, defaultModelId, inheritOption, onConfigure, autoFocus = false, machines, devices, devicesUnread,
+}: ModelPickerProps & { devices: readonly LocalAgentDevice[]; devicesUnread: Unread | undefined }) {
   const [filter, setFilter] = useState('');
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const query = filter.trim().toLowerCase();
 
-  const { data: gateways = [] } = useQuery<LlmProviderStatus[]>({
+  const gatewaysRead = useQuery<LlmProviderStatus[]>({
     queryKey: credentialKeys.llm(),
     queryFn: listLlmProviders,
   });
-  const { data: clusters = [] } = useQuery({
+  const clustersRead = useQuery({
     queryKey: clusterKeys.list(),
     queryFn: listClusters,
   });
+  const gateways = useMemo(() => gatewaysRead.data ?? [], [gatewaysRead.data]);
+  const clusters = clustersRead.data ?? [];
+  const unread = unreadOf({ 'model providers': gatewaysRead, clusters: clustersRead });
 
   const { local, provisioned } = useMemo(() => {
     const matching = query
@@ -196,6 +201,8 @@ function Picker({
         />
       </div>
 
+      {unread && <ReadFailed unread={unread} />}
+
       <div className="border border-[var(--bark-800,#1b2620)] rounded-md bg-[var(--bark-950,#090d0b)] max-h-80 overflow-y-auto divide-y divide-[var(--bark-800,#1b2620)]">
         {inheritOption && !query && (
           <button
@@ -272,7 +279,7 @@ function Picker({
           </Tier>
         )}
 
-        {offered === 0 && unconfigured.length === 0 && (
+        {offered === 0 && unconfigured.length === 0 && gatewaysRead.data && !unread && !devicesUnread && (
           <p className="text-[11px] text-amber-400/80 px-3 py-4">
             No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
           </p>

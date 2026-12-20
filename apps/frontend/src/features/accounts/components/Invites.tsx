@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { dangerPanel, quietButton, useInvites, useMintInvite } from '../shared'
 import type { Invite } from '../types'
 
@@ -16,6 +18,7 @@ export function Invites() {
   const mint = useMintInvite()
   const [copied, setCopied] = useState(false)
   const list = invites.data ?? []
+  const unread = unreadOf({ invites })
   const made = mint.data?.code
   const copy = async () => {
     if (!made) return
@@ -36,7 +39,7 @@ export function Invites() {
         </button>
       </div>
       <p className="text-xs text-slate-400 mb-4">Koala is invite-only. An invite works once, for two weeks; its code is shown only when it is made.</p>
-      {invites.isError && <div role="alert" className="text-sm text-red-300">{errorMessage(invites.error)}</div>}
+      {unread && <ReadFailed unread={unread} className="mb-4" />}
       {mint.isError && <div role="alert" className="text-sm text-red-300">{errorMessage(mint.error)}</div>}
       {made && (
         <div className="mb-4 p-4 rounded-2xl border border-blue-500/30 bg-blue-500/5" data-testid="new-invite">
@@ -48,7 +51,7 @@ export function Invites() {
         </div>
       )}
       <div className="space-y-2">
-        {invites.isSuccess && list.length === 0 && <div className="text-sm text-slate-500 italic">No invites generated yet.</div>}
+        {invites.data && list.length === 0 && <div className="text-sm text-slate-500 italic">No invites generated yet.</div>}
         {[...list].reverse().map((invite) => {
           const { said, tag, tone } = standing(invite)
           return (

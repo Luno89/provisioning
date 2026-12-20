@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Invites } from './Invites'
 import * as accountApi from '../api'
 import { refused } from '../../../test/refused'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof accountApi>()),
@@ -16,11 +17,12 @@ const show = () => render(<QueryClientProvider client={new QueryClient({ default
 describe('the invites an operator makes', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('says why the invites could not be listed, rather than that there are none', async () => {
-    vi.mocked(accountApi.listInvites).mockRejectedValue(refused(403, { error: 'Admin only' }))
+  it('says why the invites could not be listed, rather than that there are none, and lists them once Try again reads them', async () => {
+    vi.mocked(accountApi.listInvites).mockRejectedValueOnce(refused(403, { error: 'Admin only' })).mockResolvedValue([])
     show()
-    expect(await screen.findByRole('alert')).toHaveTextContent('Admin only')
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByText('No invites generated yet.')).toBeNull()
+    await saysItCouldNotRead('invites', 'Admin only', () => screen.findByText('No invites generated yet.'))
   })
 
   it('says why no invite was made, and shows no code', async () => {

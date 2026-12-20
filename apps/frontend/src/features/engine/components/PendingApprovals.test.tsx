@@ -27,6 +27,18 @@ describe('PendingApprovals', () => {
     expect(container.textContent).toBe('');
   });
 
+  it('says it could not read the approvals waiting on the person rather than showing none, and shows them once it answers again', async () => {
+    vi.mocked(approvalsApi.listPendingApprovals).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue([
+      { id: 'a-1', leafId: 'leaf-1', command: 'rm -rf build/', status: 'pending', createdAt: '2026-01-01T00:00:00Z' },
+    ]);
+    renderPanel();
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its commands waiting for approval: Request failed with status code 500');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('rm -rf build/')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('shows the command a leaf wants to run and lets the user approve it', async () => {
     vi.mocked(approvalsApi.listPendingApprovals).mockResolvedValue([
       { id: 'a-1', leafId: 'leaf-1', command: 'rm -rf build/', status: 'pending', createdAt: '2026-01-01T00:00:00Z' },

@@ -8,6 +8,8 @@ import { useShellStore } from '../../platform';
 import { useMachineChoiceLabel } from '../../machines';
 import { ModelPicker } from './ModelPicker';
 import type { ModelReach } from '@koala/harness-types';
+import ReadFailed from '../../../shared/components/ReadFailed';
+import { unreadOf } from '../../../shared/lib/unread';
 
 const REACHES: { reach: ModelReach; label: string; detail: string }[] = [
   { reach: 'handoffs', label: 'This chat and the agents it hands work to', detail: 'Research, planning and the rest run on it too. An agent that cannot work on a machine, or one set to run somewhere of its own, keeps its own.' },
@@ -43,17 +45,22 @@ export function ModelConfigDrawer({
   reach: ModelReach;
   onReach: (reach: ModelReach) => void;
 }) {
-  const { data: models = [] } = useQuery<ModelProvider[]>({
+  const modelsRead = useQuery<ModelProvider[]>({
     queryKey: providerKeys.list(),
     queryFn: listModels,
     enabled: isOpen,
   });
+  const models = modelsRead.data ?? [];
 
-  const { data: setting } = useDefaultModel(true);
+  const settingRead = useDefaultModel(true);
+  const setting = settingRead.data;
   const defaultModelId = setting?.defaultModelId ?? null;
   const setView = useShellStore((s) => s.setView);
-  const machineLabel = useMachineChoiceLabel(runsOnId);
-  const defaultMachine = useMachineChoiceLabel(defaultModelId);
+  const runsOnMachine = useMachineChoiceLabel(runsOnId);
+  const defaultOnMachine = useMachineChoiceLabel(defaultModelId);
+  const machineLabel = runsOnMachine.label;
+  const defaultMachine = defaultOnMachine.label;
+  const unread = unreadOf({ models: modelsRead, 'default model': settingRead }) ?? runsOnMachine.unread ?? defaultOnMachine.unread;
 
   if (!isOpen) return null;
 
@@ -91,6 +98,8 @@ export function ModelConfigDrawer({
             Using:{' '}
             {cannotRun
               ? <span className="text-amber-400">{cannotRun} Pick one below.</span>
+              : unread
+              ? <ReadFailed unread={unread} className="inline-flex" />
               : runsOnId && (
                 <span className={`font-mono ${machineLabel ? 'text-amber-200' : 'text-emerald-300'}`}>
                   {machineLabel ?? (runsOn ? modelOptionLabel(runsOn) : runsOnId)}
@@ -135,6 +144,8 @@ export function ModelConfigDrawer({
             inheritOption={{
               label: defaultModel || defaultMachine
                 ? `Follow the account default (${defaultModel ? modelOptionLabel(defaultModel) : defaultMachine})`
+                : defaultModelId || !setting
+                ? 'Follow the account default'
                 : 'Follow the account default — none set',
               onSelect: () => { onSelectModel(null); onClose(); },
             }}

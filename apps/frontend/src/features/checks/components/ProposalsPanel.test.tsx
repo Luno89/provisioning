@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProposalsPanel from './ProposalsPanel'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 import type { ScenarioProposal } from '../api'
 
 vi.mock('../api', async () => {
@@ -35,6 +36,12 @@ beforeEach(() => {
 })
 
 describe('proposed tests', () => {
+  it('says it could not read the proposed checks rather than showing nothing, and shows them once Try again reads them', async () => {
+    vi.mocked(listProposals).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    show()
+    await saysItCouldNotRead('proposed checks', 'Request failed with status code 502', () => screen.findByText('Checks tasks first'))
+  })
+
   it('shows only what is waiting, with why it was proposed and what it expects', async () => {
     show()
 

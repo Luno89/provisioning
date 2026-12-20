@@ -18,6 +18,10 @@ import * as filesApi from '../../files/api/files';
 import * as modelsApi from '../../models/api';
 import * as agentsApi from '../api/agents';
 import * as mcpApi from '../api/mcp';
+import * as secretRequestsApi from '../../projects/api/secret-requests';
+import * as egressApi from '../../infrastructure/api/egress';
+import * as accessApi from '../../infrastructure/api/cluster-access';
+import * as actionsApi from '../api/actions';
 import { useShellStore } from '../../platform';
 
 vi.mock('../api/chat-pack', async (orig) => ({
@@ -37,6 +41,22 @@ vi.mock('../api/mcp', async (orig) => ({
   ...(await orig<typeof import('../api/mcp')>()),
   listMcpServers: vi.fn().mockResolvedValue([]),
   listMcpRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../projects/api/secret-requests', async (orig) => ({
+  ...(await orig<typeof secretRequestsApi>()),
+  listConversationSecretRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../infrastructure/api/egress', async (orig) => ({
+  ...(await orig<typeof egressApi>()),
+  listEgressRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../infrastructure/api/cluster-access', async (orig) => ({
+  ...(await orig<typeof accessApi>()),
+  listAccessRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../api/actions', async (orig) => ({
+  ...(await orig<typeof actionsApi>()),
+  listConversationActions: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../../files/api/files', async (orig) => ({
   ...(await orig<typeof filesApi>()),
@@ -128,13 +148,15 @@ vi.mock('../../platform/stores/socket.js', () => ({
   getSocket: () => ({ emit: () => undefined }),
 }));
 
-const { machineDevices } = vi.hoisted(() => ({ machineDevices: [] as unknown[] }));
+const { machineDevices, machinesRead } = vi.hoisted(() => ({ machineDevices: [] as unknown[], machinesRead: { error: undefined as Error | undefined, refetch: async (): Promise<unknown> => undefined } }));
 
 vi.mock('../../machines/api', async (orig) => {
   const { machineChoiceLabel } = await import('../../machines/lib/machine-rows');
   return {
     ...(await orig<typeof import('../../machines/api')>()),
-    useMachineChoiceLabel: (id: string | null | undefined) => machineChoiceLabel(id, machineDevices as never),
+    useMachineChoiceLabel: (id: string | null | undefined) => (machinesRead.error
+      ? { label: undefined, unread: id?.startsWith('machine:') ? { what: 'machines', error: machinesRead.error, retry: () => { void machinesRead.refetch(); } } : undefined }
+      : { label: machineChoiceLabel(id, machineDevices as never), unread: undefined }),
   };
 });
 
@@ -188,6 +210,7 @@ beforeEach(() => {
   queryClient.clear();
   useLiveTurnsStore.setState({ turns: {} });
   machineDevices.length = 0;
+  machinesRead.error = undefined;
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } });
   vi.mocked(engineApi.chatModelOf).mockImplementation(async (_agent: string, modelId?: string | null) => (modelId ? { modelId } : { problem: 'No models available.' }));
   vi.mocked(engineApi.startRun).mockImplementation(async () => ({ runId: RUN_ID, agentSlug: 'koala', loopId: 'koala-chat' }) as never);
@@ -950,6 +973,35 @@ describe('ChatSurface cards', () => {
   });
 });
 
+describe('ChatSurface when the Koala cannot read what the chat shows', () => {
+  const reads: [string, () => { mockRejectedValueOnce: (error: Error) => unknown }][] = [
+    ['plans', () => vi.mocked(plansApi.listPlans)],
+    ['proposed changes', () => vi.mocked(actionsApi.listConversationActions)],
+    ['secret requests', () => vi.mocked(secretRequestsApi.listConversationSecretRequests)],
+    ['MCP server requests', () => vi.mocked(mcpApi.listMcpRequests)],
+    ['access requests', () => vi.mocked(accessApi.listAccessRequests)],
+    ['internet access requests', () => vi.mocked(egressApi.listEgressRequests)],
+    ['conversations', () => vi.mocked(chatPackApi.listChatConversations)],
+    ['agents', () => vi.mocked(agentsApi.listAgents)],
+    ['models', () => vi.mocked(modelsApi.listModels)],
+  ];
+
+  it.each(reads)('says it could not read its %s rather than showing none, and stops once it answers again', async (what, read) => {
+    read().mockRejectedValueOnce(new Error('Request failed with status code 500'));
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 500`);
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('says it could not read the MCP servers where the chat would offer them, rather than offering none', async () => {
+    vi.mocked(mcpApi.listMcpServers).mockRejectedValueOnce(new Error('Request failed with status code 503'));
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its MCP servers: Request failed with status code 503');
+  });
+});
+
 describe('ChatSurface naming the model a chat runs on', () => {
   it('names the agent on the person\'s machine the chat runs on when nothing is picked for it', async () => {
     machineDevices.push({ id: 'd1', name: 'studio', online: true, agents: [{ id: 'agy', title: 'Antigravity', state: 'ready', models: [{ id: 'gemini-3', name: 'Gemini 3' }] }], manualAgents: [] });
@@ -958,6 +1010,19 @@ describe('ChatSurface naming the model a chat runs on', () => {
     expect(await screen.findByRole('button', { name: /Antigravity · Gemini 3 · studio/ })).toBeInTheDocument();
     expect(engineApi.chatModelOf).toHaveBeenCalledWith('koala', null);
     expect(screen.queryByText('No model')).not.toBeInTheDocument();
+  });
+
+  it('says it could not read the machines rather than that the machine the chat runs on is gone', async () => {
+    machinesRead.error = new Error('Request failed with status code 500');
+    const refetch = vi.fn(async () => undefined);
+    machinesRead.refetch = refetch;
+    vi.mocked(engineApi.chatModelOf).mockResolvedValue({ modelId: 'machine:d1:agy:gemini-3' });
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('Koala could not read its machines: Request failed with status code 500');
+    expect(screen.queryByText(/a machine that is gone/)).not.toBeInTheDocument();
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
   });
 
   it('names the model the chat\'s agent runs on when the person picked none', async () => {

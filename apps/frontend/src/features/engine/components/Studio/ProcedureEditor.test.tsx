@@ -84,6 +84,21 @@ beforeEach(() => {
   vi.mocked(api.saveProcedure).mockImplementation(async (procedure) => ({ saved: true, procedure: { ...procedure, version: '2' }, problems: [] }))
 })
 
+describe('the procedure editor when the Koala cannot read what it offers', () => {
+  it.each([
+    ['procedures', () => vi.mocked(api.listProcedures).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+    ['agents that can run', () => vi.mocked(engine.listEngineAgents).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+  ] as const)('says it could not read its %s, and stops once it answers again', async (what, fail) => {
+    fail()
+    open(starterProcedure('fresh', 'Fresh'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Checks' }))
+    const notice = (await screen.findAllByRole('alert')).find((one) => one.textContent?.includes(`Koala could not read its ${what}: Request failed with status code 500`))
+    expect(notice).toBeDefined()
+    fireEvent.click(within(notice!).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryAllByRole('alert').filter((one) => one.textContent?.includes(`its ${what}:`))).toHaveLength(0))
+  })
+})
+
 describe('the procedure editor', () => {
   it('adds a node from the list, selects it, and shows its settings', async () => {
     open(starterProcedure('fresh', 'Fresh'))

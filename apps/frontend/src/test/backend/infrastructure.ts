@@ -11,6 +11,10 @@ import { MonitoringService } from '../../../../backend/src/monitoring/services/M
 import { testClusterAccess } from '../../../../backend/src/infrastructure/testing/cluster-access'
 import { testDataDir } from '../../../../backend/src/platform/testing/data-dir'
 import type { ToolCallParsers } from '../../../../backend/src/models/services/ToolCallParsers'
+import { clustersRouter } from '../../../../backend/src/infrastructure/routes/clusters'
+import type { ClusterProxyService } from '../../../../backend/src/infrastructure/services/ClusterProxyService'
+import type { GiteaService } from '../../../../backend/src/projects/services/GiteaService'
+import type { InfisicalService } from '../../../../backend/src/infrastructure/services/InfisicalService'
 
 export interface Infrastructure {
   host: InfrastructureService
@@ -42,3 +46,11 @@ export async function infrastructureOf({ db }: Site, koalaMachineId?: string, in
   })
   return { host, clusters, apps, bridge, temporal, monitoring, io: new Server() }
 }
+
+export const clustersRoutes = (clusters: ClusterService) => clustersRouter({
+  clusterService: clusters,
+  clusterProxyService: outsideThisTier<ClusterProxyService>('the cluster dashboard proxy'),
+  giteaService: outsideThisTier<GiteaService>('Gitea'),
+  infisicalService: outsideThisTier<InfisicalService>('Infisical'),
+  access: clusters.access,
+})

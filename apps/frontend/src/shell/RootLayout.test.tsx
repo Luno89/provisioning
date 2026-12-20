@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
@@ -364,6 +364,32 @@ describe('a collaborator on the owner\'s Koala', () => {
     act(() => { router.history.push('/'); });
     await waitFor(() => expect(router.state.location.pathname).toBe('/projects'));
     expect(useShellStore.getState().notifications).toEqual([]);
+  });
+});
+
+describe('the owner\'s Koala when it cannot read its clusters, apps or cloud providers', () => {
+  beforeEach(() => {
+    signedInShell();
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+    vi.mocked(clustersApi.listClusters).mockResolvedValue([]);
+    vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([]);
+    vi.mocked(credentialsApi.listProviders).mockResolvedValue([]);
+  });
+
+  it.each([
+    ['clusters', () => vi.mocked(clustersApi.listClusters).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+    ['apps', () => vi.mocked(deploymentsApi.listDeployments).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+    ['cloud providers', () => vi.mocked(credentialsApi.listProviders).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+  ] as const)('says it could not read its %s rather than showing none, and stops once they answer', async (what, fail) => {
+    fail();
+    show();
+    const notice = await waitFor(() => {
+      const found = screen.getAllByRole('alert').find((one) => one.textContent?.includes(`Koala could not read its ${what}: Request failed with status code 500`));
+      expect(found).toBeDefined();
+      return found!;
+    });
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryAllByRole('alert').filter((one) => one.textContent?.includes(`its ${what}:`))).toHaveLength(0));
   });
 });
 

@@ -167,6 +167,17 @@ describe('editing a tree type', () => {
     await waitFor(() => expect(groveApi.updateTreeType).toHaveBeenCalledWith('mcp-server', expect.objectContaining({ agent: 'grove-paper' })));
   });
 
+  it('says it could not read the agents rather than offering only the default, and offers them once it answers again', async () => {
+    vi.mocked(agentsApi.listAgents).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue(AGENTS);
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><TreeTypeEditor type={treeType()} types={[treeType()]} only="grown-by" /></QueryClientProvider>);
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its agents: Request failed with status code 500');
+    expect(screen.queryByLabelText('Agent that grows trees of this type')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    const agent = await screen.findByLabelText('Agent that grows trees of this type');
+    await waitFor(() => expect(agent.querySelectorAll('option')).toHaveLength(AGENTS.length + 1));
+  });
+
   it('links the agent to its procedure in the Studio, where its stages and limits are', async () => {
     renderEditor(treeType({ agent: 'grove-paper' }), [treeType()], 'grown-by');
     const link = await screen.findByRole('link', { name: /open grove-paper-run/i });

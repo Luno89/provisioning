@@ -12,15 +12,20 @@ import { api } from '../api/client'
 import { deployApp, destroyResource, patchDeploymentConfig, setDeploymentModules } from '../features/infrastructure/api/deployments'
 import { EMPTY_WIZARD_DATA } from '../features/infrastructure/lib/wizard-defaults'
 import { deployPayloadOf } from '../features/infrastructure/lib/deploy-payload'
-import { startBackend } from '../test/backend/site'
-import { DATA_KEY } from '../test/backend/machines'
+import { SESSION_KEY, startBackend } from '../test/backend/site'
+import { mountEngine } from '../test/backend/engine'
+import { projectsOf } from '../test/backend/projects'
+import { credentialsRouter } from '../../../backend/src/infrastructure/routes/credentials'
+import { CredentialService } from '../../../backend/src/infrastructure/services/CredentialService'
+import { DATA_KEY, machinesOf } from '../test/backend/machines'
+import { mountModelsAndMachines } from '../test/backend/models'
 import { outsideThisTier } from '../test/backend/outside'
 import { temporalOnPaper } from '../test/backend/projects'
 import { pageSocketsOf, type PageSockets } from '../test/backend/sockets'
 import { toolCallParsersOn } from '../test/backend/tool-calling'
 import { shown, type ShownPage } from '../test/backend/hooks'
 import { deploymentsRouter } from '../../../backend/src/infrastructure/routes/deployments'
-import { clustersRouter } from '../../../backend/src/infrastructure/routes/clusters'
+import { clustersRoutes } from '../test/backend/infrastructure'
 import { identityRouter } from '../../../backend/src/instances/routes/identity'
 import { AppService } from '../../../backend/src/infrastructure/services/AppService'
 import { ClusterService } from '../../../backend/src/infrastructure/services/ClusterService'
@@ -30,9 +35,6 @@ import { MachineClusters } from '../../../backend/src/machines/services/MachineC
 import { OdooReleaseService } from '../../../backend/src/releases/services/OdooReleaseService'
 import type { InfrastructureService } from '../../../backend/src/infrastructure/services/InfrastructureService'
 import type { AppExposureService } from '../../../backend/src/infrastructure/services/AppExposureService'
-import type { ClusterProxyService } from '../../../backend/src/infrastructure/services/ClusterProxyService'
-import type { GiteaService } from '../../../backend/src/projects/services/GiteaService'
-import type { InfisicalService } from '../../../backend/src/infrastructure/services/InfisicalService'
 import type { OdooReleaseDeps } from '../../../backend/src/releases/services/OdooReleaseService'
 import { testClusterAccess } from '../../../backend/src/infrastructure/testing/cluster-access'
 import { testDataDir } from '../../../backend/src/platform/testing/data-dir'
@@ -76,13 +78,7 @@ const backend = await startBackend(async (site) => {
     io,
   })
   router.use('/identity', identityRouter({ servesTenants: true }))
-  router.use('/clusters', clustersRouter({
-    clusterService: clusters,
-    clusterProxyService: outsideThisTier<ClusterProxyService>('the cluster dashboard proxy'),
-    giteaService: outsideThisTier<GiteaService>('Gitea'),
-    infisicalService: outsideThisTier<InfisicalService>('Infisical'),
-    access: clusters.access,
-  }))
+  router.use('/clusters', clustersRoutes(clusters))
   router.use('/deployments', deploymentsRouter({
     appService: new AppService(db, host, clusters, outsideThisTier<BuilderService>('docker, which builds an app\'s modules into its image')),
     clusterService: clusters,
@@ -92,8 +88,12 @@ const backend = await startBackend(async (site) => {
     db,
     io,
   }))
-  sockets = pageSocketsOf(site, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}))
-})
+  router.use('/credentials', credentialsRouter({ credentialService: new CredentialService(db, DATA_KEY), publicUrl: site.origin, appUrl: site.origin, sessionKey: SESSION_KEY, googleDrive: { off: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set, so backups to Google Drive are off' } }))
+  mountEngine(site)
+  mountModelsAndMachines(site, await machinesOf(site))
+  await projectsOf(site)
+  sockets =pageSocketsOf(site, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}))
+}, { role: 'instance' })
 
 const owner = await backend.signIn()
 await sockets!.open()

@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { getModelRateLimiterSnapshot, type ModelRateLimitBucketSnapshot } from '@koala/agent-engine'
+import type { ModelRateLimitBucketSnapshot } from '@koala/agent-engine'
 import type { HfModelSearchResult, RadianceModelFound, RadFile as BackendRadFile } from '../../../../backend/src/infrastructure/lib/huggingface'
 import { type ModelProvider, type ModelSearchResult, type ModelTraffic, type RadFile,type ToolCallParserChoice, type ToolCallParserPick, getDefaultModel, getModelTraffic, listModels, listToolCallParsers, pickToolCallParser, setDefaultModel, setGlobalModelOverride } from './api'
 import { toolCallParsersOn } from '../../test/backend/tool-calling'
@@ -9,11 +9,8 @@ import { encryptValue } from '../../../../backend/src/platform/lib/crypto'
 import { startBackend } from '../../test/backend/site'
 import { machinesOf, DATA_KEY, type Machines } from '../../test/backend/machines'
 import type { Wire } from '../../test/backend/wire'
-import { modelsRouter } from '../../../../backend/src/models/routes/models'
-import { ModelService } from '../../../../backend/src/models/services/ModelService'
-import { CredentialService } from '../../../../backend/src/infrastructure/services/CredentialService'
+import { mountModels } from '../../test/backend/models'
 import type { ModelProvider as BackendModelProvider } from '../../../../backend/src/models/lib/model-registry'
-import type { AppService } from '../../../../backend/src/infrastructure/services/AppService'
 
 let side: Machines | undefined
 
@@ -28,15 +25,7 @@ const backend = await startBackend(async (site) => {
   standIn = huggingFace
   site.api.use('/tool-call-parsers', toolCallParsersRouter({ parsers }))
   side = await machinesOf(site)
-  const deployments = { getAll: async (owner: string) => (await site.db.infrastructure.getDeployments()).filter((deployment) => deployment.ownerId === owner) } as unknown as AppService
-  const unreached = {} as never
-  site.api.use('/models', modelsRouter({
-    modelService: new ModelService(site.db, deployments, unreached, unreached, { read: async () => undefined }, DATA_KEY),
-    db: site.db,
-    credentialService: new CredentialService(site.db, DATA_KEY),
-    machines: side.machines,
-    rateLimits: getModelRateLimiterSnapshot,
-  }))
+  mountModels(site, side)
 })
 
 const owner = await backend.signIn()

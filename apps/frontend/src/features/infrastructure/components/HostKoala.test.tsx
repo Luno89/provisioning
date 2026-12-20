@@ -9,6 +9,8 @@ import * as platformApi from '../../platform/api'
 import { SITE_BASE } from '../../../api/client'
 import { DEBOUNCE_MS } from '../../../shared/lib/use-debounce'
 import { HostKoala, OrderDetail, QuoteCard, SignInChoices, ZoneLine } from './HostKoala'
+import { saysItCouldNotRead } from '../../../test/read-failed'
+import * as credentialsApi from '../api/credentials'
 
 vi.mock('../api/server-orders', async (importOriginal) => ({
   ...(await importOriginal<typeof ordersApi>()),
@@ -27,6 +29,7 @@ vi.mock('../api/server-orders', async (importOriginal) => ({
   listRootSignInProviders: vi.fn(),
 }))
 vi.mock('../api/vps-catalog', async (importOriginal) => ({ ...(await importOriginal<typeof vpsApi>()), getVpsCatalog: vi.fn() }))
+vi.mock('../api/credentials', async (importOriginal) => ({ ...(await importOriginal<typeof credentialsApi>()), listDnsProviders: vi.fn(async () => []) }))
 vi.mock('../../platform/api', async (importOriginal) => ({ ...(await importOriginal<typeof platformApi>()), getMe: vi.fn() }))
 
 const fillTheOrder = (): void => {
@@ -75,6 +78,11 @@ const signInProviders = (domain: string): ordersApi.RootSignInProvider[] => [
   },
 ]
 
+const sydneyOnly: Awaited<ReturnType<typeof vpsApi.getVpsCatalog>> = {
+  offers: [{ id: 'ovh:vps-2027-model2', provider: 'ovh', planId: 'vps-2027-model2', label: 'VPS-2 2027', vcpu: 4, cpuType: 'shared', arch: 'x86', ramGb: 8, diskGb: 75, priceMonthly: 14, currency: 'AUD', taxIncluded: false, hourlyBilling: false, locations: ['SYD'], pricePerGbRam: 1.75 }],
+  sources: [], fetchedAt: 'x',
+}
+
 const wrap = (children: ReactNode) => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{children}</QueryClientProvider>)
 
 beforeEach(() => {
@@ -119,6 +127,12 @@ describe('a bought server', () => {
     expect(screen.getByTestId('server-order-log').textContent).toContain('bootstrap done')
     fireEvent.click(screen.getByRole('button', { name: /Show the setup code/ }))
     expect(await screen.findByText('0123456789abcdef0123456789abcdef')).toBeTruthy()
+  })
+
+  it('says it could not read the order with Try again, and follows it once it reads it', async () => {
+    vi.mocked(ordersApi.getServerOrder).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue({ ...order, state: 'waiting-check', said: 'Waiting for OVHcloud to check the order', orderId: 123456 })
+    wrap(<OrderDetail id="o1" />)
+    await saysItCouldNotRead('server order', 'Request failed with status code 500', () => screen.findByText('Waiting for OVHcloud to check the order'))
   })
 
   it('offers to stop following while OVHcloud checks the order', async () => {
@@ -342,6 +356,33 @@ describe('the page', () => {
     expect(await screen.findByTestId('server-order')).toBeTruthy()
   })
 
+  it.each([
+    ['server orders', () => vi.mocked(ordersApi.listServerOrders), () => screen.findByText('None yet.')],
+    ['OVHcloud plans', () => vi.mocked(vpsApi.getVpsCatalog), () => screen.findByRole('option', { name: /VPS-2 2027/ })],
+    ['sign-in providers', () => vi.mocked(ordersApi.listRootSignInProviders), () => screen.findByTestId('sign-in-sso')],
+  ] as const)('says it could not read its %s with Try again, rather than offering nothing, and shows them once it reads them', async (what, read, shown) => {
+    vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
+    vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue(sydneyOnly)
+    read().mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    wrap(<HostKoala />)
+    await saysItCouldNotRead(what, 'Request failed with status code 502', shown)
+  })
+
+  it('says it could not read who serves the domains\' DNS rather than showing nothing, and shows each zone once Try again reads them', async () => {
+    await withTypingSettled(async (typingSettled) => {
+      vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
+      vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({ offers: [], sources: [], fetchedAt: 'x' })
+      vi.mocked(ordersApi.checkZones).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue([
+        { zone: 'nowrinkles.dev', nameservers: ['a.ns.cloudflare.com'], provider: 'cloudflare', label: 'Cloudflare DNS', credentials: true },
+      ])
+      wrap(<HostKoala />)
+      await typingSettled(() => {
+        fireEvent.change(document.getElementById('host-koala-domain')!, { target: { value: 'nowrinkles.dev' } })
+      })
+      await saysItCouldNotRead('domains\' DNS', 'Request failed with status code 502', () => screen.findByTestId('zone-nowrinkles.dev'))
+    })
+  })
+
   it('asks who serves both domains\' DNS once the operator stops typing, and shows each zone\'s provider', async () => {
     await withTypingSettled(async (typingSettled) => {
       vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
@@ -365,10 +406,7 @@ describe('the page', () => {
   it('offers every sign-in provider the backend describes, with root\'s redirect URI, and sends those given with the quote', async () => {
     await withTypingSettled(async (typingSettled) => {
       vi.mocked(ordersApi.listServerOrders).mockResolvedValue([])
-      vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue({
-        offers: [{ id: 'ovh:vps-2027-model2', provider: 'ovh', planId: 'vps-2027-model2', label: 'VPS-2 2027', vcpu: 4, cpuType: 'shared', arch: 'x86', ramGb: 8, diskGb: 75, priceMonthly: 14, currency: 'AUD', taxIncluded: false, hourlyBilling: false, locations: ['SYD'], pricePerGbRam: 1.75 }],
-        sources: [], fetchedAt: 'x',
-      })
+      vi.mocked(vpsApi.getVpsCatalog).mockResolvedValue(sydneyOnly)
       vi.mocked(ordersApi.quoteServer).mockResolvedValue(order)
       wrap(<HostKoala />)
       await screen.findByRole('option', { name: /VPS-2 2027/ })

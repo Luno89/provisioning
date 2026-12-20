@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Check, ChevronRight, Laptop } from 'lucide-react'
 import { useLocalAgentDevices } from '../api'
 import { machineGroups, type MachineAgentGroup, type MachineRow } from '../lib/machine-rows'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 interface MachineChoicesProps {
   selectedId: string | null | undefined
@@ -16,9 +18,11 @@ const choiceClass = (selected: boolean) =>
   }`
 
 export function MachineChoices({ selectedId, onSelect, query = '', onManage }: MachineChoicesProps) {
-  const { data: devices = [] } = useLocalAgentDevices()
+  const read = useLocalAgentDevices()
   const [opened, setOpened] = useState<Set<string>>(new Set())
-  const groups = machineGroups(devices, query)
+  const groups = machineGroups(read.data ?? [], query)
+  const unread = unreadOf({ machines: read })
+  if (unread) return <ReadFailed unread={unread} className="px-2.5 py-1" />
   if (groups.length === 0) return null
 
   const toggle = (key: string) => setOpened((prev) => {
