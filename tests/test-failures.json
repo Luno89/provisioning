@@ -1525,6 +1525,14 @@
   {
    "at": "2026-12-20T13:18:20.073Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-07-40-762Z"
+  },
+  {
+   "at": "2026-12-20T13:36:42.064Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-36-36-703Z"
+  },
+  {
+   "at": "2026-12-20T14:20:58.639Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-36-51-040Z"
   }
  ],
  "tests/collaborators-live.ts#sees-the-project": [
@@ -1587,6 +1595,12 @@
   {
    "at": "2026-12-20T12:47:50.534Z",
    "why": "the owner invites an address from the project's People, which list it waiting, and root emails it the link: locator.click: Target page, context or browser has been closed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T12-47-09-405Z/run.log"
+  }
+ ],
+ "tests/collaborators-live.ts#owner-signs-in": [
+  {
+   "at": "2026-12-20T13:36:42.068Z",
+   "why": "the owner signs in on root's page and lands on their own Koala: Error: root's sign-in form: your Koala at http://127.0.0.1:30320 stopped answering: fetch failed (not shown; the page is at http://koala.localhost:5175/ and shows no text); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T13-36-36-703Z/run.log"
   }
  ]
 }
