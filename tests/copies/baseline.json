@@ -59,7 +59,6 @@
  "src apps/backend/src/infrastructure/lib/egress-rules.ts <-> apps/backend/src/infrastructure/lib/egress-rules.ts #99340e69c542": 1,
  "src apps/backend/src/infrastructure/services/AccessService.ts <-> apps/backend/src/infrastructure/services/EgressService.ts #6e3ebd510a1e": 1,
  "src apps/backend/src/infrastructure/services/EgressService.ts <-> apps/backend/src/infrastructure/store.ts #7b6068300c04": 1,
- "src apps/backend/src/infrastructure/services/StorageAdapter.ts <-> apps/frontend/src/features/infrastructure/lib/app-volumes.ts #a507db1e6624": 1,
  "src apps/backend/src/infrastructure/services/VpsCatalogService.ts <-> apps/backend/src/infrastructure/services/VpsCatalogService.ts #a22549d3f168": 1,
  "src apps/backend/src/instances/routes/instance-addresses.ts <-> apps/backend/src/instances/routes/instance-updates.ts #01d89194f3cd": 1,
  "src apps/backend/src/instances/routes/instances.ts <-> apps/backend/src/monitoring/routes/notifications.ts #57460ae03ce2": 1,

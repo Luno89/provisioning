@@ -11,9 +11,9 @@ describe('which volumes an app has', () => {
     expect(getSupportedVolumes('prometheus', 'native')).toEqual([])
   })
 
-  it('gives a media app its three volumes regardless of strategy', () => {
+  it('gives Audiobookshelf, whose stored spec fixes the size of each volume it keeps, nothing to resize', () => {
     for (const strategy of ['helm', 'native']) {
-      expect(getSupportedVolumes('audiobookshelf', strategy)).toEqual(['library', 'metadata', 'config'])
+      expect(getSupportedVolumes('audiobookshelf', strategy)).toEqual([])
     }
   })
 

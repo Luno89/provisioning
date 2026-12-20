@@ -15,9 +15,9 @@ export interface AppPerson {
 
 export interface AppApiAdapter {
   setUp(http: AppHttp, given: AppApiSetUp, held: AppAdmin, keep: (admin: AppAdmin) => Promise<void>): Promise<void>;
-  endSessions(http: AppHttp, apiKey: string, person: AppPerson): Promise<void>;
-  disable(http: AppHttp, apiKey: string, person: AppPerson): Promise<void>;
-  admit(http: AppHttp, apiKey: string, person: AppPerson, role: string | readonly string[]): Promise<void>;
+  endSessions(http: AppHttp, apiKey: string, person: AppPerson, known: readonly string[]): Promise<void>;
+  disable(http: AppHttp, apiKey: string, person: AppPerson, known: readonly string[]): Promise<void>;
+  admit(http: AppHttp, apiKey: string, person: AppPerson, known: readonly string[], role: string | readonly string[]): Promise<void>;
 }
 
 export const APP_APIS: Readonly<Record<string, AppApiAdapter>> = {

@@ -222,4 +222,20 @@ describe('the pinned Audiobookshelf, signed in to through a real root by its own
     await appSignIn.admitted({ sub: OWNER.id, claims: claimsOf() }, reachBooks.at);
     expect((await landedAs(OWNER.id)).person).toMatchObject({ id: held.person.id, type: 'admin' });
   });
+
+  it('says on the app\'s page that it could not end the sessions of someone whose email changed at root, since Audiobookshelf shows no account\'s subject, rather than ending nothing quietly', async () => {
+    const mover = { ...OWNER, id: 'mover-books', email: 'mo@example.com' };
+    await rootDb.accounts.saveUser(mover);
+    await share(mover.id, mover.email, 'user');
+    const held = await landedAs(mover.id);
+    await rootDb.accounts.saveUser({ ...mover, email: 'mo@example.org' });
+
+    await expect(appSignIn.revoked({ personId: mover.id, because: 'signed-out-everywhere', at: new Date().toISOString() }, reachBooks))
+      .rejects.toThrow('accounts made through root under mo@example.com, which this Koala knows nobody by');
+    expect((await rootDb.infrastructure.getDeployments()).find((one) => one.id === DEPLOYMENT)).toMatchObject({
+      signInStatus: 'failed',
+      signInReason: expect.stringContaining('mo@example.org\'s sessions could not be ended in books: Audiobookshelf has no account under mo@example.org') as unknown,
+    });
+    expect(await me(held.landed)).toMatchObject({ id: held.person.id, isActive: true });
+  });
 });

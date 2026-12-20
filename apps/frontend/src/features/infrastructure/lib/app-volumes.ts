@@ -1,11 +1,13 @@
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `StorageAdapter.getSupportedVolumes` in apps/backend/src/infrastructure/services/StorageAdapter.ts.
+ */
 export function getSupportedVolumes(appType: string, strategy: string): string[] {
   switch (appType) {
     case 'odoo':
     case 'wordpress':
     case 'nextcloud':
       return strategy === 'helm' ? ['db', 'web'] : ['db'];
-    case 'audiobookshelf':
-      return ['library', 'metadata', 'config'];
     case 'prometheus':
       return strategy === 'helm' ? ['server'] : [];
     case 'palworld':

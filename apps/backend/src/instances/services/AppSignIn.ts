@@ -250,25 +250,33 @@ export class AppSignIn {
     return user ? { sub: user.id, email: user.email } : undefined;
   }
 
-  private async work(app: AppHeld, work: AccountWork, run: AppRunners): Promise<void> {
+  private async knownEmails(): Promise<string[]> {
+    return (await this.deps.db.accounts.getUsers()).map((user) => user.email);
+  }
+
+  private async work(app: AppHeld, work: AccountWork, run: AppRunners, person: AppPerson | undefined): Promise<void> {
     if ('command' in work) return run.exec(app.dep, work.container, work.command);
     if (!app.spec.api) throw new Error(`${app.dep.name}'s sign-in reaches accounts through its API, yet names none`);
-    const person = await this.personOf(work.personId);
     if (!person) return;
     const adapter = this.adapterOf(app.spec.api);
     const http = await run.at(app.dep, app.spec.api);
     const apiKey = this.apiKeyOf(app);
-    if (work.api === 'disable') await adapter.disable(http, apiKey, person);
-    else await adapter.endSessions(http, apiKey, person);
+    const known = await this.knownEmails();
+    if (work.api === 'disable') await adapter.disable(http, apiKey, person, known);
+    else await adapter.endSessions(http, apiKey, person, known);
   }
 
   async revoked(event: AccessRevoked, run: AppRunners): Promise<void> {
     const apps = await this.heldApps();
+    const person = await this.personOf(event.personId);
     const failed: string[] = [];
     for (const work of accountWorkFor(event, apps)) {
       const app = apps.find((entry) => entry.id === work.deploymentId)!;
-      await this.work(app, work, run).catch((err: unknown) => {
+      await this.work(app, work, run, person).catch(async (err: unknown) => {
         failed.push(`${app.dep.name}: ${(err as Error).message}`);
+        const who = person?.email ?? event.personId;
+        const what = 'command' in work ? 'account could not be reached' : work.api === 'disable' ? 'account could not be disabled' : 'sessions could not be ended';
+        await this.recordApplied(app.id, { status: 'failed', error: `${who}'s ${what} in ${app.dep.name}: ${(err as Error).message}` });
       });
     }
     if (failed.length > 0) throw new Error(`${REVOKED_SAID[event.because]}, yet their accounts could not be reached in every app: ${failed.join('; ')}`);
@@ -285,7 +293,7 @@ export class AppSignIn {
         if (!who) throw new Error(`this Koala keeps no record of ${person.sub}, so it cannot tell which account in the app is theirs`);
         const role = app.spec.appRoles.values[admission.as];
         if (role === undefined || !app.spec.api) throw new Error(`the role "${admission.as}" is not one of ${app.dep.name}'s roles`);
-        await this.adapterOf(app.spec.api).admit(await at(app.dep, app.spec.api), this.apiKeyOf(app), who, role);
+        await this.adapterOf(app.spec.api).admit(await at(app.dep, app.spec.api), this.apiKeyOf(app), who, await this.knownEmails(), role);
       } catch (err) {
         await this.recordApplied(app.id, { status: 'failed', error: `${who?.email ?? person.sub} could not be let back into ${app.dep.name}: ${(err as Error).message}` });
       }

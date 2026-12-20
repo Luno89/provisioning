@@ -48,13 +48,17 @@ async function adminKey(http: AppHttp, admin: AppAdmin, keep: (admin: AppAdmin) 
   return made.apiKey.apiKey;
 }
 
-async function accountOf(http: AppHttp, apiKey: string, person: AppPerson): Promise<Account | undefined> {
+async function accountOf(http: AppHttp, apiKey: string, person: AppPerson, known: readonly string[]): Promise<Account | undefined> {
   const { users } = await read<{ users: Account[] }>(await http('/api/users', bearer(apiKey)), 'list its accounts');
-  return audiobookshelfAccountOf(users, person.email);
+  const match = audiobookshelfAccountOf(users, person.email, known);
+  if ('unsure' in match) {
+    throw new Error(`Audiobookshelf has no account under ${person.email}, and accounts made through root under ${match.unsure.join(', ')}, which this Koala knows nobody by (as after an email changed at root); Audiobookshelf does not show which person each account is, so Koala cannot tell whether one is theirs`);
+  }
+  return 'account' in match ? match.account : undefined;
 }
 
-async function changed(http: AppHttp, apiKey: string, person: AppPerson, change: Record<string, unknown>, what: string): Promise<void> {
-  const account = await accountOf(http, apiKey, person);
+async function changed(http: AppHttp, apiKey: string, person: AppPerson, known: readonly string[], change: Record<string, unknown>, what: string): Promise<void> {
+  const account = await accountOf(http, apiKey, person, known);
   if (!account) return;
   await answered(await http(`/api/users/${encodeURIComponent(account.id)}`, bearer(apiKey, { method: 'PATCH', ...json(change) })), `${what} for ${person.email}`);
 }
@@ -97,13 +101,13 @@ export const audiobookshelfApi: AppApiAdapter = {
     }
   },
 
-  endSessions: (http, apiKey, person) => changed(http, apiKey, person, { isActive: false, password: generated() }, 'end the sessions'),
+  endSessions: (http, apiKey, person, known) => changed(http, apiKey, person, known, { isActive: false, password: generated() }, 'end the sessions'),
 
-  disable: (http, apiKey, person) => changed(http, apiKey, person, { isActive: false }, 'disable the account'),
+  disable: (http, apiKey, person, known) => changed(http, apiKey, person, known, { isActive: false }, 'disable the account'),
 
-  async admit(http, apiKey, person, role) {
+  async admit(http, apiKey, person, known, role) {
     const type = audiobookshelfTypeOf(role);
     if (!type) throw new Error(`the role Koala holds for ${person.email} names none of Audiobookshelf's account types`);
-    await changed(http, apiKey, person, { isActive: true, type }, 'let them back in');
+    await changed(http, apiKey, person, known, { isActive: true, type }, 'let them back in');
   },
 };

@@ -57,9 +57,12 @@ async function setupSignIn(
       await keep({ password: 'made-password' });
       await keep({ password: 'made-password', apiKey: 'made-key' });
     },
-    endSessions: async (_http, apiKey, person) => { asked.push(`end ${person.email} with ${apiKey}`); },
+    endSessions: async (_http, apiKey, person, known) => {
+      if (person.email === 'moved@example.com') throw new Error(`no account under its email among ${known.join(', ')}`);
+      asked.push(`end ${person.email} with ${apiKey}`);
+    },
     disable: async (_http, apiKey, person) => { asked.push(`disable ${person.email} with ${apiKey}`); },
-    admit: async (_http, apiKey, person, role) => {
+    admit: async (_http, apiKey, person, _known, role) => {
       if (person.email === 'stuck@example.com') throw new Error('its API refused');
       asked.push(`admit ${person.email} as ${String(role)} with ${apiKey}`);
     },
@@ -234,6 +237,17 @@ describe('what a narrowing of someone\'s access does in the apps they could sign
     await db.accounts.saveUser({ id: 'cy', email: 'cy@example.com' } as never);
     await expect(service.revoked({ personId: 'cy', because: 'signed-out-everywhere', at: '2026-12-20T09:00:00.000Z' }, throughApi(asked)))
       .rejects.toThrow('books: Koala holds no key to books\'s API yet');
+  });
+
+  it('hands the app every email this Koala knows people by, and shows on the app\'s page when it could not end someone\'s sessions there', async () => {
+    const { db, service, asked } = await setupSignIn([dep({ id: 'books', name: 'books', appType: 'audiobookshelf', appApiKey: 'held-key' })]);
+    await db.accounts.saveUser({ id: 'mo', email: 'moved@example.com' } as never);
+    await expect(service.revoked({ personId: 'mo', because: 'signed-out-everywhere', at: '2026-12-20T09:00:00.000Z' }, throughApi(asked)))
+      .rejects.toThrow('books: no account under its email among owner@example.com, moved@example.com');
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({
+      signInStatus: 'failed',
+      signInReason: 'moved@example.com\'s sessions could not be ended in books: no account under its email among owner@example.com, moved@example.com',
+    });
   });
 });
 

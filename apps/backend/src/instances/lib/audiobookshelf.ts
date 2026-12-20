@@ -11,7 +11,16 @@ export interface AudiobookshelfAccount {
   id: string;
   username: string;
   email?: string | null | undefined;
+  hasOpenIDLink: boolean;
 }
 
-export const audiobookshelfAccountOf = <A extends AudiobookshelfAccount>(accounts: readonly A[], email: string): A | undefined =>
-  accounts.find((account) => account.username === email || account.email === email);
+export type AudiobookshelfMatch<A> = { account: A } | { none: true } | { unsure: string[] };
+
+const isUnder = (account: AudiobookshelfAccount, email: string): boolean => account.username === email || account.email === email;
+
+export function audiobookshelfAccountOf<A extends AudiobookshelfAccount>(accounts: readonly A[], email: string, known: readonly string[]): AudiobookshelfMatch<A> {
+  const account = accounts.find((entry) => isUnder(entry, email));
+  if (account) return { account };
+  const strangers = accounts.filter((entry) => entry.hasOpenIDLink && !known.some((knownEmail) => isUnder(entry, knownEmail)));
+  return strangers.length === 0 ? { none: true } : { unsure: strangers.map((entry) => entry.email ?? entry.username) };
+}

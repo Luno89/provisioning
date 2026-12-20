@@ -17,17 +17,24 @@ describe('Audiobookshelf\'s account type from the groups root sends it', () => {
 
 describe('which Audiobookshelf account is a person\'s', () => {
   const accounts = [
-    { id: 'a1', username: 'koala', email: null },
-    { id: 'a2', username: 'lee@example.com', email: 'lee@example.com' },
-    { id: 'a3', username: 'Sam', email: 'sam@example.com' },
+    { id: 'a1', username: 'koala', email: null, hasOpenIDLink: false },
+    { id: 'a2', username: 'lee@example.com', email: 'lee@example.com', hasOpenIDLink: true },
+    { id: 'a3', username: 'Sam', email: 'sam@example.com', hasOpenIDLink: true },
   ];
+  const known = ['lee@example.com', 'sam@example.com', 'dee@example.com'];
 
   it('is the one root\'s sign-in made under their email, as its username or its address', () => {
-    expect(audiobookshelfAccountOf(accounts, 'lee@example.com')?.id).toBe('a2');
-    expect(audiobookshelfAccountOf(accounts, 'sam@example.com')?.id).toBe('a3');
+    expect(audiobookshelfAccountOf(accounts, 'lee@example.com', known)).toEqual({ account: accounts[1] });
+    expect(audiobookshelfAccountOf(accounts, 'sam@example.com', known)).toEqual({ account: accounts[2] });
   });
 
-  it('is none for someone who never signed in to it', () => {
-    expect(audiobookshelfAccountOf(accounts, 'dee@example.com')).toBeUndefined();
+  it('is none for someone who never signed in to it, when every account made through root is someone this Koala knows', () => {
+    expect(audiobookshelfAccountOf(accounts, 'dee@example.com', known)).toEqual({ none: true });
+  });
+
+  it('cannot be told when an account made through root is under an email this Koala knows nobody by, as after an email changed at root, and names those accounts', () => {
+    const changed = ['lee@example.org', 'sam@example.com', 'dee@example.com'];
+    expect(audiobookshelfAccountOf(accounts, 'lee@example.org', changed)).toEqual({ unsure: ['lee@example.com'] });
+    expect(audiobookshelfAccountOf(accounts, 'sam@example.com', changed)).toEqual({ account: accounts[2] });
   });
 });
