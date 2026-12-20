@@ -856,9 +856,12 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
   - The edge lets a POST to the exact back-channel path through with no sign-in, since the app checks root's signature.
   - A logout an app has not taken is listed for the Koala by root (`/api/instances/app-clients/logouts-waiting`) and shown
     under Needs attention to the owner, with whom, why, since when and the last answer; root cannot be asked is said so.
+  - Root forgets at once, through oidc-provider's own models, the grant and the tokens an app holds for someone removed
+    from it or its project (not an app still shared with them on its own) or whose role on it is lowered, so the app's
+    next refresh is refused; signing out everywhere and the other revocations already forgot every grant of theirs.
+    Removing an app's client drops the logouts waiting for it.
   - Not built: no built-in app hears back-channel logout yet (Open WebUI, Immich and Nextcloud do, in their own slices), so
-    no app's session is ended by it live; a logout waiting for an app whose client is then deleted stays queued; the app
-    client's grants are not forgotten on a removal (root refuses their next sign-in, and the edge refuses them).
+    no app's session is ended by it live.
   - `sharing-live` gains the lowered role (their open Odoo session ends, they come back as a user, nothing waits under
     Needs attention); written, not run.
 

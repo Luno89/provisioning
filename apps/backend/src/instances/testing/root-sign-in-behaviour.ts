@@ -752,7 +752,19 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     instanceId: 'inst-u1', ownerId: 'u1', deploymentId, kind: 'app-sso', name: deploymentId, appType: 'odoo', authMethod: 'client_secret_basic', redirectUris: [callback], ...(projectId ? { projectId } : {}),
   });
 
-  const idTokenFor = async (client: { clientId: string; clientSecret: string; redirectUris?: string[] | undefined }, rootJar: Jar): Promise<{ idToken: string } | { refused: string }> => {
+  const basicOf = (client: { clientId: string; clientSecret: string }) => `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString('base64')}`;
+
+  const refreshed = async (client: { clientId: string; clientSecret: string }, refreshToken: string): Promise<{ status: number; error?: string }> => {
+    const answer = await fetch(`${world.root.url}/oidc/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basicOf(client) },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken }),
+    });
+    const body = await answer.json() as { error?: string };
+    return { status: answer.status, ...(body.error ? { error: body.error } : {}) };
+  };
+
+  const idTokenFor = async (client: { clientId: string; clientSecret: string; redirectUris?: string[] | undefined }, rootJar: Jar): Promise<{ idToken: string; refreshToken: string } | { refused: string }> => {
     const verifier = randomBytes(32).toString('base64url');
     const returnTo = client.redirectUris?.[0] ?? callback;
     const asked = new URL(`${world.root.url}/oidc/auth`);
@@ -772,12 +784,20 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     if (refused) return { refused };
     const tokens = await fetch(`${world.root.url}/oidc/token`, {
       method: 'POST',
-      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString('base64')}` },
+      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: basicOf(client) },
       body: new URLSearchParams({ grant_type: 'authorization_code', code: next.searchParams.get('code') ?? '', redirect_uri: returnTo, code_verifier: verifier }),
     });
     if (!tokens.ok) throw new Error(`root gave the app no tokens (${tokens.status}): ${await tokens.text()}`);
-    const { id_token: idToken } = await tokens.json() as { id_token: string };
-    return { idToken };
+    const { id_token: idToken, refresh_token: refreshToken } = await tokens.json() as { id_token: string; refresh_token?: string };
+    if (!refreshToken) throw new Error('root gave the app no refresh token');
+    return { idToken, refreshToken };
+  };
+
+  const signedInTo = async (client: { clientId: string; clientSecret: string; redirectUris?: string[] | undefined }, rootJar: Jar): Promise<string> => {
+    const got = await idTokenFor(client, rootJar);
+    if (!('refreshToken' in got)) throw new Error(`they could not sign in to the app: ${got.refused}`);
+    expect(await refreshed(client, got.refreshToken)).toEqual({ status: 200 });
+    return (await idTokenFor(client, rootJar) as { refreshToken: string }).refreshToken;
   };
 
   const signInToApp = async (client: { clientId: string; clientSecret: string; redirectUris?: string[] | undefined }, rootJar: Jar): Promise<{ claims: Record<string, unknown> } | { refused: string }> => {
@@ -946,6 +966,81 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await world.provider.deliverLogouts();
     expect(shop.heard).toEqual([loggedOut('u2'), loggedOut('u2')]);
     expect(blog.heard).toEqual([]);
+  });
+
+  it('forgets at once what an app holds to renew someone\'s sign-in when they are removed from its project, but not an app still shared with them on its own', async () => {
+    await world.signIn.register();
+    const shop = await appClient('dep-shop', 'p1');
+    const blog = await appClient('dep-blog', 'p1');
+    await joinedProject(world, 'u2', 'p1');
+    await sharedApp(world, 'u2', 'dep-blog', 'user');
+    const { rootJar } = await world.signInAs('u2');
+    const atShop = await signedInTo(shop, rootJar);
+    const atBlog = await signedInTo(blog, rootJar);
+
+    const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' });
+    await world.provider.removedFrom(member!, world.revokedAt());
+    expect(await refreshed(shop, atShop)).toEqual({ status: 400, error: 'invalid_grant' });
+    expect(await refreshed(blog, atBlog)).toEqual({ status: 200 });
+  });
+
+  it('forgets at once what an app holds to renew someone\'s sign-in when it is no longer shared with them, or their role on it is lowered', async () => {
+    await world.signIn.register();
+    const books = await appClient('dep-books');
+    const chat = await appClient('dep-chat');
+    await sharedApp(world, 'u2', 'dep-books', 'user');
+    await sharedApp(world, 'u2', 'dep-chat', 'admin');
+    const { rootJar } = await world.signInAs('u2');
+    const atBooks = await signedInTo(books, rootJar);
+    const atChat = await signedInTo(chat, rootJar);
+
+    const lowered = await world.rootDb.accounts.setShareRole({ instanceId: 'inst-u1', to: { kind: 'app', id: 'dep-chat' }, personId: 'u2' }, { as: 'user' });
+    await world.provider.narrowed(lowered!, world.revokedAt());
+    expect(await refreshed(chat, atChat)).toEqual({ status: 400, error: 'invalid_grant' });
+    expect(await refreshed(books, atBooks)).toEqual({ status: 200 });
+
+    const atBooksNow = await signedInTo(books, rootJar);
+    const share = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'app', id: 'dep-books' }, personId: 'u2' });
+    await world.provider.removedFrom(share!, world.revokedAt());
+    expect(await refreshed(books, atBooksNow)).toEqual({ status: 400, error: 'invalid_grant' });
+  });
+
+  it('forgets at once what every app holds to renew someone\'s sign-in when they sign out everywhere', async () => {
+    await world.signIn.register();
+    const books = await appClient('dep-books');
+    await sharedApp(world, 'u2', 'dep-books', 'user');
+    const { rootJar } = await world.signInAs('u2');
+    const atBooks = await signedInTo(books, rootJar);
+    await world.provider.revoke({ personId: 'u2', at: world.revokedAt(), because: 'signed-out-everywhere' });
+    expect(await refreshed(books, atBooks)).toEqual({ status: 400, error: 'invalid_grant' });
+  });
+
+  it('drops the logouts waiting for an app once its sign-in is removed, and lists none for it', async () => {
+    await world.signIn.register();
+    const chat = await hearingLogouts('dep-chat');
+    await sharedApp(world, 'u2', 'dep-chat', 'user');
+    chat.answering.status = 503;
+    const share = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'app', id: 'dep-chat' }, personId: 'u2' });
+    await world.provider.removedFrom(share!, world.revokedAt());
+    await world.provider.deliverLogouts();
+    expect(await world.provider.appLogoutsWaiting('inst-u1')).toHaveLength(1);
+
+    expect(await world.provider.revokeDeploymentAppClients('inst-u1', 'dep-chat')).toBe(1);
+    expect((await world.rootDb.instances.pendingLogouts()).map((waiting) => waiting.clientId)).not.toContain(chat.client.clientId);
+    expect(await world.provider.appLogoutsWaiting('inst-u1')).toEqual([]);
+  });
+
+  it('drops the logouts waiting for an app client removed by itself', async () => {
+    await world.signIn.register();
+    const chat = await hearingLogouts('dep-chat');
+    await sharedApp(world, 'u2', 'dep-chat', 'user');
+    chat.answering.status = 503;
+    const share = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'app', id: 'dep-chat' }, personId: 'u2' });
+    await world.provider.removedFrom(share!, world.revokedAt());
+    await world.provider.deliverLogouts();
+
+    expect(await world.provider.revokeAppClient('inst-u1', chat.client.clientId)).toBe(true);
+    expect((await world.rootDb.instances.pendingLogouts()).map((waiting) => waiting.clientId)).not.toContain(chat.client.clientId);
   });
 
   it('keeps a logout the app did not take, tries it again, and lists it for the Koala until the app takes it', async () => {

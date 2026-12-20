@@ -71,6 +71,8 @@ const kindOf = (client: unknown): { kind: ClientKind; owner?: string | undefined
 
 const appAdminOf = (appType: string | undefined): string | undefined => appRolesOf(appType)?.admin;
 
+const hearsLogout = (client: AppOAuthClient): boolean => client.backchannelLogoutUri !== undefined;
+
 const appRoleChoiceOf = (appType: string | undefined): AppRoleChoice | undefined => {
   const roles = appRolesOf(appType);
   return roles ? { normal: roles.normal, admin: roles.admin, choices: Object.keys(roles.values) } : undefined;
@@ -689,11 +691,34 @@ export class RootProvider {
   async revokeAppClient(instanceId: string, clientId: string): Promise<boolean> {
     const found = await this.store.instances.getAppClient(clientId);
     if (!found || found.instanceId !== instanceId) return false;
-    return this.store.instances.deleteAppClient(clientId);
+    const deleted = await this.store.instances.deleteAppClient(clientId);
+    await this.dropLogoutsTo([clientId]);
+    return deleted;
   }
 
   async revokeDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number> {
-    return this.store.instances.deleteDeploymentAppClients(instanceId, deploymentId);
+    const clientIds = (await this.store.instances.getAppClients(instanceId, deploymentId)).map((client) => client.clientId);
+    const deleted = await this.store.instances.deleteDeploymentAppClients(instanceId, deploymentId);
+    await this.dropLogoutsTo(clientIds);
+    return deleted;
+  }
+
+  private async dropLogoutsTo(clientIds: readonly string[]): Promise<void> {
+    const gone = new Set(clientIds);
+    for (const delivery of await this.store.instances.pendingLogouts()) {
+      if (gone.has(delivery.clientId)) await this.store.instances.logoutDelivered(delivery.id);
+    }
+  }
+
+  private async forgetGrants(personId: string, clientIds: readonly string[]): Promise<void> {
+    const of = new Set(clientIds);
+    const grantIds = (await this.store.instances.oidcGrantsOf(personId))
+      .filter((grant) => typeof grant.clientId === 'string' && of.has(grant.clientId) && typeof grant.jti === 'string')
+      .map((grant) => grant.jti as string);
+    for (const grantId of grantIds) {
+      await Promise.all([this.provider.AccessToken, this.provider.RefreshToken, this.provider.AuthorizationCode].map((model) => model.revokeByGrantId(grantId)));
+      await (await this.provider.Grant.find(grantId))?.destroy();
+    }
   }
 
   private async machineKeyClaim(ctx: KoaContextWithOIDC | undefined, clientId: string | undefined): Promise<{ [MACHINE_KEY_CLAIM]: string } | undefined> {
@@ -747,8 +772,10 @@ export class RootProvider {
     const held = await this.store.accounts.shares({ personId: share.personId });
     const left = !held.some((one) => one.instanceId === share.instanceId);
     const why = share.to.kind === 'project' ? 'removed-from-project' : 'removed-from-app';
+    const apps = await this.appClientsOf(share, held);
+    await this.forgetGrants(share.personId, apps.map((client) => client.clientId));
     await this.enqueueLogout(share.instanceId, share.personId, at, why, share.to, left);
-    for (const clientId of await this.appClientsHearing(share, held)) await this.enqueueLogout(clientId, share.personId, at, why, share.to);
+    for (const client of apps.filter(hearsLogout)) await this.enqueueLogout(client.clientId, share.personId, at, why, share.to);
     void this.deliverAndSchedule();
   }
 
@@ -756,18 +783,19 @@ export class RootProvider {
     if (share.to.kind === 'project') {
       await this.enqueueLogout(share.instanceId, share.personId, at, 'role-narrowed', share.to);
     } else {
+      const apps = await this.appClientsOf(share, []);
+      await this.forgetGrants(share.personId, apps.map((client) => client.clientId));
       await this.enqueueLogout(share.instanceId, share.personId, at, 'app-role-lowered', share.to);
-      for (const clientId of await this.appClientsHearing(share, [])) await this.enqueueLogout(clientId, share.personId, at, 'app-role-lowered', share.to);
+      for (const client of apps.filter(hearsLogout)) await this.enqueueLogout(client.clientId, share.personId, at, 'app-role-lowered', share.to);
     }
     void this.deliverAndSchedule();
   }
 
-  private async appClientsHearing(share: Share, stillHeld: readonly Share[]): Promise<string[]> {
-    const hearing = (await this.store.instances.getAppClients(share.instanceId)).filter((client) => client.kind === 'app-sso' && client.backchannelLogoutUri);
+  private async appClientsOf(share: Share, stillHeld: readonly Share[]): Promise<AppOAuthClient[]> {
     const ownApps = new Set(stillHeld.filter((held) => held.instanceId === share.instanceId && held.to.kind === 'app').map((held) => held.to.id));
-    return hearing
-      .filter((client) => (share.to.kind === 'app' ? client.deploymentId === share.to.id : client.projectId === share.to.id && !ownApps.has(client.deploymentId)))
-      .map((client) => client.clientId);
+    return (await this.store.instances.getAppClients(share.instanceId))
+      .filter((client) => client.kind === 'app-sso')
+      .filter((client) => (share.to.kind === 'app' ? client.deploymentId === share.to.id : client.projectId === share.to.id && !ownApps.has(client.deploymentId)));
   }
 
   async appLogoutsWaiting(instanceId: string): Promise<AppLogoutWaiting[]> {
