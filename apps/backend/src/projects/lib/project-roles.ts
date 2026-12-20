@@ -1,4 +1,4 @@
-import { GRANTABLE_PROJECT_ACTIONS, narrows, projectResource, sharedActions, type ProjectAction, type ProjectRole, type ProjectShare } from '../../platform/lib/permissions.js';
+import { grantable, GRANTABLE_PROJECT_ACTIONS, narrows, projectResource, sharedActions, type ProjectRole, type ProjectShare } from '../../platform/lib/permissions.js';
 
 export interface RoleHolder {
   email: string;
@@ -19,7 +19,7 @@ const roleProblem = (value: unknown): { role: ProjectRole } | { problem: string 
   if (typeof raw.id !== 'string' || !ROLE_ID.test(raw.id)) return { problem: `A role's id is lowercase letters, digits and dashes: "${String(raw.id)}" is not.` };
   if (!Array.isArray(raw.actions)) return { problem: `${name} needs the list of what it may do.` };
   const sent: readonly unknown[] = raw.actions;
-  const outside = sent.find((action) => !GRANTABLE_PROJECT_ACTIONS.includes(action as ProjectAction));
+  const outside = sent.find((action) => !grantable(action));
   if (outside !== undefined) return { problem: `${name} may not hold ${String(outside)}: ${GRANTABLE_SAID}` };
   const actions = GRANTABLE_PROJECT_ACTIONS.filter((action) => sent.includes(action));
   return { role: { id: raw.id, name, actions, ...(raw.default === true ? { default: true as const } : {}) } };

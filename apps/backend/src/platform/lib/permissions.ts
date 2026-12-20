@@ -11,14 +11,14 @@ export type Claim =
 
 export interface ProjectShare {
   as?: string | undefined;
-  plus?: readonly ProjectAction[] | undefined;
-  minus?: readonly ProjectAction[] | undefined;
+  plus?: readonly GrantableAction[] | undefined;
+  minus?: readonly GrantableAction[] | undefined;
 }
 
 export const SHARE_FIELDS = ['as', 'plus', 'minus'] as const;
 
-const grantableList = (value: unknown): value is ProjectAction[] | undefined =>
-  value === undefined || (Array.isArray(value) && value.every((action) => GRANTABLE_PROJECT_ACTIONS.includes(action as ProjectAction)));
+const grantableList = (value: unknown): value is GrantableAction[] | undefined =>
+  value === undefined || (Array.isArray(value) && value.every(grantable));
 
 export const shareFrom = (value: { as?: unknown; plus?: unknown; minus?: unknown }): ProjectShare | undefined => {
   const { as, plus, minus } = value;
@@ -73,16 +73,21 @@ export const PROJECT_ACTIONS = ['see', 'message', 'ask', 'propose', 'work', 'see
 
 export type ProjectAction = typeof PROJECT_ACTIONS[number];
 
-const HELD_BY_EVERY_MEMBER: ProjectAction = 'see';
+const HELD_BY_EVERY_MEMBER = 'see' satisfies ProjectAction;
 
-const OWNERS_ALONE: readonly ProjectAction[] = ['change', 'invite'];
+const OWNERS_ALONE = ['change', 'invite'] as const satisfies readonly ProjectAction[];
 
-export const GRANTABLE_PROJECT_ACTIONS: readonly ProjectAction[] = PROJECT_ACTIONS.filter((action) => action !== HELD_BY_EVERY_MEMBER && !OWNERS_ALONE.includes(action));
+export type GrantableAction = Exclude<ProjectAction, typeof HELD_BY_EVERY_MEMBER | typeof OWNERS_ALONE[number]>;
+
+export const grantable = (action: unknown): action is GrantableAction =>
+  PROJECT_ACTIONS.includes(action as ProjectAction) && action !== HELD_BY_EVERY_MEMBER && !(OWNERS_ALONE as readonly unknown[]).includes(action);
+
+export const GRANTABLE_PROJECT_ACTIONS: readonly GrantableAction[] = PROJECT_ACTIONS.filter(grantable);
 
 export interface ProjectRole {
   id: string;
   name: string;
-  actions: readonly ProjectAction[];
+  actions: readonly GrantableAction[];
   default?: true | undefined;
 }
 
@@ -238,7 +243,7 @@ function memberHolds(principal: Principal, project: ProjectResource, action: Pro
   const membership = membershipOn(principal, project);
   if (!membership) return false;
   if (action === HELD_BY_EVERY_MEMBER) return true;
-  if (OWNERS_ALONE.includes(action) || membership.minus?.includes(action)) return false;
+  if (!grantable(action) || membership.minus?.includes(action)) return false;
   if (membership.plus?.includes(action)) return true;
   const role = membership.as === undefined ? project.roles.find((held) => held.default) : project.roles.find((held) => held.id === membership.as);
   return role?.actions.includes(action) ?? false;

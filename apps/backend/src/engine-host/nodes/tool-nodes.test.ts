@@ -10,7 +10,7 @@ import type { ToolContract } from '@koala/engine-core';
 import { grantsOver } from '../../engine/testing/run-grants.js';
 import { WITHHELD_WHY } from '../../engine/lib/tool-access.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { asPerson, COLLABORATOR_ROLE, type ProjectAction } from '../../platform/lib/permissions.js';
+import { asPerson, COLLABORATOR_ROLE, type GrantableAction } from '../../platform/lib/permissions.js';
 import { projectResolver } from '../../engine/lib/project-resolver.js';
 
 const koala: AgentDefinition = {
@@ -35,7 +35,7 @@ const serverTools = (enabled: string[]) => createServerTools({
   workspace: { call: async () => ({ ok: true, digest: '' }) },
 });
 
-async function offered(persona: AgentDefinition, { enabled = [], environment, settings = {}, memories, binding, catalogue = [], actingFor = 'u1', collaboratingOn, keptTo, minus }: { enabled?: string[]; environment?: unknown; settings?: Record<string, unknown>; memories?: MemoryItem[]; binding?: unknown; catalogue?: ToolContract[]; actingFor?: string; collaboratingOn?: string; keptTo?: string; minus?: ProjectAction[] } = {}) {
+async function offered(persona: AgentDefinition, { enabled = [], environment, settings = {}, memories, binding, catalogue = [], actingFor = 'u1', collaboratingOn, keptTo, minus }: { enabled?: string[]; environment?: unknown; settings?: Record<string, unknown>; memories?: MemoryItem[]; binding?: unknown; catalogue?: ToolContract[]; actingFor?: string; collaboratingOn?: string; keptTo?: string; minus?: GrantableAction[] } = {}) {
   const grants = grantsOver(memoryDatabase().engine);
   const principal = collaboratingOn ? { ...asPerson(actingFor), claims: [{ role: 'person' as const }, { role: 'collaborator' as const, project: collaboratingOn, ...(minus ? { minus } : {}) }] } : asPerson(actingFor);
   const grant = await grants.issue({ ownerId: 'u1', runId: 'r1', principal, startedBy: 'person' });

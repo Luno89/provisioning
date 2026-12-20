@@ -4,7 +4,7 @@ import { noteOnSpan } from '@koala/engine-core/telemetry';
 vi.mock('@koala/engine-core/telemetry', async (actual) => ({ ...(await actual<object>()), noteOnSpan: vi.fn() }));
 import {
   COLLABORATOR_ROLE, GRANTABLE_PROJECT_ACTIONS, PERMISSIONS, PROJECT_ACTIONS, allowed, authorize, claimsOf, clusterResource, principalOf, projectActionsOf, projectResource,
-  type Principal, type ProjectRole, type Resource, sessionPermissions, sessionView,
+  type Claim, type Principal, type ProjectAction, type ProjectRole, type Resource, sessionPermissions, sessionView,
 } from './permissions.js';
 
 const person = (id: string, extra: Principal['claims'] = []): Principal => ({ kind: 'person', id, claims: [{ role: 'person' }, ...extra] });
@@ -160,7 +160,7 @@ describe('the permissions table', () => {
 describe('a project\'s roles', () => {
   const builder: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'build', 'promote'] };
   const p1 = project('p1', 'owner', [COLLABORATOR_ROLE, builder]);
-  const member = (extra: { as?: string; plus?: ProjectRole['actions']; minus?: ProjectRole['actions'] } = {}) => person('cy', [{ role: 'collaborator', project: 'p1', ...extra }]);
+  const member = (extra: { as?: string; plus?: readonly ProjectAction[]; minus?: readonly ProjectAction[] } = {}) => person('cy', [{ role: 'collaborator', project: 'p1', ...extra } as Claim]);
   const IN_DEFAULT = ['see', 'message', 'ask', 'work', 'see-builds'];
   const AS_BUILDER = ['see', 'message', 'ask', 'work', 'see-builds', 'build', 'promote'];
   const OWNERS_ALONE = ['change', 'invite'];

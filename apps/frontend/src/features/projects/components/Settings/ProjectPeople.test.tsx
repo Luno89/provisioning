@@ -2,15 +2,18 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProjectPeople } from './ProjectPeople'
-import { PROJECT_PEOPLE_CHANGED, type PeopleOnProject } from '../../api/people'
+import { PROJECT_PEOPLE_CHANGED, type PeopleOnProject, type ProjectRole } from '../../api/people'
 import { api } from '../../../../api/client'
 import { socketHandlers as handlers } from '../../../../test/socket-events'
 
 vi.mock('../../../platform/stores/socket', () => import('../../../../test/socket-events'))
-vi.mock('../../../../api/client', async (importOriginal) => (await import('../../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post', 'delete'))
+vi.mock('../../../../api/client', async (importOriginal) => (await import('../../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post', 'put', 'delete'))
 
 const people = (over: Partial<PeopleOnProject> = {}): PeopleOnProject => ({ members: [], invites: [], ...over })
-const answering = (answer: PeopleOnProject) => vi.mocked(api.get).mockResolvedValue({ data: answer })
+const COLLABORATOR: ProjectRole = { id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true }
+const BUILDER: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'build'] }
+const answering = (answer: PeopleOnProject, roles: ProjectRole[] = [COLLABORATOR, BUILDER]) =>
+  vi.mocked(api.get).mockImplementation((url: string) => Promise.resolve({ data: url.endsWith('/roles') ? { roles } : answer }))
 const refusing = (status: number, error: string) => Object.assign(new Error(error), { isAxiosError: true, response: { status, data: { error } } })
 
 const renderPeople = () => render(
@@ -72,6 +75,25 @@ describe('People, in a project\'s settings', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Remove bo@example.com' }))
     await waitFor(() => expect(vi.mocked(api.delete)).toHaveBeenCalledWith('/projects/p1/people/bo'))
     expect(vi.mocked(api.get).mock.calls.length).toBeGreaterThanOrEqual(3)
+  })
+
+  it('shows the role each person holds and what they hold beside it, and gives them another, keeping what was theirs alone', async () => {
+    answering(people({ members: [{ personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z', plus: ['see-env'], minus: ['ask'] }] }))
+    vi.mocked(api.put).mockResolvedValue({ data: { personId: 'bo', email: 'bo@example.com', joinedAt: 't', as: 'builder', plus: ['see-env'], minus: ['ask'] } })
+    renderPeople()
+    const role = await screen.findByRole('combobox', { name: 'Role of bo@example.com' })
+    await waitFor(() => expect((role as HTMLSelectElement).value).toBe('collaborator'))
+    expect(screen.getByText('bo@example.com').closest('li')?.textContent).toMatch(/also: See its environment · not: Ask Koala in it/)
+    fireEvent.change(role, { target: { value: 'builder' } })
+    await waitFor(() => expect(vi.mocked(api.put)).toHaveBeenCalledWith('/projects/p1/people/bo', { as: 'builder', plus: ['see-env'], minus: ['ask'] }))
+  })
+
+  it('says why a role was not given, in the server\'s words', async () => {
+    answering(people({ members: [{ personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z' }] }))
+    vi.mocked(api.put).mockRejectedValueOnce(refusing(503, 'root cannot be reached: ECONNREFUSED'))
+    renderPeople()
+    fireEvent.change(await screen.findByRole('combobox', { name: 'Role of bo@example.com' }), { target: { value: 'builder' } })
+    expect((await screen.findByRole('alert')).textContent).toBe('root cannot be reached: ECONNREFUSED')
   })
 
   it('reads who is on it again when root says it changed, as when someone joins', async () => {
