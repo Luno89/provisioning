@@ -378,6 +378,14 @@
   {
    "at": "2026-12-20T06:39:08.742Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-20T06-39-03-673Z"
+  },
+  {
+   "at": "2026-12-20T09:23:47.878Z",
+   "why": "stopped: stopped by SIGTERM; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-20T08-37-59-172Z"
+  },
+  {
+   "at": "2026-12-20T09:43:09.250Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-20T09-41-59-588Z"
   }
  ],
  "apps/backend/src/engine-host/release-runs.integration.test.ts": [
@@ -1409,6 +1417,10 @@
   {
    "at": "2026-12-20T06:39:08.745Z",
    "why": "the owner signs in on root's page and lands on their own Koala, signed in through root: AssertionError [ERR_ASSERTION]: this Koala already has a default model (machine:5cbb9670-0118-4c8c-977a-c47a29c5bee2:claude:default), so it never asks for a first model; v1 starts from a fresh Koala: npm run dev:reset; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-20T06-39-03-673Z/run.log"
+  },
+  {
+   "at": "2026-12-20T09:43:09.254Z",
+   "why": "the owner signs in on root's page and lands on their own Koala, signed in through root: AssertionError [ERR_ASSERTION]: this Koala already has a default model (v1-mxvlfop7, serving Qwen/Qwen2.5-0.5B-Instruct), so it never asks for a first model; v1 starts from a fresh Koala: npm run dev:reset; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-20T09-41-59-588Z/run.log"
   }
  ],
  "tests/lib/ci-tools.integration.test.ts": [
