@@ -1,5 +1,5 @@
 import type { ModelServerAppType } from '../../platform/index.js';
-import { linearPattern, type LinearPattern } from '../../platform/lib/linear-patterns.js';
+import { linearPattern, type LinearPattern } from '@koala/engine-core/linear-patterns';
 import { cardParsersIn } from './model-card-parsers.js';
 import { parsersForImageNames } from './tool-call-parser-rules.js';
 
