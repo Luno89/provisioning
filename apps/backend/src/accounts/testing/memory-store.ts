@@ -242,6 +242,16 @@ export class MemoryAccountsStore implements AccountsStore {
     return this.removeSharesWhere({ instanceId, to });
   }
 
+  async removeSharesToKoala(instanceId: string): Promise<Record<string, number>> {
+    const removed: Record<string, number> = {};
+    const shares = (await this.removeSharesWhere({ instanceId })).length;
+    if (shares) removed.shares = shares;
+    const to = (invite: InviteMetadata) => (invite.project && 'instanceId' in invite.project ? invite.project.instanceId : invite.app?.instanceId);
+    const invites = this.invites.all().filter((invite) => to(invite) === instanceId).filter((invite) => this.invites.delete(invite.id)).length;
+    if (invites) removed.invites = invites;
+    return removed;
+  }
+
   removeSharesOf(instanceId: string, personId: string): Promise<Share[]> {
     return this.removeSharesWhere({ instanceId }, (share) => share.personId === personId);
   }

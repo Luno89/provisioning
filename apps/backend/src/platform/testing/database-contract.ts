@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Database } from '../lib/db-interface.js';
+import { removeKoalaRecords } from '../../instances/index.js';
+import { EVERYTHING_AT_A_KOALA, koalaOf, koalaWithPeople, whatPointsAt } from '../../instances/testing/koala-removal.js';
 
 const at = new Date().toISOString();
 const later = new Date('2099-01-01T00:00:00.000Z');
@@ -130,6 +132,18 @@ export function databaseContract(make: () => Promise<Database>): void {
       expect(await db.instances.oidcFind('Grant', 'grant-owner-1')).toBeUndefined();
       expect(await db.instances.oidcFind('Grant', 'grant-owner-2')).toBeDefined();
       expect(await db.accounts.removeAccountRecords('owner-1', { watermarkKeys: [], projectIds: [] })).toEqual({});
+    });
+
+    it('removes a Koala with everything at root that points at it: its app sign-ins, everyone\'s grants and tokens for them, the logouts waiting for them, and other people\'s shares and invites to it, and leaves another Koala\'s alone', async () => {
+      const db = await make();
+      await koalaWithPeople(db, 'owner-1');
+      await koalaWithPeople(db, 'owner-2');
+      expect(await whatPointsAt(db, 'owner-1')).toEqual(EVERYTHING_AT_A_KOALA);
+
+      expect(await removeKoalaRecords(db, koalaOf('owner-1'))).toEqual(EVERYTHING_AT_A_KOALA);
+      expect(await whatPointsAt(db, 'owner-1')).toEqual({});
+      expect(await whatPointsAt(db, 'owner-2')).toEqual(EVERYTHING_AT_A_KOALA);
+      expect(await removeKoalaRecords(db, koalaOf('owner-1'))).toEqual({});
     });
 
     it('removes a project\'s records from every area and unlinks the conversations and memories that named it', async () => {

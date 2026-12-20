@@ -60,6 +60,7 @@ export interface AccountsStore extends AreaStore {
   setShareRole(key: ShareKey, share: ProjectShare): Promise<Share | undefined>;
   removeShare(key: ShareKey): Promise<Share | undefined>;
   removeSharesTo(instanceId: string, to: SharedThing): Promise<Share[]>;
+  removeSharesToKoala(instanceId: string): Promise<Record<string, number>>;
   removeSharesOf(instanceId: string, personId: string): Promise<Share[]>;
   moveProjectMembersToShares(): Promise<{ moved: number }>;
 }
@@ -208,6 +209,15 @@ export class MongoAccountsStore implements AccountsStore {
     const shares = (await this.sharesHeld.find({ ...sharesFilter(of), ...also }).sort({ _id: 1 }).toArray()).map((doc) => fromDoc<Share>(doc));
     await this.sharesHeld.deleteMany({ _id: { $in: shares.map((share) => share.id) } });
     return shares;
+  }
+
+  async removeSharesToKoala(instanceId: string): Promise<Record<string, number>> {
+    const removed: Record<string, number> = {};
+    const shares = (await this.sharesHeld.deleteMany({ instanceId })).deletedCount;
+    if (shares) removed.shares = shares;
+    const invites = (await this.invites.deleteMany({ $or: [{ 'project.instanceId': instanceId }, { 'app.instanceId': instanceId }] })).deletedCount;
+    if (invites) removed.invites = invites;
+    return removed;
   }
 
   removeSharesTo(instanceId: string, to: SharedThing): Promise<Share[]> {
