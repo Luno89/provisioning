@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parsersForImageNames, TOOL_CALL_PARSER_RULES } from './tool-call-parser-rules.js';
-import { linearPattern } from '../../platform/lib/linear-patterns.js';
+import { linearPattern } from '@koala/engine-core/linear-patterns';
 
 describe('Koala\'s chat template rules and labels for tool call parsers', () => {
   it('declares every template regex and model-name regex as a valid RE2 pattern with a non-empty label and no duplicate parser names', () => {

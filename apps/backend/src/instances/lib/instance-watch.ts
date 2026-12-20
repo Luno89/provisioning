@@ -8,9 +8,17 @@ export const PRESENCE_RENEW = 'presence:renew';
 export const PRESENCE_TOKEN = 'presence:token';
 export const PROJECT_PEOPLE_CHANGED = 'project-people:changed';
 
-export function hearAlso(heard: Record<string, () => void>, event: string, handler: () => void): void {
+export type Heard = (said?: unknown) => void;
+
+export function hearAlso(heard: Record<string, Heard>, event: string, handler: Heard): void {
   const before = heard[event];
-  heard[event] = before ? () => { before(); handler(); } : handler;
+  heard[event] = before ? (said) => { before(said); handler(said); } : handler;
+}
+
+export function peopleNamed(said: unknown): string[] | undefined {
+  const people = typeof said === 'object' && said !== null ? (said as { people?: unknown }).people : undefined;
+  if (!Array.isArray(people) || !people.every((person) => typeof person === 'string' && person !== '')) return undefined;
+  return people as string[];
 }
 
 export interface Reach {

@@ -1,3 +1,5 @@
+import { linearPattern, PATTERN_DIALECT, type LinearPattern } from '@koala/engine-core/linear-patterns';
+
 export type ExprValue = string | number | boolean | null | undefined | unknown[] | Record<string, unknown>;
 
 type Token =
@@ -125,11 +127,13 @@ function callFunction(name: string, args: unknown[]): unknown {
   if (name === 'endsWith') return typeof first === 'string' && first.endsWith(String(second));
   if (name === 'matches') {
     if (typeof first !== 'string') return false;
+    let pattern: LinearPattern;
     try {
-      return new RegExp(String(second)).test(first);
+      pattern = linearPattern(String(second));
     } catch {
-      throw new ExprError(`matches() was given an invalid pattern: ${String(second)}`);
+      throw new ExprError(`matches() was given a pattern it cannot run (${PATTERN_DIALECT}): ${String(second)}`);
     }
+    return pattern.test(first);
   }
 
   throw new ExprError(`no function named "${name}"`);

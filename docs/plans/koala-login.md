@@ -631,6 +631,11 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   `instances/testing/root-sign-in-behaviour.ts` (`:650-796` extended): a collaborator's run token carries their claims; a
   stranger's and a signed-out collaborator's are refused; the owner's is unchanged. Live: `collaborators-live` checks the run
   token's subject through the run's record.
+- Built (`eb6cbec41`). Its live check cannot hold as written: a channel run never mints a run token. Refs on
+  `RunTokens.bearerFor` and `RunTokens.bearerForRun` (2026-12-20) find one caller outside tests, the checks API
+  (`worker-engine.ts:490`), so only a check's run carries its bearer today, and no step below has a collaborator's run call the
+  Koala with one. The live proof moves to the first step that does; until one is planned (a machine agent working a
+  collaborator's run through Koala's tools is the likely one), the contract suite is the proof.
 
 **2. A widening reaches the Koala at once.**
 - Changes: `engine-host/temporal/stream-worker.ts:47-49` (people named), `instances/lib/instance-watch.ts:9`, `index.ts:191`,
@@ -643,6 +648,22 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
     sign-in (`root-sign-in-behaviour.ts`);
   - `machines/wiring/project-rooms.integration.test.ts` extended: the socket hears B's room;
   - live: `collaborators-live` adds a second project while signed in and sees it without signing in again.
+- Built on `login/2-widening`. Root names the people to the Koala with `project-people:changed`; the Koala renews each one's
+  held sessions through `RootSignIn.renew` (the refresh grant `fresh` already used, now also asked before the token runs out),
+  ends a session root no longer lets in, keeps one on its last claims while root cannot answer, moves the session's sockets
+  into the rooms the new claims give and tells them `session:changed`.
+  - One renewal per session at a time, in every process: a renewal claims the session in Mongo by the refresh token it
+    holds, and a request or root's word that loses reads the winner's renewal instead of spending a used token (which made
+    root end the grant). A holder that dies mid-renewal leaves its claim; that session keeps its claims, never renewed, until
+    the person signs in again. Nothing frees the claim yet: no clock may, and the backend keeps no record of its live
+    processes.
+  - A message from root this Koala cannot read shows root as refused under Needs attention. A renewal root could not answer
+    leaves the person on the claims they had, root shown down, and is asked again the moment root answers; one the sessions'
+    store could not read shows Mongo down and is asked again when Mongo answers. The browser asks who is signed in through
+    the shared backoff, and a refusal shows the page's "could not tell who is signed in" notice with Try again.
+  - Open: the flow map cannot show join-project's new ending: the map stops at the injected `ProjectPeopleDeps.changed`, so
+    it never reaches root's tell, the renewal or the socket. The ending is not in `tests/coupling/flows.json` until the map
+    follows injected calls.
 
 **3. Project roles and permissions** (the owner's user management; it carries collaborators step 3).
 - Changes:

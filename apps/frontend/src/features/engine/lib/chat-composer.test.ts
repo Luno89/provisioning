@@ -1,22 +1,42 @@
 import { describe, it, expect } from 'vitest'
-import { channelPlaceholder, composerModelLabel, packOption, sendKind, type SendSituation } from './chat-composer'
+import { channelPlaceholder, chatProjectOf, composerModelLabel, packOption, sendKind, type SendSituation } from './chat-composer'
 
 const situation = (over: Partial<SendSituation> = {}): SendSituation => ({
   text: 'hello',
   attachments: 0,
   streaming: false,
   uploading: false,
+  held: false,
   channel: false,
   conversationId: 'c1',
   toKoala: false,
   ...over,
 })
 
+describe('chatProjectOf', () => {
+  it('knows the project by its name once the projects are read', () => {
+    expect(chatProjectOf('p1', { name: 'Shop' }, { pending: false })).toEqual({ id: 'p1', state: 'known', name: 'Shop' })
+  })
+
+  it('is loading while the projects are read', () => {
+    expect(chatProjectOf('p1', undefined, { pending: true })).toEqual({ id: 'p1', state: 'loading' })
+  })
+
+  it('says why when the projects could not be read', () => {
+    expect(chatProjectOf('p1', undefined, { pending: false, failed: 'Mongo is down.' })).toEqual({ id: 'p1', state: 'unreadable', why: 'Mongo is down.' })
+  })
+
+  it('says so when the project is not among the person\'s projects', () => {
+    expect(chatProjectOf('p1', undefined, { pending: false })).toEqual({ id: 'p1', state: 'unreadable', why: 'it is not among your projects' })
+  })
+})
+
 describe('sendKind', () => {
-  it('sends nothing without text or attachments, while streaming or while uploading', () => {
+  it('sends nothing without text or attachments, while streaming, while uploading or while attachments are held', () => {
     expect(sendKind(situation({ text: '' }))).toBe('none')
     expect(sendKind(situation({ streaming: true }))).toBe('none')
     expect(sendKind(situation({ uploading: true }))).toBe('none')
+    expect(sendKind(situation({ held: true }))).toBe('none')
   })
 
   it('sends attachments alone', () => {

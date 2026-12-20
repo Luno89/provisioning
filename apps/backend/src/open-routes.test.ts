@@ -20,7 +20,7 @@ async function guarded(role: 'root' | 'instance', method: string, path: string) 
   const sessions = new BrowserSessions({ store: db.platform, secret: 'k', securedFor: () => false });
   const auth = createAuth({
     db, publicUrl: 'http://localhost:3001', role, open: openRoutesOf(role),
-    throughRoot: { sessions, signIn: { fresh: () => { throw new Error('no one is signed in here'); }, end: () => { throw new Error('no one is signed in here'); } } },
+    throughRoot: { sessions, signIn: { due: () => { throw new Error('no one is signed in here'); }, renew: () => { throw new Error('no one is signed in here'); }, end: () => { throw new Error('no one is signed in here'); } } },
     ...(role === 'root' ? { revocations: new AccessRevocations(), peopleChanged: () => undefined } : {}),
   });
   return guardedBy(auth.requireAuth, req);
