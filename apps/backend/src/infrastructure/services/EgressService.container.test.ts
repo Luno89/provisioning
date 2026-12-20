@@ -8,7 +8,7 @@ import { emptiedEachTime, testDatabase } from '../../platform/lib/test-database.
 import { egressBehaviour } from '../testing/egress-behaviour.js';
 import { privateCluster, type PrivateCluster } from '../testing/private-cluster.js';
 import { ClusterAccess } from './ClusterAccess.js';
-import { untilRolledOut } from '../testing/rolled-out.js';
+import { untilListed, untilRolledOut } from '../testing/rolled-out.js';
 import { EgressProxyService, PROXY_NAMESPACE } from './EgressProxyService.js';
 import { EgressService } from './EgressService.js';
 import { KUBE_TOOLS } from '@koala/provision';
@@ -64,7 +64,7 @@ describe('the egress proxy on a real cluster', () => {
     expect(now).not.toContain('example.com');
   });
 
-  it('a grant written while squid has not begun accepting waits for squid, and leaves it running with the grant in force', async () => {
+  it('a squid that has not begun accepting is not ready, and a grant written meanwhile waits for squid, leaving it running with the grant in force', async () => {
     const db = await testDatabase();
     const access = new ClusterAccess({ clusters: db.infrastructure, here: { koalaMachineId: 'home', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-egress-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account });
     const egress = new EgressService({ store: db.infrastructure, proxy: new EgressProxyService({ kube: access, secret: 'egress-test-secret' }), log: () => undefined });
@@ -72,13 +72,20 @@ describe('the egress proxy on a real cluster', () => {
       { op: 'replace', path: '/spec/strategy', value: { type: 'Recreate' } },
       { op: 'replace', path: '/spec/template/spec/containers/0/command', value: ['sh', '-c', 'mkfifo /tmp/held && read go < /tmp/held && exec squid -N -d 1 -f /etc/squid/squid.conf'] },
     ]));
-    await untilRolledOut(k3s.cluster, PROXY_NAMESPACE, 'deployment/egress-proxy', k3s.ending);
+    type Pod = { metadata?: { deletionTimestamp?: string }; status?: { conditions?: { type: string; status: string }[]; containerStatuses?: { name: string; state?: Record<string, unknown> }[] } };
+    const held = await untilListed(k3s.cluster, 'the held squid to be running', [{ kind: 'Pod', path: `/api/v1/namespaces/${PROXY_NAMESPACE}/pods` }], (listed) => {
+      const pods = listed.items as Pod[];
+      const running = pods.length === 1 && pods.every((pod) => !pod.metadata?.deletionTimestamp && pod.status?.containerStatuses?.some((status) => status.name === 'squid' && status.state !== undefined && 'running' in status.state));
+      return running ? { done: pods[0] } : { waiting: 'the held squid is not running alone yet' };
+    }, k3s.ending);
+    expect(held?.status?.conditions?.find((condition) => condition.type === 'Ready')?.status).toBe('False');
     await db.infrastructure.saveEgressRequest({ id: 'r3', ownerId: 'owner', agentSlug: 'executor', host: 'example.net', why: 'docs', status: 'requested', createdAt: 'x', updatedAt: 'x' });
 
     const allowing = egress.allow('owner', 'r3');
     await admin('exec', '-n', PROXY_NAMESPACE, 'deploy/egress-proxy', '-c', 'squid', '--', 'sh', '-c', 'until grep -q example.net /etc/squid/grants/acls.conf; do sleep 0.1; done; echo go > /tmp/held');
 
     expect(await allowing).toMatchObject({ ok: true });
+    await untilRolledOut(k3s.cluster, PROXY_NAMESPACE, 'deployment/egress-proxy', k3s.ending);
     const squid = JSON.parse(await admin('get', 'pods', '-n', PROXY_NAMESPACE, '-l', 'app=egress-proxy', '-o', 'json')) as { items: { status: { containerStatuses: { name: string; restartCount: number; state: Record<string, unknown> }[] } }[] };
     expect(squid.items.map((pod) => pod.status.containerStatuses.map(({ name, restartCount, state }) => ({ name, restartCount, running: 'running' in state })))).toEqual([[{ name: 'squid', restartCount: 0, running: true }]]);
     expect(await admin('exec', '-n', PROXY_NAMESPACE, 'deploy/egress-proxy', '-c', 'squid', '--', 'cat', '/etc/squid/grants/acls.conf')).toContain('example.net');
