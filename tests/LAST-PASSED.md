@@ -7,7 +7,7 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `app-sign-in-live` | 2026-12-03 05:14 | 2026-11-09 16:12 |
 | `browser-live` | 2026-12-18 01:04 | 2026-11-24 18:09 |
 | `checks-live` | 2026-12-18 01:21 | 2026-12-16 10:05 |
-| `collaborators-live` | 2026-12-19 20:49 | 2026-12-20 12:28 |
+| `collaborators-live` | 2026-12-19 20:49 | 2026-12-20 12:47 |
 | `files-live` | 2026-11-08 21:59 | 2026-12-03 12:37 |
 | `gpu-live` | 2026-12-03 05:18 | 2026-11-14 02:44 |
 | `hardening-live` | 2026-12-18 01:42 | 2026-12-03 13:04 |
