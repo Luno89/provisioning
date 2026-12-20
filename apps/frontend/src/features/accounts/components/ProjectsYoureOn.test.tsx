@@ -6,6 +6,7 @@ import * as accountsApi from '../api'
 import { INSTANCE_GO_URL } from '../../instances'
 import { PROJECT_PEOPLE_CHANGED } from '../../projects'
 import { socketHandlers as handlers } from '../../../test/socket-events'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
 
@@ -65,9 +66,9 @@ describe('Projects you\'re on, at root', () => {
     await vi.waitFor(() => expect(screen.queryByRole('link', { name: 'Open Shop' })).toBeNull())
   })
 
-  it('says why the list could not be read', async () => {
-    vi.mocked(accountsApi.listProjectsOn).mockRejectedValue(Object.assign(new Error('x'), { isAxiosError: true, response: { status: 503, data: { error: 'Mongo is down' } } }))
+  it('says why the list could not be read, and lists the projects once Try again reads them', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockRejectedValueOnce(Object.assign(new Error('x'), { isAxiosError: true, response: { status: 503, data: { error: 'Mongo is down' } } })).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }] })
     renderList()
-    expect((await screen.findByRole('alert')).textContent).toBe('The projects you are on could not be read: Mongo is down')
+    await saysItCouldNotRead('list of the projects you are on', 'Mongo is down', () => screen.findByRole('link', { name: 'Open Shop' }))
   })
 })

@@ -1,5 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { heardChange, useSocketEvent } from '../../platform'
 import { PROJECT_PEOPLE_CHANGED } from '../../projects'
 import { joinKeys, listProjectsOn } from '../api'
@@ -12,7 +13,8 @@ export function ProjectsYoureOn({ refused = false }: { refused?: boolean }) {
   const projects = useQuery({ queryKey: joinKeys.projectsOn(), queryFn: listProjectsOn })
   useSocketEvent(PROJECT_PEOPLE_CHANGED, () => heardChange(client, { queryKey: joinKeys.projectsOn() }))
   const turnedAway = refused && <p role="status" className="text-sm text-amber-300">That Koala did not let you in: you are not on any of its projects.</p>
-  if (projects.isError) return <>{turnedAway}<p role="alert" className="text-xs text-rose-300">The projects you are on could not be read: {errorMessage(projects.error)}</p></>
+  const unread = unreadOf({ 'list of the projects you are on': projects })
+  if (unread) return <>{turnedAway}<ReadFailed unread={unread} /></>
   if (!projects.data || projects.data.projects.length === 0) return turnedAway || null
   return (
     <section className="space-y-2" data-testid="projects-on">
