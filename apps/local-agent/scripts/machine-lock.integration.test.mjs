@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
-import { machineLock, resolveFrom } from './machine-lock.mjs';
+import { machineLock, machineManifest, resolveFrom } from './machine-lock.mjs';
+import { provenInstallable } from './machine-install.mjs';
 
 const run = promisify(execFile);
 const BUNDLER = fileURLToPath(new URL('./bundle-machine.mjs', import.meta.url));
@@ -77,6 +78,40 @@ describe('the machine agent\'s lockfile, from the repository\'s own', () => {
   });
 });
 
+describe('the machine agent\'s package.json, from the repository\'s own', () => {
+  const lock = machineLock({
+    ...repoLock,
+    packages: { ...repoLock.packages, 'node_modules/@scope/kit': at('1.0.0'), 'apps/agent': { ...repoLock.packages['apps/agent'], dependencies: { ...repoLock.packages['apps/agent'].dependencies, '@scope/kit': '^1' } } },
+  }, 'apps/agent', ['worker', 'sdk', 'tool', '@scope/kit'], OWN);
+  const manifest = (overrides, declared = {}) => machineManifest({ name: 'repo', dependencies: declared, overrides }, lock, { ...OWN, private: true });
+
+  it('carries the repository\'s overrides of the packages the machine installs, and no others', () => {
+    expect(manifest({ 'long@^5': '~5.3.2', zod: '3.25.0', '@scope/kit@^1': '~1.0.0', 'unused@^9': '~9.9.9', '@scope/other': '1.0.0', 'never@^1': '1.0.0' })).toEqual({
+      name: 'koala-machine', version: '1.0.0', engines: { node: '>=20' }, private: true,
+      dependencies: { '@scope/kit': '1.0.0', sdk: '1.8.0', tool: '2.0.0', worker: '1.2.0' },
+      overrides: { 'long@^5': '~5.3.2', zod: '3.25.0', '@scope/kit@^1': '~1.0.0' },
+    });
+  });
+
+  it('has no overrides when none of the repository\'s reach what the machine installs', () => {
+    expect(manifest({ 'unused@^9': '~9.9.9' })).not.toHaveProperty('overrides');
+    expect(manifest(undefined)).not.toHaveProperty('overrides');
+  });
+
+  it('writes an override that names the repository\'s own declaration as the version it declares, since the machine declares other things', () => {
+    expect(manifest({ 'long@^5': '$long' }, { long: '^5.3.0' }).overrides).toEqual({ 'long@^5': '^5.3.0' });
+    expect(() => manifest({ 'long@^5': '$long' })).toThrow(/the override long@\^5 names \$long, which the repository's package\.json does not declare/);
+  });
+
+  it('refuses an override the machine could not install from the registry, and one nested past a version', () => {
+    expect(() => manifest({ long: 'file:./vendor/long' })).toThrow(/the override long is file:\.\/vendor\/long, which is not a version from the registry, so the machine agent cannot install it/);
+    expect(() => manifest({ 'long@^5': '$long' }, { long: 'file:./vendor/long' })).toThrow(/the override long@\^5 is file:\.\/vendor\/long/);
+    expect(() => manifest({ long: 'github:someone/long' })).toThrow(/the override long is github:someone\/long/);
+    expect(manifest({ long: 'npm:@scope/long@^5' }).overrides).toEqual({ long: 'npm:@scope/long@^5' });
+    expect(() => manifest({ worker: { long: '5.3.2' } })).toThrow(/the override worker nests overrides, which the machine agent's package\.json does not carry/);
+  });
+});
+
 describe('the machine agent\'s bundle', () => {
   it('carries no Temporal package of its own, so the engine worker and the agent load each one once, from what the machine installs', async () => {
     const work = mkdtempSync(path.join(os.tmpdir(), 'machine-bundle-'));
@@ -88,6 +123,30 @@ describe('the machine agent\'s bundle', () => {
       const installed = Object.keys(JSON.parse(readFileSync(path.join(work, 'machine', 'package.json'), 'utf8')).dependencies);
       const imported = [...new Set([...agent.matchAll(/from "(@temporalio\/[\w-]+)"/g)].map((found) => found[1]))];
       expect(imported.filter((name) => !installed.includes(name))).toEqual([]);
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it('installs with npm ci from its own lockfile alone, as the machine installs it, with nothing to resolve from the registry', async () => {
+    const work = mkdtempSync(path.join(os.tmpdir(), 'machine-bundle-'));
+    try {
+      await run(process.execPath, [BUNDLER, work], { cwd: path.dirname(BUNDLER) });
+      const installed = await run('npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--dry-run', '--offline', '--cache', path.join(work, 'empty-cache')], { cwd: path.join(work, 'machine') })
+        .then(() => 'installed', (failed) => failed.stderr);
+      expect(installed).toBe('installed');
+    } finally {
+      rmSync(work, { recursive: true, force: true });
+    }
+  });
+
+  it('is refused when built, saying why, if npm ci would refuse its package.json against its lockfile', async () => {
+    const work = mkdtempSync(path.join(os.tmpdir(), 'machine-bundle-'));
+    try {
+      writeFileSync(path.join(work, 'package.json'), `${JSON.stringify({ name: 'koala-machine', version: '1.0.0', dependencies: { long: '5.3.2' } })}\n`);
+      writeFileSync(path.join(work, 'package-lock.json'), `${JSON.stringify({ name: 'koala-machine', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'koala-machine', version: '1.0.0' } } })}\n`);
+      await expect(provenInstallable(work)).rejects.toThrow(/^the machine agent's bundle would not install with npm ci from its own lockfile: .*long/s);
+      expect(readdirSync(work).sort()).toEqual(['package-lock.json', 'package.json']);
     } finally {
       rmSync(work, { recursive: true, force: true });
     }

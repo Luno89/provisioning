@@ -29,6 +29,36 @@ function edgesOf(entry) {
 
 const sorted = (record) => Object.fromEntries(Object.entries(record).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
+const DECLARED = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+
+const overriddenName = (key) => {
+  const at = key.indexOf('@', key.startsWith('@') ? 1 : 0);
+  return at === -1 ? key : key.slice(0, at);
+};
+
+const fromRegistry = (spec) => !/[:/]/.test(spec) || /^npm:(@[^/@:]+\/)?[^/@:]+(@[^/:]*)?$/.test(spec);
+
+function carried(rootManifest, key, value) {
+  if (typeof value !== 'string') throw new Error(`the override ${key} nests overrides, which the machine agent's package.json does not carry`);
+  let spec = value;
+  if (spec.startsWith('$')) {
+    const named = spec.slice(1);
+    const declared = DECLARED.map((field) => rootManifest[field]?.[named]).find((one) => one !== undefined);
+    if (declared === undefined) throw new Error(`the override ${key} names ${spec}, which the repository's package.json does not declare`);
+    spec = declared;
+  }
+  if (!fromRegistry(spec)) throw new Error(`the override ${key} is ${spec}, which is not a version from the registry, so the machine agent cannot install it`);
+  return spec;
+}
+
+export function machineManifest(rootManifest, lock, own) {
+  const installed = new Set(Object.keys(lock.packages).filter(Boolean).map((location) => location.slice(location.lastIndexOf('node_modules/') + 'node_modules/'.length)));
+  const overrides = Object.fromEntries(Object.entries(rootManifest.overrides ?? {})
+    .filter(([key]) => installed.has(overriddenName(key)))
+    .map(([key, value]) => [key, carried(rootManifest, key, value)]));
+  return { ...own, dependencies: lock.packages[''].dependencies, ...(Object.keys(overrides).length > 0 ? { overrides } : {}) };
+}
+
 export function machineLock(repoLock, workspace, runtime, own) {
   const packages = repoLock.packages ?? {};
   const required = new Set();

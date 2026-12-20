@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { beforeOf, lineOfRange, linesOverridesReach, newestBefore, overridesTaking, updatePlan, withoutLockedCopies, type LockedCopy, type Lockfile } from '../tests/lib/deps-update.js';
 
@@ -81,4 +82,13 @@ const plan = updatePlan(named, declared, before);
 if (plan.forget.length > 0) writeFileSync(LOCK, `${JSON.stringify(withoutLockedCopies(lockfile(), plan.forget), null, 2)}\n`);
 for (const run of plan.runs) npm(run);
 npm(['ls', '--all']);
+for (const script of plan.builds) {
+  const out = mkdtempSync(join(tmpdir(), 'deps-update-build-'));
+  try {
+    const built = spawnSync(process.execPath, [join(REPO, script), out], { cwd: REPO, stdio: ['ignore', 'ignore', 'inherit'] });
+    if (built.status !== 0) throw new Error(`${script} does not build from the updated lockfile: it ended with ${built.status}`);
+  } finally {
+    rmSync(out, { recursive: true, force: true });
+  }
+}
 console.log('done: review `git diff package.json package-lock.json`, then run the unit suites');

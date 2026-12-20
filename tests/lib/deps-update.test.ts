@@ -18,9 +18,10 @@ describe('the day deps:update takes releases up to', () => {
 
   it('is handed to npm itself, so nothing npm resolves for a named package is newer either', () => {
     const before = '--before=2026-12-05T12:00:00.000Z';
-    expect(updatePlan([], new Set(), twoWeeksAgo)).toEqual({ forget: [], runs: [['update', before], ['ci']] });
-    expect(updatePlan(['ws', 'qs'], new Set(), twoWeeksAgo)).toEqual({ forget: [], runs: [['update', 'ws', 'qs', before], ['ci']] });
-    expect(updatePlan(['mailauth'], new Set(['mailauth']), twoWeeksAgo)).toEqual({ forget: ['mailauth'], runs: [['install', before], ['ci']] });
+    const builds = ['apps/local-agent/scripts/bundle-machine.mjs'];
+    expect(updatePlan([], new Set(), twoWeeksAgo)).toEqual({ forget: [], runs: [['update', before], ['ci']], builds });
+    expect(updatePlan(['ws', 'qs'], new Set(), twoWeeksAgo)).toEqual({ forget: [], runs: [['update', 'ws', 'qs', before], ['ci']], builds });
+    expect(updatePlan(['mailauth'], new Set(['mailauth']), twoWeeksAgo)).toEqual({ forget: ['mailauth'], runs: [['install', before], ['ci']], builds });
   });
 
   it('places a package a workspace names anew from its manifest, and moves an override-only package with npm update, which applies a changed override', () => {
@@ -33,6 +34,11 @@ describe('the day deps:update takes releases up to', () => {
 
   it('ends by installing the lockfile it made from nothing, so what is judged is that lockfile and not what an incremental install left on disk', () => {
     expect(updatePlan(['vite'], new Set(['vite']), twoWeeksAgo).runs.at(-1)).toEqual(['ci']);
+  });
+
+  it('then builds the machine agent\'s bundle from that lockfile, which refuses a bundle npm ci on a machine would refuse, since an override changes what the machine installs too', () => {
+    expect(updatePlan([], new Set(), twoWeeksAgo).builds).toEqual(['apps/local-agent/scripts/bundle-machine.mjs']);
+    expect(updatePlan(['ws'], new Set(), twoWeeksAgo).builds).toEqual(['apps/local-agent/scripts/bundle-machine.mjs']);
   });
 });
 
