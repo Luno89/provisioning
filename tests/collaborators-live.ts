@@ -229,7 +229,7 @@ async function main(): Promise<void> {
         assert.deepEqual(scripted.misses(), [], 'the scripted model had no answer for some of what Koala asked');
         nothingWentWrong(mine, 'asking Koala');
         nothingWentWrong(pages().owners, 'watching the collaborator\'s run');
-        console.log(`  ${NOTES} went with the question, the scripted model answered ${scripted.answered().length} requests, and both pages show the answer`);
+        console.log(`  ${NOTES} went with the question, the scripted model answered ${scripted.answered().length} requests and played the memory keeper ${scripted.keeperTurns()} times, and both pages show the answer`);
       } finally {
         const restored = await asOwner('/api/models/default', { method: 'PUT', body: { modelId: defaultBefore } });
         if (restored.status !== 200) console.log(`  the owner's default model could not be put back to ${defaultBefore}: ${restored.body}`);
