@@ -15,15 +15,12 @@ import { projectsOf } from '../../../test/backend/projects'
 import { mountEngine } from '../../../test/backend/engine'
 import { asItOpens, openPage } from '../../../test/backend/hooks'
 import { machinesOf } from '../../../test/backend/machines'
-import { mountModels } from '../../../test/backend/models'
-import { localAgentsRouter } from '../../../../../backend/src/machines/routes/local-agents'
+import { mountModelPicker } from '../../../test/backend/models'
 
 const backend = await startBackend(async (site) => {
   await projectsOf(site)
   mountEngine(site)
-  const side = await machinesOf(site)
-  mountModels(site, side)
-  site.api.use('/mesh/local-agents', localAgentsRouter({ machines: side.machines }))
+  await mountModelPicker(site, await machinesOf(site))
 })
 const owner = await backend.signIn()
 useShellStore.getState().setUser(owner)
