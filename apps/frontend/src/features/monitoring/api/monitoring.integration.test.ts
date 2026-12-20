@@ -17,6 +17,7 @@ import { TemporalBridge } from '../../../../../backend/src/infrastructure/servic
 import { PoisoningService } from '../../../../../backend/src/engine/services/PoisoningService'
 import { labelValue } from '../../../../../backend/src/engine-host/sandboxes/workspace'
 import { decryptValue } from '../../../../../backend/src/platform/lib/crypto'
+import { COLLABORATOR_ROLE } from '../../../../../backend/src/platform/lib/permissions'
 import type { WorkFailure as BackendWorkFailure } from '../../../../../backend/src/infrastructure/lib/work-failures'
 import type { ClusterContents as BackendClusterContents } from '../../../../../backend/src/infrastructure/services/ClusterContentsService'
 import type { AppHealthView as BackendAppHealth, ClusterHealthView as BackendClusterHealth, HistoryState as BackendHistoryState, KoalaView as BackendKoalaView, Overview as BackendMonitoringOverview } from '../../../../../backend/src/monitoring/services/MonitoringService'
@@ -91,7 +92,7 @@ describe('Infrastructure, with a machine that is stopped and no cluster that ans
   it('reads which of the person\'s projects are bound to a MinIO app Koala no longer deploys', async () => {
     expect((await getInfrastructure()).boundToWithdrawn).toEqual([])
     await backend.db.infrastructure.saveDeploymentInfo({ id: 'minio-1', name: 'files', appType: 'minio', clusterId: 'machine-desk', strategy: 'native', status: 'running', ownerId: owner.id })
-    await backend.db.projects.saveProject({ id: 'shop', name: 'Shop', ownerId: owner.id, appType: 'gitapp', needs: [{ service: 'files' }], createdAt: new Date().toISOString() } as never)
+    await backend.db.projects.saveProject({ id: 'shop', name: 'Shop', ownerId: owner.id, appType: 'gitapp', needs: [{ service: 'files' }], roles: [COLLABORATOR_ROLE], createdAt: new Date().toISOString() })
     expect((await getInfrastructure()).boundToWithdrawn).toEqual([{ projectId: 'shop', projectName: 'Shop', appId: 'minio-1', appName: 'files', reason: 'Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused' }])
     await backend.db.infrastructure.deleteDeployment('minio-1')
     expect((await getInfrastructure()).boundToWithdrawn).toEqual([])
