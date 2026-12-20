@@ -7,25 +7,25 @@ import type { RunGrant } from '../lib/run-grants.js';
 
 const DATA_KEY = 'run-tokens-test-key';
 
-interface Issued { runId: string; space?: string | undefined; refresh: string; live: boolean }
+interface Issued { runId: string; personId: string; space?: string | undefined; refresh: string; live: boolean }
 
 function rootOf(now: () => number) {
   const issued: Issued[] = [];
   let next = 0;
-  const give = (runId: string, space: string | undefined) => {
+  const give = (runId: string, personId: string, space: string | undefined) => {
     const n = ++next;
-    issued.push({ runId, space, refresh: `refresh-${n}`, live: true });
+    issued.push({ runId, personId, space, refresh: `refresh-${n}`, live: true });
     return { accessToken: `access-${n}`, refreshToken: `refresh-${n}`, expiresAt: now() + 300_000 };
   };
   const root: RunTokenRoot = {
-    async runToken(runId, space) {
-      return give(runId, space);
+    async runToken(runId, personId, space) {
+      return give(runId, personId, space);
     },
     async renewRunToken(refreshToken) {
       const held = issued.find((one) => one.refresh === refreshToken);
       if (!held?.live) throw new Error('root renewed no run token: grant request is invalid');
       held.live = false;
-      return give(held.runId, held.space);
+      return give(held.runId, held.personId, held.space);
     },
     async endRunToken(refreshToken) {
       const held = issued.find((one) => one.refresh === refreshToken);
@@ -63,7 +63,7 @@ export function runTokensBehaviour(database: () => Promise<Pick<Database, 'engin
       expect(first).toBe('access-1');
       expect(again).toBe('access-1');
       expect(await tokens.bearerFor('g1')).toBe('access-1');
-      expect(root.issued).toEqual([{ runId: 'run-g1', space: undefined, refresh: 'refresh-1', live: true }]);
+      expect(root.issued).toEqual([{ runId: 'run-g1', personId: 'owner', space: undefined, refresh: 'refresh-1', live: true }]);
 
       pass(290_000);
       expect(await tokens.bearerFor('g1')).toBe('access-2');
@@ -80,12 +80,24 @@ export function runTokensBehaviour(database: () => Promise<Pick<Database, 'engin
       await db.engine.saveRunGrant(grant('inside', { personId: 'space-b', principal: { kind: 'person', id: 'space-b', claims: [{ role: 'person' }, { role: 'space-of', person: 'owner' }] } }));
       expect(await tokens.bearerFor('check', 'space-a')).not.toBe(await tokens.bearerFor('check'));
       await tokens.bearerFor('inside');
-      expect(root.issued.map(({ runId, space }) => ({ runId, space }))).toEqual([
-        { runId: 'run-check', space: 'space-a' },
-        { runId: 'run-check', space: undefined },
-        { runId: 'run-inside', space: 'space-b' },
+      expect(root.issued.map(({ runId, personId, space }) => ({ runId, personId, space }))).toEqual([
+        { runId: 'run-check', personId: 'owner', space: 'space-a' },
+        { runId: 'run-check', personId: 'owner', space: undefined },
+        { runId: 'run-inside', personId: 'owner', space: 'space-b' },
       ]);
       await expect(tokens.bearerFor('inside', 'space-c')).rejects.toThrow(/acts as space space-b, not space-c/);
+    });
+
+    it('asks root for a token of the person who asked for the run, not of the Koala\'s owner, through every renewal', async () => {
+      const { db, root, tokens, pass } = await keeper();
+      await db.engine.saveRunGrant(grant('theirs', { personId: 'collaborator', principal: { kind: 'person', id: 'collaborator', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] }, scope: { projectId: 'p1' } }));
+      await tokens.bearerFor('theirs');
+      pass(290_000);
+      await tokens.bearerFor('theirs');
+      expect(root.issued.map(({ runId, personId }) => ({ runId, personId }))).toEqual([
+        { runId: 'run-theirs', personId: 'collaborator' },
+        { runId: 'run-theirs', personId: 'collaborator' },
+      ]);
     });
 
     it('finds a run\'s grant by the run, for work that knows only the run it belongs to', async () => {
@@ -111,7 +123,7 @@ export function runTokensBehaviour(database: () => Promise<Pick<Database, 'engin
       await db.engine.saveRunGrant(grant('g1'));
       const ending = new RunTokens({
         store: db.engine,
-        root: { ...root.root, runToken: async (runId, space) => { const got = await root.root.runToken(runId, space); await db.engine.saveRunGrant(grant('g1', { state: 'ended' })); return got; } },
+        root: { ...root.root, runToken: async (runId, personId, space) => { const got = await root.root.runToken(runId, personId, space); await db.engine.saveRunGrant(grant('g1', { state: 'ended' })); return got; } },
         dataKey: DATA_KEY, holder: 'worker-1', log: () => undefined, refusals,
       });
       await expect(ending.bearerFor('g1')).rejects.toThrow(/ended while its token was got/);

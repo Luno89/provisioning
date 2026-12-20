@@ -158,15 +158,17 @@ export class RootProvider {
     if (space !== undefined && (typeof space !== 'string' || !space)) throw new errors.CustomOIDCProviderError('invalid_request', 'name the check space as koala_space, or leave it out');
     const kind = kindOf(client);
     const accountId = String(params.subject_token ?? '');
-    if (!accountId || kind.owner !== accountId) throw new errors.CustomOIDCProviderError('invalid_grant', 'an instance asks run tokens only for its owner');
+    if (!accountId) throw new errors.CustomOIDCProviderError('invalid_request', 'name the person the run acts for as subject_token');
+    const projects = await this.projectsAt(client, accountId);
+    if (kind.kind !== 'instance' || (kind.owner !== accountId && projects.length === 0)) throw new errors.CustomOIDCProviderError('invalid_grant', `${accountId} is on nothing of this Koala, so no run acts for them`);
     const user = await this.store.accounts.getUserById(accountId);
     if (!user || user.removal) throw new errors.CustomOIDCProviderError('invalid_grant', 'that account is not there');
-    if (!(await this.liveSignIn(accountId, client.clientId))) throw new errors.CustomOIDCProviderError('invalid_grant', 'its owner is not signed in to this Koala: they sign in again, and their runs can act for them');
+    if (!(await this.liveSignIn(accountId, client.clientId))) throw new errors.CustomOIDCProviderError('invalid_grant', `${accountId} is not signed in to this Koala: they sign in again, and their runs can act for them`);
 
     const grant = new this.provider.Grant({ accountId, clientId: client.clientId });
     grant.addResourceScope(resource, RUN_SCOPE);
     const grantId = await grant.save();
-    await this.store.instances.oidcUpsert('KoalaRun', grantId, { grantId, accountId, clientId: client.clientId, runId, ...(space ? { space } : {}), claims: claimsFor(user, kind) }, SESSION_SECONDS);
+    await this.store.instances.oidcUpsert('KoalaRun', grantId, { grantId, accountId, clientId: client.clientId, runId, ...(space ? { space } : {}), claims: claimsFor(user, kind, projects) }, SESSION_SECONDS);
 
     const at = new this.provider.AccessToken({ accountId, client, grantId, gty: 'token_exchange', scope: RUN_SCOPE });
     at.resourceServer = this.runServer(resource);
