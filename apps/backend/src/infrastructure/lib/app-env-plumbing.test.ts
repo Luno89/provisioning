@@ -42,11 +42,9 @@ describe('a setting reaching the container', () => {
     const env = buildAppEnv({
       ...base,
       gitappEnv: 'GITHUB_TOKEN=abc',
-      minioRootPassword: 'pw',
       verdaccioUpstream: 'https://registry.npmjs.org/',
     });
     expect(env.GITAPP_ENV).toBe('GITHUB_TOKEN=abc');
-    expect(env.MINIO_ROOT_PASSWORD).toBe('pw');
     expect(env.VERDACCIO_UPSTREAM).toBe('https://registry.npmjs.org/');
   });
 
@@ -63,6 +61,6 @@ describe('a setting reaching the container', () => {
   it('does not invent values for fields that were not set', () => {
     const env = buildAppEnv(base);
     expect(env.GITAPP_ENV).toBe('');
-    expect(env.MINIO_ROOT_PASSWORD).toBe('');
+    expect(env.VERDACCIO_UPSTREAM).toBe('');
   });
 });

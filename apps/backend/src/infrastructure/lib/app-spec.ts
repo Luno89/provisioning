@@ -1,6 +1,7 @@
 import { withBuiltIns } from '../../platform/lib/ownership.js';
 import { RADIANCE_VERSION, TABBYAPI_PINNED_TOOL_PARSERS, VLLM_VERSION } from './model-images.js';
 import { builtInSignInOf, type AppSignIn } from './sign-in-spec.js';
+import { withdrawnLabel } from './withdrawn-apps.js';
 
 export interface SpecPort {
   name: string;
@@ -197,22 +198,6 @@ function probeFor(probe: SpecProbe) {
     ...(probe.periodSeconds !== undefined ? { periodSeconds: probe.periodSeconds } : {}),
   };
 }
-
-export const MINIO_SPEC: AppSpec = {
-  id: 'minio',
-  image: 'pgsty/minio:RELEASE.2026-03-14T12-00-00Z',
-  args: ['server', '/data', '--console-address', ':9001'],
-  ports: [{ name: 's3', port: 9000 }, { name: 'console', port: 9001 }],
-  env: [
-    { name: 'MINIO_ROOT_USER', fromSecret: 'root_user', generate: 'username' },
-    { name: 'MINIO_ROOT_PASSWORD', fromSecret: 'root_password', generate: 'password' },
-  ],
-  volumes: [{ path: '/data', size: '100Gi' }],
-  liveness: { path: '/minio/health/live', port: 9000, initialDelaySeconds: 10, periodSeconds: 20 },
-  readiness: { path: '/minio/health/ready', port: 9000, initialDelaySeconds: 5, periodSeconds: 10 },
-  resources: { limits: { memory: '2Gi', cpu: '2000m' }, requests: { memory: '256Mi', cpu: '100m' } },
-  ingressPort: 9001,
-};
 
 export const JELLYFIN_SPEC: AppSpec = {
   id: 'jellyfin',
@@ -446,7 +431,6 @@ export interface AppCatalogueMeta {
 
 /** Display metadata, keyed by AppSpec id — kept separate from AppSpec itself since it describes the catalogue entry, not the deploy. */
 export const APP_CATALOGUE_META: Record<string, AppCatalogueMeta> = {
-  minio: { label: 'MinIO Object Storage', is: 'S3-compatible object storage', provides: ['object-storage', 'blob-storage', 'file-storage'] },
   jellyfin: { label: 'Jellyfin Media Server', is: 'a media server for video and music', provides: ['media'] },
   plex: { label: 'Plex Media Server', is: 'a media server for video and music', provides: ['media'] },
   navidrome: { label: 'Navidrome Music Server', is: 'a music streaming server', provides: ['media'] },
@@ -592,7 +576,7 @@ export interface StoredAppSpec {
 }
 
 export const BUILT_IN_SPECS: AppSpec[] = [
-  MINIO_SPEC, JELLYFIN_SPEC, PLEX_SPEC, NAVIDROME_SPEC, KAVITA_SPEC, IMMICH_SPEC,
+  JELLYFIN_SPEC, PLEX_SPEC, NAVIDROME_SPEC, KAVITA_SPEC, IMMICH_SPEC,
   HOMEASSISTANT_SPEC, PAPRA_SPEC, AUDIOBOOKSHELF_SPEC, MARIADB_SPEC, POSTGRES_SPEC,
   SEARXNG_SPEC, VERDACCIO_SPEC, CRAWL4AI_SPEC,
 ];
@@ -630,10 +614,12 @@ export function visibleAppSpecs(specs: readonly StoredAppSpec[], userId: string)
 export interface AppSpecSeedStore {
   getAppSpecs(): Promise<StoredAppSpec[]>;
   saveAppSpec(spec: StoredAppSpec): Promise<void>;
+  deleteAppSpec(id: string): Promise<void>;
 }
 
 export async function seedAppSpecs(store: AppSpecSeedStore): Promise<number> {
   const stored = await store.getAppSpecs();
+  for (const gone of stored.filter((s) => s.builtIn && withdrawnLabel(s.id))) await store.deleteAppSpec(gone.id);
   const pending = specsToSeed(stored);
   if (!pending.length) return 0;
   const now = new Date().toISOString();
@@ -711,14 +697,11 @@ export function appTypeFromName(name: string, knownIds: readonly string[]): stri
 export interface KnownAppSecrets {
   crawl4aiApiToken?: string | undefined;
   searxngSecretKey?: string | undefined;
-  minioRootUser?: string | undefined;
-  minioRootPassword?: string | undefined;
 }
 
 const RECORDED_SECRETS: Record<string, Record<string, keyof KnownAppSecrets>> = {
   crawl4ai: { api_token: 'crawl4aiApiToken' },
   searxng: { secret_key: 'searxngSecretKey' },
-  minio: { root_user: 'minioRootUser', root_password: 'minioRootPassword' },
 };
 
 export function specSecrets(

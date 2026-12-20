@@ -26,8 +26,10 @@ function deps(over: { attention?: Overview['attention']; broken?: BrokenWorkload
   signals.open.mockResolvedValue([{ id: 's1' } as never]);
   const memory = mock<InfrastructureViewDeps['memory']>();
   memory.getKeepingState.mockResolvedValue(undefined);
-  const all: InfrastructureViewDeps = { monitoring, contents, running, failures, memory, ...(over.dependencies ? { dependencies: { own: () => over.dependencies!.own, workers: async () => { const workers = over.dependencies!.workers; if (workers instanceof Error) throw workers; return workers; } } } : {}), ...(over.signals ? { signals } : {}) };
-  return { all, monitoring, contents, running, failures, signals, memory };
+  const withdrawn = mock<InfrastructureViewDeps['withdrawn']>();
+  withdrawn.boundOf.mockResolvedValue([]);
+  const all: InfrastructureViewDeps = { monitoring, contents, running, failures, memory, withdrawn, ...(over.dependencies ? { dependencies: { own: () => over.dependencies!.own, workers: async () => { const workers = over.dependencies!.workers; if (workers instanceof Error) throw workers; return workers; } } } : {}), ...(over.signals ? { signals } : {}) };
+  return { all, monitoring, contents, running, failures, signals, memory, withdrawn };
 }
 
 describe('waitingOnPerson', () => {
@@ -107,6 +109,15 @@ describe('InfrastructureViewService', () => {
     expect((await view.overview(viewer)).memoryKeepingDown).toEqual({ since: '2026-11-18T09:00:00.000Z', reason: 'Qdrant "vectors" is deployed but not answering: its pod is not ready' });
     expect((await view.overview({ id: 'person-2' } as Viewer)).memoryKeepingDown).toBeUndefined();
     expect(memory.getKeepingState).toHaveBeenCalledWith('person-2');
+  });
+
+  it('tells each person which of their projects are bound to a MinIO app Koala no longer deploys, and no one else', async () => {
+    const { all, withdrawn } = deps();
+    const shop = { projectId: 'p1', projectName: 'Shop', appId: 'd1', appName: 'files', reason: 'Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused' };
+    withdrawn.boundOf.mockImplementation(async (ownerId) => (ownerId === 'person-1' ? [shop] : []));
+    const view = new InfrastructureViewService(all);
+    expect((await view.overview(viewer)).boundToWithdrawn).toEqual([shop]);
+    expect((await view.overview({ id: 'person-2' } as Viewer)).boundToWithdrawn).toEqual([]);
   });
 
   it('tells whoever runs this Koala that sandboxes\' egress proxy still holds grants from before, and since when, until it is synced', async () => {

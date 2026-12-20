@@ -6,7 +6,7 @@ import type { RunningRecords, RunningWorkflow } from '../lib/running.js';
 import { WorkFailureService } from '../services/WorkFailureService.js';
 import { RunningService } from '../services/RunningService.js';
 import { ClusterContentsService, type KoalaPlace } from '../services/ClusterContentsService.js';
-import { InfrastructureViewService, type InfrastructureViewDeps } from '../services/InfrastructureViewService.js';
+import { InfrastructureViewService, withdrawnBindingsOf, type InfrastructureViewDeps } from '../services/InfrastructureViewService.js';
 import type { TemporalBridge } from '../services/TemporalBridge.js';
 import type { MonitoringService } from '../../monitoring/index.js';
 import type { GroveRunService } from '../../projects/index.js';
@@ -110,7 +110,7 @@ export function wireRunning(deps: RunningWiringDeps): { running: RunningService 
     koala: deps.koala,
   });
   tenant.use('/api/infrastructure', infrastructureRouter({
-    infrastructure: new InfrastructureViewService({ monitoring, contents: clusterContents, running, failures: workFailures, memory: db.memory, dependencies: deps.dependencies, signals: deps.signals, egress: deps.egress }),
+    infrastructure: new InfrastructureViewService({ monitoring, contents: clusterContents, running, failures: workFailures, memory: db.memory, withdrawn: withdrawnBindingsOf(db), dependencies: deps.dependencies, signals: deps.signals, egress: deps.egress }),
   }));
   return { running };
 }

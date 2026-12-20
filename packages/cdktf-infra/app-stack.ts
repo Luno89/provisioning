@@ -30,7 +30,6 @@ import { PapraNativeApp } from "./constructs/papra-native.js";
 import { HomeassistantNativeApp } from "./constructs/homeassistant-native.js";
 import { SearxngNativeApp } from "./constructs/searxng-native.js";
 import { Crawl4aiNativeApp } from "./constructs/crawl4ai-native.js";
-import { MinioNativeApp } from "./constructs/minio-native.js";
 import { VerdaccioNativeApp } from "./constructs/verdaccio-native.js";
 import { K8sProviderService, kubeconfigFrom } from "./lib/k8s-provider-service.js";
 import { type VpnConfig } from "./lib/vpn-service.js";
@@ -321,16 +320,6 @@ export class AppStack extends TerraformStack {
           ...(process.env.CRAWL4AI_API_TOKEN ? { apiToken: process.env.CRAWL4AI_API_TOKEN } : {}),
           ...(process.env.CRAWL4AI_MEMORY_LIMIT ? { memoryLimit: process.env.CRAWL4AI_MEMORY_LIMIT } : {}),
           ...(process.env.CRAWL4AI_SHM_SIZE ? { shmSize: process.env.CRAWL4AI_SHM_SIZE } : {}),
-          ...vpnProps,
-        });
-      } else if (appType === 'minio') {
-        new MinioNativeApp(this, "minio-native", {
-          namespace: deploymentName,
-          ...(webRepo ? { webRepo } : {}),
-          ...(webTag ? { webTag } : {}),
-          ...(process.env.MINIO_ROOT_USER ? { rootUser: process.env.MINIO_ROOT_USER } : {}),
-          ...(process.env.MINIO_ROOT_PASSWORD ? { rootPassword: process.env.MINIO_ROOT_PASSWORD } : {}),
-          ...(process.env.MINIO_STORAGE ? { storage: process.env.MINIO_STORAGE } : {}),
           ...vpnProps,
         });
       } else if (appType === 'verdaccio') {

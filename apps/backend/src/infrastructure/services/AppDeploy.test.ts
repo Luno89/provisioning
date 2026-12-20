@@ -260,6 +260,26 @@ describe('a deploy that asks for GPUs', () => {
   });
 });
 
+describe('MinIO is no longer an app to deploy', () => {
+  const refusal = 'MinIO is no longer an app Koala deploys: a MinIO app you already run can still be removed, and Koala keeps your files in its own store';
+
+  it('refuses a new MinIO app, saying why, and records nothing', async () => {
+    const { deps: d, db, workflow } = await deps();
+    await expect(startAppDeploy(d, { name: 'files', clusterId: 'c1', appType: 'minio' }, 'ann')).rejects.toThrow(refusal);
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
+  it('refuses to deploy a MinIO app someone already runs again, leaving its record as it was', async () => {
+    const { deps: d, db, workflow } = await deps();
+    const running = dep({ id: 'd1', name: 'files', ownerId: 'ann', appType: 'minio', minioRootUser: 'koala', minioRootPassword: 'kept' });
+    await db.infrastructure.saveDeploymentInfo(running);
+    await expect(startAppDeploy(d, { id: 'd1', clusterId: 'c1' }, 'ann')).rejects.toThrow(refusal);
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.infrastructure.getDeployments()).toEqual([expect.objectContaining({ id: 'd1', status: 'running', appType: 'minio' })]);
+  });
+});
+
 describe('a model app\'s context, planned for the GPUs it is given', () => {
   const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 1, runtime: true };
   const owners = { ...CLUSTER, gpus: [r9700], gpuProblems: [] };

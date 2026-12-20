@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { validateSpec, explainSpecProblems } from './app-spec-validate.js';
-import { MINIO_SPEC } from './app-spec.js';
+import { JELLYFIN_SPEC } from './app-spec.js';
 
 const ok = () => ({
   id: 'mongo',
@@ -11,7 +11,7 @@ const ok = () => ({
 
 describe('a spec that is fine', () => {
   it('accepts the one we already ship', () => {
-    expect(validateSpec(MINIO_SPEC)).toEqual([]);
+    expect(validateSpec(JELLYFIN_SPEC)).toEqual([]);
   });
 
   it('accepts a minimal stateless app', () => {

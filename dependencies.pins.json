@@ -2306,14 +2306,6 @@
       "github": "pgsty/minio",
       "uses": [
         {
-          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
-          "pattern": "pgsty/minio:(RELEASE\\.[0-9TZ-]+)"
-        },
-        {
-          "file": "apps/backend/src/activities/DeployAppActivity.ts",
-          "pattern": "tag: .(RELEASE\\.[0-9TZ-]+)."
-        },
-        {
           "file": "charts/instance/values.yaml",
           "pattern": "pgsty/minio:(RELEASE\\.[0-9TZ-]+)@sha256"
         }
@@ -3400,13 +3392,6 @@
       "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
       "usedIn": [
         "apps/backend/src/infrastructure/lib/app-spec.ts"
-      ]
-    },
-    {
-      "name": "minio/minio",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "packages/cdktf-infra/constructs/minio-native.ts"
       ]
     },
     {
