@@ -5,6 +5,7 @@ export { pushToBuild } from './lib/gitea-push.js';
 export { parseNewStories } from './lib/item-changes.js';
 export { CONFLICT_TASK_TITLE } from './lib/landing.js';
 export type { Branch, Leaf } from './lib/leaves.js';
+export type { HeldOnProject } from './routes/people.js';
 export { parsePlan } from './lib/plan-proposals.js';
 export type { AdoptedPlan, ItemChange, PlanProposal, PlanStatus } from './lib/plan-proposals.js';
 export { koalasClusterFor, webhookUrlAt } from './lib/project-shipping.js';

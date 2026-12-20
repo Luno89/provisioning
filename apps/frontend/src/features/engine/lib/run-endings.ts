@@ -3,7 +3,7 @@
  * Mirrors `RunEnded`, `Handover` and `REVOKED_SAID` in `apps/backend/src/engine/lib/run-grants.ts` and
  * `RunEnding` in `apps/backend/src/engine/store.ts`, which are the authority. Kept in sync by hand.
  */
-export type RevokedBecause = 'signed-out-everywhere' | 'password-or-2fa' | 'account-removed'
+export type RevokedBecause = 'signed-out-everywhere' | 'password-or-2fa' | 'account-removed' | 'removed-from-project' | 'role-narrowed'
 
 export interface RunEnded {
   how: 'finished' | 'failed' | 'stopped' | 'revoked'
@@ -31,6 +31,8 @@ const REVOKED_SAID: Record<RevokedBecause, string> = {
   'signed-out-everywhere': 'they signed out everywhere',
   'password-or-2fa': 'their password or two-factor sign-in changed',
   'account-removed': 'their account is being removed',
+  'removed-from-project': 'they were removed from the project',
+  'role-narrowed': 'what their role on the project lets them do was narrowed',
 }
 
 export function endedLine(ended: RunEnded, viewer?: string): string {

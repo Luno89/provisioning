@@ -10,6 +10,7 @@ import type { InstanceRecord } from '../lib/instances.js';
 import type { BrowserSessions, Mounts, PersonThroughRoot, StopsNaming, Watching } from '../../platform/index.js';
 import type { IdentityService } from '../services/IdentityService.js';
 import type { RunGrantService } from '../../engine/index.js';
+import type { HeldOnProject } from '../../projects/index.js';
 import { InstanceService, type SetupInstalls } from '../services/InstanceService.js';
 import { InstanceReach } from '../services/InstanceReach.js';
 import { InstanceRoutes, socketCaddy } from '../services/InstanceRoutes.js';
@@ -29,7 +30,7 @@ import { hearAlso, peopleNamed, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOK
 
 export type TellInstance = (instanceId: string, event: string, said?: unknown) => void;
 
-export function heldOnProjectThrough(renewed: Heard, grants: Pick<RunGrantService, 'revokeGrantsOf'>): { narrowed(projectId: string, people: string[]): Promise<void>; changed(people: string[]): void } {
+export function heldOnProjectThrough(renewed: Heard, grants: Pick<RunGrantService, 'revokeGrantsOf'>): HeldOnProject {
   return {
     narrowed: async (projectId, people) => {
       for (const personId of people) await grants.revokeGrantsOf({ personId, because: 'role-narrowed', projectId });
