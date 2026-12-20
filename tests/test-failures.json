@@ -374,6 +374,10 @@
   {
    "at": "2026-12-18T17:56:47.214Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-18T17-56-45-181Z"
+  },
+  {
+   "at": "2026-12-20T06:39:08.742Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-20T06-39-03-673Z"
   }
  ],
  "apps/backend/src/engine-host/release-runs.integration.test.ts": [
@@ -1401,6 +1405,10 @@
   {
    "at": "2026-12-18T17:44:46.767Z",
    "why": "the owner signs in on root's page and lands on their own Koala, signed in through root: Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-18T17-44-34-654Z/run.log"
+  },
+  {
+   "at": "2026-12-20T06:39:08.745Z",
+   "why": "the owner signs in on root's page and lands on their own Koala, signed in through root: AssertionError [ERR_ASSERTION]: this Koala already has a default model (machine:5cbb9670-0118-4c8c-977a-c47a29c5bee2:claude:default), so it never asks for a first model; v1 starts from a fresh Koala: npm run dev:reset; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/v1-live-2026-12-20T06-39-03-673Z/run.log"
   }
  ],
  "tests/lib/ci-tools.integration.test.ts": [
