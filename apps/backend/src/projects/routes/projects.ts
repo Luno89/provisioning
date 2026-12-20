@@ -21,7 +21,8 @@ export interface ProjectsRouterDeps {
   temporalBridge: Pick<TemporalBridge, 'promoteProjectBuild' | 'askBuildAgain' | 'withdrawBuild'>;
   giteaService: Pick<GiteaService, 'getCommit'>;
   clusterService: Pick<ClusterService, 'getById'>;
-  channels?: Pick<ProjectChannelService, 'ensure'> | undefined;
+  changed: (ownerId: string) => void;
+  channels?:Pick<ProjectChannelService, 'ensure'> | undefined;
   removal?: Pick<ProjectRemovalService, 'preview' | 'remove' | 'deleted' | 'restore' | 'purgeNow'> | undefined;
 }
 
@@ -182,6 +183,7 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
           createdAt: new Date().toISOString(),
         });
       await channels?.ensure(project);
+      deps.changed(userOf(req).id);
       res.status(201).json(project);
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });

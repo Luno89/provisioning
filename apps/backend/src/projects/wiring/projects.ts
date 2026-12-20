@@ -183,6 +183,7 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   tenant.use('/api/projects', projectsRouter({
     db, projectRepoService, temporalBridge, projectReach: deps.projectReach,
     giteaService: gitea, clusterService: deps.clusters, removal: projectRemoval, channels,
+    changed: notifyGroveChanged(io),
   }));
   const { instance } = deps.role;
   tenant.use('/api/projects', projectPeopleRouter({

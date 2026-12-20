@@ -10,6 +10,7 @@ export type PeopleOutcome<T> = { ok: true; value: T } | { ok: false; status: 400
 export interface PeopleChange {
   instanceId: string;
   projectId: string;
+  people: readonly string[];
 }
 
 export interface ProjectPeopleDeps {
@@ -110,7 +111,7 @@ export class ProjectPeople {
       project: { instanceId: request.instanceId, projectId: request.projectId, name: request.projectName, role: 'collaborator' },
     };
     await this.deps.store.saveInvite(invite);
-    this.deps.changed({ instanceId: request.instanceId, projectId: request.projectId });
+    this.deps.changed({ instanceId: request.instanceId, projectId: request.projectId, people: [] });
     const link = joinLink(this.deps.rootUrl, code);
     const sent = await this.send(email, projectInviteMail({ inviterEmail: inviter.email, projectName: request.projectName, link }));
     return { ok: true, value: { invite: { id: invite.id, email, createdAt: invite.createdAt, expiresAt: invite.expiresAt! }, link, ...sent } };
@@ -135,7 +136,7 @@ export class ProjectPeople {
     if (!(await this.deps.store.joinByInvite(inviteCodeHash(code), person.id, at.toISOString()))) {
       return { ok: false, status: 410, error: 'This invite has already been used; ask whoever sent it for a new one' };
     }
-    this.deps.changed({ instanceId: project.instanceId, projectId: project.projectId });
+    this.deps.changed({ instanceId: project.instanceId, projectId: project.projectId, people: [person.id] });
     return { ok: true, value: { instanceId: project.instanceId, projectId: project.projectId, projectName: project.name } };
   }
 
@@ -143,7 +144,7 @@ export class ProjectPeople {
     if (!(await this.deps.store.withdrawInvite(inviteId, instanceId, projectId, this.now().toISOString()))) {
       return { ok: false, status: 404, error: 'There is no invite waiting with that id on this project' };
     }
-    this.deps.changed({ instanceId, projectId });
+    this.deps.changed({ instanceId, projectId, people: [] });
     return { ok: true, value: {} };
   }
 
@@ -156,7 +157,7 @@ export class ProjectPeople {
     const member = (await this.deps.store.projectMembers({ instanceId, projectId })).find((held) => held.personId === personId);
     if (!member || !(await this.deps.store.removeProjectMember(instanceId, projectId, personId))) return { ok: false, status: 404, error: 'That person is not on this project' };
     await this.ended(member, removedMail(member.projectName));
-    this.deps.changed({ instanceId, projectId });
+    this.deps.changed({ instanceId, projectId, people: [personId] });
     return { ok: true, value: {} };
   }
 
@@ -165,7 +166,7 @@ export class ProjectPeople {
     for (const waiting of (await this.peopleOf(instanceId, projectId)).invites) await this.deps.store.withdrawInvite(waiting.id, instanceId, projectId, at);
     const members = await this.deps.store.removeProjectMembers(instanceId, projectId);
     for (const member of members) await this.ended(member, deletedMail(member.projectName));
-    this.deps.changed({ instanceId, projectId });
+    this.deps.changed({ instanceId, projectId, people: members.map((member) => member.personId) });
     return { ok: true, value: { removed: members.length } };
   }
 }

@@ -1,5 +1,6 @@
 export { groveKeys, listLeaves, listTreeTypes, listTrees } from './api/grove'
 export type { TreeAsk, TreeRunStatus } from './api/grove'
+export { PROJECT_PEOPLE_CHANGED } from './api/people'
 export { approvePlan, listPlans, planKeys, rejectPlan } from './api/plans'
 export { postChannelMessage } from './api/project-channel'
 export { dropIntoRepository, projectFileKeys } from './api/project-files'

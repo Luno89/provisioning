@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { matches, mock } from 'vitest-mock-extended';
 import { seedWorkspaceImages } from '../../engine/lib/workspace-image-seeds.js';
 import type { ClusterService, TemporalBridge } from '../../infrastructure/index.js';
@@ -42,8 +42,10 @@ async function setUp(withRemoval = true, user: HarnessUser = TEST_USER) {
     const found = id === koalasCluster.id ? koalasCluster : (await db.infrastructure.getClusters()).find((entry) => entry.id === id);
     return found && allowed(principal, 'deploy-to', clusterResource(found)) ? found : undefined;
   });
+  const changed = vi.fn<(ownerId: string) => void>();
   const router = projectsRouter({
     db,
+    changed,
     projectReach: projectReachIn(db.projects),
     projectRepoService: repos,
     temporalBridge: bridge,
@@ -53,7 +55,7 @@ async function setUp(withRemoval = true, user: HarnessUser = TEST_USER) {
     ...(withRemoval ? { removal } : {}),
   });
   const routes = await routesInProcess({ prefix: '/', router: () => router, db, user });
-  return { db, repos, bridge, gitea, clusters, channels, removal, routes, router };
+  return { db, repos, bridge, gitea, clusters, channels, removal, routes, router, changed };
 }
 
 describe('the owner\'s Koala, for someone the owner put on one project', () => {
@@ -166,11 +168,20 @@ describe('making a project', () => {
   });
 
   it('makes a project from a repository, opening its channel, and 201s it', async () => {
-    const { repos, channels, routes } = await setUp();
+    const { repos, channels, routes, changed } = await setUp();
     const answer = await routes.post('/', { name: 'demo', giteaRepo: 'demo', createRepo: true, autoDeployOnBuild: true });
     expect(answer).toMatchObject({ status: 201, data: { id: 'made', name: 'demo', giteaRepo: 'demo' } });
     expect(repos.createProject).toHaveBeenCalledWith(TEST_USER.id, matches<NewProject>((input) => input.name === 'demo' && input.repo === 'demo' && input.autoDeployOnBuild && input.existing === undefined && input.description === 'Provisioning project: demo'));
     expect(channels.ensure).toHaveBeenCalledWith(matches<ProjectMetadata>((made) => made.id === 'made'));
+    expect(changed).toHaveBeenCalledExactlyOnceWith(TEST_USER.id);
+  });
+
+  it('tells nobody of a project that was not made', async () => {
+    const { repos, routes, changed } = await setUp();
+    expect((await routes.post('/', { giteaRepo: 'demo' })).status).toBe(400);
+    repos.createProject.mockRejectedValue(new Error('You already have 50 projects'));
+    expect((await routes.post('/', { name: 'demo', giteaRepo: 'demo' })).status).toBe(500);
+    expect(changed).not.toHaveBeenCalled();
   });
 
   it('uses an existing repository unless told to create one', async () => {

@@ -22,7 +22,7 @@ describe('inviting someone to a project', () => {
     expect(sent).toHaveLength(1);
     expect(sent[0]).toMatchObject({ to: 'cy@example.com', message: { subject: 'ann@example.com invited you to Shop on Koala' } });
     expect(await people.peopleOf('inst-ann', 'p1')).toMatchObject({ members: [], invites: [{ email: 'cy@example.com' }] });
-    expect(changes).toEqual([{ instanceId: 'inst-ann', projectId: 'p1' }]);
+    expect(changes).toEqual([{ instanceId: 'inst-ann', projectId: 'p1', people: [] }]);
   });
 
   it('still makes the invite when root sends no email, giving the link to pass on and why', async () => {
@@ -59,10 +59,11 @@ describe('inviting someone to a project', () => {
   });
 
   it('withdraws an invite still waiting, after which its link no longer joins', async () => {
-    const { people, sent } = await setUp();
+    const { people, sent, changes } = await setUp();
     const made = await people.invite({ ...shop, email: 'bo@example.com' });
     if (!made.ok) throw new Error('refused');
     expect(await people.withdraw('inst-ann', 'p1', made.value.invite.id)).toEqual({ ok: true, value: {} });
+    expect(changes.at(-1)).toEqual({ instanceId: 'inst-ann', projectId: 'p1', people: [] });
     expect(await people.withdraw('inst-ann', 'p1', made.value.invite.id)).toEqual({ ok: false, status: 404, error: 'There is no invite waiting with that id on this project' });
     expect(await people.join(linkIn(sent[0]!.message.text), { id: 'bo', email: 'bo@example.com' })).toEqual({ ok: false, status: 410, error: 'This invite was withdrawn; ask whoever sent it for a new one' });
     expect((await people.peopleOf('inst-ann', 'p1')).invites).toEqual([]);
@@ -79,7 +80,7 @@ describe('joining a project', () => {
     expect(await people.invitation(code)).toMatchObject({ state: 'used' });
     expect(await people.projectsOf('bo')).toMatchObject([{ instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann' }]);
     expect((await people.peopleOf('inst-ann', 'p1')).members).toEqual([{ personId: 'bo', email: 'bo@example.com', joinedAt: now.toISOString() }]);
-    expect(changes).toHaveLength(2);
+    expect(changes).toEqual([{ instanceId: 'inst-ann', projectId: 'p1', people: [] }, { instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] }]);
   });
 
   it('lets whoever made their account with the invite join with it after, telling nobody twice, and refuses anyone else it', async () => {
@@ -114,10 +115,11 @@ describe('joining a project', () => {
 
 describe('removing someone from a project', () => {
   it('ends their membership, ends their sign-in on that Koala, and tells them', async () => {
-    const { people, sent, removed } = await setUp();
+    const { people, sent, removed, changes } = await setUp();
     await people.invite({ ...shop, email: 'bo@example.com' });
     await people.join(linkIn(sent[0]!.message.text), { id: 'bo', email: 'bo@example.com' });
     expect(await people.remove('inst-ann', 'p1', 'bo')).toEqual({ ok: true, value: {} });
+    expect(changes.at(-1)).toEqual({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
     expect(await people.projectsOf('bo')).toEqual([]);
     expect(removed.map((entry) => entry.member.personId)).toEqual(['bo']);
     expect(sent.at(-1)).toEqual({ to: 'bo@example.com', message: { subject: 'You were removed from Shop on Koala', text: 'You are no longer a collaborator on the project "Shop" on Koala; it no longer opens for you.' } });
@@ -125,12 +127,13 @@ describe('removing someone from a project', () => {
   });
 
   it('when the project is deleted, ends everyone\'s membership, withdraws what waits, and tells each', async () => {
-    const { people, sent, removed } = await setUp();
+    const { people, sent, removed, changes } = await setUp();
     await people.invite({ ...shop, email: 'bo@example.com' });
     await people.join(linkIn(sent[0]!.message.text), { id: 'bo', email: 'bo@example.com' });
     const waiting = await people.invite({ ...shop, email: 'dee@example.com' });
     if (!waiting.ok) throw new Error('refused');
     expect(await people.projectDeleted('inst-ann', 'p1')).toEqual({ ok: true, value: { removed: 1 } });
+    expect(changes.at(-1)).toEqual({ instanceId: 'inst-ann', projectId: 'p1', people: ['bo'] });
     expect(removed.map((entry) => entry.member.personId)).toEqual(['bo']);
     expect(sent.at(-1)).toMatchObject({ to: 'bo@example.com', message: { subject: 'Shop was deleted on Koala' } });
     expect(await people.peopleOf('inst-ann', 'p1')).toEqual({ members: [], invites: [] });

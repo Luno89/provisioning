@@ -40,10 +40,9 @@ import { instanceUpdatesRouter } from '../routes/instance-updates.js';
 import type { Routes } from '../../machines/index.js';
 import { DependencyWatchWorkflow } from '../../workflows/DependencyWatchWorkflow.js';
 import { QUEUES, principalOf } from '../../platform/index.js';
-import { userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { peopleChangedAtRoot, userRoom } from '../../engine-host/temporal/stream-worker.js';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
-import { peopleRouter, ProjectPeople } from '../../accounts/index.js';
-import { PROJECT_PEOPLE_CHANGED } from '../lib/instance-watch.js';
+import { peopleRouter, ProjectPeople, type PeopleChange } from '../../accounts/index.js';
 
 
 export function edgeOf(edge: EdgeSettings | Off, addresses: () => InstanceAddresses | undefined): InstanceEdge | undefined {
@@ -137,6 +136,7 @@ export interface InstancesWiringDeps {
 export interface InstancesWiring {
   instanceService: InstanceService | undefined;
   tellInstance?: ((instanceId: string, event: string) => void) | undefined;
+  peopleChanged?: ((change: PeopleChange) => void) | undefined;
 }
 
 export async function wireInstances(deps: InstancesWiringDeps): Promise<InstancesWiring> {
@@ -273,12 +273,13 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     presence.start().catch((err: Error) => console.warn(`[instance-presence] ${err.message}`));
   }
 
+  const peopleChanged = peopleChangedAtRoot(deps.io, (instanceId, event) => tellInstance?.(instanceId, event));
   const people = new ProjectPeople({
     store: db.accounts,
     principalFor: (user) => principalOf(user, claimSettingsFrom(role)),
     mail: deps.mail,
     removed: (member, at) => provider.removedFromProject(member, at),
-    changed: (change) => tellInstance?.(change.instanceId, PROJECT_PEOPLE_CHANGED),
+    changed: peopleChanged,
     rootUrl: publicUrl,
   });
   app.use('/api/people', peopleRouter({ people, standingOf: (instanceId) => identity.standingOf(instanceId) }));
@@ -286,7 +287,7 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
   const mailReputation = isOff(root.mailReputation) ? undefined : new MailReputation(root.mailReputation);
   if (mailReputation && role.role === 'root') void mailReputation.check().catch((err: Error) => console.warn(`[mail] the check of root's mail could not finish: ${err.message}`));
   app.use('/api/instances', instancesRouter({ instances: instanceService, mailLimit: new InstanceMailLimit(), chart: instanceChart.path, chartOf: (imageTag) => releaseCatalogue.chartFile(imageTag), mail: deps.mail, operatorOnly: deps.auth.requireOperator('manage-accounts'), administers: deps.auth.requireOperator('administer'), dependencies: dependencyWatch, mailReputation, ownerRemoval: deps.ownerRemoval, appClients: provider, people }));
-  return { instanceService, tellInstance };
+  return { instanceService, tellInstance, peopleChanged };
 }
 
 export const instanceRoom = (instanceId: string): string => `instance:${instanceId}`;
