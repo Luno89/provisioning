@@ -3,6 +3,7 @@ import { errorMessage } from '../../../api/client'
 import { uploadStoredFile } from '../../files'
 import { attachmentName, attachmentPlace, isNameTaken, numberedName, type PickedFile } from '../../files'
 import type { MessageAttachment } from '../../files'
+import type { ChatProject } from '../lib/chat-composer'
 
 export interface ChatAttachment {
   key: string
@@ -11,14 +12,21 @@ export interface ChatAttachment {
   state: 'uploading' | 'ready' | 'failed'
   share: number
   why?: string | undefined
-  stored?: MessageAttachment | undefined
+  stored?: Omit<MessageAttachment, 'project'> | undefined
+}
+
+const heldBy = (project: ChatProject): string | undefined => {
+  if (project.state === 'loading') return 'Loading the project these files are kept in'
+  if (project.state === 'unreadable') return `The project these files are kept in could not be read: ${project.why}`
+  return undefined
 }
 
 let counter = 0
 
-export function useChatAttachments(project: { id: string; name: string } | undefined, conversation: () => Promise<string>) {
+export function useChatAttachments(project: ChatProject | undefined, conversation: () => Promise<string>) {
   const [attached, setAttached] = useState<ChatAttachment[]>([])
   const change = (key: string, patch: Partial<ChatAttachment>) => setAttached((all) => all.map((one) => (one.key === key ? { ...one, ...patch } : one)))
+  const projectId = project?.id
 
   const attach = useCallback((picked: PickedFile[]) => {
     for (const one of picked) {
@@ -28,7 +36,7 @@ export function useChatAttachments(project: { id: string; name: string } | undef
       conversation()
         .then(async (conversationId) => {
           for (let n = 1; ; n += 1) {
-            const place = attachmentPlace(conversationId, project?.id, one.file.name, n)
+            const place = attachmentPlace(conversationId, projectId, one.file.name, n)
             try {
               return { ...(await uploadStoredFile(place.scope, place.path, one.file, (share) => change(key, { share }))), name: numberedName(attachmentName(one.file.name), n) }
             } catch (err) {
@@ -40,16 +48,19 @@ export function useChatAttachments(project: { id: string; name: string } | undef
           state: 'ready',
           share: 1,
           name,
-          stored: { fileId: id, name, size: one.file.size, ...(one.file.type ? { type: one.file.type } : {}), ...(project ? { project } : {}) },
+          stored: { fileId: id, name, size: one.file.size, ...(one.file.type ? { type: one.file.type } : {}) },
         }))
         .catch((err: unknown) => change(key, { state: 'failed', why: errorMessage(err) }))
     }
-  }, [project, conversation])
+  }, [projectId, conversation])
 
   const remove = useCallback((key: string) => setAttached((all) => all.filter((one) => one.key !== key)), [])
-  const ready = attached.flatMap((one) => (one.state === 'ready' && one.stored ? [one.stored] : []))
+  const kept = attached.some((one) => one.state !== 'failed')
+  const held = project && kept ? heldBy(project) : undefined
+  const keptIn = project?.state === 'known' ? { project: { id: project.id, name: project.name } } : {}
+  const ready = held ? [] : attached.flatMap((one): MessageAttachment[] => (one.state === 'ready' && one.stored ? [{ ...one.stored, ...keptIn }] : []))
   const uploading = attached.some((one) => one.state === 'uploading')
   const clear = useCallback(() => setAttached([]), [])
 
-  return { attached, attach, remove, ready, uploading, clear }
+  return { attached, attach, remove, ready, uploading, held, clear }
 }

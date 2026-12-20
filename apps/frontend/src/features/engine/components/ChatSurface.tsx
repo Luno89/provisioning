@@ -155,6 +155,7 @@ export default function ChatSurface({
     <ChatComposer
       onSend={handleSend}
       attachments={chatAttachments.attached}
+      attachmentsHeld={chatAttachments.held}
       onRemoveAttachment={chatAttachments.remove}
       onAttach={chatAttachments.attach}
       onStop={handleStop}

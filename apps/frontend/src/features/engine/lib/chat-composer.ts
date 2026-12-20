@@ -1,17 +1,30 @@
 export type SendKind = 'none' | 'post' | 'turn'
 
+export type ChatProject =
+  | { id: string; state: 'known'; name: string }
+  | { id: string; state: 'loading' }
+  | { id: string; state: 'unreadable'; why: string }
+
+export function chatProjectOf(id: string, found: { name: string } | undefined, reading: { pending: boolean; failed?: string | undefined }): ChatProject {
+  if (found) return { id, state: 'known', name: found.name }
+  if (reading.failed !== undefined) return { id, state: 'unreadable', why: reading.failed }
+  if (reading.pending) return { id, state: 'loading' }
+  return { id, state: 'unreadable', why: 'it is not among your projects' }
+}
+
 export interface SendSituation {
   text: string
   attachments: number
   streaming: boolean
   uploading: boolean
+  held: boolean
   channel: boolean
   conversationId: string | null | undefined
   toKoala: boolean
 }
 
 export function sendKind(situation: SendSituation): SendKind {
-  if ((!situation.text && !situation.attachments) || situation.streaming || situation.uploading) return 'none'
+  if ((!situation.text && !situation.attachments) || situation.streaming || situation.uploading || situation.held) return 'none'
   if (situation.channel && situation.conversationId && !situation.toKoala) return 'post'
   return 'turn'
 }
