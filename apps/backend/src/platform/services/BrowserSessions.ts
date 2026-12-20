@@ -5,7 +5,7 @@ import session from 'express-session';
 import { arrivedOverHttps, cookieNamed } from '../lib/auth.js';
 import { signsInThroughRoot, type PlatformRole } from '../lib/platform-role.js';
 import { ringOf, type SecretKey } from '../lib/crypto.js';
-import { BROWSER_SESSION_COOKIE, BROWSER_SESSION_SECONDS, sessionsListed, type BrowserPerson, type BrowserSessionsOf, type Freshened, type PersonThroughRoot, type SessionListed, type SessionsRenewed } from '../lib/browser-session.js';
+import { BROWSER_SESSION_COOKIE, BROWSER_SESSION_SECONDS, sessionsListed, type BrowserPerson, sameClaims, type BrowserSessionsOf, type Freshened, type PersonThroughRoot, type SessionListed, type SessionsRenewed } from '../lib/browser-session.js';
 import { deviceLabel } from '../lib/device-label.js';
 import type { PlatformStore } from '../store.js';
 
@@ -84,7 +84,9 @@ export class BrowserSessions {
   async fresh(sid: string, held: BrowserPerson, root: Pick<PersonThroughRoot, 'due' | 'renew'>): Promise<Freshened> {
     if (!root.due(held)) return held;
     const renewed = await this.renewed(sid, held, root);
-    return renewed === 'ended' || renewed === 'kept' ? renewed : renewed.person;
+    if (renewed === 'ended' || renewed === 'kept') return renewed;
+    if (renewed.askedHere && !sameClaims(held.claims, renewed.person.claims)) for (const listener of this.renewals) listener(sid, renewed.person);
+    return renewed.person;
   }
 
   async renewOf(sub: string, root: Pick<PersonThroughRoot, 'renew'>): Promise<SessionsRenewed> {

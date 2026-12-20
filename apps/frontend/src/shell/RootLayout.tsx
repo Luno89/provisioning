@@ -67,12 +67,16 @@ export function RootLayout() {
   }, [user]);
 
   useAskedAgainOnState();
-  useSessionChanged(setUser);
 
   useEffect(() => onRefused(() => { void askedWhoIsSignedIn(getMe, () => setUser(null)); }), [setUser]);
 
   const [whoAsked, setWhoAsked] = useState(0);
   const [whoFailed, setWhoFailed] = useState<string | undefined>(undefined);
+
+  useSessionChanged({
+    signedIn: (data) => { setWhoFailed(undefined); setUser(data); },
+    failed: (err) => { setWhoFailed(errorMessage(err)); },
+  });
 
   useEffect(() => askWhoIsSignedIn(getMe, {
     answered: (data) => {

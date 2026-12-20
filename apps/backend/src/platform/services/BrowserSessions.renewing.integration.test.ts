@@ -96,6 +96,18 @@ describe('renewing the sessions a person holds here when root says their access 
     expect(asked).toEqual([]);
   });
 
+  it('tells those following a session when a request renewed it into other claims, and nobody when the claims stayed the same', async () => {
+    const { sessions, put, read, renewed } = await koala();
+    await put('bo-laptop', sessionOf({ ...personOf('bo', 'r1'), claims: ON_BOTH }));
+    await put('bo-phone', sessionOf(personOf('bo', 'r2')));
+    const due = { ...root({}, []), due: () => true };
+
+    await sessions.fresh('bo-laptop', (await read('bo-laptop'))!.person!, due);
+    expect(renewed).toEqual([]);
+    await sessions.fresh('bo-phone', (await read('bo-phone'))!.person!, due);
+    expect(renewed).toEqual([{ sid: 'bo-phone', claims: ON_BOTH }]);
+  });
+
   it('asks root nothing for a session whose tokens are still good', async () => {
     const { sessions, put, read } = await koala();
     await put('bo-laptop', sessionOf(personOf('bo', 'r1')));

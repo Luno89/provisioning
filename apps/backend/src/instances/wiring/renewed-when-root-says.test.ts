@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import type { PersonThroughRoot, SessionsRenewed } from '../../platform/index.js';
+import { DEPENDENCIES, DependencyStates, type PersonThroughRoot, type SessionsRenewed } from '../../platform/index.js';
 import { renewedWhenRootSays } from './instances.js';
 
 const root: Pick<PersonThroughRoot, 'renew'> = { renew: async () => 'kept' };
 
-const sessionsAsked = (failing: string[] = []) => {
+const lostMongo = () => Object.assign(new Error('connection to the replica set was refused'), { code: 'ECONNREFUSED' });
+
+const sessionsAsked = (answers: Record<string, Array<SessionsRenewed | Error>> = {}) => {
   const asked: string[] = [];
   return {
     asked,
@@ -12,39 +14,70 @@ const sessionsAsked = (failing: string[] = []) => {
       renewOf: async (sub: string, through: Pick<PersonThroughRoot, 'renew'>): Promise<SessionsRenewed> => {
         expect(through).toBe(root);
         asked.push(sub);
-        if (failing.includes(sub)) throw new Error('the sessions could not be read');
-        return { renewed: [], ended: [], kept: [] };
+        const answer = answers[sub]?.shift() ?? { renewed: [`${sub}-laptop`], ended: [], kept: [] };
+        if (answer instanceof Error) throw answer;
+        return answer;
       },
     },
   };
 };
 
+const states = () => new DependencyStates({ process: 'backend', described: ['mongo', 'root'], now: () => new Date('2026-12-20T10:00:00.000Z'), log: () => undefined });
+
 const settledSoon = () => new Promise((done) => { setImmediate(done); });
 
 describe('a Koala told by root whose access here changed', () => {
-  it('renews the sessions of each person root named, through root', async () => {
+  it('renews the sessions of each person root named, through root, and shows nothing wrong', async () => {
     const { asked, sessions } = sessionsAsked();
-    const said: string[] = [];
-    renewedWhenRootSays(sessions, root, (line) => said.push(line))({ people: ['bo', 'cy'] });
+    const dependency = states();
+    renewedWhenRootSays(sessions, root, dependency)({ people: ['bo', 'cy'] });
     await settledSoon();
     expect(asked).toEqual(['bo', 'cy']);
-    expect(said).toEqual([]);
+    expect(dependency.down()).toEqual([]);
   });
 
-  it('says so when root named people it cannot read, renewing no one, and says whose sessions could not be renewed', async () => {
-    const { asked, sessions } = sessionsAsked(['cy']);
-    const said: string[] = [];
-    const heard = renewedWhenRootSays(sessions, root, (line) => said.push(line));
+  it('shows root as saying what this Koala cannot read, under what needs attention, renewing no one', async () => {
+    const { asked, sessions } = sessionsAsked();
+    const dependency = states();
+    const heard = renewedWhenRootSays(sessions, root, dependency);
     heard({ people: [7] });
     heard(undefined);
+    await settledSoon();
     expect(asked).toEqual([]);
-    heard({ people: ['bo', 'cy'] });
+    expect(dependency.down()).toEqual([{
+      dependency: 'root', name: DEPENDENCIES.root.name, since: '2026-12-20T10:00:00.000Z', process: 'backend', refused: true,
+      reason: 'it said whose access here changed in a form this Koala cannot read ({"people":[7]}), so each of them keeps the access they had until their next renewal',
+    }]);
+  });
+
+  it('renews again, once root answers again, the people whose sessions kept their access while root could not be asked', async () => {
+    const { asked, sessions } = sessionsAsked({ bo: [{ renewed: [], ended: [], kept: ['bo-laptop'] }] });
+    const dependency = states();
+    renewedWhenRootSays(sessions, root, dependency)({ people: ['bo', 'cy'] });
     await settledSoon();
     expect(asked).toEqual(['bo', 'cy']);
-    expect(said).toEqual([
-      '[sign-in] root said whose access here changed in a form this Koala cannot read ({"people":[7]}); each of them sees the change at their next renewal',
-      '[sign-in] root said whose access here changed in a form this Koala cannot read (undefined); each of them sees the change at their next renewal',
-      '[sign-in] cy\'s sessions here could not be renewed (the sessions could not be read); they see the change at their next renewal',
-    ]);
+
+    dependency.wentDown('root', 'it did not answer', '2026-12-20T10:00:00.000Z');
+    dependency.answered('root');
+    await settledSoon();
+    expect(asked).toEqual(['bo', 'cy', 'bo']);
+
+    dependency.wentDown('root', 'it did not answer', '2026-12-20T10:00:00.000Z');
+    dependency.answered('root');
+    await settledSoon();
+    expect(asked).toEqual(['bo', 'cy', 'bo']);
+  });
+
+  it('shows the sessions\' store as down when it could not be read, and renews those people once it answers again', async () => {
+    const { asked, sessions } = sessionsAsked({ cy: [lostMongo()] });
+    const dependency = states();
+    renewedWhenRootSays(sessions, root, dependency)({ people: ['bo', 'cy'] });
+    await settledSoon();
+    expect(dependency.down()).toEqual([expect.objectContaining({ dependency: 'mongo', since: '2026-12-20T10:00:00.000Z' })]);
+
+    dependency.answered('mongo');
+    await settledSoon();
+    expect(asked).toEqual(['bo', 'cy', 'cy']);
+    expect(dependency.down()).toEqual([]);
   });
 });

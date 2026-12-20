@@ -190,7 +190,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const koalaOwner = role.instance?.ownerId;
   if (koalaOwner) {
     instanceSide.hear(PROJECT_PEOPLE_CHANGED, () => notifyPeopleChanged(io)(koalaOwner));
-    instanceSide.hear(PROJECT_PEOPLE_CHANGED, renewedWhenRootSays(browserSessions, rootSignIn, (line) => console.warn(line)));
+    instanceSide.hear(PROJECT_PEOPLE_CHANGED, renewedWhenRootSays(browserSessions, rootSignIn, dependencies));
   }
   const instanceReporter = role.role === 'instance' && role.instance && rootToken
     ? new InstanceReporter({ root: { url: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken } })

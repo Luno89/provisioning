@@ -651,12 +651,19 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
 - Built on `login/2-widening`. Root names the people to the Koala with `project-people:changed`; the Koala renews each one's
   held sessions through `RootSignIn.renew` (the refresh grant `fresh` already used, now also asked before the token runs out),
   ends a session root no longer lets in, keeps one on its last claims while root cannot answer, moves the session's sockets
-  into the rooms the new claims give and tells them `session:changed`. Two things are open:
-  - the flow map cannot show join-project's new ending: the map stops at the injected `ProjectPeopleDeps.changed`, so it
-    never reaches root's tell, the renewal or the socket. The ending is not in `tests/coupling/flows.json` until the map
-    follows injected calls;
-  - a request holding the old refresh token while a renewal rotates it (its access token running out in that same moment)
-    asks root with a used token, and root ends the grant. The in-process guard covers the two only when they overlap.
+  into the rooms the new claims give and tells them `session:changed`.
+  - One renewal per session at a time, in every process: a renewal claims the session in Mongo by the refresh token it
+    holds, and a request or root's word that loses reads the winner's renewal instead of spending a used token (which made
+    root end the grant). A holder that dies mid-renewal leaves its claim; that session keeps its claims, never renewed, until
+    the person signs in again. Nothing frees the claim yet: no clock may, and the backend keeps no record of its live
+    processes.
+  - A message from root this Koala cannot read shows root as refused under Needs attention. A renewal root could not answer
+    leaves the person on the claims they had, root shown down, and is asked again the moment root answers; one the sessions'
+    store could not read shows Mongo down and is asked again when Mongo answers. The browser asks who is signed in through
+    the shared backoff, and a refusal shows the page's "could not tell who is signed in" notice with Try again.
+  - Open: the flow map cannot show join-project's new ending: the map stops at the injected `ProjectPeopleDeps.changed`, so
+    it never reaches root's tell, the renewal or the socket. The ending is not in `tests/coupling/flows.json` until the map
+    follows injected calls.
 
 **3. Project roles and permissions** (the owner's user management; it carries collaborators step 3).
 - Changes:

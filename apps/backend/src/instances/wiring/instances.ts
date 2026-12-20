@@ -28,16 +28,27 @@ import { hearAlso, peopleNamed, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOK
 
 export type TellInstance = (instanceId: string, event: string, said?: unknown) => void;
 
-export const renewedWhenRootSays = (sessions: Pick<BrowserSessions, 'renewOf'>, root: Pick<PersonThroughRoot, 'renew'>, log: (line: string) => void): Heard => (said) => {
-  const people = peopleNamed(said);
-  if (!people) {
-    log(`[sign-in] root said whose access here changed in a form this Koala cannot read (${JSON.stringify(said)}); each of them sees the change at their next renewal`);
-    return;
-  }
-  for (const person of people) {
-    sessions.renewOf(person, root).catch((err: Error) => log(`[sign-in] ${person}'s sessions here could not be renewed (${err.message}); they see the change at their next renewal`));
-  }
-};
+export function renewedWhenRootSays(sessions: Pick<BrowserSessions, 'renewOf'>, root: Pick<PersonThroughRoot, 'renew'>, dependency: Pick<DependencyStates, 'refused' | 'failed' | 'whenAnswering'>): Heard {
+  const owed = new Set<string>();
+  const renew = (person: string): void => {
+    owed.delete(person);
+    sessions.renewOf(person, root).then(({ kept }) => { if (kept.length) owed.add(person); }, (err: unknown) => {
+      owed.add(person);
+      if (dependency.failed('mongo', err) === err) throw err;
+    });
+  };
+  const renewOwed = (): void => { for (const person of [...owed]) renew(person); };
+  dependency.whenAnswering('root', renewOwed);
+  dependency.whenAnswering('mongo', renewOwed);
+  return (said) => {
+    const people = peopleNamed(said);
+    if (!people) {
+      dependency.refused('root', `it said whose access here changed in a form this Koala cannot read (${JSON.stringify(said)}), so each of them keeps the access they had until their next renewal`);
+      return;
+    }
+    for (const person of people) renew(person);
+  };
+}
 import type { EdgeSettings } from '../lib/edge-settings.js';
 import type { ClusterAccess, InstanceEdge } from '../../infrastructure/index.js';
 import { identityRouter } from '../routes/identity.js';
