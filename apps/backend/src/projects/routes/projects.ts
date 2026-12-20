@@ -22,7 +22,7 @@ export interface ProjectsRouterDeps {
   giteaService: Pick<GiteaService, 'getCommit'>;
   clusterService: Pick<ClusterService, 'getById'>;
   changed: (ownerId: string) => void;
-  channels?:Pick<ProjectChannelService, 'ensure'> | undefined;
+  channels?: Pick<ProjectChannelService, 'ensure'> | undefined;
   removal?: Pick<ProjectRemovalService, 'preview' | 'remove' | 'deleted' | 'restore' | 'purgeNow'> | undefined;
 }
 
