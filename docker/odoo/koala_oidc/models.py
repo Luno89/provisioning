@@ -15,6 +15,10 @@ _logger = logging.getLogger(__name__)
 
 CONNECT_SECONDS = 10
 
+ROLE_CLAIM = 'koala_role'
+ADMIN_GROUPS = ('base.group_system', 'base.group_erp_manager')
+ROLE_GROUPS = {'admin': ADMIN_GROUPS, 'user': ()}
+
 
 def _b64url_decode(segment):
     pad = '=' * (-len(segment) % 4)
@@ -91,6 +95,25 @@ class AuthOauthProvider(models.Model):
 class ResUsers(models.Model):
     _inherit = 'res.users'
 
+    def _koala_account(self, provider, validation, role):
+        users = self.sudo().with_context(active_test=False)
+        user = users.search([('oauth_uid', '=', validation['user_id']), ('oauth_provider_id', '=', provider.id)], limit=1)
+        if not user:
+            user = users.with_context(no_reset_password=True).create({
+                'name': validation['name'],
+                'login': validation['email'],
+                'email': validation['email'],
+                'oauth_provider_id': provider.id,
+                'oauth_uid': validation['user_id'],
+                'group_ids': [(4, self.env.ref('base.group_user').id)],
+            })
+        wanted = ROLE_GROUPS[role]
+        changes = [(4, self.env.ref('base.group_user').id)]
+        changes += [(4, self.env.ref(xmlid).id) for xmlid in wanted]
+        changes += [(3, self.env.ref(xmlid).id) for xmlid in ADMIN_GROUPS if xmlid not in wanted]
+        user.write({'active': True, 'group_ids': changes})
+        return user
+
     @api.model
     def auth_oauth(self, provider, params):
         oauth_provider = self.env['auth.oauth.provider'].sudo().browse(provider)
@@ -139,12 +162,18 @@ class ResUsers(models.Model):
             oauth_provider.client_id,
             expected_nonce,
         )
+        role = claims.get(ROLE_CLAIM)
+        if role not in ROLE_GROUPS:
+            raise AccessDenied('Koala named no role for you in this app')
+        if not claims.get('email'):
+            raise AccessDenied('Koala named no email for you')
         validation = {
             'user_id': claims['sub'],
             'sub': claims['sub'],
-            'email': claims.get('email'),
-            'name': claims.get('name') or claims.get('email'),
+            'email': claims['email'],
+            'name': claims.get('name') or claims['email'],
         }
+        self._koala_account(oauth_provider, validation, role)
         signin_params = dict(params)
         signin_params['access_token'] = access_token
         login = self._auth_oauth_signin(provider, validation, signin_params)

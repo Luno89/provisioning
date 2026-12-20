@@ -555,12 +555,14 @@ export function instancesStoreContract(make: () => Promise<InstancesStore>): voi
       ...more,
     });
 
-    it('updates redirect URIs only for an existing client', async () => {
+    it('updates the redirect URIs and the project of only an existing client, and forgets the project of an app taken off it', async () => {
       const store = await make();
       await store.saveAppClient(client('c-sso', 'app-sso'));
-      expect(await store.updateAppClientRedirects('missing', ['https://x/cb'])).toBe(false);
-      expect(await store.updateAppClientRedirects('c-sso', ['https://odoo.a.koala.app/auth_oauth/signin'])).toBe(true);
-      expect((await store.getAppClient('c-sso'))?.redirectUris).toEqual(['https://odoo.a.koala.app/auth_oauth/signin']);
+      expect(await store.updateAppSignInClient('missing', { redirectUris: ['https://x/cb'], projectId: 'p1' })).toBe(false);
+      expect(await store.updateAppSignInClient('c-sso', { redirectUris: ['https://odoo.a.koala.app/auth_oauth/signin'], projectId: 'p1' })).toBe(true);
+      expect(await store.getAppClient('c-sso')).toMatchObject({ redirectUris: ['https://odoo.a.koala.app/auth_oauth/signin'], projectId: 'p1' });
+      expect(await store.updateAppSignInClient('c-sso', { redirectUris: ['https://odoo.a.koala.app/auth_oauth/signin'], projectId: undefined })).toBe(true);
+      expect(await store.getAppClient('c-sso')).not.toHaveProperty('projectId');
     });
 
     it('counts and deletes only an owner\'s app-api clients, leaving app-sso and other owners untouched', async () => {

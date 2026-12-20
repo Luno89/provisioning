@@ -25,7 +25,7 @@ export class AppOAuthClientError extends Error {
 
 export type CreateAppOAuthClientInput =
   | { deploymentId: string; kind: 'app-api'; name: string }
-  | { deploymentId: string; kind: 'app-sso'; name: string; appType: string; hosts: string[] };
+  | { deploymentId: string; kind: 'app-sso'; name: string; appType: string; hosts: string[]; projectId?: string | undefined };
 
 export class AppOAuthClients {
   private readonly send: typeof fetch;
@@ -77,8 +77,8 @@ export class AppOAuthClients {
     return this.request<CreatedAppOAuthClient>('POST', '/api/instances/app-clients', input);
   }
 
-  async updateHosts(clientId: string, hosts: string[]): Promise<AppOAuthClientView> {
-    return this.request<AppOAuthClientView>('PUT', apiPath`/api/instances/app-clients/${clientId}/hosts`, { hosts });
+  async updateHosts(clientId: string, hosts: string[], projectId: string | undefined): Promise<AppOAuthClientView> {
+    return this.request<AppOAuthClientView>('PUT', apiPath`/api/instances/app-clients/${clientId}/hosts`, { hosts, ...(projectId ? { projectId } : {}) });
   }
 
   async revoke(clientId: string): Promise<void> {

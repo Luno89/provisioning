@@ -68,7 +68,13 @@ export interface AppOAuthClient {
   secretEncrypted: string;
   authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined;
   redirectUris?: string[] | undefined;
+  projectId?: string | undefined;
   createdAt: string;
+}
+
+export interface AppSignInClientUpdate {
+  redirectUris: string[];
+  projectId: string | undefined;
 }
 
 export interface AppOAuthClientView {
@@ -287,7 +293,7 @@ export const appApiClientMetadata = (client: { clientId: string; ownerId: string
   koala_deployment: client.deploymentId,
 });
 
-export const appSsoClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; appType?: string | undefined; secret: string; redirectUris: readonly string[]; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined; signingAlg?: 'RS256' | 'Ed25519' | undefined }): Record<string, unknown> => ({
+export const appSsoClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; appType?: string | undefined; projectId?: string | undefined; secret: string; redirectUris: readonly string[]; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined; signingAlg?: 'RS256' | 'Ed25519' | undefined }): Record<string, unknown> => ({
   client_id: client.clientId,
   client_secret: client.secret,
   token_endpoint_auth_method: client.authMethod ?? 'client_secret_basic',
@@ -301,15 +307,18 @@ export const appSsoClientMetadata = (client: { clientId: string; ownerId: string
   koala_instance: client.instanceId,
   koala_deployment: client.deploymentId,
   ...(client.appType ? { koala_app_type: client.appType } : {}),
+  ...(client.projectId ? { koala_project: client.projectId } : {}),
 });
 
-export function signInRefusal(client: { kind: ClientKind; owner?: string | undefined }, accountId: string, projects: readonly string[] = []): string | undefined {
+export function signInRefusal(client: { kind: ClientKind; owner?: string | undefined; deploymentId?: string | undefined }, accountId: string, shares: SharesAt = NO_SHARES): string | undefined {
   if (client.kind === 'machine' || client.kind === 'machine-metrics') return 'a machine signs no one in';
   if (client.kind === 'app-api') return 'an API client signs no one into a browser';
-  if (client.kind === 'instance' && client.owner !== accountId && projects.length === 0) return INSTANCE_OF_ANOTHER;
-  if (client.kind === 'app-sso' && client.owner !== accountId) return 'this app belongs to someone else';
+  if (client.kind === 'instance' && client.owner !== accountId && shares.projects.length === 0 && shares.apps.length === 0) return INSTANCE_OF_ANOTHER;
+  if (client.kind === 'app-sso' && client.owner !== accountId && !shares.apps.some((share) => share.app === client.deploymentId)) return APP_NOT_SHARED;
   return undefined;
 }
+
+export const APP_NOT_SHARED = 'this app is not shared with you';
 
 export const SIGN_IN_KEY_NOT_NAMED = {
   instance: 'your Koala has not registered at root yet; it does so as it starts, with the code root gave it when it was put on your machine',
@@ -359,26 +368,50 @@ export const INSTANCE_OF_ANOTHER = 'this instance belongs to someone else';
 
 export type ProjectShareOn = { project: string } & ProjectShare;
 
-export const claimsFor = (user: ClaimedUser, client: { kind: ClientKind; owner?: string | undefined }, projects: readonly ProjectShareOn[] = []): Claim[] =>
+export interface AppShareOn {
+  app: string;
+  as: string;
+}
+
+export interface SharesAt {
+  projects: readonly ProjectShareOn[];
+  apps: readonly AppShareOn[];
+}
+
+export const NO_SHARES: SharesAt = { projects: [], apps: [] };
+
+export const projectAppShares = (clients: readonly Pick<AppOAuthClient, 'kind' | 'deploymentId' | 'appType' | 'projectId'>[], projects: readonly string[], adminOf: (appType: string | undefined) => string | undefined): AppShareOn[] =>
+  clients.flatMap((client) => {
+    const admin = client.kind === 'app-sso' && client.projectId !== undefined && projects.includes(client.projectId) ? adminOf(client.appType) : undefined;
+    return admin === undefined ? [] : [{ app: client.deploymentId, as: admin }];
+  });
+
+const sharedClaims = (client: { kind: ClientKind }, shares: SharesAt): Claim[] => [
+  ...(client.kind === 'instance' ? shares.projects.map(({ project, ...share }): Claim => ({ role: 'collaborator', project, ...shareKept(share) })) : []),
+  ...(client.kind === 'instance' || client.kind === 'app-sso' ? shares.apps.map(({ app, as }): Claim => ({ role: 'app', app, as })) : []),
+];
+
+export const claimsFor = (user: ClaimedUser, client: { kind: ClientKind; owner?: string | undefined }, shares: SharesAt = NO_SHARES): Claim[] =>
   client.kind === 'root-web'
     ? claimsOf(user, { role: 'root' })
-    : [...claimsOf(user, { role: 'instance', instanceOwnerId: client.owner }), ...(client.kind === 'instance' ? projects.map(({ project, ...share }): Claim => ({ role: 'collaborator', project, ...shareKept(share) })) : [])];
+    : [...claimsOf(user, { role: 'instance', instanceOwnerId: client.owner }), ...sharedClaims(client, shares)];
 
 const collaboratorShaped = (claim: { project?: unknown; as?: unknown; plus?: unknown; minus?: unknown }): boolean =>
   typeof claim.project === 'string' && shareFrom(claim) !== undefined;
 
-export const CLAIM_ROLES: readonly Claim['role'][] = ['person', 'operator', 'instance-owner', 'space-of', 'collaborator'];
+export const CLAIM_ROLES: readonly Claim['role'][] = ['person', 'operator', 'instance-owner', 'space-of', 'collaborator', 'app'];
 
 export const claimsShaped = (value: unknown): value is Claim[] =>
   Array.isArray(value) && value.every((claim) => {
     const role = (claim as { role?: unknown } | undefined)?.role;
     if (role === 'space-of') return typeof (claim as { person?: unknown }).person === 'string';
     if (role === 'collaborator') return collaboratorShaped(claim as { project?: unknown });
+    if (role === 'app') return typeof (claim as { app?: unknown }).app === 'string' && typeof (claim as { as?: unknown }).as === 'string';
     return role === 'person' || role === 'operator' || role === 'instance-owner';
   });
 
 export const admittedTo = (owner: string | undefined, subject: string, claims: readonly Claim[]): string | undefined =>
-  subject === owner || claims.some((claim) => claim.role === 'collaborator') ? undefined : INSTANCE_OF_ANOTHER;
+  subject === owner || claims.some((claim) => claim.role === 'collaborator' || claim.role === 'app') ? undefined : INSTANCE_OF_ANOTHER;
 
 export interface LogoutClaims {
   iss: string;

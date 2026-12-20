@@ -4,7 +4,7 @@ import { fieldChanges } from '../platform/lib/collection.js';
 import { keepWrittenDocuments, watchDeletes, watchDocument, watchWrites, type Watching } from '../platform/lib/change-streams.js';
 import { stampServed, type InstanceRecord } from './lib/instances.js';
 import type { InstanceRelease, Withdrawal } from './lib/instance-updates.js';
-import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type RegisteringClient, type SignInKey } from './lib/oidc.js';
+import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from './lib/oidc.js';
 import type { LogoutDelivery } from './lib/sign-in-state.js';
 import type { InstanceWatchRecord, Reach } from './lib/instance-watch.js';
 import type { DependencyCheck, DependencyFinding } from './lib/dependency-findings.js';
@@ -53,7 +53,7 @@ export interface InstancesStore extends AreaStore {
   getAppClients(instanceId: string, deploymentId?: string): Promise<AppOAuthClient[]>;
   getAppClient(clientId: string): Promise<AppOAuthClient | undefined>;
   saveAppClient(client: AppOAuthClient): Promise<void>;
-  updateAppClientRedirects(clientId: string, redirectUris: string[]): Promise<boolean>;
+  updateAppSignInClient(clientId: string, update: AppSignInClientUpdate): Promise<boolean>;
   deleteAppClient(clientId: string): Promise<boolean>;
   deleteDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number>;
   deleteOwnerApiClients(ownerId: string): Promise<number>;
@@ -213,8 +213,11 @@ export class MongoInstancesStore implements InstancesStore {
     await this.appOAuthClients.replaceOne({ _id: clientId as never }, rest, { upsert: true });
   }
 
-  async updateAppClientRedirects(clientId: string, redirectUris: string[]): Promise<boolean> {
-    const result = await this.appOAuthClients.updateOne({ _id: clientId as never }, { $set: { redirectUris } });
+  async updateAppSignInClient(clientId: string, update: AppSignInClientUpdate): Promise<boolean> {
+    const change = update.projectId === undefined
+      ? { $set: { redirectUris: update.redirectUris }, $unset: { projectId: '' } }
+      : { $set: { redirectUris: update.redirectUris, projectId: update.projectId } };
+    const result = await this.appOAuthClients.updateOne({ _id: clientId as never }, change);
     return result.matchedCount > 0;
   }
 

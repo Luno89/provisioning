@@ -85,8 +85,16 @@ describe('AppSignIn', () => {
     const second = made(await service.ensure('dep-1'));
     expect(second?.created).toBe(false);
     expect(clients.create).toHaveBeenCalledTimes(1);
-    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080']);
+    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], undefined);
     expect(second?.bundle).toEqual(first?.bundle);
+  });
+
+  it('tells root which project an app is on as it registers it and on every sign-in sync after, so root signs the project\'s people in to it', async () => {
+    const { clients, service } = await setupSignIn([dep({ gitappProjectId: 'p-shop' })]);
+    made(await service.ensure('dep-1'));
+    expect(clients.create).toHaveBeenCalledWith(expect.objectContaining({ deploymentId: 'dep-1', projectId: 'p-shop' }));
+    made(await service.ensure('dep-1'));
+    expect(clients.updateHosts).toHaveBeenLastCalledWith('app-sso-1', expect.any(Array), 'p-shop');
   });
 
   it('says an unexposed app waits for an address, and gives no sign-in to an app that has none', async () => {
@@ -105,7 +113,7 @@ describe('AppSignIn', () => {
     expect(first).toMatchObject({ synced: true, needsConfigSync: true, ensured: { clientId: 'app-sso-1', created: true } });
     const moved = await service.syncHosts('dep-1');
     expect(moved).toMatchObject({ synced: true, needsConfigSync: true, ensured: { created: false } });
-    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080']);
+    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], undefined);
     expect(await service.syncHosts('minio')).toEqual({ synced: false, needsConfigSync: false });
   });
 

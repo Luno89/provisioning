@@ -111,7 +111,7 @@ export class AppSignIn {
     let clientSecret = dep.ssoClientSecret ? this.plainSecret(dep.ssoClientSecret) : undefined;
     let created = false;
     if (clientId && clientSecret) {
-      await this.deps.clients.updateHosts(clientId, hosts);
+      await this.deps.clients.updateHosts(clientId, hosts, dep.gitappProjectId);
     } else {
       const registered = await this.deps.clients.create({
         deploymentId: dep.id,
@@ -119,6 +119,7 @@ export class AppSignIn {
         name: `${dep.name} sign-in`,
         appType: dep.appType,
         hosts,
+        ...(dep.gitappProjectId ? { projectId: dep.gitappProjectId } : {}),
       });
       clientId = registered.clientId;
       clientSecret = registered.clientSecret;

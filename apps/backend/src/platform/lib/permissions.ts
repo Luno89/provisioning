@@ -7,7 +7,8 @@ export type Claim =
   | { role: 'operator' }
   | { role: 'instance-owner' }
   | { role: 'space-of'; person: string }
-  | ({ role: 'collaborator'; project: string } & ProjectShare);
+  | ({ role: 'collaborator'; project: string } & ProjectShare)
+  | { role: 'app'; app: string; as: string };
 
 export interface ProjectShare {
   as?: string | undefined;
@@ -128,7 +129,7 @@ export type Resource =
   | { kind: 'koala'; ownerId: string | undefined }
   | { kind: 'account'; id: string }
   | { kind: 'cluster'; id: string; ownerId?: string | undefined }
-  | { kind: 'deployment'; ownerId?: string | undefined }
+  | { kind: 'deployment'; id?: string | undefined; ownerId?: string | undefined }
   | { kind: 'machine'; ownerId?: string | undefined }
   | ProjectResource
   | { kind: 'record'; noun: string; ownerId?: string | undefined }
@@ -136,7 +137,7 @@ export type Resource =
   | { kind: 'model-parsers' }
   | { kind: 'dependency-states' };
 
-type Who = 'nobody' | 'person' | 'operator' | 'instance-owner' | 'owner' | 'owners-space' | 'self' | 'member';
+type Who = 'nobody' | 'person' | 'operator' | 'instance-owner' | 'owner' | 'owners-space' | 'self' | 'member' | 'app-holder';
 
 interface Rule {
   who: readonly Who[];
@@ -179,7 +180,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   deployment: {
     see: OWN('Deployment not found'),
     change: OWN('Deployment not found'),
-    use: OWN('Deployment not found'),
+    use: { who: ['owner', 'app-holder'], hidden: true, said: 'Deployment not found' },
     run: { who: ['owner'], hidden: false, said: 'Only the owner can deploy, resize, change or remove this app.' },
   },
   machine: {
@@ -260,6 +261,7 @@ function satisfies(principal: Principal, who: Who, resource: Resource, action: s
     return owner !== undefined && owner !== '' && owner === principal.id;
   }
   if (who === 'member') return resource.kind === 'project' && memberHolds(principal, resource, action as ProjectAction);
+  if (who === 'app-holder') return resource.kind === 'deployment' && resource.id !== undefined && principal.claims.some((claim) => claim.role === 'app' && claim.app === resource.id);
   if (who === 'owners-space') {
     const owner = ownerOf(resource);
     return owner !== undefined && owner !== '' && principal.claims.some((claim) => claim.role === 'space-of' && claim.person === owner);

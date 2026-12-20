@@ -674,7 +674,7 @@
         ]
       },
       {
-        "title": "The person lands in the app as its admin with no second login: root answers the app's own client",
+        "title": "The owner, and everyone on the app's project, lands in the app as themselves with the app's admin role and no second login, and anyone it is not shared with is refused: root answers the app's own client",
         "entries": [
           "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.ensure"
         ]

@@ -33,6 +33,11 @@ const OWNER = {
   createdAt: '2026-12-10T00:00:00.000Z',
 };
 
+const COLLABORATOR = { ...OWNER, id: 'collab-odoo-1', email: 'cy@example.com' };
+const STRANGER = { ...OWNER, id: 'stranger-odoo-1', email: 'dee@example.com' };
+const PROJECT = 'proj-odoo';
+let signingIn = OWNER.id;
+
 const ctx: ContainerContext = { commands: localCommands(process.env) };
 const quiet = { line: () => undefined };
 let rootServer: http.Server | undefined;
@@ -84,6 +89,10 @@ beforeAll(async () => {
 
   const db = memoryDatabase();
   await db.accounts.saveUser(OWNER);
+  await db.accounts.saveUser(COLLABORATOR);
+  await db.accounts.saveUser(STRANGER);
+  await db.accounts.saveInvite({ id: 'odoo-invite', codeHash: 'odoo-invite-hash', createdBy: OWNER.id, createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: COLLABORATOR.email, project: { instanceId: 'inst-proof', projectId: PROJECT, name: 'Shop', role: 'collaborator' } });
+  if (!(await db.accounts.joinByInvite('odoo-invite-hash', COLLABORATOR.id, '2026-12-18T01:00:00.000Z'))) throw new Error('the collaborator could not join the Odoo\'s project');
 
   const dataKey = generateKey();
   const appSigning = appSigningKeysFrom(generateAppSigningKey());
@@ -109,7 +118,9 @@ beforeAll(async () => {
   }, db);
 
   rootApp.get(`${INTERACTION_PATH}/:uid`, (req, res, next) => {
-    void rp.provider.interactionFinished(req, res, { login: { accountId: OWNER.id } }, { mergeWithLastSubmission: false }).catch(next);
+    void rp.continueInteraction(req, res, { accountId: signingIn, sessionAt: Date.now() }).then((again) => {
+      if (again) throw new Error(`root asked ${signingIn} to sign in again at ${again.resume}`);
+    }).catch(next);
   });
   rootApp.use(OIDC_PATH, rp.provider.callback());
 
@@ -120,6 +131,7 @@ beforeAll(async () => {
     ownerId: OWNER.id,
     strategy: 'native',
     appType: 'odoo',
+    gitappProjectId: PROJECT,
     status: 'running',
     isExposedLocally: true,
     localExposureUrl: `http://odoo.localhost:${odooPort}`,
@@ -141,12 +153,13 @@ beforeAll(async () => {
           name: input.name,
           appType: input.appType,
           authMethod: 'client_secret_basic',
+          projectId: input.projectId,
           redirectUris: input.hosts.map((host) => `${host.replace(/\/+$/, '')}/auth_oauth/signin`),
         });
         return { ...created, issuer, tokenEndpoint: `${issuer}/token` };
       },
-      updateHosts: async (clientId, hosts) => {
-        const updated = await rp.updateAppClientRedirects('inst-proof', clientId, hosts.map((host) => `${host.replace(/\/+$/, '')}/auth_oauth/signin`));
+      updateHosts: async (clientId, hosts, projectId) => {
+        const updated = await rp.updateAppSignInClient('inst-proof', clientId, { redirectUris: hosts.map((host) => `${host.replace(/\/+$/, '')}/auth_oauth/signin`), projectId });
         if (!updated) throw new Error('client missing');
         return updated;
       },
@@ -363,5 +376,50 @@ describe('real Odoo 20 container signing in through real RootProvider (PKCE S256
     ]);
     expect(dbDump).toContain('Koala');
     expect(dbDump).not.toContain(clientSecret);
+  }, 60_000);
+
+  const signInToOdoo = async (who: string): Promise<{ session: { uid?: number; username?: string; is_admin?: boolean; is_system?: boolean } } | { landed: string }> => {
+    signingIn = who;
+    const odooJar = cookieJar();
+    const rootJar = cookieJar();
+    const odooBase = `http://odoo.localhost:${odooPort}`;
+    const follow = async (at: string): Promise<string> => {
+      const onOdoo = at.startsWith(odooBase);
+      const jar = onOdoo ? odooJar : rootJar;
+      const res = await fetch(at, { redirect: 'manual', headers: jar.header() ? { cookie: jar.header() } : {} });
+      jar.capture(res);
+      const location = res.headers.get('location');
+      if (!location || ![302, 303].includes(res.status)) throw new Error(`${at} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+      const resolved = new URL(location, at).toString();
+      return onOdoo && new URL(at).pathname === '/auth_oauth/signin' ? resolved : follow(resolved);
+    };
+    const landed = await follow(`${odooBase}/web/login`);
+    if (landed.includes('oauth_error')) return { landed };
+    const info = await fetch(`${odooBase}/web/session/get_session_info`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: odooJar.header() },
+      body: JSON.stringify({ jsonrpc: '2.0', method: 'call', params: {} }),
+    });
+    return { session: ((await info.json()) as { result: { uid?: number; username?: string; is_admin?: boolean; is_system?: boolean } }).result };
+  };
+
+  it('makes someone on the Odoo\'s project an account of their own the first time they sign in through root, an admin by default, and finds the same account the next time', async () => {
+    await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
+    const first = await signInToOdoo(COLLABORATOR.id);
+    expect(first).toEqual({ session: expect.objectContaining({ username: COLLABORATOR.email, is_admin: true, is_system: true }) as unknown });
+    if (!('session' in first)) return;
+    expect(first.session.uid).not.toBe(2);
+    expect(await signInToOdoo(COLLABORATOR.id)).toEqual({ session: expect.objectContaining({ uid: first.session.uid, username: COLLABORATOR.email }) as unknown });
+    expect(await signInToOdoo(OWNER.id)).toEqual({ session: expect.objectContaining({ uid: 2, username: OWNER.email, is_system: true }) as unknown });
+  }, 120_000);
+
+  it('makes no account for someone the Odoo is not shared with: root refuses them and Odoo says the sign-in failed', async () => {
+    await execFileAsync('docker', ['exec', odooContainerName, ...setupCommand]);
+    expect(await signInToOdoo(STRANGER.id)).toEqual({ landed: expect.stringContaining('oauth_error') as unknown });
+    const { stdout } = await execFileAsync('docker', [
+      'exec', '-e', `PGPASSWORD=${DB_PASSWORD}`, pgContainerName, 'psql', '-h', '127.0.0.1', '-p', String(pgPort), '-U', 'odoo', '-d', 'odoo',
+      '-tAc', `SELECT count(*) FROM res_users WHERE login = '${STRANGER.email}'`,
+    ]);
+    expect(stdout.trim()).toBe('0');
   }, 60_000);
 });

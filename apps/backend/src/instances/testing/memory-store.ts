@@ -2,7 +2,7 @@ import { asStored } from '../../platform/testing/as-stored.js';
 import { collectionIn, copied, type Collections } from '../../platform/testing/memory-records.js';
 import { stampServed, type InstanceRecord } from '../lib/instances.js';
 import type { InstanceRelease, Withdrawal } from '../lib/instance-updates.js';
-import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type RegisteringClient, type SignInKey } from '../lib/oidc.js';
+import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from '../lib/oidc.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceWatchRecord, Reach } from '../lib/instance-watch.js';
 import type { DependencyCheck, DependencyFinding } from '../lib/dependency-findings.js';
@@ -332,10 +332,11 @@ export class MemoryInstancesStore implements InstancesStore {
     this.appClients.set(client.clientId, asStored(copied(client)));
   }
 
-  async updateAppClientRedirects(clientId: string, redirectUris: string[]): Promise<boolean> {
+  async updateAppSignInClient(clientId: string, update: AppSignInClientUpdate): Promise<boolean> {
     const found = this.appClients.get(clientId);
     if (!found) return false;
-    this.appClients.set(clientId, asStored(copied({ ...found, redirectUris })));
+    const { projectId: _was, ...rest } = found;
+    this.appClients.set(clientId, asStored(copied({ ...rest, redirectUris: update.redirectUris, ...(update.projectId === undefined ? {} : { projectId: update.projectId }) })));
     return true;
   }
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_SPECS, CONSTRUCT_BACKED_TYPES } from './app-spec.js';
 import {
-  BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, ownerClaimsForAppType, renderSignInBundle,
+  appRoleClaims, appRolesOf, BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
   signInSummaryOf, validateAppSignIn, type AppSignIn, type SignInValues,
 } from './sign-in-spec.js';
 
@@ -35,29 +35,36 @@ describe('built-in app sign-in descriptions', () => {
     expect(isBuiltInPkceExempt('custom-app')).toBe(false);
   });
 
-  it('has root add no owner claims to an app\'s sign-in where the app makes its owner admin by its own setup, has no OpenID sign-in, or is unknown', () => {
-    expect(ownerClaimsForAppType('odoo')).toBeUndefined();
-    expect(ownerClaimsForAppType('odoo-project')).toBeUndefined();
-    expect(ownerClaimsForAppType('vllm')).toBeUndefined();
-    expect(ownerClaimsForAppType('wordpress')).toBeUndefined();
-    expect(ownerClaimsForAppType('custom-app')).toBeUndefined();
-    expect(ownerClaimsForAppType(undefined)).toBeUndefined();
+  it('names Odoo\'s normal role and its admin role, and the claim root sets to the role a person holds there', () => {
+    expect(appRolesOf('odoo')).toEqual({ claim: 'koala_role', normal: 'user', admin: 'admin', values: { user: 'user', admin: 'admin' } });
+    expect(appRolesOf('odoo-project')).toEqual(appRolesOf('odoo'));
+    expect(appRoleClaims('odoo', 'admin')).toEqual({ koala_role: 'admin' });
+    expect(appRoleClaims('odoo', 'user')).toEqual({ koala_role: 'user' });
+    expect(appRoleClaims('odoo', 'owner-of-everything')).toBeUndefined();
   });
 
-  it('refuses custom specs that claim a PKCE exemption, reserved claims, or exec steps', () => {
+  it('has root add no role claim to an app with no OpenID sign-in, or one it does not know', () => {
+    expect(appRolesOf('vllm')).toBeUndefined();
+    expect(appRolesOf('wordpress')).toBeUndefined();
+    expect(appRolesOf('custom-app')).toBeUndefined();
+    expect(appRolesOf(undefined)).toBeUndefined();
+    expect(appRoleClaims('vllm', 'admin')).toBeUndefined();
+  });
+
+  it('refuses custom specs that claim a PKCE exemption, a reserved claim for roles, roles they do not give a value, or exec steps', () => {
     const bad: AppSignIn = {
       method: 'oidc',
       oidc: { redirectPaths: ['/cb'], pkce: { unsupported: 'no' }, tokenAuth: 'client_secret_post', scopes: ['openid'] },
       delivery: [{ kind: 'exec', container: 'app', command: ['setup'] }],
-      admin: { claims: { email: 'forged@example.com', sub: 'root' } },
+      appRoles: { claim: 'sub', normal: 'reader', admin: 'boss', values: { reader: 'reader' } },
       addressInConfig: false,
     };
     const problems = validateAppSignIn(bad, { builtIn: false });
     expect(problems).toContain('custom app specs cannot exempt themselves from PKCE');
     expect(problems).toContain('custom app specs must use client_secret_basic');
     expect(problems).toContain('custom app specs cannot run exec sign-in steps');
-    expect(problems).toContain('owner claim "email" is reserved and cannot be overridden');
-    expect(problems).toContain('owner claim "sub" is reserved and cannot be overridden');
+    expect(problems).toContain('the role claim "sub" is reserved and cannot be overridden');
+    expect(problems).toContain('the admin role "boss" has no value for its claim');
   });
 });
 
@@ -83,7 +90,7 @@ describe('sign-in delivery adapters and bundle rendering', () => {
         { kind: 'file', path: '/etc/app/config.xml', format: 'xml', template: '<secret>{{KOALA_OIDC_CLIENT_SECRET}}</secret>', mode: 'mount' },
         { kind: 'file', path: '/etc/app/config.yaml', format: 'yaml', template: 'secret: {{KOALA_OIDC_CLIENT_SECRET}}\n', mode: 'seed' },
       ],
-      admin: { firstUser: true },
+      appRoles: { claim: 'groups', normal: 'user', admin: 'admin', values: { user: ['user'], admin: ['admin'] } },
       addressInConfig: false,
     };
     const bundle = renderSignInBundle('demo', spec, VALUES);

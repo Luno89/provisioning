@@ -121,6 +121,30 @@ describe('instance edge auth service', () => {
     expect(afterSignOut.kind).toBe('redirect');
   });
 
+  it('lets through to an app someone holding an app claim on it, and refuses someone on the Koala without one', async () => {
+    const { db, service } = setUp();
+    await db.infrastructure.saveDeployment(dep());
+    const sessions = db.platform.browserSessions();
+    const held = (sid: string, sub: string, claims: unknown) => new Promise<void>((resolve, reject) => {
+      sessions.set(sid, {
+        cookie: { originalMaxAge: 60_000, expires: new Date(Date.now() + 60_000), path: '/' },
+        person: { sub, email: `${sub}@example.com`, claims, tokens: { access: 'a', refresh: 'r', id: 'i' }, accessExp: Date.now() + 60_000, sessionAt: Date.now() },
+      } as never, (err) => (err ? reject(err) : resolve()));
+    });
+    const member = { id: 'cy', email: 'cy@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: '2026-12-10T00:00:00Z' };
+    const memberClaims = [{ role: 'person' as const }, { role: 'collaborator' as const, project: 'p1' }, { role: 'app' as const, app: 'dep-1', as: 'admin' }];
+    await held('sid-cy', 'cy', memberClaims);
+    const started = await service.startHandoff({ sessionId: 'sid-cy', user: member, principal: { kind: 'person', id: 'cy', claims: memberClaims } }, 'odoo-desk.nowrinkles.app', '/odoo');
+    if (!started.ok) throw new Error(`the edge refused someone the app is shared with: ${started.error}`);
+    const completed = await service.completeCallback(new URL(started.redirectTo).searchParams.get('code'), 'odoo-desk.nowrinkles.app', true);
+    if (!completed.ok) throw new Error(completed.error);
+    expect(await service.checkForwardAuth({ host: 'odoo-desk.nowrinkles.app', uri: '/odoo', proto: 'https', method: 'GET', accept: 'text/html', cookie: completed.setCookie.split(';')[0] })).toMatchObject({ kind: 'allow', headers: { 'X-Koala-User': 'cy' } });
+
+    const otherClaims = [{ role: 'person' as const }, { role: 'collaborator' as const, project: 'p2' }, { role: 'app' as const, app: 'dep-2', as: 'admin' }];
+    expect(await service.startHandoff({ sessionId: 'sid-dee', user: { ...member, id: 'dee', email: 'dee@example.com' }, principal: { kind: 'person', id: 'dee', claims: otherClaims } }, 'odoo-desk.nowrinkles.app', '/odoo'))
+      .toEqual({ ok: false, status: 404, error: 'Deployment not found' });
+  });
+
   it('rejects a valid cookie replayed against a different app host', async () => {
     const { db, service } = setUp();
     await db.infrastructure.saveDeployment(dep({ id: 'dep-1', name: 'app-a', publicHostname: 'a-desk.nowrinkles.app', publicExposureUrl: 'https://a-desk.nowrinkles.app' }));
