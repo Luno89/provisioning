@@ -1,4 +1,4 @@
-import { chmodSync, mkdirSync, mkdtempSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
@@ -9,6 +9,7 @@ import { parseAllDocuments } from 'yaml';
 import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata, type DeploymentMetadata } from '../../platform/index.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { adminEdge } from '../../instances/services/InstanceAddresses.js';
+import { monitoringStackEnv } from '../../monitoring/index.js';
 import { privateCluster } from '../testing/private-cluster.js';
 import { AppExposureService } from './AppExposureService.js';
 import { ClusterAccess } from './ClusterAccess.js';
@@ -30,23 +31,55 @@ async function chartEdgeCaddyfile(): Promise<string> {
   return edge!.data!.Caddyfile!.replace('admin localhost:2019', 'admin 0.0.0.0:2019');
 }
 
-const POD = `apiVersion: v1
-kind: Pod
-metadata: {name: web, namespace: traefik, labels: {app: web}}
-spec:
-  containers:
-  - name: web
-    image: busybox:1.37
-    command: [sh, -c, "mkdir /w && echo from-the-app > /w/index.html && httpd -f -p 80 -h /w"]
----
-apiVersion: v1
-kind: Service
-metadata: {name: traefik, namespace: traefik}
-spec:
-  type: NodePort
-  selector: {app: web}
-  ports: [{name: web, port: 80, targetPort: 80}]
-`;
+const REACHED_AT = '#!/bin/sh\nprintf \'Content-Type: text/plain\\r\\n\\r\\n%s://%s\' "$HTTP_X_FORWARDED_PROTO" "$HTTP_X_FORWARDED_HOST"\n';
+
+const APP = [
+  { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: 'reached', namespace: NAMESPACE }, data: { reached: REACHED_AT } },
+  {
+    apiVersion: 'v1', kind: 'Pod', metadata: { name: 'web', namespace: NAMESPACE, labels: { app: 'shop-live' } },
+    spec: {
+      containers: [{
+        name: 'web', image: 'busybox:1.37',
+        command: ['sh', '-c', 'echo from-the-app > /w/index.html && httpd -f -p 80 -h /w'],
+        volumeMounts: [{ name: 'reached', mountPath: '/w/cgi-bin' }],
+      }],
+      volumes: [{ name: 'reached', configMap: { name: 'reached', defaultMode: 0o755 } }],
+    },
+  },
+  {
+    apiVersion: 'networking.k8s.io/v1', kind: 'Ingress', metadata: { name: 'app', namespace: NAMESPACE },
+    spec: {
+      ingressClassName: 'traefik',
+      rules: [{ host: `${NAMESPACE}.apps.local`, http: { paths: [{ path: '/', pathType: 'Prefix', backend: { service: { name: 'shop-live', port: { number: 80 } } } }] } }],
+    },
+  },
+].map((doc) => JSON.stringify(doc)).join('\n---\n');
+
+interface HelmRelease { name: string; chart: string; repository: string; version: string; values?: string[]; set?: { name: string; value: string }[] }
+
+async function koalaTraefik(access: ClusterAccess): Promise<void> {
+  const out = mkdtempSync(join(tmpdir(), 'koala-cluster-stack-'));
+  const env = monitoringStackEnv({ physicalName: 'desk', kubeconfigPath: join(out, 'kubeconfig'), machine: { url: 'https://root.example/metrics', tokenUrl: 'https://root.example/token', resource: 'metrics' } }, false, []);
+  const synth = await nodeProcesses.run({ command: join(REPO, 'node_modules', '.bin', 'tsx'), args: ['main.ts'], cwd: join(REPO, 'packages', 'cdktf-infra'), env: { ...env, CDKTF_OUTDIR: out } });
+  if (synth.code !== 0) throw new Error(`the machine's cluster stack did not synthesize: ${synth.stderr.trim() || synth.stdout.trim()}`);
+  const stack = JSON.parse(readFileSync(join(out, 'stacks', 'desk', 'cdk.tf.json'), 'utf8')) as { resource: { helm_release: Record<string, HelmRelease> } };
+  const traefik = Object.values(stack.resource.helm_release).find((release) => release.chart === 'traefik');
+  if (!traefik) throw new Error('the machine\'s cluster stack installs no Traefik');
+  const valueFiles = (traefik.values ?? []).map((values, at) => {
+    const file = join(out, `traefik-values-${at}.yaml`);
+    writeFileSync(file, values);
+    return file;
+  });
+  const rendered = await access.renderChart([
+    traefik.name, traefik.chart, '--repo', traefik.repository, '--version', traefik.version, '--namespace', 'traefik', '--include-crds',
+    '--api-versions', 'monitoring.coreos.com/v1',
+    ...valueFiles.flatMap((file) => ['-f', file]),
+    ...(traefik.set ?? []).flatMap((value) => ['--set', `${value.name}=${value.value}`]),
+  ]);
+  const routing = parseAllDocuments(rendered).map((doc) => doc.toJSON() as { kind?: string } | null)
+    .filter((doc): doc is { kind?: string } => doc !== null && doc.kind !== 'ServiceMonitor');
+  await access.apply('machine-desk', routing.map((doc) => JSON.stringify(doc)).join('\n---\n'), { serverSide: true });
+}
 
 let edge: EdgeCaddy | undefined;
 let edgeName = '';
@@ -55,9 +88,9 @@ let sites = '';
 let admin = '';
 let local = '';
 
-function ask(host: string): Promise<{ status: number; body: string }> {
+function ask(host: string, path = '/'): Promise<{ status: number; body: string }> {
   return new Promise((done, failed) => {
-    const asked = request(`${local}/`, { headers: { host } }, (response) => {
+    const asked = request(`${local}${path}`, { headers: { host } }, (response) => {
       let body = '';
       response.setEncoding('utf8');
       response.on('data', (chunk: string) => { body += chunk; });
@@ -97,11 +130,13 @@ async function deskWithShop(db: Awaited<ReturnType<typeof testDatabase>>): Promi
     await access.kubectl('machine-desk', ['create', 'namespace', NAMESPACE]);
     await access.kubectl('machine-desk', ['create', 'service', 'clusterip', 'shop-live', '-n', NAMESPACE, '--tcp=80:80']);
     await access.kubectl('machine-desk', ['create', 'namespace', 'traefik']);
-    await access.apply('machine-desk', POD);
-    await untilRolledOut(access.chartCluster('machine-desk'), 'traefik', 'pod/web', k3s.ending);
+    await koalaTraefik(access);
+    await access.apply('machine-desk', APP);
+    await untilRolledOut(access.chartCluster('machine-desk'), NAMESPACE, 'pod/web', k3s.ending);
+    await untilRolledOut(access.chartCluster('machine-desk'), 'traefik', 'deployment/traefik', k3s.ending);
     const nodeAddress = k3s.address;
     const nodePort = (await access.kubectl('machine-desk', ['get', 'service', 'traefik', '-n', 'traefik', '-o', 'jsonpath={.spec.ports[0].nodePort}'])).trim();
-    while ((await nodeProcesses.run({ command: 'docker', args: ['exec', edgeName, 'wget', '-q', '-T', '5', '-O', '-', `http://${nodeAddress}:${nodePort}/`] })).stdout !== 'from-the-app\n') {
+    while ((await nodeProcesses.run({ command: 'docker', args: ['exec', edgeName, 'wget', '-q', '-T', '5', '--header', `Host: ${NAMESPACE}.apps.local`, '-O', '-', `http://${nodeAddress}:${nodePort}/`] })).stdout !== 'from-the-app\n') {
       const edgeState = (await nodeProcesses.run({ command: 'docker', args: ['inspect', '-f', '{{.State.Status}}', edgeName] })).stdout.trim();
       if (edgeState !== 'running') throw new Error(`the edge ${edgeName} is ${edgeState}`);
       await new Promise((done) => setTimeout(done, 200));
@@ -113,14 +148,17 @@ async function deskWithShop(db: Awaited<ReturnType<typeof testDatabase>>): Promi
   return access;
 }
 
+async function openShopOnThisComputer(): Promise<AppExposureService> {
+  const db = await testDatabase();
+  const access = await deskWithShop(db);
+  await db.infrastructure.saveDeployment({ id: 'd1abcdef', name: 'Shop', namespace: NAMESPACE, clusterId: 'machine-desk', strategy: 'helm', status: 'running', ownerId: 'bo', publicAccess: 'public' } as DeploymentMetadata);
+  const edge = adminEdge({ name: undefined, localPort: 8000, sites, adminUrl: admin, caddyfile: join(sites, '..', 'Caddyfile') }, () => undefined);
+  return new AppExposureService(db, { access, getByIdUnscoped: async (id) => (await db.infrastructure.getClusters()).find((c) => c.id === id) }, undefined, { edge });
+}
+
 describe('an app exposed on this computer through the instance\'s real edge', () => {
   it('answers at <app>.localhost through the edge from the chart, reaching the app on the person\'s machine at its mesh address, and stops answering once taken away', async () => {
-    const db = await testDatabase();
-    const access = await deskWithShop(db);
-    await db.infrastructure.saveDeployment({ id: 'd1abcdef', name: 'Shop', namespace: NAMESPACE, clusterId: 'machine-desk', strategy: 'helm', status: 'running', ownerId: 'bo', publicAccess: 'public' } as DeploymentMetadata);
-
-    const edge = adminEdge({ name: undefined, localPort: 8000, sites, adminUrl: admin, caddyfile: join(sites, '..', 'Caddyfile') }, () => undefined);
-    const exposure = new AppExposureService(db, { access, getByIdUnscoped: async (id) => (await db.infrastructure.getClusters()).find((c) => c.id === id) }, undefined, { edge });
+    const exposure = await openShopOnThisComputer();
 
     expect(await ask('shop.localhost:8000')).toEqual({ status: 404, body: 'No app is exposed at this address on this computer.' });
     const exposed = await exposure.exposeLocal('d1abcdef');
@@ -133,6 +171,15 @@ describe('an app exposed on this computer through the instance\'s real edge', ()
 
     await exposure.unexposeLocal('d1abcdef');
     expect(await ask('shop.localhost:8000')).toEqual({ status: 404, body: 'No app is exposed at this address on this computer.' });
+  });
+
+  it('tells the app the address the person reached it at, through the machine\'s own Traefik, so an app that builds its links from the request sends the person back there', async () => {
+    const exposure = await openShopOnThisComputer();
+
+    await exposure.exposeLocal('d1abcdef');
+    expect(await ask('shop.localhost:8000', '/cgi-bin/reached')).toEqual({ status: 200, body: 'http://shop.localhost:8000' });
+
+    await exposure.unexposeLocal('d1abcdef');
   });
 
   it('gives a public app an address no other app of the instance holds, and keeps the path the person sets on its link', async () => {

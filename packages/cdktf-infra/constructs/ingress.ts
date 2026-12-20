@@ -44,6 +44,13 @@ export class IngressStack extends Construct {
               type: serviceType,
             },
           },
+          ports: {
+            web: {
+              forwardedHeaders: {
+                insecure: true,
+              },
+            },
+          },
           api: {
             dashboard: true,
             // dashboard:true alone only enables the dashboard *provider* internally — it
