@@ -80,7 +80,7 @@ export class EdgeAuthService {
     person: { id: string; email: string; name?: string | undefined; claims: readonly Claim[] },
   ): EdgeAuthDecision {
     const principal: Principal = { kind: 'person', id: person.id, claims: person.claims };
-    const decision = authorize(principal, 'use', { kind: 'deployment', ownerId: deployment.ownerId });
+    const decision = authorize(principal, 'use', { kind: 'deployment', id: deployment.id, ownerId: deployment.ownerId });
     if (!decision.allowed) return { kind: 'deny', status: 403, error: decision.error };
     return { kind: 'allow', headers: identityHeadersOf(person) };
   }
@@ -147,7 +147,7 @@ export class EdgeAuthService {
     const deployment = await this.deploymentAt(host);
     if (!deployment) return { ok: false, status: 404, error: 'No exposed app at this host.' };
     const principal = signedIn.principal ?? principalOf(signedIn.user, this.deps.claims);
-    const decision = authorize(principal, 'use', { kind: 'deployment', ownerId: deployment.ownerId });
+    const decision = authorize(principal, 'use', { kind: 'deployment', id: deployment.id, ownerId: deployment.ownerId });
     if (!decision.allowed) return { ok: false, status: decision.status, error: decision.error };
     const path = safeAppPath(rawPath);
     const code = crypto.randomBytes(32).toString('base64url');

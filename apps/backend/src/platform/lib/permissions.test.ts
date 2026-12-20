@@ -108,6 +108,18 @@ describe('the permissions table', () => {
     }
   });
 
+  it('lets through to an app its owner and whoever holds an app claim on it, and keeps everything else of the app its owner\'s', () => {
+    const app = { kind: 'deployment', id: 'dep-shop', ownerId: 'owner' } as const;
+    const holder = person('cy', [{ role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }]);
+    expect(allowed(person('owner'), 'use', app)).toBe(true);
+    expect(allowed(holder, 'use', app)).toBe(true);
+    expect(allowed(person('cy', [{ role: 'app', app: 'dep-shop', as: 'user' }]), 'use', app)).toBe(true);
+    expect(authorize(person('cy', [{ role: 'app', app: 'dep-blog', as: 'admin' }]), 'use', app)).toEqual({ allowed: false, status: 404, error: 'Deployment not found' });
+    expect(authorize(person('cy', [{ role: 'collaborator', project: 'p1' }]), 'use', app)).toEqual({ allowed: false, status: 404, error: 'Deployment not found' });
+    expect(authorize(holder, 'use', { kind: 'deployment', ownerId: 'owner' })).toMatchObject({ allowed: false, status: 404 });
+    for (const action of ['see', 'change', 'run'] as const) expect(allowed(holder, action, app), action).toBe(false);
+  });
+
   it('lets a collaborator in the default role see the project they are on, work on it and see its builds, and nothing of another project or the Koala', () => {
     const collaborator = person('cy', [{ role: 'collaborator', project: 'p1' }]);
     const theirs = project('p1', 'owner');

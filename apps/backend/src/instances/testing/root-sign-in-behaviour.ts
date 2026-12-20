@@ -11,7 +11,8 @@ import { sessionView, type Principal } from '../../platform/lib/permissions.js';
 import { AccessRevocations } from '../../platform/services/AccessRevocations.js';
 import { APP_SCOPE, appResourceOf, claimsFor, clientMetadata, CONFIRMING_MAX_AGE, publicJwkOf, RUN_TOKEN_SECONDS, runResourceOf, SERVICE_TOKEN_SECONDS } from '../lib/oidc.js';
 import { generateIdentityKey, identityKeysFrom, type IdentityKeyPair } from '../lib/identity-token.js';
-import { createRemoteJWKSet, jwtVerify, SignJWT } from 'jose';
+import { createHash, randomBytes } from 'node:crypto';
+import { createRemoteJWKSet, decodeJwt, jwtVerify, SignJWT } from 'jose';
 import { clientKeysFrom, clientPublicJwkOf, KEY_REPLACEMENT_REFUSED, MACHINE_KEY_DAYS, MACHINE_REGISTRATION_REFUSED, MACHINE_SCOPE, machineClientOf, metricsClientFrom, METRICS_SCOPE, newClientKey, rootTokenUrlOf, type MachineClient, type MetricsClient } from '@koala/engine-core/root-client';
 import { RootProvider } from '../services/RootProvider.js';
 import { RootClient } from '../services/RootClient.js';
@@ -735,6 +736,76 @@ export async function logoutKeptFromAPrivateAddress<S extends Served>(world: Sig
 async function joinedProject<S extends Served>(world: SignInWorld<S>, personId: string, projectId: string): Promise<void> {
   await world.rootDb.accounts.saveInvite({ id: `i-${personId}-${projectId}`, codeHash: `h-${personId}-${projectId}`, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: `${personId}@example.com`, project: { instanceId: 'inst-u1', projectId, name: projectId, role: 'collaborator' } });
   expect(await world.rootDb.accounts.joinByInvite(`h-${personId}-${projectId}`, personId, '2026-12-18T01:00:00.000Z')).toBe(true);
+}
+
+export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): void {
+  const appAt = 'https://shop.apps.test';
+  const callback = `${appAt}/auth_oauth/signin`;
+  const appClient = (deploymentId: string, projectId?: string) => world.provider.createAppClient({
+    instanceId: 'inst-u1', ownerId: 'u1', deploymentId, kind: 'app-sso', name: deploymentId, appType: 'odoo', authMethod: 'client_secret_basic', redirectUris: [callback], ...(projectId ? { projectId } : {}),
+  });
+
+  const signInToApp = async (client: { clientId: string; clientSecret: string }, rootJar: Jar): Promise<{ claims: Record<string, unknown> } | { refused: string }> => {
+    const verifier = randomBytes(32).toString('base64url');
+    const asked = new URL(`${world.root.url}/oidc/auth`);
+    for (const [name, value] of Object.entries({
+      client_id: client.clientId, response_type: 'code', scope: 'openid profile email', redirect_uri: callback, state: 'st', nonce: 'nc',
+      code_challenge: createHash('sha256').update(verifier).digest('base64url'), code_challenge_method: 'S256',
+    })) asked.searchParams.set(name, value);
+    let next = asked;
+    while (next.origin !== appAt) {
+      const answer = await fetch(next, { redirect: 'manual', headers: { cookie: cookieOf(rootJar) } });
+      remember(rootJar, answer);
+      const location = answer.headers.get('location');
+      if (!location) throw new Error(`root answered ${answer.status} with no way on: ${await answer.text()}`);
+      next = new URL(location, next);
+    }
+    const refused = next.searchParams.get('error_description');
+    if (refused) return { refused };
+    const tokens = await fetch(`${world.root.url}/oidc/token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', authorization: `Basic ${Buffer.from(`${client.clientId}:${client.clientSecret}`).toString('base64')}` },
+      body: new URLSearchParams({ grant_type: 'authorization_code', code: next.searchParams.get('code') ?? '', redirect_uri: callback, code_verifier: verifier }),
+    });
+    if (!tokens.ok) throw new Error(`root gave the app no tokens (${tokens.status}): ${await tokens.text()}`);
+    const { id_token: idToken } = await tokens.json() as { id_token: string };
+    return { claims: decodeJwt(idToken) };
+  };
+
+  it('signs someone on a project in to its app as themselves with the app\'s admin role, and their Koala lets them through to it', async () => {
+    await world.signIn.register();
+    const shop = await appClient('dep-shop', 'p1');
+    await joinedProject(world, 'u2', 'p1');
+    const { instanceJar, rootJar } = await world.signInAs('u2');
+    expect(await signInToApp(shop, rootJar)).toEqual({ claims: having({ sub: 'u2', email: 'u2@example.com', koala_role: 'admin' }) });
+    expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }] });
+  });
+
+  it('signs the app\'s owner in as its admin, and refuses someone the app is not shared with', async () => {
+    await world.signIn.register();
+    const shop = await appClient('dep-shop', 'p1');
+    const blog = await appClient('dep-blog');
+    const owner = await world.signInAs('u1');
+    expect(await signInToApp(shop, owner.rootJar)).toEqual({ claims: having({ sub: 'u1', koala_role: 'admin' }) });
+    expect(await signInToApp(blog, owner.rootJar)).toEqual({ claims: having({ sub: 'u1', koala_role: 'admin' }) });
+    await joinedProject(world, 'u2', 'p2');
+    const { rootJar } = await world.signInAs('u2');
+    expect(await signInToApp(shop, rootJar)).toEqual({ refused: 'this app is not shared with you' });
+    expect(await signInToApp(blog, rootJar)).toEqual({ refused: 'this app is not shared with you' });
+  });
+
+  it('stops signing someone in to a project\'s app once they are removed from the project', async () => {
+    await world.signIn.register();
+    const shop = await appClient('dep-shop', 'p1');
+    await joinedProject(world, 'u2', 'p1');
+    await joinedProject(world, 'u2', 'p2');
+    const { rootJar } = await world.signInAs('u2');
+    expect(await signInToApp(shop, rootJar)).toEqual({ claims: having({ sub: 'u2' }) });
+    const member = (await world.rootDb.accounts.projectMembers({ personId: 'u2' })).find((held) => held.projectId === 'p1')!;
+    await world.rootDb.accounts.removeProjectMember('inst-u1', 'p1', 'u2');
+    await world.provider.removedFromProject(member, world.revokedAt());
+    expect(await signInToApp(shop, rootJar)).toEqual({ refused: 'this app is not shared with you' });
+  });
 }
 
 export function runTokensThroughRoot<S extends Served>(world: SignInWorld<S>): void {

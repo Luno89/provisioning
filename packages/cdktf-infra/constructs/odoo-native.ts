@@ -13,7 +13,7 @@ export interface OdooNativeConfig extends VpnConfig {
   readonly adminPassword: string;
 }
 
-export const ODOO_IMAGE = "ghcr.io/luno89/nowrinkles/odoo:20.0-a78d86b7a5be@sha256:4ffafc655d1ad098315083a9efd0bf36fc333c32017a6dcc07e4a8078b4086e0";
+export const ODOO_IMAGE = "ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4@sha256:d4f8d483a2d849bbda8d82be77d520c9ddf3a179127f50f9aefa9f14f977f368";
 export const ODOO_DB_IMAGE = "library/postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412";
 
 export class OdooNativeApp extends Construct {

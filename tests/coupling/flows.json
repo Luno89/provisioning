@@ -674,7 +674,7 @@
         ]
       },
       {
-        "title": "The person lands in the app as its admin with no second login: root answers the app's own client",
+        "title": "The owner, and everyone on the app's project, lands in the app as themselves with the app's admin role and no second login, and anyone it is not shared with is refused: root answers the app's own client",
         "entries": [
           "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.ensure"
         ]
@@ -792,6 +792,12 @@
         "title": "Their sessions on the owner's Koala end at once, and a Koala forgets whoever is on none of its projects",
         "entries": [
           "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
+        ]
+      },
+      {
+        "title": "Their open session in each of the project's apps ends at once, and the account Koala made for them there is disabled with its data kept",
+        "entries": [
+          "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.revoked"
         ]
       },
       {

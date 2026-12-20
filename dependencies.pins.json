@@ -2864,10 +2864,10 @@
     {
       "kind": "image",
       "name": "ghcr.io/luno89/nowrinkles/odoo",
-      "version": "20.0-a78d86b7a5be",
-      "sha256": "4ffafc655d1ad098315083a9efd0bf36fc333c32017a6dcc07e4a8078b4086e0",
+      "version": "20.0-84ec12a2b2f4",
+      "sha256": "d4f8d483a2d849bbda8d82be77d520c9ddf3a179127f50f9aefa9f14f977f368",
       "where": "the Odoo app, and Odoo 20 projects' image base",
-      "source": "ghcr.io/luno89/nowrinkles/odoo:20.0-a78d86b7a5be, published by the dependency image workflow from docker/odoo (Odoo 20.0 with the koala_oidc addon and koala-sign-in-setup)",
+      "source": "ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4, published by the dependency image workflow from docker/odoo (Odoo 20.0 with the koala_oidc addon, koala-sign-in-setup, koala-account and PyJWT)",
       "uses": [
         {
           "file": "packages/cdktf-infra/constructs/odoo-native.ts",

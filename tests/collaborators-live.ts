@@ -3,7 +3,11 @@ import { randomBytes } from 'node:crypto';
 import { chromium, type Browser } from '@playwright/test';
 import { serveScript } from './lib/scripted-model-server.js';
 import { SCRIPTED_MODEL } from '../apps/backend/src/checks/index.js';
-import { devKoalaApi, devKoalaDatabase, devKoalaPage, devMailpitApi, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
+import { devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devMailpitApi, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
+import { DROP_TYPE, dropBody } from '../apps/backend/src/files/lib/drops.js';
+import { ODOO_ADDONS_FILES } from '../apps/backend/src/projects/lib/project-templates.js';
+import { renderStarterFiles, versionVars } from '../apps/backend/src/projects/lib/tree-types.js';
+import { ODOO_TREE_TYPE, TREE_TYPE_SEEDS } from '../apps/backend/src/projects/lib/tree-type-seeds.js';
 import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
@@ -25,6 +29,8 @@ const KOALA = new URL(devKoalaPage).origin;
 const ROOT = new URL(devRootPage).origin;
 
 const json = <T>(hop: { body: string }): T => JSON.parse(hop.body) as T;
+const ODOO_TYPE = TREE_TYPE_SEEDS.find((type) => type.id === ODOO_TREE_TYPE)!;
+const ODOO_VERSION = versionVars(ODOO_TYPE, { version: ODOO_TYPE.versions?.default });
 
 const answering = (who: string, api: string): Ended => async () =>
   await fetch(`${api}/api/auth/me`).then(() => undefined, (err: Error) => `${who} at ${api} stopped answering: ${err.message}`);
@@ -87,6 +93,7 @@ async function main(): Promise<void> {
   let projectId: string | undefined;
   let secondId: string | undefined;
   let link: string | undefined;
+  let odooAt: string | undefined;
   const pages = () => ({ owners: got(owners, 'the owner\'s page'), theirs: got(theirs, 'the invited person\'s page') });
   const steps = liveSteps('collaborators-live', {
     whenFailed: async () => {
@@ -349,6 +356,46 @@ async function main(): Promise<void> {
       console.log(`  ${SECOND} shows on their open Koala page in the same session`);
     });
 
+    steps.dependent('odoo-released', 'the owner drops the Odoo starter on the project\'s repository, and its Odoo goes live at an address of its own', async () => {
+      const id = got(projectId, 'the project');
+      const registryHost = (await devKoalaEnv()).REGISTRY_PULL_HOST;
+      assert.ok(registryHost, 'your Koala names no REGISTRY_PULL_HOST for its images');
+      const starter = renderStarterFiles(ODOO_ADDONS_FILES, { projectName: NAME, registryHost, ...ODOO_VERSION });
+      const dropped = await fetch(`${devKoalaApi}/api/projects/${id}/files/drop`, {
+        method: 'POST',
+        headers: { 'content-type': DROP_TYPE, cookie: owner.cookie },
+        body: dropBody({ dir: '', message: 'Scaffold the Odoo project' }, starter.map((file) => ({ path: file.path, bytes: Buffer.from(file.content) }))),
+      });
+      assert.equal(dropped.status, 201, `the starter was not dropped on the repository: ${dropped.status} ${await dropped.text()}`);
+      const releaseFailed: Ended = async () => {
+        const failed = json<{ releases: Array<{ state: string; reason?: string }> }>(await asOwner(`/api/projects/${id}/releases`)).releases.find((release) => release.state === 'failed');
+        if (failed) return `the project's release failed: ${failed.reason ?? 'no reason given'}`;
+        const app = json<Array<{ gitappProjectId?: string; signInStatus?: string; signInReason?: string }>>(await asOwner('/api/deployments')).find((dep) => dep.gitappProjectId === id);
+        return app?.signInStatus === 'failed' ? `the project's Odoo sign-in failed: ${app.signInReason ?? 'no reason given'}` : undefined;
+      };
+      odooAt = await until('the project\'s Odoo live at an address', async () => {
+        const live = json<{ releases: Array<{ state: string }> }>(await asOwner(`/api/projects/${id}/releases`)).releases.some((release) => release.state === 'live');
+        const app = json<Array<{ gitappProjectId?: string; localExposureUrl?: string; publicExposureUrl?: string; signInStatus?: string; signInReason?: string }>>(await asOwner('/api/deployments')).find((dep) => dep.gitappProjectId === id);
+        const address = app?.publicExposureUrl ?? app?.localExposureUrl;
+        return live && address && app?.signInStatus === 'applied' ? new URL(address).origin : waiting(`live: ${live}, the app: ${JSON.stringify(app ?? null)}`);
+      }, either(releaseFailed, settled(pages().owners)));
+      console.log(`  the project's Odoo is live at ${odooAt} with its sign-in through root applied`);
+    });
+
+    steps.dependent('lands-in-odoo', 'they open the project\'s Odoo and land in it as themselves, its admin by default, with no second sign-in', async () => {
+      const watching = pages().theirs;
+      const { page } = watching;
+      const at = got(odooAt, 'the project\'s Odoo address');
+      await page.goto(`${at}/web/login`);
+      await reached(watching, 'their page inside the project\'s Odoo', (url) => url.origin === at && /^\/(odoo|web)(\/|$)/.test(url.pathname) && !url.searchParams.has('oauth_error'), settled(watching));
+      const info = await page.request.post(`${at}/web/session/get_session_info`, { data: { jsonrpc: '2.0', method: 'call', params: {} } });
+      const session = ((await info.json()) as { result?: { username?: string; is_system?: boolean; is_internal_user?: boolean } }).result;
+      assert.equal(session?.username, EMAIL, `Odoo signed them in as ${JSON.stringify(session?.username)}`);
+      assert.equal(session?.is_system, true, 'Odoo did not make them its admin, the role a project\'s people hold on its app by default');
+      nothingWentWrong(watching, 'landing in the project\'s Odoo');
+      console.log(`  they are in the project's Odoo as ${EMAIL}, its admin`);
+    });
+
     steps.dependent('removed', 'the owner removes them in People from both projects; the page they have open on the Koala loses its session, and root lists nothing for them', async () => {
       const { page } = pages().owners;
       for (const id of [got(secondId, 'the second project'), got(projectId, 'the project')]) {
@@ -366,6 +413,13 @@ async function main(): Promise<void> {
       assert.deepEqual(((await on.json()) as { projects: unknown[] }).projects, [], 'root still lists the project for them');
       await seen(pages().theirs, 'root saying the Koala did not let them in', theirPage.getByRole('status').filter({ hasText: 'That Koala did not let you in: you are not on any of its projects.' }), settled(pages().theirs));
       console.log('  the Koala answers 401, their page is back on root saying the Koala did not let them in, and root lists nothing for them');
+    });
+
+    steps.dependent('odoo-refused', 'removed, they are refused at the project\'s Odoo address by the edge in front of it', async () => {
+      const at = got(odooAt, 'the project\'s Odoo address');
+      const asked = await pages().theirs.page.request.get(`${at}/odoo`, { headers: { accept: 'application/json' }, maxRedirects: 0 });
+      assert.equal(asked.status(), 401, `the project's Odoo answered them ${asked.status()} once they were removed`);
+      console.log('  the edge answers 401 at the project\'s Odoo');
     });
 
     await steps.run();

@@ -70,3 +70,10 @@ export function redirectUrisForHosts(
   }
   return { ok: true, redirectUris: [...uris] };
 }
+
+export const APP_PROJECT_REFUSED = 'send "projectId" as the id of the project the app is on, or leave it out';
+
+export const appProjectOf = (raw: unknown): { ok: true; projectId: string | undefined } | { ok: false } => {
+  if (raw === undefined) return { ok: true, projectId: undefined };
+  return typeof raw === 'string' && raw.trim() ? { ok: true, projectId: raw.trim() } : { ok: false };
+};

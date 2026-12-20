@@ -85,8 +85,16 @@ describe('AppSignIn', () => {
     const second = made(await service.ensure('dep-1'));
     expect(second?.created).toBe(false);
     expect(clients.create).toHaveBeenCalledTimes(1);
-    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080']);
+    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], undefined);
     expect(second?.bundle).toEqual(first?.bundle);
+  });
+
+  it('tells root which project an app is on as it registers it and on every sign-in sync after, so root signs the project\'s people in to it', async () => {
+    const { clients, service } = await setupSignIn([dep({ gitappProjectId: 'p-shop' })]);
+    made(await service.ensure('dep-1'));
+    expect(clients.create).toHaveBeenCalledWith(expect.objectContaining({ deploymentId: 'dep-1', projectId: 'p-shop' }));
+    made(await service.ensure('dep-1'));
+    expect(clients.updateHosts).toHaveBeenLastCalledWith('app-sso-1', expect.any(Array), 'p-shop');
   });
 
   it('says an unexposed app waits for an address, and gives no sign-in to an app that has none', async () => {
@@ -105,7 +113,7 @@ describe('AppSignIn', () => {
     expect(first).toMatchObject({ synced: true, needsConfigSync: true, ensured: { clientId: 'app-sso-1', created: true } });
     const moved = await service.syncHosts('dep-1');
     expect(moved).toMatchObject({ synced: true, needsConfigSync: true, ensured: { created: false } });
-    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080']);
+    expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], undefined);
     expect(await service.syncHosts('minio')).toEqual({ synced: false, needsConfigSync: false });
   });
 
@@ -127,6 +135,32 @@ describe('AppSignIn', () => {
     await service.applyAfterReady(ensured!.bundle, async (container, command) => { ran.push({ container, command }); });
     expect(ran).toEqual([{ container: 'odoo', command: ['koala-sign-in-setup'] }]);
     await expect(service.revoke('dep-1')).rejects.toThrow('root unreachable');
+  });
+});
+
+describe('what a narrowing of someone\'s access does in the apps they could sign in to', () => {
+  it('runs the app\'s own commands for that person on each app it touches, by the app\'s description, and none on an app being removed', async () => {
+    const { service } = await setupSignIn([
+      dep({ id: 'shop', gitappProjectId: 'p1' }),
+      dep({ id: 'other-project', name: 'other', gitappProjectId: 'p2' }),
+      dep({ id: 'going', name: 'going', gitappProjectId: 'p1', status: 'destroying' }),
+      dep({ id: 'models', name: 'models', appType: 'vllm', gitappProjectId: 'p1' }),
+    ]);
+    const ran: string[] = [];
+    await service.revoked({ personId: 'cy', because: 'removed-from-project', projectId: 'p1', at: '2026-12-20T09:00:00.000Z' }, async (app, container, command) => {
+      ran.push(`${app.id} ${container} ${command.join(' ')}`);
+    });
+    expect(ran).toEqual(['shop odoo koala-account disable cy', 'shop odoo koala-account end-sessions cy']);
+  });
+
+  it('carries on through every app when one cannot be reached, then fails naming each that could not be', async () => {
+    const { service } = await setupSignIn([dep({ id: 'shop' }), dep({ id: 'books', name: 'books' })]);
+    const ran: string[] = [];
+    await expect(service.revoked({ personId: 'cy', because: 'signed-out-everywhere', at: '2026-12-20T09:00:00.000Z' }, async (app, _container, command) => {
+      if (app.id === 'shop') throw new Error('its cluster did not answer');
+      ran.push(`${app.id} ${command.join(' ')}`);
+    })).rejects.toThrow('shop: its cluster did not answer');
+    expect(ran).toEqual(['books koala-account end-sessions cy']);
   });
 });
 

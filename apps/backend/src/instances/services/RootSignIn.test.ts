@@ -7,7 +7,7 @@ import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/ht
 import { serveInProcess } from '../testing/serve-in-process.js';
 import { InstanceReach, type ReachFetchers } from './InstanceReach.js';
 import { RootClient } from './RootClient.js';
-import { appTokensThroughRoot, machinesThroughRoot, rootSignInWorld, signingInThroughRoot, sessionsThroughRoot,logoutKeptFromAPrivateAddress, having, sessionIdOf, signedByRoot, type Served } from '../testing/root-sign-in-behaviour.js';
+import { appSignInThroughRoot, appTokensThroughRoot, machinesThroughRoot, rootSignInWorld, signingInThroughRoot, sessionsThroughRoot,logoutKeptFromAPrivateAddress, having, sessionIdOf, signedByRoot, type Served } from '../testing/root-sign-in-behaviour.js';
 
 const containing = (text: string): unknown => expect.stringContaining(text);
 const anyText = (): unknown => expect.any(String);
@@ -74,6 +74,10 @@ describe('machines as clients of root', () => {
 
 describe('an app\'s API tokens checked at the instance', () => {
   appTokensThroughRoot(world);
+});
+
+describe('signing in to an app through root, by who it is shared with', () => {
+  appSignInThroughRoot(world);
 });
 
 describe('what an instance does when the sign-in does not go through', () => {

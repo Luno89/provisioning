@@ -3,7 +3,7 @@ import { originalPositionFor, TraceMap, type SourceMapInput } from '@jridgewell/
 import { generateIdentityKey, identityKeysFrom } from './identity-token.js';
 import {
   admittedTo, asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, confirmationProblem, instanceClient,
-  logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT_PATH, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, servedScript, signInRefusal, signInWaitingFor, tokenRefusalLine,
+  logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT_PATH, projectAppShares, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, servedScript, signInRefusal, signInWaitingFor, tokenRefusalLine,
   webSessionVouches,
 } from './oidc.js';
 
@@ -17,16 +17,48 @@ describe('who root signs in where', () => {
   });
 
   it('signs in to an instance someone on a project of it, and refuses anyone on none', () => {
-    expect(signInRefusal({ kind: 'instance', owner: 'u1' }, 'u2', ['p1'])).toBeUndefined();
-    expect(signInRefusal({ kind: 'instance', owner: 'u1' }, 'u2', [])).toBe('this instance belongs to someone else');
-    expect(signInRefusal({ kind: 'app-sso', owner: 'u1' }, 'u2', ['p1'])).toBe('this app belongs to someone else');
+    expect(signInRefusal({ kind: 'instance', owner: 'u1' }, 'u2', { projects: [{ project: 'p1' }], apps: [] })).toBeUndefined();
+    expect(signInRefusal({ kind: 'instance', owner: 'u1' }, 'u2', { projects: [], apps: [] })).toBe('this instance belongs to someone else');
+  });
+
+  it('signs in to an app its owner and whoever it is shared with, and refuses someone without a share on it', () => {
+    const shop = { kind: 'app-sso', owner: 'u1', deploymentId: 'dep-shop' } as const;
+    expect(signInRefusal(shop, 'u1')).toBeUndefined();
+    expect(signInRefusal(shop, 'u2', { projects: [], apps: [{ app: 'dep-shop', as: 'admin' }] })).toBeUndefined();
+    expect(signInRefusal(shop, 'u2', { projects: [{ project: 'p1' }], apps: [{ app: 'dep-blog', as: 'admin' }] })).toBe('this app is not shared with you');
+    expect(signInRefusal(shop, 'u2')).toBe('this app is not shared with you');
+  });
+
+  it('issues someone an app claim for each app shared with them, at the Koala and at the app, naming the role they hold there', () => {
+    const shares = { projects: [{ project: 'p1' }], apps: [{ app: 'dep-shop', as: 'admin' }] };
+    expect(claimsFor({ id: 'u2' }, { kind: 'instance', owner: 'u1' }, shares)).toEqual([
+      { role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' },
+    ]);
+    expect(claimsFor({ id: 'u2' }, { kind: 'app-sso', owner: 'u1' }, shares)).toEqual([{ role: 'person' }, { role: 'app', app: 'dep-shop', as: 'admin' }]);
+    expect(claimsFor({ id: 'u1' }, { kind: 'app-sso', owner: 'u1' }, { projects: [], apps: [{ app: 'dep-shop', as: 'admin' }] })).toEqual([
+      { role: 'person' }, { role: 'operator' }, { role: 'instance-owner' }, { role: 'app', app: 'dep-shop', as: 'admin' },
+    ]);
+  });
+
+  it('shares each app on a project someone is on with them as the app\'s admin, and nothing of an app on another project, on none, or an API client', () => {
+    const sso = (deploymentId: string, projectId?: string) => ({ deploymentId, kind: 'app-sso' as const, appType: 'odoo', ...(projectId ? { projectId } : {}) });
+    const clients = [sso('dep-shop', 'p1'), sso('dep-blog', 'p2'), sso('dep-own'), { deploymentId: 'dep-api', kind: 'app-api' as const, projectId: 'p1' }];
+    const adminOf = (appType: string | undefined) => (appType === 'odoo' ? 'admin' : undefined);
+    expect(projectAppShares(clients, ['p1'], adminOf)).toEqual([{ app: 'dep-shop', as: 'admin' }]);
+    expect(projectAppShares(clients, ['p1', 'p2'], adminOf)).toEqual([{ app: 'dep-shop', as: 'admin' }, { app: 'dep-blog', as: 'admin' }]);
+    expect(projectAppShares(clients, [], adminOf)).toEqual([]);
+    expect(projectAppShares([{ deploymentId: 'dep-x', kind: 'app-sso', appType: 'vllm', projectId: 'p1' }], ['p1'], adminOf)).toEqual([]);
+  });
+
+  it('lets an instance admit someone root names an app holder there', () => {
+    expect(admittedTo('u1', 'u2', [{ role: 'person' }, { role: 'app', app: 'dep-shop', as: 'user' }])).toBeUndefined();
   });
 
   it('issues a collaborator a claim per project of the instance they are on, with the role they hold there and their own additions and removals, and nothing of its owner\'s', () => {
-    expect(claimsFor({ id: 'u2' }, { kind: 'instance', owner: 'u1' }, [{ project: 'p1' }, { project: 'p2', as: 'builder', plus: ['see-env'], minus: ['work'] }])).toEqual([
+    expect(claimsFor({ id: 'u2' }, { kind: 'instance', owner: 'u1' }, { projects: [{ project: 'p1' }, { project: 'p2', as: 'builder', plus: ['see-env'], minus: ['work'] }], apps: [] })).toEqual([
       { role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'collaborator', project: 'p2', as: 'builder', plus: ['see-env'], minus: ['work'] },
     ]);
-    expect(claimsFor({ id: 'u2' }, { kind: 'root-web' }, [{ project: 'p1' }])).toEqual([{ role: 'person' }]);
+    expect(claimsFor({ id: 'u2' }, { kind: 'root-web' }, { projects: [{ project: 'p1' }], apps: [{ app: 'dep-shop', as: 'admin' }] })).toEqual([{ role: 'person' }]);
   });
 
   it('lets an instance admit its owner and whoever root names a collaborator there, and no one else', () => {
@@ -71,6 +103,9 @@ describe('who root signs in where', () => {
     expect(claimsShaped([{ role: 'root' }])).toBe(false);
     expect(claimsShaped([{ role: 'person' }, { role: 'space-of', person: 'owner' }])).toBe(true);
     expect(claimsShaped([{ role: 'space-of' }])).toBe(false);
+    expect(claimsShaped([{ role: 'person' }, { role: 'app', app: 'dep-shop', as: 'admin' }])).toBe(true);
+    expect(claimsShaped([{ role: 'app', app: 'dep-shop' }])).toBe(false);
+    expect(claimsShaped([{ role: 'app', as: 'admin' }])).toBe(false);
     expect(claimsShaped('person')).toBe(false);
   });
 });
