@@ -81,7 +81,7 @@ const streamingFor = async (settings: EngineWorkerSettings, dependencies: Depend
     registry,
     workflows: () => temporalWorkflowStarter(temporal.workflow),
     binding: conversationBinding(db),
-    turns: new ConversationTurnService({ store: db.engine, log: db.engine, running: async (runId) => (await temporal.workflow.getHandle(workflowOfRun(runId)).describe()).status.name === 'RUNNING' }),
+    turns: new ConversationTurnService({ store: db.engine, log: db.engine, running: async (runId) => (await temporal.workflow.getHandle(workflowOfRun(runId)).describe()).status.name === 'RUNNING', posted: () => undefined }),
   });
   return { worker, temporal, files: files.storedFiles, fileService: files.fileService, registry, runs, ...watchedRun(worker) };
 };

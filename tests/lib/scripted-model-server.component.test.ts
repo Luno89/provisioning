@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { callModel, ModelCallError, type EngineEndpoint } from '@koala/agent-engine';
+import { PLATFORM_PERSONAS } from '../../apps/backend/src/extensions/platform/personas.js';
+import { KEEPS_NOTHING } from './memory-keeper-turn.js';
 import { serveScript, type ScriptedModelServer } from './scripted-model-server.js';
 
 const SCRIPT = {
@@ -52,6 +54,24 @@ describe('a scripted model served from the test itself', () => {
     expect(refused).toBeInstanceOf(ModelCallError);
     expect((refused as ModelCallError).status).toBe(401);
     expect(server.answered()).toEqual([]);
+  });
+
+  it('plays the memory keeper\'s turn as well as the script, keeping nothing', async () => {
+    server = await serveScript(SCRIPT, { listen: '127.0.0.1' });
+    const keeper = PLATFORM_PERSONAS.find((persona) => persona.slug === 'memory-keeper')!.prompt;
+
+    const kept = await callModel({
+      endpoint: endpointOf(server),
+      messages: [{ role: 'system', content: keeper }, { role: 'user', content: 'A conversation with the person has reached a conclusion (it has gone quiet). person: bring koala_adopt into git' }],
+      tools: [{ type: 'function', function: { name: 'save_memory', description: 'Save', parameters: { type: 'object', properties: {} } } }],
+      maxTokens: 512,
+    });
+
+    expect(kept.toolCalls).toEqual([]);
+    expect(kept.content).toBe(KEEPS_NOTHING);
+    expect(server.keeperTurns()).toBe(1);
+    expect(server.answered()).toEqual([]);
+    expect(server.misses()).toEqual([]);
   });
 
   it('refuses a request the script has no answer for, and keeps what was asked for the suite to name', async () => {

@@ -6,9 +6,10 @@ import type { TurnLogEntry } from '../lib/turn-log.js';
 
 const at = '2026-10-05T00:00:00.000Z';
 
-const world = (running: boolean | Error, log: TurnLogEntry[] = []) => {
+const world = (running: boolean | Error, log: TurnLogEntry[] = [], held?: Conversation) => {
   const saved: Conversation[] = [];
-  let current: Conversation | undefined;
+  const told: string[] = [];
+  let current: Conversation | undefined = held;
   const service = new ConversationTurnService({
     store: {
       getConversation: async () => current,
@@ -16,10 +17,48 @@ const world = (running: boolean | Error, log: TurnLogEntry[] = []) => {
     },
     log: { getTurnLog: async (_ownerId, turnId) => log.filter((entry) => entry.turnId === turnId) },
     running: async () => { if (running instanceof Error) throw running; return running; },
+    posted: (ownerId, conversationId, projectId) => { told.push([ownerId, conversationId, projectId ?? 'no project'].join(' ')); },
     now: () => at,
   });
-  return { service, saved, current: () => current };
+  return { service, saved, told, current: () => current };
 };
+
+const channel: Conversation = { id: 'channel-p1', ownerId: 'ann', title: 'The shop', kind: 'channel', projectId: 'p1', messages: [], createdAt: at, updatedAt: at };
+
+describe('who hears that a turn changed a conversation', () => {
+  it('is everyone on the conversation, once a collaborator\'s ask is in it, so the owner sees the ask and follows its run', async () => {
+    const { service, told } = world(true, [], channel);
+    await service.open({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'r1', message: '@koala does it match?', askedBy: 'bo' });
+
+    expect(told).toEqual(['ann channel-p1 p1']);
+  });
+
+  it('is the owner alone on a conversation of no project', async () => {
+    const { service, told } = world(true);
+    await service.open({ ownerId: 'u1', conversationId: 'c1', runId: 'r1', message: 'hi' });
+
+    expect(told).toEqual(['u1 c1 no project']);
+  });
+
+  it('is told again when the turn is closed because its run could not start, or ended without saving', async () => {
+    const { service, told, saved } = world(false, [], channel);
+    await service.open({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'r1', message: 'hi', askedBy: 'bo' });
+    await service.fail({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'r1' }, 'the run could not start: Temporal is down');
+    await service.open({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'r2', message: 'again', askedBy: 'bo' });
+    await service.settle(saved.at(-1)!);
+
+    expect(told).toEqual(['ann channel-p1 p1', 'ann channel-p1 p1', 'ann channel-p1 p1', 'ann channel-p1 p1']);
+  });
+
+  it('is nobody while the turn is left as it was', async () => {
+    const { service, told, saved } = world(true, [], channel);
+    await service.open({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'r1', message: 'hi' });
+    await service.settle(saved.at(-1)!);
+    await service.settle({ ...saved.at(-1)!, liveTurn: undefined });
+
+    expect(told).toEqual(['ann channel-p1 p1']);
+  });
+});
 
 describe('a conversation turn on the server', () => {
   it('is opened with the person\'s message before anything runs', async () => {
@@ -79,9 +118,11 @@ describe('a turn opened on someone else\'s conversation', () => {
     const db = memoryDatabase();
     const theirs: Conversation = { id: 'c-theirs', ownerId: 'bo', title: 'Private', messages: [{ role: 'user', content: 'my secret plans', at }], createdAt: at, updatedAt: at };
     await db.engine.saveConversation(theirs);
-    const service = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, now: () => at });
+    const told: string[] = [];
+    const service = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: (ownerId, conversationId) => { told.push(`${ownerId} ${conversationId}`); }, now: () => at });
     await expect(service.open({ ownerId: 'eve', conversationId: 'c-theirs', runId: 'r1', message: 'overwrite it' })).rejects.toThrow('You have no conversation with that id.');
     expect(await db.engine.getConversation('bo', 'c-theirs')).toMatchObject({ ownerId: 'bo', messages: [{ content: 'my secret plans' }] });
     expect(await db.engine.getConversation('eve', 'c-theirs')).toBeUndefined();
+    expect(told).toEqual([]);
   });
 });
