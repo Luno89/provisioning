@@ -3,6 +3,7 @@ import { isAbsolute, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
 import { thisProcess } from '@koala/environments/run';
+import { CHECKOUT_SOURCE } from '../../apps/backend/src/instances/lib/checkout-source.js';
 import { OUT, ROOT } from './artifacts.js';
 import type { Position, RanRange } from './collect.js';
 import { stageLock, writeRunEnded } from './proof-store.js';
@@ -145,6 +146,7 @@ function generatedAt(lineLengths: readonly number[], offset: number): Position {
 export const kept = (file: string): boolean => !file.startsWith('..') && !file.includes('node_modules') && !/\.test\.tsx?$/.test(file) && !file.startsWith('tests/');
 
 export function fileOfScript(url: string, root: string): string | undefined {
+  if (url.startsWith(CHECKOUT_SOURCE)) return decodeURIComponent(url.slice(CHECKOUT_SOURCE.length));
   if (url.startsWith('file://')) return relative(root, checkoutPathOf(fileURLToPath(url), root));
   if (!url.startsWith('http://') && !url.startsWith('https://')) return undefined;
   const path = decodeURIComponent(new URL(url).pathname);

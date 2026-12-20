@@ -26,7 +26,7 @@ describe('root\'s provider routes', () => {
     const served = await answer.text();
     expect(served.startsWith("document.forms['op.logoutForm'].submit();\n")).toBe(true);
     const map = /\/\/# sourceMappingURL=data:application\/json;base64,(\S+)/.exec(served)?.[1];
-    expect((JSON.parse(Buffer.from(map ?? '', 'base64').toString('utf8')) as { sources: string[] }).sources).toEqual([new URL('../../../assets/logout.js', import.meta.url).href]);
+    expect((JSON.parse(Buffer.from(map ?? '', 'base64').toString('utf8')) as { sources: string[] }).sources).toEqual(['koala-checkout:///apps/backend/assets/logout.js']);
   });
 });
 

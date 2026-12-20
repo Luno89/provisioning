@@ -3,6 +3,7 @@ import { decodeJwt } from 'jose';
 import { ignore } from '@koala/engine-core/failures';
 import { claimsOf, type ClaimedUser } from '../../platform/lib/permissions.js';
 import type { Claim, RevokedBecause } from '../../platform/index.js';
+import { checkoutSourceOf } from './checkout-source.js';
 import { kidOf, type IdentityKeyPair } from './identity-token.js';
 import { routeUnproven, type InstanceRecord } from './instances.js';
 import { installUnfinished } from './koala-installs.js';
@@ -460,8 +461,8 @@ function sameMappings(text: string): string {
   }).join(',')).join(';');
 }
 
-export function servedScript(text: string, file: string): string {
-  const map = { version: 3, sources: [file], names: [], mappings: sameMappings(text) };
+export function servedScript(text: string, path: string): string {
+  const map = { version: 3, sources: [checkoutSourceOf(path)], names: [], mappings: sameMappings(text) };
   return `${text}\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString('base64')}\n`;
 }
 

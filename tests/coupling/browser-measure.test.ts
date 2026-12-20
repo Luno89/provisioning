@@ -69,7 +69,7 @@ describe('what a page ran, written as V8 coverage the coupler maps back to the f
 
   it('names a script a server sent from a file of its own by the file its map names, never by the address it was served at', () => {
     const source = "document.forms['op.logoutForm'].submit();\n";
-    const map = { version: 3, sources: ['file:///app/apps/backend/assets/logout.js'], names: [], mappings: 'AAAA' };
+    const map = { version: 3, sources: ['koala-checkout:///apps/backend/assets/logout.js'], names: [], mappings: 'AAAA' };
     const page = pageCoverage([{
       url: 'http://koala.localhost:5175/oidc/logout.js',
       source,

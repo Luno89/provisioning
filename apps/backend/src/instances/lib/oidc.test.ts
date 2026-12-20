@@ -199,7 +199,8 @@ describe('root\'s page for a browser logging out', () => {
 });
 
 describe('a script root serves from a file of its own', () => {
-  const FILE = 'file:///app/apps/backend/assets/shown.js';
+  const PATH = 'apps/backend/assets/shown.js';
+  const FILE = 'koala-checkout:///apps/backend/assets/shown.js';
   const SCRIPT = "const shown = () => 1;\n  shown();\n";
 
   const mapOf = (served: string): TraceMap => {
@@ -208,14 +209,14 @@ describe('a script root serves from a file of its own', () => {
     return new TraceMap(JSON.parse(Buffer.from(url, 'base64').toString('utf8')) as SourceMapInput);
   };
 
-  it('is sent as the file is, with a map that names the file', () => {
-    const served = servedScript(SCRIPT, FILE);
+  it('is sent as the file is, with a map that names the file by its path in the repository alone, never where the server runs', () => {
+    const served = servedScript(SCRIPT, PATH);
     expect(served.startsWith(SCRIPT)).toBe(true);
     expect(mapOf(served).sources).toEqual([FILE]);
   });
 
   it('maps every place in what the browser runs to the same line and column of the file', () => {
-    const map = mapOf(servedScript(SCRIPT, FILE));
+    const map = mapOf(servedScript(SCRIPT, PATH));
     for (const [line, column] of [[1, 0], [1, 14], [1, 21], [2, 2], [2, 8]] as const) {
       expect(originalPositionFor(map, { line, column })).toEqual({ source: FILE, line, column, name: null });
     }
