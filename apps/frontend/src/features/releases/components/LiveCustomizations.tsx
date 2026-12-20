@@ -3,6 +3,8 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { GitPullRequestArrow, Loader2 } from 'lucide-react'
 import { customizationKeys, getDrift, proposeAdoption, type DriftItem } from '../api/customizations'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const KIND_LABELS: Record<string, string> = {
   field: 'field', model: 'model', view: 'view', 'edited-view': 'edited view', 'server-action': 'server action',
@@ -18,7 +20,8 @@ export function LiveCustomizations({ projectId }: { projectId: string }) {
     mutationFn: (refs: string[]) => proposeAdoption(projectId, refs, 'Keep what was made in the live app: bring it into git so every release keeps it.'),
   })
 
-  if (drift.error) return <p className="text-[12px] text-rose-400">{errorMessage(drift.error)}</p>
+  const unread = unreadOf({ 'customizations made in the live app': drift })
+  if (unread) return <ReadFailed unread={unread} />
   if (!drift.data) return <p className="text-[12px] text-slate-500">Reading the live app…</p>
   const read = drift.data
   if (read.state !== 'held') return <p className="text-[12px] text-slate-400">{read.state === 'nothing-live' ? `Nothing live yet. ${read.why}` : read.why}</p>

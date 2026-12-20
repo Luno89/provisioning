@@ -10,6 +10,8 @@ import { ReleaseFiles } from './ReleaseFiles'
 import { releaseKind, type ReleaseKind } from '../lib/release-kind'
 import { OpenApp } from './OpenApp'
 import { safeHref } from '../../../shared/lib/safe-href'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const STATE: Record<ReleaseState, { label: string; tone: string }> = {
   queued: { label: 'waiting its turn', tone: 'text-slate-300 bg-slate-500/10 border-slate-600/40' },
@@ -160,7 +162,10 @@ function FilesToggle({ projectId, releaseId }: { projectId: string; releaseId: s
 }
 
 export function ReleasesPanel({ projectId }: { projectId: string }) {
-  const { data } = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId) })
+  const listed = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId) })
+  const { data } = listed
+  const unread = unreadOf({ releases: listed })
+  if (unread) return <ReadFailed unread={unread} />
   const releases = data?.releases ?? []
   if (releases.length === 0) return null
 
