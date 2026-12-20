@@ -14,7 +14,6 @@ export const SERVICE_BINDING_ROOT = '/bindings';
 
 const BINDING_TYPES: Record<string, string> = {
   mongo: 'mongodb',
-  minio: 's3',
   verdaccio: 'npm',
   gitea: 'git',
 };

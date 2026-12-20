@@ -196,6 +196,13 @@ describe('destroying', () => {
     expect(answer.data).toEqual({ message: 'Destroying app', deploymentId: 'd1', workflowId: 'w2', state: 'running' });
   });
 
+  it('removes a MinIO app someone already runs the way any app is removed, though Koala no longer deploys MinIO', async () => {
+    const { appService, temporalBridge, call } = setup();
+    appService.getById.calledWith('d1', PERSON.id).mockResolvedValue(deployment({ appType: 'minio', name: 'files' }));
+    temporalBridge.destroyApp.calledWith('d1').mockResolvedValue(deal('w9'));
+    expect(await call('/d1', 'DELETE')).toMatchObject({ status: 202, data: { message: 'Destroying app', deploymentId: 'd1', workflowId: 'w9', state: 'running' } });
+  });
+
   it('passes removeModel to destroyApp only when explicitly requested in body or query', async () => {
     const { temporalBridge, call } = setup();
     temporalBridge.destroyApp.mockResolvedValueOnce(deal('w-rm'));
@@ -352,6 +359,14 @@ describe('changing a deployment', () => {
     const answer = await call('/d1/config', 'PATCH', { vllmGpuCount: 2 });
     expect(answer.status).toBe(202);
     expect(answer.data).toEqual({ message: 'Config updated, sync started', deploymentId: 'd1', workflowId: 'w4', state: 'running' });
+  });
+
+  it('refuses a config change to a MinIO app someone already runs, since Koala no longer deploys MinIO, and syncs nothing', async () => {
+    const { appService, temporalBridge, call } = setup();
+    appService.getById.mockResolvedValue(deployment({ appType: 'minio' }));
+    const answer = await call('/d1/config', 'PATCH', { webTag: 'RELEASE.2026-06-01T00-00-00Z' });
+    expect(answer).toMatchObject({ status: 400, data: { error: 'MinIO is no longer an app Koala deploys: a MinIO app you already run can still be removed, and Koala keeps your files in its own store' } });
+    expect(temporalBridge.updateConfigAndSync).not.toHaveBeenCalled();
   });
 
   it('refuses an image for Odoo, which runs the build Koala pins, saying so, and syncs nothing', async () => {

@@ -236,7 +236,6 @@ export const BUILT_IN_APP_SIGN_IN: Readonly<Record<string, AppSignIn>> = {
   wordpress: OWN_LOGIN_TODO('WordPress'),
   nextcloud: OWN_LOGIN_TODO('Nextcloud'),
   openwebui: OWN_LOGIN_TODO('Open WebUI'),
-  minio: OWN_LOGIN_TODO('MinIO'),
   immich: OWN_LOGIN_TODO('Immich'),
   audiobookshelf: OWN_LOGIN_TODO('Audiobookshelf'),
   kavita: OWN_LOGIN_TODO('Kavita'),

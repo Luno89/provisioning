@@ -152,6 +152,16 @@ export interface InfrastructureOverview {
   egressBehind?: EgressBehind
   memoryKeepingDown?: MemoryKeepingDown
   signals: SignalView[]
+  boundToWithdrawn: WithdrawnBinding[]
+}
+
+/** ── DUPLICATED, KNOWINGLY ── `WithdrawnBinding` in apps/backend/src/infrastructure/lib/withdrawn-apps.ts is the authority. */
+export interface WithdrawnBinding {
+  projectId: string
+  projectName: string
+  appId: string
+  appName: string
+  reason: string
 }
 
 /** ── DUPLICATED, KNOWINGLY ── `KeepingState` in apps/backend/src/memory/services/memory-keeping.ts is the authority. */

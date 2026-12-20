@@ -7,6 +7,7 @@ import {
   type BindingTypeRecord,
 } from './service-binding.js';
 import type { AppSpec } from './app-spec.js';
+import { withdrawnBindingProblem, withdrawnBindingReason, withdrawnLabel, type WithdrawnBinding } from './withdrawn-apps.js';
 
 export interface BindingRequest {
   service: string;
@@ -48,6 +49,34 @@ interface StoredSpecLike {
 
 const namespaceOf = (name: string) => String(name).toLowerCase().replace(/[^a-z0-9-]/g, '-');
 
+const ownedBy = <D extends Pick<DeploymentLike, 'ownerId'>>(deployments: readonly D[], ownerId: string): D[] =>
+  deployments.filter((d) => !d.ownerId || d.ownerId === ownerId);
+
+const deploymentNamed = <D extends Pick<DeploymentLike, 'name'>>(wanted: string, mine: readonly D[]): D | undefined =>
+  mine.find((d) => d.name === wanted || namespaceOf(d.name) === namespaceOf(wanted));
+
+interface ProjectLike {
+  id: string;
+  name: string;
+  ownerId?: string | undefined;
+  needs?: readonly BindingRequest[] | undefined;
+}
+
+export function bindingsToWithdrawnApps(
+  projects: readonly ProjectLike[],
+  deployments: readonly (DeploymentLike & { id: string })[],
+  ownerId: string,
+): WithdrawnBinding[] {
+  const mine = ownedBy(deployments, ownerId);
+  return projects.filter((project) => project.ownerId === ownerId).flatMap((project) => (project.needs ?? []).flatMap((need) => {
+    const found = deploymentNamed(String(need.service ?? '').trim(), mine);
+    const label = withdrawnLabel(found?.appType);
+    return found && label
+      ? [{ projectId: project.id, projectName: project.name, appId: found.id, appName: found.name, reason: withdrawnBindingReason(project.name, found.name, label) }]
+      : [];
+  }));
+}
+
 export function resolveBindings(
   needs: readonly BindingRequest[],
   deployments: readonly DeploymentLike[],
@@ -58,7 +87,7 @@ export function resolveBindings(
     contracts?: Record<string, ServiceBindingContract>;
   },
 ): Resolution {
-  const mine = deployments.filter((d) => !d.ownerId || d.ownerId === ownerId);
+  const mine = ownedBy(deployments, ownerId);
   const byId = new Map(specs.map((s) => [s.id, s.spec]));
 
   const bindings: ResolvedBinding[] = [];
@@ -69,7 +98,12 @@ export function resolveBindings(
     const wanted = String(need.service ?? '').trim();
     if (!wanted) continue;
 
-    const found = mine.find((d) => d.name === wanted || namespaceOf(d.name) === namespaceOf(wanted));
+    const found = deploymentNamed(wanted, mine);
+    const withdrawn = withdrawnLabel(found?.appType);
+    if (withdrawn) {
+      problems.push(withdrawnBindingProblem(wanted, withdrawn));
+      continue;
+    }
     const platformContract = options?.contracts?.[wanted]
       ?? PLATFORM_SERVICE_CONTRACTS[wanted]
       ?? (found?.appType ? PLATFORM_SERVICE_CONTRACTS[found.appType] : undefined);

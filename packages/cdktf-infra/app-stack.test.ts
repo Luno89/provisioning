@@ -46,6 +46,14 @@ describe("an app's stack", () => {
   it("refuses an app type it knows no chart for, naming it", () => {
     expect(() => stackFor({ APP_TYPE: "spreadsheet", DEPLOYMENT_STRATEGY: "helm" })).toThrow("the app stack knows no app type spreadsheet to deploy through a chart");
   });
+
+  it("knows no MinIO to deploy, natively or through a chart, and still destroys one someone already runs", () => {
+    expect(() => stackFor({ APP_TYPE: "minio", DEPLOYMENT_STRATEGY: "native", DEPLOYMENT_NAME: "files" })).toThrow("the app stack knows no app type minio to deploy natively");
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ APP_TYPE: "minio", DEPLOYMENT_STRATEGY: "helm", DEPLOYMENT_NAME: "files" })).toThrow("the app stack knows no app type minio to deploy through a chart");
+    vi.unstubAllEnvs();
+    expect(stackFor({ APP_TYPE: "minio", APP_STACK_PURPOSE: "destroy" }).resource ?? {}).toEqual({});
+  });
   it("gives vLLM the GPUs it is told, of the vendor and under the resource it is told, on the image it is told", () => {
     const vllm = JSON.stringify(stackFor({ APP_TYPE: "vllm", VLLM_MODEL: "org/model", VLLM_GPU_COUNT: "2", VLLM_GPU_VENDOR: "amd", VLLM_GPU_RESOURCE: "amd.com/gpu-rx-7900-xtx", MODEL_IMAGE: "vllm/vllm-openai@sha256:abc" }));
     expect(vllm).toContain('"amd.com/gpu-rx-7900-xtx":"2"');
