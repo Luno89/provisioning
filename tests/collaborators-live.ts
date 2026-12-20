@@ -244,6 +244,34 @@ async function main(): Promise<void> {
       console.log('  builds and releases are theirs to see; building and putting live are not among what they may do');
     });
 
+    steps.dependent('role-changed', 'the owner makes a Builder role in Roles and gives it to them in People; the Koala page they have open may build at once, with no new sign-in', async () => {
+      const id = got(projectId, 'the project');
+      const owners = pages().owners;
+      const { page } = owners;
+      await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
+      await (await seen(owners, 'Roles\' way to add a role', page.getByRole('button', { name: 'Add a role' }), settled(owners))).click();
+      await page.getByLabel('Name of the new role').fill('Builder');
+      const builder = page.getByRole('group', { name: 'Builder' });
+      for (const may of ['Write in it', 'Ask Koala in it', 'Work on its board and plans', 'See its builds and what is live', 'Build it']) await builder.getByRole('checkbox', { name: may }).check();
+      await page.getByRole('button', { name: 'Save the roles' }).click();
+      await seen(owners, 'the roles saved', page.getByText('Saved.'), settled(owners));
+      await (await seen(owners, `${EMAIL}'s role in People`, page.getByRole('combobox', { name: `Role of ${EMAIL}` }), settled(owners))).selectOption({ label: 'Builder' });
+
+      const watching = pages().theirs;
+      const sessionBefore = (await watching.page.context().cookies(KOALA)).find((cookie) => cookie.name.endsWith('koala_sid'))?.value;
+      assert.ok(sessionBefore, 'their browser holds no session on the Koala');
+      await until('their open session on the Koala letting them build', async () => {
+        const listed = await watching.page.request.get(`${KOALA}/api/projects`);
+        const can = ((await listed.json()) as Array<{ id: string; can?: string[] }>).find((project) => project.id === id)?.can ?? [];
+        return can.includes('build') ? true : waiting(`the Koala says they may ${can.join(', ')}`);
+      }, either(settled(owners), settled(watching)));
+      const sessionAfter = (await watching.page.context().cookies(KOALA)).find((cookie) => cookie.name.endsWith('koala_sid'))?.value;
+      assert.equal(sessionAfter, sessionBefore, 'they were signed in to the Koala again to hold their new role');
+      nothingWentWrong(owners, 'giving them a role');
+      nothingWentWrong(watching, 'being given a role');
+      console.log('  Builder made and given; their open session may build, in the same session');
+    });
+
     steps.dependent('second-project','added to a second project while signed in, they see it on the Koala page they have open, with no new sign-in', async () => {
       const made = await asOwner('/api/projects', { method: 'POST', body: { name: SECOND, giteaRepo: SECOND, createRepo: true } });
       assert.ok(made.status < 300, `the second project was not made: ${made.status} ${made.body}`);
