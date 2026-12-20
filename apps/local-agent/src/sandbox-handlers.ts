@@ -6,6 +6,7 @@ import { passedOn, PERSON_SESSION } from '@koala/engine-core/child-env';
 import { execForModel } from '@koala/engine-core/model-exec';
 import { nodeStreams } from '@koala/engine-core/node-processes';
 import type { Streams } from '@koala/engine-core/processes';
+import { containedPath, readContained, removablePath, writeContained } from './workspace-path.js';
 
 const NO_EXIT = -1;
 
@@ -73,8 +74,8 @@ export async function runCommand(
 
 export async function readLocalFile(rootDir: string, relativePath: string): Promise<{ content: string } | { error: string }> {
   try {
-    const target = resolveInRoot(rootDir, relativePath);
-    return { content: await fs.readFile(target, 'utf8') };
+    const target = await containedPath(rootDir, resolveInRoot(rootDir, relativePath), relativePath);
+    return { content: await readContained(target) };
   } catch (err: unknown) {
     return { error: err instanceof Error ? err.message : String(err) };
   }
@@ -82,9 +83,8 @@ export async function readLocalFile(rootDir: string, relativePath: string): Prom
 
 export async function writeLocalFile(rootDir: string, relativePath: string, content: string | Buffer): Promise<{ error: string } | undefined> {
   try {
-    const target = resolveInRoot(rootDir, relativePath);
-    await fs.mkdir(path.dirname(target), { recursive: true });
-    await fs.writeFile(target, content);
+    const target = await containedPath(rootDir, resolveInRoot(rootDir, relativePath), relativePath);
+    await writeContained(target, content);
     return undefined;
   } catch (err: unknown) {
     return { error: err instanceof Error ? err.message : String(err) };
@@ -99,7 +99,7 @@ export interface LocalDirEntry {
 
 export async function listLocalDir(rootDir: string, relativePath: string): Promise<{ entries: LocalDirEntry[] } | { error: string }> {
   try {
-    const target = resolveInRoot(rootDir, relativePath);
+    const target = await containedPath(rootDir, resolveInRoot(rootDir, relativePath), relativePath);
     const items = await fs.readdir(target, { withFileTypes: true });
     const entries = items
       .filter((i) => i.name !== '.git')
@@ -116,7 +116,7 @@ export async function listLocalDir(rootDir: string, relativePath: string): Promi
 
 export async function deleteLocalFile(rootDir: string, relativePath: string): Promise<{ error: string } | undefined> {
   try {
-    const target = resolveInRoot(rootDir, relativePath);
+    const target = await removablePath(rootDir, resolveInRoot(rootDir, relativePath), relativePath);
     await fs.unlink(target);
     return undefined;
   } catch (err: unknown) {

@@ -13,6 +13,12 @@ describe('the paths an app is built from', () => {
     expect(globPattern('src/*.ts').test('src/deep/a.ts')).toBe(false);
   });
 
+  it('run on RE2, so a person\'s glob of many stars decides at once', () => {
+    const decision = releaseDecision([`${'a'.repeat(200)}.md`], [`${'*'.repeat(30)}x`], 'abcdef123');
+
+    expect(decision).toMatchObject({ release: false });
+  });
+
   it('are compared between two commits by what each file holds', () => {
     const before = new Map([['PLAN.md', 'a'], ['addons/x.py', 'b'], ['gone.txt', 'c']]);
     const after = new Map([['PLAN.md', 'a2'], ['addons/x.py', 'b'], ['new.md', 'd']]);

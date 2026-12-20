@@ -1,5 +1,5 @@
 import { CONNECT_MS } from '@koala/engine-core/http';
-import { linearPattern, PATTERN_DIALECT } from '../../platform/lib/linear-patterns.js';
+import { linearPattern, PATTERN_DIALECT } from '@koala/engine-core/linear-patterns';
 import type { TaskChecks } from '../../projects/index.js';
 import { browserTestsMissing } from './browser-tests.js';
 import { E2E_REPORT, E2E_RUNNER_MISSING, e2eCommand, e2eSummary, e2eTarget, printedTail, readE2EReport, type E2ERequest } from './e2e.js';

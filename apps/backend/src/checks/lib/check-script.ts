@@ -1,4 +1,4 @@
-import { firstMatch, linearPattern, PATTERN_DIALECT, type LinearPattern } from '../../platform/lib/linear-patterns.js';
+import { firstMatch, linearPattern, PATTERN_DIALECT, type LinearPattern } from '@koala/engine-core/linear-patterns';
 
 export interface ScriptedRequestRecord {
   ownerId: string;

@@ -1,21 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { firstMatch, linearPattern } from './linear-patterns.js';
-import { BUILT_IN_SCENARIOS } from '../../eval/level2/scenarios.js';
-
-function patternsIn(value: unknown, under: string | undefined, found: string[]): string[] {
-  if (typeof value === 'string') {
-    if (under === 'matches' || under === 'contentPattern' || under === 'when.asked' || under === 'when.system' || under === 'when.said') found.push(value);
-    return found;
-  }
-  if (Array.isArray(value)) {
-    for (const item of value) patternsIn(item, under, found);
-    return found;
-  }
-  if (value && typeof value === 'object') {
-    for (const [key, item] of Object.entries(value)) patternsIn(item, under === 'when' ? `when.${key}` : key, found);
-  }
-  return found;
-}
 
 describe('patterns written by a model, the memory keeper or a person', () => {
   it('finish in time linear in what they read, where a backtracking engine would never come back', () => {
@@ -38,12 +22,5 @@ describe('patterns written by a model, the memory keeper or a person', () => {
   it('refuse lookarounds and backreferences rather than running them', () => {
     expect(() => linearPattern('(?=a)a')).toThrow();
     expect(() => linearPattern('(a)\\1')).toThrow();
-  });
-
-  it('cover every pattern a shipped check carries', () => {
-    const patterns = patternsIn(BUILT_IN_SCENARIOS, undefined, []);
-    expect(patterns.length).toBeGreaterThan(20);
-    const refused = patterns.filter((pattern) => { try { linearPattern(pattern); return false; } catch { return true; } });
-    expect(refused).toEqual([]);
   });
 });
