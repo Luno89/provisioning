@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { LOKI_STORE, LOKI_VALUES } from "./logging-values.js";
+import { LOGGING_NETWORK_POLICIES, LOKI_STORE, LOKI_VALUES } from "./logging-values.js";
 
 interface Pin { kind: string; name: string; version: string; sha256?: string; source: string }
 const pins = (JSON.parse(readFileSync(new URL("../../../dependencies.pins.json", import.meta.url), "utf8")) as { components: Pin[] }).components;
@@ -32,6 +32,19 @@ describe("the object store Loki keeps its chunks in", () => {
     expect(Object.values(fromSecret).map((each) => each.secret)).toEqual([LOKI_STORE.secret, LOKI_STORE.secret]);
     expect(LOKI_VALUES.minio.rootUser).toBe(`\${${fromSecret.rootUser!.env}}`);
     expect(LOKI_VALUES.minio.rootPassword).toBe(`\${${fromSecret.rootPassword!.env}}`);
+  });
+
+  it("answers only Loki itself, the job that makes its buckets and its own pods", () => {
+    const store = Object.values(LOGGING_NETWORK_POLICIES).filter((policy) => policy.spec.podSelector.matchLabels.app === "minio");
+    expect(store).toHaveLength(1);
+    expect(store[0]!.metadata.namespace).toBe("monitoring");
+    expect(store[0]!.spec.podSelector.matchLabels).toEqual({ app: "minio", release: "loki" });
+    expect(store[0]!.spec.policyTypes).toEqual(["Ingress"]);
+    expect(store[0]!.spec.ingress.flatMap((rule) => rule.from.map((peer) => peer.podSelector.matchLabels))).toEqual([
+      { "app.kubernetes.io/instance": "loki", "app.kubernetes.io/component": "single-binary" },
+      { app: "minio-job", release: "loki" },
+      { app: "minio", release: "loki" },
+    ]);
   });
 
   it("removes the user the chart used to make with its published password from a store made before, and fails its job on anything it cannot tell apart", () => {

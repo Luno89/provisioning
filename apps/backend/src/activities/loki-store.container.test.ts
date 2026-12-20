@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { waiting, untilFound, KUBE_TOOLS } from '@koala/provision';
-import { LOKI_STORE, LOKI_VALUES } from 'cdktf-infra/logging-values';
+import { LOKI_STORE, LOKI_VALUES, LOGGING_NETWORK_POLICIES } from 'cdktf-infra/logging-values';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { ClusterAccess, startedMachine, type InfrastructureService, type Reach } from '../infrastructure/index.js';
 import { privateCluster, type PrivateCluster } from '../infrastructure/testing/private-cluster.js';
@@ -43,7 +43,12 @@ const helmValues = (name: string, values: unknown): string => {
 const installLoki = (values: unknown, verb: 'install' | 'upgrade') =>
   access.helm(reach, [verb, 'loki', 'loki', '--repo', lokiChart.source, '--version', lokiChart.version, '-n', MONITORING, ...(verb === 'install' ? ['--create-namespace'] : []), '-f', helmValues(verb, values)]);
 
-const probe = (script: string) => access.kubectl(reach, ['exec', '-n', PROBE, 'probe', '--', 'sh', '-c', script]);
+interface Seat { namespace: string; name: string; labels: Record<string, string> }
+const OUTSIDER: Seat = { namespace: PROBE, name: 'outsider', labels: { app: 'shop' } };
+const INSIDER: Seat = { namespace: MONITORING, name: 'insider', labels: { 'app.kubernetes.io/instance': 'loki', 'app.kubernetes.io/component': 'single-binary' } };
+let seat: Seat = OUTSIDER;
+
+const probe = (script: string, from = seat) => access.kubectl(reach, ['exec', '-n', from.namespace, from.name, '--', 'sh', '-c', script]);
 
 const signsIn = async (user: string, password: string): Promise<boolean> =>
   (await probe(`mc alias set store ${STORE} '${user}' '${password}' >/dev/null 2>&1 && echo accepted || echo refused`)).trim() === 'accepted';
@@ -51,6 +56,17 @@ const signsIn = async (user: string, password: string): Promise<boolean> =>
 const chunks = async (user: string, password: string): Promise<string[]> =>
   (await probe(`mc alias set store ${STORE} '${user}' '${password}' >/dev/null && mc ls --recursive --json store/chunks`))
     .split('\n').filter(Boolean).map((line) => (JSON.parse(line) as { key: string }).key);
+
+const reachesStore = async (from: Seat): Promise<boolean> =>
+  (await probe(`curl -s --connect-timeout 5 -o /dev/null ${STORE}/minio/health/live && echo reached || echo refused`, from)).trim() === 'reached';
+
+const podAt = async (at: Seat): Promise<void> => {
+  await access.apply(reach, JSON.stringify({
+    apiVersion: 'v1', kind: 'Pod', metadata: { name: at.name, namespace: at.namespace, labels: at.labels },
+    spec: { containers: [{ name: 'probe', image: LOKI_STORE.image, command: ['sleep', 'infinity'] }] },
+  }));
+  await untilRolledOut(access.chartCluster(reach), at.namespace, `pod/${at.name}`, k3s.ending);
+};
 
 const pushAndFlush = async (line: string): Promise<void> => {
   const at = `${Date.now()}000000`;
@@ -81,11 +97,7 @@ beforeAll(async () => {
 
   await installLoki(BEFORE, 'install');
   await access.kubectl(reach, ['create', 'namespace', PROBE]);
-  await access.apply(reach, JSON.stringify({
-    apiVersion: 'v1', kind: 'Pod', metadata: { name: 'probe', namespace: PROBE },
-    spec: { containers: [{ name: 'probe', image: LOKI_STORE.image, command: ['sleep', 'infinity'] }] },
-  }));
-  await untilRolledOut(access.chartCluster(reach), PROBE, 'pod/probe', k3s.ending);
+  await podAt(OUTSIDER);
   await untilRolledOut(access.chartCluster(reach), MONITORING, `statefulset/${LOKI_STORE.statefulSet}`, k3s.ending);
   await untilRolledOut(access.chartCluster(reach), MONITORING, 'statefulset/loki', k3s.ending);
   await pushAndFlush('written while the store took the published sign-in of the chart');
@@ -97,6 +109,10 @@ beforeAll(async () => {
     return { stdout: '', logFile: '' };
   });
   await installClusterMonitoring({ access, infra }, { physicalName: 'machine-desk', reach });
+  for (const policy of Object.values(LOGGING_NETWORK_POLICIES)) await access.apply(reach, JSON.stringify({ apiVersion: 'networking.k8s.io/v1', kind: 'NetworkPolicy', ...policy }));
+  await installLoki(LOKI_VALUES, 'upgrade');
+  await podAt(INSIDER);
+  seat = INSIDER;
 });
 
 afterAll(async () => {
@@ -119,6 +135,11 @@ describe('Loki\'s object store on a cluster that ran the chart\'s own, once Koal
     await pushAndFlush('written once Koala made the sign-in of the store');
     const after = await untilChunks('Loki to flush a chunk with the sign-in Koala made', user, password, now.length);
     expect(after.length).toBeGreaterThan(now.length);
+  });
+
+  it('answers only Loki and the job that makes its buckets, never a pod elsewhere on the cluster', async () => {
+    expect(await reachesStore(INSIDER)).toBe(true);
+    expect(await reachesStore(OUTSIDER)).toBe(false);
   });
 
   it('refuses the sign-ins the chart publishes, its root and the logs user it used to make', async () => {

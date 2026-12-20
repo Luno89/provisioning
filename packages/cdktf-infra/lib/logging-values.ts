@@ -86,6 +86,35 @@ export const LOKI_VALUES = {
   },
 };
 
+const allow = (from: Record<string, string>[]) => ({ from: from.map((matchLabels) => ({ podSelector: { matchLabels } })) });
+
+export const LOGGING_NETWORK_POLICIES = {
+  "loki-netpol": {
+    metadata: { name: "loki-restrict-ingress", namespace: "monitoring" },
+    spec: {
+      podSelector: { matchLabels: { "app.kubernetes.io/instance": "loki" } as Record<string, string> },
+      policyTypes: ["Ingress"],
+      ingress: [allow([
+        { "app.kubernetes.io/instance": "loki" },
+        { "app.kubernetes.io/name": "grafana" },
+        { "app.kubernetes.io/name": "promtail" },
+      ])],
+    },
+  },
+  "loki-store-netpol": {
+    metadata: { name: "loki-store-restrict-ingress", namespace: "monitoring" },
+    spec: {
+      podSelector: { matchLabels: { app: "minio", release: "loki" } as Record<string, string> },
+      policyTypes: ["Ingress"],
+      ingress: [allow([
+        { "app.kubernetes.io/instance": "loki", "app.kubernetes.io/component": "single-binary" },
+        { app: "minio-job", release: "loki" },
+        { app: "minio", release: "loki" },
+      ])],
+    },
+  },
+};
+
 export const PROMTAIL_VALUES = {
   podSecurityContext: { runAsUser: 0, runAsGroup: 0, seLinuxOptions: { type: "spc_t" } },
   resources: {
