@@ -13,7 +13,7 @@ import { useConversationAutoMode } from './useAutoMode.js';
 import { useChatAttachments } from './useChatAttachments.js';
 import type { useConversationTurn } from './useConversationTurn.js';
 import type { ChatMessageRecord } from '../components/Chat/chat-stream.js';
-import { composerModelLabel, packOption, sendKind } from '../lib/chat-composer';
+import { chatProjectOf, composerModelLabel, packOption, sendKind } from '../lib/chat-composer';
 
 export interface ChatComposerState {
   conv: ReturnType<typeof useConversationTurn>;
@@ -33,7 +33,7 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
   const chatProject = chatProjectId ? projects.data?.find((project) => project.id === chatProjectId) : undefined;
   const asks = writes || canOn(chatProject, 'ask');
   const posts = writes || (channel ? canOn(chatProject, 'message') : asks);
-  const attachments = useChatAttachments(chatProjectId ? { id: chatProjectId, name: chatProject?.name ?? '' } : undefined, conv.ensureConversation);
+  const attachments = useChatAttachments(chatProjectId ? chatProjectOf(chatProjectId, chatProject, { pending: projects.isPending, failed: projects.isError ? errorMessage(projects.error) : undefined }) : undefined, conv.ensureConversation);
 
   const { data: agents = [] } = useQuery<Agent[]>({
     queryKey: agentKeys.all,
@@ -85,6 +85,7 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
       attachments: ready.length,
       streaming,
       uploading: attachments.uploading,
+      held: attachments.held !== undefined,
       channel,
       conversationId: conv.selectedConvId,
       toKoala: goesToKoala(text, askingKoala),

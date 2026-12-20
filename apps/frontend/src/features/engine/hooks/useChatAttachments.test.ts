@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as filesApi from '../../files/api/files'
 import { useChatAttachments } from './useChatAttachments'
+import type { ChatProject } from '../lib/chat-composer'
 
 vi.mock('../../files/api/files', async (orig) => ({
   ...(await orig<typeof filesApi>()),
@@ -16,7 +17,7 @@ describe('files attached in a chat', () => {
   it('go to the chat\'s folder in its project, and are ready with the stored file\'s id', async () => {
     vi.mocked(filesApi.uploadStoredFile).mockImplementation(async (_scope, path, _file, onProgress) => { onProgress?.(1); return { path, id: 'file-1' } })
     const conversation = inChat('c1')
-    const { result } = renderHook(() => useChatAttachments({ id: 'p1', name: 'Shop' }, conversation))
+    const { result } = renderHook(() => useChatAttachments({ id: 'p1', state: 'known', name: 'Shop' }, conversation))
     const pdf = new File(['%PDF'], 'a/brief.pdf', { type: 'application/pdf' })
     act(() => result.current.attach([{ path: 'brief.pdf', file: pdf }]))
     expect(result.current.uploading).toBe(true)
@@ -25,6 +26,30 @@ describe('files attached in a chat', () => {
     expect(result.current.ready[0]).toEqual({ fileId: 'file-1', name: 'a_brief.pdf', size: 4, type: 'application/pdf', project: { id: 'p1', name: 'Shop' } })
     act(() => result.current.clear())
     expect(result.current.attached).toEqual([])
+  })
+
+  it('are held, saying so, while the project they are kept in loads, and named for it once it is known', async () => {
+    vi.mocked(filesApi.uploadStoredFile).mockImplementation(async (_scope, path) => ({ path, id: 'file-4' }))
+    const { result, rerender } = renderHook(({ project }: { project: ChatProject }) => useChatAttachments(project, inChat('c6')), { initialProps: { project: { id: 'p1', state: 'loading' } as ChatProject } })
+    expect(result.current.held).toBeUndefined()
+    act(() => result.current.attach([{ path: 'menu.txt', file: new File(['menu'], 'menu.txt') }]))
+    await waitFor(() => expect(result.current.attached[0]?.state).toBe('ready'))
+    expect(vi.mocked(filesApi.uploadStoredFile).mock.calls[0]!.slice(0, 2)).toEqual([{ kind: 'project', projectId: 'p1' }, 'chats/c6/menu.txt'])
+    expect(result.current.ready).toEqual([])
+    expect(result.current.held).toBe('Loading the project these files are kept in')
+
+    rerender({ project: { id: 'p1', state: 'known', name: 'Shop' } })
+    expect(result.current.held).toBeUndefined()
+    expect(result.current.ready).toEqual([{ fileId: 'file-4', name: 'menu.txt', size: 4, project: { id: 'p1', name: 'Shop' } }])
+  })
+
+  it('are held with the reason when the project they are kept in cannot be read', async () => {
+    vi.mocked(filesApi.uploadStoredFile).mockImplementation(async (_scope, path) => ({ path, id: 'file-5' }))
+    const { result } = renderHook(() => useChatAttachments({ id: 'p1', state: 'unreadable', why: 'Mongo is down.' }, inChat('c7')))
+    act(() => result.current.attach([{ path: 'menu.txt', file: new File(['menu'], 'menu.txt') }]))
+    await waitFor(() => expect(result.current.attached[0]?.state).toBe('ready'))
+    expect(result.current.ready).toEqual([])
+    expect(result.current.held).toBe('The project these files are kept in could not be read: Mongo is down.')
   })
 
   it('go to the chat\'s own files when it has no project', async () => {

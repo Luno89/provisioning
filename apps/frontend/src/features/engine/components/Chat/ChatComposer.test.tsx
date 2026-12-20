@@ -109,6 +109,17 @@ describe('ChatComposer — attachments', () => {
     expect(onSend).toHaveBeenCalledWith('');
   });
 
+  it('says why the attachments are held and sends nothing while they are', () => {
+    const onSend = vi.fn();
+    render(<ChatComposer {...base} onSend={onSend} onAttach={vi.fn()} attachmentsHeld="Loading the project these files are kept in" attachments={[{ key: 'k1', name: 'menu.txt', state: 'ready', share: 1 }]} />);
+    expect(screen.getByText('Loading the project these files are kept in')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'here is the menu' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
+  });
+
   it('says why an attachment did not go, and lets it be removed', () => {
     const onRemoveAttachment = vi.fn();
     render(<ChatComposer {...base} onAttach={vi.fn()} onRemoveAttachment={onRemoveAttachment} attachments={[{ key: 'k1', name: 'big.zip', state: 'failed', share: 0, why: 'This project has no file server yet.' }]} />);

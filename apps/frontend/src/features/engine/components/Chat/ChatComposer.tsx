@@ -39,6 +39,7 @@ export interface ChatComposerProps {
   placeholder?: string;
   className?: string;
   attachments?: ComposerAttachment[] | undefined;
+  attachmentsHeld?: string | undefined;
   onRemoveAttachment?: ((key: string) => void) | undefined;
   onAttach?: ((picked: PickedFile[]) => void) | undefined;
   channelAsk?: { on: boolean; onToggle: () => void } | undefined;
@@ -58,6 +59,7 @@ export function ChatComposer({
   placeholder,
   className = '',
   attachments,
+  attachmentsHeld,
   onRemoveAttachment,
   onAttach,
   channelAsk,
@@ -84,7 +86,7 @@ export function ChatComposer({
   }, [input]);
 
   const send = () => {
-    if (isStreaming || uploading) return;
+    if (isStreaming || uploading || attachmentsHeld !== undefined) return;
     const text = input.trim();
     if (!text && readyCount === 0) return;
     setInput('');
@@ -131,6 +133,7 @@ export function ChatComposer({
               )}
             </span>
           ))}
+          {attachmentsHeld && <span className="self-center text-[10px] text-amber-300">{attachmentsHeld}</span>}
         </div>
       )}
 
@@ -258,9 +261,9 @@ export function ChatComposer({
               type="button"
               aria-label="Send message"
               onClick={send}
-              disabled={uploading || (!input.trim() && readyCount === 0)}
+              disabled={uploading || attachmentsHeld !== undefined || (!input.trim() && readyCount === 0)}
               className="px-2.5 py-1 rounded bg-emerald-600 hover:bg-emerald-500 disabled:opacity-30 text-white transition-colors cursor-pointer disabled:cursor-not-allowed flex items-center gap-1 text-xs font-medium"
-              title={uploading ? 'Waiting for the attachments to finish uploading' : 'Send message (Enter)'}
+              title={uploading ? 'Waiting for the attachments to finish uploading' : attachmentsHeld ?? 'Send message (Enter)'}
             >
               {channelAsk && !goesToKoala(input, channelAsk.on) ? <MessageSquare size={11} /> : <Send size={11} />}
               <span>{channelAsk ? (goesToKoala(input, channelAsk.on) ? 'Ask Koala' : 'Post') : 'Send'}</span>

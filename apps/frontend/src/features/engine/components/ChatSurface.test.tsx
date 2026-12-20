@@ -348,22 +348,42 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     await waitFor(() => expect(screen.getByText('Hello world')).toBeInTheDocument());
   });
 
-  it('keeps a file attached in a project\'s chat among that project\'s files, named for it on the message sent', async () => {
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop' }] as never);
+  it('keeps a file attached in a project\'s chat among that project\'s files, named for it on the message sent, holding the send while the project loads', async () => {
+    let projectsRead!: (projects: { id: string; name: string }[]) => void;
+    vi.mocked(projectsApi.listProjects).mockReturnValue(new Promise((resolve) => { projectsRead = resolve; }) as never);
     vi.mocked(filesApi.uploadStoredFile).mockResolvedValue({ id: 'f-1' } as never);
     renderWithProviders(<ChatSurface conversationId="c1" binding={{ projectId: 'p1' }} />);
     await waitFor(() => expect(projectsApi.listProjects).toHaveBeenCalled());
-    await act(async () => { await vi.mocked(projectsApi.listProjects).mock.results[0]!.value; });
 
     fireEvent.change(screen.getByLabelText('Files to attach'), { target: { files: [new File(['menu'], 'menu.txt', { type: 'text/plain' })] } });
     await waitFor(() => expect(filesApi.uploadStoredFile).toHaveBeenCalled());
     expect(vi.mocked(filesApi.uploadStoredFile).mock.calls[0]!.slice(0, 2)).toEqual([{ kind: 'project', projectId: 'p1' }, 'chats/c1/menu.txt']);
     fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'here is the menu' } });
+    expect(await screen.findByText('Loading the project these files are kept in')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /send/i })).toBeDisabled();
+
+    await act(async () => { projectsRead([{ id: 'p1', name: 'Shop' }]); });
     await waitFor(() => expect(screen.getByRole('button', { name: /send/i })).toBeEnabled());
+    expect(screen.queryByText('Loading the project these files are kept in')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /send/i }));
 
     await waitForRunStarted();
     expect(within(await screen.findByTestId('message-attachments')).getByRole('link', { name: /menu\.txt/ })).toHaveAttribute('title', 'chats/c1/menu.txt in Shop\'s files');
+  });
+
+  it('says why a file attached in a project\'s chat cannot be sent when the project cannot be read', async () => {
+    vi.mocked(projectsApi.listProjects).mockRejectedValue(Object.assign(new Error('500'), { response: { data: { error: 'Mongo is down.' } } }));
+    vi.mocked(filesApi.uploadStoredFile).mockResolvedValue({ id: 'f-1' } as never);
+    renderWithProviders(<ChatSurface conversationId="c1" binding={{ projectId: 'p1' }} />);
+    await waitFor(() => expect(projectsApi.listProjects).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText('Files to attach'), { target: { files: [new File(['menu'], 'menu.txt', { type: 'text/plain' })] } });
+    await waitFor(() => expect(filesApi.uploadStoredFile).toHaveBeenCalled());
+    fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'here is the menu' } });
+
+    expect(await screen.findByText('The project these files are kept in could not be read: Mongo is down.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /send/i })).toBeDisabled();
+    expect(engineApi.startRun).not.toHaveBeenCalled();
   });
 
   it('keeps a streaming run alive across an unmount and remount (navigating away and back)', async () => {
