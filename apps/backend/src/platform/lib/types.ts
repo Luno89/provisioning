@@ -85,9 +85,6 @@ export interface RequestedAppSettings {
 }
 
 export interface AppSettings extends RequestedAppSettings {
-  minioRootUser?: string;
-  minioRootPassword?: string;
-  minioStorage?: string;
   nextcloudAdminPassword?: string;
   nextcloudDbPassword?: string;
   nextcloudDbRootPassword?: string;
@@ -148,6 +145,8 @@ export interface ModelStartup {
 
 export interface DeploymentMetadata extends AppSettings {
   id: string;
+  minioRootUser?: string;
+  minioRootPassword?: string;
   radiancePipeline?: string;
   startup?: ModelStartup | undefined;
   serverStopped?: boolean | undefined;

@@ -16,7 +16,6 @@ interface OdooContainer {
 import { OpenWebUiApp } from "./open-webui.js";
 import { NavidromeNativeApp } from "./navidrome-native.js";
 import { PrometheusApp } from "./prometheus.js";
-import { MinioNativeApp } from "./minio-native.js";
 
 const synth = (build: (stack: TerraformStack) => void): string => {
   const app = Testing.app();
@@ -117,22 +116,5 @@ describe("per-app SSO synthesis", () => {
       expect(out).not.toContain("ND_EXTAUTH");
       expect(out).not.toContain("auth\\\\.proxy");
     }
-  });
-
-  it("configures OIDC in MinioNativeApp", () => {
-    const minioOidc = synth((stack) => {
-      new MinioNativeApp(stack, "m1", {
-        serviceType: "ClusterIP",
-        oidc: {
-          configUrl: "https://root.example.com/oidc/.well-known/openid-configuration",
-          clientId: "cid",
-          clientSecret: "csec",
-          redirectUri: "https://minio.example.com/oauth_callback",
-        },
-      });
-    });
-    expect(minioOidc).toContain("MINIO_IDENTITY_OPENID_CONFIG_URL");
-    expect(minioOidc).toContain("MINIO_IDENTITY_OPENID_CLIENT_ID");
-    expect(minioOidc).toContain("oidc_client_secret");
   });
 });

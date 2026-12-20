@@ -29,9 +29,9 @@ function NeedsAttention() {
   if (view.isPending) return <Section title="Needs attention"><div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading every cluster and what runs…</div></Section>
   if (view.isError) return <Section title="Needs attention"><p className="text-[12px] text-rose-300">{errorMessage(view.error)}</p></Section>
 
-  const { monitoring, workloads, unreadClusters, waiting, failures, runningProblem, dependencies, dependenciesUnread, egressBehind, memoryKeepingDown, signals = [] } = view.data
+  const { monitoring, workloads, unreadClusters, waiting, failures, runningProblem, dependencies, dependenciesUnread, egressBehind, memoryKeepingDown, signals = [], boundToWithdrawn } = view.data
   const notAnswering = dependencyLines(dependencies)
-  const nothing = !notAnswering.length && !dependenciesUnread && !egressBehind && !memoryKeepingDown && !signals.length && !waiting.length && !monitoring.attention.length && !workloads.length && !unreadClusters.length && !failures.length && !monitoring.firing.length
+  const nothing = !notAnswering.length && !dependenciesUnread && !egressBehind && !memoryKeepingDown && !signals.length && !boundToWithdrawn.length && !waiting.length && !monitoring.attention.length && !workloads.length && !unreadClusters.length && !failures.length && !monitoring.firing.length
 
   return (
     <Section title="Needs attention" right={<span className="text-[11px] text-slate-500">checked {ago(monitoring.checkedAt)}</span>}>
@@ -68,6 +68,15 @@ function NeedsAttention() {
               <span className="text-slate-400">{memoryKeepingLine(memoryKeepingDown)}</span>
             </li>
           )}
+          {boundToWithdrawn.map((bound) => (
+            <li key={`${bound.projectId}:${bound.appId}`}>
+              <a href={hashFor({ kind: 'project', id: bound.projectId })} className={`${row} hover:bg-[var(--bark-800)]`} data-testid="attention-bound-to-withdrawn">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300"><XCircle size={11} /> Store no longer offered</span>
+                <span className="font-semibold text-slate-100">{bound.projectName}</span>
+                <span className="text-slate-400">{bound.reason}</span>
+              </a>
+            </li>
+          ))}
           {signals.map((signal) => (
             <SignalRow key={signal.id} signal={signal} className={row} onChanged={refresh} />
           ))}
