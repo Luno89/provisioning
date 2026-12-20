@@ -12,6 +12,8 @@ import { ProjectStatusBadge } from '../StatusBadge.js'
 import { ReleasesPanel } from '../../../releases'
 import { SignInReveal } from '../../../releases'
 import { OpenApp } from '../../../releases'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export interface LinkedProject {
   id: string
@@ -37,26 +39,30 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
   const qc = useQueryClient()
   const [logRunId, setLogRunId] = useState<string | null>(null)
 
-  const { data: projectRuns = [] } = useQuery<PipelineRun[]>({
+  const runsRead = useQuery<PipelineRun[]>({
     queryKey: ['project-runs', project.id],
     queryFn: () => listProjectRuns<PipelineRun>(project.id),
     refetchInterval: (query) => ((query.state.data || []).some((r) => r.status === 'queued' || r.status === 'running') ? 3000 : false),
   })
+  const projectRuns = runsRead.data ?? []
+  const runsUnread = unreadOf({ builds: runsRead })
   const liveRunId = project.status === 'running'
     ? projectRuns
       .filter((r) => r.deploymentId)
       .sort((a, b) => (b.promotedAt ?? '').localeCompare(a.promotedAt ?? ''))[0]?.id
     : undefined
 
-  const { data: localAgents = [] } = useQuery<LocalAgentDevice[]>({
+  const machinesRead = useQuery<LocalAgentDevice[]>({
     queryKey: localAgentKeys.list(),
     queryFn: listLocalAgentDevices,
   })
-  const { data: allProjects = [] } = useQuery<ProjectExecutionSummary[]>({
+  const projectsRead = useQuery<ProjectExecutionSummary[]>({
     queryKey: projectKeys.list(),
     queryFn: () => listProjects<ProjectExecutionSummary>(),
   })
-  const claimedBy = (deviceId: string) => allProjects.find((p) =>
+  const targetsUnread = unreadOf({ machines: machinesRead, projects: projectsRead })
+  const localAgents = machinesRead.data ?? []
+  const claimedBy = (deviceId: string) => (projectsRead.data ?? []).find((p) =>
     p.id !== project.id && p.executionTarget?.kind === 'local-device' && p.executionTarget.deviceId === deviceId
     && (p.executionTarget.path ?? '') === '')
   const currentDeviceId = project.executionTarget?.kind === 'local-device' ? project.executionTarget.deviceId : ''
@@ -118,7 +124,7 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
           <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1.5">
             <Terminal size={11} /> Execution target
           </label>
-          <select
+          {targetsUnread ? <ReadFailed unread={targetsUnread} /> : <select
             value={currentDeviceId}
             onChange={(e) => setDevice.mutate(e.target.value)}
             disabled={setDevice.isPending}
@@ -133,7 +139,7 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
                 </option>
               )
             })}
-          </select>
+          </select>}
           {setDevice.isError && (
             <p className="text-[11px] text-rose-400">
               {serverError(setDevice.error) || 'Could not update the execution target.'}
@@ -143,6 +149,8 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
       </div>
 
       <ReleasesPanel projectId={project.id} />
+
+      {runsUnread && <ReadFailed unread={runsUnread} />}
 
       {projectRuns.length > 0 && (
         <div className="space-y-2">

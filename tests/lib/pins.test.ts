@@ -31,7 +31,7 @@ const found = (use: Use): string[] => [...read(use.file).matchAll(new RegExp(use
 describe('the pins file', () => {
   it('names every component with a kind, a version and, where it has one, a well-formed checksum', () => {
     for (const component of pins.components) {
-      expect(['binary', 'image', 'chart', 'action', 'npm', 'go', 'data'], component.name).toContain(component.kind);
+      expect(['binary', 'image', 'chart', 'action', 'npm', 'go', 'pypi', 'data'], component.name).toContain(component.kind);
       expect(component.version, component.name).toMatch(/\S/);
       if (component.sha256) expect(component.sha256, component.name).toMatch(/^[0-9a-f]{64}$/);
       if (component.sha512) expect(component.sha512, component.name).toMatch(/^[0-9a-f]{128}$/);
@@ -103,6 +103,14 @@ describe('the pins file', () => {
     expect(read('apps/backend/src/activities/DeployAppActivity.ts')).not.toMatch(/odoo: \{ repo:/);
     expect(read('apps/frontend/src/features/infrastructure/lib/wizard-defaults.ts')).not.toMatch(/library\/odoo/);
     expect(pins.unpinned.map((entry) => entry.name)).not.toContain('library/odoo');
+  });
+
+  it('builds Koala\'s Odoo image with Python packages only from the pins file, pip refusing any whose hash is not the pinned one', () => {
+    const requirements = read('docker/odoo/requirements.txt').split('\n').filter((line) => line.trim() !== '');
+    const pypi = pins.components.filter((component) => component.kind === 'pypi');
+    expect(pypi.map((component) => component.name)).toContain('PyJWT');
+    expect(requirements).toEqual(pypi.map((component) => `${component.name}==${component.version} --hash=sha256:${component.sha256}`));
+    expect(read('docker/odoo/Dockerfile')).toMatch(/pip install --require-hashes --no-deps [^\n]*-r [^\n]*requirements\.txt/);
   });
 
   it('lists what is still installed without a pin, each with where', () => {

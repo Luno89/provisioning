@@ -1,81 +1,55 @@
-import base64
-import json
+import glob
 import logging
 import os
-import time
 
+import jwt
 import requests
-from cryptography.hazmat.primitives import hashes
-from cryptography.hazmat.primitives.asymmetric import padding, rsa
 
 from odoo import api, fields, models
 from odoo.exceptions import AccessDenied
+from odoo.http.session import session_store
 
 _logger = logging.getLogger(__name__)
 
 CONNECT_SECONDS = 10
+CLOCK_SKEW_SECONDS = 60
 
 ROLE_CLAIM = 'koala_role'
 ADMIN_GROUPS = ('base.group_system', 'base.group_erp_manager')
 ROLE_GROUPS = {'admin': ADMIN_GROUPS, 'user': ()}
 
 
-def _b64url_decode(segment):
-    pad = '=' * (-len(segment) % 4)
-    return base64.urlsafe_b64decode(segment + pad)
-
-
-def _rsa_key_from_jwk(jwk):
-    n = int.from_bytes(_b64url_decode(jwk['n']), 'big')
-    e = int.from_bytes(_b64url_decode(jwk['e']), 'big')
-    return rsa.RSAPublicNumbers(e, n).public_key()
-
-
-def _verify_rs256_jwt(token, jwks_uri, expected_issuer, expected_aud, expected_nonce):
-    parts = token.split('.')
-    if len(parts) != 3:
-        raise AccessDenied('Malformed OIDC id_token')
-    header = json.loads(_b64url_decode(parts[0]).decode('utf-8'))
-    payload = json.loads(_b64url_decode(parts[1]).decode('utf-8'))
-    signature = _b64url_decode(parts[2])
-
-    if header.get('alg') != 'RS256':
-        raise AccessDenied('Unsupported OIDC id_token algorithm')
-
+def _verify_id_token(token, jwks_uri, expected_issuer, expected_aud, expected_nonce):
     jwks_resp = requests.get(jwks_uri, timeout=(CONNECT_SECONDS, None))
     jwks_resp.raise_for_status()
-    keys = jwks_resp.json().get('keys', [])
-    kid = header.get('kid')
-    matched = [k for k in keys if k.get('kty') == 'RSA' and (not kid or k.get('kid') == kid)]
-    if not matched:
+    try:
+        kid = jwt.get_unverified_header(token).get('kid')
+        keys = [key for key in jwt.PyJWKSet.from_dict(jwks_resp.json()).keys if key.key_type == 'RSA' and (not kid or key.key_id == kid)]
+    except jwt.PyJWTError as err:
+        raise AccessDenied('Koala\'s id_token or signing keys could not be read: %s' % err)
+    if not keys:
         raise AccessDenied('No matching signing key in JWKS')
-
-    signing_input = (parts[0] + '.' + parts[1]).encode('ascii')
-    verified = False
-    for jwk in matched:
+    refusals = []
+    for key in keys:
         try:
-            _rsa_key_from_jwk(jwk).verify(signature, signing_input, padding.PKCS1v15(), hashes.SHA256())
-            verified = True
-            break
-        except Exception:
+            payload = jwt.decode(
+                token,
+                key,
+                algorithms=['RS256'],
+                audience=expected_aud,
+                issuer=expected_issuer,
+                leeway=CLOCK_SKEW_SECONDS,
+                options={'require': ['exp', 'iat', 'iss', 'aud', 'sub']},
+            )
+        except jwt.InvalidSignatureError as err:
+            refusals.append(str(err))
             continue
-    if not verified:
-        raise AccessDenied('Invalid OIDC id_token signature')
-
-    now = int(time.time())
-    if payload.get('iss') != expected_issuer:
-        raise AccessDenied('OIDC issuer mismatch')
-    aud = payload.get('aud')
-    aud_ok = aud == expected_aud or (isinstance(aud, list) and expected_aud in aud)
-    if not aud_ok:
-        raise AccessDenied('OIDC audience mismatch')
-    if not isinstance(payload.get('exp'), (int, float)) or payload['exp'] < now - 60:
-        raise AccessDenied('OIDC id_token expired')
-    if expected_nonce and payload.get('nonce') != expected_nonce:
-        raise AccessDenied('OIDC nonce mismatch')
-    if not payload.get('sub'):
-        raise AccessDenied('OIDC id_token missing subject')
-    return payload
+        except jwt.PyJWTError as err:
+            raise AccessDenied('Koala\'s id_token was refused: %s' % err)
+        if expected_nonce and payload.get('nonce') != expected_nonce:
+            raise AccessDenied('OIDC nonce mismatch')
+        return payload
+    raise AccessDenied('Koala\'s id_token was refused: %s' % '; '.join(refusals))
 
 
 class AuthOauthProvider(models.Model):
@@ -113,6 +87,32 @@ class ResUsers(models.Model):
         changes += [(3, self.env.ref(xmlid).id) for xmlid in ADMIN_GROUPS if xmlid not in wanted]
         user.write({'active': True, 'group_ids': changes})
         return user
+
+    @api.model
+    def _koala_accounts_of(self, subject):
+        providers = self.env['auth.oauth.provider'].sudo().search([('oidc_flow', '=', 'oidc_code')])
+        return self.sudo().with_context(active_test=False).search([('oauth_uid', '=', subject), ('oauth_provider_id', 'in', providers.ids)])
+
+    @api.model
+    def _koala_end_sessions(self, subject):
+        users = self._koala_accounts_of(subject)
+        store = session_store()
+        ended = 0
+        for path in glob.glob(os.path.join(store.path, '*', '*')):
+            sid = os.path.basename(path)
+            if not store.is_valid_session_id(sid):
+                continue
+            session = store.get(sid, keep_sid=True)
+            if session.get('db') == self.env.cr.dbname and session.get('uid') in users.ids:
+                store.delete(session)
+                ended += 1
+        return users, ended
+
+    @api.model
+    def _koala_disable(self, subject):
+        users = self._koala_accounts_of(subject)
+        users.write({'active': False})
+        return users
 
     @api.model
     def auth_oauth(self, provider, params):
@@ -155,7 +155,7 @@ class ResUsers(models.Model):
         if not id_token or not access_token:
             raise AccessDenied('OIDC token response missing its id_token or access_token')
 
-        claims = _verify_rs256_jwt(
+        claims = _verify_id_token(
             id_token,
             oauth_provider.jwks_uri,
             oauth_provider.issuer,

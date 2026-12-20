@@ -1,1 +1,2 @@
 koala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIObarGAxlMDfBDgERS4QqqG0x32NMulymqMcMekO6B6D koala release signing
+koala-release-2 namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMfdqBjCeyAX06pfCtUDuu6VjGKxONcxPyf3YN2WWNPF koala-release-2
