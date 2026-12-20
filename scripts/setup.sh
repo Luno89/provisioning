@@ -42,5 +42,9 @@ mkdir -p apps/backend/data
 echo "Writing the platform keys apps/backend/.env lacks"
 npm run -s keys -w apps/backend -- --write-env
 
+echo "Giving Claude Code the TypeScript language server its LSP tool runs here"
+. scripts/lib/dev-tools.sh
+dev_tools_set_up
+
 echo ""
 echo "Setup is done. npm run dev starts root, signs you up, joins this computer as your machine and puts Koala on it."

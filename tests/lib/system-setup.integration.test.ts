@@ -9,7 +9,8 @@ import { seedImageCommand, VM_TOOLS } from './disposable-vm.js';
 import { APT, DNF4, DNF5, heldPackageCache, packageCache, type PackageCache } from './package-cache.js';
 
 const REPO = path.resolve(import.meta.dirname, '../..');
-const SETUP_MADE_FOR = createHash('sha256').update(readFileSync(path.join(REPO, 'scripts/lib/system-setup.sh'))).digest('hex');
+const REPO_TYPESCRIPT = (JSON.parse(readFileSync(path.join(REPO, 'node_modules/typescript/package.json'), 'utf8')) as { version: string }).version;
+const SETUP_MADE_FOR =createHash('sha256').update(readFileSync(path.join(REPO, 'scripts/lib/system-setup.sh'))).digest('hex');
 const FEDORA = 'fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e';
 const ALMALINUX = 'almalinux:10@sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375';
 const UBUNTU = 'ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18';
@@ -123,6 +124,14 @@ describe.each([
         expect(await box.asPerson('docker --version')).toMatch(/^Docker version 29\.9\.0,/);
         expect(await box.asPerson('/usr/local/bin/node -v && /usr/local/bin/npm -v >/dev/null && stat -c %U "$(readlink -f /usr/local/bin/node)"')).toMatch(/^v22\.23\.4\nroot\s*$/);
         expect((await box.asRoot(`id -nG ${PERSON}`)).split(/\s+/)).toContain('docker');
+
+        progress.step('the dev tools, as the person, with no sudo: the language server on the repository\'s own TypeScript, and Claude Code asked for');
+        const devTools = (call: string, path: string) => box.asPerson(`(export PATH=${path}; . ${REPO}/scripts/lib/dev-tools.sh && ${call}) 2>&1; echo "ended $?"`);
+        expect(await devTools('language_server_wanted', '$PATH')).toMatch(/is installed in \/home\/person\/\.local\/bin, but your PATH finds no typescript-language-server[^\n]*\nended 1$/);
+        expect(await devTools('language_server_wanted', '"$HOME/.local/bin:$PATH"')).toMatch(/^typescript-language-server [\d.]+ is here already\nended 0$/);
+        expect(await box.asPerson(`PATH="$HOME/.local/bin:$PATH" node ${REPO}/tests/lib/language-server-asked.ts ${REPO}`)).toBe(`workspace ${REPO_TYPESCRIPT}`);
+        expect(await devTools('typescript_lsp_plugin_wanted', '"$HOME/.local/bin:$PATH"')).toMatch(/^Claude Code \(claude\) is not on your PATH, so setup cannot give it typescript-lsp@claude-plugins-official[^\n]*then run npm run setup again\.\nended 1$/);
+        expect(await box.ranAsRoot()).toEqual([...vmOnly, ...rest]);
 
         progress.step('setup, as the person, once everything is there');
         const before = await box.asRoot(packages);

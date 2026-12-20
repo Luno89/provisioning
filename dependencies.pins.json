@@ -3265,9 +3265,42 @@
         }
       ],
       "released": "2026-11-16T05:26:30Z"
+    },
+    {
+      "kind": "npm",
+      "name": "typescript-language-server",
+      "version": "6.1.0",
+      "where": "the language server Claude Code's TypeScript plugin runs on a developer's computer, which npm run setup installs as the person into ~/.local from this tarball; it bundles its own code and reads the repository's own TypeScript",
+      "source": "https://registry.npmjs.org/typescript-language-server/-/",
+      "github": "typescript-language-server/typescript-language-server",
+      "osv": {
+        "ecosystem": "npm",
+        "name": "typescript-language-server"
+      },
+      "sha256": "7e32f3958f4ce9f6e5d7169dd091602456896d2768a62a32b5abc62ea51767b0",
+      "uses": [
+        {
+          "file": "scripts/lib/dev-tools.sh",
+          "pattern": "TS_LANGUAGE_SERVER_VERSION=([0-9.]+)"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "scripts/lib/dev-tools.sh",
+          "pattern": "TS_LANGUAGE_SERVER_SHA256=([0-9a-f]{64})"
+        }
+      ],
+      "released": "2026-11-12T21:01:10Z"
     }
   ],
   "unpinned": [
+    {
+      "name": "typescript-lsp@claude-plugins-official",
+      "how": "Claude Code's TypeScript plugin, which npm run setup installs for the person: claude plugin install takes no version, so it is the release Claude Code's official marketplace serves, and Claude Code updates it itself; it holds no code, only the command typescript-language-server --stdio, whose server is pinned",
+      "usedIn": [
+        "scripts/lib/dev-tools.sh"
+      ]
+    },
     {
       "name": "jellyfin/jellyfin",
       "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
