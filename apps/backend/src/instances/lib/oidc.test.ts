@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { originalPositionFor, TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
 import { generateIdentityKey, identityKeysFrom } from './identity-token.js';
 import {
   admittedTo, asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, confirmationProblem, instanceClient,
-  logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT, LOGOUT_SCRIPT_PATH, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, signInRefusal, signInWaitingFor, tokenRefusalLine,
+  logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT_PATH, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, servedScript, signInRefusal, signInWaitingFor, tokenRefusalLine,
   webSessionVouches,
 } from './oidc.js';
 
@@ -193,8 +194,31 @@ describe('root\'s page for a browser logging out', () => {
   });
 
   it('submits through a script root serves itself, since root\'s policy runs no inline script', () => {
-    expect(LOGOUT_SCRIPT).toBe("document.forms['op.logoutForm'].submit();\n");
     expect(LOGOUT_SCRIPT_PATH).toBe('/oidc/logout.js');
+  });
+});
+
+describe('a script root serves from a file of its own', () => {
+  const FILE = 'file:///app/apps/backend/assets/shown.js';
+  const SCRIPT = "const shown = () => 1;\n  shown();\n";
+
+  const mapOf = (served: string): TraceMap => {
+    const url = /\n\/\/# sourceMappingURL=data:application\/json;base64,(\S+)\n$/.exec(served)?.[1];
+    if (url === undefined) throw new Error(`no inline map ends ${served}`);
+    return new TraceMap(JSON.parse(Buffer.from(url, 'base64').toString('utf8')) as SourceMapInput);
+  };
+
+  it('is sent as the file is, with a map that names the file', () => {
+    const served = servedScript(SCRIPT, FILE);
+    expect(served.startsWith(SCRIPT)).toBe(true);
+    expect(mapOf(served).sources).toEqual([FILE]);
+  });
+
+  it('maps every place in what the browser runs to the same line and column of the file', () => {
+    const map = mapOf(servedScript(SCRIPT, FILE));
+    for (const [line, column] of [[1, 0], [1, 14], [1, 21], [2, 2], [2, 8]] as const) {
+      expect(originalPositionFor(map, { line, column })).toEqual({ source: FILE, line, column, name: null });
+    }
   });
 });
 

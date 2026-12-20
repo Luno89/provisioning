@@ -4,6 +4,7 @@ import { pageCoverage, type PageScript } from './browser-measure.js';
 import type { RanRange } from './collect.js';
 import { ranIn } from './live.js';
 import { servedModule } from './served-module.js';
+import { LOGOUT_SCRIPT } from '../../apps/backend/src/instances/services/served-scripts.js';
 
 const CHECKOUT = resolve(import.meta.dirname, '..', '..');
 const SOURCE = 'export function Shown(): number {\n  return 1\n}\nexport const hidden = () => 2\nShown()\n';
@@ -64,6 +65,33 @@ describe('what a page ran, written as V8 coverage the coupler maps back to the f
     ], ['http://dev.localhost:5173/sign-in#top'], CHECKOUT);
     expect(page.unmapped).toEqual([]);
     expect(ranIn(page, CHECKOUT)).toEqual({});
+  });
+
+  it('names a script a server sent from a file of its own by the file its map names, never by the address it was served at', () => {
+    const source = "document.forms['op.logoutForm'].submit();\n";
+    const map = { version: 3, sources: ['file:///app/apps/backend/assets/logout.js'], names: [], mappings: 'AAAA' };
+    const page = pageCoverage([{
+      url: 'http://koala.localhost:5175/oidc/logout.js',
+      source,
+      sourceMapURL: `data:application/json;base64,${Buffer.from(JSON.stringify(map)).toString('base64')}`,
+      functions: [{ functionName: '', ranges: [{ startOffset: 0, endOffset: source.length, count: 1 }] }],
+    }], ['http://koala.localhost:5175/oidc/session/end'], CHECKOUT);
+    expect(page.unmapped).toEqual([]);
+    const ran = ranIn(page, CHECKOUT);
+    expect(Object.keys(ran)).toEqual(['apps/backend/assets/logout.js']);
+    expect(called(ran['apps/backend/assets/logout.js'])).toEqual([{ fn: '', count: 1, line: 1 }]);
+  });
+
+  it('names root\'s own logout script, as root serves it, by its file in the checkout', () => {
+    const source = LOGOUT_SCRIPT;
+    const page = pageCoverage([{
+      url: 'http://koala.localhost:5175/oidc/logout.js',
+      source,
+      sourceMapURL: /\/\/# sourceMappingURL=(data:\S+)/.exec(source)![1]!,
+      functions: [{ functionName: '', ranges: [{ startOffset: 0, endOffset: source.length, count: 1 }] }],
+    }], ['http://koala.localhost:5175/oidc/session/end'], CHECKOUT);
+    expect(page.unmapped).toEqual([]);
+    expect(called(ranIn(page, CHECKOUT)['apps/backend/assets/logout.js'])).toEqual([{ fn: '', count: 1, line: 1 }]);
   });
 
   it('names every script that names no file of the checkout and has no map read here, so a run with one is never taken as all a page ran', () => {

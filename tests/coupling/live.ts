@@ -163,12 +163,15 @@ export function ranIn(coverage: RawCoverage, root: string): Record<string, RanRa
       if (existsSync(join(root, file))) files[file] ??= [];
       continue;
     }
-    const map = new TraceMap(cached.data);
-    const ranges = files[file] ?? [];
+    if (existsSync(join(root, file))) files[file] ??= [];
+    const map = new TraceMap(cached.data, script.url);
     for (const mapped of mappedFunctions(script.functions, map, (offset) => generatedAt(cached.lineLengths, offset))) {
-      for (const { range } of mapped) ranges.push(range);
+      for (const { source, range } of mapped) {
+        const named = source === null ? undefined : fileOfScript(source, root);
+        if (named === undefined || !kept(named)) continue;
+        (files[named] ??= []).push(range);
+      }
     }
-    files[file] = ranges;
   }
   return files;
 }

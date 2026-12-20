@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import express, { Router } from 'express';
-import { LOGOUT_SCRIPT, OIDC_PATH } from '../lib/oidc.js';
+import { OIDC_PATH } from '../lib/oidc.js';
 import { serveInProcess } from '../testing/serve-in-process.js';
 import { oidcProviderRouter } from './oidc-provider.js';
 import type { RootProvider } from '../services/RootProvider.js';
@@ -23,7 +23,10 @@ describe('root\'s provider routes', () => {
     const answer = await serveInProcess(app, new Request('http://root.test/oidc/logout.js'));
     expect(answer.status).toBe(200);
     expect(answer.headers.get('content-type')).toMatch(/^application\/javascript/);
-    expect(await answer.text()).toBe(LOGOUT_SCRIPT);
+    const served = await answer.text();
+    expect(served.startsWith("document.forms['op.logoutForm'].submit();\n")).toBe(true);
+    const map = /\/\/# sourceMappingURL=data:application\/json;base64,(\S+)/.exec(served)?.[1];
+    expect((JSON.parse(Buffer.from(map ?? '', 'base64').toString('utf8')) as { sources: string[] }).sources).toEqual([new URL('../../../assets/logout.js', import.meta.url).href]);
   });
 });
 
