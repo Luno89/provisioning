@@ -29,6 +29,7 @@ export { DependencyWatch } from './services/DependencyWatch.js';
 export { IdentityService } from './services/IdentityService.js';
 export { InstanceGroups } from './services/InstanceGroups.js';
 export { InstanceReach } from './services/InstanceReach.js';
+export { removeKoalaRecords } from './services/koala-removal.js';
 export type { MachineCaller, RootProvider } from './services/RootProvider.js';
 export { instanceIdFor } from './services/InstanceService.js';
 export { RootClient } from './services/RootClient.js';

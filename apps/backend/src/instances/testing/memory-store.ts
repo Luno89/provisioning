@@ -115,14 +115,25 @@ export class MemoryInstancesStore implements InstancesStore {
     return { ready: Promise.resolve(), close: async () => { this.installWatchers.delete(on); } };
   }
 
-  async deleteInstance(id: string): Promise<void> {
+  async deleteInstance(id: string): Promise<Record<string, number>> {
+    const removed: Record<string, number> = {};
+    const count = (name: string, deleted: number) => {
+      if (deleted) removed[name] = (removed[name] ?? 0) + deleted;
+    };
+    const apps = [...this.appClients.entries()].filter(([, client]) => client.instanceId === id).map(([clientId]) => clientId);
+    const clientIds = [id, ...apps];
+    const grantIds = [...this.artifacts.entries()]
+      .filter(([, artifact]) => artifact.model === 'Grant' && clientIds.includes(String((JSON.parse(artifact.payload) as { clientId?: unknown }).clientId)))
+      .map(([key]) => key.slice('Grant:'.length));
+    count('oidcArtifacts', [...this.artifacts.entries()].filter(([key, artifact]) => (artifact.grantId !== undefined && grantIds.includes(artifact.grantId)) || grantIds.some((grantId) => key === `Grant:${grantId}`)).filter(([key]) => this.artifacts.delete(key)).length);
+    count('logoutDeliveries', [...this.logouts.entries()].filter(([, logout]) => clientIds.includes(logout.clientId)).filter(([key]) => this.logouts.delete(key)).length);
+    count('appOAuthClients', apps.filter((clientId) => this.appClients.delete(clientId)).length);
+    await this.deleteWatch(id);
     const was = this.instances.delete(id);
-    for (const [clientId, client] of [...this.appClients.entries()]) {
-      if (client.instanceId === id) this.appClients.delete(clientId);
-    }
+    count('instances', was ? 1 : 0);
     this.written(id);
     if (was) for (const watcher of this.removalWatchers) queueMicrotask(() => watcher(id));
-    await this.deleteWatch(id);
+    return removed;
   }
 
   async getWatches(): Promise<InstanceWatchRecord[]> {

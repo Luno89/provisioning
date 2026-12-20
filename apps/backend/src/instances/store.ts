@@ -17,7 +17,7 @@ export interface InstancesStore extends AreaStore {
   watchInstalls(on: (instance: InstanceRecord) => void): Watching;
   followInstance(instanceId: string, on: (instance: InstanceRecord | undefined) => void): Watching;
   watchInstanceRemovals(on: (instanceId: string) => void): Watching;
-  deleteInstance(id: string): Promise<void>;
+  deleteInstance(id: string): Promise<Record<string, number>>;
   getReleases(): Promise<InstanceRelease[]>;
   recordRelease(release: InstanceRelease): Promise<InstanceRelease>;
   saveSignInKey(instanceId: string, key: SignInKey): Promise<boolean>;
@@ -145,10 +145,21 @@ export class MongoInstancesStore implements InstancesStore {
     return watchDeletes(() => this.instanceRegistry, (id) => on(String(id)));
   }
 
-  async deleteInstance(id: string): Promise<void> {
-    await this.instanceRegistry.deleteOne({ _id: id as never });
-    await this.appOAuthClients.deleteMany({ instanceId: id });
+  async deleteInstance(id: string): Promise<Record<string, number>> {
+    const removed: Record<string, number> = {};
+    const count = (name: string, deleted: number) => {
+      if (deleted) removed[name] = (removed[name] ?? 0) + deleted;
+    };
+    const clientIds = [id, ...(await this.appOAuthClients.find({ instanceId: id }, { projection: { _id: 1 } }).toArray()).map((doc) => String(doc._id))];
+    const grantIds = (await this.oidcArtifacts.find({ model: 'Grant' }).toArray())
+      .filter((doc) => clientIds.includes(String(asStored(doc)?.clientId)))
+      .map((doc) => String(doc._id).slice('Grant:'.length));
+    if (grantIds.length) count('oidcArtifacts', (await this.oidcArtifacts.deleteMany({ $or: [{ grantId: { $in: grantIds } }, { _id: { $in: grantIds.map((grantId) => `Grant:${grantId}`) as never[] } }] })).deletedCount);
+    count('logoutDeliveries', (await this.logoutDeliveries.deleteMany({ clientId: { $in: clientIds } })).deletedCount);
+    count('appOAuthClients', (await this.appOAuthClients.deleteMany({ instanceId: id })).deletedCount);
     await this.deleteWatch(id);
+    count('instances', (await this.instanceRegistry.deleteOne({ _id: id as never })).deletedCount);
+    return removed;
   }
 
   private get watches(): Collection {

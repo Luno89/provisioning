@@ -1,6 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { RootRemovalInstanceActivity, RootRemovalMachinesActivity, RootRemovalRecordsActivity } from './RootRemovalActivities.js';
 import { setupRootHostActivities } from './testing/root-host-setup.js';
+import { EVERYTHING_AT_A_KOALA, koalaWithPeople, whatPointsAt } from '../instances/testing/koala-removal.js';
 
 let db: Awaited<ReturnType<typeof setupRootHostActivities>>;
 
@@ -46,5 +47,13 @@ describe('removing an account on root, as root\'s host worker runs it on root\'s
     expect(removed).toMatchObject({ instances: 1, users: 1 });
     expect(await db.accounts.getUserById('dee')).toBeUndefined();
     expect(await db.instances.getInstances('dee')).toEqual([]);
+  });
+
+  it('removes with the person their Koala and everything at root that points at it, others\' shares and invites to it included', async () => {
+    await db.accounts.saveUser({ id: 'hal', email: 'hal@root.test', createdAt: '2026-10-01T00:00:00Z' } as never);
+    await koalaWithPeople(db, 'hal');
+
+    expect(await RootRemovalRecordsActivity({ ownerId: 'hal' })).toMatchObject({ ...EVERYTHING_AT_A_KOALA, users: 1 });
+    expect(await whatPointsAt(db, 'hal')).toEqual({});
   });
 });

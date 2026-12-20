@@ -60,6 +60,7 @@ export interface AccountsStore extends AreaStore {
   setShareRole(key: ShareKey, share: ProjectShare): Promise<Share | undefined>;
   removeShare(key: ShareKey): Promise<Share | undefined>;
   removeSharesTo(instanceId: string, to: SharedThing): Promise<Share[]>;
+  removeSharesToKoala(instanceId: string): Promise<Record<string, number>>;
   removeSharesOf(instanceId: string, personId: string): Promise<Share[]>;
   moveProjectMembersToShares(): Promise<{ moved: number }>;
 }
@@ -208,6 +209,15 @@ export class MongoAccountsStore implements AccountsStore {
     const shares = (await this.sharesHeld.find({ ...sharesFilter(of), ...also }).sort({ _id: 1 }).toArray()).map((doc) => fromDoc<Share>(doc));
     await this.sharesHeld.deleteMany({ _id: { $in: shares.map((share) => share.id) } });
     return shares;
+  }
+
+  async removeSharesToKoala(instanceId: string): Promise<Record<string, number>> {
+    const removed: Record<string, number> = {};
+    const shares = (await this.sharesHeld.deleteMany({ instanceId })).deletedCount;
+    if (shares) removed.shares = shares;
+    const invites = (await this.invites.deleteMany({ $or: [{ 'project.instanceId': instanceId }, { 'app.instanceId': instanceId }] })).deletedCount;
+    if (invites) removed.invites = invites;
+    return removed;
   }
 
   removeSharesTo(instanceId: string, to: SharedThing): Promise<Share[]> {
@@ -387,15 +397,6 @@ export class MongoAccountsStore implements AccountsStore {
     };
     if (related.watermarkKeys.length) await count('memoryWatermarks', { _id: { $in: [...related.watermarkKeys] } });
     if (related.projectIds.length) await count('pipelineRuns', { projectId: { $in: [...related.projectIds] } });
-    const owned = async (name: string) => (await this.db().collection(name).find({ ownerId }, { projection: { _id: 1 } }).toArray()).map((doc) => String(doc._id));
-    const clientIds = [...await owned('instances'), ...await owned('appOAuthClients')];
-    if (clientIds.length) {
-      const grantIds = (await this.db().collection('oidcArtifacts').find({ model: 'Grant' }).toArray())
-        .filter((doc) => clientIds.includes(String((JSON.parse(String(doc.payload)) as { clientId?: unknown }).clientId)))
-        .map((doc) => String(doc._id).slice('Grant:'.length));
-      if (grantIds.length) await count('oidcArtifacts', { $or: [{ grantId: { $in: grantIds } }, { _id: { $in: grantIds.map((id) => `Grant:${id}`) } }] });
-      await count('logoutDeliveries', { clientId: { $in: clientIds } });
-    }
     await count('oidcArtifacts', { accountId: ownerId });
     await count('shares', { $or: [{ personId: ownerId }, { ownerId }] });
     for (const name of ACCOUNT_DATA.byOwner) await count(name, { ownerId });
