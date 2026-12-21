@@ -8,7 +8,7 @@ import type {} from './src/infrastructure/testing/test-namespaces.js';
 
 export default namedSetup('k3s, shared by the layer', async (project: TestProject): Promise<() => Promise<void>> => {
   const k3s = await sharedK3s(project.name);
-  const end = watchK3sEnd(k3s.place);
+  const end = watchK3sEnd(k3s.place, k3s.admin);
   const adminFile = join(k3s.folder, 'admin.yaml');
   const namespaces = await namespacesOf(adminFile);
   const volumes = await volumesOf(adminFile);
