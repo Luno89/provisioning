@@ -1,5 +1,5 @@
-import type { AppAccounts } from '../../infrastructure/index.js';
-import { isAccountCommand } from '../../infrastructure/lib/sign-in-spec.js';
+import type { AccountCommand, AppAccounts } from '../../infrastructure/index.js';
+import { sessionCommandOf } from '../../infrastructure/lib/sign-in-spec.js';
 import type { AccessRevoked, Claim } from '../../platform/index.js';
 
 export interface AppWithAccounts {
@@ -15,22 +15,27 @@ export type AccountWork =
   | { deploymentId: string; container: string; command: string[] }
   | { deploymentId: string; api: AppApiWork; personId: string };
 
-const run = (app: AppWithAccounts, step: AppAccounts['endSessions'] | AppAccounts['disable'], api: AppApiWork, personId: string): AccountWork[] => {
-  if (isAccountCommand(step)) return [{ deploymentId: app.id, container: step.container, command: [...step.command, personId] }];
-  return step === 'api' ? [{ deploymentId: app.id, api, personId }] : [];
+const run = (app: AppWithAccounts, step: AccountCommand | 'api' | undefined, api: AppApiWork, personId: string): AccountWork[] => {
+  if (step === undefined) return [];
+  return step === 'api' ? [{ deploymentId: app.id, api, personId }] : [{ deploymentId: app.id, container: step.container, command: [...step.command, personId] }];
 };
 
-const ending = (app: AppWithAccounts, personId: string): AccountWork[] => run(app, app.accounts.endSessions, 'end-sessions', personId);
+const ending = (app: AppWithAccounts, personId: string): AccountWork[] => {
+  const { endSessions } = app.accounts;
+  return run(app, endSessions === 'api' ? 'api' : sessionCommandOf(endSessions), 'end-sessions', personId);
+};
 
-const disabling = (app: AppWithAccounts, personId: string): AccountWork[] =>
-  app.ownerId === personId
-    ? ending(app, personId)
-    : [...run(app, app.accounts.disable, 'disable', personId), ...ending(app, personId)];
+const disabling = (app: AppWithAccounts, personId: string): AccountWork[] => {
+  if (app.ownerId === personId) return ending(app, personId);
+  const { disable } = app.accounts;
+  return [...run(app, disable === 'none' ? undefined : disable, 'disable', personId), ...ending(app, personId)];
+};
 
-const removing = (app: AppWithAccounts, personId: string): AccountWork[] =>
-  app.accounts.removeForGood === 'api' && app.ownerId !== personId
-    ? [{ deploymentId: app.id, api: 'remove-for-good', personId }]
-    : disabling(app, personId);
+const removing = (app: AppWithAccounts, personId: string): AccountWork[] => {
+  const { removeForGood } = app.accounts;
+  if (app.ownerId === personId || removeForGood === 'none') return disabling(app, personId);
+  return run(app, removeForGood, 'remove-for-good', personId);
+};
 
 export function accountWorkFor(event: AccessRevoked, apps: readonly AppWithAccounts[]): AccountWork[] {
   switch (event.because) {

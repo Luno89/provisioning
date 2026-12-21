@@ -912,6 +912,29 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
   - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains an Immich share;
     written, not run.
 - **8c. Nextcloud.** OIDC through its `user_oidc` app, pinned, built and tested apart, installed by the exec adapter.
+  - Built on `login/8c-nextcloud`, not merged. Nextcloud runs only through its own construct, on Koala's image built apart from
+    `docker/nextcloud` by the dependency image workflow: the pinned Nextcloud 35.0.3 (2026-11-12) with `user_oidc` v8.13.0
+    (2026-11-05) unpacked into `/usr/src/koala`, its tarball checked by its sha256 when the image is built. Its MariaDB 11.4.13
+    is pinned by digest. The chart path is gone.
+  - Nextcloud 35 only (owner, 2026-12-20: "ship 35 only, nobody runs 30"): there is no way up from 30.
+  - Koala's set-up, run with occ in the app's container after it is ready, copies `user_oidc` from the image into
+    `custom_apps` when the image holds another build of it than the one placed, and fetches nothing.
+  - Departure from section 6c, accepted: every Nextcloud operation is occ in its container, one path, in place of the typed OCS
+    provisioning API, so Koala holds no Nextcloud password of its own and removing an account is safe to repeat. The provider
+    takes its secret from the container's environment (`--clientsecret-env`), with the person's id as their Nextcloud account
+    (`--unique-uid=0`), and Nextcloud sends a person straight to root.
+  - Departure from section 6c, accepted: roles come at sign-in from the `groups` claim, which `user_oidc` syncs at every
+    sign-in (its group provisioning), so no role is pushed through OCS. Groups the owner makes inside Nextcloud are kept; only
+    `admin` follows root.
+  - A lowered role or removal from a share: root's back-channel logout ends every Nextcloud session of theirs (it ends them all
+    when the token names no `sid`), and `occ user:auth-tokens:delete` deletes their app passwords, which Nextcloud's web server
+    may answer from its cache for up to ten seconds more.
+  - Departure from the brief, accepted: a person removed from a share keeps an enabled account with its files, and the edge
+    and root refuse them. `user_oidc` never enables a disabled account again, so a disabled one could not sign in when shared
+    again.
+  - Removed for good: `occ user:delete`, never the owner's.
+  - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains a Nextcloud share;
+    written, not run.
 - **8d. Navidrome.** No OIDC: Koala makes the account, and Koala's sign-in page logs them in (section 6b); brings the account
   adapter and the page.
 - **8e. Plex.** Edge only: its page says its accounts are plex.tv's.

@@ -341,6 +341,23 @@ describe('construct-backed catalogue entries (Odoo, WordPress, vLLM, ...)', () =
     expect(immich?.createdAt).toBe(now);
   });
 
+  it('deploys Nextcloud only through its own construct on the pinned release, signing in through root, replacing the chart choice and own login an earlier seed stored', async () => {
+    expect(NATIVE_APP_UI_DEFAULTS.nextcloud).toEqual({ native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: true, strategies: ['native'], pinned: 'Nextcloud 35.0.3' });
+    const db = store();
+    const now = new Date().toISOString();
+    db.rows.push({
+      id: 'nextcloud', label: APP_CATALOGUE_META.nextcloud!.label, is: APP_CATALOGUE_META.nextcloud!.is, provides: APP_CATALOGUE_META.nextcloud!.provides,
+      uiDefaults: { helm: { webRepo: 'bitnamilegacy/nextcloud', webTag: 'latest', dbRepo: 'bitnamilegacy/mariadb', dbTag: 'latest' }, hasDatabase: true, strategies: ['helm', 'native'] },
+      signIn: { method: 'own-login', why: 'Nextcloud keeps its own login behind Koala\'s edge check until its OIDC adapter lands.' },
+      builtIn: true, createdAt: now, updatedAt: now,
+    });
+    await seedConstructBackedTypes(db);
+    const cloud = db.rows.find((r) => r.id === 'nextcloud');
+    expect(cloud?.uiDefaults?.strategies).toEqual(['native']);
+    expect(cloud?.signIn).toMatchObject({ method: 'oidc' });
+    expect(cloud?.createdAt).toBe(now);
+  });
+
   it('does nothing on a second seed pass', async () => {
     const db = store();
     await seedConstructBackedTypes(db);

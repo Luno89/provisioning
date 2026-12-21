@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { localCommands, untilFound, waiting } from '@koala/provision';
 import { containerProvider, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
+import type { SignInBundle } from '../../infrastructure/index.js';
 import type { AccessRevoked, Database, DeploymentMetadata, Share, ShareKey, UserMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { backchannelLogoutUriOf } from '../lib/oidc.js';
@@ -13,13 +14,18 @@ export interface AppThroughRoot {
   ownerId: string;
   app: string;
   redirectPaths: readonly string[];
+  tokenAuth: 'client_secret_basic' | 'client_secret_post';
 }
+
+export type PodCommands = (container: string, command: readonly string[]) => Promise<void>;
 
 export interface AppBehindRoot extends AppThroughRoot {
   cookieKey: string;
   people: readonly UserMetadata[];
   deployment: DeploymentMetadata;
   signingIn: () => string;
+  rootHost?: string | undefined;
+  inPod?: ((bundle: SignInBundle) => PodCommands) | undefined;
 }
 
 export interface AppRootedOnLoopback {
@@ -41,12 +47,18 @@ export async function appBehindRoot(behind: AppBehindRoot): Promise<AppRootedOnL
   if (!appAt) throw new Error(`${behind.app} is reached at its local address, and its deployment names none`);
   const db = memoryDatabase();
   for (const person of behind.people) await db.accounts.saveUser(person);
-  const root = await rootOnLoopback(db, behind.cookieKey, behind.signingIn);
+  const root = await rootOnLoopback(db, behind.cookieKey, behind.signingIn, behind.rootHost);
   await db.infrastructure.saveDeployment(behind.deployment);
   const appSignIn = appSignInThroughRoot(root, db, behind);
   const http: AppHttp = (path, init) => fetch(`${appAt}${path}`, init);
   const noCommands = async (): Promise<void> => { throw new Error(`${behind.app} is reached through its API, never a command`); };
-  const reach: AppRunners = { exec: noCommands, at: async () => http };
+  let pod: PodCommands | undefined;
+  const commands: PodCommands = async (container, command) => {
+    if (!behind.inPod) return noCommands();
+    if (!pod) throw new Error(`${behind.app}'s pod holds no sign-in to run ${command.join(' ')} with until it is set up`);
+    return pod(container, command);
+  };
+  const reach: AppRunners = { exec: (_dep, container, command) => commands(container, command), at: async () => http };
   const appId = behind.deployment.id;
   const shareKey = (personId: string): ShareKey => ({ instanceId: behind.instanceId, to: { kind: 'app', id: appId }, personId });
   const logoutsTaken = async (narrowing: Promise<void>): Promise<void> => {
@@ -66,7 +78,8 @@ export async function appBehindRoot(behind: AppBehindRoot): Promise<AppRootedOnL
     async setUp() {
       const ensured = await appSignIn.ensure(appId);
       if (!ensured || 'waiting' in ensured) throw new Error(`the exposed ${behind.app} got no sign-in: ${JSON.stringify(ensured)}`);
-      await appSignIn.applyAfterReady(appId, ensured.bundle, { exec: noCommands, at: async () => http });
+      pod = behind.inPod?.(ensured.bundle);
+      await appSignIn.applyAfterReady(appId, ensured.bundle, { exec: commands, at: async () => http });
     },
     async shared(personId, email, as) {
       const code = `h-${personId}-${randomUUID()}`;
@@ -107,7 +120,7 @@ function appSignInThroughRoot(root: RootOnLoopback, db: Database, through: AppTh
       create: async (input) => {
         if (input.kind !== 'app-sso') throw new Error(`${through.app} signs people in, so its client is an app-sso one`);
         const redirectUris = redirectsOf(input.hosts);
-        const created = await rp.createAppClient({ instanceId: through.instanceId, ownerId: through.ownerId, deploymentId: input.deploymentId, kind: 'app-sso', name: input.name, appType: input.appType, authMethod: 'client_secret_basic', redirectUris, backchannelLogoutUri: backchannelLogoutUriOf(redirectUris, input.backChannelPath) });
+        const created = await rp.createAppClient({ instanceId: through.instanceId, ownerId: through.ownerId, deploymentId: input.deploymentId, kind: 'app-sso', name: input.name, appType: input.appType, authMethod: through.tokenAuth, redirectUris, backchannelLogoutUri: backchannelLogoutUriOf(redirectUris, input.backChannelPath) });
         return { ...created, issuer, tokenEndpoint: `${issuer}/token` };
       },
       updateHosts: async (clientId, hosts, about) => {

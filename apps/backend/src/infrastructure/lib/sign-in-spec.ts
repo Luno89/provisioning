@@ -1,3 +1,5 @@
+import { NEXTCLOUD_ROOT, USER_OIDC_IN_IMAGE, USER_OIDC_MARKER_IN_IMAGE } from 'cdktf-infra/nextcloud-images';
+
 export type SignInValueKey =
   | 'KOALA_OIDC_ISSUER'
   | 'KOALA_OIDC_DISCOVERY_URL'
@@ -48,17 +50,23 @@ export interface AccountCommand {
 
 export interface BackChannelLogout {
   backChannelPath: string;
+  tokens?: AccountCommand | undefined;
 }
 
 export interface AppAccounts {
   endSessions: AccountCommand | BackChannelLogout | 'api' | 'edge';
   disable: AccountCommand | 'api' | 'none';
   admit: 'api' | 'at-sign-in';
-  removeForGood: 'api' | 'none';
+  removeForGood: AccountCommand | 'api' | 'none';
 }
 
-export const isAccountCommand = (step: AppAccounts['endSessions'] | AppAccounts['disable']): step is AccountCommand =>
+export const isAccountCommand = (step: AppAccounts['endSessions'] | AppAccounts['disable'] | AppAccounts['removeForGood']): step is AccountCommand =>
   typeof step === 'object' && 'command' in step;
+
+export const sessionCommandOf = (endSessions: AppAccounts['endSessions']): AccountCommand | undefined => {
+  if (isAccountCommand(endSessions)) return endSessions;
+  return typeof endSessions === 'object' ? endSessions.tokens : undefined;
+};
 
 export const reachesAppApi = (signIn: { delivery: readonly Delivery[]; accounts?: AppAccounts | undefined }): boolean =>
   signIn.delivery.some((step) => step.kind === 'api')
@@ -320,6 +328,70 @@ const IMMICH_SIGN_IN: AppSignIn = {
   addressInConfig: false,
 };
 
+export const NEXTCLOUD_PROVIDER = 'koala';
+
+const NEXTCLOUD_OCC = ['runuser', '-u', 'www-data', '--', 'php', `${NEXTCLOUD_ROOT}/occ`] as const;
+
+const NEXTCLOUD_SIGN_IN_SET_UP = [
+  'set -eu',
+  `apps=${NEXTCLOUD_ROOT}/custom_apps`,
+  'placed="$apps/.koala-user_oidc.sha256"',
+  `if ! cmp -s "${USER_OIDC_MARKER_IN_IMAGE}" "$placed"; then`,
+  '  rm -rf "$apps/user_oidc"',
+  `  cp -a "${USER_OIDC_IN_IMAGE}" "$apps/user_oidc"`,
+  '  chown -R www-data:www-data "$apps/user_oidc"',
+  `  cp "${USER_OIDC_MARKER_IN_IMAGE}" "$placed"`,
+  'fi',
+  `occ() { ${NEXTCLOUD_OCC.join(' ')} "$@"; }`,
+  'occ app:enable user_oidc',
+  `occ user_oidc:provider ${NEXTCLOUD_PROVIDER} --clientid="$KOALA_OIDC_CLIENT_ID" --clientsecret-env=KOALA_OIDC_CLIENT_SECRET --discoveryuri="$KOALA_OIDC_DISCOVERY_URL" --scope="openid email profile" --unique-uid=0 --group-provisioning=1 --mapping-groups=groups --group-whitelist-regex='/^admin$/'`,
+  'occ config:app:set user_oidc allow_multiple_user_backends --type=string --lazy --value=0',
+  'host=${KOALA_APP_URL#*://}',
+  'scheme=${KOALA_APP_URL%%://*}',
+  'if ! occ config:system:get trusted_domains | grep -qxF "$host"; then occ config:system:set trusted_domains "$(occ config:system:get trusted_domains | wc -l)" --value="$host"; fi',
+  'occ config:system:set overwritehost --value="$host"',
+  'occ config:system:set overwriteprotocol --value="$scheme"',
+  'occ config:system:set overwrite.cli.url --value="$KOALA_APP_URL"',
+  'if [ "$scheme" = http ]; then insecure=true; else insecure=false; fi',
+  'occ config:app:set user_oidc allow_insecure_http --type=boolean --lazy --value="$insecure"',
+  'case "$KOALA_OIDC_ISSUER" in http://*) lab=true ;; *) lab=false ;; esac',
+  'occ config:system:set allow_local_remote_servers --type=boolean --value="$lab"',
+].join('\n');
+
+const NEXTCLOUD_SIGN_IN: AppSignIn = {
+  method: 'oidc',
+  oidc: {
+    redirectPaths: ['/apps/user_oidc/code'],
+    pkce: 'S256',
+    tokenAuth: 'client_secret_post',
+    scopes: ['openid', 'email', 'profile'],
+  },
+  delivery: [
+    {
+      kind: 'env',
+      map: {
+        KOALA_OIDC_ISSUER: 'KOALA_OIDC_ISSUER',
+        KOALA_OIDC_DISCOVERY_URL: 'KOALA_OIDC_DISCOVERY_URL',
+        KOALA_OIDC_CLIENT_ID: 'KOALA_OIDC_CLIENT_ID',
+        KOALA_OIDC_CLIENT_SECRET: 'KOALA_OIDC_CLIENT_SECRET',
+        KOALA_APP_URL: 'KOALA_APP_URL',
+      },
+    },
+    { kind: 'exec', container: 'nextcloud', command: ['sh', '-c', NEXTCLOUD_SIGN_IN_SET_UP] },
+  ],
+  appRoles: { claim: 'groups', normal: 'user', admin: 'admin', values: { user: [], admin: ['admin'] } },
+  accounts: {
+    endSessions: {
+      backChannelPath: `/index.php/apps/user_oidc/backchannel-logout/${NEXTCLOUD_PROVIDER}`,
+      tokens: { container: 'nextcloud', command: [...NEXTCLOUD_OCC, 'user:auth-tokens:delete', '--last-used-before=9999-12-31'] },
+    },
+    disable: 'none',
+    admit: 'at-sign-in',
+    removeForGood: { container: 'nextcloud', command: [...NEXTCLOUD_OCC, 'user:delete'] },
+  },
+  addressInConfig: true,
+};
+
 const OWN_LOGIN_TODO = (app: string): AppSignIn => ({
   method: 'own-login',
   why: `${app} keeps its own login behind Koala's edge check until its OIDC adapter lands.`,
@@ -334,7 +406,7 @@ export const BUILT_IN_APP_SIGN_IN: Readonly<Record<string, AppSignIn>> = {
   odoo: ODOO_SIGN_IN,
   'odoo-project': ODOO_SIGN_IN,
   wordpress: OWN_LOGIN_TODO('WordPress'),
-  nextcloud: OWN_LOGIN_TODO('Nextcloud'),
+  nextcloud: NEXTCLOUD_SIGN_IN,
   openwebui: OWN_LOGIN_TODO('Open WebUI'),
   immich: IMMICH_SIGN_IN,
   audiobookshelf: AUDIOBOOKSHELF_SIGN_IN,
@@ -407,7 +479,7 @@ export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean
     for (const step of signIn.delivery) {
       if (step.kind === 'exec') problems.push('custom app specs cannot run exec sign-in steps');
     }
-    if (signIn.accounts && (isAccountCommand(signIn.accounts.endSessions) || isAccountCommand(signIn.accounts.disable))) {
+    if (signIn.accounts && (sessionCommandOf(signIn.accounts.endSessions) || isAccountCommand(signIn.accounts.disable) || isAccountCommand(signIn.accounts.removeForGood))) {
       problems.push('custom app specs cannot run commands to end sessions or disable accounts');
     }
     if (reachesAppApi(signIn) || signIn.api) problems.push('custom app specs cannot reach an app through its own API');

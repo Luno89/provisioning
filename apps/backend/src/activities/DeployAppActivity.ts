@@ -81,7 +81,6 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
 
   const DEFAULT_APP_REPOS: Record<string, { repo: string; tag: string }> = {
     wordpress: { repo: 'library/wordpress', tag: 'latest' },
-    nextcloud: { repo: 'library/nextcloud', tag: 'latest' },
     audiobookshelf: { repo: 'ghcr.io/advplyr/audiobookshelf', tag: 'latest' },
     jellyfin: { repo: 'jellyfin/jellyfin', tag: 'latest' },
     plex: { repo: 'plexinc/pms-docker', tag: 'latest' },

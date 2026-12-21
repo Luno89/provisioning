@@ -24,6 +24,10 @@
     "./immich-images": {
       "types": "./lib/immich-images.ts",
       "default": "./lib/immich-images.ts"
+    },
+    "./nextcloud-images": {
+      "types": "./lib/nextcloud-images.ts",
+      "default": "./lib/nextcloud-images.ts"
     }
   },
   "license": "MPL-2.0",

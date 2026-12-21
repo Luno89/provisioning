@@ -6,6 +6,7 @@ import { PrometheusApp } from "./prometheus.js";
 import { TraefikApp } from "./traefik.js";
 import { ImmichNativeApp } from "./immich-native.js";
 import { IMMICH_CACHE_IMAGE, IMMICH_DATABASE_IMAGE, IMMICH_ML_IMAGES, IMMICH_SERVER_IMAGE } from "../lib/immich-images.js";
+import { NEXTCLOUD_DATABASE_IMAGE, NEXTCLOUD_IMAGE } from "../lib/nextcloud-images.js";
 
 interface Env { name: string; value?: string; value_from?: { secret_key_ref?: { name: string; key: string } } }
 interface Container { name: string; image: string; env?: Env[]; volume_mount?: { name: string; mount_path: string }[] }
@@ -95,6 +96,21 @@ describe("Nextcloud", () => {
     expect(JSON.stringify(r.kubernetes_deployment)).not.toContain("admin-password-never-in-a-spec");
     expect(secretRefs(r, named(r.kubernetes_deployment, "nextcloud"))).toMatchObject({ MYSQL_PASSWORD: "nextcloud-db-credentials/mysql-password", NEXTCLOUD_ADMIN_PASSWORD: "nextcloud-db-credentials/admin-password" });
     expect(named(r.kubernetes_secret, "nextcloud-db-credentials")?.data["admin-password"]).toBe("admin-password-never-in-a-spec");
+  });
+
+  it("runs the pinned Nextcloud and its pinned database, never an image a person names", () => {
+    const r = resources();
+    expect(named(r.kubernetes_deployment, "nextcloud")?.spec.template.spec.container.map((one) => one.image)).toEqual([NEXTCLOUD_IMAGE]);
+    expect(named(r.kubernetes_deployment, "nextcloud-db")?.spec.template.spec.container.map((one) => one.image)).toEqual([NEXTCLOUD_DATABASE_IMAGE]);
+  });
+
+  it("gives its container the values Koala signs people in with, the client's secret by reference to the sign-in Secret", () => {
+    const signIn = { secretName: "cloud-sign-in", secretData: { KOALA_OIDC_CLIENT_SECRET: "client-secret-never-in-a-spec" }, env: [{ name: "KOALA_OIDC_CLIENT_SECRET", secretKey: "KOALA_OIDC_CLIENT_SECRET" }, { name: "KOALA_APP_URL", value: "https://cloud.me.example" }], mounts: [] };
+    const r = synth((scope) => new NextcloudNativeApp(scope, "app", { namespace: "cloud", signIn }));
+    const cloud = named(r.kubernetes_deployment, "nextcloud");
+    expect(secretRefs(r, cloud)).toMatchObject({ KOALA_OIDC_CLIENT_SECRET: "cloud-sign-in/KOALA_OIDC_CLIENT_SECRET" });
+    expect(JSON.stringify(r.kubernetes_deployment)).not.toContain("client-secret-never-in-a-spec");
+    expect(cloud?.spec.template.spec.container[0]?.env).toContainEqual({ name: "KOALA_APP_URL", value: "https://cloud.me.example" });
   });
 
   it("makes a password of its own for each deploy when none is given", () => {
