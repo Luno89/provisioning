@@ -52,6 +52,7 @@
     "test:integration": "tsx tests/tiers/room.ts && tsx tests/tiers/run-layer.ts integration",
     "test:integration:coupled": "tsx tests/coupling/gather.ts",
     "test:status": "tsx tests/lib/test-status.ts",
+    "worktrees:sweep": "tsx tests/lib/worktree-sweep.ts",
     "test:e2e": "tsx tests/e2e.ts",
     "test:coupling": "tsx tests/coupling/v2-cli.ts --prune",
     "coupling": "tsx tests/coupling/v2-cli.ts",
