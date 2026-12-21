@@ -139,10 +139,15 @@ describe('built-in app sign-in descriptions', () => {
   it('has Nextcloud end sessions by root\'s back-channel logout and app passwords by occ, keep a removed person\'s account, and delete it by occ only when they are removed for good', () => {
     const cloud = BUILT_IN_APP_SIGN_IN.nextcloud as Extract<AppSignIn, { method: 'oidc' }>;
     expect(backChannelPathOf(cloud)).toBe('/index.php/apps/user_oidc/backchannel-logout/koala');
-    expect(cloud.accounts).toMatchObject({
-      endSessions: { tokens: { container: 'nextcloud', command: expect.arrayContaining(['user:auth-tokens:delete']) as unknown } },
+    const occ = ['runuser', '-u', 'www-data', '--', 'php', '/var/www/html/occ'];
+    expect(cloud.accounts).toEqual({
+      endSessions: {
+        backChannelPath: '/index.php/apps/user_oidc/backchannel-logout/koala',
+        tokens: { container: 'nextcloud', command: [...occ, 'user:auth-tokens:delete', '--last-used-before=9999-12-31'] },
+      },
       disable: 'none',
-      removeForGood: { container: 'nextcloud', command: expect.arrayContaining(['user:delete']) as unknown },
+      admit: 'at-sign-in',
+      removeForGood: { container: 'nextcloud', command: [...occ, 'user:delete'] },
     });
   });
 
