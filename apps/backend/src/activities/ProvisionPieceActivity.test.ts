@@ -29,7 +29,7 @@ const input = (piece: ProvisionPieceInput['piece'], target: ProvisionPieceInput[
 function world() {
   const access = mock<ClusterAccess>();
   access.own.mockReturnValue(OWN);
-  const steps = mock<ClusterSteps>({ access, machineMetricsUrl: SENDING });
+  const steps = mock<ClusterSteps>({ access, machineMetricsUrl: SENDING, edgeFrom: '100.64.0.7' });
   const heard: string[] = [];
   const lines: ProvisionLines = { heard: async (given, change) => { heard.push(`${given.piece} ${change.state}${'line' in change && change.line ? ` ${change.line}` : ''}`); } };
   return { steps, heard, lines };
@@ -84,7 +84,7 @@ describe('setting up one piece of a Koala', () => {
   it('installs another machine\'s collector on that machine\'s cluster, sending to this Koala', async () => {
     const { steps, lines } = world();
     await ProvisionPieceActivity({ ...input('monitoring', { kind: 'machine', clusterId: 'machine-desk-2', machine: 'desk-2', deviceId: 'device-desk-2' }), kubeconfig: 'apiVersion: v1' }, { steps, place: PLACE, gpuReports: REPORTS, lines });
-    expect(vi.mocked(installClusterMonitoring).mock.calls[0]![1]).toMatchObject({ physicalName: 'machine-desk-2', reach: { clusterId: 'machine-desk-2', kind: 'machine', kubeconfig: 'apiVersion: v1' }, pool: false, machine: SENDING });
+    expect(vi.mocked(installClusterMonitoring).mock.calls[0]![1]).toMatchObject({ physicalName: 'machine-desk-2', reach: { clusterId: 'machine-desk-2', kind: 'machine', kubeconfig: 'apiVersion: v1' }, pool: false, machine: SENDING, edgeFrom: '100.64.0.7' });
   });
 
   it('refuses another machine\'s collector when it was handed no way to reach that machine', async () => {

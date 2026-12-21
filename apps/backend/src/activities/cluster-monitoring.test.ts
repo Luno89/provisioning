@@ -5,7 +5,7 @@ import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
 import { METRICS_CLIENT_SECRET } from '@koala/engine-core/root-client';
 import { koalaClusterMonitoring, METRICS_SECRET_MISSING, MONITORING_CHARTS } from '../monitoring/lib/cluster-monitoring.js';
 import { LOKI_STORE } from 'cdktf-infra/logging-values';
-import { installClusterMonitoring } from './cluster-monitoring.js';
+import { installClusterMonitoring, monitoringMissing } from './cluster-monitoring.js';
 
 const PROBES = 'probes.monitoring.coreos.com\n';
 const SENDING = { url: 'http://100.64.0.7:30320/api/machines/metrics', tokenUrl: 'https://koala.example/oidc/token', resource: 'urn:koala:instance:inst-1' };
@@ -13,12 +13,24 @@ const SENDING = { url: 'http://100.64.0.7:30320/api/machines/metrics', tokenUrl:
 const DESK: Reach = { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1' };
 const OWN: Reach = { clusterId: 'machine-desk', kind: 'koala' };
 
-function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapshot[][]; charts?: Record<string, string>; telemetry?: boolean; namespaces?: string[]; metricsSecret?: false; lokiStore?: string; lokiSecret?: true }) {
+const POD_RANGE = '10.42.0.0/24';
+const TRUSTED_ON_DESK = ['127.0.0.1/32', POD_RANGE, '100.64.0.7/32'];
+const trusting = (trusted: readonly string[]) => ({
+  ingressClass: { enabled: true },
+  service: { spec: { type: 'NodePort', externalTrafficPolicy: 'Local' } },
+  ports: { web: { forwardedHeaders: { trustedIPs: trusted } }, websecure: { forwardedHeaders: { trustedIPs: trusted } } },
+});
+
+type SeenTraefik = { ours: unknown } | 'k3s';
+
+function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapshot[][]; charts?: Record<string, string>; telemetry?: boolean; namespaces?: string[]; metricsSecret?: false; lokiStore?: string; lokiSecret?: true; traefik?: SeenTraefik }) {
   const access = mock<ClusterAccess>();
   const reached: Reach[] = [];
   access.kubectl.mockImplementation(async (target, args) => {
     reached.push(target as Reach);
     if (args[0] === 'api-resources') return seen.operator ? PROBES : '';
+    if (args[0] === 'get' && args[1] === 'ingressclass') return seen.traefik ? 'ingressclass.networking.k8s.io/traefik\n' : '';
+    if (args[0] === 'get' && args[1] === 'nodes') return JSON.stringify({ items: [{ metadata: { name: 'desk' }, spec: { podCIDR: POD_RANGE, podCIDRs: [POD_RANGE] } }] });
     if (args[0] === 'get' && args[1] === 'service') return (args[2] === 'blackbox-exporter' && seen.blackbox) || (seen.telemetry && (args[2] === 'otel-collector' || args[2] === 'tempo')) ? `service/${args[2]}` : '';
     if (args[0] === 'get' && args[1] === 'namespaces') return JSON.stringify({ items: (seen.namespaces ?? ['default', 'kube-system']).map((name) => ({ apiVersion: 'v1', kind: 'Namespace', metadata: { name } })) });
     if (args[0] === 'get' && args[1] === 'secret' && args[2] === LOKI_STORE.secret) return seen.lokiSecret ? `secret/${args[2]}` : '';
@@ -28,6 +40,11 @@ function cluster(seen: { operator: boolean; blackbox: boolean; rollouts?: Snapsh
   });
   access.apply.mockResolvedValue('');
   access.helm.mockImplementation(async (_target, args) => {
+    if (args[0] === 'list' && args[1] === '-A') {
+      if (seen.traefik === 'k3s') return JSON.stringify([{ name: 'traefik', namespace: 'kube-system', chart: 'traefik-34.2.1' }]);
+      return JSON.stringify(seen.traefik ? [{ name: 'traefik', namespace: 'traefik', chart: 'traefik-41.4.0' }] : []);
+    }
+    if (args[0] === 'get' && args[1] === 'values' && seen.traefik && seen.traefik !== 'k3s') return JSON.stringify(seen.traefik.ours);
     if (args[0] === 'list') return JSON.stringify(Object.entries(seen.charts ?? {}).map(([name, chart]) => ({ name, chart })));
     if (args[0] === 'show' && args[1] === 'crds') return `# the CRDs of ${args[2]} ${args[args.indexOf('--version') + 1]}`;
     return '';
@@ -77,6 +94,51 @@ describe('monitoring a machine\'s cluster', () => {
     await installClusterMonitoring(steps, { physicalName: 'machine-desk', reach: DESK, machine: SENDING });
     expect(steps.access.apply).not.toHaveBeenCalled();
     expect(steps.infra.deploy).not.toHaveBeenCalled();
+  });
+
+  it('installs the machine\'s Traefik believing the address a person reached an app at only from the machine itself, its pods and this Koala\'s edge', async () => {
+    const steps = cluster({ operator: false, blackbox: false });
+    await installClusterMonitoring(steps, { physicalName: 'machine-desk', reach: DESK, machine: SENDING, edgeFrom: '100.64.0.7' });
+    expect(JSON.parse(steps.infra.deploy.mock.calls[0]![1]!.env!.INGRESS_TRUSTED_IPS!)).toEqual(TRUSTED_ON_DESK);
+  });
+});
+
+describe('a machine whose Traefik was set up before Koala named the proxies it believes', () => {
+  it('is told them in place, keeping every other setting it has, once, and a deploy there waits for it', async () => {
+    const steps = cluster({ operator: true, blackbox: true, traefik: { ours: { ingressClass: { enabled: true } } } });
+    const desk = { physicalName: 'machine-desk', reach: DESK, machine: SENDING, edgeFrom: '100.64.0.7' };
+    expect(await monitoringMissing(steps, { ...desk, machine: true })).toBe(true);
+    const said: string[] = [];
+    await installClusterMonitoring(steps, desk, { report: (line) => said.push(line) });
+    expect(steps.access.helm).toHaveBeenCalledWith(DESK, [
+      'upgrade', 'traefik', 'traefik', '--repo', 'https://traefik.github.io/charts', '--version', '41.4.0', '-n', 'traefik', '--reuse-values',
+      '--set-json', `ports.web.forwardedHeaders.trustedIPs=${JSON.stringify(TRUSTED_ON_DESK)}`,
+      '--set-json', `ports.websecure.forwardedHeaders.trustedIPs=${JSON.stringify(TRUSTED_ON_DESK)}`,
+      '--set', 'service.spec.externalTrafficPolicy=Local',
+    ]);
+    expect(said).toEqual(['machine-desk\'s Traefik now believes the address a person reached an app at only from this Koala\'s edge']);
+    expect(steps.infra.deploy).not.toHaveBeenCalled();
+  });
+
+  it('is told again once this Koala\'s edge reaches it from another machine', async () => {
+    const steps = cluster({ operator: true, blackbox: true, traefik: { ours: trusting(TRUSTED_ON_DESK) } });
+    expect(await monitoringMissing(steps, { reach: DESK, machine: true, edgeFrom: '100.64.0.7' })).toBe(false);
+    expect(await monitoringMissing(steps, { reach: DESK, machine: true, edgeFrom: '100.64.0.9' })).toBe(true);
+    await installClusterMonitoring(steps, { physicalName: 'machine-desk', reach: DESK, machine: SENDING, edgeFrom: '100.64.0.7' });
+    expect(steps.access.helm.mock.calls.filter(([, args]) => args[0] === 'upgrade')).toEqual([]);
+    await installClusterMonitoring(steps, { physicalName: 'machine-desk', reach: DESK, machine: SENDING, edgeFrom: '100.64.0.9' });
+    expect(steps.access.helm.mock.calls.filter(([, args]) => args[0] === 'upgrade').map(([, args]) => args.filter((arg) => arg.startsWith('ports.')))).toEqual([[
+      'ports.web.forwardedHeaders.trustedIPs=["127.0.0.1/32","10.42.0.0/24","100.64.0.9/32"]',
+      'ports.websecure.forwardedHeaders.trustedIPs=["127.0.0.1/32","10.42.0.0/24","100.64.0.9/32"]',
+    ]]);
+  });
+
+  it('is left as it is when it is k3s\'s own Traefik, saying its apps are not told the address a person reached them at', async () => {
+    const steps = cluster({ operator: true, blackbox: true, traefik: 'k3s' });
+    const said: string[] = [];
+    await installClusterMonitoring(steps, { physicalName: 'machine-desk', reach: DESK, machine: SENDING, edgeFrom: '100.64.0.7' }, { report: (line) => said.push(line) });
+    expect(steps.access.helm.mock.calls.filter(([, args]) => args[0] === 'upgrade')).toEqual([]);
+    expect(said).toEqual(['machine-desk routes through k3s\'s own Traefik, which Koala leaves as it is, so its apps are not told the address a person reached them at']);
   });
 
   it('gives any other cluster its whole stack, with no token', async () => {

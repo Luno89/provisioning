@@ -1,16 +1,12 @@
-import { mkdirSync, mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Worker } from '@temporalio/worker';
 import { reopening } from '@koala/engine-core/reopening';
 import { PROVISION_PIECES } from '@koala/engine-core/koala-install';
 import type { ModelProvider } from '@koala/agent-engine';
-import { nodeProcesses, nodeStreams } from '../../platform/index.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import type { Database } from '../../platform/lib/db-interface.js';
-import { testDataDir } from '../../platform/testing/data-dir.js';
 import { bundled, realTemporalEnvironment } from '../../workflows/testing/temporal-test-env.js';
 import { DEFAULT_STREAM_TASK_QUEUE } from '../../engine-host/temporal/contracts.js';
 import { createEngineActivities, createNodeRunner } from '../../engine-host/temporal/activities.js';
@@ -30,9 +26,9 @@ import { temporalInstallWorkflows } from '../../machines/wiring/sides.js';
 import { koalaInstallWorkflowId } from '../../instances/lib/koala-installs.js';
 import { InstanceReporter } from '../../instances/services/InstanceReporter.js';
 import { rootInstallsServed } from '../../instances/testing/root-installs.js';
-import { ClusterAccess, InfrastructureService, terraformPlacesFor, type ProvisioningRecord } from '../index.js';
+import type { ProvisioningRecord } from '../index.js';
 import { privateCluster, type PrivateCluster } from '../testing/private-cluster.js';
-import { KUBE_TOOLS } from '@koala/provision';
+import { ownClusterSteps } from '../../activities/testing/own-cluster-steps.js';
 import { Provisioning } from '../services/Provisioning.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 import { NO_SETUP } from '../../workflows/testing/no-cluster-setup.js';
@@ -80,23 +76,8 @@ function engineActivities(instance: Database) {
   };
 }
 
-function clusterSteps(): { steps: Pick<ClusterSteps, 'access' | 'infra' | 'database' | 'machineMetricsUrl'>; place: ProvisionPlace } {
-  const access = new ClusterAccess({
-    here: { koalaMachineId: 'desk', root: false },
-    folder: mkdtempSync(join(tmpdir(), 'koala-provision-to-root-')),
-    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account,
-  });
-  const dataDir = testDataDir();
-  mkdirSync(dataDir, { recursive: true });
-  return {
-    steps: {
-      access,
-      infra: new InfrastructureService(terraformPlacesFor({ kind: 'local' }, dataDir)),
-      database: { mongo: { uri: 'mongodb://unused', dbName: 'unused' }, dataKey: 'unused' },
-      machineMetricsUrl: { off: 'this test sets up no other machine' },
-    },
-    place: { koalaNamespace: 'nowrinkles', pool: false, dataDir, crawl4aiToken: 'crawlToken40', qdrantApiKey: 'qdrantKey40' },
-  };
+function clusterSteps(): { steps: Pick<ClusterSteps, 'access' | 'infra' | 'database' | 'machineMetricsUrl' | 'edgeFrom'>; place: ProvisionPlace } {
+  return ownClusterSteps(k3s.account, 'koala-provision-to-root-');
 }
 
 async function rootSide(rootDb: Database) {

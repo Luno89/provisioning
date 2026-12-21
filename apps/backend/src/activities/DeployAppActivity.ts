@@ -9,7 +9,7 @@ import { setupTarget } from './setup-target.js';
 import { readBindingCredentials, sanitiseNamespaceName, syncProjectSecrets } from '../projects/index.js';
 import { createDatabase, failureOf, type AppSettings } from '../platform/index.js';
 
-import { monitoringMissing } from './cluster-monitoring.js';
+import { edgeFromOf, monitoringMissing } from './cluster-monitoring.js';
 import { applyWatched } from './watched-apply.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
@@ -33,7 +33,8 @@ export interface DeploySteps extends ClusterSteps {
 
 async function monitoredFirst(args: DeployAppArgs, reach: Reach, steps: DeploySteps, logFile: string): Promise<void> {
   const pool = placedOnPool(Boolean(steps.access.here.poolName), reach);
-  if (!(await monitoringMissing(steps, { reach, pool, machine: reach.kind === 'machine' }))) return;
+  const machine = reach.kind === 'machine';
+  if (!(await monitoringMissing(steps, { reach, pool, machine, edgeFrom: machine ? edgeFromOf(steps) : undefined }))) return;
   const target = setupTarget(args, reach);
   await fs.appendFile(logFile, `[deploy] waiting for Koala to set up its monitoring of ${args.clusterName} before ${args.name} goes on it\n`).catch(ignore('the log only shows progress, and the deploy waits on the setup either way'));
   const run = await steps.provisioner.ensure(target, 'missing');

@@ -7,9 +7,14 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SOURCES = ['apps', 'packages', 'tests'];
 const SKIPPED = /(^|\/)(node_modules|dist|build|\.generated|fixture[\w-]*)(\/|$)/;
 
-const sources = (): string[] =>
-  SOURCES.flatMap((top) => readdirSync(`${ROOT}${top}`, { recursive: true, encoding: 'utf8' }).map((path) => `${top}/${path}`))
-    .filter((path) => /\.tsx?$/.test(path) && !SKIPPED.test(path));
+const under = (folder: string): string[] =>
+  readdirSync(`${ROOT}${folder}`, { withFileTypes: true }).flatMap((entry) => {
+    const path = `${folder}/${entry.name}`;
+    if (SKIPPED.test(path)) return [];
+    return entry.isDirectory() ? under(path) : [path];
+  });
+
+const sources = (): string[] => SOURCES.flatMap(under).filter((path) => /\.tsx?$/.test(path));
 
 const read = (path: string): string | undefined => (existsSync(`${ROOT}${path}`) ? readFileSync(`${ROOT}${path}`, 'utf8') : undefined);
 

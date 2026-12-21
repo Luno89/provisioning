@@ -8,7 +8,7 @@ import {
 import { readyGpus } from './machine-gpus.js';
 import { koalaClusterMonitoring } from '../monitoring/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
-import { installClusterMonitoring, machineMonitoringOf } from './cluster-monitoring.js';
+import { edgeFromOf, installClusterMonitoring, machineMonitoringOf } from './cluster-monitoring.js';
 import { provisionPlatformService, type PlatformPlace } from './platform-provision.js';
 
 export interface ProvisionLines {
@@ -24,7 +24,7 @@ export interface ProvisionPieceRun extends ProvisionPieceInput {
 export type GpuReports = (clusterId: string, stop: AbortSignal, say: (line: string) => void) => Promise<ReportedGpus>;
 
 export interface ProvisionPieceDeps {
-  steps: Pick<ClusterSteps, 'access' | 'infra' | 'database' | 'machineMetricsUrl'>;
+  steps: Pick<ClusterSteps, 'access' | 'infra' | 'database' | 'machineMetricsUrl' | 'edgeFrom'>;
   place: ProvisionPlace;
   gpuReports: GpuReports;
   lines: ProvisionLines;
@@ -57,7 +57,7 @@ function workFor(run: ProvisionPieceRun, deps: ProvisionPieceDeps): (report: Rep
     if (!run.kubeconfig) throw ApplicationFailure.nonRetryable(`the ${titleOf(piece)} piece of ${target.machine} was handed no way to reach ${target.clusterId}, so start its setup again`, 'NoReachHanded');
     const reach = startedMachine(target.clusterId, run.kubeconfig);
     if (piece === 'gpus') return gpusOf(target.clusterId, reach, deps);
-    const cluster = { physicalName: target.clusterId, reach, pool: false, machine: machineMonitoringOf(steps) };
+    const cluster = { physicalName: target.clusterId, reach, pool: false, machine: machineMonitoringOf(steps), edgeFrom: edgeFromOf(steps) };
     return (report) => installClusterMonitoring(steps, cluster, { report, signal });
   }
   const reach = steps.access.own();
