@@ -115,6 +115,7 @@ npm run drift        # where agreement and code part
 
 npm run pins:write   # write every pinned version and checksum from dependencies.pins.json into the files that name it
 npm run deps:update -- <package>  # take a vulnerability fix that is due
+npm run worktrees:sweep  # removes linked worktrees merged into main, clean, unlocked and unused, prunes Docker's build cache, unused anonymous volumes and images unused for 72h, and warns when / or /home is under 15% free; the post-merge hook runs it after every merge into main and never fails the merge
 ```
 
 Single test file: `npx vitest run <path>` from its workspace. Per-workspace scripts: `npm run <script> -w <workspace>`.
