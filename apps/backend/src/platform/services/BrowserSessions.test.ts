@@ -69,6 +69,23 @@ describe('a browser\'s session on a Koala', () => {
     expect((await ask('GET', '/me', signedIn.cookie, true)).body).toEqual({ sub: 'ann' });
   });
 
+  it('lets whoever admits people on this Koala finish before it says the person is signed in, with the claims they signed in with', async () => {
+    const { sessions, ask } = world();
+    const admitted: Array<{ sub: string; claims: unknown }> = [];
+    let finish = (): void => undefined;
+    sessions.onAdmitted((person) => new Promise<void>((done) => {
+      admitted.push({ sub: person.sub, claims: person.claims });
+      finish = done;
+    }));
+    let answered = false;
+    const signingIn = ask('POST', '/sign-in/ann').then((answer) => { answered = true; return answer; });
+    await expect.poll(() => admitted.length).toBe(1);
+    expect(answered).toBe(false);
+    finish();
+    expect((await signingIn).status).toBe(200);
+    expect(admitted).toEqual([{ sub: 'ann', claims: [{ role: 'person' }] }]);
+  });
+
   it('ends one session at once and says so, leaving the person\'s other sessions alone', async () => {
     const { ask, ended } = world();
     const left = await ask('POST', '/sign-in/ann');

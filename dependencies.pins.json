@@ -1934,27 +1934,6 @@
     },
     {
       "kind": "chart",
-      "name": "audiobookshelf",
-      "version": "2.5.5",
-      "where": "the Audiobookshelf app a person deploys through its chart",
-      "source": "https://charts.christianhuth.de",
-      "github": "christianhuth/helm-charts",
-      "uses": [
-        {
-          "file": "packages/cdktf-infra/constructs/audiobookshelf.ts",
-          "pattern": "chart: \"audiobookshelf\",\\s+version: \"([0-9.]+)\""
-        }
-      ],
-      "released": "2026-11-04T08:04:25Z",
-      "sourceUses": [
-        {
-          "file": "packages/cdktf-infra/constructs/audiobookshelf.ts",
-          "pattern": "repository: chartRepository\\(\"([^\"]+)\"\\),\\s+chart: \"audiobookshelf\""
-        }
-      ]
-    },
-    {
-      "kind": "chart",
       "name": "wordpress",
       "version": "34.2.6",
       "where": "the WordPress app a person deploys through Bitnami's chart",
@@ -3150,6 +3129,26 @@
     },
     {
       "kind": "image",
+      "name": "ghcr.io/advplyr/audiobookshelf",
+      "version": "3.0.0",
+      "sha256": "fa87af8f53744247b52ccefbfa7a99e825eb561acad2012e41fe562387db97ef",
+      "where": "the Audiobookshelf app a person deploys, signed in through root by its own OpenID Connect",
+      "source": "ghcr.io/advplyr/audiobookshelf:3.0.0@sha256:fa87af8f53744247b52ccefbfa7a99e825eb561acad2012e41fe562387db97ef, the image index Audiobookshelf's maker published for v3.0.0",
+      "uses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "image: 'ghcr\\.io/advplyr/audiobookshelf:([0-9.]+)@sha256:"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "image: 'ghcr\\.io/advplyr/audiobookshelf:[0-9.]+@sha256:([0-9a-f]{64})'"
+        }
+      ]
+    },
+    {
+      "kind": "image",
       "name": "unclecode/crawl4ai",
       "version": "latest",
       "sha256": "0b05666882bfb67f45d559a5b827839c54127b74aedd723f8ab338a3571b5fc9",
@@ -3512,14 +3511,6 @@
       "usedIn": [
         "apps/backend/src/infrastructure/lib/app-spec.ts",
         "packages/cdktf-infra/constructs/papra-native.ts"
-      ]
-    },
-    {
-      "name": "ghcr.io/advplyr/audiobookshelf",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "apps/backend/src/infrastructure/lib/app-spec.ts",
-        "packages/cdktf-infra/constructs/audiobookshelf-native.ts"
       ]
     },
     {

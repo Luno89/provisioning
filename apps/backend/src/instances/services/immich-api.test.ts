@@ -65,8 +65,8 @@ describe('Koala setting Immich up through its API', () => {
 describe('Koala removing someone from Immich for good', () => {
   it('leaves alone an account Immich already deleted, and one root\'s person never had', async () => {
     const { http, asked } = immichAnswering({ 'GET /api/admin/users?withDeleted=true': ok([{ id: 'u1', oauthId: 'cy', deletedAt: '2026-12-01T00:00:00.000Z' }]) });
-    await immichApi.removeForGood(http, 'key-1', 'cy');
-    await immichApi.removeForGood(http, 'key-1', 'dee');
+    await immichApi.removeForGood!(http, 'key-1', { sub: 'cy' }, []);
+    await immichApi.removeForGood!(http, 'key-1', { sub: 'dee', email: 'dee@example.com' }, ['dee@example.com']);
     expect(asked.map((one) => one.method)).toEqual(['GET', 'GET']);
   });
 });

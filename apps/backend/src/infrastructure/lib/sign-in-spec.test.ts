@@ -60,13 +60,46 @@ describe('built-in app sign-in descriptions', () => {
     expect(BUILT_IN_APP_SIGN_IN['odoo-project']).toEqual(odoo);
   });
 
+  it('signs Audiobookshelf in through root with its own OpenID Connect, made at first sign-in, its role from the group claim it reads at every sign-in', () => {
+    const abs = BUILT_IN_APP_SIGN_IN.audiobookshelf as Extract<AppSignIn, { method: 'oidc' }>;
+    expect(abs.method).toBe('oidc');
+    expect(abs.oidc).toEqual({
+      redirectPaths: ['/auth/openid/callback', '/auth/openid/mobile-redirect'],
+      pkce: 'S256',
+      tokenAuth: 'client_secret_basic',
+      scopes: ['openid', 'profile', 'email'],
+    });
+    expect(appRolesOf('audiobookshelf')).toEqual({ claim: 'groups', normal: 'user', admin: 'admin', values: { guest: ['guest'], user: ['user'], admin: ['admin'] } });
+    expect(appRoleClaims('audiobookshelf', 'user')).toEqual({ groups: ['user'] });
+    expect(appRoleClaims('audiobookshelf', 'admin')).toEqual({ groups: ['admin'] });
+    expect(appRoleClaims('audiobookshelf', 'guest')).toEqual({ groups: ['guest'] });
+    expect(abs.api).toEqual({ adapter: 'audiobookshelf', service: 'audiobookshelf', port: 80 });
+    expect(abs.delivery).toEqual([{ kind: 'api' }]);
+    expect(abs.accounts).toEqual({ endSessions: 'api', disable: 'api', admit: 'api', removeForGood: 'api' });
+    expect(abs.addressInConfig).toBe(false);
+    expect(backChannelPathOf(abs)).toBeUndefined();
+    expect(validateAppSignIn(abs, { builtIn: true })).toEqual([]);
+  });
+
+  it('has Odoo let someone back in by its own sign-in, which turns their account on again', () => {
+    expect(BUILT_IN_APP_SIGN_IN.odoo).toMatchObject({ accounts: { admit: 'at-sign-in' } });
+  });
+
+  it('refuses a spec that sets up through an app\'s own API or ends sessions there without naming the API, and a custom spec that does either', () => {
+    const abs = BUILT_IN_APP_SIGN_IN.audiobookshelf as Extract<AppSignIn, { method: 'oidc' }>;
+    const { api: _api, ...unnamed } = abs;
+    expect(validateAppSignIn(unnamed, { builtIn: true })).toContain('a sign-in that sets up or reaches accounts through the app\'s own API must name that API (api)');
+    expect(validateAppSignIn({ ...abs, api: { adapter: 'audiobookshelf', service: '', port: 0 } }, { builtIn: true })).toContain('the app\'s API must name its Service and a port');
+    expect(validateAppSignIn(abs, { builtIn: false })).toContain('custom app specs cannot reach an app through its own API');
+  });
+
   it('has Immich sign people in through root, set up through its own API, its role from the immich_role claim at every sign-in', () => {
     expect(BUILT_IN_APP_SIGN_IN.immich).toEqual({
       method: 'oidc',
       oidc: { redirectPaths: ['/auth/login'], pkce: 'S256', tokenAuth: 'client_secret_basic', scopes: ['openid', 'email', 'profile'] },
       delivery: [{ kind: 'api' }],
       appRoles: { claim: 'immich_role', normal: 'user', admin: 'admin', values: { user: 'user', admin: 'admin' } },
-      accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', removeForGood: 'api' },
+      accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', admit: 'at-sign-in', removeForGood: 'api' },
       api: { adapter: 'immich', service: 'immich', port: 2283 },
       addressInConfig: false,
     });
@@ -81,7 +114,7 @@ describe('built-in app sign-in descriptions', () => {
 
   it('refuses a custom spec that would reach an app through its own API, and any spec that reaches one without naming it', () => {
     const { accounts: _accounts, ...odoo } = BUILT_IN_APP_SIGN_IN.odoo as Extract<AppSignIn, { method: 'oidc' }>;
-    const custom: AppSignIn = { ...odoo, delivery: [{ kind: 'api' }], accounts: { endSessions: 'edge', disable: 'none', removeForGood: 'api' }, api: { adapter: 'immich', service: 'app', port: 80 } };
+    const custom: AppSignIn = { ...odoo, delivery: [{ kind: 'api' }], accounts: { endSessions: 'edge', disable: 'none', admit: 'at-sign-in', removeForGood: 'api' }, api: { adapter: 'immich', service: 'app', port: 80 } };
     expect(validateAppSignIn(custom, { builtIn: false })).toContain('custom app specs cannot reach an app through its own API');
     const { api: _api, ...unnamed } = custom;
     expect(validateAppSignIn(unnamed, { builtIn: true })).toContain('a sign-in that sets up or reaches accounts through the app\'s own API must name that API (api)');
@@ -94,7 +127,7 @@ describe('built-in app sign-in descriptions', () => {
       oidc: { redirectPaths: ['/cb'], pkce: { unsupported: 'no' }, tokenAuth: 'client_secret_post', scopes: ['openid'] },
       delivery: [{ kind: 'exec', container: 'app', command: ['setup'] }],
       appRoles: { claim: 'sub', normal: 'reader', admin: 'boss', values: { reader: 'reader' } },
-      accounts: { endSessions: { container: 'app', command: ['logout'] }, disable: { container: 'app', command: ['lock'] }, removeForGood: 'none' },
+      accounts: { endSessions: { container: 'app', command: ['logout'] }, disable: { container: 'app', command: ['lock'] }, admit: 'at-sign-in', removeForGood: 'none' },
       addressInConfig: false,
     };
     const problems = validateAppSignIn(bad, { builtIn: false });
@@ -109,25 +142,40 @@ describe('built-in app sign-in descriptions', () => {
   it('refuses a spec that does not say how a person\'s sessions there end and how their account is disabled', () => {
     const { accounts: _accounts, ...unsaid } = BUILT_IN_APP_SIGN_IN.odoo as Extract<AppSignIn, { method: 'oidc' }>;
     expect(validateAppSignIn(unsaid as unknown as AppSignIn, { builtIn: false })).toContain('oidc sign-in must say how a person\'s sessions end and how their account is disabled (accounts)');
-    const edgeOnly: AppSignIn = { ...unsaid, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: 'edge', disable: 'none', removeForGood: 'none' } };
+    const edgeOnly: AppSignIn = { ...unsaid, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: 'edge', disable: 'none', admit: 'at-sign-in', removeForGood: 'none' } };
     expect(validateAppSignIn(edgeOnly, { builtIn: false })).toEqual([]);
   });
 
   it('lets a spec, a custom one too, end sessions through root\'s back-channel logout at a path of the app, and names that path', () => {
     const { accounts: _accounts, ...odoo } = BUILT_IN_APP_SIGN_IN.odoo as Extract<AppSignIn, { method: 'oidc' }>;
-    const hearing: AppSignIn = { ...odoo, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: { backChannelPath: '/oauth/backchannel-logout' }, disable: 'none', removeForGood: 'none' } };
+    const hearing: AppSignIn = { ...odoo, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: { backChannelPath: '/oauth/backchannel-logout' }, disable: 'none', admit: 'at-sign-in', removeForGood: 'none' } };
     expect(validateAppSignIn(hearing, { builtIn: false })).toEqual([]);
     expect(backChannelPathOf(hearing)).toBe('/oauth/backchannel-logout');
     expect(backChannelPathOf(BUILT_IN_APP_SIGN_IN.odoo)).toBeUndefined();
     expect(backChannelPathOf(BUILT_IN_APP_SIGN_IN.vllm)).toBeUndefined();
     expect(backChannelPathOf(undefined)).toBeUndefined();
     for (const wrong of ['oauth/logout', '//elsewhere.example/logout', '/logout?next=1', '/logout#x', 'https://elsewhere.example/logout']) {
-      expect(validateAppSignIn({ ...hearing, accounts: { endSessions: { backChannelPath: wrong }, disable: 'none', removeForGood: 'none' } }, { builtIn: false })).toContain(`the back-channel logout path "${wrong}" must be a path of the app itself, starting with one "/"`);
+      expect(validateAppSignIn({ ...hearing, accounts: { endSessions: { backChannelPath: wrong }, disable: 'none', admit: 'at-sign-in', removeForGood: 'none' } }, { builtIn: false })).toContain(`the back-channel logout path "${wrong}" must be a path of the app itself, starting with one "/"`);
     }
   });
 });
 
 describe('sign-in delivery adapters and bundle rendering', () => {
+  it('sets Audiobookshelf up after it is ready through its own API, handing the step root\'s address and the app\'s client, and nothing to the pod', () => {
+    const bundle = renderSignInBundle('audiobookshelf', BUILT_IN_APP_SIGN_IN.audiobookshelf!, VALUES);
+    expect(bundle).toEqual({
+      secretName: 'audiobookshelf-sign-in',
+      secretData: {},
+      env: [],
+      mounts: [],
+      afterReady: [{
+        kind: 'api',
+        api: { adapter: 'audiobookshelf', service: 'audiobookshelf', port: 80 },
+        given: { issuer: VALUES.KOALA_OIDC_ISSUER, clientId: VALUES.KOALA_OIDC_CLIENT_ID, clientSecret: VALUES.KOALA_OIDC_CLIENT_SECRET, roleClaim: 'groups' },
+      }],
+    });
+  });
+
   it('keeps secrets only in secretData and references them via secretKey, never plaintext Deployment env', () => {
     const bundle = renderSignInBundle('odoo', BUILT_IN_APP_SIGN_IN.odoo!, VALUES);
     expect(bundle.secretName).toBe('odoo-sign-in');
@@ -164,7 +212,7 @@ describe('sign-in delivery adapters and bundle rendering', () => {
         { kind: 'file', path: '/etc/app/config.yaml', format: 'yaml', template: 'secret: {{KOALA_OIDC_CLIENT_SECRET}}\n', mode: 'seed' },
       ],
       appRoles: { claim: 'groups', normal: 'user', admin: 'admin', values: { user: ['user'], admin: ['admin'] } },
-      accounts: { endSessions: 'edge', disable: 'none', removeForGood: 'none' },
+      accounts: { endSessions: 'edge', disable: 'none', admit: 'at-sign-in', removeForGood: 'none' },
       addressInConfig: false,
     };
     const bundle = renderSignInBundle('demo', spec, VALUES);

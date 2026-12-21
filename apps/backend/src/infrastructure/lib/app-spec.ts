@@ -266,7 +266,7 @@ export const PAPRA_SPEC: AppSpec = {
 
 export const AUDIOBOOKSHELF_SPEC: AppSpec = {
   id: 'audiobookshelf',
-  image: 'ghcr.io/advplyr/audiobookshelf:latest',
+  image: 'ghcr.io/advplyr/audiobookshelf:3.0.0@sha256:fa87af8f53744247b52ccefbfa7a99e825eb561acad2012e41fe562387db97ef',
   env: [
     { name: 'PORT', value: '80' },
     { name: 'METADATA_PATH', value: '/metadata' },
