@@ -81,6 +81,7 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
     infisical: new InfisicalService(dataKey, settings.infisical, settings.dataDir, dependencies),
     database: { mongo: settings.mongo, dataKey },
     machineMetricsUrl: settings.machineMetricsUrl,
+    edgeFrom: settings.edgeFrom,
   };
 
   reportHuggingFaceTo(dependencies);

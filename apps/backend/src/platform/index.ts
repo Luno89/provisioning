@@ -72,6 +72,7 @@ export type { Followed, Io, ProcessResult, ProcessRun, Processes, Streams } from
 export { addressProblem } from './lib/public-address.js';
 export { K3S_TRAEFIK_CONFIG, k3sConfigState, ourTraefikArgs, servicesLabelled, traefikOf } from './lib/request-metrics.js';
 export type { HelmRelease } from './lib/request-metrics.js';
+export { ourTraefikTrustArgs, traefikTrusts, trustedProxiesOf } from './lib/traefik-trust.js';
 export { REVOKED_BECAUSE, REVOKED_SAID, revocationShaped } from './lib/revocations.js';
 export type { AccessRevoked, KeptSession, RevokedBecause } from './lib/revocations.js';
 export { crossSiteRefusal, foreignOrigin, ourOrigins } from './lib/same-site.js';

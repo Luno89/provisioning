@@ -35,6 +35,7 @@ const steps: ClusterSteps = {
   infisical: new InfisicalService('integration-key' as never, { none: 'Hermes keeps no secrets in Infisical' }, testDataDir()),
   database: { mongo: mongoTarget(process.env), dataKey: 'integration-key' },
   machineMetricsUrl: { off: 'this test deploys to no other machine' },
+  edgeFrom: { off: 'this test deploys to no other machine' },
 };
 const proxy = new ClusterProxyService(access, async () => false);
 const LOG = path.join(mkdtempSync(path.join(tmpdir(), 'koala-hermes-sign-in-log-')), 'hermes.log');

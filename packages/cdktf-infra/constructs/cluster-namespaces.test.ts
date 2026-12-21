@@ -24,7 +24,7 @@ const stacks: Record<string, { namespace: string; build: (scope: never, existing
 const synth = (build: (scope: never, existing: ReadonlySet<string>) => unknown, existing: ReadonlySet<string>): Synth =>
   JSON.parse(Testing.synthScope((scope) => { build(scope as never, existing); })) as Synth;
 
-beforeEach(() => { vi.stubEnv("INGRESS_SERVICE", "NodePort"); });
+beforeEach(() => { vi.stubEnv("INGRESS_SERVICE", "NodePort"); vi.stubEnv("INGRESS_TRUSTED_IPS", '["127.0.0.1/32"]'); });
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("the namespace a cluster stack puts its releases in", () => {

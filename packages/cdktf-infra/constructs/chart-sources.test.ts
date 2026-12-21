@@ -31,7 +31,7 @@ const constructs: Record<string, (scope: never) => unknown> = {
   "Koala's Infisical": (scope) => platformService(scope, "infisical", { existing: new Set(), koalaNamespace: "koala", pool: false, stamp: "s" }),
 };
 
-beforeEach(() => { vi.stubEnv("APP_SERVICE_TYPE", "NodePort"); vi.stubEnv("INGRESS_SERVICE", "NodePort"); });
+beforeEach(() => { vi.stubEnv("APP_SERVICE_TYPE", "NodePort"); vi.stubEnv("INGRESS_SERVICE", "NodePort"); vi.stubEnv("INGRESS_TRUSTED_IPS", '["127.0.0.1/32"]'); });
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("where every chart release reads its chart", () => {
