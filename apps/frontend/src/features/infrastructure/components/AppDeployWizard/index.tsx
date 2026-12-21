@@ -60,7 +60,7 @@ export default function AppDeployWizard({
   const radianceGpus = chosenGpus(radianceChoices, { vendor: 'amd', count: wizardData.radianceGpuCount });
   const vllmParserScope = useMemo(() => ({ appType: 'vllm' as const, ...(vllmGpus.vendor ? { vendor: vllmGpus.vendor } : {}) }), [vllmGpus.vendor]);
   const {
-    data: radFiles = [], isFetching: loadingRadFiles, isError: radFilesUnread, error: radFilesFailure,
+    data: radFiles = [], isFetching: loadingRadFiles, isError: radFilesUnread, error: radFilesFailure, refetch: rereadRadFiles,
   } = useRadFiles(wizardData.radianceModel, (wizardStep === 3 || wizardStep === 4) && wizardData.appType === 'radiance');
   const radianceFile = wizardData.radianceFile || (radFiles.length === 1 ? radFiles[0]!.file : '');
   const radFileChosen = radFiles.find((f) => f.file === radianceFile);
@@ -76,19 +76,21 @@ export default function AppDeployWizard({
   const settledPlanAsk = useDebounce(planAsk);
 
   const {
-    data: tabbyModelSize, isFetching: loadingTabbyModelSize, isError: tabbyModelSizeError, error: tabbyModelSizeFailure,
+    data: tabbyModelSize, isFetching: loadingTabbyModelSize, isError: tabbyModelSizeError, error: tabbyModelSizeFailure, refetch: rereadTabbyModelSize,
   } = useHfModelSize({
     repo: debouncedTabbyModel,
     revision: debouncedTabbyRevision,
   }, wizardStep === 4 && wizardData.appType === 'tabbyapi');
 
   const {
-    data: vllmModelSize, isFetching: loadingVllmModelSize, isError: vllmModelSizeError, error: vllmModelSizeFailure,
+    data: vllmModelSize, isFetching: loadingVllmModelSize, isError: vllmModelSizeError, error: vllmModelSizeFailure, refetch: rereadVllmModelSize,
   } = useHfModelSize({
     repo: debouncedVllmModel,
   }, wizardStep === 4 && wizardData.appType === 'vllm' && chosen.vllmGpuCount !== '');
 
-  const { data: plan, error: planFailure } = useDeployPlan(planBodyOf(settledPlanAsk), wizardStep === 4 && settledPlanAsk !== '' && settledPlanAsk === planAsk);
+  const { data: plan, error: planFailure, refetch: replan } = useDeployPlan(planBodyOf(settledPlanAsk), wizardStep === 4 && settledPlanAsk !== '' && settledPlanAsk === planAsk);
+  const radFilesRead = { what: '.rad files', error: radFilesFailure, retry: () => { void rereadRadFiles() } };
+  const replanned = () => { void replan() };
 
   const modelSearch = useModelSearch(wizardData.appType, modelSearchQuery, wizardStep === 3 && isModelApp(wizardData.appType));
   const modelSearchResults = modelSearch.data ?? [];
@@ -397,7 +399,7 @@ export default function AppDeployWizard({
                   {loadingRadFiles ? (
                     <div className="flex items-center gap-2 text-slate-500 text-xs py-3"><Loader2 size={14} className="animate-spin" /> Listing its .rad files...</div>
                   ) : radFilesUnread ? (
-                    <p className="text-[11px] text-amber-400/90" role="alert">{radFilesUnreadSaid(radFilesFailure)}</p>
+                    <ReadFailed unread={radFilesRead} said={radFilesUnreadSaid(radFilesFailure)} />
                   ) : (
                     <div className="grid grid-cols-1 gap-2">
                       {radFiles.map((f) => (
@@ -457,9 +459,9 @@ export default function AppDeployWizard({
                   </div>
                 )}
                 {!loadingVllmModelSize && vllmModelSizeError && (
-                  <p className="text-[11px] text-amber-400/90 mt-2" role="alert">{sizeUnread(vllmModelSizeFailure)}</p>
+                  <ReadFailed className="mt-2" unread={{ what: 'model size', error: vllmModelSizeFailure, retry: () => { void rereadVllmModelSize() } }} said={sizeUnread(vllmModelSizeFailure)} />
                 )}
-                <ContextPlanNote plan={plan} failure={planFailure} />
+                <ContextPlanNote plan={plan} failure={planFailure} retry={replanned} />
               </div>
               {vllmChoices.vendors.length > 0 && <div><label htmlFor="wizard-gpu-vendor" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Vendor</label><select id="wizard-gpu-vendor" value={chosen.vllmGpuVendor} onChange={e => setWizardData({...wizardData, vllmGpuVendor: e.target.value as GpuVendor})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">{vllmChoices.vendors.map((choice) => <option key={choice.vendor} value={choice.vendor}>{choice.label}</option>)}</select></div>}
               {renderHfToken('wizard-hugging-face-access-token-hf-token', wizardData.vllmHfToken, (vllmHfToken) => setWizardData({ ...wizardData, vllmHfToken }), 'gated models (e.g. Llama 3.2, Gemma 2)')}
@@ -537,9 +539,9 @@ export default function AppDeployWizard({
                   </div>
                 )}
                 {!loadingTabbyModelSize && tabbyModelSizeError && (
-                  <p className="text-[11px] text-amber-400/90 mt-2" role="alert">{sizeUnread(tabbyModelSizeFailure)}</p>
+                  <ReadFailed className="mt-2" unread={{ what: 'model size', error: tabbyModelSizeFailure, retry: () => { void rereadTabbyModelSize() } }} said={sizeUnread(tabbyModelSizeFailure)} />
                 )}
-                <ContextPlanNote plan={plan} failure={planFailure} />
+                <ContextPlanNote plan={plan} failure={planFailure} retry={replanned} />
               </div>
               <div><label htmlFor="wizard-gpu-count-2" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label><select id="wizard-gpu-count-2" value={chosen.tabbyGpuCount} onChange={e => setWizardData({...wizardData, tabbyGpuCount: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">{(tabbyChoices.vendors[0]?.counts ?? []).map((count) => <option key={count} value={count}>{count} GPU{count === '1' ? '' : 's'}</option>)}</select>
                 {tabbyChoices.problem && <p className="text-[11px] text-amber-400/90 mt-2">{tabbyChoices.problem}</p>}
@@ -643,14 +645,14 @@ export default function AppDeployWizard({
               {radFileChosen && (
                 <p className="text-sm text-slate-300 font-mono">{`Serves ${radFileChosen.file} of ${wizardData.radianceModel}, a ${gigabytes(radFileChosen.bytes)} download`}</p>
               )}
-              {radFilesUnread && <p className="text-[11px] text-amber-400/90" role="alert">{radFilesUnreadSaid(radFilesFailure)}</p>}
+              {radFilesUnread && <ReadFailed unread={radFilesRead} said={radFilesUnreadSaid(radFilesFailure)} />}
               <div>
                 <label htmlFor="wizard-radiance-gpu-count" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label>
                 <select id="wizard-radiance-gpu-count" value={chosen.radianceGpuCount} onChange={e => setWizardData({...wizardData, radianceGpuCount: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
                   {(radianceChoices.vendors[0]?.counts ?? []).map((count) => <option key={count} value={count}>{count} GPU{count === '1' ? '' : 's'}</option>)}
                 </select>
                 {radianceChoices.problem && <p className="text-[11px] text-amber-400/90 mt-2">{radianceChoices.problem}</p>}
-                <ContextPlanNote plan={plan} failure={planFailure} />
+                <ContextPlanNote plan={plan} failure={planFailure} retry={replanned} />
                 <p className="text-[11px] text-slate-500 mt-1">Radiance runs on AMD GPUs only.</p>
               </div>
               {renderHfToken('wizard-radiance-hf-token', wizardData.radianceHfToken, (radianceHfToken) => setWizardData({ ...wizardData, radianceHfToken }), 'gated models (e.g. Llama 3.2)')}

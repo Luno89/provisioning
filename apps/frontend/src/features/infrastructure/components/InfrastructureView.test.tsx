@@ -642,6 +642,20 @@ describe('the Infrastructure page', () => {
     expect(screen.getAllByTestId('attention-failure')).toHaveLength(2)
   })
 
+  it('shows each app\'s own status and, beside it, what its monitoring says, each under its own heading, never one in place of the other', async () => {
+    show()
+    await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('Shop'))
+    const headings = screen.getAllByRole('columnheader').map((heading) => heading.textContent)
+    expect(headings.slice(0, 3)).toEqual(['App', 'Status', 'Health'])
+    const [shop, books, fresh] = screen.getAllByTestId('app-row')
+    expect(within(shop!).getByTestId('app-status')).toHaveTextContent(/^running$/)
+    expect(within(shop!).getByTestId('app-health')).toHaveTextContent(/^Downit does not answer$/)
+    expect(within(books!).getByTestId('app-status')).toHaveTextContent(/^running$/)
+    expect(within(books!).getByTestId('app-health')).toHaveTextContent(/^Healthy$/)
+    expect(within(fresh!).getByTestId('app-status')).toHaveTextContent(/^deploying$/)
+    expect(within(fresh!).getByTestId('app-health')).toHaveTextContent(/^Not checked yet$/)
+  })
+
   it('links an app put on the internet to the address it is at', async () => {
     const exposed = { ...shell, deployments: [{ id: 'books', name: 'Books', appType: 'audiobookshelf', clusterId: 'machine-koala', status: 'running', isExposed: true, exposureUrl: 'https://books.example.com', exposurePath: '/library', listing: { checked: true, onCluster: true } }] } as unknown as ShellContext
     show(exposed)
