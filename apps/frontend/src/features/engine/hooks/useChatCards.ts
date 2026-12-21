@@ -41,7 +41,8 @@ export function useChatCards(conversationId: string | null, streaming: boolean, 
     access: access.requests,
     approvals,
   }), [plans.plans, actions.proposals, secrets.requests, mcp.requests, egress.requests, access.requests, approvals]);
-  return { plans, secrets, mcp, access, egress, actions, cards };
+  const unreads = [plans.unread, actions.unread, secrets.unread, mcp.unread, access.unread, egress.unread].filter((unread) => unread !== undefined);
+  return { plans, secrets, mcp, access, egress, actions, cards, unreads };
 }
 
 export type ChatCardSources = ReturnType<typeof useChatCards>;

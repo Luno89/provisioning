@@ -10,6 +10,7 @@ import { until, waiting } from './lib/until.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
 const NAME = `share-${Date.now().toString(36)}`;
+const PHOTOS = `photos-${Date.now().toString(36)}`;
 const EMAIL = `shared-${randomBytes(4).toString('hex')}@example.com`;
 const PASSWORD = randomBytes(18).toString('base64url');
 const KOALA = new URL(devKoalaPage).origin;
@@ -56,19 +57,76 @@ async function main(): Promise<void> {
   let appId: string | undefined;
   let appAt: string | undefined;
   let link: string | undefined;
+  let photosId: string | undefined;
+  let photosAt: string | undefined;
   const pages = () => ({ owners: got(owners, 'the owner\'s page'), theirs: got(theirs, 'the person\'s page') });
-  const deployed = async (): Promise<Deployed | undefined> => json<Deployed[]>(await asOwner('/api/deployments')).find((dep) => dep.id === appId);
-  const failedOf = (what: string, find: () => Promise<Deployed | undefined>): Ended => async () => {
-    const app = await find();
-    if (app?.status === 'failed') return `${what} failed: ${app.failure ?? 'no reason given'}`;
-    return app?.signInStatus === 'failed' ? `${what}'s sign-in through root failed: ${app.signInReason ?? 'no reason given'}` : undefined;
-  };
-  const appFailed = failedOf('the app', deployed);
   let booksId: string | undefined;
   let booksAt: string | undefined;
   let booksToken: string | undefined;
-  const books = async (): Promise<Deployed | undefined> => json<Deployed[]>(await asOwner('/api/deployments')).find((dep) => dep.id === booksId);
-  const booksFailed = failedOf('Audiobookshelf', books);
+  const deployedOf = async (id: string | undefined): Promise<Deployed | undefined> => json<Deployed[]>(await asOwner('/api/deployments')).find((dep) => dep.id === id);
+  const failedOf = (id: () => string | undefined): Ended => async () => {
+    const app = await deployedOf(id());
+    if (app?.status === 'failed') return `the app failed: ${app.failure ?? 'no reason given'}`;
+    return app?.signInStatus === 'failed' ? `the app's sign-in through root failed: ${app.signInReason ?? 'no reason given'}` : undefined;
+  };
+  const deployed = (): Promise<Deployed | undefined> => deployedOf(appId);
+  const appFailed = failedOf(() => appId);
+  const photosFailed = failedOf(() => photosId);
+  const booksFailed = failedOf(() => booksId);
+  const deployedAt = async (name: string, appType: string, failed: Ended): Promise<{ id: string; at: string }> => {
+    const asked = await asOwner('/api/deployments', { method: 'POST', body: { name, clusterId: `machine-${machineId}`, appType, strategy: 'native' } });
+    assert.ok(asked.status < 300, `${name} was not deployed: ${asked.status} ${asked.body}`);
+    const id = json<{ id: string }>(asked).id;
+    deployments.made(id);
+    await until(`${name} running`, async () => ((await deployedOf(id))?.status === 'running' ? true : waiting(`${name}: ${JSON.stringify((await deployedOf(id)) ?? null)}`)), failed);
+    const exposed = await asOwner(`/api/deployments/${id}/expose`, { method: 'POST', body: { mode: 'local' } });
+    assert.equal(exposed.status, 200, `${name} was not exposed: ${exposed.body}`);
+    const at = await until(`${name} at an address with its sign-in applied`, async () => {
+      const app = await deployedOf(id);
+      const address = app?.publicExposureUrl ?? app?.localExposureUrl;
+      return address && app?.signInStatus === 'applied' ? new URL(address).origin : waiting(`${name}: ${JSON.stringify(app ?? null)}`);
+    }, failed);
+    console.log(`  ${name} runs at ${at}`);
+    return { id, at };
+  };
+  const shareTaken = async (id: string, name: string, at: string, failed: Ended): Promise<void> => {
+    const sent = Date.now();
+    const shared = await asOwner(`/api/koala-people/apps/${id}`, { method: 'POST', body: { email: EMAIL } });
+    assert.equal(shared.status, 201, `${name} was not shared: ${shared.status} ${shared.body}`);
+    const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: sent, subject: new RegExp(` shared ${name} with you on Koala$`), ended: failed });
+    const taking = /(\S+\/#\/join\?code=\S+)/.exec(mail)?.[1];
+    assert.ok(taking, `the email holds no link to take ${name}: ${mail}`);
+    const watching = pages().theirs;
+    await watching.page.goto(taking);
+    await pressed(watching, 'the invite, to take it', watching.page.getByRole('button', { name: 'Take it' }), settled(watching));
+    const opening = await seen(watching, `the way into ${name}`, watching.page.getByRole('link', { name: `Open ${name}` }), settled(watching));
+    assert.equal(new URL((await opening.getAttribute('href'))!).origin, at, `root opens ${name} somewhere other than its address`);
+    nothingWentWrong(watching, `taking ${name}`);
+  };
+  const roleOnAppAtRoot =async (id: string): Promise<string | undefined> =>
+    json<{ people: Array<{ email: string; apps: Array<{ app: string; as: string }> }> }>(await asOwner('/api/koala-people')).people.find((person) => person.email === EMAIL)?.apps.find((app) => app.app === id)?.as;
+  const roleGiven = async (id: string, name: string, from: string, as: string): Promise<void> => {
+    const owners = pages().owners;
+    await owners.page.goto(`${devKoalaPage}/#/settings`);
+    const role = await seen(owners, `${EMAIL}'s role on ${name}`, owners.page.getByRole('combobox', { name: `Role of ${EMAIL} on ${name}` }), settled(owners));
+    assert.equal(await role.inputValue(), from, `People do not list ${from} as their role on ${name}`);
+    await role.selectOption(as);
+    await until(`their role on ${name} ${as} at root`, async () => {
+      const held = await roleOnAppAtRoot(id);
+      return held === as ? true : waiting(`root holds ${JSON.stringify(held)}`);
+    }, settled(owners));
+  };
+  interface PhotosMe { email: string; isAdmin: boolean }
+  const inPhotos = async (watching: Watched): Promise<PhotosMe> => {
+    const at = got(photosAt, 'Immich\'s address');
+    await watching.page.goto(`${at}/auth/login`);
+    await reached(watching, 'their photos in Immich', (url) => url.origin === at && url.pathname.startsWith('/photos'), either(settled(watching), photosFailed));
+    const me = await watching.page.request.get(`${at}/api/users/me`);
+    assert.equal(me.status(), 200, `Immich did not know them once they landed: ${me.status()}`);
+    return (await me.json()) as PhotosMe;
+  };
+  const photosAnswers = async (watching: Watched): Promise<number> =>
+    (await watching.page.request.get(`${got(photosAt, 'Immich\'s address')}/api/users/me`, { maxRedirects: 0 })).status();
   const steps = liveSteps('sharing-live', {
     whenFailed: async () => {
       for (const [who, watching] of [['the owner', owners], ['the person', theirs]] as const) {
@@ -86,19 +144,7 @@ async function main(): Promise<void> {
     theirs = await watched(await browser.newContext());
 
     steps.dependent('app-deployed', `the owner deploys an Odoo of its own, outside any project, and it runs at an address with its sign-in through root applied: ${NAME}`, async () => {
-      const asked = await asOwner('/api/deployments', { method: 'POST', body: { name: NAME, clusterId: `machine-${machineId}`, appType: 'odoo', strategy: 'native' } });
-      assert.ok(asked.status < 300, `the app was not deployed: ${asked.status} ${asked.body}`);
-      appId = json<{ id: string }>(asked).id;
-      deployments.made(appId);
-      await until('the app running', async () => ((await deployed())?.status === 'running' ? true : waiting(`the app: ${JSON.stringify((await deployed()) ?? null)}`)), appFailed);
-      const exposed = await asOwner(`/api/deployments/${appId}/expose`, { method: 'POST', body: { mode: 'local' } });
-      assert.equal(exposed.status, 200, `the app was not exposed: ${exposed.body}`);
-      appAt = await until('the app at an address with its sign-in applied', async () => {
-        const app = await deployed();
-        const address = app?.publicExposureUrl ?? app?.localExposureUrl;
-        return address && app?.signInStatus === 'applied' ? new URL(address).origin : waiting(`the app: ${JSON.stringify(app ?? null)}`);
-      }, appFailed);
-      console.log(`  ${NAME} runs at ${appAt}`);
+      ({ id: appId, at: appAt } = await deployedAt(NAME, 'odoo', appFailed));
     });
 
     steps.dependent('shared', 'the owner shares the app on its own with an address, giving its normal role, and root emails them the link', async () => {
@@ -172,16 +218,7 @@ async function main(): Promise<void> {
     });
 
     steps.dependent('role-changed', 'the owner gives them the app\'s admin role in People, which list it at once', async () => {
-      const { page } = pages().owners;
-      await page.goto(`${devKoalaPage}/#/settings`);
-      const role = await seen(pages().owners, `${EMAIL}'s role on ${NAME}`, page.getByRole('combobox', { name: `Role of ${EMAIL} on ${NAME}` }), settled(pages().owners));
-      assert.equal(await role.inputValue(), 'user', 'People do not list the app\'s normal role as theirs');
-      await role.selectOption('admin');
-      await until('their role on the app admin at root', async () => {
-        const listed = json<{ people: Array<{ email: string; apps: Array<{ app: string; as: string }> }> }>(await asOwner('/api/koala-people'));
-        const held = listed.people.find((person) => person.email === EMAIL)?.apps.find((app) => app.app === appId)?.as;
-        return held === 'admin' ? true : waiting(`root holds ${JSON.stringify(held)}`);
-      }, settled(pages().owners));
+      await roleGiven(got(appId, 'the app'), NAME, 'user', 'admin');
       nothingWentWrong(pages().owners, 'changing their role on the app');
       console.log(`  ${EMAIL} holds admin on ${NAME}`);
     });
@@ -201,13 +238,7 @@ async function main(): Promise<void> {
       assert.equal(asAdmin?.is_system, true, `signing in again after the owner gave them admin did not make them the app's admin: ${JSON.stringify(asAdmin)}`);
 
       const owners = pages().owners;
-      const role = await seen(owners, `${EMAIL}'s role on ${NAME}`, owners.page.getByRole('combobox', { name: `Role of ${EMAIL} on ${NAME}` }), settled(owners));
-      await role.selectOption('user');
-      await until('their role on the app the normal one at root', async () => {
-        const listed = json<{ people: Array<{ email: string; apps: Array<{ app: string; as: string }> }> }>(await asOwner('/api/koala-people'));
-        const held = listed.people.find((person) => person.email === EMAIL)?.apps.find((app) => app.app === appId)?.as;
-        return held === 'user' ? true : waiting(`root holds ${JSON.stringify(held)}`);
-      }, settled(owners));
+      await roleGiven(got(appId, 'the app'), NAME, 'admin', 'user');
       await until('their session at the app ended', async () => {
         const asked = await page.request.get(`${at}/odoo`, { headers: { accept: 'application/json' }, maxRedirects: 0 });
         return asked.status() === 401 ? true : waiting(`the app still answers them ${asked.status()}`);
@@ -238,37 +269,61 @@ async function main(): Promise<void> {
       console.log('  the edge answers 401 at the app, and root lists nothing for them');
     });
 
+    steps.dependent('photos-deployed', `the owner deploys an Immich of their own, set up through its API to take root's sign-in alone, and lands in it as its admin: ${PHOTOS}`, async () => {
+      ({ id: photosId, at: photosAt } = await deployedAt(PHOTOS, 'immich', photosFailed));
+      const owner = await inPhotos(pages().owners);
+      assert.equal(owner.email, devOwnerSignIn().email, `Immich signed the owner in as ${owner.email}`);
+      assert.equal(owner.isAdmin, true, 'Immich did not make its owner its admin');
+      nothingWentWrong(pages().owners, 'landing in their own Immich');
+    });
+
+    steps.dependent('photos-shared', 'the owner shares the Immich with the same person, who takes it from the email with the account they already have', async () => {
+      await shareTaken(got(photosId, 'the Immich'), PHOTOS, got(photosAt, 'Immich\'s address'), photosFailed);
+    });
+
+    steps.dependent('photos-lands', 'they open the Immich and land in it as themselves, an ordinary user, Immich making their account on that first sign-in', async () => {
+      const them = await inPhotos(pages().theirs);
+      assert.equal(them.email, EMAIL, `Immich signed them in as ${them.email}`);
+      assert.equal(them.isAdmin, false, 'Immich made them its admin, though the share gives its normal role');
+      nothingWentWrong(pages().theirs, 'landing in the Immich');
+    });
+
+    steps.dependent('photos-role-lowered', 'given Immich\'s admin role they come back as its admin; when it is lowered root\'s back-channel logout ends their Immich session at once, and they come back as a user', async () => {
+      const id = got(photosId, 'the Immich');
+      const watching = pages().theirs;
+      await roleGiven(id, PHOTOS, 'user', 'admin');
+      await watching.page.request.post(`${got(photosAt, 'Immich\'s address')}/api/auth/logout`);
+      assert.equal((await inPhotos(watching)).isAdmin, true, 'signing in again after the owner gave them admin did not make them Immich\'s admin');
+      await roleGiven(id, PHOTOS, 'admin', 'user');
+      await until('their Immich session ended', async () => {
+        const status = await photosAnswers(watching);
+        return status === 401 ? true : waiting(`Immich still answers them ${status}`);
+      }, either(settled(pages().owners), photosFailed));
+      assert.equal((await inPhotos(watching)).isAdmin, false, 'their open session in Immich outlived the lowering: they are still its admin');
+      const infra = json<{ appLogouts?: { waiting: unknown[]; unread?: string } }>(await asOwner('/api/infrastructure'));
+      assert.deepEqual(infra.appLogouts, { waiting: [] }, `the owner's Needs attention lists a logout Immich did not take: ${JSON.stringify(infra.appLogouts)}`);
+      nothingWentWrong(watching, 'coming back to the Immich after the lowering');
+    });
+
+    steps.dependent('photos-unshared', 'the owner removes them from the Immich; their session there ends and the edge refuses them, and their Immich account is kept for if it is shared again', async () => {
+      const { page } = pages().owners;
+      await page.goto(`${devKoalaPage}/#/settings`);
+      await pressed(pages().owners, `Remove ${EMAIL} from ${PHOTOS}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${PHOTOS}` }), settled(pages().owners));
+      await until('Immich refusing them', async () => {
+        const status = await photosAnswers(pages().theirs);
+        return status === 401 ? true : waiting(`Immich still answers them ${status}`);
+      }, either(settled(pages().owners), photosFailed));
+      const people = await pages().owners.page.request.get(`${got(photosAt, 'Immich\'s address')}/api/admin/users`);
+      assert.ok(((await people.json()) as Array<{ email: string }>).some((one) => one.email === EMAIL), 'Immich no longer holds their account, though they were only removed from the share');
+      nothingWentWrong(pages().owners, 'removing them from the Immich');
+    });
+
     steps.dependent('books-deployed', `the owner deploys an Audiobookshelf of its own, which Koala sets up through its API to sign people in through root: ${BOOKS}`, async () => {
-      const asked = await asOwner('/api/deployments', { method: 'POST', body: { name: BOOKS, clusterId: `machine-${machineId}`, appType: 'audiobookshelf', strategy: 'native' } });
-      assert.ok(asked.status < 300, `Audiobookshelf was not deployed: ${asked.status} ${asked.body}`);
-      booksId = json<{ id: string }>(asked).id;
-      deployments.made(booksId);
-      await until('Audiobookshelf running', async () => ((await books())?.status === 'running' ? true : waiting(`Audiobookshelf: ${JSON.stringify((await books()) ?? null)}`)), booksFailed);
-      const exposed = await asOwner(`/api/deployments/${booksId}/expose`, { method: 'POST', body: { mode: 'local' } });
-      assert.equal(exposed.status, 200, `Audiobookshelf was not exposed: ${exposed.body}`);
-      booksAt = await until('Audiobookshelf at an address with its sign-in applied', async () => {
-        const app = await books();
-        const address = app?.publicExposureUrl ?? app?.localExposureUrl;
-        return address && app?.signInStatus === 'applied' ? new URL(address).origin : waiting(`Audiobookshelf: ${JSON.stringify(app ?? null)}`);
-      }, booksFailed);
-      console.log(`  ${BOOKS} runs at ${booksAt}`);
+      ({ id: booksId, at: booksAt } = await deployedAt(BOOKS, 'audiobookshelf', booksFailed));
     });
 
     steps.dependent('books-shared', 'the owner shares the Audiobookshelf with the same person, who takes it from the email signed in at root already', async () => {
-      const id = got(booksId, 'the Audiobookshelf');
-      const sent = Date.now();
-      const shared = await asOwner(`/api/koala-people/apps/${id}`, { method: 'POST', body: { email: EMAIL } });
-      assert.equal(shared.status, 201, `Audiobookshelf was not shared: ${shared.status} ${shared.body}`);
-      const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: sent, subject: new RegExp(` shared ${BOOKS} with you on Koala$`), ended: booksFailed });
-      const booksLink = /(\S+\/#\/join\?code=\S+)/.exec(mail)?.[1];
-      assert.ok(booksLink, `the email holds no link to take Audiobookshelf: ${mail}`);
-      const watching = pages().theirs;
-      const { page } = watching;
-      await page.goto(booksLink);
-      await pressed(watching, 'the invite, to take it', page.getByRole('button', { name: 'Take it' }), settled(watching));
-      const opening = await seen(watching, `the way into ${BOOKS}`, page.getByRole('link', { name: `Open ${BOOKS}` }), settled(watching));
-      assert.equal(new URL((await opening.getAttribute('href'))!).origin, got(booksAt, 'Audiobookshelf\'s address'), 'root opens Audiobookshelf somewhere other than its address');
-      nothingWentWrong(watching, 'taking Audiobookshelf');
+      await shareTaken(got(booksId, 'the Audiobookshelf'), BOOKS, got(booksAt, 'Audiobookshelf\'s address'), booksFailed);
     });
 
     steps.dependent('books-lands', 'they open the Audiobookshelf and land in it as themselves, an ordinary user, through root\'s sign-in and no second one', async () => {

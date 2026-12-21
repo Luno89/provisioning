@@ -244,16 +244,6 @@ export const KAVITA_SPEC: AppSpec = {
   ingressPort: 5000,
 };
 
-export const IMMICH_SPEC: AppSpec = {
-  id: 'immich',
-  image: 'ghcr.io/immich-app/immich-server:release',
-  ports: [{ name: 'http', port: 2283 }],
-  volumes: [{ path: '/usr/src/app/upload', size: '10Gi' }],
-  liveness: { path: '/', port: 2283 },
-  resources: { limits: { memory: '2Gi', cpu: '1000m' }, requests: { memory: '256Mi', cpu: '100m' } },
-  ingressPort: 2283,
-};
-
 export const HOMEASSISTANT_SPEC: AppSpec = {
   id: 'homeassistant',
   image: 'ghcr.io/home-assistant/home-assistant:stable',
@@ -460,7 +450,7 @@ export const APP_CATALOGUE_META: Record<string, AppCatalogueMeta> = {
 /** Apps deployed via a hand-written CDKTF construct (packages/cdktf-infra/main.ts), not the generic renderApp()/AppSpec path — `gitapp` is excluded since it's created via the project→build flow, not a generic "pick an app" option. */
 export const CONSTRUCT_BACKED_TYPES = [
   'odoo', 'wordpress', 'nextcloud', 'vllm', 'tabbyapi', 'radiance', 'openwebui', 'hermes', 'palworld',
-  'prometheus', 'traefik',
+  'prometheus', 'traefik', 'immich',
 ] as const;
 
 export interface AppImageDefaults {
@@ -490,6 +480,12 @@ export const NATIVE_APP_UI_DEFAULTS: Record<string, AppUiDefaults> = {
     hasDatabase: true,
     strategies: ['native'],
     pinned: 'Odoo 20.0',
+  },
+  immich: {
+    native: BLANK_IMAGE,
+    hasDatabase: false,
+    strategies: ['native'],
+    pinned: 'Immich v3.4.2',
   },
   wordpress: {
     helm: { webRepo: 'bitnamilegacy/wordpress', webTag: 'latest', dbRepo: 'bitnamilegacy/mariadb', dbTag: 'latest' },
@@ -576,7 +572,7 @@ export interface StoredAppSpec {
 }
 
 export const BUILT_IN_SPECS: AppSpec[] = [
-  JELLYFIN_SPEC, PLEX_SPEC, NAVIDROME_SPEC, KAVITA_SPEC, IMMICH_SPEC,
+  JELLYFIN_SPEC, PLEX_SPEC, NAVIDROME_SPEC, KAVITA_SPEC,
   HOMEASSISTANT_SPEC, PAPRA_SPEC, AUDIOBOOKSHELF_SPEC, MARIADB_SPEC, POSTGRES_SPEC,
   SEARXNG_SPEC, VERDACCIO_SPEC, CRAWL4AI_SPEC,
 ];

@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ChangesPanel from './ChangesPanel'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 import type { AgentChange } from '../api'
 
 const navigate = vi.fn(async () => undefined)
@@ -33,6 +34,12 @@ beforeEach(() => {
 })
 
 describe('proposed changes', () => {
+  it('says it could not read the proposed changes rather than showing nothing, and shows them once Try again reads them', async () => {
+    vi.mocked(listChanges).mockRejectedValueOnce(new Error('Request failed with status code 503'))
+    show()
+    await saysItCouldNotRead('proposed agent changes', 'Request failed with status code 503', () => screen.findByText('End failed on an empty reply.'))
+  })
+
   it('shows a prompt change as a diff with what the bench found, before and after', async () => {
     show()
 

@@ -269,7 +269,6 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'immich') {
         new ImmichNativeApp(this, "immich-native", {
           namespace: deploymentName,
-          ...webImage,
           ...(storageLibrary ? { libraryStorage: storageLibrary } : {}),
           ...vpnProps,
         });

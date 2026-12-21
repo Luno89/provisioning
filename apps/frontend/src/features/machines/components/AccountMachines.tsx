@@ -5,6 +5,8 @@ import { useCreateMyJoinCode, useDismissMachineJoin, useMyMachines, useMyMachine
 import { joinStatus } from '../lib/machine-joins'
 import { installShown, type InstallShown } from '../lib/koala-install'
 import { waitingSaid } from '../../infrastructure'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 function JoinRow({ join, onDismiss, dismissing }: { join: MachineJoinView; onDismiss: (id: string) => void; dismissing: boolean }) {
   const status = joinStatus(join, new Date())
@@ -90,6 +92,7 @@ export default function AccountMachines({ name, nameOk, hasKoala, onPlacing }: A
   const place = usePutKoalaOn()
   const dismissJoin = useDismissMachineJoin()
   useMyMachinesLive()
+  const unread = unreadOf({ machines: mine })
   const machines = mine.data?.machines ?? []
   const joins = mine.data?.joins ?? []
   const install = mine.data?.koala?.install
@@ -105,7 +108,7 @@ export default function AccountMachines({ name, nameOk, hasKoala, onPlacing }: A
 
   return (
     <div className="space-y-3" data-testid="account-machines">
-      {mine.isError && <p role="alert" className="text-xs text-rose-300">Your machines could not be read: {errorMessage(mine.error)}</p>}
+      {unread && <ReadFailed unread={unread} />}
       {joins.length > 0 && (
         <ul className="space-y-2">
           {joins.map((join) => <JoinRow key={join.id} join={join} onDismiss={(id) => dismissJoin.mutate(id)} dismissing={dismissJoin.isPending} />)}

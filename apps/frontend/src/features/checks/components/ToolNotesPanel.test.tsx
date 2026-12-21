@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ToolNotesPanel from './ToolNotesPanel'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 import type { NoteScope } from '../lib/tool-notes'
 
 vi.mock('../api', async () => {
@@ -27,6 +28,12 @@ beforeEach(() => {
 })
 
 describe('notes learned about a tool', () => {
+  it('says it could not read the tool notes with Try again, and shows them once it reads them', async () => {
+    vi.mocked(listToolNotes).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show({ tool: 'start_task' })
+    await saysItCouldNotRead('tool notes', 'Request failed with status code 500', () => screen.findByText('Held for you (1)'))
+  })
+
   it('shows the tool\'s own notes by where they stand, with what they were learned from and how their trial went', async () => {
     show({ tool: 'start_task' })
     expect(await screen.findByText('Held for you (1)')).toBeInTheDocument()

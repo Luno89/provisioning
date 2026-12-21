@@ -147,9 +147,14 @@ export class SignInFollowing {
     if (!dep) return;
     if (dep.appType === ODOO_PROJECT_APP) {
       if (!dep.gitappProjectId || !dep.ownerId) throw new Error(`${dep.name} is a project's app with no project or owner recorded, so sign-in cannot follow its address`);
-      if (!follows.signIn) throw new Error('this Koala holds no client of root, so it cannot sign anyone in to an app');
-      const outcome = await follows.releases.signInAgain(dep.ownerId, dep.gitappProjectId);
-      if ('waiting' in outcome) await follows.signIn.recordApplied(dep.id, { status: 'waiting', why: outcome.waiting });
+      const { signIn } = follows;
+      if (!signIn) throw new Error('this Koala holds no client of root, so it cannot sign anyone in to an app');
+      await signIn.recordApplied(dep.id, { status: 'running' });
+      const outcome = await follows.releases.signInAgain(dep.ownerId, dep.gitappProjectId).catch(async (err: unknown) => {
+        await signIn.recordApplied(dep.id, { status: 'failed', error: (err as Error).message });
+        throw err;
+      });
+      if ('waiting' in outcome) await signIn.recordApplied(dep.id, { status: 'waiting', why: outcome.waiting });
       return;
     }
     await follows.configs.syncConfig(deploymentId);

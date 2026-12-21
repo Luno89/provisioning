@@ -20,6 +20,10 @@
     "./logging-values": {
       "types": "./lib/logging-values.ts",
       "default": "./lib/logging-values.ts"
+    },
+    "./immich-images": {
+      "types": "./lib/immich-images.ts",
+      "default": "./lib/immich-images.ts"
     }
   },
   "license": "MPL-2.0",

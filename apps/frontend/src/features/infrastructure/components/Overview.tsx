@@ -2,6 +2,8 @@ import { useEffect } from 'react'
 import { SignalRow } from '../../engine'
 import { CheckCircle2, Hand, Loader2, XCircle } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { ago } from '../../projects'
 import { EpisodeList, FiringList, RuleList, Section, StateBadge } from '../../monitoring'
 import { useAlerts } from '../../monitoring'
@@ -27,7 +29,9 @@ function NeedsAttention() {
   const refresh = useRefreshInfrastructure()
 
   if (view.isPending) return <Section title="Needs attention"><div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading every cluster and what runs…</div></Section>
-  if (view.isError) return <Section title="Needs attention"><p className="text-[12px] text-rose-300">{errorMessage(view.error)}</p></Section>
+  const unread = unreadOf({ 'clusters and what runs': view })
+  if (unread) return <Section title="Needs attention"><ReadFailed unread={unread} /></Section>
+  if (!view.data) return null
 
   const { monitoring, workloads, unreadClusters, waiting, failures, runningProblem, dependencies, dependenciesUnread, egressBehind, memoryKeepingDown, signals = [], boundToWithdrawn, appLogouts } = view.data
   const notAnswering = dependencyLines(dependencies)
@@ -165,6 +169,7 @@ function NeedsAttention() {
 
 export function Overview({ focus }: { focus?: SectionId }) {
   const alerts = useAlerts()
+  const alertsUnread = unreadOf({ alerts })
   const loaded = Boolean(useInfrastructure().data)
 
   const settled = focus ? loaded : false
@@ -183,10 +188,10 @@ export function Overview({ focus }: { focus?: SectionId }) {
       <KoalaSection />
 
       <Section title="Alerts set">
-        {alerts.data ? <RuleList rules={alerts.data.rules} /> : <Loader2 size={12} className="animate-spin text-slate-500" />}
+        {alerts.data ? <RuleList rules={alerts.data.rules} /> : alertsUnread ? <ReadFailed unread={alertsUnread} /> : <Loader2 size={12} className="animate-spin text-slate-500" />}
       </Section>
       <Section title="Alert history">
-        {alerts.data ? <EpisodeList episodes={alerts.data.episodes} /> : <Loader2 size={12} className="animate-spin text-slate-500" />}
+        {alerts.data ? <EpisodeList episodes={alerts.data.episodes} /> : alertsUnread ? null : <Loader2 size={12} className="animate-spin text-slate-500" />}
       </Section>
     </div>
   )

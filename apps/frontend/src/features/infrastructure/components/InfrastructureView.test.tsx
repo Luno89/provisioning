@@ -40,6 +40,10 @@ vi.mock('../../engine/api/poisoning', async (orig) => ({
   dismissSignal: vi.fn(async () => ({})),
   retireFromSignal: vi.fn(async () => ({ retired: 2, signal: {} })),
 }))
+vi.mock('../../checks/api', async (orig) => ({
+  ...(await orig<typeof import('../../checks/api')>()),
+  getBench: vi.fn(async () => ({ settings: { enabled: false, idleMinutes: 15, fullEveryHours: 24 }, state: { benched: {} } })),
+}))
 vi.mock('../api/provisioning', async (orig) => ({
   ...(await orig<typeof provisioningApi>()),
   getProvisioning: vi.fn(async () => ({ setups: [{ id: 'provision-machine-koala~1', target: { kind: 'koala', clusterId: 'machine-koala' }, revision: 4, reason: 'revision', state: 'up', pieces: [], startedAt: '2026-11-18T10:00:00.000Z', endedAt: '2026-11-18T10:20:00.000Z' }], can: ['set-up-again'] })),
@@ -455,6 +459,29 @@ describe('the Infrastructure page', () => {
     const edge = screen.getAllByTestId('cluster-card')[1]!
     for (const label of ['CPU', 'Memory', 'Disk']) expect(within(edge).getByRole('meter', { name: label }).parentElement).toHaveTextContent(`${label}not measured`)
     expect(edge).not.toHaveTextContent('—')
+  })
+
+  it('says it could not read what needs attention and the clusters\' measurements, rather than that nothing is measured, and shows them once Try again reads them', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    show()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('Koala could not read its clusters and what runs: Request failed with status code 502')
+    for (const card of screen.getAllByTestId('cluster-card')) {
+      expect(within(card).queryByRole('meter')).toBeNull()
+      expect(card).not.toHaveTextContent('not measured')
+    }
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('list', { name: 'Needs attention' })).toBeInTheDocument()
+    expect(within(screen.getAllByTestId('cluster-card')[0]!).getAllByRole('meter')).toHaveLength(3)
+  })
+
+  it('says it could not read the alerts rather than reading them for ever, and shows them once Try again reads them', async () => {
+    vi.mocked(monitoringApi.getAlerts).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('Koala could not read its alerts: Request failed with status code 500')
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByText(/Koala could not read its alerts/)).toBeNull())
   })
 
   it('says a cluster\'s measurements are being read while they are, rather than showing them empty', async () => {

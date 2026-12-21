@@ -1,13 +1,13 @@
 import { createHash } from 'node:crypto';
 import { decryptValue, looksEncrypted, REVOKED_SAID, type AccessRevoked, type Claim, type Database, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
-import { accountWorkFor, admissionsFor, type AccountWork, type AppWithAccounts } from '../lib/app-accounts.js';
+import { accountWorkFor, admissionsFor, type AccountWork, type AppApiWork, type AppWithAccounts } from '../lib/app-accounts.js';
 import {
   backChannelPathOf, builtInSignInOf, renderSignInBundle, validateAppSignIn,
   type AfterReadyApiStep, type AppApi, type AppSignIn as AppSignInSpec, type SignInBundle, type SignInValues,
 } from '../../infrastructure/index.js';
 import { deploymentPublicHosts } from '../lib/edge-auth.js';
 import { OIDC_PATH } from '../lib/oidc.js';
-import type { AppAdmin, AppApiAdapter, AppHttp, AppPerson } from './app-apis.js';
+import type { AccountReach, AppAdmin, AppApiAdapter, AppHttp, AppPerson } from './app-apis.js';
 import type { AppOAuthClients } from './AppOAuthClients.js';
 
 export interface AppSignInDeps {
@@ -36,6 +36,12 @@ interface AppHeld extends AppWithAccounts {
   dep: DeploymentMetadata;
   spec: OidcSpec;
 }
+
+const ACCOUNT_REACH: Readonly<Record<AppApiWork, { method: 'endSessions' | 'disable' | 'removeForGood'; failed: string; doing: string }>> = {
+  'end-sessions': { method: 'endSessions', failed: 'sessions could not be ended', doing: 'end sessions' },
+  disable: { method: 'disable', failed: 'account could not be disabled', doing: 'disable an account' },
+  'remove-for-good': { method: 'removeForGood', failed: 'account could not be removed', doing: 'remove an account' },
+};
 
 export type ProjectSignInReady =
   | { secret: Record<string, unknown>; checksum: string; commands: readonly (readonly string[])[] }
@@ -245,25 +251,26 @@ export class AppSignIn {
     return apps;
   }
 
-  private async personOf(personId: string): Promise<AppPerson | undefined> {
+  private async personOf(personId: string): Promise<AppPerson> {
     const user = await this.deps.db.accounts.getUserById(personId);
-    return user ? { sub: user.id, email: user.email } : undefined;
+    return user ? { sub: user.id, email: user.email } : { sub: personId };
   }
 
   private async knownEmails(): Promise<string[]> {
     return (await this.deps.db.accounts.getUsers()).map((user) => user.email);
   }
 
-  private async work(app: AppHeld, work: AccountWork, run: AppRunners, person: AppPerson | undefined): Promise<void> {
+  private reachOf(app: AppHeld, api: AppApi, work: AppApiWork): AccountReach {
+    const reach = this.adapterOf(api)[ACCOUNT_REACH[work].method];
+    if (!reach) throw new Error(`${app.dep.name}'s sign-in says Koala can ${ACCOUNT_REACH[work].doing} through its API, yet Koala has no way to do that there`);
+    return reach;
+  }
+
+  private async work(app: AppHeld, work: AccountWork, run: AppRunners, person: AppPerson): Promise<void> {
     if ('command' in work) return run.exec(app.dep, work.container, work.command);
     if (!app.spec.api) throw new Error(`${app.dep.name}'s sign-in reaches accounts through its API, yet names none`);
-    if (!person) return;
-    const adapter = this.adapterOf(app.spec.api);
-    const http = await run.at(app.dep, app.spec.api);
-    const apiKey = this.apiKeyOf(app);
-    const known = await this.knownEmails();
-    if (work.api === 'disable') await adapter.disable(http, apiKey, person, known);
-    else await adapter.endSessions(http, apiKey, person, known);
+    const reach = this.reachOf(app, app.spec.api, work.api);
+    await reach(await run.at(app.dep, app.spec.api), this.apiKeyOf(app), person, await this.knownEmails());
   }
 
   async revoked(event: AccessRevoked, run: AppRunners): Promise<void> {
@@ -274,8 +281,8 @@ export class AppSignIn {
       const app = apps.find((entry) => entry.id === work.deploymentId)!;
       await this.work(app, work, run, person).catch(async (err: unknown) => {
         failed.push(`${app.dep.name}: ${(err as Error).message}`);
-        const who = person?.email ?? event.personId;
-        const what = 'command' in work ? 'account could not be reached' : work.api === 'disable' ? 'account could not be disabled' : 'sessions could not be ended';
+        const who = person.email ?? event.personId;
+        const what = 'command' in work ? 'account could not be reached' : ACCOUNT_REACH[work.api].failed;
         await this.recordApplied(app.id, { status: 'failed', error: `${who}'s ${what} in ${app.dep.name}: ${(err as Error).message}` });
       });
     }
@@ -290,12 +297,13 @@ export class AppSignIn {
     for (const admission of admissions) {
       const app = apps.find((entry) => entry.id === admission.deploymentId)!;
       try {
-        if (!who) throw new Error(`this Koala keeps no record of ${person.sub}, so it cannot tell which account in the app is theirs`);
         const role = app.spec.appRoles.values[admission.as];
         if (role === undefined || !app.spec.api) throw new Error(`the role "${admission.as}" is not one of ${app.dep.name}'s roles`);
-        await this.adapterOf(app.spec.api).admit(await at(app.dep, app.spec.api), this.apiKeyOf(app), who, await this.knownEmails(), role);
+        const admit = this.adapterOf(app.spec.api).admit;
+        if (!admit) throw new Error(`${app.dep.name}'s sign-in says Koala lets people back in through its API, yet Koala has no way to do that there`);
+        await admit(await at(app.dep, app.spec.api), this.apiKeyOf(app), who, await this.knownEmails(), role);
       } catch (err) {
-        await this.recordApplied(app.id, { status: 'failed', error: `${who?.email ?? person.sub} could not be let back into ${app.dep.name}: ${(err as Error).message}` });
+        await this.recordApplied(app.id, { status: 'failed', error: `${who.email ?? person.sub} could not be let back into ${app.dep.name}: ${(err as Error).message}` });
       }
     }
   }

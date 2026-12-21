@@ -47,11 +47,11 @@ describe('reaching an app\'s own API on its cluster', () => {
   it('asks the cluster proxy for the app\'s Service in its namespace and sends each call there', async () => {
     const asked: unknown[][] = [];
     const sent: string[] = [];
-    const proxy = { serviceUrl: async (...args: unknown[]) => { asked.push(args); return 'http://10.43.0.7:80/'; } };
+    const proxy = { serviceUrl: async (...args: unknown[]) => { asked.push(args); return 'http://10.43.0.7:2283/'; } };
     const send = (async (url: string | URL | Request) => { sent.push(String(url)); return new Response('{}'); }) as typeof fetch;
-    const http = await appServiceHttp(proxy, send)('c1', 'books-ab12', { adapter: 'audiobookshelf', service: 'audiobookshelf', port: 80 });
-    expect((await http('/api/users')).ok).toBe(true);
-    expect(asked).toEqual([['c1', 'app-api:books-ab12/audiobookshelf', { service: 'audiobookshelf', namespace: 'books-ab12', remotePort: 80 }]]);
-    expect(sent).toEqual(['http://10.43.0.7:80/api/users']);
+    const http = await appServiceHttp(proxy, send)('c1', 'photos-ab12', { adapter: 'immich', service: 'immich', port: 2283 });
+    expect((await http('/api/server/ping')).ok).toBe(true);
+    expect(asked).toEqual([['c1', 'app-api:photos-ab12/immich', { service: 'immich', namespace: 'photos-ab12', remotePort: 2283 }]]);
+    expect(sent).toEqual(['http://10.43.0.7:2283/api/server/ping']);
   });
 });

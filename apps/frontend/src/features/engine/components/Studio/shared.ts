@@ -40,6 +40,7 @@ import {
 
 import { errorMessage } from '../../../../api/client'
 import { useDebounce } from '../../../../shared/lib/use-debounce'
+import { unreadOf } from '../../../../shared/lib/unread'
 
 export { errorMessage }
 
@@ -154,7 +155,7 @@ export function useEgressGrants(agent: string) {
   const qc = useQueryClient()
   const grants = useQuery({ queryKey: egressKeys.grants(agent), queryFn: () => listEgressGrants(agent), enabled: Boolean(agent) })
   const revoke = useMutation({ mutationFn: (id: string) => revokeEgress(id), onSuccess: () => { void qc.invalidateQueries({ queryKey: egressKeys.all }) } })
-  return { grants: grants.data ?? [], revoke: (id: string) => revoke.mutate(id), busy: revoke.isPending }
+  return { grants: grants.data ?? [], unread: unreadOf({ 'hosts it may reach': grants }), revoke: (id: string) => revoke.mutate(id), busy: revoke.isPending }
 }
 
 export function useMcpCatalogue(options: { polling?: boolean } = {}) {

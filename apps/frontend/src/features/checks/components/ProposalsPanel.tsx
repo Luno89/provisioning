@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { acceptProposal, type ScenarioProposal } from '../api'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import ScenarioEditor from './ScenarioEditor'
 import { panelClass, primaryButton, quietButton, useDecideProposal, useProposals } from '../shared'
 
@@ -20,6 +22,8 @@ export default function ProposalsPanel({ agents, procedures, agent }: { agents: 
   const [editing, setEditing] = useState<ScenarioProposal>()
   const waiting = (proposals.data ?? []).filter((proposal) => proposal.status === 'proposed' && (!agent || proposal.scenario.agent === agent))
   const error = accept.error ?? dismiss.error
+  const unread = unreadOf({ 'proposed checks': proposals })
+  if (unread) return <section className={panelClass}><ReadFailed unread={unread} /></section>
   if (waiting.length === 0) return null
 
   return (

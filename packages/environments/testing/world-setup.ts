@@ -50,9 +50,9 @@ export async function startWorld(options: WorldOptions): Promise<() => Promise<v
   const key = runFolder(run);
   const up = worldsUp().get(key);
   const base: Step<WorldContext>[] = up ? [] : [
+    ...(sweep ? [leftoversStep(run, { ...leftovers, alsoIn: [diskRoot] })] : []),
     runFolderStep(run, 'run-folder', runFolder(disk)),
     runFolderStep(disk, 'run-disk-folder'),
-    ...(sweep ? [leftoversStep(run, { ...leftovers, alsoIn: [diskRoot] })] : []),
     await roomStep({ id: 'room', for: 'a test run', path: outer, needs: RUN_NEEDS }),
   ];
   const steps = [...base, ...own];

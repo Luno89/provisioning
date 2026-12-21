@@ -3,7 +3,7 @@ import { useNavigate, useParams } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { BookOpen, Bot, FolderTree, GitBranch, KeyRound, Network, Rocket } from 'lucide-react';
 import { listTreeTypes, groveKeys } from '../../api/grove.js';
-import { errorMessage } from '../../../../api/client.js';
+import { unreadOf } from '../../../../shared/lib/unread.js';
 import { Explorer, FileHeader, type ExplorerGroup } from '../../../engine';
 import { groupTreeTypes } from '../../../engine';
 import { TreeTypeEditor, type TreeTypeSection } from './TreeTypeEditor.js';
@@ -25,7 +25,8 @@ export function TreeTypes() {
   const { typeId, part } = useParams({ strict: false }) as { typeId?: string; part?: string };
   const navigate = useNavigate();
   const [creating, setCreating] = useState<string>();
-  const { data: types = [], isLoading, isError, error } = useQuery<TreeType[]>({ queryKey: groveKeys.treeTypes(), queryFn: listTreeTypes });
+  const typesRead = useQuery<TreeType[]>({ queryKey: groveKeys.treeTypes(), queryFn: listTreeTypes });
+  const types = typesRead.data ?? [];
 
   const type = types.find((one) => one.id === typeId);
   const section: TreeTypeSection | undefined = part === undefined ? (typeId ? 'overview' : undefined) : isSection(part) ? part : undefined;
@@ -59,8 +60,8 @@ export function TreeTypes() {
       path={path}
       onNew={(label) => setCreating(label)}
       newPlaceholder="New tree type's name, then Enter"
-      loading={isLoading}
-      error={isError ? errorMessage(error) : undefined}
+      loading={typesRead.isLoading}
+      unread={unreadOf({ 'tree types': typesRead })}
     >
       {creating !== undefined ? (
         <TreeTypeEditor
@@ -75,7 +76,7 @@ export function TreeTypes() {
           <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><GitBranch size={20} className="text-[var(--leaf)]" /> Tree Types</h1>
           <p>What a project of a given type starts from: its language, what done means, starter files and the services it binds to. The ones on the left are grouped by what they make — something that runs, or a document or artefact.</p>
         </div>
-      ) : isLoading ? null : !type ? (
+      ) : !typesRead.data ? null : !type ? (
         <p className="text-sm text-slate-400">There is no tree type called “{typeId}”.</p>
       ) : !section ? (
         <p className="text-sm text-slate-400">{type.label} has no part called “{part}”.</p>

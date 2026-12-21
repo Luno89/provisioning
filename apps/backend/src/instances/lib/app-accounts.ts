@@ -9,7 +9,7 @@ export interface AppWithAccounts {
   accounts: AppAccounts;
 }
 
-export type AppApiWork = 'end-sessions' | 'disable';
+export type AppApiWork = 'end-sessions' | 'disable' | 'remove-for-good';
 
 export type AccountWork =
   | { deploymentId: string; container: string; command: string[] }
@@ -27,12 +27,17 @@ const disabling = (app: AppWithAccounts, personId: string): AccountWork[] =>
     ? ending(app, personId)
     : [...run(app, app.accounts.disable, 'disable', personId), ...ending(app, personId)];
 
+const removing = (app: AppWithAccounts, personId: string): AccountWork[] =>
+  app.accounts.removeForGood === 'api' && app.ownerId !== personId
+    ? [{ deploymentId: app.id, api: 'remove-for-good', personId }]
+    : disabling(app, personId);
+
 export function accountWorkFor(event: AccessRevoked, apps: readonly AppWithAccounts[]): AccountWork[] {
   switch (event.because) {
     case 'removed-from-project':
       return apps.filter((app) => app.gitappProjectId === event.projectId && app.ownerId !== event.personId).flatMap((app) => disabling(app, event.personId));
     case 'account-removed':
-      return apps.flatMap((app) => disabling(app, event.personId));
+      return apps.flatMap((app) => removing(app, event.personId));
     case 'signed-out-everywhere':
     case 'password-or-2fa':
       return apps.flatMap((app) => ending(app, event.personId));

@@ -22,7 +22,7 @@ import type { InfrastructureStore } from './infrastructure/index.js';
 import { ProvisionPieceActivity, recordedLines, type GpuReports, type ProvisionLines, type ProvisionPieceRun, type ProvisionPlace } from './activities/ProvisionPieceActivity.js';
 import { type ClusterWorkerSettings, createWorkerLogger, clusterWorkerSettingsFrom, isOff, telemetrySettings } from './platform/index.js';
 import { hostname } from 'node:os';
-import { appServiceHttp, clusterAccessFrom, InfisicalService, sharedClusterProxy,InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ownClusterAnswers, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
+import { appServiceHttp, clusterAccessFrom, InfisicalService, sharedClusterProxy, InfrastructureService, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, ownClusterAnswers, ProvisionAsks, SetUpPieces, StateLocks, terraformPlacesFor, type Provisioner } from './infrastructure/index.js';
 import { nodeRunner } from './platform/index.js';
 import { GiteaService, ProjectRepoService } from './projects/index.js';
 import { instanceRootClientFor, workerAppSignIn } from './instances/wiring/sign-in.js';

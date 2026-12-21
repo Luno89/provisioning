@@ -9,7 +9,9 @@ import { Coverage } from '../../../checks'
 import { ToolNotesPanel } from '../../../checks'
 import { describeNotes, notesIn } from '../../../checks'
 import { useLevel2Runs, useScenarios, useToolNotes } from '../../../checks'
-import { errorMessage, useAgents, useProcedureList } from './shared'
+import { useAgents, useProcedureList } from './shared'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { DEPENDENCIES_SAY, TOOL_FILES, toolItem, useToolbox } from './toolbox'
 import { blankTool } from './tool-forms'
 import { checksSummary, describeChecks } from '../../../checks'
@@ -52,13 +54,13 @@ export default function ToolExplorer() {
       onNew={start}
       newPlaceholder="New tool's name, then Enter"
       loading={toolbox.loading}
-      error={toolbox.error ? errorMessage(toolbox.error) : undefined}
+      unread={toolbox.unread}
     >
       {fresh ? (
         <ToolEditor key={fresh.name} tool={fresh} onClose={() => { setFresh(undefined); void navigate({ to: '/studio/tools/$name', params: { name: fresh.name } }) }} />
       ) : !name ? (
         <ToolboxLanding />
-      ) : tools.isPending ? null : !tool ? (
+      ) : !tools.data ? null : !tool ? (
         <p className="text-sm text-slate-400">There is no tool called “{name}”.</p>
       ) : !file ? (
         <p className="text-sm text-slate-400">{tool.name} has no part called “{part}”.</p>
@@ -79,10 +81,12 @@ function ToolFileView({ tool, file }: { tool: EngineTool; file: ToolFile }) {
   const slugs = (agents.data ?? []).map((one) => one.slug)
   const procedureIds = (procedures.data?.procedures ?? []).map((one) => one.id)
   const entry = FILES.find((one) => one.id === file)
+  const unread = unreadOf({ agents, procedures, checks: scenarios, 'check runs': runs, 'tool notes': notes })
 
   if (file === 'overview') {
     return (
       <div className="space-y-6">
+        {unread && <ReadFailed unread={unread} />}
         <header className="space-y-1">
           <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-slate-100">
             <span className="font-mono">{tool.name}</span>
@@ -120,6 +124,7 @@ function ToolFileView({ tool, file }: { tool: EngineTool; file: ToolFile }) {
   return (
     <div>
       <FileHeader title={entry?.title ?? file} says={entry?.says} />
+      {unread && file === 'checks' && <ReadFailed unread={unread} />}
       {file === 'definition' && <ToolEditor key={`${tool.name}-${tool.mine}`} tool={tool} onDeleted={() => void navigate({ to: '/studio/tools' })} />}
       {file === 'checks' && <CheckList scope={{ tool: tool.name }} agents={tool.grantedTo.length > 0 ? tool.grantedTo : slugs} procedures={procedureIds} />}
       {file === 'coverage' && <Coverage scope={{ tool: tool.name }} />}

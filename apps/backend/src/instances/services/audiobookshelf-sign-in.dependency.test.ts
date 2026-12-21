@@ -1,16 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { portToHandOn } from '@koala/engine-core/testing/ports';
-import { localCommands, untilFound, waiting } from '@koala/provision';
-import { containerProvider, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
-import { decryptValue, looksEncrypted, type Claim, type DeploymentMetadata } from '../../platform/index.js';
-import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { decryptValue, looksEncrypted, type Claim, type Database } from '../../platform/index.js';
 import { AUDIOBOOKSHELF_SPEC } from '../../infrastructure/lib/app-spec.js';
 import { BUILT_IN_APP_SIGN_IN } from '../../infrastructure/index.js';
-import { rootOnLoopback, type RootOnLoopback } from '../testing/root-on-loopback.js';
+import { appBehindRoot, appContainers } from '../testing/app-through-root.js';
+import type { RootOnLoopback } from '../testing/root-on-loopback.js';
 import { cookieOf, remember, type Jar } from '../testing/through-root.js';
-import { APP_APIS, type AppHttp } from './app-apis.js';
-import { AppSignIn } from './AppSignIn.js';
+import type { AppHttp } from './app-apis.js';
+import type { AppSignIn } from './AppSignIn.js';
 
 const INSTANCE = 'inst-books';
 const OWNER = { id: 'owner-books', email: 'owner@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: '2026-12-20T00:00:00.000Z' };
@@ -19,13 +17,11 @@ const STRANGER = { ...OWNER, id: 'stranger-books', email: 'sam@example.com' };
 const DEPLOYMENT = 'dep-books';
 const REDIRECTS = (BUILT_IN_APP_SIGN_IN.audiobookshelf as { oidc: { redirectPaths: readonly string[] } }).oidc.redirectPaths;
 
-const ctx: ContainerContext = { commands: localCommands(process.env) };
-const quiet = { line: () => undefined };
 let signingIn = OWNER.id;
 let root: RootOnLoopback | undefined;
-let books: ContainerProvider | undefined;
+const books = appContainers('books');
 let booksAt = '';
-let rootDb!: ReturnType<typeof memoryDatabase>;
+let rootDb!: Database;
 let appSignIn!: AppSignIn;
 
 const atBooks: AppHttp = (path, init) => fetch(`${booksAt}${path}`, init);
@@ -99,58 +95,22 @@ const landedAs = async (who: string): Promise<{ landed: Landed; person: BooksPer
 beforeAll(async () => {
   const booksPort = await portToHandOn();
   booksAt = `http://books.localhost:${booksPort}`;
-  rootDb = memoryDatabase();
-  for (const person of [OWNER, LISTENER, STRANGER]) await rootDb.accounts.saveUser(person);
-
-  root = await rootOnLoopback(rootDb, 'audiobookshelf-dependency-proof-cookie-key', () => signingIn);
-  const { rp, rootUrl, issuer, dataKey } = root;
-
-  const dep: DeploymentMetadata = {
-    id: DEPLOYMENT, name: 'books', clusterId: 'c1', ownerId: OWNER.id, strategy: 'native', appType: 'audiobookshelf', status: 'running',
-    isExposedLocally: true, localExposureUrl: booksAt,
-  };
-  await rootDb.infrastructure.saveDeployment(dep);
-  const redirectsOf = (hosts: readonly string[]) => hosts.flatMap((host) => REDIRECTS.map((path) => `${host.replace(/\/+$/, '')}${path}`));
-  appSignIn = new AppSignIn({
-    db: rootDb,
-    rootUrl,
-    dataKey,
-    apis: APP_APIS,
-    clients: {
-      create: async (input) => {
-        if (input.kind !== 'app-sso') throw new Error('Audiobookshelf signs people in, so its client is an app-sso one');
-        const created = await rp.createAppClient({ instanceId: INSTANCE, ownerId: OWNER.id, deploymentId: input.deploymentId, kind: 'app-sso', name: input.name, appType: input.appType, authMethod: 'client_secret_basic', redirectUris: redirectsOf(input.hosts) });
-        return { ...created, issuer, tokenEndpoint: `${issuer}/token` };
-      },
-      updateHosts: async (clientId, hosts, about) => {
-        const updated = await rp.updateAppSignInClient(INSTANCE, clientId, { redirectUris: redirectsOf(hosts), projectId: about.projectId, backchannelLogoutUri: undefined });
-        if (!updated) throw new Error('the Audiobookshelf client is gone');
-        return updated;
-      },
-      revokeForDeployment: async (deploymentId) => { await rp.revokeDeploymentAppClients(INSTANCE, deploymentId); },
+  ({ db: rootDb, root, appSignIn } = await appBehindRoot({
+    instanceId: INSTANCE, ownerId: OWNER.id, app: 'Audiobookshelf', redirectPaths: REDIRECTS,
+    cookieKey: 'audiobookshelf-dependency-proof-cookie-key', people: [OWNER, LISTENER, STRANGER], signingIn: () => signingIn,
+    deployment: {
+      id: DEPLOYMENT, name: 'books', clusterId: 'c1', ownerId: OWNER.id, strategy: 'native', appType: 'audiobookshelf', status: 'running',
+      isExposedLocally: true, localExposureUrl: booksAt,
     },
-  });
+  }));
 
-  books = containerProvider({
-    name: `koala-books-${randomUUID().slice(0, 8)}`,
-    image: AUDIOBOOKSHELF_SPEC.image,
-    run: [...throwawayLabel(), '--network', 'host', '-e', `PORT=${booksPort}`, '-e', 'HOST=127.0.0.1'],
-    publish: [],
-  });
-  await books.start(ctx, quiet);
-  await untilFound('Audiobookshelf answering', async () => {
-    const answered = await fetch(`${booksAt}/healthcheck`).catch((err: Error & { cause?: { code?: string } }) => {
-      if (err.cause?.code === 'ECONNREFUSED') return undefined;
-      throw err;
-    });
-    if (!answered) return waiting('Audiobookshelf is not listening yet');
-    return answered.ok ? true : waiting(`its health check answered ${answered.status}`);
-  }, () => books!.ended(ctx, quiet));
+  await books.started('server', AUDIOBOOKSHELF_SPEC.image, ['-e', `PORT=${booksPort}`, '-e', 'HOST=127.0.0.1']);
+  await books.untilAnswering('Audiobookshelf', `${booksAt}/healthcheck`);
   await setUp();
 });
 
 afterAll(async () => {
-  if (books?.remove) await books.remove(ctx, quiet);
+  await books.removed();
   if (root) await root.close();
 });
 
@@ -221,6 +181,23 @@ describe('the pinned Audiobookshelf, signed in to through a real root by its own
     expect(await me(held.landed)).toBe(401);
     await appSignIn.admitted({ sub: OWNER.id, claims: claimsOf() }, reachBooks.at);
     expect((await landedAs(OWNER.id)).person).toMatchObject({ id: held.person.id, type: 'admin' });
+  });
+
+  it('deletes someone\'s account there, their open session with it, once their account is removed for good, and keeps the owner\'s', async () => {
+    const leaver = { ...OWNER, id: 'leaver-books', email: 'liv@example.com' };
+    await rootDb.accounts.saveUser(leaver);
+    await share(leaver.id, leaver.email, 'user');
+    const held = await landedAs(leaver.id);
+
+    await appSignIn.revoked({ personId: leaver.id, because: 'account-removed', at: new Date().toISOString() }, reachBooks);
+    expect(await me(held.landed)).toBe(401);
+    expect(await refreshed(held.landed)).toBe(401);
+    expect((await accounts()).map((one) => one.username)).not.toContain(leaver.email);
+
+    const owner = await landedAs(OWNER.id);
+    await appSignIn.revoked({ personId: OWNER.id, because: 'account-removed', at: new Date().toISOString() }, reachBooks);
+    expect((await accounts()).find((one) => one.username === OWNER.email)).toMatchObject({ id: owner.person.id });
+    await appSignIn.admitted({ sub: OWNER.id, claims: claimsOf() }, reachBooks.at);
   });
 
   it('says on the app\'s page that it could not end the sessions of someone whose email changed at root, since Audiobookshelf shows no account\'s subject, rather than ending nothing quietly', async () => {

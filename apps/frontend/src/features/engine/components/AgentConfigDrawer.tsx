@@ -6,6 +6,8 @@ import { listModels, providerKeys, type ModelProvider } from '../../models';
 import { modelOptionLabel } from '../../models';
 import { useMachineChoiceLabel } from '../../machines';
 import { useShellStore } from '../../platform';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
 /**
  * Drawer that picks which engine agent answers in a normal (non-branch) conversation, and shows
@@ -40,17 +42,21 @@ export function AgentConfigDrawer({
     queryFn: listAgents,
     enabled: isOpen,
   });
-  const { data: models = [] } = useQuery<ModelProvider[]>({
+  const modelsRead = useQuery<ModelProvider[]>({
     queryKey: providerKeys.list(),
     queryFn: listModels,
     enabled: isOpen,
   });
+  const models = modelsRead.data ?? [];
+  const modelsUnread = unreadOf({ models: modelsRead });
 
   const currentAgent =
     agents.find((a) => a.slug === draftSlug)
     ?? agents.find((a) => a.slug === selectedAgentSlug);
 
-  const agentMachine = useMachineChoiceLabel(currentAgent?.model?.endpointId);
+  const onMachine = useMachineChoiceLabel(currentAgent?.model?.endpointId);
+  const agentMachine = onMachine.label;
+  const machinesUnread = onMachine.unread;
   const agentModel = currentAgent?.model?.endpointId
     ? models.find((m) => m.id === currentAgent.model?.endpointId)
     : undefined;
@@ -190,6 +196,10 @@ export function AgentConfigDrawer({
                     <span className="text-slate-400">Model</span>{' '}
                     {agentMachine
                       ? <span className="font-mono text-amber-200">{agentMachine}</span>
+                      : machinesUnread
+                      ? <ReadFailed unread={machinesUnread} className="inline-flex" />
+                      : modelsUnread && currentAgent.model?.endpointId
+                      ? <ReadFailed unread={modelsUnread} className="inline-flex" />
                       : agentModel
                       ? <span className="font-mono text-slate-200">{modelOptionLabel(agentModel)}</span>
                       : <span className="text-slate-400">follows this conversation's model pick</span>}

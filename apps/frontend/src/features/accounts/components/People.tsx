@@ -1,5 +1,7 @@
 import { useState } from 'react'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import type { PersonEntry } from '../types'
 import { goesWith, instanceLine } from '../lib/person-instance'
 import { EmailConfirm, RemovalBlockers } from './RemovalConfirm'
@@ -11,9 +13,11 @@ function RemovePerson({ person, onClose }: { person: PersonEntry; onClose: () =>
   const preview = usePersonRemoval(person.id, true)
   const remove = useRemovePerson()
   const blockers = preview.data?.blockers.length ? preview.data.blockers : refusalBlockers(remove.error)
+  const unread = unreadOf({ [`removal of ${person.email}`]: preview })
 
   return (
     <div className="mt-3 space-y-3" data-testid={`remove-${person.id}`}>
+      {unread && <ReadFailed unread={unread} />}
       {blockers.length > 0 && <RemovalBlockers blockers={blockers} />}
       {preview.data && blockers.length === 0 && (
         <>
@@ -36,12 +40,13 @@ export function People() {
   const people = usePeople()
   const [removing, setRemoving] = useState<string | null>(null)
   const retry = useRemovePerson()
+  const unread = unreadOf({ people })
 
   return (
     <div className={dangerPanel}>
       <h4 className="text-lg font-bold text-white mb-1">People</h4>
       <p className="text-xs text-slate-400 mb-4">Everyone with an account here. Removing an account deletes everything it owns.</p>
-      {people.isError && <div className="text-sm text-red-300">{errorMessage(people.error)}</div>}
+      {unread && <ReadFailed unread={unread} className="mb-4" />}
       <div className="space-y-2">
         {(people.data ?? []).map((person) => (
           <div key={person.id} className="bg-slate-900/40 p-4 rounded-2xl border border-white/5">

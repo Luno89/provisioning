@@ -258,6 +258,11 @@ export class People {
     return { ok: true, value: memberView(share) };
   }
 
+  async appShared(instanceId: string, projectId: string): Promise<void> {
+    const shares = await this.deps.store.shares({ instanceId, to: projectThing(projectId) });
+    this.deps.changed({ instanceId, projectId, people: shares.map((share) => share.personId) });
+  }
+
   async remove(instanceId: string, to: SharedThing, personId: string): Promise<PeopleOutcome<Record<string, never>>> {
     const share = await this.deps.store.removeShare({ instanceId, to, personId });
     if (!share) return { ok: false, status: 404, error: NOT_HELD[to.kind].owner };

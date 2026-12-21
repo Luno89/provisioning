@@ -80,14 +80,14 @@ describe('AppSignInActivities', () => {
     const access = mock<ClusterAccess>();
     const reached = async () => new Response('{}');
     const appHttp = vi.fn().mockResolvedValue(reached);
-    const api = { adapter: 'audiobookshelf', service: 'audiobookshelf', port: 80 };
+    const api = { adapter: 'immich', service: 'immich', port: 2283 };
     const signIn = mock<AppSignInService>();
     signIn.applyAfterReady.mockImplementation(async (_id, _b, run) => {
       expect(await run.at(api)).toBe(reached);
     });
-    const throughApi: SignInBundle = { ...bundle, afterReady: [{ kind: 'api', api, given: { issuer: 'https://root.example/oidc', clientId: 'c', clientSecret: 's', roleClaim: 'groups' } }] };
-    await ApplyAppSignInActivity({ deploymentRecordId: 'dep-1', namespace: 'books', clusterId: 'c1', reach, bundle: throughApi }, { access, appHttp }, signIn);
-    expect(appHttp).toHaveBeenCalledWith(reach, 'books', api);
+    const throughApi: SignInBundle = { ...bundle, afterReady: [{ kind: 'api', api, given: { issuer: 'https://root.example/oidc', clientId: 'c', clientSecret: 's', roleClaim: 'immich_role' } }] };
+    await ApplyAppSignInActivity({ deploymentRecordId: 'dep-1', namespace: 'photos', clusterId: 'c1', reach, bundle: throughApi }, { access, appHttp }, signIn);
+    expect(appHttp).toHaveBeenCalledWith(reach, 'photos', api);
     expect(access.kubectl).not.toHaveBeenCalled();
     expect(signIn.recordApplied.mock.calls).toEqual([['dep-1', { status: 'running' }], ['dep-1', { status: 'applied' }]]);
   });

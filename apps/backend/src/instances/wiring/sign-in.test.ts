@@ -40,14 +40,20 @@ describe('sign-in following an app to its new address', () => {
   const shop = { id: 'dep-shop', name: 'shop', appType: 'odoo', clusterId: 'machine-desk', ownerId: 'u1', strategy: 'native', status: 'running' } as DeploymentMetadata;
   const project = { ...shop, id: 'dep-p', name: 'acme', appType: 'odoo-project', gitappProjectId: 'p1' } as DeploymentMetadata;
 
-  const following = (outcome: { started: true } | { waiting: string } = { started: true }, signIn = true) => {
+  const following = (outcome: { started: true } | { waiting: string } | Error = { started: true }, signIn = true) => {
     const done: string[] = [];
     const recorded: unknown[] = [];
     const follows = new SignInFollowing();
     follows.followWith({
       deployments: { getDeployments: async () => [shop, project, { ...shop, id: 'dep-lost', name: 'lost', appType: 'odoo-project' }] },
       signIn: signIn ? { recordApplied: async (id, state) => { recorded.push([id, state]); } } : undefined,
-      releases: { signInAgain: async (ownerId, projectId) => { done.push(`sign in again ${ownerId} ${projectId}`); return outcome; } },
+      releases: {
+        signInAgain: async (ownerId, projectId) => {
+          done.push(`sign in again ${ownerId} ${projectId}`);
+          if (outcome instanceof Error) throw outcome;
+          return outcome;
+        },
+      },
       configs: { syncConfig: async (id) => { done.push(`sync ${id}`); } },
     });
     return { follows, done, recorded };
@@ -59,14 +65,36 @@ describe('sign-in following an app to its new address', () => {
     expect(done).toEqual(['sync dep-shop']);
   });
 
-  it('has a project\'s Odoo released with its sign-in again, and shows on its page when that waits', async () => {
+  it('has a project\'s Odoo released with its sign-in again, shows it being set up from then on, and shows on its page when that waits', async () => {
     const started = following();
     await started.follows.changed('dep-p');
     expect(started.done).toEqual(['sign in again u1 p1']);
-    expect(started.recorded).toEqual([]);
+    expect(started.recorded).toEqual([['dep-p', { status: 'running' }]]);
     const waiting = following({ waiting: 'a release of acme is running' });
     await waiting.follows.changed('dep-p');
-    expect(waiting.recorded).toEqual([['dep-p', { status: 'waiting', why: 'a release of acme is running' }]]);
+    expect(waiting.recorded).toEqual([['dep-p', { status: 'running' }], ['dep-p', { status: 'waiting', why: 'a release of acme is running' }]]);
+  });
+
+  it('shows a project\'s Odoo being set up before its run starts, so a run that ends at once is never shown as still setting up', async () => {
+    const recorded: string[] = [];
+    const follows = new SignInFollowing();
+    follows.followWith({
+      deployments: { getDeployments: async () => [project] },
+      signIn: { recordApplied: async (_id, state) => { recorded.push(state.status); } },
+      releases: { signInAgain: async () => { recorded.push('the run applied it'); return { started: true }; } },
+      configs: { syncConfig: async () => undefined },
+    });
+    await follows.changed('dep-p');
+    expect(recorded).toEqual(['running', 'the run applied it']);
+  });
+
+  it('shows on a project\'s Odoo why its sign-in could not be started, and says so to whoever asked', async () => {
+    const refused = following(new Error('the project\'s cluster is gone, so sign-in cannot follow its address'));
+    await expect(refused.follows.changed('dep-p')).rejects.toThrow('the project\'s cluster is gone, so sign-in cannot follow its address');
+    expect(refused.recorded).toEqual([
+      ['dep-p', { status: 'running' }],
+      ['dep-p', { status: 'failed', error: 'the project\'s cluster is gone, so sign-in cannot follow its address' }],
+    ]);
   });
 
   it('does nothing for an app that is gone', async () => {

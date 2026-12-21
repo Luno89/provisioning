@@ -1,5 +1,6 @@
 import { RefreshCw } from 'lucide-react'
-import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { useToolCallParsers, type ToolCallParserScope } from '../../models'
 import type { ToolCalling } from '../lib/vllm-tool-calling'
 
@@ -21,6 +22,7 @@ export function VllmToolCalling({
   const parsers = useToolCallParsers(scope)
   const choices = ('availableParsers' in calling && calling.availableParsers ? calling.availableParsers : undefined) ?? parsers.data ?? []
   const fromModel = 'fromModel' in calling ? calling.fromModel : undefined
+  const parsersUnread = unreadOf({ 'tool call parsers': parsers })
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
@@ -53,9 +55,7 @@ export function VllmToolCalling({
               Parser: {calling.parser} — {calling.sourceLabel}{!picked && calling.cached ? ' (cached)' : ''}
             </p>
           )}
-          {parsers.isError && (
-            <p role="alert" className="text-[11px] text-amber-400/90 mt-2">Koala could not list the tool call parsers it knows: {errorMessage(parsers.error)}</p>
-          )}
+          {parsersUnread && <ReadFailed unread={parsersUnread} className="mt-2" />}
           {'problem' in calling && <p role="alert" className="text-[11px] text-amber-400/90 mt-2">{calling.problem}</p>}
           {'waiting' in calling && <p className="text-[11px] text-slate-400 mt-2">{calling.waiting}</p>}
         </div>
