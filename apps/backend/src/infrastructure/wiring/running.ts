@@ -1,5 +1,5 @@
 import {
-  type Database, type RoleConfig, ownedQuery, getTemporalClient, type MetricsService,
+  type Database, ownedQuery, getTemporalClient, type MetricsService,
 } from '../../platform/index.js';
 import { DEFAULT_BENCH_SETTINGS, type Level2Service, type BenchService } from '../../checks/index.js';
 import type { RunningRecords, RunningWorkflow } from '../lib/running.js';
@@ -51,7 +51,6 @@ export function workFailuresFor(deps: WorkFailuresDeps): WorkFailureService {
 export interface RunningWiringDeps {
   tenant: Mounts;
   db: Database;
-  role: RoleConfig;
   temporalBridge: TemporalBridge;
   monitoring: MonitoringService;
   workFailures: WorkFailureService;

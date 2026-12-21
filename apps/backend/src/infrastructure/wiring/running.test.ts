@@ -1,7 +1,7 @@
 import type { Router } from 'express';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
-import type { ClusterMetadata, DeploymentMetadata, RoleConfig } from '../../platform/index.js';
+import type { ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { MonitoringService } from '../../monitoring/index.js';
@@ -33,7 +33,6 @@ describe('the infrastructure page as the running wiring mounts it', () => {
     wireRunning({
       tenant: { use: (path, router) => mounted.set(path, router) },
       db,
-      role: { role: 'instance' } as RoleConfig,
       temporalBridge: mock<TemporalBridge>(),
       monitoring,
       workFailures: mock<WorkFailureService>(),

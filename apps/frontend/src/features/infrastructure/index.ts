@@ -4,6 +4,8 @@ export { credentialKeys, deleteLlmCredentials, listLlmProviders, listProviders, 
 export type { LlmProviderField, LlmProviderFieldKey, LlmProviderStatus } from './api/credentials'
 export { deployApp, deploymentKeys, destroyResource, listDeployments } from './api/deployments'
 export { allowEgress, dismissEgress, egressKeys, listEgressGrants, listEgressRequests, revokeEgress } from './api/egress'
+export { infrastructureKeys } from './api/infrastructure'
+export { runningKeys } from './api/running'
 export { default as AppDashboard } from './components/AppDashboard/index'
 export { default as AppDeployWizard } from './components/AppDeployWizard/index'
 export { default as CloudAccounts } from './components/CloudAccounts'

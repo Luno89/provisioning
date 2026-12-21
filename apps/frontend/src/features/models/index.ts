@@ -1,4 +1,4 @@
-export { EMPTY_TAG_PAGE, MODEL_TRAFFIC_POLL_MS, TAG_SORTS, TAG_SORT_LABELS, getModelTraffic, listModels, modelTrafficKeys, providerKeys, useDefaultModel, useHfBranches, useHfModelSize, useImageTags, useModelSearch, useRadFiles, useTabbyImageTags, useToolCallParserPick, useToolCallParsers } from './api'
+export { defaultModelKeys, EMPTY_TAG_PAGE, MODEL_TRAFFIC_POLL_MS, TAG_SORTS, TAG_SORT_LABELS, getModelTraffic, listModels, modelTrafficKeys, providerKeys, useDefaultModel, useHfBranches, useHfModelSize, useImageTags, useModelSearch, useRadFiles, useTabbyImageTags, useToolCallParserPick, useToolCallParsers } from './api'
 export type { ModelProvider, ModelSearchResult, ModelTraffic, RadFile, TagSort, ToolCallParserChoice, ToolCallParserPick, ToolCallParserScope, ToolCallParserSource } from './api'
 export { FirstModel } from './components/FirstModel'
 export { ModelConfigDrawer } from './components/ModelConfigDrawer'
