@@ -155,14 +155,15 @@ function Overview({ agent }: { agent: Agent }) {
   const proposals = useProposals()
   const changes = useChanges()
   const waiting = waitingFor(agent.slug, proposals.data ?? [], changes.data ?? [])
+  const notRead = { says: 'could not be read', tone: 'text-slate-500' }
 
   const facts: { file: AgentFileId; says: string; tone?: string }[] = [
     { file: 'procedure', says: `runs ${agent.procedure}` },
     { file: 'tools', says: `holds ${agent.tools.length} tool${agent.tools.length === 1 ? '' : 's'}${agent.maxEffect && agent.maxEffect !== 'write' ? `, ${agent.maxEffect === 'read' ? 'only to read' : 'only to propose'}` : ''}` },
     { file: 'hand-offs', says: (agent.agents ?? []).length ? `hands work to ${(agent.agents ?? []).join(', ')}` : 'hands work to nobody' },
-    { file: 'memories', says: `${describePractices(practices.data ?? [], agent.slug)} · ${agent.recallsMemories ? 'recalls the shared memories' : 'recalls no memories'}` },
-    { file: 'checks', says: describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { agent: agent.slug })) },
-    { file: 'changes', says: waiting === 0 ? 'nothing waiting for you' : `${waiting} waiting for you`, ...(waiting > 0 ? { tone: 'text-amber-300' } : {}) },
+    { file: 'memories', says: `${unreadOf({ practices }) ? 'practices could not be read' : describePractices(practices.data ?? [], agent.slug)} · ${agent.recallsMemories ? 'recalls the shared memories' : 'recalls no memories'}` },
+    unreadOf({ scenarios, runs }) ? { file: 'checks', ...notRead } : { file: 'checks', says: describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { agent: agent.slug })) },
+    unreadOf({ proposals, changes }) ? { file: 'changes', ...notRead } : { file: 'changes', says: waiting === 0 ? 'nothing waiting for you' : `${waiting} waiting for you`, ...(waiting > 0 ? { tone: 'text-amber-300' } : {}) },
   ]
   const unread = unreadOf({ checks: scenarios, 'check runs': runs, practices, 'proposed checks': proposals, 'proposed agent changes': changes })
 

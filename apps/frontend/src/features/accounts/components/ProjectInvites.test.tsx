@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProjectInvites } from './ProjectInvites'
 import * as accountApi from '../api'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof accountApi>()),
@@ -24,6 +25,12 @@ describe('how many new people a person\'s project invites may bring', () => {
       perHour: 20,
       people: [{ id: 'ann', email: 'ann@example.com', made: 10 }, { id: 'bo', email: 'bo@example.com', made: 1, own: 3 }],
     })
+  })
+
+  it('says it could not read the limits, and shows them once Try again reads them', async () => {
+    vi.mocked(accountApi.getProjectInviteLimits).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    renderSection()
+    await saysItCouldNotRead('project invite limits', 'Request failed with status code 500', () => screen.findByText('10 of 10 (the default)'))
   })
 
   it('shows each person against their allowance, the default or their own', async () => {

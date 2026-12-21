@@ -228,6 +228,25 @@ describe('starting a deploy', () => {
   });
 });
 
+describe('an Immich deploy', () => {
+  it('keeps on the app where its machine learning runs and why, decided from the machine\'s report, and hands its workflow the image and GPU', async () => {
+    const { deps: d, db, started } = await deps();
+    const { deployment } = await startAppDeploy(d, { name: 'photos', clusterId: 'c1', appType: 'immich', strategy: 'native' }, 'ann');
+    expect(started()[0]?.args).toMatchObject({ immichMlDevice: 'cuda', gpuResource: 'nvidia.com/gpu' });
+    expect((await db.infrastructure.getDeployments()).find((one) => one.id === deployment.id)?.immichMl).toEqual({
+      device: 'cuda', resource: 'nvidia.com/gpu', says: 'Smart search and face recognition run on one of shared\'s NVIDIA GeForce RTX 3090 GPUs, through Immich\'s CUDA image.',
+    });
+  });
+
+  it('runs on the CPU on a machine without a GPU, asking for none, and keeps why', async () => {
+    const { deps: d, db, started } = await deps({ ...CLUSTER, gpus: [] });
+    const { deployment } = await startAppDeploy(d, { name: 'photos', clusterId: 'c1', appType: 'immich', strategy: 'native' }, 'ann');
+    expect(started()[0]?.args).toMatchObject({ immichMlDevice: 'cpu' });
+    expect(started()[0]?.args).not.toHaveProperty('gpuResource');
+    expect((await db.infrastructure.getDeployments()).find((one) => one.id === deployment.id)?.immichMl?.says).toBe('Smart search and face recognition run on the CPU, through Immich\'s CPU image: shared reports no NVIDIA or AMD GPU.');
+  });
+});
+
 describe('a deploy that asks for GPUs', () => {
   const RTX = { vendor: 'nvidia' as const, model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 2, runtime: true };
   const desk: ClusterMetadata = { ...CLUSTER, gpus: [RTX], gpuProblems: [] };

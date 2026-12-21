@@ -122,7 +122,8 @@ export default function Sidebar({ pages, onLogout }: {
   const treesUnread = unreadOf({ projects: treesRead });
   const projectsOnUnread = unreadOf({ 'place of the projects you are on': projectsOn });
 
-  const running = useRunning({ enabled: uses }).data?.items.length ?? 0
+  const runningRead = useRunning({ enabled: uses })
+  const running = runningRead.data?.items.length ?? 0
 
   const navigateTo = (targetView: ViewName, hashOrPath?: string) => {
     startTransition(() => {
@@ -337,6 +338,7 @@ export default function Sidebar({ pages, onLogout }: {
           <span className="flex-1 text-left">Infrastructure</span>
           {running > 0 && <span className="rounded-full bg-[var(--bark-600)] px-1.5 text-[10px] text-slate-200" aria-label={`${running} running`}>{running}</span>}
         </button>
+        {runningRead.unread && <ReadFailed unread={runningRead.unread} className="ml-3 px-3 py-1 text-xs" />}
 
         {pages.map((page) => (
           <button

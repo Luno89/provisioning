@@ -66,7 +66,7 @@ const apps: [string, (scope: Construct) => unknown][] = [
     ["a project's own app", (scope) => new GitappApp(scope, "app", { webRepo: "gitea-http.gitea.svc.cluster.local:3000/u/shop", webTag: "a".repeat(40) })],
     ["Hermes", (scope) => new HermesAgentApp(scope, "app", { dashboardAuthPassword: "p" })],
     ["Home Assistant", (scope) => new HomeassistantNativeApp(scope, "app", {})],
-    ["Immich", (scope) => new ImmichNativeApp(scope, "app", {})],
+    ["Immich", (scope) => new ImmichNativeApp(scope, "app", { mlDevice: "cpu" })],
     ["Jellyfin", (scope) => new JellyfinNativeApp(scope, "app", {})],
     ["Kavita", (scope) => new KavitaNativeApp(scope, "app", {})],
     ["Navidrome", (scope) => new NavidromeNativeApp(scope, "app", {})],

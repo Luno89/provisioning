@@ -4,10 +4,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as notificationsApi from '../../monitoring/api/notifications'
 import { Notifications } from './Notifications'
 import { refused } from '../../../test/refused'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../monitoring/api/notifications', async (orig) => ({
   ...(await orig<typeof notificationsApi>()),
   getNotifications: vi.fn(),
+  getPush: vi.fn(async () => ({ publicKey: 'BAEC_w', devices: [] })),
   setEmailChoice: vi.fn(async (email: string) => ({ email, available: { ok: true } })),
   sendTestEmail: vi.fn(async () => undefined),
 }))
@@ -32,6 +34,12 @@ describe('Settings → Notifications', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Send a test email' }))
     expect(await screen.findByText(/Sent\. Check your inbox/)).toBeInTheDocument()
+  })
+
+  it('says it could not read where alerts go rather than showing nothing, and shows it once Try again reads it', async () => {
+    vi.mocked(notificationsApi.getNotifications).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue({ email: 'all', available: { ok: true }, address: 'owner@example.com' })
+    show()
+    await saysItCouldNotRead('notification settings', 'Request failed with status code 500', () => screen.findByText('owner@example.com'))
   })
 
   it('keeps the choice it had and says why when the change does not get through', async () => {

@@ -1,8 +1,10 @@
 import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import type { AutoModeState } from '../hooks/useAutoMode'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 export default function AutoModeSwitch({ state, label, explain }: { state: AutoModeState; label: string; explain: string }) {
+  if (state.unread) return <ReadFailed unread={state.unread} />
   return (
     <div className="flex flex-col gap-1" data-testid="auto-mode">
       <label className="flex items-center gap-2 text-[12px] text-slate-300 cursor-pointer">

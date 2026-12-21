@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HardDrive } from 'lucide-react'
 import { getTreeWorkspace, groveKeys, releaseTreeWorkspace, type TreeWorkspaceState } from '../../api/grove.js'
+import { unreadOf } from '../../../../shared/lib/unread.js'
+import ReadFailed from '../../../../shared/components/ReadFailed.js'
 
 const DESCRIBED: Record<TreeWorkspaceState, string> = {
   running: 'Running — the tree\'s agents are working in it.',
@@ -13,10 +15,12 @@ export function TreeSandboxPanel({ treeId }: { treeId: string }) {
   const qc = useQueryClient()
   const [confirming, setConfirming] = useState(false)
 
-  const { data, isLoading, error } = useQuery({
+  const sandbox = useQuery({
     queryKey: groveKeys.workspace(treeId),
     queryFn: () => getTreeWorkspace(treeId),
   })
+  const { data, isLoading } = sandbox
+  const unread = unreadOf({ 'tree\'s sandbox': sandbox })
 
   const release = useMutation({
     mutationFn: () => releaseTreeWorkspace(treeId),
@@ -30,12 +34,14 @@ export function TreeSandboxPanel({ treeId }: { treeId: string }) {
 
   return (
     <div className="px-3 py-2 text-[12px] text-slate-400 flex flex-col gap-2" data-testid="tree-sandbox">
-      <div className="flex items-start gap-2">
-        <HardDrive size={13} className="mt-0.5 shrink-0 text-slate-500" />
-        <span>
-          {isLoading ? 'Checking the sandbox…' : error ? 'Could not reach the cluster to check the sandbox.' : state ? DESCRIBED[state] : ''}
-        </span>
-      </div>
+      {unread ? <ReadFailed unread={unread} /> : (
+        <div className="flex items-start gap-2">
+          <HardDrive size={13} className="mt-0.5 shrink-0 text-slate-500" />
+          <span>
+            {isLoading ? 'Checking the sandbox…' : state ? DESCRIBED[state] : ''}
+          </span>
+        </div>
+      )}
       {state && state !== 'none' && (
         confirming ? (
           <div className="flex items-center gap-2">

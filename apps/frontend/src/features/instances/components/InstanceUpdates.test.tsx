@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { InstanceUpdates } from './InstanceUpdates'
 import { api } from '../../../api/client'
 import type { ReleaseFinding } from '../api/dependencies'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'put'))
 
@@ -57,6 +58,23 @@ describe('an instance\'s updates in Settings', () => {
   const releaseCarries = (findings: ReleaseFinding[]) => vi.mocked(api.get).mockImplementation(async (url: string) => (url === '/instance-updates/findings'
     ? { data: { release: 'v2026.10.25', findings } }
     : { data: { auto: false, picked: 'b2', running: 'b2', previous: 'a1', current: 'c3', target: 'b2', releases } }))
+
+  it('says it could not read the instance\'s updates rather than only the error, and shows them once Try again reads them', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show()
+    await saysItCouldNotRead('updates', 'Request failed with status code 500', () => screen.findByTestId('instance-updates'))
+  })
+
+  it('says it could not read the advisories of the release it runs rather than leaving them out, and shows them once Try again reads them', async () => {
+    let failed = false
+    vi.mocked(api.get).mockImplementation(async (url: string) => {
+      if (url !== '/instance-updates/findings') return { data: { auto: false, picked: 'b2', running: 'b2', previous: 'a1', current: 'c3', target: 'b2', releases } }
+      if (!failed) { failed = true; throw new Error('Request failed with status code 502') }
+      return { data: { release: 'v2026.10.25', findings: [{ key: 'koala:seroval@1.6.7|GHSA-x', component: { name: 'seroval', version: '1.6.7', kind: 'npm' }, advisory: { id: 'GHSA-x' }, state: 'due', fix: '1.6.8', fixedBy: 'v2026.10.26' }] } }
+    })
+    show()
+    await saysItCouldNotRead('advisories for the release it runs', 'Request failed with status code 502', () => screen.findByTestId('release-advisories'))
+  })
 
   it('says which advisories the release it runs carries, and which newer release fixes them', async () => {
     releaseCarries([

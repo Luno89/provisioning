@@ -73,6 +73,20 @@ const heard = (event: string): void => {
   for (const [name, listener] of vi.mocked(socket.on).mock.calls) if (name === event && !off.has(listener)) (listener as () => void)();
 };
 
+describe('an app\'s change told by the backend', () => {
+  beforeEach(signedInShell);
+
+  it('reads again what the change moves: the apps, their health, what runs, the models and the default model', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const moved = [['deployments'], ['infrastructure', 'overview'], ['running'], ['models'], ['default-model']] as const;
+    render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+    await screen.findAllByText('Infrastructure');
+    const invalidated = vi.spyOn(client, 'invalidateQueries');
+    heard('deployment-updated');
+    await waitFor(() => expect(moved.filter((key) => !invalidated.mock.calls.some(([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(key)))).toEqual([]));
+  });
+});
+
 const openWizard = async () => {
   const user = userEvent.setup();
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><App /></QueryClientProvider>);

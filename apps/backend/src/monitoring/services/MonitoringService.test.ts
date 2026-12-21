@@ -143,6 +143,7 @@ describe('the overview', () => {
     expect(overview.attention).toEqual([{ subject: { kind: 'app', id: 'gone', name: 'Gone' }, state: 'down', reasons: ['its namespace gone is not on its cluster, so nothing of it runs there; destroy the app or deploy it again'] }]);
   });
 
+
   it('puts an app whose removal Kubernetes holds under what needs attention, with what it waits on', async () => {
     await db.infrastructure.saveDeploymentInfo(dep({ id: 'leaving', name: 'Leaving', namespace: 'leaving', status: 'destroying', healthReason: 'it is being removed, and Kubernetes is waiting on: example.com/hold' }));
 
@@ -507,5 +508,19 @@ describe('a machine pressed for room, and the pods evicted for it', () => {
     prom.answers.set(prom.scoped(clusterListQuery('pressureDay')), [{ metric: { condition: 'DiskPressure' }, value: 1 }, { metric: { condition: 'PIDPressure' }, value: 0 }]);
     const page = await monitoring.clusterHealth(ME, koalas.id, '1h');
     expect(page.lines).toContain('59 pods were evicted in the last day, in monitoring (45) and infisical (14), because the machine was low on disk.');
+  });
+});
+
+describe('an app Koala knows is unhealthy on a cluster that does not answer', () => {
+  it('keeps what Koala knows of it beside its cluster not answering, never in place of it', async () => {
+    await db.infrastructure.saveCluster(remote);
+    await db.infrastructure.saveDeploymentInfo(dep({ id: 'shop', name: 'Shop', namespace: 'shop', clusterId: remote.id, status: 'unhealthy', healthReason: 'shop-0: CrashLoopBackOff' }));
+    const unanswered = new MonitoringService({ ...deps(), prometheus: async () => { throw new Error('connection refused'); }, kubectl: async () => { throw new Error('connection refused'); } });
+
+    const shop = (await unanswered.overview(ME)).apps.find((row) => row.id === 'shop');
+
+    expect(shop?.state).toBe('down');
+    expect(shop?.reasons[0]).toBe('shop-0: CrashLoopBackOff');
+    expect(shop?.reasons.slice(1)).toEqual([expect.stringMatching(/^its cluster .*connection refused/)]);
   });
 });

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ExtensionsView from './ExtensionsView'
 import type { ExtensionSummary } from '../../api/engine'
 import { canvasContextFor } from '../../lib/procedure-drafts'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/engine', async () => {
   const actual = await vi.importActual<typeof import('../../api/engine')>('../../api/engine')
@@ -49,6 +50,12 @@ beforeEach(() => {
 })
 
 describe('the extensions an owner has', () => {
+  it('says it could not read the extensions, with Try again, and shows them once it answers', async () => {
+    vi.mocked(listExtensions).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue([PLATFORM, extension({})])
+    renderView()
+    await saysItCouldNotRead('extensions', 'Request failed with status code 502', () => screen.findByLabelText('Grove is on'))
+  })
+
   it('shows each with what it brings, the platform always on, and switches one off', async () => {
     vi.mocked(listExtensions).mockResolvedValueOnce([PLATFORM, extension({})]).mockResolvedValue([PLATFORM, extension({ enabled: false })])
     vi.mocked(setExtensionEnabled).mockResolvedValue([PLATFORM, extension({ enabled: false })])

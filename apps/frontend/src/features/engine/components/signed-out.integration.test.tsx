@@ -29,7 +29,7 @@ describe('the engine\'s pages, once the person\'s session has ended elsewhere', 
 
   it('says why the extensions cannot be listed', async () => {
     const { page, on } = opened(<ExtensionsView />)
-    expect((await on(() => screen.queryByRole('alert'), asItOpens)).textContent).toBe('Unauthorized: Session missing')
+    expect((await on(() => screen.queryByRole('alert'), asItOpens)).textContent).toBe('Koala could not read its extensions: Unauthorized: Session missingTry again')
     expect(screen.queryByRole('button', { name: /New extension/ })).toBeNull()
     page.unmount()
     await backend.signIn()

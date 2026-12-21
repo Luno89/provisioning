@@ -96,6 +96,20 @@ describe("an app's stack", () => {
     expect(tabby).not.toContain("progress_deadline_seconds");
   });
 
+  it("runs Immich's machine learning on the image and GPU its deploy decided, and stops naming a device it was not told", () => {
+    const rocm = JSON.stringify(stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", IMMICH_ML_DEVICE: "rocm", IMMICH_ML_GPU_RESOURCE: "amd.com/gpu-ai-pro-r9700" }));
+    expect(rocm).toContain("immich-machine-learning:v3.4.2-rocm@sha256:");
+    expect(rocm).toContain('"amd.com/gpu-ai-pro-r9700":"1"');
+    vi.unstubAllEnvs();
+    const cpu = JSON.stringify(stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", IMMICH_ML_DEVICE: "cpu" }));
+    expect(cpu).toContain("immich-machine-learning:v3.4.2@sha256:");
+    expect(cpu).not.toContain("amd.com");
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos" })).toThrow('IMMICH_ML_DEVICE must be cpu, cuda or rocm; it is undefined');
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", IMMICH_ML_DEVICE: "openvino" })).toThrow('IMMICH_ML_DEVICE must be cpu, cuda or rocm; it is "openvino"');
+  });
+
   it("gives Radiance its AMD card, its pinned image, its generated API key in a Secret and its planned context", () => {
     const radiance = JSON.stringify(stackFor({
       APP_TYPE: "radiance",

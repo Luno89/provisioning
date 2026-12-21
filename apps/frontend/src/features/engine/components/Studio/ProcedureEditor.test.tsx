@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RESEARCH_V2, type Procedure } from '@koala/agent-engine/procedure'
 import { starterProcedure } from '../../lib/procedure-drafts'
 import ProcedureEditor from './ProcedureEditor'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 const { PREPARE } = vi.hoisted(() => ({
   PREPARE: {
@@ -96,6 +97,27 @@ describe('the procedure editor when the Koala cannot read what it offers', () =>
     expect(notice).toBeDefined()
     fireEvent.click(within(notice!).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(screen.queryAllByRole('alert').filter((one) => one.textContent?.includes(`its ${what}:`))).toHaveLength(0))
+  })
+})
+
+describe('opening a procedure Koala cannot read', () => {
+  it('says it could not read the procedure, with Try again, and opens it once it answers', async () => {
+    vi.mocked(api.getProcedure).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    open(starterProcedure('fresh', 'Fresh'))
+    await saysItCouldNotRead('procedure fresh', 'Request failed with status code 502', () => screen.findByTitle(/^A piece of text you write/))
+  })
+
+  it('says it could not read the platform\'s operations, with Try again', async () => {
+    vi.mocked(engine.listExtensions).mockRejectedValueOnce(new Error('Request failed with status code 503'))
+    open(starterProcedure('fresh', 'Fresh'))
+    await saysItCouldNotRead('platform\'s operations', 'Request failed with status code 503', () => screen.findByTitle(/^A piece of text you write/))
+  })
+
+  it('says there is no such procedure only when Koala has none by that name', async () => {
+    vi.mocked(api.getProcedure).mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 404'), { response: { status: 404, data: { error: 'No procedure fresh' } } }))
+    open(starterProcedure('fresh', 'Fresh'))
+    expect(await screen.findByText('There is no procedure called "fresh".')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 })
 

@@ -7,6 +7,7 @@ import { PROJECT_PEOPLE_CHANGED, type KoalaPeopleList, type ProjectRole } from '
 import { api } from '../../../api/client'
 import { socketHandlers as handlers } from '../../../test/socket-events'
 import { refused } from '../../../test/refused'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
 vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post', 'put', 'delete'))
@@ -113,10 +114,38 @@ describe('People, in the owner\'s Koala settings', () => {
     expect(await screen.findByRole('group', { name: 'bo@example.com' })).toBeDefined()
   })
 
-  it('says why the people could not be read or changed, in root\'s words', async () => {
+  it('says it could not read the people, in root\'s words, and lists them once Try again reads them', async () => {
     vi.mocked(api.get).mockImplementation((url: string) => (url === '/koala-people' ? Promise.reject(refused(503, { error: 'root cannot be reached: ECONNREFUSED' })) : Promise.resolve({ data: PROJECTS })))
     renderPeople()
-    expect((await screen.findByRole('alert')).textContent).toBe('root cannot be reached: ECONNREFUSED')
+    expect(await screen.findByRole('alert')).toBeDefined()
+    answering({ people: [bo], invites: [] })
+    await saysItCouldNotRead('people', 'root cannot be reached: ECONNREFUSED', () => screen.findByRole('group', { name: 'bo@example.com' }))
+  })
+
+  it('says it could not read the projects rather than offering no project to invite to, and offers them once Try again reads them', async () => {
+    let projectsFail = true
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url === '/koala-people') return Promise.resolve({ data: { people: [], invites: [], apps: [] } })
+      if (url.endsWith('/roles')) return Promise.resolve({ data: { roles: [COLLABORATOR] } })
+      return projectsFail ? Promise.reject(refused(503, { error: 'Mongo is down' })) : Promise.resolve({ data: PROJECTS })
+    })
+    renderPeople()
+    expect(await screen.findByRole('alert')).toBeDefined()
+    projectsFail = false
+    await saysItCouldNotRead('projects', 'Mongo is down', () => screen.findByRole('combobox', { name: 'Project to invite them to' }))
+  })
+
+  it('says it could not read a project\'s roles beside that project, rather than leaving its role out', async () => {
+    let rolesFail = true
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url === '/koala-people') return Promise.resolve({ data: { people: [{ ...bo, projects: [bo.projects[0]!], apps: [] }], invites: [], apps: [] } })
+      if (url.endsWith('/roles')) return rolesFail ? Promise.reject(refused(503, { error: 'Mongo is down' })) : Promise.resolve({ data: { roles: [COLLABORATOR, BUILDER] } })
+      return Promise.resolve({ data: PROJECTS })
+    })
+    renderPeople()
+    expect(await screen.findByRole('alert')).toBeDefined()
+    rolesFail = false
+    await saysItCouldNotRead('roles on Shop', 'Mongo is down', () => screen.findByRole('combobox', { name: 'Role of bo@example.com on Shop' }))
   })
 })
 
@@ -156,6 +185,14 @@ describe('People, on an app\'s own page', () => {
     fireEvent.change(screen.getByLabelText('Email address to invite'), { target: { value: 'hal@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Invite' }))
     await waitFor(() => expect(api.post).toHaveBeenLastCalledWith('/koala-people/apps/dep-books', { email: 'hal@example.com', as: 'admin' }))
+  })
+
+  it('says it could not read who reaches the app, and lists them once Try again reads them', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(refused(503, { error: 'root cannot be reached: ECONNREFUSED' }))
+    renderAppPeople()
+    expect(await screen.findByRole('alert')).toBeDefined()
+    answering({ people: [dee], invites: [] }, [BOOKS])
+    await saysItCouldNotRead('people', 'root cannot be reached: ECONNREFUSED', () => screen.findByRole('group', { name: 'dee@example.com' }))
   })
 
   it('says an app that does not sign people in through root cannot be shared', async () => {

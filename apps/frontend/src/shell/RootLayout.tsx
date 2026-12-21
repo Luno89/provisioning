@@ -19,7 +19,8 @@ import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
 import { RootAdmin } from '../features/instances';
 import { RemoveAccountPage } from '../features/accounts';
-import { FirstModel } from '../features/models';
+import { FirstModel, defaultModelKeys, providerKeys } from '../features/models';
+import { infrastructureKeys, runningKeys } from '../features/infrastructure';
 import { listClusters, clusterKeys } from '../features/infrastructure';
 import { listDeployments, deploymentKeys, deployApp as deployAppApi, destroyResource as destroyResourceApi } from '../features/infrastructure';
 import { listProviders, credentialKeys } from '../features/infrastructure';
@@ -210,6 +211,10 @@ export function RootLayout() {
 
   useSocketEvent('deployment-updated', () => {
     void heardChange(queryClient, { queryKey: ['deployments'] });
+    void heardChange(queryClient, { queryKey: infrastructureKeys.overview() });
+    void heardChange(queryClient, { queryKey: runningKeys.view() });
+    void heardChange(queryClient, { queryKey: providerKeys.list() });
+    void heardChange(queryClient, { queryKey: defaultModelKeys.current() });
   });
 
   useSocketEvent(MACHINE_CLUSTER_CHANGED, () => {

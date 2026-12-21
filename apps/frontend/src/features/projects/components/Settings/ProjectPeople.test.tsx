@@ -5,6 +5,7 @@ import { ProjectPeople } from './ProjectPeople'
 import { PROJECT_PEOPLE_CHANGED, type PeopleOnProject, type ProjectRole } from '../../api/people'
 import { api } from '../../../../api/client'
 import { socketHandlers as handlers } from '../../../../test/socket-events'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../../platform/stores/socket', () => import('../../../../test/socket-events'))
 vi.mock('../../../../api/client', async (importOriginal) => (await import('../../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post', 'put', 'delete'))
@@ -26,6 +27,23 @@ describe('People, in a project\'s settings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     handlers.clear()
+  })
+
+  it.each([
+    ['people on this project', '/people'],
+    ['roles', '/roles'],
+  ])('says it could not read the %s, with Try again, rather than leaving them out, and shows them once Koala answers', async (what, path) => {
+    const read = people({ members: [{ personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z' }] })
+    let refused = false
+    vi.mocked(api.get).mockImplementation((url: string) => {
+      if (url.endsWith(path) && !refused) {
+        refused = true
+        return Promise.reject(new Error('Request failed with status code 502'))
+      }
+      return Promise.resolve({ data: url.endsWith('/roles') ? { roles: [COLLABORATOR, BUILDER] } : read })
+    })
+    renderPeople()
+    await saysItCouldNotRead(what, 'Request failed with status code 502', () => screen.findByRole('combobox', { name: 'Role of bo@example.com' }))
   })
 
   it('lists who is on the project with when they joined, and each invite still waiting with when it expires', async () => {

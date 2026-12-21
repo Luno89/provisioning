@@ -7,6 +7,8 @@ import { UnreachableSwitch } from './InstanceWatch'
 import { useSetMyWatch } from '../api/instance-watch'
 import { INSTANCE_GO_URL } from '../api/identity'
 import { AccountMachines } from '../../machines'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 export interface NoInstanceProps {
   hasInstance: boolean
@@ -27,6 +29,7 @@ function InstanceDown({ since, why }: { since: string; why?: string | undefined 
   const setup = useMySetup()
   const change = useSetMyWatch()
   const watch = setup.data?.watch
+  const unread = unreadOf({ instance: setup })
   return (
     <div className="space-y-3" data-testid="instance-down">
       <p className="text-sm font-semibold">Your instance is not answering</p>
@@ -36,6 +39,7 @@ function InstanceDown({ since, why }: { since: string; why?: string | undefined 
       </p>
       {why && <p role="alert" className="text-xs leading-relaxed text-rose-300">{why}</p>}
       <a href={INSTANCE_GO_URL} className="inline-block text-xs font-semibold text-sky-300 hover:text-sky-200">Try to open it anyway</a>
+      {unread && <ReadFailed unread={unread} />}
       {watch && <UnreachableSwitch view={watch} saving={change.isPending} error={change.error} onChange={(on) => change.mutate(on)} />}
     </div>
   )
@@ -77,6 +81,8 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
   const name = fixedName ?? typed ?? suggestion.data?.suggestion ?? ''
   const check = useNameCheck(name)
   const nameOk = Boolean(name) && (check.data?.ok ?? false)
+  const setupUnread = unreadOf({ instance: setup })
+  const checkUnread = unreadOf({ 'check of this name': check })
   const heldBack = hasInstance && Boolean(unreachableSince || signInWaiting)
 
   return (
@@ -100,6 +106,11 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
           </>
         ) : hasInstance ? (
           <p className="flex items-center justify-center gap-2 text-sm text-slate-300"><Loader2 size={16} className="animate-spin" /> Taking you to your instance…</p>
+        ) : setupUnread ? (
+          <>
+            {projectsOn}
+            <ReadFailed unread={setupUnread} />
+          </>
         ) : (
           <>
             {projectsOn}
@@ -119,7 +130,9 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
                     className="w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 font-mono text-xs text-slate-100"
                   />
                 )}
-                {check.data?.problem ? (
+                {checkUnread ? (
+                  <ReadFailed unread={checkUnread} />
+                ) : check.data?.problem ? (
                   <p role="alert" className="text-[11px] text-rose-300">{check.data.problem}</p>
                 ) : check.data?.address ? (
                   <p className="text-[11px] text-slate-400">Your instance will be at <span className="font-mono text-slate-200">{check.data.address}</span>. A name stays as it is, since links use it.</p>
