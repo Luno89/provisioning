@@ -2,12 +2,16 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Eye } from 'lucide-react'
 import Markdown from '../../../../shared/components/Markdown'
+import ReadFailed from '../../../../shared/components/ReadFailed'
+import { unreadOf } from '../../../../shared/lib/unread'
 import { chatPackKeys, getConversationContext } from '../../api/chat-pack'
 import { ID_INPUTS, INPUT_TITLES, outlineMarkdown, subjectOf } from '../../lib/outline-markdown'
 
 export function ConversationContext({ conversationId, channel = false }: { conversationId: string; channel?: boolean | undefined }) {
   const context = useQuery({ queryKey: chatPackKeys.context(conversationId), queryFn: () => getConversationContext(conversationId), refetchInterval: 10_000 })
   const [exact, setExact] = useState(false)
+  const unread = unreadOf({ 'context for this conversation': context })
+  if (unread) return <ReadFailed unread={unread} className="my-3" />
   if (!context.data?.text) return null
   const { given, text } = context.data
   const ids = Object.entries(given).filter(([name]) => ID_INPUTS.has(name))

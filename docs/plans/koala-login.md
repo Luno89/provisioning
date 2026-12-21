@@ -867,6 +867,20 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
 
 **8. App adapters, one of each kind, Audiobookshelf first** (owner, 2026-12-20: "lets do one of each kind, audiobookshelf first"):
 - **8a. Audiobookshelf.** OIDC set up through its own admin API; brings the `http-setup` adapter.
+  - Built on `login/8a-audiobookshelf`, not merged:
+    - Pinned at v3.0.0 by digest, its one deploy path the stored spec; its chart and native constructs and the chart's pin are
+      gone. v3, not v2.39: v2.39's sign-in through OpenID Connect hands the browser a token that never expires.
+    - The `http-setup` adapter is the delivery `api` and an `api` the description names (`adapter`, the Service, its port). Koala
+      reaches the app's Service through the cluster proxy, never a script in the pod. At first set-up it makes the app's
+      administrator, keeps that password and an API key sealed on the deployment, and turns the app's own password sign-in off
+      for root's alone; it refuses an app whose administrator it did not make.
+    - Audiobookshelf has no back-channel logout. Ending someone's sessions deactivates their account and changes its password
+      there, which refuses their access token and every refresh at once; removal deactivates it and keeps its data.
+    - The description's `accounts.admit` says how someone comes back: `api` lets them in again with their current role each
+      time the Koala admits them (a sign-in, or a renewal into other claims) before they reach the app; Odoo's is
+      `at-sign-in`. A failure shows on the app's page and does not stop the sign-in to the Koala.
+    - Audiobookshelf's account is found by the email this Koala knows the person by, since it never shows the `sub`.
+    - `sharing-live` gains the Audiobookshelf: shared, they land as a user, removed, their session ends; written, not run.
 - **8b. Immich.** OIDC from settings, through the file adapter (`IMMICH_CONFIG_FILE`).
   - Built on `login/8b-immich`, not merged. Immich v3.4.2 (2026-11-18) is pinned by digest, with the database and cache images its
     own compose file names, in one pod and answering only that pod.
@@ -882,8 +896,19 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
   - A lowered role: root's back-channel logout ends their session, and Immich reads `immich_role` again at the next sign-in.
   - An Immich administrator cannot end another person's session (`DELETE /api/sessions/:id` checks the session is the caller's
     own), so the back-channel logout is the only way a session ends.
-  - Not built: Immich's machine learning, and the Immich phone app (its sign-in returns through
-    `/api/oauth/mobile-redirect`, which root's client for Immich does not list).
+  - Not built: the Immich phone app (its sign-in returns through `/api/oauth/mobile-redirect`, which root's client for Immich
+    does not list).
+  - **Immich ML.** Built on `feat/immich-ml`. Immich's
+    machine learning runs at v3.4.2 in Immich's pod, answering only that pod on loopback, its models on a volume of its own. At
+    deploy, the machine's report picks its image once: CUDA on one NVIDIA GPU pods can be given, else ROCm on one AMD card, else
+    the CPU. The app's page says which, and why. Known gaps:
+    - The report names a GPU but not its architecture (an AMD card's gfx target, an NVIDIA card's compute capability), so a card
+      ROCm 7.2 or CUDA 12 does not support still gets the GPU image, and inference fails loudly rather than run on the CPU.
+      Closing it means the machine's agent reporting both.
+    - A GPU another app already holds is not seen: the decision reads what the machine has, not what is free, so Immich's pod
+      waits unscheduled. The model servers share this gap; it is its own step.
+    - The choice is made per deploy, and a sync applies the stored one again: a machine that gains or loses a GPU changes
+      Immich's machine learning only at its next deploy.
   - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains an Immich share;
     written, not run.
 - **8c. Nextcloud.** OIDC through its `user_oidc` app, pinned, built and tested apart, installed by the exec adapter.

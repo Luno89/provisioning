@@ -1,23 +1,26 @@
 import { describe, expect, it } from 'vitest';
 import type { AppAccounts } from '../../infrastructure/index.js';
 import type { AccessRevoked } from '../../platform/index.js';
-import { accountWorkFor, type AccountWork, type AppWithAccounts } from './app-accounts.js';
+import { accountWorkFor, admissionsFor, type AccountWork, type AppWithAccounts } from './app-accounts.js';
 
 const ODOO: AppAccounts = {
   endSessions: { container: 'odoo', command: ['koala-account', 'end-sessions'] },
   disable: { container: 'odoo', command: ['koala-account', 'disable'] },
+  admit: 'at-sign-in',
   removeForGood: 'none',
 };
+
+const THROUGH_API: AppAccounts = { endSessions: 'api', disable: 'api', admit: 'api', removeForGood: 'api' };
 
 const apps: AppWithAccounts[] = [
   { id: 'shop', ownerId: 'owner-1', gitappProjectId: 'p1', accounts: ODOO },
   { id: 'books', ownerId: 'owner-1', accounts: ODOO },
-  { id: 'films', ownerId: 'owner-1', gitappProjectId: 'p1', accounts: { endSessions: 'edge', disable: 'none', removeForGood: 'none' } },
+  { id: 'films', ownerId: 'owner-1', gitappProjectId: 'p1', accounts: { endSessions: 'edge', disable: 'none', admit: 'at-sign-in', removeForGood: 'none' } },
 ];
 
 const commandOf = (work: AccountWork): string => ('command' in work ? `${work.deploymentId} ${work.command[1]}` : `${work.deploymentId} ${work.api}`);
 
-const PHOTOS: AppWithAccounts = { id: 'photos', ownerId: 'owner-1', accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', removeForGood: 'api' } };
+const PHOTOS: AppWithAccounts = { id: 'photos', ownerId: 'owner-1', accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', admit: 'at-sign-in', removeForGood: 'api' } };
 
 const event = (over: Partial<AccessRevoked>): AccessRevoked => ({ personId: 'cy', because: 'signed-out-everywhere', at: '2026-12-20T09:00:00.000Z', ...over });
 
@@ -65,7 +68,7 @@ describe('what a narrowing of someone\'s access does to their accounts in the ap
   });
 
   it('runs nothing to end the sessions of an app that hears root\'s back-channel logout, since root ends them there itself', () => {
-    const chat: AppWithAccounts = { id: 'chat', ownerId: 'owner-1', accounts: { endSessions: { backChannelPath: '/oauth/backchannel-logout' }, disable: 'none', removeForGood: 'none' } };
+    const chat: AppWithAccounts = { id: 'chat', ownerId: 'owner-1', accounts: { endSessions: { backChannelPath: '/oauth/backchannel-logout' }, disable: 'none', admit: 'at-sign-in', removeForGood: 'none' } };
     expect(accountWorkFor(event({ because: 'signed-out-everywhere' }), [chat])).toEqual([]);
     expect(accountWorkFor(event({ because: 'app-role-lowered', appId: 'chat' }), [chat])).toEqual([]);
     expect(accountWorkFor(event({ because: 'removed-from-app', appId: 'chat' }), [chat])).toEqual([]);
@@ -82,5 +85,45 @@ describe('what a narrowing of someone\'s access does to their accounts in the ap
     ]);
     expect(accountWorkFor(event({ because: 'account-removed' }), [PHOTOS])).toEqual([{ deploymentId: 'photos', api: 'remove-for-good', personId: 'cy' }]);
     expect(accountWorkFor(event({ personId: 'owner-1', because: 'account-removed' }), [PHOTOS])).toEqual([]);
+  });
+
+  it('reaches an app that keeps its accounts behind its own API through that API, for the same narrowings, and removes the account there for good with the person\'s', () => {
+    const library: AppWithAccounts = { id: 'library', ownerId: 'owner-1', accounts: THROUGH_API };
+    expect(accountWorkFor(event({ because: 'removed-from-app', appId: 'library' }), [library])).toEqual([
+      { deploymentId: 'library', api: 'disable', personId: 'cy' },
+      { deploymentId: 'library', api: 'end-sessions', personId: 'cy' },
+    ]);
+    expect(accountWorkFor(event({ because: 'app-role-lowered', appId: 'library' }), [library])).toEqual([
+      { deploymentId: 'library', api: 'end-sessions', personId: 'cy' },
+    ]);
+    expect(accountWorkFor(event({ because: 'signed-out-everywhere' }), [library])).toEqual([
+      { deploymentId: 'library', api: 'end-sessions', personId: 'cy' },
+    ]);
+    expect(accountWorkFor(event({ personId: 'owner-1', because: 'password-or-2fa' }), [library])).toEqual([
+      { deploymentId: 'library', api: 'end-sessions', personId: 'owner-1' },
+    ]);
+    expect(accountWorkFor(event({ because: 'account-removed' }), [library])).toEqual([
+      { deploymentId: 'library', api: 'remove-for-good', personId: 'cy' },
+    ]);
+  });
+});
+
+describe('who an app lets back in, and as what, when someone signs in to the Koala or their access changes', () => {
+  const library: AppWithAccounts = { id: 'library', ownerId: 'owner-1', accounts: THROUGH_API };
+  const shop: AppWithAccounts = { id: 'shop', ownerId: 'owner-1', accounts: ODOO };
+  const films: AppWithAccounts = { id: 'films', ownerId: 'owner-2', accounts: THROUGH_API };
+
+  it('lets the owner back into each app of theirs that lets people in through its API, as its admin', () => {
+    expect(admissionsFor({ sub: 'owner-1', claims: [{ role: 'person' }] }, [library, shop, films, PHOTOS], () => 'admin')).toEqual([
+      { deploymentId: 'library', as: 'admin' },
+    ]);
+  });
+
+  it('lets someone back into each such app shared with them, with the role their share names, and into nothing else', () => {
+    const claims = [{ role: 'person' as const }, { role: 'app' as const, app: 'films', as: 'user' }, { role: 'app' as const, app: 'shop', as: 'admin' }];
+    expect(admissionsFor({ sub: 'cy', claims }, [library, shop, films], () => 'admin')).toEqual([
+      { deploymentId: 'films', as: 'user' },
+    ]);
+    expect(admissionsFor({ sub: 'cy', claims: [{ role: 'person' }] }, [library, shop, films], () => 'admin')).toEqual([]);
   });
 });

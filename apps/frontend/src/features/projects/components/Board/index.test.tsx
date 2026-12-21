@@ -8,8 +8,9 @@ import * as projectsApi from '../../api/projects'
 import * as engineApi from '../../../engine/api/engine'
 import * as releasesApi from '../../../releases/api/releases'
 import * as chatPackApi from '../../../engine/api/chat-pack'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
-vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), orderFeatures: vi.fn(async () => undefined), orderStories: vi.fn(async () => undefined), getTreeRun: vi.fn(async () => ({ state: 'none' })) }))
+vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), orderFeatures: vi.fn(async () => undefined), orderStories: vi.fn(async () => undefined), getTreeRun: vi.fn(async () => ({ state: 'none' })), listTreeTypes: vi.fn(async () => []) }))
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn(), listProjectRuns: vi.fn(async () => []) }))
 vi.mock('../../../engine/api/engine', async (orig) => ({ ...(await orig<typeof engineApi>()), listTasks: vi.fn(async () => []) }))
 vi.mock('../../../releases/api/releases', async (orig) => ({ ...(await orig<typeof releasesApi>()), listReleases: vi.fn(async () => ({ releases: [], addresses: {} })) }))
@@ -181,6 +182,18 @@ describe('a project\'s board', () => {
     fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('region', { name: 'Delivery instructions' })).toBeInTheDocument()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['releases', () => vi.mocked(releasesApi.listReleases).mockRejectedValueOnce(new Error('Request failed with status code 502'))],
+    ['builds', () => vi.mocked(projectsApi.listProjectRuns).mockRejectedValueOnce(new Error('Request failed with status code 502'))],
+    ['tasks', () => vi.mocked(engineApi.listTasks).mockRejectedValueOnce(new Error('Request failed with status code 502'))],
+    ['trees\' runs', () => vi.mocked(groveApi.getTreeRun).mockRejectedValueOnce(new Error('Request failed with status code 502'))],
+  ] as const)('says it could not read the %s the cards are marked from, rather than marking none, and stops once Koala answers', async (what, fail) => {
+    fail()
+    renderBoard({ treeId: 't1' })
+    expect(await screen.findByRole('region', { name: 'Delivery instructions' })).toBeInTheDocument()
+    await saysItCouldNotRead(what, 'Request failed with status code 502', () => screen.findAllByTestId('story-card'))
   })
 
   it('says the Koala could not read the stories rather than calling an open story gone', async () => {

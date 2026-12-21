@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { Procedure } from '@koala/agent-engine/procedure'
 import ProcedureExplorer from './ProcedureExplorer'
+import { failingReads } from '../../../../test/read-failed'
 
 const navigate = vi.fn(async () => undefined)
 const params = vi.hoisted(() => ({ procedureId: undefined as string | undefined, part: undefined as string | undefined }))
@@ -21,7 +22,10 @@ const { stub } = vi.hoisted(() => ({
 }))
 vi.mock('./ProcedureEditor', () => stub('editor'))
 vi.mock('../../../checks/components/CheckList', () => stub('checks'))
-vi.mock('../../../checks/shared', () => ({ useScenarios: () => ({ data: [] }), useLevel2Runs: () => ({ data: [] }) }))
+vi.mock('../../../checks/shared', async () => {
+  const { switchableRead } = await import('../../../../test/read-failed')
+  return { useScenarios: switchableRead('scenarios', []), useLevel2Runs: switchableRead('runs', []) }
+})
 
 vi.mock('../../api/agents', async () => {
   const actual = await vi.importActual<typeof import('../../api/agents')>('../../api/agents')
@@ -64,6 +68,7 @@ const tree = () => within(screen.getByRole('complementary', { name: 'Procedures'
 beforeEach(() => {
   vi.clearAllMocks()
   seen.props = {}
+  failingReads.clear()
   params.procedureId = undefined
   params.part = undefined
 })
@@ -83,6 +88,16 @@ describe('the procedures explorer', () => {
     expect(await screen.findByText('your copy of a built-in')).toBeInTheDocument()
     expect(screen.getByText('research', { selector: 'a' })).toHaveAttribute('href', '/studio/agents/research')
     expect(screen.getByText('— It writes its findings.')).toBeInTheDocument()
+  })
+
+  it('claims nothing at a glance about its checks when they could not be read', async () => {
+    failingReads.add('scenarios')
+    params.procedureId = 'research'
+    show()
+    expect(await screen.findByText('your copy of a built-in')).toBeInTheDocument()
+    for (const notice of screen.getAllByRole('alert')) expect(notice).toHaveTextContent('Koala could not read its checks: Request failed with status code 502')
+    expect(screen.queryByText('no checks yet')).toBeNull()
+    expect(screen.getByText('could not be read')).toBeInTheDocument()
   })
 
   it('opens its steps in the canvas, filling the pane', async () => {

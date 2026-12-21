@@ -11,8 +11,8 @@ export interface Unread {
   retry: () => void
 }
 
-export const unreadOf = (reads: Readonly<Record<string, Read>>): Unread | undefined => {
-  const failed = Object.entries(reads).filter(([, read]) => read.isError && read.data === undefined)
+const unreadAmong = (reads: readonly (readonly [string, Read])[]): Unread | undefined => {
+  const failed = reads.filter(([, read]) => read.isError && read.data === undefined)
   const first = failed[0]
   if (!first) return undefined
   return {
@@ -21,3 +21,7 @@ export const unreadOf = (reads: Readonly<Record<string, Read>>): Unread | undefi
     retry: () => { for (const [, read] of failed) void read.refetch() },
   }
 }
+
+export const unreadOf = (reads: Readonly<Record<string, Read>>): Unread | undefined => unreadAmong(Object.entries(reads))
+
+export const unreadOfEach = (what: string, reads: readonly Read[]): Unread | undefined => unreadAmong(reads.map((read) => [what, read] as const))

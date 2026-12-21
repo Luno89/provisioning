@@ -75,7 +75,7 @@ export const immichApi: AppApiAdapter = {
     await answered(await http('/api/system-config', json('PUT', immichSignInConfig(config, given), withKey(apiKey))), 'take sign-in through root');
   },
 
-  async removeForGood(http, apiKey, sub) {
+  async removeForGood(http, apiKey, { sub }) {
     const users = await answered<ImmichUser[]>(await http('/api/admin/users?withDeleted=true', { headers: withKey(apiKey) }), 'list its people');
     const theirs = users.find((user) => user.oauthId === sub);
     if (!theirs || theirs.deletedAt) return;

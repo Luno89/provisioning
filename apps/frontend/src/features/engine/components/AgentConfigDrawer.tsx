@@ -37,11 +37,13 @@ export function AgentConfigDrawer({
     if (isOpen) setDraftSlug(selectedAgentSlug);
   }
 
-  const { data: agents = [], isPending, isError, refetch } = useQuery<Agent[]>({
+  const agentsRead = useQuery<Agent[]>({
     queryKey: agentKeys.all,
     queryFn: listAgents,
     enabled: isOpen,
   });
+  const { data: agents = [], isPending } = agentsRead;
+  const agentsUnread = unreadOf({ agents: agentsRead });
   const modelsRead = useQuery<ModelProvider[]>({
     queryKey: providerKeys.list(),
     queryFn: listModels,
@@ -120,15 +122,7 @@ export function AgentConfigDrawer({
                 Loading agents…
               </div>
             )}
-            {isError && (
-              <button
-                type="button"
-                onClick={() => refetch()}
-                className="w-full text-left p-2 text-[11px] text-red-300 rounded-md border border-red-900/60 hover:bg-red-950/40 cursor-pointer"
-              >
-                Could not load agents — retry
-              </button>
-            )}
+            {agentsUnread && <ReadFailed unread={agentsUnread} className="px-1 py-2" />}
 
             <div className="space-y-1">
               {agents.map((a) => {

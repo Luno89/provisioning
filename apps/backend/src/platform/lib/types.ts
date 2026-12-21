@@ -144,8 +144,15 @@ export interface ModelStartup {
   load?: LoadProgressShown | undefined;
 }
 
+export interface ImmichMl {
+  device: 'cpu' | 'cuda' | 'rocm';
+  resource?: string;
+  says: string;
+}
+
 export interface DeploymentMetadata extends AppSettings {
   id: string;
+  immichMl?: ImmichMl | undefined;
   minioRootUser?: string;
   minioRootPassword?: string;
   radiancePipeline?: string;

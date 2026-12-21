@@ -78,7 +78,9 @@ export default function AppDashboard({
   const availableModules = modulesRead.data ?? [];
   const loadingModules = modulesRead.isLoading;
   const modulesUnread = unreadOf({ modules: modulesRead });
-  const { data: resourcePlan } = useResourcePlan(currentDeployment);
+  const resourcePlanRead = useResourcePlan(currentDeployment);
+  const resourcePlan = resourcePlanRead.data;
+  const resourcePlanUnread = unreadOf({ 'memory plan': resourcePlanRead });
   const catalogueRead = useAppCatalogue();
   const catalogue = catalogueRead.data ?? [];
   const catalogueUnread = unreadOf({ 'app catalogue': catalogueRead });
@@ -519,6 +521,7 @@ export default function AppDashboard({
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Memory Limit (RAM)</label>
                          <input value={configInputs.tabbyMemoryLimit} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyMemoryLimit: e.target.value }))} title={resourcePlan?.basis ? `Computed from ${resourcePlan.basis}` : undefined} placeholder={resourcePlan?.memoryLimit ? `${resourcePlan.memoryLimit} — sized from the model` : 'e.g. 32G, 48G, 64G'} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all" />
+                         {resourcePlanUnread && <ReadFailed unread={resourcePlanUnread} className="mt-1" />}
                          {resourcePlan?.refusal && (
                            <p className="text-[11px] text-amber-400 mt-1">{resourcePlan.refusal}</p>
                          )}
@@ -696,9 +699,9 @@ export default function AppDashboard({
                        <div className="inline-flex p-4 bg-slate-800 rounded-full border border-slate-700 text-slate-500">
                          <HardDrive size={32} />
                        </div>
-                       <h5 className="text-base font-bold text-slate-300">No Volumes Configured</h5>
+                       <h5 className="text-base font-bold text-slate-300">No Volumes to Resize</h5>
                        <p className="text-xs text-slate-500 leading-relaxed">
-                         This application strategy does not use or support dynamic persistent volume claims.
+                         Koala does not resize this app&apos;s volumes.
                        </p>
                      </div>
                    </div>
@@ -766,6 +769,12 @@ export default function AppDashboard({
                       <li key={line} className="flex gap-2"><AlertTriangle size={14} className="shrink-0 text-amber-400" />{line}</li>
                     ))}
                   </ul>
+                )}
+                {currentDeployment.appType === 'immich' && currentDeployment.immichMl && (
+                  <div className="bg-slate-900/50 border border-slate-700/60 rounded-2xl p-5 flex items-start gap-3 text-xs text-slate-300">
+                    <Cpu size={16} className="text-sky-400 shrink-0 mt-0.5" aria-hidden />
+                    <p data-testid="immich-ml">{currentDeployment.immichMl.says}</p>
+                  </div>
                 )}
                 {currentDeployment.status === 'deploying' && currentDeployment.startup && (
                   <ModelStartupPanel startup={currentDeployment.startup} />

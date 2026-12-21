@@ -16,6 +16,10 @@ const PASSWORD = randomBytes(18).toString('base64url');
 const KOALA = new URL(devKoalaPage).origin;
 const ROOT = new URL(devRootPage).origin;
 
+const BOOKS = `${NAME}-books`;
+
+interface BooksSession { user: { username: string; type: string; accessToken: string } }
+
 interface Deployed { id: string; name: string; status: string; failure?: string; localExposureUrl?: string; publicExposureUrl?: string; signInStatus?: string; signInReason?: string }
 
 const json = <T>(hop: { body: string }): T => JSON.parse(hop.body) as T;
@@ -55,8 +59,10 @@ async function main(): Promise<void> {
   let link: string | undefined;
   let photosId: string | undefined;
   let photosAt: string | undefined;
-  let photosLink: string | undefined;
   const pages = () => ({ owners: got(owners, 'the owner\'s page'), theirs: got(theirs, 'the person\'s page') });
+  let booksId: string | undefined;
+  let booksAt: string | undefined;
+  let booksToken: string | undefined;
   const deployedOf = async (id: string | undefined): Promise<Deployed | undefined> => json<Deployed[]>(await asOwner('/api/deployments')).find((dep) => dep.id === id);
   const failedOf = (id: () => string | undefined): Ended => async () => {
     const app = await deployedOf(id());
@@ -66,6 +72,7 @@ async function main(): Promise<void> {
   const deployed = (): Promise<Deployed | undefined> => deployedOf(appId);
   const appFailed = failedOf(() => appId);
   const photosFailed = failedOf(() => photosId);
+  const booksFailed = failedOf(() => booksId);
   const deployedAt = async (name: string, appType: string, failed: Ended): Promise<{ id: string; at: string }> => {
     const asked = await asOwner('/api/deployments', { method: 'POST', body: { name, clusterId: `machine-${machineId}`, appType, strategy: 'native' } });
     assert.ok(asked.status < 300, `${name} was not deployed: ${asked.status} ${asked.body}`);
@@ -82,7 +89,21 @@ async function main(): Promise<void> {
     console.log(`  ${name} runs at ${at}`);
     return { id, at };
   };
-  const roleOnAppAtRoot = async (id: string): Promise<string | undefined> =>
+  const shareTaken = async (id: string, name: string, at: string, failed: Ended): Promise<void> => {
+    const sent = Date.now();
+    const shared = await asOwner(`/api/koala-people/apps/${id}`, { method: 'POST', body: { email: EMAIL } });
+    assert.equal(shared.status, 201, `${name} was not shared: ${shared.status} ${shared.body}`);
+    const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: sent, subject: new RegExp(` shared ${name} with you on Koala$`), ended: failed });
+    const taking = /(\S+\/#\/join\?code=\S+)/.exec(mail)?.[1];
+    assert.ok(taking, `the email holds no link to take ${name}: ${mail}`);
+    const watching = pages().theirs;
+    await watching.page.goto(taking);
+    await pressed(watching, 'the invite, to take it', watching.page.getByRole('button', { name: 'Take it' }), settled(watching));
+    const opening = await seen(watching, `the way into ${name}`, watching.page.getByRole('link', { name: `Open ${name}` }), settled(watching));
+    assert.equal(new URL((await opening.getAttribute('href'))!).origin, at, `root opens ${name} somewhere other than its address`);
+    nothingWentWrong(watching, `taking ${name}`);
+  };
+  const roleOnAppAtRoot =async (id: string): Promise<string | undefined> =>
     json<{ people: Array<{ email: string; apps: Array<{ app: string; as: string }> }> }>(await asOwner('/api/koala-people')).people.find((person) => person.email === EMAIL)?.apps.find((app) => app.app === id)?.as;
   const roleGiven = async (id: string, name: string, from: string, as: string): Promise<void> => {
     const owners = pages().owners;
@@ -257,18 +278,7 @@ async function main(): Promise<void> {
     });
 
     steps.dependent('photos-shared', 'the owner shares the Immich with the same person, who takes it from the email with the account they already have', async () => {
-      const id = got(photosId, 'the Immich');
-      const sent = Date.now();
-      const shared = await asOwner(`/api/koala-people/apps/${id}`, { method: 'POST', body: { email: EMAIL } });
-      assert.equal(shared.status, 201, `the Immich was not shared: ${shared.status} ${shared.body}`);
-      const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: sent, subject: new RegExp(` shared ${PHOTOS} with you on Koala$`), ended: photosFailed });
-      photosLink = /(\S+\/#\/join\?code=\S+)/.exec(mail)?.[1];
-      assert.ok(photosLink, `the email holds no link to take the Immich: ${mail}`);
-      const watching = pages().theirs;
-      await watching.page.goto(photosLink);
-      await pressed(watching, 'the invite, to take it', watching.page.getByRole('button', { name: 'Take it' }), settled(watching));
-      await seen(watching, `the way into ${PHOTOS}`, watching.page.getByRole('link', { name: `Open ${PHOTOS}` }), settled(watching));
-      nothingWentWrong(watching, 'taking the Immich');
+      await shareTaken(got(photosId, 'the Immich'), PHOTOS, got(photosAt, 'Immich\'s address'), photosFailed);
     });
 
     steps.dependent('photos-lands', 'they open the Immich and land in it as themselves, an ordinary user, Immich making their account on that first sign-in', async () => {
@@ -306,6 +316,46 @@ async function main(): Promise<void> {
       const people = await pages().owners.page.request.get(`${got(photosAt, 'Immich\'s address')}/api/admin/users`);
       assert.ok(((await people.json()) as Array<{ email: string }>).some((one) => one.email === EMAIL), 'Immich no longer holds their account, though they were only removed from the share');
       nothingWentWrong(pages().owners, 'removing them from the Immich');
+    });
+
+    steps.dependent('books-deployed', `the owner deploys an Audiobookshelf of its own, which Koala sets up through its API to sign people in through root: ${BOOKS}`, async () => {
+      ({ id: booksId, at: booksAt } = await deployedAt(BOOKS, 'audiobookshelf', booksFailed));
+    });
+
+    steps.dependent('books-shared', 'the owner shares the Audiobookshelf with the same person, who takes it from the email signed in at root already', async () => {
+      await shareTaken(got(booksId, 'the Audiobookshelf'), BOOKS, got(booksAt, 'Audiobookshelf\'s address'), booksFailed);
+    });
+
+    steps.dependent('books-lands', 'they open the Audiobookshelf and land in it as themselves, an ordinary user, through root\'s sign-in and no second one', async () => {
+      const watching = pages().theirs;
+      const { page } = watching;
+      const at = got(booksAt, 'Audiobookshelf\'s address');
+      await pressed(watching, `the way into ${BOOKS}`, page.getByRole('link', { name: `Open ${BOOKS}` }), settled(watching));
+      await reached(watching, 'their page inside Audiobookshelf', (url) => url.origin === at && url.pathname.startsWith('/audiobookshelf') && !url.searchParams.has('error'), either(settled(watching), booksFailed));
+      const held = await until('Audiobookshelf holding their session', async () => {
+        const asked = await page.request.post(`${at}/auth/refresh`);
+        return asked.status() === 200 ? (await asked.json()) as BooksSession : waiting(`Audiobookshelf answers their session ${asked.status()}`);
+      }, either(settled(watching), booksFailed));
+      assert.equal(held.user.username, EMAIL, `Audiobookshelf signed them in as ${JSON.stringify(held.user.username)}`);
+      assert.equal(held.user.type, 'user', `Audiobookshelf made them a ${held.user.type}, though the share gives its normal role`);
+      booksToken = held.user.accessToken;
+      nothingWentWrong(watching, 'landing in Audiobookshelf');
+      console.log(`  they are in ${BOOKS} as ${EMAIL}, an ordinary user`);
+    });
+
+    steps.dependent('books-unshared', 'the owner removes them from the Audiobookshelf; their open session there ends at once', async () => {
+      const owners = pages().owners;
+      await owners.page.goto(`${devKoalaPage}/#/settings`);
+      await pressed(owners, `Remove ${EMAIL} from ${BOOKS}`, owners.page.getByRole('button', { name: `Remove ${EMAIL} from ${BOOKS}` }), settled(owners));
+      const at = got(booksAt, 'Audiobookshelf\'s address');
+      const theirPage = pages().theirs.page;
+      await until('Audiobookshelf refusing their session', async () => {
+        const refreshed = await theirPage.request.post(`${at}/auth/refresh`);
+        const me = await theirPage.request.get(`${at}/api/me`, { headers: { authorization: `Bearer ${got(booksToken, 'their access token')}` } });
+        return refreshed.status() === 401 && me.status() === 401 ? true : waiting(`Audiobookshelf answers their refresh ${refreshed.status()} and their access token ${me.status()}`);
+      }, either(settled(owners), booksFailed));
+      nothingWentWrong(owners, 'removing them from Audiobookshelf');
+      console.log(`  ${BOOKS} refuses their session`);
     });
 
     await steps.run();

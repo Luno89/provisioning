@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AgentConfigDrawer from './AgentConfigDrawer';
 import { useShellStore } from '../../platform/stores/shell.js';
+import { saysItCouldNotRead } from '../../../test/read-failed';
 
 vi.mock('../api/agents', async (orig) => ({
   ...(await orig<typeof import('../api/agents.js')>()),
@@ -91,6 +92,13 @@ describe('AgentConfigDrawer', () => {
     expect(screen.getByText(/Always check before writing/)).toBeInTheDocument();
     expect(container.textContent).toContain('terminal');
     expect(container.textContent).toContain('bash');
+  });
+
+  it('says it could not read the agents, with Try again, and lists them once Koala answers', async () => {
+    const agentsApi = await import('../api/agents');
+    vi.mocked(agentsApi.listAgents).mockRejectedValueOnce(new Error('Request failed with status code 502'));
+    renderDrawer({ selectedAgentSlug: 'koala' });
+    await saysItCouldNotRead('agents', 'Request failed with status code 502', () => screen.findByRole('button', { name: /Koala/ }));
   });
 
   it('says it could not read the models rather than that an agent with its own follows the conversation\'s pick, and names it once it answers again', async () => {

@@ -183,6 +183,12 @@ describe('a failed deployment', () => {
     expect(screen.getByTestId('deploy-notes').textContent).toContain('Memory is sized for an assumed 20 GB model');
   });
 
+  it('says where Immich\'s smart search and face recognition run, and why, as its deploy decided', () => {
+    const says = 'Smart search and face recognition run on the CPU, through Immich\'s CPU image: dev reports no NVIDIA or AMD GPU.';
+    setup(deployment({ appType: 'immich', status: 'running', immichMl: { device: 'cpu', says } }), 'general');
+    expect(screen.getByTestId('immich-ml').textContent).toBe(says);
+  });
+
   it('does not fetch it for a healthy one on the same tab', () => {
     setup(deployment({ status: 'running' }), 'general');
     expect(useInitialLogs).toHaveBeenCalledWith(expect.anything(), false);
@@ -381,16 +387,23 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
 describe('an app\'s volumes in its settings', () => {
   it('shows each volume the app keeps with its current size, and saves a new size typed for one', async () => {
     const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
-    const { user } = setup(deployment({ name: 'books', appType: 'audiobookshelf', storage: { library: '20Gi' } } as Partial<Deployment>), 'storage');
-    expect(screen.getByText('Library Volume')).toBeInTheDocument();
-    expect(screen.getByText('Metadata Volume')).toBeInTheDocument();
-    expect(screen.getByText('Config Volume')).toBeInTheDocument();
+    const { user } = setup(deployment({ name: 'blog', appType: 'wordpress', strategy: 'helm', storage: { db: '20Gi' } } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Database Volume')).toBeInTheDocument();
+    expect(screen.getByText('Web Assets Volume')).toBeInTheDocument();
     expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
-    expect(screen.getByText('Current: 2Gi')).toBeInTheDocument();
-    expect(screen.queryByText('No Volumes Configured')).toBeNull();
-    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-library' }), '50Gi');
+    expect(screen.getByText('Current: 5Gi')).toBeInTheDocument();
+    expect(screen.queryByText('No Volumes to Resize')).toBeNull();
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-db' }), '50Gi');
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
-    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { library: '50Gi' } }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { db: '50Gi' } }));
+  });
+
+  it('offers no volume of Audiobookshelf to resize, and says Koala does not resize them, rather than that it keeps none', () => {
+    setup(deployment({ name: 'books', appType: 'audiobookshelf', storage: { library: '20Gi' } } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('No Volumes to Resize')).toBeInTheDocument();
+    expect(screen.getByText('Koala does not resize this app\'s volumes.')).toBeInTheDocument();
+    expect(screen.queryByText('Library Volume')).toBeNull();
+    expect(screen.queryByLabelText('Target Size:')).toBeNull();
   });
 });
 
@@ -412,6 +425,16 @@ describe('TabbyAPI\'s memory', () => {
     vi.mocked(deploymentsApi.useResourcePlan).mockReturnValue({ data: { applicable: true, unsized: 'Koala could not read how big org/model is from Hugging Face (it answered 503), so it cannot size the memory it needs.' } } as never);
     setup(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' } as Partial<Deployment>), 'storage');
     expect(screen.getByText('Koala could not read how big org/model is from Hugging Face (it answered 503), so it cannot size the memory it needs.')).toBeInTheDocument();
+  });
+
+  it('says it could not read the memory plan, with Try again, rather than offering only an example to type', async () => {
+    const refetch = vi.fn(async () => undefined);
+    vi.mocked(deploymentsApi.useResourcePlan).mockReturnValue({ data: undefined, isError: true, error: new Error('Request failed with status code 502'), refetch } as never);
+    const { user } = setup(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' } as Partial<Deployment>), 'storage');
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its memory plan: Request failed with status code 502');
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
   });
 
   it('says the plan was not checked against the machine when the machine has not said how much memory it has', () => {

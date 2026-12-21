@@ -373,16 +373,22 @@ describe('picking a StillDeadcode .rad model for Radiance', () => {
   });
 
   it('says a model\'s .rad files could not be listed, with why, offering no file and never naming one it serves', async () => {
-    useRadFiles.mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 503') } as unknown as ReturnType<typeof modelsApi.useRadFiles>);
+    const refetch = vi.fn(async () => undefined);
+    useRadFiles.mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 503'), refetch } as unknown as ReturnType<typeof modelsApi.useRadFiles>);
     const { user } = setup(radeon);
     await walkToModels(user);
     await user.click(screen.getByRole('button', { name: /qwen3\.8-27b-iqr-v4/ }));
     const said = 'Koala could not list this model\'s .rad files on Hugging Face: Hugging Face answered 503';
-    expect(screen.getByText(said)).toHaveAttribute('role', 'alert');
+    const alertOf = () => screen.getByText(said).closest<HTMLElement>('[role="alert"]')!;
+    expect(alertOf()).not.toBeNull();
     expect(screen.queryByRole('button', { name: /\.rad/ })).toBeNull();
+    await user.click(within(alertOf()).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByLabelText(/^GPU Count/)).toBeInTheDocument();
-    expect(screen.getByText(said)).toHaveAttribute('role', 'alert');
+    expect(alertOf()).not.toBeNull();
+    await user.click(within(alertOf()).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/^Serves /)).toBeNull();
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
   });
@@ -509,19 +515,24 @@ describe('vLLM\'s tool calling while Koala reads the model\'s chat template', ()
 
 describe('a model whose size cannot be read', () => {
   it.each(['vllm', 'tabbyapi'])('says so as a problem, with the reason, and never that deploying will work anyway (%s)', async (appType) => {
-    vi.mocked(modelsApi.useHfModelSize).mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 404 for Qwen/Nope') } as unknown as ReturnType<typeof modelsApi.useHfModelSize>);
+    const refetch = vi.fn(async () => undefined);
+    vi.mocked(modelsApi.useHfModelSize).mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 404 for Qwen/Nope'), refetch } as unknown as ReturnType<typeof modelsApi.useHfModelSize>);
     const { user } = setup();
     await user.selectOptions(screen.getByLabelText(/application type/i), appType);
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText('Koala could not read this model\'s size from Hugging Face: Hugging Face answered 404 for Qwen/Nope. How much it downloads and how much GPU memory it needs are not known; check the model ID.')).toBeInTheDocument();
     expect(screen.queryByText(/will still work/)).toBeNull();
+    const notice = screen.getByText(/^Koala could not read this model's size/).closest<HTMLElement>('[role="alert"]')!;
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
   });
 });
 
 describe('the context the wizard offers a model', () => {
   const REASON = '99k tokens of context fit: on 1 × RTX 3090 with 24.0 GiB, vLLM may use 21.6 GiB (90%), and 4.0 GiB of weights and the 4.0 GiB vLLM keeps for itself leave 13.6 GiB for its 16-bit cache, 112 KiB a token.';
+  const planRefetch = vi.fn(async () => undefined);
   const planned = (plan: deploymentsApi.DeployPlan | undefined, failure?: Error) =>
-    vi.mocked(deploymentsApi.useDeployPlan).mockReturnValue({ data: plan, isFetching: false, isError: failure !== undefined, error: failure ?? null } as unknown as ReturnType<typeof deploymentsApi.useDeployPlan>);
+    vi.mocked(deploymentsApi.useDeployPlan).mockReturnValue({ data: plan, isFetching: false, isError: failure !== undefined, error: failure ?? null, refetch: planRefetch } as unknown as ReturnType<typeof deploymentsApi.useDeployPlan>);
 
   const typingStops = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(DEBOUNCE_MS); }); };
   const withTypingTimed = () => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true }); };
@@ -569,6 +580,9 @@ describe('the context the wizard offers a model', () => {
     await toModelStep('tabbyapi');
     expect(screen.getByText('Koala could not plan the context that fits: Hugging Face isn\'t answering since 12:00: connect ECONNREFUSED')).toBeInTheDocument();
     expect(screen.queryByText(/Context: up to/)).toBeNull();
+    const notice = screen.getByText(/^Koala could not plan the context that fits/).closest<HTMLElement>('[role="alert"]')!;
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(planRefetch).toHaveBeenCalled();
   });
 
   it.each([['vllm', /^Max Model Length/, 'vllmMaxModelLen'], ['tabbyapi', /^Max Sequence Length/, 'tabbyMaxSeqLen']])('deploys the context the person types, still planning the most that fits (%s)', async (appType, field, key) => {

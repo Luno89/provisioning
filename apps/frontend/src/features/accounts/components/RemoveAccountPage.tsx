@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Loader2 } from 'lucide-react'
-import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { yoursGoes } from '../lib/person-instance'
 import { quietButton, refusalBlockers, useRemovalPreview, useRemoveMyAccount } from '../shared'
 import { MyRemovalConfirm, RemovalBlockers } from './RemovalConfirm'
@@ -15,6 +16,7 @@ export default function RemoveAccountPage({ onRemoved }: RemoveAccountPageProps)
   const preview = useRemovalPreview(true)
   const remove = useRemoveMyAccount((started) => setRemoved(started.progress))
 
+  const unread = unreadOf({ 'removal of your account': preview })
   const email = preview.data?.email ?? ''
   const blockers = preview.data?.blockers.length ? preview.data.blockers : refusalBlockers(remove.error)
 
@@ -31,7 +33,7 @@ export default function RemoveAccountPage({ onRemoved }: RemoveAccountPageProps)
         ) : (
           <>
             {preview.isLoading && <div className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Checking what goes with it…</div>}
-            {preview.isError && <div role="alert" className="text-sm text-red-300">{errorMessage(preview.error)}</div>}
+            {unread && <ReadFailed unread={unread} />}
             {preview.data && (
               <>
                 <ul className="text-sm text-slate-300 list-disc pl-5 space-y-2">

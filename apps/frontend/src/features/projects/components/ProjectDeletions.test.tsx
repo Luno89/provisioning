@@ -6,6 +6,7 @@ import * as projectsApi from '../api/projects'
 import { useDeletionsStore } from '../stores/deletions'
 import { PROJECT_DELETION, type DeletionProgress } from '../types/project-removal'
 import { socketHandlers as handlers } from '../../../test/socket-events'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
 vi.mock('../api/projects', async (importOriginal) => ({
@@ -55,6 +56,12 @@ describe('a project\'s deletion, followed after its page has closed', () => {
     expect(invalidated.mock.calls.map(([filters]) => filters?.queryKey)).toEqual(expect.arrayContaining([projectsApi.projectKeys.list(), projectsApi.projectKeys.deleted()]))
     fireEvent.click(screen.getByRole('button', { name: 'Done' }))
     expect(useDeletionsStore.getState().followed).toEqual([])
+  })
+
+  it('says it could not read how the deletion is going, with Try again, and stops saying so once Koala answers', async () => {
+    vi.mocked(projectsApi.getProjectRemoval).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    renderDeletions()
+    await saysItCouldNotRead('deletion of shop', 'Request failed with status code 502', () => waitFor(() => expect(projectsApi.getProjectRemoval).toHaveBeenCalledTimes(2)))
   })
 
   it('ends "Deleted for good", also when the server says it is gone before the browser heard the end', async () => {

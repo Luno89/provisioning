@@ -18,6 +18,7 @@ import * as filesApi from '../../files/api/files';
 import * as modelsApi from '../../models/api';
 import * as agentsApi from '../api/agents';
 import * as mcpApi from '../api/mcp';
+import { saysItCouldNotRead } from '../../../test/read-failed';
 import * as secretRequestsApi from '../../projects/api/secret-requests';
 import * as egressApi from '../../infrastructure/api/egress';
 import * as accessApi from '../../infrastructure/api/cluster-access';
@@ -558,6 +559,12 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     renderWithProviders(<ChatSurface conversationId="c2" pinned intro={<p>Ask Koala</p>} />);
     expect(await screen.findByTestId('chat-intro')).toHaveTextContent('Ask Koala');
     expect(await screen.findByTestId('conversation-context')).toBeInTheDocument();
+  });
+
+  it('says it could not read the conversation rather than showing it empty, and shows its messages once Koala answers', async () => {
+    vi.mocked(chatPackApi.getChatConversation).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ id: 'c1', title: 'T', messages: [{ role: 'user', content: 'hello from user' }] } as never);
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    await saysItCouldNotRead('conversation', 'Request failed with status code 502', () => screen.findByText('hello from user'));
   });
 
   it('shows the chat\'s files beside it once it exists, in a channel too', async () => {

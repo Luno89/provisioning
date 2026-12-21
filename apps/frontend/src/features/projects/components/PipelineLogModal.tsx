@@ -4,14 +4,18 @@ import { Terminal, X } from 'lucide-react';
 import { AnsiText } from '../../../shared/components/AnsiText.js';
 import { getPipelineLog, projectKeys } from '../api/projects.js';
 import { useLogSocket } from '../../platform';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
 export default function PipelineLogModal({ runId, onClose }: { runId: string; onClose: () => void }) {
   const [socketLogs, setSocketLogs] = useState('');
 
-  const { data: initialLog } = useQuery({
+  const logRead = useQuery({
     queryKey: projectKeys.log(runId),
     queryFn: () => getPipelineLog(runId),
   });
+  const initialLog = logRead.data;
+  const unread = unreadOf({ 'build log': logRead });
 
   useLogSocket({
     room: runId,
@@ -31,7 +35,7 @@ export default function PipelineLogModal({ runId, onClose }: { runId: string; on
           </button>
         </div>
         <div className="flex-1 overflow-y-auto p-4 bg-slate-950 font-mono text-xs text-slate-200 custom-scrollbar leading-relaxed">
-          <AnsiText text={((initialLog?.content || '') + socketLogs) || 'Connecting to build log stream...'} />
+          {unread ? <ReadFailed unread={unread} /> : <AnsiText text={((initialLog?.content || '') + socketLogs) || 'Connecting to build log stream...'} />}
         </div>
       </div>
     </div>

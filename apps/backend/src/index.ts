@@ -439,6 +439,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     const toAppApi = appServiceHttp(clusterProxyService, dependencyFetch);
     const reachApps = { exec: execInAppPods(clusterService.access), at: (dep: DeploymentMetadata, api: AppApi) => toAppApi(dep.clusterId, namespaceOf(dep), api) };
     revocations.listen((event) => appSignInOfInstance.signIn.revoked(event, reachApps));
+    browserSessions.onAdmitted((person) => appSignInOfInstance.signIn.admitted(person, reachApps.at));
   }
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));
@@ -529,7 +530,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     treeModels, mcpCatalogue, workspaceDependencies, agentDirectory, agentsHolder, concluded, access: clusterAccess, infisical: infisicalService, clusters: clusterService,
   });
   wireRunning({
-    tenant, db, role, temporalBridge, monitoring, workFailures, records: runningRecords, checks: level2Service, trees: groveRuns, runs: engineRuns,
+    tenant, db, temporalBridge, monitoring, workFailures, records: runningRecords, checks: level2Service, trees: groveRuns, runs: engineRuns,
     bench, keeper: memoryKeeper, access: clusterAccess, koala: koalaPlace(settings.clusters.here, isOff(settings.terraform) ? undefined : settings.terraform),
     dependencies: { own: () => dependencies.down(), workers: () => db.platform.dependencyStates() },
     signals: { open: (ownerId) => poisoning.list(ownerId, { open: true }) },

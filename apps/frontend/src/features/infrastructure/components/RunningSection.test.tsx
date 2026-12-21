@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import RunningSection from './RunningSection'
 import * as runningApi from '../api/running'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api/running', async (orig) => ({
   ...(await orig<typeof runningApi>()),
@@ -10,6 +11,10 @@ vi.mock('../api/running', async (orig) => ({
   cancelRunning: vi.fn(async () => undefined),
   pauseBench: vi.fn(async (paused: boolean) => ({ paused })),
   pauseKeeper: vi.fn(async (paused: boolean) => ({ paused, held: 0 })),
+}))
+
+vi.mock('../../checks/api', async (orig) => (await import('../../../test/mocked-module')).withResolved(orig as () => Promise<typeof import('../../checks/api')>, {
+  getBench: { settings: { enabled: false, idleMinutes: 15, fullEveryHours: 24 }, state: { benched: {} } },
 }))
 
 const show = () => render(
@@ -63,11 +68,12 @@ describe('the Running section', () => {
     await waitFor(() => expect(runningApi.pauseKeeper).toHaveBeenCalledWith(false, expect.anything()))
   })
 
-  it('says why what runs could not be read, rather than that nothing runs', async () => {
-    vi.mocked(runningApi.getRunning).mockRejectedValue(refused('Temporal is not answering since 09:14: connection refused'))
+  it('says why what runs could not be read, rather than that nothing runs, and shows it once Try again reads it', async () => {
+    vi.mocked(runningApi.getRunning).mockRejectedValueOnce(refused('Temporal is not answering since 09:14: connection refused')).mockResolvedValue({ items: [], bench: { paused: false }, keeper: { paused: false, held: 0 } })
     show()
-    expect(await screen.findByText('Temporal is not answering since 09:14: connection refused')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByText('Nothing is running.')).toBeNull()
+    await saysItCouldNotRead('running work', 'Temporal is not answering since 09:14: connection refused', () => screen.findByText('Nothing is running.'))
   })
 
   it('says why a run could not be cancelled', async () => {

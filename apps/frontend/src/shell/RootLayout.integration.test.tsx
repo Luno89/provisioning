@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http'
 import { huggingFaceServing, QWEN3_8_27B_MXFP4, servedAs } from '../../../backend/src/infrastructure/testing/hugging-face-models'
-import { render, screen, within } from '@testing-library/react'
+import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { createMemoryHistory } from '@tanstack/react-router'
@@ -15,6 +15,9 @@ import { deployPayloadOf } from '../features/infrastructure/lib/deploy-payload'
 import { SESSION_KEY, startBackend } from '../test/backend/site'
 import { mountEngine } from '../test/backend/engine'
 import { projectsOf } from '../test/backend/projects'
+import { checksOf } from '../test/backend/checks'
+import { runningOf } from '../test/backend/running'
+import type { BenchDeps } from '../../../backend/src/checks/services/BenchService'
 import { credentialsRouter } from '../../../backend/src/infrastructure/routes/credentials'
 import { CredentialService } from '../../../backend/src/infrastructure/services/CredentialService'
 import { DATA_KEY, machinesOf } from '../test/backend/machines'
@@ -91,7 +94,12 @@ const backend = await startBackend(async (site) => {
   router.use('/credentials', credentialsRouter({ credentialService: new CredentialService(db, DATA_KEY), publicUrl: site.origin, appUrl: site.origin, sessionKey: SESSION_KEY, googleDrive: { off: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set, so backups to Google Drive are off' } }))
   mountEngine(site)
   mountModelsAndMachines(site, await machinesOf(site))
-  await projectsOf(site)
+  const side = await projectsOf(site)
+  const checks = checksOf(site, side, {
+    idleTimer: outsideThisTier<{ idle: BenchDeps['idleTimer'] }>('the bench\'s idle timer, a Temporal workflow').idle,
+    modelMissing: (ownerId) => side.models.missing(ownerId),
+  })
+  runningOf(site, { bridge, clusters, side, checks })
   sockets =pageSocketsOf(site, roleFromEnv({ ROLE: 'root', ROOT_IDENTITY_KEY: generateIdentityKey() , ROOT_APP_SIGNING_KEY: generateAppSigningKey()}))
 }, { role: 'instance' })
 
@@ -116,7 +124,17 @@ const workOf = async (name: string): Promise<string> => {
   return found
 }
 const rowOf = (name: string) => screen.queryAllByTestId('app-row').find((tr) => within(tr).queryByRole('link', { name })) ?? null
-const badgeOf = (name: string, state: string) => { const row = rowOf(name); return row && within(row).queryByText(state) }
+const statusOf = (name: string, status: string, health: string) => {
+  const row = rowOf(name)
+  if (!row) return null
+  const shown = within(row).getByTestId('app-status')
+  return shown.textContent === status && within(row).getByTestId('app-health').textContent === health ? shown : null
+}
+const STOPPED_DESK = 'Stopped until neededits cluster its machine stops it while nothing runs on it'
+const RACK_UNMEASURED = 'its cluster the Prometheus its machine sends to does not answer (this Koala runs in no cluster of its own for its machines to send to)'
+const BEING_DEPLOYED = 'Getting monitoringit is being deployed'
+const DEPLOY_FAILED = 'Downits deploy failed'
+const NOT_MONITORED = 'Not checked yet'
 
 const toldByTheBackend = (act: () => Promise<unknown>) => async (): Promise<void> => {
   const told = new Promise<void>((done) => { getSocket().once('deployment-updated', () => done()) })
@@ -124,7 +142,7 @@ const toldByTheBackend = (act: () => Promise<unknown>) => async (): Promise<void
   await told
 }
 
-type Shows = { app: string; state: string; reason?: string; failure?: string } | { app: string; gone: true }
+type Shows = { app: string; status: string; health: string; reason?: string; failure?: string } | { app: string; gone: true }
 
 interface StatusChange {
   change: string
@@ -133,30 +151,30 @@ interface StatusChange {
 }
 
 const changes: StatusChange[] = [
-  { change: 'a deploy starts', act: () => deployApp(deployPayloadOf({ ...EMPTY_WIZARD_DATA, name: 'qwen', clusterId: 'machine-desk', appType: 'tabbyapi' })), shows: { app: 'qwen', state: 'deploying' } },
-  { change: 'a deploy ends running', act: toldByTheBackend(async () => temporal.complete(await workOf('qwen'), { workload: 'healthy' })), shows: { app: 'qwen', state: 'running' } },
-  { change: 'a re-apply of its settings starts', act: () => patchDeploymentConfig('hermes', { storage: { data: '20Gi' } }), shows: { app: 'hermes', state: 'deploying' } },
-  { change: 'a re-apply of its settings ends cancelled', act: toldByTheBackend(async () => temporal.client.workflow.getHandle(await workOf('hermes')).cancel()), shows: { app: 'hermes', state: 'failed', failure: 'its workflow was cancelled' } },
-  { change: 'a disk resize starts', act: () => api.patch('/deployments/books/storage', { storage: { data: '30Gi' } }), shows: { app: 'books', state: 'deploying' } },
-  { change: 'a disk resize ends with the workload unhealthy', act: toldByTheBackend(async () => temporal.complete(await workOf('books'), { workload: 'unhealthy', workloadReason: 'books-0: CrashLoopBackOff' })), shows: { app: 'books', state: 'unhealthy', reason: 'books-0: CrashLoopBackOff' } },
-  { change: 'a destroy starts', act: () => destroyResource('old'), shows: { app: 'old', state: 'destroying' } },
+  { change: 'a deploy starts', act: () => deployApp(deployPayloadOf({ ...EMPTY_WIZARD_DATA, name: 'qwen', clusterId: 'machine-desk', appType: 'tabbyapi' })), shows: { app: 'qwen', status: 'deploying', health: BEING_DEPLOYED } },
+  { change: 'a deploy ends running', act: toldByTheBackend(async () => temporal.complete(await workOf('qwen'), { workload: 'healthy' })), shows: { app: 'qwen', status: 'running', health: STOPPED_DESK } },
+  { change: 'a re-apply of its settings starts', act: () => patchDeploymentConfig('hermes', { storage: { data: '20Gi' } }), shows: { app: 'hermes', status: 'deploying', health: BEING_DEPLOYED } },
+  { change: 'a re-apply of its settings ends cancelled', act: toldByTheBackend(async () => temporal.client.workflow.getHandle(await workOf('hermes')).cancel()), shows: { app: 'hermes', status: 'failed', health: DEPLOY_FAILED, failure: 'its workflow was cancelled' } },
+  { change: 'a disk resize starts', act: () => api.patch('/deployments/books/storage', { storage: { data: '30Gi' } }), shows: { app: 'books', status: 'deploying', health: BEING_DEPLOYED } },
+  { change: 'a disk resize ends with the workload unhealthy', act: toldByTheBackend(async () => temporal.complete(await workOf('books'), { workload: 'unhealthy', workloadReason: 'books-0: CrashLoopBackOff' })), shows: { app: 'books', status: 'unhealthy', health: 'Downbooks-0: CrashLoopBackOff; its cluster its machine stops it while nothing runs on it', reason: 'books-0: CrashLoopBackOff' } },
+  { change: 'a destroy starts', act: () => destroyResource('old'), shows: { app: 'old', status: 'destroying', health: NOT_MONITORED } },
   { change: 'a destroy ends', act: toldByTheBackend(async () => temporal.complete(await workOf('old'), {})), shows: { app: 'old', gone: true } },
-  { change: 'reconciliation finds its workload crashing', act: async () => { SHOP_PODS.crashing = true; await bridge!.checkApps() }, shows: { app: 'shop', state: 'unhealthy', reason: 'shop-0: CrashLoopBackOff' } },
-  { change: 'reconciliation finds its workload well again', act: async () => { SHOP_PODS.crashing = false; await bridge!.checkApps() }, shows: { app: 'shop', state: 'running' } },
-  { change: 'a module update cannot build its image', act: () => setDeploymentModules('erp', ['sale']), shows: { app: 'erp', state: 'failed' } },
+  { change: 'reconciliation finds its workload crashing', act: async () => { SHOP_PODS.crashing = true; await bridge!.checkApps() }, shows: { app: 'shop', status: 'unhealthy', health: `Downshop-0: CrashLoopBackOff; ${RACK_UNMEASURED}`, reason: 'shop-0: CrashLoopBackOff' } },
+  { change: 'reconciliation finds its workload well again', act: async () => { SHOP_PODS.crashing = false; await bridge!.checkApps() }, shows: { app: 'shop', status: 'running', health: `Unreachable${RACK_UNMEASURED}` } },
+  { change: 'a module update cannot build its image', act: () => setDeploymentModules('erp', ['sale']), shows: { app: 'erp', status: 'failed', health: DEPLOY_FAILED } },
   {
     change: 'another process starts removing it',
     act: async () => {
       await temporal.starter.start('executeDestroyAppWorkflow', { workflowId: 'destroy-side', taskQueue: 'cluster', args: [], memo: {} } as never)
       await db.infrastructure.saveDeploymentInfo({ id: 'side', status: 'destroying', temporalWorkflowId: 'destroy-side' })
     },
-    shows: { app: 'side', state: 'destroying' },
+    shows: { app: 'side', status: 'destroying', health: NOT_MONITORED },
   },
   { change: 'its machine is removed', act: () => machines!.forget({ id: 'laptop', ownerId: owner.id }), shows: { app: 'travels', gone: true } },
   {
     change: 'its project\'s release goes live',
     act: toldByTheBackend(() => db.releases.saveOdooRelease({ id: 'r1', ownerId: owner.id, projectId: 'p1', pipelineRunId: 'run-1', commit: 'abc', image: 'reg/p1:abc', state: 'live', host: 'p1.koala.test', startedAt: '2026-11-18T10:00:00.000Z', updatedAt: '2026-11-18T10:05:00.000Z', toldAt: '2026-11-18T10:00:00.000Z' })),
-    shows: { app: 'odoo-p1', state: 'running' },
+    shows: { app: 'odoo-p1', status: 'running', health: STOPPED_DESK },
   },
 ]
 
@@ -166,9 +184,10 @@ async function seen(page: ShownPage, shows: Shows, act: () => Promise<unknown>):
     expect(rowOf(shows.app)).toBeNull()
     return
   }
-  const badge = await shown(() => badgeOf(shows.app, shows.state), page, act)
-  expect(badge.textContent).toBe(shows.state)
-  if (shows.reason !== undefined) expect(badge.getAttribute('title')).toBe(shows.reason)
+  const status = await shown(() => statusOf(shows.app, shows.status, shows.health), page, act)
+  expect(status.textContent).toBe(shows.status)
+  expect(within(rowOf(shows.app)!).getByTestId('app-health').textContent).toBe(shows.health)
+  if (shows.reason !== undefined) expect(status.getAttribute('title')).toBe(shows.reason)
   if (shows.failure !== undefined) expect(within(rowOf(shows.app)!).getByTestId('app-failure').textContent).toBe(shows.failure)
 }
 
@@ -182,6 +201,8 @@ const openApps = async (): Promise<ShownPage> => {
     if (!useShellStore.getState().authLoading) { stop(); resolve() }
   })
   await shown(() => rowOf('hermes'), page, async () => { await router.load(); await sessionRead() })
+  await waitFor(() => { expect(client.isFetching()).toBe(0) })
+  expect(client.getQueryCache().getAll().filter((query) => query.state.status === 'error').map((query) => `${JSON.stringify(query.queryKey)}: ${(query.state.error as Error).message}`)).toEqual([])
   return page
 }
 

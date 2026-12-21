@@ -3,6 +3,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Trash2, X } from 'lucide-react'
 import { deleteProject, getProjectRemoval, projectKeys } from '../../api/projects.js'
 import { errorMessage } from '../../../../api/client.js'
+import { unreadOf } from '../../../../shared/lib/unread.js'
+import ReadFailed from '../../../../shared/components/ReadFailed.js'
 import { confirmationText, keptUntilFrom } from '../../lib/project-deletion.js'
 import { useDeletionsStore } from '../../stores/deletions.js'
 import type { ProjectDeletionMode } from '../../types/project-removal.js'
@@ -27,6 +29,7 @@ function DeleteProjectPopup({ projectId, onClose, onDeleted }: { projectId: stri
   })
 
   const data = preview.data
+  const previewUnread = unreadOf({ 'list of what goes with this project': preview })
   const text = data ? confirmationText(data, mode, keptUntil) : undefined
   const ready = data !== undefined && typed.trim() === data.name && !remove.isPending
   const start = (chosen: ProjectDeletionMode) => { if (data) remove.mutate({ name: data.name, chosen }) }
@@ -40,7 +43,7 @@ function DeleteProjectPopup({ projectId, onClose, onDeleted }: { projectId: stri
         </div>
 
         {preview.isLoading && <p className="text-slate-500">Working out what goes with it…</p>}
-        {preview.isError && <p className="text-red-400">{errorMessage(preview.error)}</p>}
+        {previewUnread && <ReadFailed unread={previewUnread} />}
 
         {data && text && (
           <>

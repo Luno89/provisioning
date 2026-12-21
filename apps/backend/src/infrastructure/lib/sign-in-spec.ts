@@ -51,8 +51,9 @@ export interface BackChannelLogout {
 }
 
 export interface AppAccounts {
-  endSessions: AccountCommand | BackChannelLogout | 'edge';
-  disable: AccountCommand | 'none';
+  endSessions: AccountCommand | BackChannelLogout | 'api' | 'edge';
+  disable: AccountCommand | 'api' | 'none';
+  admit: 'api' | 'at-sign-in';
   removeForGood: 'api' | 'none';
 }
 
@@ -60,7 +61,8 @@ export const isAccountCommand = (step: AppAccounts['endSessions'] | AppAccounts[
   typeof step === 'object' && 'command' in step;
 
 export const reachesAppApi = (signIn: { delivery: readonly Delivery[]; accounts?: AppAccounts | undefined }): boolean =>
-  signIn.delivery.some((step) => step.kind === 'api') || signIn.accounts?.removeForGood === 'api';
+  signIn.delivery.some((step) => step.kind === 'api')
+  || (signIn.accounts !== undefined && [signIn.accounts.endSessions, signIn.accounts.disable, signIn.accounts.admit, signIn.accounts.removeForGood].includes('api'));
 
 export interface LogoutConfig {
   frontChannelPath?: string | undefined;
@@ -282,9 +284,25 @@ const ODOO_SIGN_IN: AppSignIn = {
   accounts: {
     endSessions: { container: 'odoo', command: ['koala-account', 'end-sessions'] },
     disable: { container: 'odoo', command: ['koala-account', 'disable'] },
+    admit: 'at-sign-in',
     removeForGood: 'none',
   },
   addressInConfig: true,
+};
+
+const AUDIOBOOKSHELF_SIGN_IN: AppSignIn = {
+  method: 'oidc',
+  oidc: {
+    redirectPaths: ['/auth/openid/callback', '/auth/openid/mobile-redirect'],
+    pkce: 'S256',
+    tokenAuth: 'client_secret_basic',
+    scopes: ['openid', 'profile', 'email'],
+  },
+  delivery: [{ kind: 'api' }],
+  appRoles: { claim: 'groups', normal: 'user', admin: 'admin', values: { guest: ['guest'], user: ['user'], admin: ['admin'] } },
+  accounts: { endSessions: 'api', disable: 'api', admit: 'api', removeForGood: 'api' },
+  api: { adapter: 'audiobookshelf', service: 'audiobookshelf', port: 80 },
+  addressInConfig: false,
 };
 
 const IMMICH_SIGN_IN: AppSignIn = {
@@ -297,7 +315,7 @@ const IMMICH_SIGN_IN: AppSignIn = {
   },
   delivery: [{ kind: 'api' }],
   appRoles: { claim: 'immich_role', normal: 'user', admin: 'admin', values: { user: 'user', admin: 'admin' } },
-  accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', removeForGood: 'api' },
+  accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', admit: 'at-sign-in', removeForGood: 'api' },
   api: { adapter: 'immich', service: 'immich', port: 2283 },
   addressInConfig: false,
 };
@@ -319,7 +337,7 @@ export const BUILT_IN_APP_SIGN_IN: Readonly<Record<string, AppSignIn>> = {
   nextcloud: OWN_LOGIN_TODO('Nextcloud'),
   openwebui: OWN_LOGIN_TODO('Open WebUI'),
   immich: IMMICH_SIGN_IN,
-  audiobookshelf: OWN_LOGIN_TODO('Audiobookshelf'),
+  audiobookshelf: AUDIOBOOKSHELF_SIGN_IN,
   kavita: OWN_LOGIN_TODO('Kavita'),
   papra: OWN_LOGIN_TODO('Papra'),
   homeassistant: OWN_LOGIN_TODO('Home Assistant'),

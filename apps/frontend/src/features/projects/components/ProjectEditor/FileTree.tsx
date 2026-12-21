@@ -5,6 +5,8 @@ import { listProjectFiles, projectFileKeys } from '../../api/project-files.js'
 import type { RepoFileEntry } from './shared.js'
 import { DropTarget } from '../../../files'
 import type { PickedFile } from '../../../files'
+import { unreadOf } from '../../../../shared/lib/unread.js'
+import ReadFailed from '../../../../shared/components/ReadFailed.js'
 
 function sortedEntries(entries: RepoFileEntry[]): RepoFileEntry[] {
   return [...entries].sort((a, b) => {
@@ -22,11 +24,13 @@ function DirNode({ projectId, path, depth, activePath, onOpen, onDropFiles }: {
   onDropFiles?: ((dir: string, picked: PickedFile[]) => void) | undefined
 }) {
   const [open, setOpen] = useState(depth === 0)
-  const { data, isLoading, isError } = useQuery({
+  const listed = useQuery({
     queryKey: projectFileKeys.tree(projectId, path),
     queryFn: () => listProjectFiles(projectId, path),
     enabled: open,
   })
+  const { data, isLoading } = listed
+  const unread = unreadOf({ [path ? `files in ${path}` : 'files in the repository']: listed })
 
   const body = (
     <div>
@@ -51,9 +55,7 @@ function DirNode({ projectId, path, depth, activePath, onOpen, onDropFiles }: {
               <Loader2 size={11} className="animate-spin" /> Loading…
             </div>
           )}
-          {isError && (
-            <p className="text-[11px] text-red-400" style={{ paddingLeft: (depth + 1) * 12 }}>Could not load this folder.</p>
-          )}
+          {unread && <div style={{ paddingLeft: (depth + 1) * 12 }}><ReadFailed unread={unread} /></div>}
           {data && sortedEntries(data.entries).map((entry) => (
             entry.type === 'dir' ? (
               <DirNode

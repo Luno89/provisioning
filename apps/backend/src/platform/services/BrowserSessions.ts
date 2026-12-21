@@ -24,6 +24,7 @@ export class BrowserSessions {
   private readonly over: { https: Handler; http: Handler };
   private readonly listeners: Array<(sid: string) => void> = [];
   private readonly renewals: Array<(sid: string, person: BrowserPerson) => void> = [];
+  private readonly admissions: Array<(person: BrowserPerson) => Promise<void>> = [];
   private readonly holder = randomUUID();
 
   constructor(private readonly deps: BrowserSessionsDeps) {
@@ -54,6 +55,15 @@ export class BrowserSessions {
     req.session.person = person;
     req.session.signedInFrom = { ...(req.ip ? { address: req.ip } : {}), device: deviceLabel(req.headers['user-agent']), at: Date.now() };
     await settled((done) => req.session.save(done));
+    await this.admitted(person);
+  }
+
+  onAdmitted(listener: (person: BrowserPerson) => Promise<void>): void {
+    this.admissions.push(listener);
+  }
+
+  private async admitted(person: BrowserPerson): Promise<void> {
+    for (const listener of this.admissions) await listener(person);
   }
 
   async keep(req: express.Request, person: BrowserPerson): Promise<void> {
@@ -85,7 +95,10 @@ export class BrowserSessions {
     if (!root.due(held)) return held;
     const renewed = await this.renewed(sid, held, root);
     if (renewed === 'ended' || renewed === 'kept') return renewed;
-    if (renewed.askedHere && !sameClaims(held.claims, renewed.person.claims)) for (const listener of this.renewals) listener(sid, renewed.person);
+    if (renewed.askedHere && !sameClaims(held.claims, renewed.person.claims)) {
+      for (const listener of this.renewals) listener(sid, renewed.person);
+      await this.admitted(renewed.person);
+    }
     return renewed.person;
   }
 
@@ -103,6 +116,7 @@ export class BrowserSessions {
         done.kept.push(sid);
       } else {
         for (const listener of this.renewals) listener(sid, renewed.person);
+        await this.admitted(renewed.person);
         done.renewed.push(sid);
       }
     }
