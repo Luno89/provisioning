@@ -718,7 +718,7 @@ export class TemporalBridge {
   }
 
   async resizeDisk(deploymentId: string, storage: Record<string, string>): Promise<WorkflowDeal> {
-    return this.appJob(deploymentId, 'app-resize', { newStorage: storage })
+    return this.updateConfigAndSync(deploymentId, { storage })
   }
 
   async syncConfig(deploymentId: string): Promise<WorkflowDeal> {
@@ -729,19 +729,21 @@ export class TemporalBridge {
     const deployments = await this.db.infrastructure.getDeployments()
     const dep = deployments.find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!dep) throw new Error('DeploymentMetadata not found (updateConfigAndSync)')
+    const { storage: newStorage, ...settings } = patch
+    const resizing = newStorage !== undefined && Object.keys(newStorage).length > 0
     const underway = jobUnderway(dep)
-    if (underway && dep.asked?.action !== 'app-sync-config') throw new AppBusy(dep.name, underway)
+    if (underway && (resizing || dep.asked?.action !== 'app-sync-config')) throw new AppBusy(dep.name, underway)
 
-    const merged: DeploymentMetadata = { ...dep, ...patch }
+    const merged: DeploymentMetadata = { ...dep, ...settings }
     for (const field of DEEP_MERGE_FIELDS) {
-      const incoming = patch[field]
+      const incoming = settings[field]
       if (incoming) {
         merged[field] = { ...(dep[field] ?? {}), ...incoming }
       }
     }
     await this.db.infrastructure.saveDeploymentInfo(merged)
 
-    return this.syncConfig(deploymentId)
+    return resizing ? this.appJob(deploymentId, 'app-resize', { newStorage }) : this.syncConfig(deploymentId)
   }
 
   private reachable(): Client {

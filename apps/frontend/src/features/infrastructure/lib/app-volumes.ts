@@ -1,61 +1,12 @@
-export function getSupportedVolumes(appType: string, strategy: string): string[] {
-  switch (appType) {
-    case 'odoo':
-    case 'wordpress':
-    case 'nextcloud':
-      return strategy === 'helm' ? ['db', 'web'] : ['db'];
-    case 'audiobookshelf':
-      return ['library', 'metadata', 'config'];
-    case 'prometheus':
-      return strategy === 'helm' ? ['server'] : [];
-    case 'palworld':
-      return ['data'];
-    case 'jellyfin':
-      return ['config', 'cache', 'media'];
-    case 'plex':
-      return ['config', 'media'];
-    case 'navidrome':
-      return ['data', 'music'];
-    case 'kavita':
-      return ['config', 'manga'];
-    case 'immich':
-      return ['library'];
-    case 'papra':
-      return ['data', 'media'];
-    case 'homeassistant':
-      return ['config'];
-    default:
-      return [];
-  }
-}
-
-export function getFallbackSize(volume: string): string {
-  switch (volume) {
-    case 'library':
-      return '5Gi';
-    case 'metadata':
-      return '2Gi';
-    case 'config':
-      return '1Gi';
-    case 'db':
-      return '2Gi';
-    case 'web':
-      return '5Gi';
-    case 'server':
-      return '10Gi';
-    default:
-      return '2Gi';
-  }
-}
-
 export function getVolumeDescription(volume: string): string {
+  if (volume.startsWith('/')) return `Mounted at ${volume}`;
   switch (volume) {
     case 'db':
       return 'Persistent storage for database engines (PostgreSQL, MariaDB, MySQL).';
     case 'web':
       return 'Persistent storage for web assets and public uploads.';
     case 'library':
-      return 'Primary media and audiobook library storage, mounted at /audiobooks.';
+      return 'The photo and video library.';
     case 'metadata':
       return 'Application metadata and cache database storage, mounted at /metadata.';
     case 'config':
@@ -65,4 +16,8 @@ export function getVolumeDescription(volume: string): string {
     default:
       return 'Persistent storage volume.';
   }
+}
+
+export function sizesTyped(inputs: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(Object.entries(inputs).filter(([, size]) => size.trim() !== ''));
 }

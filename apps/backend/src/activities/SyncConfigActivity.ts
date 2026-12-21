@@ -2,6 +2,7 @@ import {
   StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, type MachineOfCluster, type Reach, type SignInBundle,
 } from '../infrastructure/index.js';
 import { applyWatched } from './watched-apply.js';
+import { specAppOf } from './spec-app.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
@@ -57,6 +58,7 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
   const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, args.storage || {});
   if (!args.deploymentId) throw ApplicationFailure.nonRetryable(`${args.name} ${NO_STACK_ID}`);
   const deploymentId = args.deploymentId;
+  const renderedSpec = await specAppOf(steps, args, { deploymentId, namespace, reach });
 
   const env = buildAppEnv({
     ...envSettingsOf(args),
@@ -77,6 +79,7 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     dbTag: args.dbTag,
     openaiApiBaseUrl: args.openaiApiBaseUrl,
     ...(args.signInBundle ? { signInBundle: args.signInBundle } : {}),
+    ...(renderedSpec ? { renderedSpec } : {}),
     storageEnv,
   });
 

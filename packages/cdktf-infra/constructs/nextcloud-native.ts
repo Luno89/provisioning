@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Construct, Namespace, appDeployment, mariadb, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { NATIVE_VOLUME_SIZES } from "../lib/volume-sizes.js";
 
 export interface NextcloudNativeConfig extends VpnConfig {
   readonly namespace?: string;
@@ -25,8 +26,8 @@ export class NextcloudNativeApp extends Construct {
     const namespaceName = config.namespace || "nextcloud-native";
     const webImage = `${config.webRepo || "library/nextcloud"}:${config.webTag || "30.0-apache"}`;
     const dbImage = `${config.dbRepo || "library/mariadb"}:${config.dbTag || "11.4"}`;
-    const dbSize = config.dbStorage || "2Gi";
-    const webSize = config.webStorage || "10Gi";
+    const dbSize = config.dbStorage || NATIVE_VOLUME_SIZES.nextcloud.db;
+    const webSize = config.webStorage || NATIVE_VOLUME_SIZES.nextcloud.web;
     const adminPassword = config.adminPassword || randomBytes(24).toString("hex");
     const dbPassword = config.dbPassword || randomBytes(24).toString("hex");
     const dbRootPassword = config.dbRootPassword || randomBytes(24).toString("hex");

@@ -40,12 +40,13 @@ const noMonitoring = () => access.kubectl.mockImplementation(async (target, args
 const deploy = (over: Partial<DeployAppArgs> = {}): DeployAppArgs => ({
   name: 'blog', namespace: 'blog-1a2b3c', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk',
   machine: { deviceId: 'desk' }, strategy: 'native', appType: 'wordpress', odooRepo: '', odooTag: '', dbRepo: '', dbTag: '',
-  logFile: LOG, deploymentId: 'd1', ...over,
+  logFile: LOG, deploymentId: 'd1', deploymentRecordId: 'blog', ...over,
 });
 
 beforeEach(async () => {
   records.db = memoryDatabase();
   await records.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy' } as never);
+  await records.db.infrastructure.saveDeploymentInfo({ id: 'blog', name: 'blog', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'wordpress', status: 'deploying' });
   access = mock<ClusterAccess>();
   infra = mock<InfrastructureService>();
   reached = [];

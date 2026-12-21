@@ -12,7 +12,6 @@ import { deploymentsRouter } from '../../../../../backend/src/infrastructure/rou
 import type { AppExposureService } from '../../../../../backend/src/infrastructure/services/AppExposureService'
 import type { AppSignIn as BackendAppSignIn } from '../../../../../backend/src/infrastructure/lib/app-sign-in'
 import type { DeploymentMetadata } from '../../../../../backend/src/platform/lib/types'
-import { objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
 
 let infra: Infrastructure | undefined
 
@@ -53,8 +52,9 @@ describe('an app\'s page, as it asks the backend', () => {
   })
 
   it('saves the TabbyAPI settings the page sends and starts re-applying the app', async () => {
-    await patchDeploymentConfig('qwen', { storage: { models: '200Gi' }, tabbyModel: 'turboderp/Qwen3-exl3', tabbyRevision: '4.0bpw', tabbyGpuCount: 2, tabbyImageTag: 'latest', tabbyCacheMode: 'Q8', tabbyMaxSeqLen: 65536, tabbyReasoning: true, tabbyToolFormat: 'qwen3_coder', tabbyInlineModelLoading: false, tabbyDisableAuth: true, tabbyMemoryLimit: '', tabbyShmSize: '', tabbyCpuLimit: '10', tabbyExtraEnv: '' })
-    expect(infra!.temporal.started.at(-1)?.options.args?.[0]).toMatchObject({ name: 'qwen', appType: 'tabbyapi', tabbyRevision: '4.0bpw', tabbyGpuCount: 2, tabbyMaxSeqLen: 65536, storage: objectWith({ models: '200Gi' }) })
+    await expect(patchDeploymentConfig('qwen', { storage: { models: '200Gi' }, tabbyGpuCount: 2 })).rejects.toMatchObject({ response: { status: 400, data: { error: 'qwen keeps no volume models; it keeps no volumes' } } })
+    await patchDeploymentConfig('qwen', { storage: {}, tabbyModel: 'turboderp/Qwen3-exl3', tabbyRevision: '4.0bpw', tabbyGpuCount: 2, tabbyImageTag: 'latest', tabbyCacheMode: 'Q8', tabbyMaxSeqLen: 65536, tabbyReasoning: true, tabbyToolFormat: 'qwen3_coder', tabbyInlineModelLoading: false, tabbyDisableAuth: true, tabbyMemoryLimit: '', tabbyShmSize: '', tabbyCpuLimit: '10', tabbyExtraEnv: '' })
+    expect(infra!.temporal.started.at(-1)?.options.args?.[0]).toMatchObject({ name: 'qwen', appType: 'tabbyapi', tabbyRevision: '4.0bpw', tabbyGpuCount: 2, tabbyMaxSeqLen: 65536, storage: {} })
   })
 
   it('turns vLLM\'s tool calling on with the parser the page shows, chosen from the model\'s chat template, and refuses a template with no format Koala knows, as a deploy would', async () => {

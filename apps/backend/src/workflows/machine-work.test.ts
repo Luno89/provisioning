@@ -1,13 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { activityFailed, argsOf, cancelled, ran, resetTemporal, temporal, untilCancelled } from './testing/workflow-api.js';
 import type { ProvisionPieceInput } from '../infrastructure/index.js';
-import type { ResizeDiskArgs } from '../activities/ResizeDiskActivity.js';
+import type { SyncConfigArgs } from '../activities/SyncConfigActivity.js';
 
 vi.mock('@temporalio/workflow', async () => (await import('./testing/workflow-api.js')).workflowApi);
 
 const { whileMachineThere, MACHINE_REMOVAL_ENDS_WORK } = await import('./machine-cluster.js');
 const { ProvisionPieceWorkflow } = await import('./ProvisionPieceWorkflow.js');
-const { executeResizeDiskWorkflow } = await import('./ResizeDiskWorkflow.js');
+const { executeResizeDiskWorkflow, RESIZE_THROUGH_SYNC_PATCH } = await import('./SyncConfigWorkflow.js');
 
 const DESK = { deviceId: 'desk-1', name: 'desk' };
 
@@ -82,16 +82,17 @@ describe('setting up a piece of Koala\'s platform', () => {
 });
 
 describe('resizing an app\'s disk', () => {
-  const RESIZE: ResizeDiskArgs = { name: 'shop', namespace: 'shop-1a2b3c', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'odoo', storage: { data: '20Gi' }, logFile: '/logs/shop.log', machine: DESK };
+  const RESIZE: SyncConfigArgs = { name: 'shop', namespace: 'shop-1a2b3c', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'jellyfin', storage: { '/media': '20Gi' }, logFile: '/logs/shop.log', deploymentId: 'shop1a2b', deploymentRecordId: 'shop', machine: DESK };
 
   beforeEach(() => {
-    temporal.answers.ResizeDiskActivity = () => ({ status: 'running', msg: 'resized' });
+    temporal.answers.EnsureAppSignInActivity = () => ({ bundle: { env: [], afterReady: [] } });
+    temporal.answers.SyncConfigActivity = () => ({ status: 'synced', msg: 'resized', namespace: 'shop-1a2b3c' });
     temporal.answers.CheckWorkloadActivity = () => ({ health: 'healthy', reason: '' });
   });
 
-  it('starts the machine\'s cluster, resizes there, and says how the app came back', async () => {
-    expect(await executeResizeDiskWorkflow(RESIZE)).toEqual({ status: 'running', msg: 'resized', workload: 'healthy', workloadReason: '' });
-    expect(argsOf('ResizeDiskActivity')).toMatchObject({ storage: { data: '20Gi' }, reach: { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1' } });
+  it('starts the machine\'s cluster, applies the app again there as a settings change does, with its sign-in and the new size, and says how the app came back', async () => {
+    expect(await executeResizeDiskWorkflow(RESIZE)).toEqual({ status: 'synced', msg: 'resized', namespace: 'shop-1a2b3c', workload: 'healthy', workloadReason: '' });
+    expect(argsOf('SyncConfigActivity')).toMatchObject({ storage: { '/media': '20Gi' }, signInBundle: { env: [], afterReady: [] }, reach: { clusterId: 'machine-desk', kind: 'machine', kubeconfig: 'apiVersion: v1' } });
     expect(argsOf('CheckWorkloadActivity')).toMatchObject({ name: 'shop', namespace: 'shop-1a2b3c', reach: { kind: 'machine' } });
     expect(ran()).toContain('AwaitMachineRemovedActivity');
   });
@@ -99,6 +100,15 @@ describe('resizing an app\'s disk', () => {
   it('resizes on a cluster handed by its reach with no machine to start or watch', async () => {
     const { machine: _machine, ...reached } = RESIZE;
     await executeResizeDiskWorkflow({ ...reached, reach: { clusterId: 'machine-dev1', kind: 'koala' } });
+    expect(ran()).toEqual(['EnsureAppSignInActivity', 'SyncConfigActivity', 'CheckWorkloadActivity']);
+  });
+
+  it('replays a resize begun before it went through the settings change as it ran, on the step it scheduled then', async () => {
+    temporal.unpatched.add(RESIZE_THROUGH_SYNC_PATCH);
+    temporal.answers.ResizeDiskActivity = () => ({ status: 'resize_complete', msg: 'Disk resize requested for shop' });
+    const { machine: _machine, ...reached } = RESIZE;
+    expect(await executeResizeDiskWorkflow({ ...reached, reach: { clusterId: 'machine-dev1', kind: 'koala' } }))
+      .toEqual({ status: 'resize_complete', msg: 'Disk resize requested for shop', workload: 'healthy', workloadReason: '' });
     expect(ran()).toEqual(['ResizeDiskActivity', 'CheckWorkloadActivity']);
   });
 });

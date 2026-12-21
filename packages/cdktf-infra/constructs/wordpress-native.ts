@@ -1,4 +1,5 @@
 import { Construct, Namespace, appDeployment, mariadb, type DeploymentSpecTemplateSpec, Service, Secret, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { NATIVE_VOLUME_SIZES } from "../lib/volume-sizes.js";
 
 export interface WordPressNativeConfig extends VpnConfig {
   readonly namespace?: string;
@@ -17,7 +18,7 @@ export class WordPressNativeApp extends Construct {
     const namespaceName = config.namespace || "wordpress-native";
     const webImage = `${config.webRepo || "library/wordpress"}:${config.webTag || "6.7-apache"}`;
     const dbImage = `${config.dbRepo || "library/mariadb"}:${config.dbTag || "11.4"}`;
-    const dbSize = config.dbStorage || "2Gi";
+    const dbSize = config.dbStorage || NATIVE_VOLUME_SIZES.wordpress.db;
 
     const serviceType = config.serviceType || defaultServiceType();
 

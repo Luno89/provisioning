@@ -374,20 +374,44 @@ describe('changing an app\'s config', () => {
     await expect(ready().updateConfigAndSync('nope', {})).rejects.toThrow('DeploymentMetadata not found (updateConfigAndSync)');
   });
 
-  it('saves the patch with storage and settings merged into what the app had, then starts the sync workflow as its owner', async () => {
+  const onShared = async () => {
     const access = mock<ClusterAccess>();
     access.handOver.mockResolvedValue({ clusterId: 'c1', reach: { clusterId: 'c1', kind: 'koala' } });
     const clusterService = mock<ClusterService>();
     Object.assign(clusterService, { access });
-    const { ready, db, workflow } = bridge({ clusterService });
-    await db.infrastructure.saveCluster({ id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy' });
+    const made = bridge({ clusterService });
+    await made.db.infrastructure.saveCluster({ id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy' });
+    return made;
+  };
+
+  it('saves the settings merged into what the app had, then starts the sync workflow as its owner', async () => {
+    const { ready, db, workflow } = await onShared();
     await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi', cache: '5Gi' }, appSettings: { a: '1', b: '2' }, tabbyMaxSeqLen: 4096 }));
-    const deal = await ready().updateConfigAndSync('d1', { storage: { data: '20Gi' }, appSettings: { b: '3' }, tabbyMaxSeqLen: 8192 });
+    const deal = await ready().updateConfigAndSync('d1', { appSettings: { b: '3' }, tabbyMaxSeqLen: 8192 });
     expect(deal.event).toBe('config-sync');
     expect(deal.id).toBe('app-d1-1');
     const [saved] = await db.infrastructure.getDeployments();
-    expect(saved).toMatchObject({ storage: { data: '20Gi', cache: '5Gi' }, appSettings: { a: '1', b: '3' }, tabbyMaxSeqLen: 8192, status: 'deploying', temporalWorkflowId: deal.id });
-    expect(startedWith(workflow)).toMatchObject({ workflowId: deal.id, taskQueue: 'cluster-ops-queue', args: [{ name: 'model', clusterName: 'shared', reach: { clusterId: 'c1', kind: 'koala' }, tabbyMaxSeqLen: 8192, storage: { data: '20Gi', cache: '5Gi' } }], typedSearchAttributes: startedFor('ann').typedSearchAttributes });
+    expect(saved).toMatchObject({ storage: { data: '10Gi', cache: '5Gi' }, appSettings: { a: '1', b: '3' }, tabbyMaxSeqLen: 8192, status: 'deploying', temporalWorkflowId: deal.id });
+    expect(startedWith(workflow)).toMatchObject({ workflowId: deal.id, taskQueue: 'cluster-ops-queue', args: [{ name: 'model', clusterName: 'shared', reach: { clusterId: 'c1', kind: 'koala' }, tabbyMaxSeqLen: 8192, storage: { data: '10Gi', cache: '5Gi' } }], typedSearchAttributes: startedFor('ann').typedSearchAttributes });
+  });
+
+  it('keeps a size asked with the settings as asked, applying it with them, so the app\'s size is still the one it had until the apply succeeds', async () => {
+    const { ready, db, workflow } = await onShared();
+    await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi', cache: '5Gi' }, tabbyMaxSeqLen: 4096 }));
+    const deal = await ready().updateConfigAndSync('d1', { storage: { data: '20Gi' }, tabbyMaxSeqLen: 8192 });
+    expect(deal.event).toBe('disk-resize');
+    const [saved] = await db.infrastructure.getDeployments();
+    expect(saved).toMatchObject({ storage: { data: '10Gi', cache: '5Gi' }, tabbyMaxSeqLen: 8192, followedFor: { action: 'app-resize', newStorage: { data: '20Gi' } } });
+    expect(startedWith(workflow)).toMatchObject({ workflowId: deal.id, args: [{ tabbyMaxSeqLen: 8192, storage: { data: '20Gi', cache: '5Gi' } }] });
+  });
+
+  it('is the one way a resize asked on its own goes too', async () => {
+    const { ready, db, workflow } = await onShared();
+    await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi' } }));
+    const deal = await ready().resizeDisk('d1', { data: '20Gi' });
+    expect(deal.event).toBe('disk-resize');
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ storage: { data: '10Gi' }, followedFor: { action: 'app-resize', newStorage: { data: '20Gi' } } });
+    expect(startedWith(workflow)).toMatchObject({ args: [{ storage: { data: '20Gi' } }] });
   });
 });
 

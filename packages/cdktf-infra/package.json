@@ -21,6 +21,10 @@
       "types": "./lib/logging-values.ts",
       "default": "./lib/logging-values.ts"
     },
+    "./volume-sizes": {
+      "types": "./lib/volume-sizes.ts",
+      "default": "./lib/volume-sizes.ts"
+    },
     "./immich-images": {
       "types": "./lib/immich-images.ts",
       "default": "./lib/immich-images.ts"

@@ -75,15 +75,13 @@ export interface JobPlace {
 export function appJobArgs(given: DeploymentMetadata, ask: AppJobAsk, place: JobPlace): Record<string, unknown> {
   const action: AppJobAction = ask.action;
   if (action === 'app-destroy') return { ...destroyAppArgs(given, place.cluster, ask.logPath, place.handed) };
-  if (action === 'app-resize') {
-    return { name: given.name, namespace: given.namespace, ...place.handed, ...appStackOf(given, place.cluster), strategy: given.strategy || 'helm', appType: appTypeOf(given), storage: ask.newStorage ?? {}, logFile: ask.logPath };
-  }
-  const dep = action === 'app-sync-config' ? withSettingDefaults(given) : given;
+  const dep = action === 'app-deploy' ? given : withSettingDefaults(given);
   const openaiApiBaseUrl = resolveOpenaiApiBaseUrl(dep, place.all);
-  if (action === 'app-sync-config') {
+  if (action === 'app-sync-config' || action === 'app-resize') {
+    const storage = action === 'app-resize' ? { ...dep.storage, ...ask.newStorage } : dep.storage || {};
     return {
       name: dep.name, namespace: dep.namespace, ...place.handed, ...appStackOf(dep, place.cluster), ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
-      webRepo: dep.webRepo, webTag: dep.webTag, dbRepo: dep.dbRepo, dbTag: dep.dbTag, storage: dep.storage || {}, logFile: ask.logPath,
+      webRepo: dep.webRepo, webTag: dep.webTag, dbRepo: dep.dbRepo, dbTag: dep.dbTag, storage, logFile: ask.logPath,
       ...appSettingsOf(dep), deploymentRecordId: dep.id, ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
     };
   }
@@ -91,6 +89,7 @@ export function appJobArgs(given: DeploymentMetadata, ask: AppJobAsk, place: Job
   return {
     name: dep.name, namespace: dep.namespace, ...place.handed, clusterName: stack.clusterName, ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
     modules: dep.modules || [], odooRepo: dep.webRepo || '', odooTag: dep.webTag || '', dbRepo: dep.dbRepo || '', dbTag: dep.dbTag || '',
+    storage: dep.storage || {},
     logFile: ask.logPath, deploymentId: stack.deploymentId, deploymentRecordId: dep.id, ...appSettingsOf(dep), ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
   };
 }

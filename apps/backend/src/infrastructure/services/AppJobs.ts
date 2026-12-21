@@ -8,8 +8,7 @@ import {
 } from '../../platform/index.js';
 import { executeDeployAppWorkflow } from '../../workflows/AppDeployWorkflow.js';
 import { executeDestroyAppWorkflow } from '../../workflows/DestroyAppWorkflow.js';
-import { executeResizeDiskWorkflow } from '../../workflows/ResizeDiskWorkflow.js';
-import { executeSyncConfigWorkflow } from '../../workflows/SyncConfigWorkflow.js';
+import { executeResizeDiskWorkflow, executeSyncConfigWorkflow } from '../../workflows/SyncConfigWorkflow.js';
 import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, refusedWork, startedRecord, waitingOn, withoutAsk } from '../lib/app-jobs.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { appJobArgs, withSettingDefaults, type JobPlace } from './app-job-args.js';
@@ -83,7 +82,7 @@ export class AppJobs {
     if (holding && action !== 'app-destroy') throw new AppBusy(dep.name, holding.action);
     const underway = jobUnderway(dep);
     if (underway) throw new AppBusy(dep.name, underway);
-    const filled = action === 'app-deploy' || action === 'app-sync-config' ? withSettingDefaults(dep) : dep;
+    const filled = action === 'app-destroy' ? dep : withSettingDefaults(dep);
     const ask = askOf(filled, action, { at: this.now().toISOString(), logPath: this.logPathFor(action), newStorage: given.newStorage, removeModel: given.removeModel });
     const args = appJobArgs(filled, ask, await this.placeOf(filled, given.handed).catch((err: unknown) => {
       throw err instanceof PlaceUnread ? thrownFor(this.deps.dependencies, err.dependency, err.cause) : err;

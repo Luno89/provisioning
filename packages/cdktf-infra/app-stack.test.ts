@@ -43,6 +43,12 @@ describe("an app's stack", () => {
     expect(odoo.resource?.helm_release).toBeUndefined();
   });
 
+  it("gives Immich's photos and database volumes the sizes it is told", () => {
+    const immich = stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", STORAGE_LIBRARY: "40Gi", STORAGE_DB: "7Gi" }) as Synthesised & { resource: { kubernetes_persistent_volume_claim: Record<string, { metadata: { name: string }; spec: { resources: { requests: { storage: string } } } }> } };
+    const sizes = Object.fromEntries(Object.values(immich.resource.kubernetes_persistent_volume_claim).map((claim) => [claim.metadata.name, claim.spec.resources.requests.storage]));
+    expect(sizes).toEqual({ "immich-library-pvc": "40Gi", "immich-database-pvc": "7Gi" });
+  });
+
   it("refuses an app type it knows no chart for, naming it", () => {
     expect(() => stackFor({ APP_TYPE: "spreadsheet", DEPLOYMENT_STRATEGY: "helm" })).toThrow("the app stack knows no app type spreadsheet to deploy through a chart");
   });

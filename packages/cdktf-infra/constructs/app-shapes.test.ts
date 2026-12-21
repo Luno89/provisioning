@@ -126,7 +126,7 @@ describe("Prometheus", () => {
 
 describe("Immich", () => {
   interface Full extends Container { args?: string[]; command?: string[] }
-  const resources = () => synth((scope) => new ImmichNativeApp(scope, "app", { namespace: "photos", libraryStorage: "50Gi" }));
+  const resources = () => synth((scope) => new ImmichNativeApp(scope, "app", { namespace: "photos", libraryStorage: "50Gi", databaseStorage: "8Gi" }));
   const pod = () => named(resources().kubernetes_deployment, "immich")?.spec.template.spec as { container: Full[]; volume?: { name: string; persistent_volume_claim?: { claim_name: string }; empty_dir?: { medium?: string } }[] } | undefined;
   const env = (container: Full | undefined) => Object.fromEntries((container?.env ?? []).map((one) => [one.name, one.value]));
 
@@ -142,10 +142,10 @@ describe("Immich", () => {
     expect(containers[2]?.args).toEqual(["valkey-server", "--bind", "127.0.0.1", "--port", "6379"]);
   });
 
-  it("keeps the photos and the database on volumes of their own, the photos of the size asked, and is reached through its Service", () => {
+  it("keeps the photos and the database on volumes of their own, each of the size asked, and is reached through its Service", () => {
     const r = resources();
     expect(named(r.kubernetes_persistent_volume_claim, "immich-library-pvc")?.spec.resources.requests.storage).toBe("50Gi");
-    expect(named(r.kubernetes_persistent_volume_claim, "immich-database-pvc")).toBeDefined();
+    expect(named(r.kubernetes_persistent_volume_claim, "immich-database-pvc")?.spec.resources.requests.storage).toBe("8Gi");
     const mounts = Object.fromEntries((pod()?.container ?? []).map((one) => [one.name, (one.volume_mount ?? []).map((mount) => mount.mount_path)]));
     expect(mounts).toMatchObject({ immich: ["/data"], database: expect.arrayContaining(["/var/lib/postgresql/data", "/dev/shm"]) as unknown });
     const claims = (pod()?.volume ?? []).flatMap((volume) => (volume.persistent_volume_claim ? [nameBehind(r, "kubernetes_persistent_volume_claim", volume.persistent_volume_claim.claim_name)] : []));

@@ -1,6 +1,7 @@
 import { Construct, Namespace, AppDeployment, appDeployment, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
 import { SignIn, type SignInBundle } from "../lib/sign-in.js";
 import { ODOO_ADMIN_PASSWORD_ENV, ODOO_DATABASE_SETUP, ODOO_FILESTORE } from "../lib/odoo-database.js";
+import { NATIVE_VOLUME_SIZES } from "../lib/volume-sizes.js";
 
 export interface OdooNativeConfig extends VpnConfig {
   readonly namespace?: string;
@@ -21,7 +22,7 @@ export class OdooNativeApp extends Construct {
     super(scope, id);
 
     const namespaceName = config.namespace || "odoo-native";
-    const dbSize = config.dbStorage || "2Gi";
+    const dbSize = config.dbStorage || NATIVE_VOLUME_SIZES.odoo.db;
 
     const serviceType = config.serviceType || defaultServiceType();
 

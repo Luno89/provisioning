@@ -379,18 +379,32 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
 });
 
 describe('an app\'s volumes in its settings', () => {
-  it('shows each volume the app keeps with its current size, and saves a new size typed for one', async () => {
+  it('shows each volume the server says the app keeps, with its size, and saves only the new size typed for one', async () => {
     const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
-    const { user } = setup(deployment({ name: 'books', appType: 'audiobookshelf', storage: { library: '20Gi' } } as Partial<Deployment>), 'storage');
-    expect(screen.getByText('Library Volume')).toBeInTheDocument();
-    expect(screen.getByText('Metadata Volume')).toBeInTheDocument();
-    expect(screen.getByText('Config Volume')).toBeInTheDocument();
+    const volumes = [{ key: '/metadata', size: '2Gi' }, { key: '/config', size: '1Gi' }, { key: '/audiobooks', size: '20Gi' }];
+    const { user } = setup(deployment({ name: 'books', appType: 'audiobookshelf', volumes } as Partial<Deployment>), 'storage');
+    for (const path of ['/metadata', '/config', '/audiobooks']) expect(screen.getByText(`Mounted at ${path}`)).toBeInTheDocument();
     expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
-    expect(screen.getByText('Current: 2Gi')).toBeInTheDocument();
+    expect(screen.getByText('Current: 1Gi')).toBeInTheDocument();
+    expect(screen.queryByText('Library Volume')).toBeNull();
     expect(screen.queryByText('No Volumes Configured')).toBeNull();
-    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-library' }), '50Gi');
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/audiobooks' }), '50Gi');
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }), '3Gi');
+    await user.clear(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }));
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
-    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { library: '50Gi' } }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { '/audiobooks': '50Gi' } }));
+  });
+
+  it('says an app keeps no volumes when the server lists none for it, as for a spec of the person\'s own that keeps no disk', () => {
+    setup(deployment({ name: 'home', appType: 'homeassistant', volumes: [] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('No Volumes Configured')).toBeInTheDocument();
+  });
+
+  it('says a volume whose size its chart picks has no size Koala knows, never a guessed one', () => {
+    setup(deployment({ name: 'blog', appType: 'wordpress', strategy: 'helm', volumes: [{ key: 'db', size: '8Gi' }, { key: 'web' }] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Current: 8Gi')).toBeInTheDocument();
+    expect(screen.getByText('Current: the size its chart picks')).toBeInTheDocument();
+    expect(screen.queryByText('Current: 5Gi')).toBeNull();
   });
 });
 

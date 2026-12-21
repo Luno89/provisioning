@@ -607,6 +607,10 @@ export function visibleAppSpecs(specs: readonly StoredAppSpec[], userId: string)
   return withBuiltIns(specs, userId, (s) => s.id);
 }
 
+export function deployedSpecOf(specs: readonly StoredAppSpec[], dep: { appType?: string | undefined; ownerId?: string | undefined }): AppSpec | undefined {
+  return visibleAppSpecs(specs, dep.ownerId ?? '').find((s) => s.id === dep.appType)?.spec;
+}
+
 export interface AppSpecSeedStore {
   getAppSpecs(): Promise<StoredAppSpec[]>;
   saveAppSpec(spec: StoredAppSpec): Promise<void>;
@@ -704,13 +708,14 @@ export function specSecrets(
   appType: string,
   spec: Pick<AppSpec, 'env'>,
   known: KnownAppSecrets,
+  kept: Record<string, string>,
   generate: (kind: 'password' | 'username') => string,
 ): Record<string, string> {
   const secrets: Record<string, string> = {};
   for (const entry of spec.env ?? []) {
     if (!entry.generate || !entry.fromSecret) continue;
     const field = RECORDED_SECRETS[appType]?.[entry.fromSecret];
-    secrets[entry.fromSecret] = (field ? known[field] : undefined) || generate(entry.generate);
+    secrets[entry.fromSecret] = (field ? known[field] : undefined) || kept[entry.fromSecret] || generate(entry.generate);
   }
   return secrets;
 }

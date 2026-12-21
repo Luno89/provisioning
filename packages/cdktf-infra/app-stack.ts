@@ -290,6 +290,7 @@ export class AppStack extends TerraformStack {
         new ImmichNativeApp(this, "immich-native", {
           namespace: deploymentName,
           ...(storageLibrary ? { libraryStorage: storageLibrary } : {}),
+          ...(storageDb ? { databaseStorage: storageDb } : {}),
           ...vpnProps,
         });
       } else if (appType === 'papra') {

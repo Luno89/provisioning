@@ -92,6 +92,7 @@ export const PRIVATE_CLUSTERS: Readonly<Record<string, readonly string[]>> = {
   'own-rules': ['own-rules'],
   'model-ready': ['model-ready'],
   'hermes-sign-in': ['hermes-sign-in'],
+  'spec-volumes': ['spec-volumes'],
   'root-backend-account': ['root-backend-account'],
 };
 

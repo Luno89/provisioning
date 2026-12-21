@@ -21,7 +21,7 @@ import GameServerSettings from '../GameServerSettings';
 import { AppHealth } from '../../../monitoring';
 import { ClusterHealth } from '../../../monitoring';
 import { NO_WEB_UI_APP_TYPES } from '../../lib/app-ui';
-import { getSupportedVolumes, getFallbackSize, getVolumeDescription } from '../../lib/app-volumes';
+import { getVolumeDescription, sizesTyped } from '../../lib/app-volumes';
 import { safeHref } from '../../../../shared/lib/safe-href';
 import { unreadOf } from '../../../../shared/lib/unread';
 import ReadFailed from '../../../../shared/components/ReadFailed';
@@ -308,7 +308,7 @@ export default function AppDashboard({
                        disabled={updateAppConfig.isPending || (currentDeployment.status !== 'running' && currentDeployment.status !== 'failed') || (currentDeployment.appType === 'vllm' && toolCallingBlocks(vllmToolCalling))}
                        onClick={() => {
                          const appType = currentDeployment.appType || 'odoo';
-                         const patch: Record<string, unknown> = { storage: storageInputs };
+                         const patch: Record<string, unknown> = { storage: sizesTyped(storageInputs) };
                          if (NO_WEB_UI_APP_TYPES.has(appType)) {
                            const stored = currentDeployment.appSettings || {};
                            const dirty: Record<string, string> = {};
@@ -690,7 +690,7 @@ export default function AppDashboard({
 
                  <div>
                    <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2 mb-4"><HardDrive size={16} className="text-purple-400" /> Storage Volumes</h5>
-                 {getSupportedVolumes(currentDeployment.appType || '', currentDeployment.strategy || '').length === 0 ? (
+                 {(currentDeployment.volumes ?? []).length === 0 ? (
                    <div className="flex-1 flex items-center justify-center border border-slate-700/50 rounded-2xl bg-slate-900/20 p-8">
                      <div className="text-center max-w-sm space-y-4">
                        <div className="inline-flex p-4 bg-slate-800 rounded-full border border-slate-700 text-slate-500">
@@ -704,8 +704,8 @@ export default function AppDashboard({
                    </div>
                  ) : (
                    <div className="grid grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar">
-                      {getSupportedVolumes(currentDeployment.appType || '', currentDeployment.strategy || '').map((vol: string) => {
-                        const currentVal = currentDeployment.storage?.[vol] || getFallbackSize(vol);
+                      {(currentDeployment.volumes ?? []).map(({ key: vol, size }) => {
+                        const currentVal = size ?? 'the size its chart picks';
                         const iconMap: Record<string, React.ReactNode> = {
                           db: <Database className="text-blue-400" size={24} />,
                           web: <Layers className="text-indigo-400" size={24} />,

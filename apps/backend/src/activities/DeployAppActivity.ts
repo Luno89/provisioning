@@ -1,8 +1,8 @@
-import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { ApplicationFailure } from '@temporalio/common';
+import { specAppOf } from './spec-app.js';
 import {
-  renderApp, specSecrets, visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
+  visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
   type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, planHostMemory,
   parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, type SignInBundle, unsizedModel } from '../infrastructure/index.js';
 import { setupTarget } from './setup-target.js';
@@ -69,6 +69,7 @@ export interface DeployAppArgs extends AppSettings {
   modelPreDownloaded?: boolean | undefined;
   openaiApiBaseUrl?: string | undefined;
   signInBundle?: SignInBundle | undefined;
+  storage?: Record<string, string> | undefined;
 }
 
 export interface DeployAppResult {
@@ -93,18 +94,10 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
   const DEFAULT_APP_REPOS: Record<string, { repo: string; tag: string }> = {
     wordpress: { repo: 'library/wordpress', tag: 'latest' },
     nextcloud: { repo: 'library/nextcloud', tag: 'latest' },
-    audiobookshelf: { repo: 'ghcr.io/advplyr/audiobookshelf', tag: 'latest' },
-    jellyfin: { repo: 'jellyfin/jellyfin', tag: 'latest' },
-    plex: { repo: 'plexinc/pms-docker', tag: 'latest' },
-    navidrome: { repo: 'deluan/navidrome', tag: 'latest' },
-    kavita: { repo: 'jvmorgan/kavita', tag: 'latest' },
-    papra: { repo: 'papra/papra', tag: 'latest' },
-    homeassistant: { repo: 'ghcr.io/home-assistant/home-assistant', tag: 'stable' },
     vllm: { repo: 'vllm/vllm-openai', tag: 'latest' },
     openwebui: { repo: 'ghcr.io/open-webui/open-webui', tag: 'main' },
     hermes: { repo: 'nousresearch/hermes-agent', tag: 'latest' },
     palworld: { repo: 'thijsvanloef/palworld-server-docker', tag: 'latest' },
-    verdaccio: { repo: 'verdaccio/verdaccio', tag: 'latest' },
   };
 
   const appDefault = DEFAULT_APP_REPOS[args.appType] || { repo: '', tag: 'latest' };
@@ -149,7 +142,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     }
   }
 
-  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, {});
+  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, args.storage ?? {});
   const displayUrl = args.appType === 'palworld'
     ? ''
     : args.appType === 'odoo'
@@ -216,27 +209,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     }
   }
 
-  let renderedSpec: unknown;
-  {
-    const specDb = createDatabase(steps.database);
-    await specDb.init();
-    const stored = (await specDb.infrastructure.getAppSpecs()).find((s) => s.id === args.appType)
-      ?? undefined;
-    await specDb.close().catch(ignore('the specs were already read, and a connection that does not close cleanly holds nothing this deploy needs'));
-    if (stored?.spec) {
-      const secrets = specSecrets(args.appType, stored.spec, {
-        crawl4aiApiToken: args.crawl4aiApiToken,
-        searxngSecretKey: args.searxngSecretKey,
-      }, (kind) => (kind === 'username' ? 'koala' : randomBytes(24).toString('hex')));
-      renderedSpec = renderApp(stored.spec, {
-        id: deploymentId,
-        namespace: namespace,
-        serviceType: appServiceType(placedOnPool(Boolean(access.here.poolName), reach)),
-        secrets,
-      });
-      console.log(`[DeployAppActivity] ${args.appType} deploying from a stored spec, not a construct`);
-    }
-  }
+  const renderedSpec = await specAppOf(steps, args, { deploymentId, namespace, reach });
 
   let bindingsJson = '';
   {
@@ -299,8 +272,8 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     deploymentId,
     kubeconfigPath,
     appType: args.appType,
-    webRepo: finalOdooRepo,
-    webTag: finalOdooTag,
+    webRepo: renderedSpec ? args.odooRepo : finalOdooRepo,
+    webTag: renderedSpec ? args.odooTag : finalOdooTag,
     dbRepo: args.dbRepo,
     dbTag: args.dbTag,
     tabbyModelSizeBytes,

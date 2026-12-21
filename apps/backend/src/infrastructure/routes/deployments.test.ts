@@ -17,6 +17,7 @@ import { ChatTemplateUnread, type ToolCallParsers } from '../../models/index.js'
 import { AppOAuthClientError, AppOAuthClients } from '../../instances/index.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { deploymentsRouter } from './deployments.js';
+import { JELLYFIN_SPEC } from '../lib/app-spec.js';
 import { AppBusy } from '../lib/app-jobs.js';
 import { AppJobRefused } from '../services/AppJobs.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
@@ -51,8 +52,8 @@ describe('listing deployments', () => {
     const { appService, call } = setup();
     appService.getAll.calledWith(PERSON.id).mockResolvedValue([{ ...deployment(), listing: { checked: true, onCluster: true } }, { ...deployment({ id: 'd3', ownerId: 'someone-else' }), listing: { checked: true, onCluster: true } }]);
     expect((await call('')).data).toEqual([
-      { ...deployment(), listing: { checked: true, onCluster: true }, can: ['run'] },
-      { ...deployment({ id: 'd3', ownerId: 'someone-else' }), listing: { checked: true, onCluster: true }, can: [] },
+      { ...deployment(), listing: { checked: true, onCluster: true }, volumes: [{ key: 'db' }, { key: 'web' }], can: ['run'] },
+      { ...deployment({ id: 'd3', ownerId: 'someone-else' }), listing: { checked: true, onCluster: true }, volumes: [{ key: 'db' }, { key: 'web' }], can: [] },
     ]);
   });
 
@@ -65,6 +66,18 @@ describe('listing deployments', () => {
     const changed = await call('/d1/modules', 'PATCH', { modules: [] });
     expect(listed.data).toMatchObject([{ id: 'd1', appType: 'nextcloud' }]);
     for (const body of [listed.data, changed.data]) for (const value of Object.values(sealed)) expect(JSON.stringify(body)).not.toContain(value);
+  });
+
+  it('says on each app the volumes it keeps: an app from a spec, the spec\'s own at their sizes; any other, the ones its construct names', async () => {
+    const { appService, db, call } = setup();
+    await db.infrastructure.saveAppSpec({ id: 'jellyfin', spec: JELLYFIN_SPEC, builtIn: true, createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' });
+    appService.getAll.mockResolvedValue([
+      { ...deployment({ id: 'd4', appType: 'jellyfin', strategy: 'native', storage: { '/media': '20Gi' } }), listing: { checked: true, onCluster: true } },
+      { ...deployment({ storage: { db: '8Gi' } }), listing: { checked: true, onCluster: true } },
+    ]);
+    const listed = (await call('')).data as { id: string; volumes: unknown }[];
+    expect(listed.find((app) => app.id === 'd4')?.volumes).toEqual([{ key: '/config', size: '2Gi' }, { key: '/cache', size: '2Gi' }, { key: '/media', size: '20Gi' }]);
+    expect(listed.find((app) => app.id === 'd1')?.volumes).toEqual([{ key: 'db', size: '8Gi' }, { key: 'web' }]);
   });
 
   it('lists what is deployable, built-ins and the person\'s own', async () => {
@@ -340,16 +353,30 @@ describe('changing a deployment', () => {
 
   it('resizes disks from sizes given as text', async () => {
     const { temporalBridge, call } = setup();
-    temporalBridge.resizeDisk.calledWith('d1', matches<Record<string, string>>((storage) => storage.data === '20Gi')).mockResolvedValue(deal('w3'));
-    const answer = await call('/d1/storage', 'PATCH', { storage: { data: '20Gi' } });
+    temporalBridge.resizeDisk.calledWith('d1', matches<Record<string, string>>((storage) => storage.db === '20Gi')).mockResolvedValue(deal('w3'));
+    const answer = await call('/d1/storage', 'PATCH', { storage: { db: '20Gi' } });
     expect(answer.status).toBe(202);
     expect(answer.data).toEqual({ message: 'Resize started', deploymentId: 'd1', workflowId: 'w3', state: 'running' });
     expect((await call('/d1/storage', 'PATCH', { storage: 5 })).status).toBe(400);
-    expect((await call('/elsewhere/storage', 'PATCH', { storage: { data: '1Gi' } })).status).toBe(404);
+    expect((await call('/elsewhere/storage', 'PATCH', { storage: { db: '1Gi' } })).status).toBe(404);
     temporalBridge.resizeDisk.mockRejectedValue(new AppBusy('shop', 'app-deploy'));
-    expect(await call('/d1/storage', 'PATCH', { storage: { data: '2Gi' } })).toMatchObject({ status: 409, data: { error: 'shop is already being deployed; wait for it or stop it' } });
+    expect(await call('/d1/storage', 'PATCH', { storage: { db: '2Gi' } })).toMatchObject({ status: 409, data: { error: 'shop is already being deployed; wait for it or stop it' } });
     temporalBridge.resizeDisk.mockResolvedValue({ ...deal('app-d1-4'), waiting: WAITING });
-    expect(await call('/d1/storage', 'PATCH', { storage: { data: '2Gi' } })).toMatchObject({ status: 202, data: { state: 'waiting', waiting: WAITING } });
+    expect(await call('/d1/storage', 'PATCH', { storage: { db: '2Gi' } })).toMatchObject({ status: 202, data: { state: 'waiting', waiting: WAITING } });
+  });
+
+  it('refuses, with why, a resize of an app deployed from its spec that would shrink a volume or names one it does not keep, and starts nothing', async () => {
+    const { appService, db, temporalBridge, call } = setup();
+    await db.infrastructure.saveAppSpec({ id: 'jellyfin', spec: JELLYFIN_SPEC, builtIn: true, createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' });
+    appService.getById.mockResolvedValue(deployment({ name: 'films', appType: 'jellyfin', strategy: 'native', storage: { '/media': '20Gi' } }));
+    expect(await call('/d1/storage', 'PATCH', { storage: { '/media': '15Gi' } })).toMatchObject({ status: 400, data: { error: '/media of films holds 20Gi, and a volume can only grow: give 20Gi or more' } });
+    expect(await call('/d1/storage', 'PATCH', { storage: { media: '50Gi' } })).toMatchObject({ status: 400, data: { error: 'films keeps no volume media; its volumes are /config, /cache, /media' } });
+    expect(await call('/d1/config', 'PATCH', { storage: { '/config': '1Gi' } })).toMatchObject({ status: 400, data: { error: '/config of films holds 2Gi, and a volume can only grow: give 2Gi or more' } });
+    expect(temporalBridge.resizeDisk).not.toHaveBeenCalled();
+    expect(temporalBridge.updateConfigAndSync).not.toHaveBeenCalled();
+    temporalBridge.resizeDisk.mockResolvedValue(deal('w7'));
+    expect((await call('/d1/storage', 'PATCH', { storage: { '/media': '50Gi' } })).status).toBe(202);
+    expect(temporalBridge.resizeDisk).toHaveBeenCalledWith('d1', { '/media': '50Gi' });
   });
 
   it('syncs a config change, merging settings the app\'s schema accepts', async () => {

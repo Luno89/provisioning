@@ -6,7 +6,8 @@ import { appSsoOf } from '../lib/app-sso.js';
 import { withoutDeploymentSecrets } from '../lib/deployment-secrets.js';
 import { validateAppSettings } from '../lib/app-settings-schema.js';
 import { resourcePlanOf } from '../services/resource-plan.js';
-import { visibleAppSpecs } from '../lib/app-spec.js';
+import { deployedSpecOf, visibleAppSpecs } from '../lib/app-spec.js';
+import { appVolumesOf, storageChangeRefusal } from '../lib/app-volumes.js';
 import { deploymentConfigPatch, isTexts } from '../lib/deployment-config.js';
 import { pinnedBuildRefusal, unnamedModelRefusal } from '../lib/deploy-request.js';
 import { withdrawnAppRefusal } from '../lib/withdrawn-apps.js';
@@ -43,7 +44,14 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     next();
   });
 
-  router.get('/', asyncRoute(async (req, res) => res.json((await appService.getAll(signedInUser(req).id)).map((app) => ({ ...app, can: mayRun(req, app).allowed ? ['run'] : [] })))));
+  router.get('/', asyncRoute(async (req, res) => {
+    const apps = await appService.getAll(signedInUser(req).id);
+    const specs = await db.infrastructure.getAppSpecs();
+    res.json(apps.map((app) => ({ ...app, volumes: appVolumesOf(app, deployedSpecOf(specs, app)), can: mayRun(req, app).allowed ? ['run'] : [] })));
+  }));
+
+  const storageRefusal = async (dep: DeploymentMetadata, asked: Record<string, string>): Promise<string | undefined> =>
+    storageChangeRefusal(dep.name, appVolumesOf(dep, deployedSpecOf(await db.infrastructure.getAppSpecs(), dep)), asked);
 
   // The one place both koala (list_infrastructure's deployable field) and the deploy wizard read
   // "what's deployable" from — see lib/app-spec.ts's visibleAppSpecs (built-ins + this user's own).
@@ -227,9 +235,12 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   }));
 
   router.patch('/:id/storage', asyncRoute(async (req, res) => {
-    if (!(await runnable(req, res))) return undefined;
+    const current = await runnable(req, res);
+    if (!current) return undefined;
     const storage = at(req.body, 'storage');
     if (!isTexts(storage)) return res.status(400).json({ error: 'storage must be an object of sizes' });
+    const refused = await storageRefusal(current, storage);
+    if (refused) return res.status(400).json({ error: refused });
     const info = await temporalBridge.resizeDisk(routeId(req), storage);
     return res.status(202).json({
       message: info.waiting ? 'Resize asked for; it starts when Temporal answers' : 'Resize started',
@@ -255,6 +266,8 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     if (withdrawn) return res.status(400).json({ error: withdrawn });
     const read = deploymentConfigPatch(req.body);
     if ('problem' in read) return res.status(400).json({ error: read.problem });
+    const resized = isTexts(read.patch.storage) ? await storageRefusal(current, read.patch.storage) : undefined;
+    if (resized) return res.status(400).json({ error: resized });
     const pinned = pinnedBuildRefusal(current.appType, read.patch);
     if (pinned) return res.status(400).json({ error: pinned });
     const unnamed = unnamedModelRefusal(current.appType, { ...current, ...read.patch });

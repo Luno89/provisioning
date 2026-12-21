@@ -4,6 +4,7 @@ import { AppDeployment } from "../lib/app-deployment.js";
 import { PersistentVolumeClaim } from "../.gen/providers/kubernetes/persistent-volume-claim/index.js";
 import { createAppProbe } from "../lib/app-probe.js";
 import { buildGameContainerPorts, createGameServerService, type GamePort } from "../lib/game-server-ports.js";
+import { NATIVE_VOLUME_SIZES } from "../lib/volume-sizes.js";
 
 /**
  * Palworld dedicated server — the platform's first game server.
@@ -55,7 +56,7 @@ export class PalworldApp extends Construct {
 
     const namespaceName = config.namespace || "palworld";
     const image = `${config.webRepo || "thijsvanloef/palworld-server-docker"}:${config.webTag || "latest"}`;
-    const storageSize = config.storage || "20Gi";
+    const storageSize = config.storage || NATIVE_VOLUME_SIZES.palworld.data;
     const settings = config.settings ?? {};
 
     // The image's own PUID/PGID handling assumes a Docker-style bind mount; on a PVC the pod has
