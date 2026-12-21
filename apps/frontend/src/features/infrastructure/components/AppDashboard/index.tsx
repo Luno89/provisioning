@@ -770,6 +770,12 @@ export default function AppDashboard({
                     ))}
                   </ul>
                 )}
+                {currentDeployment.appType === 'immich' && currentDeployment.immichMl && (
+                  <div className="bg-slate-900/50 border border-slate-700/60 rounded-2xl p-5 flex items-start gap-3 text-xs text-slate-300">
+                    <Cpu size={16} className="text-sky-400 shrink-0 mt-0.5" aria-hidden />
+                    <p data-testid="immich-ml">{currentDeployment.immichMl.says}</p>
+                  </div>
+                )}
                 {currentDeployment.status === 'deploying' && currentDeployment.startup && (
                   <ModelStartupPanel startup={currentDeployment.startup} />
                 )}

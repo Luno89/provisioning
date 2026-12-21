@@ -5,7 +5,7 @@ import { portToHandOn } from '@koala/engine-core/testing/ports';
 import { localCommands, untilFound, waiting } from '@koala/provision';
 import { containerProvider, throwawayLabel, type ContainerContext, type ContainerProvider } from '@koala/provision/testing';
 import {
-  IMMICH_CACHE_IMAGE, IMMICH_DATABASE_IMAGE, IMMICH_SERVER_IMAGE, immichCacheCommand, immichDatabaseCommand, immichDatabaseEnv, immichServerEnv,
+  IMMICH_CACHE_IMAGE, IMMICH_DATABASE_IMAGE, IMMICH_ML_IMAGES, IMMICH_SERVER_IMAGE, immichCacheCommand, immichDatabaseCommand, immichDatabaseEnv, immichMlEnv, immichServerEnv,
 } from 'cdktf-infra/immich-images';
 import type { DeploymentMetadata, Share } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
@@ -30,6 +30,7 @@ let signingIn = OWNER.id;
 let root: RootOnLoopback | undefined;
 const containers: ContainerProvider[] = [];
 let photosAt = '';
+let mlAt = '';
 let rootDb!: ReturnType<typeof memoryDatabase>;
 let appSignIn!: AppSignIn;
 
@@ -128,8 +129,9 @@ function inContainer(name: string, image: string, run: readonly string[], comman
 const envArgs = (env: Readonly<Record<string, string>>): string[] => Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]);
 
 beforeAll(async () => {
-  const [photosPort, dbPort, cachePort] = [await portToHandOn(), await portToHandOn(), await portToHandOn()];
+  const [photosPort, dbPort, cachePort, mlPort] = [await portToHandOn(), await portToHandOn(), await portToHandOn(), await portToHandOn()];
   photosAt = `http://photos.localhost:${photosPort}`;
+  mlAt = `http://127.0.0.1:${mlPort}`;
   rootDb = memoryDatabase();
   for (const person of [OWNER, SHARED, STRANGER]) await rootDb.accounts.saveUser(person);
 
@@ -166,7 +168,8 @@ beforeAll(async () => {
 
   const database = inContainer('db', IMMICH_DATABASE_IMAGE, envArgs(immichDatabaseEnv), immichDatabaseCommand(dbPort));
   const cache = inContainer('cache', IMMICH_CACHE_IMAGE, [], immichCacheCommand(cachePort));
-  const server = inContainer('server', IMMICH_SERVER_IMAGE, envArgs({ ...immichServerEnv(dbPort, cachePort), IMMICH_PORT: String(photosPort), IMMICH_HOST: '127.0.0.1' }));
+  const ml = inContainer('ml', IMMICH_ML_IMAGES.cpu, envArgs(immichMlEnv(mlPort)));
+  const server = inContainer('server', IMMICH_SERVER_IMAGE, envArgs({ ...immichServerEnv(dbPort, cachePort, mlPort), IMMICH_PORT: String(photosPort), IMMICH_HOST: '127.0.0.1' }));
   const stopped = (among: readonly ContainerProvider[]) => async (): Promise<string | undefined> => {
     for (const container of among) {
       const ended = await container.ended(ctx, quiet);
@@ -183,7 +186,8 @@ beforeAll(async () => {
   });
   await database.start(ctx, quiet);
   await cache.start(ctx, quiet);
-  await untilFound('Immich\'s database and cache listening', async () => (await listening(dbPort)) && (await listening(cachePort)) ? true : waiting('its database or cache is not listening yet'), stopped([database, cache]));
+  await ml.start(ctx, quiet);
+  await untilFound('Immich\'s database, cache and machine learning listening', async () => (await listening(dbPort)) && (await listening(cachePort)) && (await listening(mlPort)) ? true : waiting('its database, cache or machine learning is not listening yet'), stopped([database, cache, ml]));
   await server.start(ctx, quiet);
   await untilFound('Immich answering', async () => {
     const answered = await fetch(`${photosAt}/api/server/ping`).catch((err: Error & { cause?: { code?: string } }) => {
@@ -256,6 +260,22 @@ describe('the pinned Immich, signed in to through a real root by its own OpenID 
     await logoutsTaken(root!.rp.revoke({ personId: OWNER.id, because: 'signed-out-everywhere', at: new Date().toISOString() }));
     expect(await me(open.landed)).toBe(401);
     expect((await landedAs(OWNER.id)).person).toMatchObject({ id: open.person.id, isAdmin: true });
+  });
+
+  it('runs its machine learning beside it, answering on loopback, and its server turns to it for machine learning', async () => {
+    const ping = await fetch(`${mlAt}/ping`);
+    expect([ping.status, await ping.text()]).toEqual([200, 'pong']);
+    const config = await fetch(`${photosAt}/api/system-config`, { headers: { 'x-api-key': await held('appApiKey') } });
+    expect(config.status).toBe(200);
+    expect(((await config.json()) as { machineLearning: { enabled: boolean; urls: string[] } }).machineLearning).toMatchObject({ enabled: true, urls: [mlAt] });
+  });
+
+  it('answers a smart search, which its machine learning reads the words of', async () => {
+    const { landed } = await landedAs(OWNER.id);
+    const searched = await fetch(`${photosAt}/api/search/smart`, { method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${landed.accessToken}` }, body: JSON.stringify({ query: 'a dog on a beach' }) });
+    const body = await searched.text();
+    expect(searched.status, body).toBe(200);
+    expect((JSON.parse(body) as { assets: { items: unknown[] } }).assets.items).toEqual([]);
   });
 
   it('deletes someone\'s account there once their account is removed for good, and ends their session', async () => {

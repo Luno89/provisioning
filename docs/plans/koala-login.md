@@ -882,8 +882,19 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
   - A lowered role: root's back-channel logout ends their session, and Immich reads `immich_role` again at the next sign-in.
   - An Immich administrator cannot end another person's session (`DELETE /api/sessions/:id` checks the session is the caller's
     own), so the back-channel logout is the only way a session ends.
-  - Not built: Immich's machine learning, and the Immich phone app (its sign-in returns through
-    `/api/oauth/mobile-redirect`, which root's client for Immich does not list).
+  - Not built: the Immich phone app (its sign-in returns through `/api/oauth/mobile-redirect`, which root's client for Immich
+    does not list).
+  - **Immich ML.** Built on `feat/immich-ml`. Immich's
+    machine learning runs at v3.4.2 in Immich's pod, answering only that pod on loopback, its models on a volume of its own. At
+    deploy, the machine's report picks its image once: CUDA on one NVIDIA GPU pods can be given, else ROCm on one AMD card, else
+    the CPU. The app's page says which, and why. Known gaps:
+    - The report names a GPU but not its architecture (an AMD card's gfx target, an NVIDIA card's compute capability), so a card
+      ROCm 7.2 or CUDA 12 does not support still gets the GPU image, and inference fails loudly rather than run on the CPU.
+      Closing it means the machine's agent reporting both.
+    - A GPU another app already holds is not seen: the decision reads what the machine has, not what is free, so Immich's pod
+      waits unscheduled. The model servers share this gap; it is its own step.
+    - The choice is made per deploy, and a sync applies the stored one again: a machine that gains or loses a GPU changes
+      Immich's machine learning only at its next deploy.
   - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains an Immich share;
     written, not run.
 - **8c. Nextcloud.** OIDC through its `user_oidc` app, pinned, built and tested apart, installed by the exec adapter.
