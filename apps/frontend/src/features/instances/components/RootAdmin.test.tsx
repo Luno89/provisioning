@@ -82,6 +82,8 @@ describe('root\'s admin area', () => {
       if (url === '/admin/project-invites') return { data: { accounts: 5, perHour: 10, people: [] } }
       if (url === '/monitoring') return { data: MONITORING }
       if (url === '/monitoring/koala') return { data: KOALA }
+      if (url === '/notifications') return { data: { email: 'all', available: { ok: true }, address: 'ana@example.com' } }
+      if (url === '/notifications/push') return { data: { publicKey: 'BAEC_w', devices: [] } }
       throw new Error(`unexpected ${url}`)
     })
     vi.mocked(api.post).mockResolvedValue({ data: { id: 'c2', code: 'efgh5678', createdBy: 'ana', createdAt: '2026-10-20T00:00:00.000Z', expiresAt: '2026-11-03T00:00:00.000Z', expired: false } })
