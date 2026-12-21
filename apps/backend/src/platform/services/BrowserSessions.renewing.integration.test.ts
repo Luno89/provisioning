@@ -40,12 +40,14 @@ async function koala() {
   const ended: string[] = [];
   sessions.onRenewed((sid, person) => { renewed.push({ sid, claims: person.claims }); });
   sessions.onEnd((sid) => { ended.push(sid); });
-  return { sessions, put, read, renewed, ended, store: db.platform };
+  const admitted: Array<{ sub: string; claims: Claim[] }> = [];
+  sessions.onAdmitted(async (person) => { admitted.push({ sub: person.sub, claims: person.claims }); });
+  return { sessions, put, read, renewed, ended, admitted, store: db.platform };
 }
 
 describe('renewing the sessions a person holds here when root says their access changed', () => {
-  it('renews each of their sessions through root now, keeps each as the same session with the claims root gave, and tells whoever follows it', async () => {
-    const { sessions, put, read, renewed } = await koala();
+  it('renews each of their sessions through root now, keeps each as the same session with the claims root gave, tells whoever follows it, and admits them again', async () => {
+    const { sessions, put, read, renewed, admitted } = await koala();
     await put('bo-laptop', sessionOf(personOf('bo', 'r1')));
     await put('bo-phone', sessionOf(personOf('bo', 'r2')));
     await put('cy-laptop', sessionOf(personOf('cy', 'r3')));
@@ -60,6 +62,7 @@ describe('renewing the sessions a person holds here when root says their access 
     expect((await read('bo-phone'))?.person?.claims).toEqual(ON_BOTH);
     expect((await read('cy-laptop'))?.person).toMatchObject({ claims: ON_P1, tokens: { refresh: 'r3' } });
     expect(renewed.sort((a, b) => a.sid.localeCompare(b.sid))).toEqual([{ sid: 'bo-laptop', claims: ON_BOTH }, { sid: 'bo-phone', claims: ON_BOTH }]);
+    expect(admitted).toEqual([{ sub: 'bo', claims: ON_BOTH }, { sub: 'bo', claims: ON_BOTH }]);
   });
 
   it('ends a session root refuses to renew, keeps one on its last claims while root cannot answer, and renews nothing for someone holding no session here', async () => {
@@ -96,16 +99,18 @@ describe('renewing the sessions a person holds here when root says their access 
     expect(asked).toEqual([]);
   });
 
-  it('tells those following a session when a request renewed it into other claims, and nobody when the claims stayed the same', async () => {
-    const { sessions, put, read, renewed } = await koala();
+  it('tells those following a session, and admits the person again, when a request renewed it into other claims, and nobody when the claims stayed the same', async () => {
+    const { sessions, put, read, renewed, admitted } = await koala();
     await put('bo-laptop', sessionOf({ ...personOf('bo', 'r1'), claims: ON_BOTH }));
     await put('bo-phone', sessionOf(personOf('bo', 'r2')));
     const due = { ...root({}, []), due: () => true };
 
     await sessions.fresh('bo-laptop', (await read('bo-laptop'))!.person!, due);
     expect(renewed).toEqual([]);
+    expect(admitted).toEqual([]);
     await sessions.fresh('bo-phone', (await read('bo-phone'))!.person!, due);
     expect(renewed).toEqual([{ sid: 'bo-phone', claims: ON_BOTH }]);
+    expect(admitted).toEqual([{ sub: 'bo', claims: ON_BOTH }]);
   });
 
   it('asks root nothing for a session whose tokens are still good', async () => {

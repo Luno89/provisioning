@@ -7,8 +7,6 @@ export class StorageAdapter {
         return strategy === 'helm' ? ['db', 'web'] : ['db'];
       case 'nextcloud':
         return ['db', 'web'];
-      case 'audiobookshelf':
-        return ['library', 'metadata', 'config'];
       case 'prometheus':
         return strategy === 'helm' ? ['server'] : [];
       case 'palworld':

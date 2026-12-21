@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
 import { Testing } from "cdktf";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { AudiobookshelfApp } from "./audiobookshelf.js";
 import { IngressStack } from "./ingress.js";
 import { LoggingStack } from "./logging.js";
 import { OperatorCrdsStack } from "./operator-crds.js";
@@ -21,7 +20,6 @@ const releasesOf = (build: (scope: never) => unknown): Releases =>
   (JSON.parse(Testing.synthScope((scope) => { build(scope as never); })) as { resource: { helm_release?: Releases } }).resource.helm_release ?? {};
 
 const constructs: Record<string, (scope: never) => unknown> = {
-  Audiobookshelf: (scope) => new AudiobookshelfApp(scope, "app"),
   ingress: (scope) => new IngressStack(scope, "ingress", new Set()),
   logging: (scope) => new LoggingStack(scope, "logging"),
   "operator CRDs": (scope) => new OperatorCrdsStack(scope, "crds", new Set()),
@@ -61,7 +59,7 @@ describe("which version a person's chart app installs", () => {
   const versioned = (build: (scope: never) => unknown) =>
     Object.values((JSON.parse(Testing.synthScope((scope) => { build(scope as never); })) as { resource: { helm_release: Record<string, { chart: string; version?: string }> } }).resource.helm_release);
 
-  for (const [what, build] of [["WordPress", (scope: never) => new WordPressApp(scope, "app")], ["Audiobookshelf", constructs.Audiobookshelf!]] as const) {
+  for (const [what, build] of [["WordPress", (scope: never) => new WordPressApp(scope, "app")]] as const) {
     it(`${what}: the chart version its pin names, never whatever its repository serves that day`, () => {
       const releases = versioned(build);
       expect(releases).toHaveLength(1);

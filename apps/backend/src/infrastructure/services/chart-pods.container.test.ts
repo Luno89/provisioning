@@ -72,12 +72,6 @@ describe('the pods a Helm chart app renders, with the values Koala passes, run a
     })).toEqual([]);
   });
 
-  it('Audiobookshelf: an account Koala makes that holds no token, nothing privileged, nothing of the host', async () => {
-    expect(problemsIn(await builtAs('audiobookshelf'), {
-      'Deployment/audiobookshelf': { account: 'audiobookshelf' },
-    })).toEqual([]);
-  });
-
   it('Traefik: its own account, with a token only because it routes by what the cluster holds', async () => {
     expect(problemsIn(await builtAs('traefik'), {
       'Deployment/traefik': readsTheCluster('traefik', 'Traefik watches the cluster\'s Ingresses and Services to route to them'),

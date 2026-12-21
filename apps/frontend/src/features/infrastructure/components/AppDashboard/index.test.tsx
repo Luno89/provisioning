@@ -387,16 +387,23 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
 describe('an app\'s volumes in its settings', () => {
   it('shows each volume the app keeps with its current size, and saves a new size typed for one', async () => {
     const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
-    const { user } = setup(deployment({ name: 'books', appType: 'audiobookshelf', storage: { library: '20Gi' } } as Partial<Deployment>), 'storage');
-    expect(screen.getByText('Library Volume')).toBeInTheDocument();
-    expect(screen.getByText('Metadata Volume')).toBeInTheDocument();
-    expect(screen.getByText('Config Volume')).toBeInTheDocument();
+    const { user } = setup(deployment({ name: 'blog', appType: 'wordpress', strategy: 'helm', storage: { db: '20Gi' } } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Database Volume')).toBeInTheDocument();
+    expect(screen.getByText('Web Assets Volume')).toBeInTheDocument();
     expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
-    expect(screen.getByText('Current: 2Gi')).toBeInTheDocument();
-    expect(screen.queryByText('No Volumes Configured')).toBeNull();
-    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-library' }), '50Gi');
+    expect(screen.getByText('Current: 5Gi')).toBeInTheDocument();
+    expect(screen.queryByText('No Volumes to Resize')).toBeNull();
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-db' }), '50Gi');
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
-    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { library: '50Gi' } }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { db: '50Gi' } }));
+  });
+
+  it('offers no volume of Audiobookshelf to resize, and says Koala does not resize them, rather than that it keeps none', () => {
+    setup(deployment({ name: 'books', appType: 'audiobookshelf', storage: { library: '20Gi' } } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('No Volumes to Resize')).toBeInTheDocument();
+    expect(screen.getByText('Koala does not resize this app\'s volumes.')).toBeInTheDocument();
+    expect(screen.queryByText('Library Volume')).toBeNull();
+    expect(screen.queryByLabelText('Target Size:')).toBeNull();
   });
 });
 

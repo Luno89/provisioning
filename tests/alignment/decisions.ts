@@ -1473,8 +1473,9 @@ export const DECISIONS: Decision[] = [
     terms: ['deps:update', 'up to date'],
     words: [
       { at: '2026-12-19T17:14', text: 'Yep that sounds good, we need to keep them up to date, we should maybe implement something that does the updates async' },
+      { at: '2026-12-21T00:06', text:'I\'m not waiting to merge, just keep 3.0.0 if its maintained, merge it in' },
     ],
-    reading: 'Dependencies are kept up to date through npm run deps:update, fixed first: it takes only releases published before a day, an override holds one line to the fixed release and moves with its patches, and no override moves a package onto another major. Every audit fix inside the same major is taken; what comes only through cdktf or cdktf-cli, minio\'s stream-json and stryker\'s minimatch are listed as known with why. CDKTF\'s deprecation is raised separately, and updating asynchronously is a design question still open.',
+    reading: 'Dependencies are kept up to date through npm run deps:update, fixed first: it takes only releases published before a day, an override holds one line to the fixed release and moves with its patches, and no override moves a package onto another major. Every audit fix inside the same major is taken; what comes only through cdktf or cdktf-cli, minio\'s stream-json and stryker\'s minimatch are listed as known with why. CDKTF\'s deprecation is raised separately, and updating asynchronously is a design question still open. A newer release may be pinned before its 14-day cooling-off when the older one cannot do what Koala needs and the project is maintained.',
   },
   {
     id: 'flaky-tests-are-flaky-code',
