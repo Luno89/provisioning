@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ComparePanel from './ComparePanel'
 import type { Level2Run, Scenario, ScenarioResult } from '../api'
@@ -29,6 +29,33 @@ const show = (scope?: { agent: string }) => {
 beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(listScenarios).mockResolvedValue([check('turn-reads', 'agent-builder'), check('turn-claims', 'executor')])
+})
+
+describe('comparing two check runs when Koala cannot read them', () => {
+  it.each([
+    ['check runs', () => vi.mocked(listLevel2Runs)],
+    ['checks', () => vi.mocked(listScenarios)],
+  ] as const)('says it could not read its %s rather than that fewer than two runs finished', async (what, read) => {
+    vi.mocked(listLevel2Runs).mockResolvedValue([run('run-1')])
+    read().mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 500`)
+    expect(screen.queryByText(/two finished runs/)).toBeNull()
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText(/two finished runs/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('says it could not compare the two runs with Try again', async () => {
+    vi.mocked(listLevel2Runs).mockResolvedValue([run('after'), run('before')])
+    vi.mocked(compareCheckRuns).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockReturnValue(new Promise(() => undefined))
+    show()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('Koala could not read its comparison of the two runs: Request failed with status code 500')
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Working out what changed…')).toBeInTheDocument()
+  })
 })
 
 describe('comparing two check runs', () => {

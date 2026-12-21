@@ -7,6 +7,8 @@ import Explorer, { FileHeader } from './Explorer'
 import { SERVER_FILES, serverItem, useToolbox } from './toolbox'
 import { ToolNotesPanel } from '../../../checks'
 import NeedsPicker from '../NeedsPicker'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { errorMessage, useAddMcpServer, useAgents, useCaptureMcpServer, useRemoveMcpServer, useSaveAgent, useSaveMcpServer } from './shared'
 import {
   PLACE_TITLES, declaredKind, formOf, isOffered, placeOf, runsOf, statusText, withOffered, withToolSaid, type WorkspaceForm,
@@ -60,11 +62,11 @@ export default function McpServerExplorer() {
       onNew={(name) => setAdding(name)}
       newPlaceholder="New server's name, then Enter"
       loading={catalogue.isPending}
-      error={catalogue.isError ? errorMessage(catalogue.error) : undefined}
+      unread={toolbox.unread}
     >
       {!id || adding !== undefined ? (
         <Landing templates={catalogue.data?.templates ?? []} naming={adding} onDone={() => setAdding(undefined)} />
-      ) : catalogue.isPending ? null : !server ? (
+      ) : !catalogue.data ? null : !server ? (
         <p className="text-sm text-slate-400">There is no MCP server here with that id.</p>
       ) : !file ? (
         <p className="text-sm text-slate-400">{server.name} has no part called “{part}”.</p>
@@ -194,6 +196,7 @@ function Overview({ server }: { server: McpServer }) {
   const agents = useAgents()
   const grant = useSaveAgent()
   const holders = (agents.data ?? []).filter((agent) => (agent.servers ?? []).includes(server.name))
+  const agentsUnread = unreadOf({ agents })
   const toggle = (agent: Agent, held: boolean) => grant.mutate({ ...agent, servers: held ? [...new Set([...(agent.servers ?? []), server.name])] : (agent.servers ?? []).filter((name) => name !== server.name) })
 
   return (
@@ -224,6 +227,7 @@ function Overview({ server }: { server: McpServer }) {
       </Section>
 
       <Section title="Held by">
+        {agentsUnread && <ReadFailed unread={agentsUnread} />}
         <div className="flex flex-wrap gap-3 text-xs text-slate-300">
           {(agents.data ?? []).map((agent) => {
             const held = holders.includes(agent)

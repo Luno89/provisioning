@@ -3,6 +3,7 @@ import { decodeJwt } from 'jose';
 import { ignore } from '@koala/engine-core/failures';
 import { claimsOf, shareFrom, shareKept, type ClaimedUser, type ProjectShare } from '../../platform/lib/permissions.js';
 import type { Claim, RevokedBecause } from '../../platform/index.js';
+import type { AppOnKoala, AppRoleChoice } from '../../accounts/index.js';
 import { checkoutSourceOf } from './checkout-source.js';
 import { kidOf, type IdentityKeyPair } from './identity-token.js';
 import { routeUnproven, type InstanceRecord } from './instances.js';
@@ -69,13 +70,29 @@ export interface AppOAuthClient {
   authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined;
   redirectUris?: string[] | undefined;
   projectId?: string | undefined;
+  backchannelLogoutUri?: string | undefined;
   createdAt: string;
 }
 
 export interface AppSignInClientUpdate {
   redirectUris: string[];
   projectId: string | undefined;
+  backchannelLogoutUri: string | undefined;
 }
+
+export interface AppLogoutWaiting {
+  app: string;
+  name: string;
+  email?: string | undefined;
+  why: RevokedBecause;
+  since: string;
+  attempts: number;
+  lastError: string;
+  lastTriedAt: string;
+}
+
+export const backchannelLogoutUriOf = (redirectUris: readonly string[], path: string | undefined): string | undefined =>
+  path === undefined || redirectUris[0] === undefined ? undefined : `${new URL(redirectUris[0]).origin}${path}`;
 
 export interface AppOAuthClientView {
   clientId: string;
@@ -293,7 +310,7 @@ export const appApiClientMetadata = (client: { clientId: string; ownerId: string
   koala_deployment: client.deploymentId,
 });
 
-export const appSsoClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; appType?: string | undefined; projectId?: string | undefined; secret: string; redirectUris: readonly string[]; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined; signingAlg?: 'RS256' | 'Ed25519' | undefined }): Record<string, unknown> => ({
+export const appSsoClientMetadata = (client: { clientId: string; ownerId: string; instanceId: string; deploymentId: string; appType?: string | undefined; projectId?: string | undefined; secret: string; redirectUris: readonly string[]; backchannelLogoutUri?: string | undefined; authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined; signingAlg?: 'RS256' | 'Ed25519' | undefined }): Record<string, unknown> => ({
   client_id: client.clientId,
   client_secret: client.secret,
   token_endpoint_auth_method: client.authMethod ?? 'client_secret_basic',
@@ -308,6 +325,7 @@ export const appSsoClientMetadata = (client: { clientId: string; ownerId: string
   koala_deployment: client.deploymentId,
   ...(client.appType ? { koala_app_type: client.appType } : {}),
   ...(client.projectId ? { koala_project: client.projectId } : {}),
+  ...(client.backchannelLogoutUri ? { backchannel_logout_uri: client.backchannelLogoutUri, backchannel_logout_session_required: false } : {}),
 });
 
 export function signInRefusal(client: { kind: ClientKind; owner?: string | undefined; deploymentId?: string | undefined }, accountId: string, shares: SharesAt = NO_SHARES): string | undefined {
@@ -386,6 +404,19 @@ export const projectAppShares = (clients: readonly Pick<AppOAuthClient, 'kind' |
     return admin === undefined ? [] : [{ app: client.deploymentId, as: admin }];
   });
 
+export const withOwnAppShares = (fromProjects: readonly AppShareOn[], own: readonly AppShareOn[]): AppShareOn[] =>
+  [...own, ...fromProjects.filter((share) => !own.some((held) => held.app === share.app))];
+
+const originOf = (uri: string | undefined): string | undefined => (uri ? new URL(uri).origin : undefined);
+
+export const appsOnKoala = (clients: readonly Pick<AppOAuthClient, 'kind' | 'deploymentId' | 'name' | 'appType' | 'projectId' | 'redirectUris'>[], rolesOf: (appType: string | undefined) => AppRoleChoice | undefined): AppOnKoala[] =>
+  clients.flatMap((client) => {
+    const choice = client.kind === 'app-sso' ? rolesOf(client.appType) : undefined;
+    if (!choice) return [];
+    const address = originOf(client.redirectUris?.[0]);
+    return [{ app: client.deploymentId, name: client.name, ...(client.projectId ? { projectId: client.projectId } : {}), normal: choice.normal, admin: choice.admin, choices: [...choice.choices], ...(address ? { address } : {}) }];
+  });
+
 const sharedClaims = (client: { kind: ClientKind }, shares: SharesAt): Claim[] => [
   ...(client.kind === 'instance' ? shares.projects.map(({ project, ...share }): Claim => ({ role: 'collaborator', project, ...shareKept(share) })) : []),
   ...(client.kind === 'instance' || client.kind === 'app-sso' ? shares.apps.map(({ app, as }): Claim => ({ role: 'app', app, as })) : []),
@@ -413,6 +444,9 @@ export const claimsShaped = (value: unknown): value is Claim[] =>
 export const admittedTo = (owner: string | undefined, subject: string, claims: readonly Claim[]): string | undefined =>
   subject === owner || claims.some((claim) => claim.role === 'collaborator' || claim.role === 'app') ? undefined : INSTANCE_OF_ANOTHER;
 
+export const holdsOnlyApps = (owner: string | undefined, subject: string, claims: readonly Claim[]): boolean =>
+  subject !== owner && claims.some((claim) => claim.role === 'app') && !claims.some((claim) => claim.role === 'collaborator');
+
 export interface LogoutClaims {
   iss: string;
   aud: string;
@@ -424,10 +458,11 @@ export interface LogoutClaims {
   koala_revoked_at: string;
   koala_why: RevokedBecause;
   koala_project?: string;
+  koala_app?: string;
   koala_left?: true;
 }
 
-export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string; at: string; why: RevokedBecause; projectId?: string | undefined; left?: true | undefined }, now: number): LogoutClaims => ({
+export const logoutClaims = (issuer: string, clientId: string, revoked: { subject: string; at: string; why: RevokedBecause; projectId?: string | undefined; appId?: string | undefined; left?: true | undefined }, now: number): LogoutClaims => ({
   iss: issuer,
   aud: clientId,
   sub: revoked.subject,
@@ -438,6 +473,7 @@ export const logoutClaims = (issuer: string, clientId: string, revoked: { subjec
   koala_revoked_at: revoked.at,
   koala_why: revoked.why,
   ...(revoked.projectId ? { koala_project: revoked.projectId } : {}),
+  ...(revoked.appId ? { koala_app: revoked.appId } : {}),
   ...(revoked.left ? { koala_left: true as const } : {}),
 });
 

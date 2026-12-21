@@ -5,6 +5,8 @@ import { listModels, providerKeys, useDefaultModel, type ModelProvider } from '.
 import { isLocal, sourceOf } from '../../lib/model-groups'
 import { useMachineChoiceLabel, useLocalAgentDevices, machineRows } from '../../../machines'
 import { MachineChoices } from '../../../machines'
+import ReadFailed from '../../../../shared/components/ReadFailed'
+import { unreadOf } from '../../../../shared/lib/unread'
 
 export interface ModelSelectorProps {
   value: string | null | undefined
@@ -32,18 +34,23 @@ export default function ModelSelector({
   const containerRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  const { data: models = [], isLoading } = useQuery<ModelProvider[]>({
+  const modelsRead = useQuery<ModelProvider[]>({
     queryKey: providerKeys.list(),
     queryFn: listModels,
   })
+  const models = useMemo(() => modelsRead.data ?? [], [modelsRead.data])
 
-  const { data: defaultSetting } = useDefaultModel(true)
+  const defaultRead = useDefaultModel(true)
+  const defaultSetting = defaultRead.data
   const defaultModelId = defaultSetting?.defaultModelId ?? null
   const defaultModel = models.find((m) => m.id === defaultModelId)
 
   const selectedModel = models.find((m) => m.id === value)
-  const machineLabel = useMachineChoiceLabel(value)
-  const defaultMachine = useMachineChoiceLabel(defaultModelId)
+  const valueOnMachine = useMachineChoiceLabel(value)
+  const defaultOnMachine = useMachineChoiceLabel(defaultModelId)
+  const machineLabel = valueOnMachine.label
+  const defaultMachine = defaultOnMachine.label
+  const unread = unreadOf({ models: modelsRead, 'default model': defaultRead }) ?? valueOnMachine.unread ?? defaultOnMachine.unread
 
   const close = () => {
     setOpen(false)
@@ -96,7 +103,9 @@ export default function ModelSelector({
     }
   }, [models, search])
 
-  const { data: devices = [] } = useLocalAgentDevices(machines)
+  const devicesRead = useLocalAgentDevices(machines)
+  const devices = devicesRead.data ?? []
+  const devicesUnread = machines ? unreadOf({ machines: devicesRead }) : undefined
   const machineOffered = machines ? machineRows(devices).length : 0
   const machineMatches = machines ? machineRows(devices, search).length : 0
 
@@ -164,6 +173,8 @@ export default function ModelSelector({
 
         <ChevronDown size={14} className={`shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
+
+      {unread && <ReadFailed unread={unread} className="mt-1" />}
 
       {open && (
         <div
@@ -319,7 +330,7 @@ export default function ModelSelector({
             )}
 
             {/* Empty States */}
-            {models.length === 0 && machineOffered === 0 && !isLoading && (
+            {models.length === 0 && machineOffered === 0 && modelsRead.data && !unread && !devicesUnread && (
               <p className="p-4 text-center text-xs text-amber-400">
                 No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
               </p>

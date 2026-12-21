@@ -7,7 +7,8 @@ import AgentFile from './AgentFile'
 import Explorer, { type ExplorerGroup } from './Explorer'
 import { AGENT_FILES, isAgentFile, type AgentFileId } from './agent-files'
 import { blankAgent } from './agent-forms'
-import { errorMessage, useAgents, useProcedureList } from './shared'
+import { useAgents, useProcedureList } from './shared'
+import { unreadOf } from '../../../../shared/lib/unread'
 import { useChanges, useLevel2Runs, useProposals, useScenarios } from '../../../checks'
 import { groupAgents } from '../../lib/agent-groups'
 import { checksSummary, waitingFor } from '../../../checks'
@@ -25,6 +26,7 @@ export default function AgentExplorer() {
 
   const all = agents.data ?? []
   const agent = all.find((one) => one.slug === slug)
+  const unread = unreadOf({ agents, procedures, checks: scenarios, 'check runs': runs, 'proposed checks': proposals, 'proposed agent changes': changes })
   const file: AgentFileId | undefined = part === undefined ? (slug ? 'overview' : undefined) : isAgentFile(part) ? part : undefined
 
   const badges = (target: string): Partial<Record<AgentFileId, ReactNode>> => {
@@ -84,14 +86,14 @@ export default function AgentExplorer() {
       onNew={start}
       newPlaceholder="New agent's name, then Enter"
       loading={agents.isPending}
-      error={agents.isError ? errorMessage(agents.error) : undefined}
+      unread={unread}
       fill={!fresh && Boolean(agent) && file === 'procedure'}
     >
       {fresh ? (
         <AgentEditor key={fresh.slug} agent={fresh} agents={all} onClose={() => setFresh(undefined)} onSaved={(saved) => { setFresh(undefined); void navigate({ to: '/studio/agents/$slug', params: { slug: saved.slug } }) }} />
       ) : !slug ? (
         <Welcome count={all.length} />
-      ) : agents.isPending ? null : !agent ? (
+      ) : !agents.data ? null : !agent ? (
         <p className="text-sm text-slate-400">There is no agent called “{slug}”.</p>
       ) : !file ? (
         <p className="text-sm text-slate-400">{agent.name} has no part called “{part}”.</p>

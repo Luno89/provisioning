@@ -3,6 +3,7 @@ import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import PracticesPanel from './PracticesPanel'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 import type { Practice } from '../api'
 
 vi.mock('../api', async () => {
@@ -29,6 +30,12 @@ beforeEach(() => {
 })
 
 describe('practices', () => {
+  it('says it could not read the practices rather than showing nothing, and shows them once Try again reads them', async () => {
+    vi.mocked(listPractices).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show()
+    await saysItCouldNotRead('practices', 'Request failed with status code 500', () => screen.findByText('Held for you (1)'))
+  })
+
   it('groups them by where they stand, saying what each trial found', async () => {
     show()
 

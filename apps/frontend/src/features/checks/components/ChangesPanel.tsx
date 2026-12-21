@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type { AgentChange, PromptChange } from '../api'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { lineDiff } from '../lib/line-diff'
 import { fieldClass, panelClass, primaryButton, quietButton, useChanges, useDecideChange } from '../shared'
 
@@ -68,6 +70,8 @@ export default function ChangesPanel({ agent }: { agent?: string | undefined } =
     void navigate({ to: '/chat/$conversationId', params: { conversationId } })
   })
   const waiting = (changes.data ?? []).filter((change: AgentChange) => WAITING.has(change.status) && (!agent || change.agent === agent))
+  const unread = unreadOf({ 'proposed agent changes': changes })
+  if (unread) return <section className={panelClass}><ReadFailed unread={unread} /></section>
   if (waiting.length === 0) return null
 
   return (

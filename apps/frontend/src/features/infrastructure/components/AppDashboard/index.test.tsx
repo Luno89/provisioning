@@ -1,12 +1,13 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppDashboard from './index';
 import * as deploymentsApi from '../../api/deployments';
 import * as modelsApi from '../../../models/api';
 import type { Deployment } from '../../types/deployment';
 import { TOOL_CALL_PARSERS } from '../../../../test/tool-call-parsers';
+import { useShellStore } from '../../../platform';
 
 vi.mock('../../api/deployments', async (importOriginal) => ({
   ...(await importOriginal<typeof deploymentsApi>()),
@@ -21,6 +22,10 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
     { id: 'odoo', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: true, strategies: ['native'], pinned: 'Odoo 20.0' } },
     { id: 'radiance', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: false, strategies: ['native'], gpuOnly: true, pinned: 'Radiance 2.10.0' } },
   ], isLoading: false })),
+}));
+vi.mock('../../../projects', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../projects')>()),
+  AppPeople: ({ app, name }: { app: string; name: string }) => <p data-testid="app-people-of">{app} {name}</p>,
 }));
 vi.mock('../../../models/api', async (importOriginal) => ({
   ...(await importOriginal<typeof modelsApi>()),
@@ -70,6 +75,71 @@ describe('the dashboard', () => {
     const { onClose } = setup();
     screen.getByLabelText('Close dashboard').click();
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('the app\'s People', () => {
+  const exposed = deployment({ isExposedLocally: true, localExposureUrl: 'http://books.localhost' });
+
+  it('offers whoever may manage people the app\'s own People, under its access', () => {
+    useShellStore.setState({ user: { id: 'ann', email: 'ann@example.com', permissions: { 'manage-people': true } } as never });
+    setup(exposed);
+    expect(screen.getByTestId('app-people-of').textContent).toBe('d1 odoo-prod');
+  })
+
+  it('offers no one else the app\'s People', () => {
+    useShellStore.setState({ user: { id: 'bo', email: 'bo@example.com', permissions: { 'manage-people': false } } as never });
+    setup(exposed);
+    expect(screen.queryByTestId('app-people-of')).toBeNull();
+  })
+});
+
+describe('what the dashboard could not read', () => {
+  const failed = (message: string) => ({ data: undefined, isLoading: false, isError: true, error: new Error(message), refetch: vi.fn(async () => undefined) });
+  const hooks = [useHelmStatus, useDiagnostics, useInitialLogs, vi.mocked(deploymentsApi.useAvailableModules), vi.mocked(deploymentsApi.useDeploymentPods), vi.mocked(deploymentsApi.useAppCatalogue), vi.mocked(modelsApi.useTabbyImageTags)] as const;
+  const made = hooks.map((hook) => hook.getMockImplementation());
+  afterEach(() => { hooks.forEach((hook, index) => hook.mockImplementation(made[index] as never)); });
+
+  it.each([
+    ['release', 'helm', () => useHelmStatus, /Fetching Helm/],
+    ['diagnostics', 'diagnostics', () => useDiagnostics, /Scanning cluster for errors/],
+    ['provisioning logs', 'provision', () => useInitialLogs, /Loading flow/],
+    ['modules', 'modules', () => vi.mocked(deploymentsApi.useAvailableModules), /^$/],
+  ] as const)('says it could not read its %s with Try again, rather than that it is still reading them', async (what, tab, hook, claim) => {
+    const read = failed('Request failed with status code 502');
+    hook().mockReturnValue(read as never);
+    const { user } = setup(deployment(), tab);
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 502`);
+    if (claim.source !== '^$') expect(screen.queryByText(claim)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(read.refetch).toHaveBeenCalled();
+  });
+
+  it('says it could not read the pods rather than that none are running', async () => {
+    const retry = vi.fn();
+    vi.mocked(deploymentsApi.useDeploymentPods).mockReturnValue({ pods: [], namespace: undefined, checkedAt: 0, unread: { what: 'pods', error: new Error('Request failed with status code 502'), retry } });
+    const { user } = setup(deployment(), 'app');
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its pods: Request failed with status code 502');
+    expect(screen.queryByText('No pods detected.')).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it('says it could not read which TabbyAPI images this machine holds, with Try again, rather than marking none cached', async () => {
+    const retry = vi.fn();
+    vi.mocked(modelsApi.useTabbyImageTags).mockReturnValue({ options: [{ tag: '', cached: false, label: 'the build Koala pins' }], loading: false, cachedUnread: { what: 'TabbyAPI images on this machine', error: new Error('Request failed with status code 502'), retry } });
+    const { user } = setup(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' } as Partial<Deployment>), 'storage');
+    const notice = screen.getByText('Koala could not read its TabbyAPI images on this machine: Request failed with status code 502').closest('[role="alert"]') as HTMLElement;
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it('says it could not read the app catalogue rather than treating the app as one without a database', () => {
+    vi.mocked(deploymentsApi.useAppCatalogue).mockReturnValue(failed('Request failed with status code 503') as never);
+    setup(deployment(), 'general');
+    expect(screen.getByRole('alert')).toHaveTextContent('Koala could not read its app catalogue: Request failed with status code 503');
   });
 });
 
@@ -274,7 +344,7 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
     vi.mocked(modelsApi.useToolCallParsers).mockReturnValue({ data: undefined, isError: true, error: Object.assign(new Error('Request failed with status code 503'), { response: { status: 503, data: { error: 'Koala\'s database is not answering since 10:02: connection refused' } } }) } as never);
     const { user } = setup(served(), 'storage');
     await user.click(screen.getByLabelText(/^Serve tool calling/));
-    expect(screen.getByRole('alert')).toHaveTextContent('Koala could not list the tool call parsers it knows: Koala\'s database is not answering since 10:02: connection refused');
+    expect(screen.getByRole('alert')).toHaveTextContent('Koala could not read its tool call parsers: Koala\'s database is not answering since 10:02: connection refused');
     expect(screen.getByRole('option', { name: 'Chosen from the model\'s card: hermes' })).toBeInTheDocument();
   });
 

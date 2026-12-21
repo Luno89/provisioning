@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { runLabel } from '../lib/check-history'
 import { scenarioSubjects, within, type Scope } from '../lib/check-subjects'
 import { panelClass, useComparison, useLevel2Runs, useScenarios } from '../shared'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const percent = (change: number | undefined) =>
   change === undefined ? '—' : `${change > 0 ? '+' : ''}${Math.round(change * 100)}%`
@@ -23,6 +25,7 @@ export default function ComparePanel({ scope }: { scope?: Scope | undefined } = 
   const after = afterId ?? finished[0]?.id
   const before = beforeId ?? finished[1]?.id
   const comparison = useComparison(before, after)
+  const unread = unreadOf({ 'check runs': runs, checks: scenarios, 'comparison of the two runs': comparison })
 
   return (
     <div className="flex flex-col gap-4">
@@ -55,12 +58,13 @@ export default function ComparePanel({ scope }: { scope?: Scope | undefined } = 
         </label>
       </section>
 
-      {finished.length < 2 && (
+      {unread && <ReadFailed unread={unread} />}
+
+      {runs.data && scenarios.data && finished.length < 2 && (
         <p className="text-sm text-slate-500">There have to be two finished runs of these checks before anything can be compared.</p>
       )}
 
       {comparison.isPending && finished.length >= 2 && <p className="text-sm text-slate-500">Working out what changed…</p>}
-      {comparison.isError && <p className="text-sm text-rose-400">Those two runs could not be compared.</p>}
 
       {comparison.data && (
         <>

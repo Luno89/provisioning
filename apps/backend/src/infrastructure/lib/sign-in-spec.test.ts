@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { BUILT_IN_SPECS, CONSTRUCT_BACKED_TYPES } from './app-spec.js';
 import {
-  appRoleClaims, appRolesOf, BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
+  appRoleClaims, appRolesOf, backChannelPathOf, BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
   signInSummaryOf, validateAppSignIn, type AppSignIn, type SignInValues,
 } from './sign-in-spec.js';
 
@@ -60,13 +60,41 @@ describe('built-in app sign-in descriptions', () => {
     expect(BUILT_IN_APP_SIGN_IN['odoo-project']).toEqual(odoo);
   });
 
+  it('has Immich sign people in through root, set up through its own API, its role from the immich_role claim at every sign-in', () => {
+    expect(BUILT_IN_APP_SIGN_IN.immich).toEqual({
+      method: 'oidc',
+      oidc: { redirectPaths: ['/auth/login'], pkce: 'S256', tokenAuth: 'client_secret_basic', scopes: ['openid', 'email', 'profile'] },
+      delivery: [{ kind: 'api' }],
+      appRoles: { claim: 'immich_role', normal: 'user', admin: 'admin', values: { user: 'user', admin: 'admin' } },
+      accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', removeForGood: 'api' },
+      api: { adapter: 'immich', service: 'immich', port: 2283 },
+      addressInConfig: false,
+    });
+    expect(backChannelPathOf(BUILT_IN_APP_SIGN_IN.immich)).toBe('/api/oauth/backchannel-logout');
+    expect(appRoleClaims('immich', 'admin')).toEqual({ immich_role: 'admin' });
+    expect(appRoleClaims('immich', 'user')).toEqual({ immich_role: 'user' });
+  });
+
+  it('keeps Odoo\'s accounts there when someone is removed for good, since Koala has no way yet to delete them', () => {
+    expect(BUILT_IN_APP_SIGN_IN.odoo).toMatchObject({ accounts: { removeForGood: 'none' } });
+  });
+
+  it('refuses a custom spec that would reach an app through its own API, and any spec that reaches one without naming it', () => {
+    const { accounts: _accounts, ...odoo } = BUILT_IN_APP_SIGN_IN.odoo as Extract<AppSignIn, { method: 'oidc' }>;
+    const custom: AppSignIn = { ...odoo, delivery: [{ kind: 'api' }], accounts: { endSessions: 'edge', disable: 'none', removeForGood: 'api' }, api: { adapter: 'immich', service: 'app', port: 80 } };
+    expect(validateAppSignIn(custom, { builtIn: false })).toContain('custom app specs cannot reach an app through its own API');
+    const { api: _api, ...unnamed } = custom;
+    expect(validateAppSignIn(unnamed, { builtIn: true })).toContain('a sign-in that sets up or reaches accounts through the app\'s own API must name that API (api)');
+    expect(validateAppSignIn({ ...custom, api: { adapter: 'immich', service: '', port: 0 } }, { builtIn: true })).toContain('the app\'s API must name its Service and a port');
+  });
+
   it('refuses custom specs that claim a PKCE exemption, a reserved claim for roles, roles they do not give a value, or exec steps', () => {
     const bad: AppSignIn = {
       method: 'oidc',
       oidc: { redirectPaths: ['/cb'], pkce: { unsupported: 'no' }, tokenAuth: 'client_secret_post', scopes: ['openid'] },
       delivery: [{ kind: 'exec', container: 'app', command: ['setup'] }],
       appRoles: { claim: 'sub', normal: 'reader', admin: 'boss', values: { reader: 'reader' } },
-      accounts: { endSessions: { container: 'app', command: ['logout'] }, disable: { container: 'app', command: ['lock'] } },
+      accounts: { endSessions: { container: 'app', command: ['logout'] }, disable: { container: 'app', command: ['lock'] }, removeForGood: 'none' },
       addressInConfig: false,
     };
     const problems = validateAppSignIn(bad, { builtIn: false });
@@ -81,8 +109,21 @@ describe('built-in app sign-in descriptions', () => {
   it('refuses a spec that does not say how a person\'s sessions there end and how their account is disabled', () => {
     const { accounts: _accounts, ...unsaid } = BUILT_IN_APP_SIGN_IN.odoo as Extract<AppSignIn, { method: 'oidc' }>;
     expect(validateAppSignIn(unsaid as unknown as AppSignIn, { builtIn: false })).toContain('oidc sign-in must say how a person\'s sessions end and how their account is disabled (accounts)');
-    const edgeOnly: AppSignIn = { ...unsaid, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: 'edge', disable: 'none' } };
+    const edgeOnly: AppSignIn = { ...unsaid, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: 'edge', disable: 'none', removeForGood: 'none' } };
     expect(validateAppSignIn(edgeOnly, { builtIn: false })).toEqual([]);
+  });
+
+  it('lets a spec, a custom one too, end sessions through root\'s back-channel logout at a path of the app, and names that path', () => {
+    const { accounts: _accounts, ...odoo } = BUILT_IN_APP_SIGN_IN.odoo as Extract<AppSignIn, { method: 'oidc' }>;
+    const hearing: AppSignIn = { ...odoo, delivery: [{ kind: 'env', map: {} }], accounts: { endSessions: { backChannelPath: '/oauth/backchannel-logout' }, disable: 'none', removeForGood: 'none' } };
+    expect(validateAppSignIn(hearing, { builtIn: false })).toEqual([]);
+    expect(backChannelPathOf(hearing)).toBe('/oauth/backchannel-logout');
+    expect(backChannelPathOf(BUILT_IN_APP_SIGN_IN.odoo)).toBeUndefined();
+    expect(backChannelPathOf(BUILT_IN_APP_SIGN_IN.vllm)).toBeUndefined();
+    expect(backChannelPathOf(undefined)).toBeUndefined();
+    for (const wrong of ['oauth/logout', '//elsewhere.example/logout', '/logout?next=1', '/logout#x', 'https://elsewhere.example/logout']) {
+      expect(validateAppSignIn({ ...hearing, accounts: { endSessions: { backChannelPath: wrong }, disable: 'none', removeForGood: 'none' } }, { builtIn: false })).toContain(`the back-channel logout path "${wrong}" must be a path of the app itself, starting with one "/"`);
+    }
   });
 });
 
@@ -99,6 +140,20 @@ describe('sign-in delivery adapters and bundle rendering', () => {
     expect(JSON.stringify(bundle.afterReady)).not.toContain(VALUES.KOALA_OIDC_CLIENT_SECRET);
   });
 
+  it('sets an app up through its own API after it is ready, handing the set-up root\'s address, the app\'s client and the role claim, and nothing to its pod', () => {
+    expect(renderSignInBundle('immich', BUILT_IN_APP_SIGN_IN.immich!, VALUES)).toEqual({
+      secretName: 'immich-sign-in',
+      secretData: {},
+      env: [],
+      mounts: [],
+      afterReady: [{
+        kind: 'api',
+        api: { adapter: 'immich', service: 'immich', port: 2283 },
+        given: { issuer: VALUES.KOALA_OIDC_ISSUER, clientId: VALUES.KOALA_OIDC_CLIENT_ID, clientSecret: VALUES.KOALA_OIDC_CLIENT_SECRET, roleClaim: 'immich_role' },
+      }],
+    });
+  });
+
   it('escapes interpolated secrets safely for json, yaml and xml file formats', () => {
     const spec: AppSignIn = {
       method: 'oidc',
@@ -109,7 +164,7 @@ describe('sign-in delivery adapters and bundle rendering', () => {
         { kind: 'file', path: '/etc/app/config.yaml', format: 'yaml', template: 'secret: {{KOALA_OIDC_CLIENT_SECRET}}\n', mode: 'seed' },
       ],
       appRoles: { claim: 'groups', normal: 'user', admin: 'admin', values: { user: ['user'], admin: ['admin'] } },
-      accounts: { endSessions: 'edge', disable: 'none' },
+      accounts: { endSessions: 'edge', disable: 'none', removeForGood: 'none' },
       addressInConfig: false,
     };
     const bundle = renderSignInBundle('demo', spec, VALUES);

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TreeModels } from './TreeModels'
 import * as groveApi from '../../api/grove'
@@ -8,6 +8,7 @@ import * as credentialsApi from '../../../infrastructure/api/credentials'
 import * as clustersApi from '../../../infrastructure/api/clusters'
 import * as localAgentsApi from '../../../machines/api'
 import { machineChoiceLabel } from '../../../machines/lib/machine-rows'
+import { unreadOf } from '../../../../shared/lib/unread'
 import type { ModelProvider } from '../../../models/api'
 
 vi.mock('../../api/grove', async (orig) => ({
@@ -33,10 +34,12 @@ const desk = [{
   agents: [{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' }],
 }] as unknown as localAgentsApi.LocalAgentDevice[]
 
+const machines = vi.hoisted(() => ({ read: undefined as unknown as { data: unknown; isError: boolean; error: unknown; refetch: () => Promise<unknown> } }))
+
 vi.mock('../../../machines/api', async (orig) => ({
   ...(await orig<typeof localAgentsApi>()),
   useLocalAgentDevices: vi.fn(() => ({ data: desk })),
-  useMachineChoiceLabel: vi.fn((id: string | null | undefined) => machineChoiceLabel(id, desk)),
+  useMachineChoiceLabel: vi.fn((id: string | null | undefined) => ({ label: machines.read.data ? machineChoiceLabel(id, desk) : undefined, unread: id?.startsWith('machine:') ? unreadOf({ machines: machines.read }) : undefined })),
 }))
 
 const tabby = { id: 'tabby', name: 'Tabbyapi-Production', source: 'deployment', kind: 'tabbyapi', model: 'Qwen3.8-27B', clusterId: 'c1', contextTokens: 32_000 } as ModelProvider
@@ -56,6 +59,35 @@ describe('the models a tree works with', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(modelsApi.listModels).mockResolvedValue([tabby, vllm])
+    machines.read = { data: desk, isError: false, error: null, refetch: vi.fn(async () => undefined) }
+  })
+
+  it('says it could not read the machines rather than that the machine an agent was put on is gone', async () => {
+    const refetch = vi.fn(async () => undefined)
+    machines.read = { data: undefined, isError: true, error: new Error('Request failed with status code 500'), refetch }
+    vi.mocked(groveApi.getTreeModels).mockResolvedValue([{ ...executor, chosen: { modelId: 'machine:d1:antigravity' } }, { ...judge, chosen: { modelId: 'machine:gone:antigravity', gone: true } }])
+    renderIt()
+    const notices = await screen.findAllByRole('alert')
+    expect(notices).toHaveLength(2)
+    for (const notice of notices) expect(notice).toHaveTextContent('Koala could not read its machines: Request failed with status code 500')
+    expect(screen.queryByText(/a machine that is gone/)).toBeNull()
+    expect(screen.queryByText(/no longer among your models/)).toBeNull()
+    fireEvent.click(within(notices[0]!).getByRole('button', { name: 'Try again' }))
+    expect(refetch).toHaveBeenCalled()
+  })
+
+  it.each([
+    ['agents\' models', () => vi.mocked(groveApi.getTreeModels).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+    ['models', () => vi.mocked(modelsApi.listModels).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+  ] as const)('says it could not read its %s rather than naming each by its id, and names them once it answers again', async (what, fail) => {
+    vi.mocked(groveApi.getTreeModels).mockResolvedValue([executor, judge])
+    fail()
+    renderIt()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 500`)
+    expect(screen.queryByText('Its own: tabby')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findAllByText('Its own: [TabbyAPI] Qwen3.8-27B · Tabbyapi-Production')).toHaveLength(2)
   })
 
   it('shows what each agent uses on its own, and keeps a choice for one agent', async () => {

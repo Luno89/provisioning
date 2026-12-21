@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { unreadOf } from '../../../shared/lib/unread'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import type { PlanProposal } from '@koala/harness-types'
 import { approvePlan, listPlans, planKeys, rejectPlan } from '../../projects'
@@ -11,12 +12,13 @@ export function usePlanProposals(conversationId: string | null | undefined, stre
   const qc = useQueryClient()
   const key = planKeys.forConversation(conversationId ?? '')
 
-  const { data: plans = [] } = useQuery<PlanProposal[]>({
+  const read = useQuery<PlanProposal[]>({
     queryKey: key,
     queryFn: () => listPlans(conversationId!),
     enabled: Boolean(conversationId),
     refetchInterval: (query) => (query.state.data?.some((plan) => plan.status === 'adopting') ? ADOPTING_POLL_MS : false),
   })
+  const plans = useMemo(() => read.data ?? [], [read.data])
 
   const finished = plans.filter((plan) => plan.status === 'adopted' || plan.status === 'failed').map((plan) => plan.id).join(' ')
   const seenFinished = useRef(finished)
@@ -48,6 +50,7 @@ export function usePlanProposals(conversationId: string | null | undefined, stre
 
   return {
     plans,
+    unread: unreadOf({ plans: read }),
     approve: (id: string) => approve.mutate(id),
     reject: (id: string, reason?: string) => reject.mutate({ id, ...(reason ? { reason } : {}) }),
     deciding: approve.isPending || reject.isPending,

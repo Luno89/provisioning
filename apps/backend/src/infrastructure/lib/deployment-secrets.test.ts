@@ -34,7 +34,7 @@ describe('a deployment\'s secrets at rest', () => {
 
   it('covers every password, token and key a deployment carries', () => {
     expect([...DEPLOYMENT_SECRET_FIELDS].sort()).toEqual([
-      'crawl4aiApiToken', 'hermesDashboardPassword', 'minioRootPassword', 'nextcloudAdminPassword', 'nextcloudDbPassword', 'nextcloudDbRootPassword',
+      'appAdminPassword', 'appApiKey', 'crawl4aiApiToken', 'hermesDashboardPassword', 'minioRootPassword', 'nextcloudAdminPassword', 'nextcloudDbPassword', 'nextcloudDbRootPassword',
       'odooAdminPassword', 'odooDbPassword', 'radianceApiKey', 'radianceHfToken', 'searxngSecretKey', 'ssoClientSecret', 'tabbyHfToken', 'vllmHfToken', 'webuiWebSearchApiKey',
     ]);
   });

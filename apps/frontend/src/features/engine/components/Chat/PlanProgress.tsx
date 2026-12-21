@@ -1,7 +1,7 @@
 import type { ReactElement } from 'react'
 import { CheckCircle2, CircleDashed, Hand, Loader2, XCircle } from 'lucide-react'
 import type { PlanProposal } from '@koala/harness-types'
-import { errorMessage } from '../../../../api/client'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import type { StoryAddress } from './ChatNotice'
 import { usePlanProgress } from '../../hooks/usePlanProgress'
 import type { PlanStepState } from './plan-progress'
@@ -15,8 +15,8 @@ const ICONS: Record<PlanStepState, ReactElement> = {
 }
 
 export default function PlanProgress({ proposal, onOpenStory }: { proposal: PlanProposal; onOpenStory?: ((story: StoryAddress) => void) | undefined }) {
-  const { progress, error } = usePlanProgress(proposal)
-  if (error) return <p className="text-rose-300">{errorMessage(error)}</p>
+  const { progress, unread } = usePlanProgress(proposal)
+  if (unread) return <ReadFailed unread={unread} />
   if (!progress) return null
 
   return (

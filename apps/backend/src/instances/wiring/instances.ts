@@ -77,7 +77,7 @@ import { DependencyWatchWorkflow } from '../../workflows/DependencyWatchWorkflow
 import { QUEUES, principalOf } from '../../platform/index.js';
 import { peopleChangedAtRoot, userRoom } from '../../engine-host/temporal/stream-worker.js';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
-import { peopleRouter, ProjectPeople, type PeopleChange } from '../../accounts/index.js';
+import { peopleRouter, People, type PeopleChange } from '../../accounts/index.js';
 
 
 export function edgeOf(edge: EdgeSettings | Off, addresses: () => InstanceAddresses | undefined): InstanceEdge | undefined {
@@ -309,13 +309,14 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
   }
 
   const peopleChanged = peopleChangedAtRoot(deps.io, (instanceId, event, said) => tellInstance?.(instanceId, event, said));
-  const people = new ProjectPeople({
+  const people = new People({
     store: db.accounts,
     principalFor: (user) => principalOf(user, claimSettingsFrom(role)),
     mail: deps.mail,
-    removed: (member, at) => provider.removedFromProject(member, at),
-    narrowed: (member, at) => provider.narrowedOnProject(member, at),
+    removed: (share, at) => provider.removedFrom(share, at),
+    narrowed: (share, at) => provider.narrowed(share, at),
     changed: peopleChanged,
+    appsOn: (instanceId) => provider.appsOn(instanceId),
     rootUrl: publicUrl,
   });
   app.use('/api/people', peopleRouter({ people, standingOf: (instanceId) => identity.standingOf(instanceId) }));

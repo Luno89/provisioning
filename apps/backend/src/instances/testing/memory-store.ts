@@ -34,7 +34,7 @@ export class MemoryInstancesStore implements InstancesStore {
   private readonly watches: Map<string, StoredWatch>;
   private readonly releases = new Map<string, Fields>();
   private readonly artifacts: Map<string, Artifact>;
-  private readonly logouts = new Map<string, LogoutDelivery>();
+  private readonly logouts: Map<string, LogoutDelivery>;
   private readonly logoutsTaken = new Set<string>();
   private readonly findings = new Map<string, Omit<DependencyFinding, 'key'>>();
   private check: DependencyCheck | undefined;
@@ -50,6 +50,7 @@ export class MemoryInstancesStore implements InstancesStore {
     this.artifacts = collectionIn<Artifact>(collections, 'oidcArtifacts');
     this.withdrawalNotices = collectionIn<{ ownerId: string; at: string }>(collections, 'releaseWithdrawalNotices');
     this.appClients = collectionIn<AppOAuthClient>(collections, 'appOAuthClients');
+    this.logouts = collectionIn<LogoutDelivery>(collections, 'logoutDeliveries');
   }
 
   async ensureIndexes(): Promise<void> {}
@@ -114,14 +115,25 @@ export class MemoryInstancesStore implements InstancesStore {
     return { ready: Promise.resolve(), close: async () => { this.installWatchers.delete(on); } };
   }
 
-  async deleteInstance(id: string): Promise<void> {
+  async deleteInstance(id: string): Promise<Record<string, number>> {
+    const removed: Record<string, number> = {};
+    const count = (name: string, deleted: number) => {
+      if (deleted) removed[name] = (removed[name] ?? 0) + deleted;
+    };
+    const apps = [...this.appClients.entries()].filter(([, client]) => client.instanceId === id).map(([clientId]) => clientId);
+    const clientIds = [id, ...apps];
+    const grantIds = [...this.artifacts.entries()]
+      .filter(([, artifact]) => artifact.model === 'Grant' && clientIds.includes(String((JSON.parse(artifact.payload) as { clientId?: unknown }).clientId)))
+      .map(([key]) => key.slice('Grant:'.length));
+    count('oidcArtifacts', [...this.artifacts.entries()].filter(([key, artifact]) => (artifact.grantId !== undefined && grantIds.includes(artifact.grantId)) || grantIds.some((grantId) => key === `Grant:${grantId}`)).filter(([key]) => this.artifacts.delete(key)).length);
+    count('logoutDeliveries', [...this.logouts.entries()].filter(([, logout]) => clientIds.includes(logout.clientId)).filter(([key]) => this.logouts.delete(key)).length);
+    count('appOAuthClients', apps.filter((clientId) => this.appClients.delete(clientId)).length);
+    await this.deleteWatch(id);
     const was = this.instances.delete(id);
-    for (const [clientId, client] of [...this.appClients.entries()]) {
-      if (client.instanceId === id) this.appClients.delete(clientId);
-    }
+    count('instances', was ? 1 : 0);
     this.written(id);
     if (was) for (const watcher of this.removalWatchers) queueMicrotask(() => watcher(id));
-    await this.deleteWatch(id);
+    return removed;
   }
 
   async getWatches(): Promise<InstanceWatchRecord[]> {
@@ -335,8 +347,13 @@ export class MemoryInstancesStore implements InstancesStore {
   async updateAppSignInClient(clientId: string, update: AppSignInClientUpdate): Promise<boolean> {
     const found = this.appClients.get(clientId);
     if (!found) return false;
-    const { projectId: _was, ...rest } = found;
-    this.appClients.set(clientId, asStored(copied({ ...rest, redirectUris: update.redirectUris, ...(update.projectId === undefined ? {} : { projectId: update.projectId }) })));
+    const { projectId: _was, backchannelLogoutUri: _wasHeard, ...rest } = found;
+    this.appClients.set(clientId, asStored(copied({
+      ...rest,
+      redirectUris: update.redirectUris,
+      ...(update.projectId === undefined ? {} : { projectId: update.projectId }),
+      ...(update.backchannelLogoutUri === undefined ? {} : { backchannelLogoutUri: update.backchannelLogoutUri }),
+    })));
     return true;
   }
 

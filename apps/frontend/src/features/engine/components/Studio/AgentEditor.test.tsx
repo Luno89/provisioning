@@ -104,6 +104,11 @@ const edit = async (slug: string, only?: AgentSection) => {
   return shown
 }
 
+vi.mock('../../../infrastructure/api/egress', async () => ({
+  ...(await vi.importActual<typeof import('../../../infrastructure/api/egress')>('../../../infrastructure/api/egress')),
+  listEgressGrants: vi.fn(async () => []),
+}))
+
 beforeEach(() => {
   vi.clearAllMocks()
   const koala = agent({ slug: 'koala', name: 'Koala', tools: [], environment: {}, mine: true })
@@ -242,6 +247,49 @@ describe('the languages a workspace can ask for', () => {
     await edit('executor')
 
     expect(screen.getByText(/A workspace can ask for node, python, go/)).toBeInTheDocument()
+  })
+})
+
+describe('an agent being edited when the Koala cannot read what it offers', () => {
+  const failure = new Error('Request failed with status code 500')
+  const openOnly = async (only: AgentSection) => {
+    const all = await listAgents()
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AgentEditor agent={all[0]!} agents={all} only={only} /></QueryClientProvider>)
+  }
+  const saysAndRetries = async (what: string) => {
+    const notice = (await screen.findAllByRole('alert')).find((one) => one.textContent?.includes(`Koala could not read its ${what}: Request failed with status code 500`))
+    expect(notice).toBeDefined()
+    within(notice!).getByRole('button', { name: 'Try again' }).click()
+    await waitFor(() => expect(screen.queryAllByRole('alert').filter((one) => one.textContent?.includes(what))).toHaveLength(0))
+  }
+
+  it('says it could not read the MCP servers rather than that the catalogue has none', async () => {
+    const { getMcpCatalogue } = await import('../../api/mcp')
+    vi.mocked(getMcpCatalogue).mockRejectedValueOnce(failure)
+    await openOnly('tools')
+    await saysAndRetries('MCP servers')
+    expect(screen.queryByText(/There are no MCP servers in your catalogue yet/)).toBeNull()
+  })
+
+  it('says it could not read the tools it may be granted rather than offering none', async () => {
+    vi.mocked(listGrantableTools).mockRejectedValueOnce(failure)
+    await openOnly('tools')
+    await saysAndRetries('grantable tools')
+  })
+
+  it('says it could not read the hosts it may reach rather than that it may reach only the package registries', async () => {
+    const { listEgressGrants } = await import('../../../infrastructure/api/egress')
+    vi.mocked(listEgressGrants).mockRejectedValueOnce(failure)
+    await openOnly('workspace')
+    expect((await screen.findAllByRole('alert')).some((one) => one.textContent?.includes('Koala could not read its hosts it may reach'))).toBe(true)
+    expect(screen.queryByText(/Only the package registries/)).toBeNull()
+  })
+
+  it('says it could not read the procedures rather than offering none to run', async () => {
+    const { listProcedures } = await import('../../api/procedures')
+    vi.mocked(listProcedures).mockRejectedValueOnce(failure)
+    await openOnly('procedure')
+    await saysAndRetries('procedures')
   })
 })
 

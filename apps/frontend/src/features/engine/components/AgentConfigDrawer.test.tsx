@@ -36,6 +36,8 @@ vi.mock('../../models/api', async (orig) => ({
   ] as never),
 }));
 
+vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get'));
+
 function renderDrawer(props: { selectedAgentSlug?: string } = {}) {
   const onSelectAgent = vi.fn();
   const onClose = vi.fn();
@@ -89,6 +91,32 @@ describe('AgentConfigDrawer', () => {
     expect(screen.getByText(/Always check before writing/)).toBeInTheDocument();
     expect(container.textContent).toContain('terminal');
     expect(container.textContent).toContain('bash');
+  });
+
+  it('says it could not read the models rather than that an agent with its own follows the conversation\'s pick, and names it once it answers again', async () => {
+    const modelsApi = await import('../../models/api');
+    vi.mocked(modelsApi.listModels).mockRejectedValueOnce(new Error('Request failed with status code 500'));
+    renderDrawer({ selectedAgentSlug: 'heron' });
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its models: Request failed with status code 500');
+    expect(screen.queryByText(/follows this conversation's model pick/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/m2-model/)).toBeInTheDocument();
+  });
+
+  it('says it could not read the machines rather than that the machine an agent runs on is gone, and names it once they answer again', async () => {
+    const agentsApi = await import('../api/agents');
+    const { api } = await import('../../../api/client');
+    const [, heron] = await agentsApi.listAgents();
+    vi.mocked(agentsApi.listAgents).mockResolvedValueOnce([{ ...heron!, model: { endpointId: 'machine:d1:claude-code' } }]);
+    const desk = [{ id: 'd1', name: 'desk', rootDir: '/home', createdAt: 't', online: true, manualAgents: [], agentSignIns: {}, agents: [{ id: 'claude-code', title: 'Claude Code', state: 'ready' }] }];
+    vi.mocked(api.get!).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue({ data: desk });
+    renderDrawer({ selectedAgentSlug: 'heron' });
+    const notice = await screen.findByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its machines: Request failed with status code 500');
+    expect(screen.queryByText(/a machine that is gone/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Claude Code · desk')).toBeInTheDocument();
   });
 
   it('commits the drafted agent and closes', async () => {

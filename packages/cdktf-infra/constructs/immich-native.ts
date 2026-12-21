@@ -1,21 +1,22 @@
 import { Construct, Namespace, appDeployment, type DeploymentSpecTemplateSpec, Service, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import {
+  IMMICH_CACHE_IMAGE, IMMICH_DATABASE_IMAGE, IMMICH_DATABASE_PATH, IMMICH_MEDIA_PATH, IMMICH_SERVER_IMAGE,
+  immichCacheCommand, immichDatabaseCommand, immichDatabaseEnv, immichServerEnv,
+} from "../lib/immich-images.js";
 
 export interface ImmichNativeConfig extends VpnConfig {
   readonly namespace?: string;
-  readonly webRepo?: string;
-  readonly webTag?: string;
   readonly libraryStorage?: string;
   readonly serviceType?: string;
 }
+
+const envOf = (env: Readonly<Record<string, string>>) => Object.entries(env).map(([name, value]) => ({ name, value }));
 
 export class ImmichNativeApp extends Construct {
   constructor(scope: Construct, id: string, config: ImmichNativeConfig = {}) {
     super(scope, id);
 
     const namespaceName = config.namespace || "immich-native";
-    const webImage = `${config.webRepo || "ghcr.io/immich-app/immich-server"}:${config.webTag || "release"}`;
-    const librarySize = config.libraryStorage || "10Gi";
-
     const serviceType = config.serviceType || defaultServiceType();
 
     const ns = new Namespace(this, "ns", {
@@ -24,44 +25,46 @@ export class ImmichNativeApp extends Construct {
       },
     });
 
-    const libraryPvc = new PersistentVolumeClaim(this, "library-pvc", {
-      metadata: {
-        name: "immich-library-pvc",
-        namespace: ns.metadata.name,
-      },
-      spec: {
-        accessModes: ["ReadWriteOnce"],
-        resources: {
-          requests: {
-            storage: librarySize,
-          },
-        },
-      },
+    const claim = (claimId: string, name: string, storage: string) => new PersistentVolumeClaim(this, claimId, {
+      metadata: { name, namespace: ns.metadata.name },
+      spec: { accessModes: ["ReadWriteOnce"], resources: { requests: { storage } } },
       waitUntilBound: false,
     });
+    const libraryPvc = claim("library-pvc", "immich-library-pvc", config.libraryStorage || "10Gi");
+    const databasePvc = claim("database-pvc", "immich-database-pvc", "5Gi");
 
     const podSpec: DeploymentSpecTemplateSpec = {
       container: [
         {
           name: "immich",
-          image: webImage,
+          image: IMMICH_SERVER_IMAGE,
+          env: envOf(immichServerEnv()),
           resources: { requests: { memory: "1Gi", cpu: "100m" } },
           port: [{ containerPort: 2283 }],
+          volumeMount: [{ name: "library-vol", mountPath: IMMICH_MEDIA_PATH }],
+        },
+        {
+          name: "database",
+          image: IMMICH_DATABASE_IMAGE,
+          args: immichDatabaseCommand(),
+          env: envOf(immichDatabaseEnv),
+          resources: { requests: { memory: "256Mi", cpu: "50m" } },
           volumeMount: [
-            {
-              name: "library-vol",
-              mountPath: "/usr/src/app/upload",
-            },
+            { name: "database-vol", mountPath: IMMICH_DATABASE_PATH, subPath: "pgdata" },
+            { name: "database-shm", mountPath: "/dev/shm" },
           ],
+        },
+        {
+          name: "cache",
+          image: IMMICH_CACHE_IMAGE,
+          args: immichCacheCommand(),
+          resources: { requests: { memory: "64Mi", cpu: "10m" } },
         },
       ],
       volume: [
-        {
-          name: "library-vol",
-          persistentVolumeClaim: {
-            claimName: libraryPvc.metadata.name,
-          },
-        },
+        { name: "library-vol", persistentVolumeClaim: { claimName: libraryPvc.metadata.name } },
+        { name: "database-vol", persistentVolumeClaim: { claimName: databasePvc.metadata.name } },
+        { name: "database-shm", emptyDir: { medium: "Memory", sizeLimit: "128Mi" } },
       ],
     };
 

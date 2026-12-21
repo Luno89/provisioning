@@ -84,7 +84,7 @@ export type { PodLogTailsDeps, PodToTail } from './services/PodLogTails.js';
 export { ClusterAccess, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, rootClusterAnswers, runnersByRecord } from './services/ClusterAccess.js';
 export type { ClusterAccessDeps, ClusterAccessFrom, RecordRunners, Target } from './services/ClusterAccess.js';
 export { sharedClusterProxy } from './services/ClusterProxyService.js';
-export { execInAppPods } from './services/app-pods-exec.js';
+export { appServiceHttp, execInAppPods, type ServiceHttp } from './services/app-pods-exec.js';
 export type { ClusterProxyService } from './services/ClusterProxyService.js';
 export { ClusterService } from './services/ClusterService.js';
 export { CredentialService } from './services/CredentialService.js';
@@ -118,10 +118,10 @@ export { pushOpenWebUiWebSearchConfig } from './wiring/openwebui-admin.js';
 export {
   BUILT_IN_APP_SIGN_IN, builtInSignInOf, DEFAULT_DELIVERY_REGISTRY, envDeliveryAdapter, execDeliveryAdapter,
   fileDeliveryAdapter, isBuiltInPkceExempt, appRoleClaimNames, appRoleClaims, appRolesOf, renderSignInBundle,
-  signInSummaryOf, validateAppSignIn,
+  signInSummaryOf, validateAppSignIn, backChannelPathOf,
 } from './lib/sign-in-spec.js';
 export type {
-  AccountCommand, AppAccounts, AppRoles, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
+  AccountCommand, AppAccounts, AppApi, AppApiSetUp, BackChannelLogout, AppRoles, AfterReadyApiStep, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
   LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
 } from './lib/sign-in-spec.js';
 export { SERVING_KINDS, servingOf, type Serving } from './lib/app-serving.js';

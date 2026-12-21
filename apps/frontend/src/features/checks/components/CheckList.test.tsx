@@ -98,6 +98,21 @@ beforeEach(() => {
   vi.mocked(listLevel2Runs).mockResolvedValue([])
 })
 
+describe('the checks of one thing when Koala cannot read them', () => {
+  it.each([
+    ['checks', () => vi.mocked(listScenarios)],
+    ['check runs', () => vi.mocked(listLevel2Runs)],
+  ] as const)('says it could not read its %s rather than showing none, and shows them once Try again reads them', async (what, read) => {
+    read().mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 500`)
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('The executor finishes a task in its sandbox')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+})
+
 describe('the checks of one thing', () => {
   it('shows only the checks of what the page is about, and says when there are none', async () => {
     vi.mocked(listScenarios).mockResolvedValue([...SCENARIOS, { ...SCENARIOS[0]!, id: 'koala-chats', name: 'Koala chats', agent: 'koala', expect: { toolsCalled: ['research'] } }])

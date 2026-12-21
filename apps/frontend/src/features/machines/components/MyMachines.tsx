@@ -9,6 +9,8 @@ import MachineAgentUpdate from './MachineAgentUpdate';
 import MachineModels from './MachineModels';
 import { gpuLines } from '../../../shared/lib/gpu-lines';
 import ConfirmDelete from '../../../shared/components/ConfirmDelete';
+import ReadFailed from '../../../shared/components/ReadFailed';
+import { unreadOf } from '../../../shared/lib/unread';
 import { useCopy } from '../../../shared/lib/use-copy';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
@@ -22,11 +24,13 @@ export default function MyMachines() {
   const agentCopy = useCopy();
   const [removing, setRemoving] = useState<string | null>(null);
 
-  const { data: localAgents } = useQuery<LocalAgentDevice[]>({
+  const devicesRead = useQuery<LocalAgentDevice[]>({
     queryKey: localAgentKeys.list(),
     queryFn: listLocalAgentDevices,
     refetchInterval: 5000,
   });
+  const localAgents = devicesRead.data;
+  const unread = unreadOf({ machines: devicesRead });
 
   const createCode = useMutation({
     mutationFn: createMachineJoinCode,
@@ -95,6 +99,8 @@ export default function MyMachines() {
           </p>
         )}
       </div>
+
+      {unread && <ReadFailed unread={unread} className="mb-4" />}
 
       {localAgents && localAgents.length > 0 && (
         <div className="space-y-2">

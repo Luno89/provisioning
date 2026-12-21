@@ -1,6 +1,16 @@
 import { listAt, textAt, type DeploymentMetadata } from '../../platform/index.js';
 import { namespaceOf } from '../lib/app-namespace.js';
-import type { ClusterAccess } from './ClusterAccess.js';
+import type { AppApi } from '../lib/sign-in-spec.js';
+import type { ClusterAccess, Target } from './ClusterAccess.js';
+import type { ClusterProxyService } from './ClusterProxyService.js';
+
+export type ServiceHttp = (path: string, init?: RequestInit) => Promise<Response>;
+
+export const appServiceHttp = (proxy: Pick<ClusterProxyService, 'serviceUrl'>, send: typeof fetch) =>
+  async (cluster: Target, namespace: string, api: AppApi): Promise<ServiceHttp> => {
+    const base = (await proxy.serviceUrl(cluster, `app-api:${namespace}/${api.service}`, { service: api.service, namespace, remotePort: api.port })).replace(/\/+$/, '');
+    return (path, init) => send(`${base}${path}`, init);
+  };
 
 export const runningPodsWith = (podsJson: string, container: string): string[] =>
   listAt(JSON.parse(podsJson || '{}') as unknown, 'items')

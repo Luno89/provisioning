@@ -16,6 +16,7 @@ import { apiPath } from '@koala/engine-core/url-path'
 import { machineChoiceLabel } from './lib/machine-rows'
 import type { ReportedGpus } from '../../shared/lib/gpu-lines'
 import { heardChange, useSocketEvent } from '../platform'
+import { unreadOf } from '../../shared/lib/unread'
 
 export type {
   AgentSignInMethod,
@@ -115,14 +116,16 @@ export function useLocalAgentDevices(enabled = true) {
   return useQuery({ queryKey: localAgentKeys.list(), queryFn: listLocalAgentDevices, enabled })
 }
 
-export function useMachineChoiceLabel(id: string | null | undefined): string | undefined {
-  const { data: devices = [] } = useLocalAgentDevices(Boolean(machineChoice(id)))
-  return machineChoiceLabel(id, devices)
+export function useMachineChoiceLabel(id: string | null | undefined) {
+  const asked = Boolean(machineChoice(id))
+  const read = useLocalAgentDevices(asked)
+  return { label: read.data ? machineChoiceLabel(id, read.data) : undefined, unread: asked ? unreadOf({ machines: read }) : undefined }
 }
 
-export function useMachineChoiceLabels(): (id: string) => string | undefined {
-  const { data: devices = [] } = useLocalAgentDevices()
-  return (id) => (machineChoice(id) ? machineChoiceLabel(id, devices) : undefined)
+export function useMachineChoiceLabels(ids: readonly string[]) {
+  const asked = ids.some((id) => machineChoice(id))
+  const read = useLocalAgentDevices(asked)
+  return { labelOf: (id: string) => (read.data && machineChoice(id) ? machineChoiceLabel(id, read.data) : undefined), unread: asked ? unreadOf({ machines: read }) : undefined }
 }
 
 export interface AccountMachine {

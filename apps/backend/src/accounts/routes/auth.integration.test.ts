@@ -141,7 +141,7 @@ describe('auth router', () => {
     const me = await (await fetch(ctx.url('/api/auth/me'), { headers: { cookie: session } })).json() as { claims: unknown; permissions: Record<string, boolean>; isAdmin?: unknown; holdsAccounts?: unknown };
     expect(me.claims).toEqual([{ role: 'person' }, { role: 'operator' }]);
     expect(me.permissions).toEqual({
-      administer: true, 'manage-accounts': true, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': false, 'manage-own-account': true, 'set-up-again': true, use: true,
+      administer: true, 'manage-accounts': true, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': false, 'manage-people': false, 'manage-own-account': true, 'set-up-again': true, use: true,
     });
     expect(body).toEqual({ next: expect.any(String) as string });
     expect('isAdmin' in me || 'holdsAccounts' in me).toBe(false);
@@ -150,7 +150,7 @@ describe('auth router', () => {
     const plainIn = await logIn('plain@example.com', 'plain-password-1');
     const plain = await fetch(ctx.url('/api/auth/me'), { headers: { cookie: plainIn.session } });
     expect((await plain.json() as { permissions: Record<string, boolean> }).permissions).toEqual({
-      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-own-account': true, 'set-up-again': false, use: false,
+      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-people': false, 'manage-own-account': true, 'set-up-again': false, use: false,
     });
   });
 

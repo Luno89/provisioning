@@ -2788,6 +2788,75 @@
     },
     {
       "kind": "image",
+      "name": "ghcr.io/immich-app/immich-server",
+      "version": "v3.4.2",
+      "where": "the Immich app's server",
+      "source": "ghcr.io/immich-app/immich-server:v3.4.2@sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd",
+      "github": "immich-app/immich",
+      "released": "2026-11-18T20:18:05Z",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_SERVER_IMAGE = \"ghcr\\.io/immich-app/immich-server:(v[0-9.]+)@sha256"
+        },
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "pinned: 'Immich (v[0-9.]+)'"
+        }
+      ],
+      "sha256": "fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_SERVER_IMAGE = \"ghcr\\.io/immich-app/immich-server:v[0-9.]+@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/immich-app/postgres",
+      "version": "14-vectorchord0.4.3-pgvectors0.2.0",
+      "where": "the Immich app's database, the one Immich v3.4.2's own compose file names",
+      "source": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23",
+      "released": "2025-10-07T12:09:13Z",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_DATABASE_IMAGE = \"ghcr\\.io/immich-app/postgres:([\\w.-]+)@sha256"
+        }
+      ],
+      "sha256": "bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_DATABASE_IMAGE = \"ghcr\\.io/immich-app/postgres:[\\w.-]+@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "docker.io/valkey/valkey",
+      "version": "9.1.2",
+      "where": "the Immich app's cache, the one Immich v3.4.2's own compose file names",
+      "source": "docker.io/valkey/valkey:9.1.2@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd",
+      "github": "valkey-io/valkey",
+      "released": "2026-09-21T07:41:09Z",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_CACHE_IMAGE = \"docker\\.io/valkey/valkey:([0-9.]+)@sha256"
+        }
+      ],
+      "sha256": "418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_CACHE_IMAGE = \"docker\\.io/valkey/valkey:[0-9.]+@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
       "name": "mariadb",
       "version": "11",
       "floating": true,
@@ -3361,14 +3430,6 @@
       "usedIn": [
         "apps/backend/src/infrastructure/lib/app-spec.ts",
         "packages/cdktf-infra/constructs/kavita-native.ts"
-      ]
-    },
-    {
-      "name": "ghcr.io/immich-app/immich-server",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "apps/backend/src/infrastructure/lib/app-spec.ts",
-        "packages/cdktf-infra/constructs/immich-native.ts"
       ]
     },
     {

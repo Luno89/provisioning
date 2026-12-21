@@ -292,6 +292,33 @@ describe('My Machines', () => {
     expect(await screen.findByText('second-model')).toBeDefined();
   });
 
+  it('says it could not read the machines rather than showing none, and shows them once Try again reads them', async () => {
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue([machine()] as never);
+    vi.mocked(localAgentsApi.listMachineModels).mockResolvedValue({ models: [], totalBytes: 0 });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MyMachines /></QueryClientProvider>);
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toBe('Koala could not read its machines: Request failed with status code 500Try again');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('My Laptop')).toBeDefined();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says it could not read a machine\'s downloaded models, and lists them once Try again reads them', async () => {
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([machine()] as never);
+    vi.mocked(localAgentsApi.listMachineModels).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({
+      totalBytes: 512,
+      models: [{ cache: 'tabbyapi-model-cache', folder: 'exl2-tiny', sizeBytes: 512, complete: true, usedBy: [] }],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MyMachines /></QueryClientProvider>);
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toBe('Koala could not read its downloaded models on My Laptop: Request failed with status code 502Try again');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('exl2-tiny')).toBeDefined();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('says downloaded models cannot be read when a machine is offline, and surfaces removal errors clearly', async () => {
     vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([
       machine({ id: 'dev-off', name: 'Off Box', online: false }),

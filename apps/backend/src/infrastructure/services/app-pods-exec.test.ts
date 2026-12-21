@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { execInAppPods } from './app-pods-exec.js';
+import { appServiceHttp, execInAppPods } from './app-pods-exec.js';
 
 const pod = (name: string, phase: string, containers: string[]) => ({ metadata: { name }, status: { phase }, spec: { containers: containers.map((entry) => ({ name: entry })) } });
 
@@ -40,5 +40,18 @@ describe('running an app\'s own command for a person in each of its pods', () =>
     const { access, asked } = cluster([pod('shop-odoo-a-1', 'Running', ['odoo']), pod('shop-odoo-b-1', 'Running', ['odoo'])], 'shop-odoo-a-1');
     await expect(execInAppPods(access)(app, 'odoo', ['koala-account', 'end-sessions', 'cy'])).rejects.toThrow('shop-odoo-a-1: shop-odoo-a-1 refused the command');
     expect(asked.filter((args) => args[1] === 'exec').map((args) => args[4])).toEqual(['shop-odoo-a-1', 'shop-odoo-b-1']);
+  });
+});
+
+describe('reaching an app\'s own API on its cluster', () => {
+  it('asks the cluster proxy for the app\'s Service in its namespace and sends each call there', async () => {
+    const asked: unknown[][] = [];
+    const sent: string[] = [];
+    const proxy = { serviceUrl: async (...args: unknown[]) => { asked.push(args); return 'http://10.43.0.7:2283/'; } };
+    const send = (async (url: string | URL | Request) => { sent.push(String(url)); return new Response('{}'); }) as typeof fetch;
+    const http = await appServiceHttp(proxy, send)('c1', 'photos-ab12', { adapter: 'immich', service: 'immich', port: 2283 });
+    expect((await http('/api/server/ping')).ok).toBe(true);
+    expect(asked).toEqual([['c1', 'app-api:photos-ab12/immich', { service: 'immich', namespace: 'photos-ab12', remotePort: 2283 }]]);
+    expect(sent).toEqual(['http://10.43.0.7:2283/api/server/ping']);
   });
 });

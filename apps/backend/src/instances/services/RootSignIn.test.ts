@@ -41,6 +41,7 @@ interceptHttp(
   http.all('http://root.test/*', answerFor(() => world.root)),
   http.all('http://root-alias.test/*', answerFor(() => world.root)),
   http.all('http://instance.test/*', answerFor(() => world.instance)),
+  http.all('http://app.test/*', answerFor(() => world.app)),
 );
 
 describe('signing in on an instance through root\'s OpenID provider', () => {

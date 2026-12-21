@@ -16,7 +16,7 @@ export { setupWaits, type MongoHeard, type SetupWaitsDeps } from './lib/setup-wa
 export { installArgsOf, KOALA_CHART_STEP, valuesFilesIn, type InstallArgs } from './lib/koala-chart-install.js';
 export type { KoalaReadiness } from './lib/koala-readiness.js';
 export { publicJwkShaped, runResourceOf } from './lib/oidc.js';
-export type { SignInKey } from './lib/oidc.js';
+export type { AppLogoutWaiting, SignInKey } from './lib/oidc.js';
 export { forPushing, kanikoRegistryArgs, registryHosts } from './lib/registry-hosts.js';
 export { rootAnswer } from './lib/root-answer.js';
 export { PROJECT_PEOPLE_CHANGED } from './lib/instance-watch.js';
@@ -29,6 +29,7 @@ export { DependencyWatch } from './services/DependencyWatch.js';
 export { IdentityService } from './services/IdentityService.js';
 export { InstanceGroups } from './services/InstanceGroups.js';
 export { InstanceReach } from './services/InstanceReach.js';
+export { removeKoalaRecords } from './services/koala-removal.js';
 export type { MachineCaller, RootProvider } from './services/RootProvider.js';
 export { instanceIdFor } from './services/InstanceService.js';
 export { RootClient } from './services/RootClient.js';

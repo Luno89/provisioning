@@ -10,6 +10,7 @@ import { useEngineTools, useMcpCatalogue } from './shared'
 import { groupTools } from '../../lib/studio-groups'
 import { checksSummary } from '../../../checks'
 import { groupServers } from './mcp-server-forms'
+import { unreadOf } from '../../../../shared/lib/unread'
 
 export const TOOL_FILES = [
   { id: 'definition', title: 'Definition', icon: FileText, says: 'What it does, the arguments it takes, the command it runs, and the workspace dependencies it needs.' },
@@ -112,7 +113,7 @@ export function useToolbox(serverBadge?: (server: McpServer, file: string) => Re
   return {
     groups: toolboxGroups({ tools: tools.data ?? [], servers: catalogue.data?.servers ?? [], dependencies: dependencies.data ?? [], badge, ...(serverBadge ? { serverBadge } : {}) }),
     loading: tools.isPending || catalogue.isPending || dependencies.isPending,
-    error: tools.error ?? catalogue.error ?? dependencies.error ?? undefined,
+    unread: unreadOf({ tools, 'MCP servers': catalogue, 'workspace dependencies': dependencies, checks: scenarios, 'check runs': runs }),
     tools,
     catalogue,
     dependencies,

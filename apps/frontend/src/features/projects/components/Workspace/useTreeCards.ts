@@ -8,17 +8,19 @@ import { useActionProposals } from '../../../engine'
 import { actionKeys, listTreeActions } from '../../../engine'
 import { useEgressRequests } from '../../../engine'
 import { egressKeys, listEgressRequests } from '../../../infrastructure'
+import { unreadOf } from '../../../../shared/lib/unread.js'
 
 const ADOPTING_POLL_MS = 3_000
 const SHOWN: PlanProposal['status'][] = ['proposed', 'adopting', 'failed']
 
 export function useTreeCards(treeId: string) {
   const qc = useQueryClient()
-  const { data: proposals = [] } = useQuery({
+  const plans = useQuery({
     queryKey: planKeys.forTree(treeId),
     queryFn: () => listTreePlans(treeId),
     refetchInterval: (query) => (query.state.data?.some((proposal) => proposal.status === 'adopting') ? ADOPTING_POLL_MS : 15_000),
   })
+  const proposals = plans.data ?? []
 
   const settled = () => {
     void qc.invalidateQueries({ queryKey: planKeys.all })
@@ -37,5 +39,7 @@ export function useTreeCards(treeId: string) {
   const open = proposals.filter((proposal) => SHOWN.includes(proposal.status))
   const count = open.filter((proposal) => proposal.status !== 'adopting').length + waiting.length + pending.filter((proposal) => proposal.status !== 'applying').length + asking.length
 
-  return { open, approve, reject, secrets, waiting, actions, pending, egress, asking, count }
+  const unreads = [unreadOf({ plans }), actions.unread, secrets.unread, egress.unread].filter((unread) => unread !== undefined)
+
+  return { open, approve, reject, secrets, waiting, actions, pending, egress, asking, count, unreads }
 }

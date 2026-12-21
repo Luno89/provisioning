@@ -33,6 +33,11 @@ export const shareKept = (share: ProjectShare): ProjectShare => ({
   ...(share.minus?.length ? { minus: [...share.minus] } : {}),
 });
 
+export const appRoleOf = (share: { id: string; to: { kind: string }; as?: string | undefined }): string => {
+  if (share.to.kind !== 'app' || share.as === undefined) throw new Error(`the share ${share.id} names no role on an app`);
+  return share.as;
+};
+
 export interface Principal {
   kind: 'person';
   id: string;
@@ -96,7 +101,7 @@ export const COLLABORATOR_ROLE: ProjectRole = { id: 'collaborator', name: 'Colla
 
 export interface Actions {
   install: 'administer' | 'manage-accounts' | 'see-all-work' | 'use-operator-credentials' | 'open-platform-namespaces' | 'see-platform-dependencies' | 'set-up-again' | 'use';
-  'instance-settings': 'change';
+  'instance-settings': 'change' | 'manage-people';
   koala: 'set-up-again';
   account: 'remove' | 'see-sessions';
   cluster: 'see' | 'deploy-to' | 'see-everything' | 'change' | 'delete';
@@ -162,6 +167,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
   },
   'instance-settings': {
     change: { who: ['instance-owner'], hidden: false, said: 'Only the owner of this instance changes its settings.' },
+    'manage-people': { who: ['instance-owner'], hidden: false, said: 'Only the owner of this Koala manages the people on it.' },
   },
   koala: {
     'set-up-again': OWN('Koala not found'),
@@ -304,7 +310,7 @@ export const narrows = (before: readonly ProjectAction[], after: readonly Projec
 export const clusterResource =(cluster: { id: string; ownerId?: string | undefined }): Resource =>
   ({ kind: 'cluster', id: cluster.id, ownerId: cluster.ownerId });
 
-export const SESSION_PERMISSIONS = ['administer', 'manage-accounts', 'see-all-work', 'open-platform-namespaces', 'change-instance-settings', 'manage-own-account', 'set-up-again', 'use'] as const;
+export const SESSION_PERMISSIONS = ['administer', 'manage-accounts', 'see-all-work', 'open-platform-namespaces', 'change-instance-settings', 'manage-people', 'manage-own-account', 'set-up-again', 'use'] as const;
 
 export type SessionPermission = typeof SESSION_PERMISSIONS[number];
 
@@ -321,6 +327,7 @@ export function sessionPermissions(principal: Principal, place: SessionPlace): R
     'see-all-work': allowed(principal, 'see-all-work', install),
     'open-platform-namespaces': allowed(principal, 'open-platform-namespaces', install),
     'change-instance-settings': allowed(principal, 'change', { kind: 'instance-settings' }),
+    'manage-people': allowed(principal, 'manage-people', { kind: 'instance-settings' }),
     'manage-own-account': place.holdsAccounts && allowed(principal, 'remove', { kind: 'account', id: principal.id }),
     'set-up-again': allowed(principal, 'set-up-again', install),
     use: allowed(principal, 'use', { kind: 'install', ownerId: place.instanceOwnerId }),

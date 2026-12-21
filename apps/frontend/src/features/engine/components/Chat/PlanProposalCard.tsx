@@ -8,6 +8,8 @@ import { planHeading } from './chat-cards'
 import { groveKeys, listTreeTypes } from '../../../projects'
 import { versionLabel } from '../../../projects'
 import type { StoryAddress } from './ChatNotice'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export interface PlanProposalCardProps {
   proposal: PlanProposal
@@ -54,6 +56,7 @@ export default function PlanProposalCard({ proposal, deciding, onApprove, onReje
   const treeTypes = useQuery({ queryKey: groveKeys.treeTypes(), queryFn: listTreeTypes, staleTime: Infinity, enabled: Boolean(newTree) })
   const defaultVersion = treeTypes.data?.find((type) => type.id === newTree?.type)?.versions?.default
   const version = newTree ? versionLabel({ type: newTree.type, version: newTree.version ?? defaultVersion }, treeTypes.data ?? []) : undefined
+  const typesUnread = unreadOf({ 'tree types': treeTypes })
   const open = status === 'proposed' || status === 'failed'
   const decidable = open
 
@@ -63,6 +66,7 @@ export default function PlanProposalCard({ proposal, deciding, onApprove, onReje
         <ClipboardList size={14} className="text-emerald-400 shrink-0 mt-0.5" />
         <div className="min-w-0 flex-1">
           <div className="font-medium text-slate-100">{where}{version && <span className="ml-2 text-[11px] px-1.5 rounded bg-[var(--bark-900)] text-slate-300" data-testid="plan-version">{version}</span>}</div>
+          {typesUnread && <ReadFailed unread={typesUnread} />}
           <div className="text-slate-400">{statusLine(proposal, Boolean(change))}</div>
         </div>
         {status === 'adopting' && <Loader2 size={14} className="animate-spin text-slate-400 shrink-0" />}

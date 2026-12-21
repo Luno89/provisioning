@@ -1,5 +1,7 @@
 import { useMcpCatalogue, useSaveMcpServer, errorMessage } from './Studio/shared'
 import type { McpServer } from '../api/mcp'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 function ServerRow({ server, projectId }: { server: McpServer; projectId: string }) {
   const save = useSaveMcpServer(server.id)
@@ -21,6 +23,8 @@ export default function ProjectMcpServers({ projectId }: { projectId: string }) 
   const catalogue = useMcpCatalogue()
   const hosted = (catalogue.data?.servers ?? []).filter((server) => server.runs.where === 'hosted')
   const inWorkspace = (catalogue.data?.servers ?? []).filter((server) => server.runs.where === 'workspace')
+  const unread = unreadOf({ 'MCP servers': catalogue })
+  if (unread) return <ReadFailed unread={unread} />
   if (catalogue.isPending) return <p className="text-[12px] text-slate-500">Reading your MCP servers…</p>
   return (
     <div className="space-y-2">

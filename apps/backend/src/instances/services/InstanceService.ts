@@ -6,6 +6,7 @@ import { routeProblem } from '../lib/instance-routes.js';
 import { DEFAULT_UPDATES, findRelease, pickProblem, pinned, updateTarget, updatesView, type InstanceRelease, type UpdatesView } from '../lib/instance-updates.js';
 import type { Reach } from '../lib/instance-watch.js';
 import { InstanceReach } from './InstanceReach.js';
+import { removeKoalaRecords } from './koala-removal.js';
 import { provisionReportOf, SETUP_AGAIN_ASKED, type KoalaInstallView, type PlacedKoala, type ProvisionReport } from '@koala/engine-core/koala-install';
 import { apiPath } from '@koala/engine-core/url-path';
 import { askedInstall, installUnfinished, installView, type KoalaInstallRecord } from '../lib/koala-installs.js';
@@ -213,7 +214,7 @@ export class InstanceService {
   }
 
   async removeKoala(instanceId: string): Promise<void> {
-    await this.store.instances.deleteInstance(instanceId);
+    await removeKoalaRecords(this.store, instanceId);
     this.routesChanged();
   }
 

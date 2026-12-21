@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { revocationShaped, type AccessRevoked } from './revocations.js';
+import { REVOKED_SAID, revocationShaped, type AccessRevoked } from './revocations.js';
 
 describe('a person\'s access taken away', () => {
   const event: AccessRevoked = { personId: 'u1', because: 'signed-out-everywhere', at: '2026-10-29T00:00:00.000Z' };
@@ -18,5 +18,18 @@ describe('a person\'s access taken away', () => {
     expect(revocationShaped({ ...event, because: 'removed-from-project', projectId: 'p1' })).toBe(true);
     expect(revocationShaped({ ...event, because: 'removed-from-project' })).toBe(false);
     expect(revocationShaped({ ...event, because: 'removed-from-project', projectId: '' })).toBe(false);
+  });
+
+  it('reads a removal from an app only when it names the app', () => {
+    expect(revocationShaped({ ...event, because: 'removed-from-app', appId: 'dep-shop' })).toBe(true);
+    expect(revocationShaped({ ...event, because: 'removed-from-app' })).toBe(false);
+    expect(revocationShaped({ ...event, because: 'removed-from-app', projectId: 'p1' })).toBe(false);
+    expect(REVOKED_SAID['removed-from-app']).toBe('the app was no longer shared with them');
+  });
+
+  it('reads a role lowered on an app only when it names the app', () => {
+    expect(revocationShaped({ ...event, because: 'app-role-lowered', appId: 'dep-shop' })).toBe(true);
+    expect(revocationShaped({ ...event, because: 'app-role-lowered' })).toBe(false);
+    expect(REVOKED_SAID['app-role-lowered']).toBe('their role on the app was lowered');
   });
 });

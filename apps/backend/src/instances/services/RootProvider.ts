@@ -3,15 +3,16 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import Provider, { errors, type Adapter, type AdapterPayload, type ClientMetadata, type Configuration, type InteractionResults, type KoaContextWithOIDC, type ResourceServer } from 'oidc-provider';
 import { machinesKoalaOf } from '../lib/instances.js';
 import { decodeProtectedHeader, SignJWT } from 'jose';
-import { decryptValue, encryptValue, formActionAlso, reopening, shareKept, type AccessRevoked, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
+import { appRoleOf, decryptValue, encryptValue, formActionAlso, reopening, shareKept, type AccessRevoked, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
   ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
-  logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
-  machineClientMetadata, metricsClientMetadata, NO_SHARES, projectAppShares, refusedClientOf, tokenRefusalLine, webSessionVouches, type AppSignInClientUpdate, type ProjectShareOn, type SharesAt, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
+  logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppLogoutWaiting, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
+  appsOnKoala, machineClientMetadata, metricsClientMetadata, NO_SHARES, projectAppShares, refusedClientOf, tokenRefusalLine, webSessionVouches, withOwnAppShares, type AppShareOn, type AppSignInClientUpdate, type ProjectShareOn, type SharesAt, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
-import type { LocalAgentDeviceMetadata, ProjectMember } from '../../platform/index.js';
+import type { LocalAgentDeviceMetadata, Share } from '../../platform/index.js';
+import type { AppOnKoala, AppRoleChoice } from '../../accounts/index.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceReach } from './InstanceReach.js';
 import { appRoleClaimNames, appRoleClaims, appRolesOf, isBuiltInPkceExempt } from '../../infrastructure/index.js';
@@ -69,6 +70,13 @@ const kindOf = (client: unknown): { kind: ClientKind; owner?: string | undefined
 };
 
 const appAdminOf = (appType: string | undefined): string | undefined => appRolesOf(appType)?.admin;
+
+const hearsLogout = (client: AppOAuthClient): boolean => client.backchannelLogoutUri !== undefined;
+
+const appRoleChoiceOf = (appType: string | undefined): AppRoleChoice | undefined => {
+  const roles = appRolesOf(appType);
+  return roles ? { normal: roles.normal, admin: roles.admin, choices: Object.keys(roles.values) } : undefined;
+};
 
 const roleClaimsAt = (client: { kind: ClientKind; appType?: string | undefined; deploymentId?: string | undefined } | undefined, shares: SharesAt): Readonly<Record<string, string | readonly string[]>> => {
   if (client?.kind !== 'app-sso') return {};
@@ -149,7 +157,11 @@ export class RootProvider {
   }
 
   private async projectsOn(instanceId: string, accountId: string): Promise<ProjectShareOn[]> {
-    return (await this.store.accounts.projectMembers({ personId: accountId })).filter((member) => member.instanceId === instanceId).map((member) => ({ project: member.projectId, ...shareKept(member) }));
+    return (await this.store.accounts.shares({ personId: accountId })).filter((share) => share.instanceId === instanceId && share.to.kind === 'project').map((share) => ({ project: share.to.id, ...shareKept(share) }));
+  }
+
+  private async appsSharedOn(instanceId: string, accountId: string): Promise<AppShareOn[]> {
+    return (await this.store.accounts.shares({ personId: accountId })).filter((share) => share.instanceId === instanceId && share.to.kind === 'app').map((share) => ({ app: share.to.id, as: appRoleOf(share) }));
   }
 
   private async sharesAt(client: { clientId: string }, accountId: string): Promise<SharesAt> {
@@ -157,14 +169,16 @@ export class RootProvider {
     if (kind.kind === 'instance') {
       if (kind.owner === accountId) return NO_SHARES;
       const projects = await this.projectsOn(client.clientId, accountId);
-      const apps = projectAppShares(await this.store.instances.getAppClients(client.clientId), projects.map((share) => share.project), appAdminOf);
-      return { projects, apps };
+      const fromProjects = projectAppShares(await this.store.instances.getAppClients(client.clientId), projects.map((share) => share.project), appAdminOf);
+      return { projects, apps: withOwnAppShares(fromProjects, await this.appsSharedOn(client.clientId, accountId)) };
     }
     if (kind.kind !== 'app-sso' || !kind.instanceId || !kind.deploymentId) return NO_SHARES;
     const admin = appAdminOf(kind.appType);
     if (kind.owner === accountId) return { projects: [], apps: admin === undefined ? [] : [{ app: kind.deploymentId, as: admin }] };
     const projects = (await this.projectsOn(kind.instanceId, accountId)).map((share) => share.project);
-    return { projects: [], apps: projectAppShares([{ kind: 'app-sso', deploymentId: kind.deploymentId, appType: kind.appType, projectId: kind.projectId }], projects, appAdminOf) };
+    const fromProjects = projectAppShares([{ kind: 'app-sso', deploymentId: kind.deploymentId, appType: kind.appType, projectId: kind.projectId }], projects, appAdminOf);
+    const own = (await this.appsSharedOn(kind.instanceId, accountId)).filter((share) => share.app === kind.deploymentId);
+    return { projects: [], apps: withOwnAppShares(fromProjects, own) };
   }
 
   private async liveSignIn(accountId: string, clientId: string): Promise<boolean> {
@@ -370,8 +384,9 @@ export class RootProvider {
             projectId: appClient.projectId,
             secret,
             redirectUris: appClient.redirectUris ?? [],
+            backchannelLogoutUri: appClient.backchannelLogoutUri,
             authMethod: appClient.authMethod,
-            signingAlg: this.settings.appSigning ? RSA_SIGNING_ALG : SIGNING_ALG,
+            signingAlg: this.appSigningAlg(),
           }) as AdapterPayload;
         },
         findByUserCode: async () => undefined,
@@ -627,6 +642,7 @@ export class RootProvider {
     redirectUris?: string[] | undefined;
     authMethod?: 'client_secret_basic' | 'client_secret_post' | undefined;
     projectId?: string | undefined;
+    backchannelLogoutUri?: string | undefined;
   }): Promise<AppOAuthClientView & { clientSecret: string; issuer: string; tokenEndpoint: string }> {
     const prefix = input.kind === 'app-api' ? 'app-api' : 'app-sso';
     const clientId = `${prefix}-${crypto.randomBytes(12).toString('hex')}`;
@@ -643,6 +659,7 @@ export class RootProvider {
       ...(input.authMethod ? { authMethod: input.authMethod } : {}),
       ...(input.redirectUris ? { redirectUris: input.redirectUris } : {}),
       ...(input.kind === 'app-sso' && input.projectId ? { projectId: input.projectId } : {}),
+      ...(input.kind === 'app-sso' && input.backchannelLogoutUri ? { backchannelLogoutUri: input.backchannelLogoutUri } : {}),
       createdAt: new Date(this.now()).toISOString(),
     };
     await this.store.instances.saveAppClient(stored);
@@ -674,11 +691,34 @@ export class RootProvider {
   async revokeAppClient(instanceId: string, clientId: string): Promise<boolean> {
     const found = await this.store.instances.getAppClient(clientId);
     if (!found || found.instanceId !== instanceId) return false;
-    return this.store.instances.deleteAppClient(clientId);
+    const deleted = await this.store.instances.deleteAppClient(clientId);
+    await this.dropLogoutsTo([clientId]);
+    return deleted;
   }
 
   async revokeDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number> {
-    return this.store.instances.deleteDeploymentAppClients(instanceId, deploymentId);
+    const clientIds = (await this.store.instances.getAppClients(instanceId, deploymentId)).map((client) => client.clientId);
+    const deleted = await this.store.instances.deleteDeploymentAppClients(instanceId, deploymentId);
+    await this.dropLogoutsTo(clientIds);
+    return deleted;
+  }
+
+  private async dropLogoutsTo(clientIds: readonly string[]): Promise<void> {
+    const gone = new Set(clientIds);
+    for (const delivery of await this.store.instances.pendingLogouts()) {
+      if (gone.has(delivery.clientId)) await this.store.instances.logoutDelivered(delivery.id);
+    }
+  }
+
+  private async forgetGrants(personId: string, clientIds: readonly string[]): Promise<void> {
+    const of = new Set(clientIds);
+    const grantIds = (await this.store.instances.oidcGrantsOf(personId))
+      .filter((grant) => typeof grant.clientId === 'string' && of.has(grant.clientId) && typeof grant.jti === 'string')
+      .map((grant) => grant.jti as string);
+    for (const grantId of grantIds) {
+      await Promise.all([this.provider.AccessToken, this.provider.RefreshToken, this.provider.AuthorizationCode].map((model) => model.revokeByGrantId(grantId)));
+      await (await this.provider.Grant.find(grantId))?.destroy();
+    }
   }
 
   private async machineKeyClaim(ctx: KoaContextWithOIDC | undefined, clientId: string | undefined): Promise<{ [MACHINE_KEY_CLAIM]: string } | undefined> {
@@ -723,33 +763,86 @@ export class RootProvider {
     await this.store.instances.deleteOwnerApiClients(event.personId);
     const clientIds = await this.store.instances.oidcForgetAccount(event.personId, event.kept?.rootSid);
     const own = (await this.store.instances.getInstances(event.personId)).filter((instance) => instance.signIn).map((instance) => instance.id);
-    const joined = (await this.store.accounts.projectMembers({ personId: event.personId })).map((member) => member.instanceId);
+    const joined = (await this.store.accounts.shares({ personId: event.personId })).map((share) => share.instanceId);
     for (const clientId of new Set([...clientIds, ...own, ...joined])) await this.enqueueLogout(clientId, event.personId, event.at, event.because);
     void this.deliverAndSchedule();
   }
 
-  async removedFromProject(member: ProjectMember, at: string): Promise<void> {
-    const left = !(await this.store.accounts.projectMembers({ personId: member.personId })).some((held) => held.instanceId === member.instanceId);
-    await this.enqueueLogout(member.instanceId, member.personId, at, 'removed-from-project', member.projectId, left);
+  async removedFrom(share: Share, at: string): Promise<void> {
+    const held = await this.store.accounts.shares({ personId: share.personId });
+    const left = !held.some((one) => one.instanceId === share.instanceId);
+    const why = share.to.kind === 'project' ? 'removed-from-project' : 'removed-from-app';
+    const apps = await this.appClientsOf(share, held);
+    await this.forgetGrants(share.personId, apps.map((client) => client.clientId));
+    await this.enqueueLogout(share.instanceId, share.personId, at, why, share.to, left);
+    for (const client of apps.filter(hearsLogout)) await this.enqueueLogout(client.clientId, share.personId, at, why, share.to);
     void this.deliverAndSchedule();
   }
 
-  async narrowedOnProject(member: ProjectMember, at: string): Promise<void> {
-    await this.enqueueLogout(member.instanceId, member.personId, at, 'role-narrowed', member.projectId);
+  async narrowed(share: Share, at: string): Promise<void> {
+    if (share.to.kind === 'project') {
+      await this.enqueueLogout(share.instanceId, share.personId, at, 'role-narrowed', share.to);
+    } else {
+      const apps = await this.appClientsOf(share, []);
+      await this.forgetGrants(share.personId, apps.map((client) => client.clientId));
+      await this.enqueueLogout(share.instanceId, share.personId, at, 'app-role-lowered', share.to);
+      for (const client of apps.filter(hearsLogout)) await this.enqueueLogout(client.clientId, share.personId, at, 'app-role-lowered', share.to);
+    }
     void this.deliverAndSchedule();
   }
 
-  private async enqueueLogout(clientId: string, subject: string, revokedAt: string, why: AccessRevoked['because'], projectId?: string, left = false): Promise<void> {
-    const client = await this.registration(clientId);
-    if (!client) return;
+  private async appClientsOf(share: Share, stillHeld: readonly Share[]): Promise<AppOAuthClient[]> {
+    const ownApps = new Set(stillHeld.filter((held) => held.instanceId === share.instanceId && held.to.kind === 'app').map((held) => held.to.id));
+    return (await this.store.instances.getAppClients(share.instanceId))
+      .filter((client) => client.kind === 'app-sso')
+      .filter((client) => (share.to.kind === 'app' ? client.deploymentId === share.to.id : client.projectId === share.to.id && !ownApps.has(client.deploymentId)));
+  }
+
+  async appLogoutsWaiting(instanceId: string): Promise<AppLogoutWaiting[]> {
+    const clients = new Map((await this.store.instances.getAppClients(instanceId)).map((client) => [client.clientId, client]));
+    const waiting = (await this.store.instances.pendingLogouts()).filter((delivery) => clients.has(delivery.clientId) && (delivery.attempts ?? 0) > 0);
+    return Promise.all(waiting.map(async (delivery) => {
+      const app = clients.get(delivery.clientId)!;
+      const email = (await this.store.accounts.getUserById(delivery.subject))?.email;
+      return {
+        app: app.deploymentId,
+        name: app.name,
+        ...(email ? { email } : {}),
+        why: delivery.why,
+        since: delivery.revokedAt,
+        attempts: delivery.attempts ?? 0,
+        lastError: delivery.lastError ?? '',
+        lastTriedAt: delivery.lastTriedAt ?? '',
+      };
+    }));
+  }
+
+  private appSigningAlg(): typeof RSA_SIGNING_ALG | typeof SIGNING_ALG {
+    return this.settings.appSigning ? RSA_SIGNING_ALG : SIGNING_ALG;
+  }
+
+  async appsOn(instanceId: string): Promise<AppOnKoala[]> {
+    return appsOnKoala(await this.store.instances.getAppClients(instanceId), appRoleChoiceOf);
+  }
+
+  private async logoutAddress(clientId: string): Promise<string | undefined> {
+    const instance = await this.registration(clientId);
+    if (instance) return String(clientMetadata(instance).backchannel_logout_uri);
+    return (await this.store.instances.getAppClient(clientId))?.backchannelLogoutUri;
+  }
+
+  private async enqueueLogout(clientId: string, subject: string, revokedAt: string, why: AccessRevoked['because'], on?: SharedThing, left = false): Promise<void> {
+    const url = await this.logoutAddress(clientId);
+    if (!url) return;
     await this.store.instances.enqueueLogout({
       id: crypto.randomUUID(),
       clientId,
-      url: String(clientMetadata(client).backchannel_logout_uri),
+      url,
       subject,
       revokedAt,
       why,
-      ...(projectId ? { projectId } : {}),
+      ...(on?.kind === 'project' ? { projectId: on.id } : {}),
+      ...(on?.kind === 'app' ? { appId: on.id } : {}),
       ...(left ? { left: true as const } : {}),
     });
   }
@@ -778,10 +871,12 @@ export class RootProvider {
   }
 
   async logoutToken(delivery: LogoutDelivery): Promise<string> {
-    const claims = logoutClaims(this.settings.issuer, delivery.clientId, { subject: delivery.subject, at: delivery.revokedAt, why: delivery.why, projectId: delivery.projectId, left: delivery.left }, Math.floor(this.now() / 1000));
+    const claims = logoutClaims(this.settings.issuer, delivery.clientId, { subject: delivery.subject, at: delivery.revokedAt, why: delivery.why, projectId: delivery.projectId, appId: delivery.appId, left: delivery.left }, Math.floor(this.now() / 1000));
+    const toApp = (await this.store.instances.getAppClient(delivery.clientId)) !== undefined;
+    const key = toApp ? this.settings.appSigning ?? this.settings.signing : this.settings.signing;
     return new SignJWT({ ...claims })
-      .setProtectedHeader({ alg: SIGNING_ALG, typ: LOGOUT_TYP, kid: this.settings.signing.kid })
-      .sign(this.settings.signing.privateKey);
+      .setProtectedHeader({ alg: toApp ? this.appSigningAlg() : SIGNING_ALG, typ: LOGOUT_TYP, kid: key.kid })
+      .sign(key.privateKey);
   }
 
   deliverLogouts(): Promise<void> {
@@ -797,7 +892,8 @@ export class RootProvider {
   }
 
   private async deliveryFetch(delivery: LogoutDelivery): Promise<typeof fetch> {
-    const instance = (await this.store.instances.getInstances()).find((candidate) => candidate.id === delivery.clientId);
+    const instanceId = (await this.store.instances.getAppClient(delivery.clientId))?.instanceId ?? delivery.clientId;
+    const instance = (await this.store.instances.getInstances()).find((candidate) => candidate.id === instanceId);
     return this.settings.reach.fetchFor(instance ?? {});
   }
 

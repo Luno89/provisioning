@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '../../api/client'
 import { useDebounce } from '../../shared/lib/use-debounce'
 import { tabbyImageOptions } from './lib/tabby-image-tags'
+import { unreadOf } from '../../shared/lib/unread'
 
 export interface HfModelSize {
   totalBytes: number
@@ -124,8 +125,14 @@ export function useTabbyImageTags(enabled: boolean) {
   })
 
   const options = tabbyImageOptions(remote.data ?? [], local.data ?? [])
+  const cachedUnread = unreadOf({ 'TabbyAPI images on this machine': local })
 
-  return { options, loading: remote.isLoading, ...(remote.error ? { unread: errorMessage(remote.error) } : {}) }
+  return {
+    options,
+    loading: remote.isLoading,
+    ...(remote.isError && remote.data === undefined ? { unread: errorMessage(remote.error) } : {}),
+    ...(cachedUnread ? { cachedUnread } : {}),
+  }
 }
 
 /**

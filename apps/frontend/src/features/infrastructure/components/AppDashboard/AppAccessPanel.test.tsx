@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AppAccessPanel } from './AppAccessPanel'
 import type { Deployment } from '../../types/deployment'
 import { refused } from '../../../../test/refused'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 const getMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const postMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
@@ -99,6 +100,12 @@ describe('AppAccessPanel', () => {
       },
     })
     deleteMock.mockResolvedValue({ data: { revoked: true } })
+  })
+
+  it('says it could not read the app\'s sign-in and API clients rather than offering none, and shows them once Try again reads them', async () => {
+    getMock.mockRejectedValueOnce(new Error('Request failed with status code 503'))
+    renderPanel(odooDep)
+    await saysItCouldNotRead('sign-in and API clients', 'Request failed with status code 503', () => screen.findByText('Existing Bot'))
   })
 
   describe('an app Koala signs you in to itself', () => {

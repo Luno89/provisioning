@@ -3,7 +3,7 @@ import { originalPositionFor, TraceMap, type SourceMapInput } from '@jridgewell/
 import { generateIdentityKey, identityKeysFrom } from './identity-token.js';
 import {
   admittedTo, asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, confirmationProblem, instanceClient,
-  logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT_PATH, projectAppShares, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, servedScript, signInRefusal, signInWaitingFor, tokenRefusalLine,
+  appsOnKoala, holdsOnlyApps, withOwnAppShares, logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT_PATH, projectAppShares, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, servedScript, signInRefusal, signInWaitingFor, tokenRefusalLine,
   webSessionVouches,
 } from './oidc.js';
 
@@ -48,6 +48,39 @@ describe('who root signs in where', () => {
     expect(projectAppShares(clients, ['p1', 'p2'], adminOf)).toEqual([{ app: 'dep-shop', as: 'admin' }, { app: 'dep-blog', as: 'admin' }]);
     expect(projectAppShares(clients, [], adminOf)).toEqual([]);
     expect(projectAppShares([{ deploymentId: 'dep-x', kind: 'app-sso', appType: 'vllm', projectId: 'p1' }], ['p1'], adminOf)).toEqual([]);
+  });
+
+  it('names each app of a Koala root signs people in to with its name, its project if it has one, the roles it gives, and the address it answers on', () => {
+    const sso = (deploymentId: string, projectId: string | undefined, redirectUris?: string[]) => ({ deploymentId, kind: 'app-sso' as const, name: `${deploymentId} app`, appType: 'odoo', ...(projectId ? { projectId } : {}), ...(redirectUris ? { redirectUris } : {}) });
+    const clients = [
+      sso('dep-shop', 'p1', ['https://shop.ann.example/auth_oauth/signin', 'https://shop.other.example/auth_oauth/signin']),
+      sso('dep-blog', 'p2'),
+      sso('dep-own', undefined, ['https://own.ann.example/cb']),
+      { deploymentId: 'dep-api', kind: 'app-api' as const, name: 'api', projectId: 'p1' },
+      { ...sso('dep-model', 'p1', ['https://model.ann.example/cb']), appType: 'vllm' },
+    ];
+    const odoo = { normal: 'user', admin: 'admin', choices: ['user', 'admin'] };
+    const rolesOf = (appType: string | undefined) => (appType === 'odoo' ? odoo : undefined);
+    expect(appsOnKoala(clients, rolesOf)).toEqual([
+      { app: 'dep-shop', name: 'dep-shop app', projectId: 'p1', ...odoo, address: 'https://shop.ann.example' },
+      { app: 'dep-blog', name: 'dep-blog app', projectId: 'p2', ...odoo },
+      { app: 'dep-own', name: 'dep-own app', ...odoo, address: 'https://own.ann.example' },
+    ]);
+  });
+
+  it('gives someone the role the owner shared an app with them in, in place of the admin role a project of theirs gives on it', () => {
+    const fromProjects = [{ app: 'dep-shop', as: 'admin' }, { app: 'dep-blog', as: 'admin' }];
+    expect(withOwnAppShares(fromProjects, [{ app: 'dep-shop', as: 'user' }, { app: 'dep-own', as: 'user' }])).toEqual([
+      { app: 'dep-shop', as: 'user' }, { app: 'dep-own', as: 'user' }, { app: 'dep-blog', as: 'admin' },
+    ]);
+    expect(withOwnAppShares(fromProjects, [])).toEqual(fromProjects);
+  });
+
+  it('sends someone who holds only apps here on to root\'s launcher, and no one who holds a project or owns the Koala', () => {
+    expect(holdsOnlyApps('u1', 'u2', [{ role: 'person' }, { role: 'app', app: 'dep-shop', as: 'user' }])).toBe(true);
+    expect(holdsOnlyApps('u1', 'u2', [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }])).toBe(false);
+    expect(holdsOnlyApps('u1', 'u1', [{ role: 'person' }, { role: 'instance-owner' }, { role: 'app', app: 'dep-shop', as: 'admin' }])).toBe(false);
+    expect(holdsOnlyApps('u1', 'u2', [{ role: 'person' }])).toBe(false);
   });
 
   it('lets an instance admit someone root names an app holder there', () => {
@@ -181,6 +214,8 @@ describe('an instance as root\'s client', () => {
     expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u1', at: '2026-10-29T00:00:00.000Z', why: 'signed-out-everywhere' }, 1_800_000_000)).not.toHaveProperty('koala_project');
     expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u2', at: '2026-10-29T00:00:00.000Z', why: 'removed-from-project', projectId: 'p1', left: true }, 1_800_000_000)).toMatchObject({ koala_project: 'p1', koala_left: true });
     expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u2', at: '2026-10-29T00:00:00.000Z', why: 'removed-from-project', projectId: 'p1' }, 1_800_000_000)).not.toHaveProperty('koala_left');
+    expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u2', at: '2026-10-29T00:00:00.000Z', why: 'removed-from-app', appId: 'dep-shop', left: true }, 1_800_000_000)).toMatchObject({ koala_why: 'removed-from-app', koala_app: 'dep-shop', koala_left: true });
+    expect(logoutClaims('https://app.example.com/oidc', 'inst-u1', { subject: 'u2', at: '2026-10-29T00:00:00.000Z', why: 'removed-from-app', appId: 'dep-shop' }, 1_800_000_000)).not.toHaveProperty('koala_project');
   });
 
   it('sends someone on only to a path of its own', () => {

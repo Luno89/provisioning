@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, principalThroughRoot, projectsOnly, QUEUES, reportingFetch } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, principalThroughRoot, projectsOnly, QUEUES, reportingFetch, type DeploymentMetadata } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -56,7 +56,7 @@ import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
-  reportHuggingFaceTo, execInAppPods,
+  reportHuggingFaceTo, execInAppPods, appServiceHttp, namespaceOf, type AppApi,
 } from './infrastructure/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
@@ -121,6 +121,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   await migrateLegacyOwnership(db, claimSettings, new Date().toISOString());
   await runOnce(db.platform, 'projects-owned', new Date().toISOString(), () => ownUnownedProjects(db, claimSettings));
   await runOnce(db.platform, 'project-roles-given', new Date().toISOString(), () => db.projects.giveProjectsRoles());
+  await runOnce(db.platform, 'project-members-become-shares', new Date().toISOString(), () => db.accounts.moveProjectMembersToShares());
   await fenceRecordsDropped(db.platform, new Date().toISOString());
   await runOnce(db.platform, 'apps-name-their-project', new Date().toISOString(), async () => {
     const named = appsToName(await db.projects.getProjects(), await db.infrastructure.getDeployments());
@@ -435,8 +436,9 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   appOAuthClients = appSignInOfInstance?.clients;
   appSignIn = appSignInOfInstance?.signIn;
   if (appSignInOfInstance) {
-    const inAppPods = execInAppPods(clusterService.access);
-    revocations.listen((event) => appSignInOfInstance.signIn.revoked(event, inAppPods));
+    const toAppApi = appServiceHttp(clusterProxyService, dependencyFetch);
+    const reachApps = { exec: execInAppPods(clusterService.access), at: (dep: DeploymentMetadata, api: AppApi) => toAppApi(dep.clusterId, namespaceOf(dep), api) };
+    revocations.listen((event) => appSignInOfInstance.signIn.revoked(event, reachApps));
   }
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));
@@ -532,6 +534,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     dependencies: { own: () => dependencies.down(), workers: () => db.platform.dependencyStates() },
     signals: { open: (ownerId) => poisoning.list(ownerId, { open: true }) },
     egress,
+    appLogouts: appSignInOfInstance?.clients,
   });
   let provisioning: { close(): Promise<void> } | undefined;
   if (role.role === 'instance' && role.instance && settings.instance) {

@@ -191,6 +191,16 @@ async function main(): Promise<void> {
       console.log('  the board, the files tab and the owner\'s message, and none of the owner\'s pages');
     });
 
+    steps.dependent('straight-to-the-one', 'with exactly one thing shared and no Koala of their own, root\'s page sends them straight to it', async () => {
+      const watching = pages().theirs;
+      const { page } = watching;
+      await page.goto(devRootPage);
+      await reached(watching, `${NAME} on the owner's Koala`, (url) => url.origin === KOALA, settled(watching));
+      await seen(watching, 'the project\'s board', page.getByRole('tablist', { name: 'Project view' }).getByRole('tab', { name: 'Board' }), settled(watching));
+      nothingWentWrong(watching, 'going straight to the one project');
+      console.log(`  root sent them straight on to ${NAME}`);
+    });
+
     steps.dependent('author-names', 'each sees who wrote each message: the owner\'s address on the owner\'s message on their page, and theirs on the message they post on the owner\'s', async () => {
       const id = got(projectId, 'the project');
       const mine = pages().theirs;
@@ -421,6 +431,21 @@ async function main(): Promise<void> {
       console.log(`  they are in the project's Odoo as ${EMAIL}, its admin`);
     });
 
+    steps.dependent('launcher', 'with more than one thing shared, root\'s page is their launcher: both projects and the project\'s Odoo under the owner\'s Koala, each opening where it lives', async () => {
+      const watching = pages().theirs;
+      const { page } = watching;
+      const at = got(odooAt, 'the project\'s Odoo address');
+      await page.goto(devRootPage);
+      const koala = await seen(watching, 'the owner\'s Koala on the launcher', page.getByRole('group', { name: `${devOwnerSignIn().email}'s Koala` }), settled(watching));
+      for (const name of [NAME, SECOND]) await seen(watching, `the way into ${name}`, koala.getByRole('link', { name: `Open ${name}` }), settled(watching));
+      const hrefs = (await Promise.all((await koala.getByRole('link').all()).map((link) => link.getAttribute('href')))).filter((href): href is string => href !== null);
+      assert.equal(hrefs.filter((href) => new URL(href).origin === at).length, 1, `the launcher offers no single way into the project's Odoo at ${at}: ${hrefs.join(', ')}`);
+      assert.equal(hrefs.filter((href) => new URL(href).origin === KOALA).length, 2, `the launcher does not open both projects on the owner's Koala: ${hrefs.join(', ')}`);
+      assert.equal(new URL(page.url()).origin, ROOT, 'root sent them on though more than one thing is shared with them');
+      nothingWentWrong(watching, 'the launcher');
+      console.log(`  root lists ${NAME}, ${SECOND} and the Odoo at ${at} under the owner's Koala`);
+    });
+
     steps.dependent('removed', 'the owner removes them in People from both projects; the page they have open on the Koala loses its session, and root lists nothing for them', async () => {
       const { page } = pages().owners;
       for (const id of [got(secondId, 'the second project'), got(projectId, 'the project')]) {
@@ -435,7 +460,7 @@ async function main(): Promise<void> {
       }, either(settled(pages().owners), settled(pages().theirs)));
       await reached(pages().theirs, 'their page leaving the Koala for root', (url) => url.origin === ROOT, settled(pages().theirs));
       const on = await theirPage.request.get(`${ROOT}/api/people/projects`);
-      assert.deepEqual(((await on.json()) as { projects: unknown[] }).projects, [], 'root still lists the project for them');
+      assert.deepEqual(await on.json(), { projects: [], apps: [] }, 'root still lists something shared with them');
       await seen(pages().theirs, 'root saying the Koala did not let them in', theirPage.getByRole('status').filter({ hasText: 'That Koala did not let you in: you are not on any of its projects.' }), settled(pages().theirs));
       console.log('  the Koala answers 401, their page is back on root saying the Koala did not let them in, and root lists nothing for them');
     });

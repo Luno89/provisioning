@@ -25,6 +25,7 @@ import { emptyChatRenderState, type ChatRenderState } from '../lib/chat-unified-
 import { useLiveTurnsStore, conversationTurnKey } from '../stores/live-turns.js';
 import { useSocketEvent } from '../../platform';
 import { errorMessage } from '../../../api/client.js';
+import { unreadOf } from '../../../shared/lib/unread.js';
 import { childEventToFrame, engineEventToFrame } from '../components/Chat/engine-event-frames.js';
 import { planKeys } from '../../projects';
 import { sentAttachment } from '../../files';
@@ -99,11 +100,13 @@ export function useConversationTurn({
     setSelectedConvId(externalConvId ?? null);
   }
 
-  const { data: conversations = [] } = useQuery<ChatConversation[]>({
+  const conversationsRead = useQuery<ChatConversation[]>({
     queryKey: chatPackKeys.conversations(),
     queryFn: listChatConversations,
     enabled: enabled && writes,
   });
+  const conversations = useMemo(() => conversationsRead.data ?? [], [conversationsRead.data]);
+  const conversationsUnread = unreadOf({ conversations: conversationsRead });
 
   const autoConvId = enabled && !pickedConvId && !externalConvId ? conversations[0]?.id ?? null : null;
   const selectedConvId = pickedConvId ?? autoConvId;
@@ -451,6 +454,7 @@ export function useConversationTurn({
     selectedConvId,
     setSelectedConvId,
     conversations,
+    conversationsUnread,
     activeConversation,
     loadingConversation,
     localMessages,
