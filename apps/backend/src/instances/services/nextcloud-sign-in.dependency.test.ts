@@ -11,6 +11,7 @@ const INSTANCE = 'inst-cloud';
 const OWNER = { id: 'owner-cloud', email: 'owner@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: '2026-12-20T00:00:00.000Z' };
 const SHARED = { ...OWNER, id: 'shared-cloud', email: 'pat@example.com' };
 const STRANGER = { ...OWNER, id: 'stranger-cloud', email: 'sam@example.com' };
+const NEVER_CAME = { ...OWNER, id: 'never-came-cloud', email: 'kim@example.com' };
 const DEPLOYMENT = 'dep-cloud';
 const SIGN_IN = BUILT_IN_APP_SIGN_IN.nextcloud as Extract<(typeof BUILT_IN_APP_SIGN_IN)[string], { method: 'oidc' }>;
 
@@ -135,7 +136,7 @@ beforeAll(async () => {
 
   behindRoot = await appBehindRoot({
     instanceId: INSTANCE, ownerId: OWNER.id, app: 'Nextcloud', redirectPaths: SIGN_IN.oidc.redirectPaths, tokenAuth: SIGN_IN.oidc.tokenAuth,
-    cookieKey: 'nextcloud-dependency-proof-cookie-key-at-least-32', people: [OWNER, SHARED, STRANGER], signingIn: () => signingIn,
+    cookieKey: 'nextcloud-dependency-proof-cookie-key-at-least-32', people: [OWNER, SHARED, STRANGER, NEVER_CAME], signingIn: () => signingIn,
     rootHost: gateway, inPod: inThePod,
     deployment: { id: DEPLOYMENT, name: 'cloud', clusterId: 'c1', ownerId: OWNER.id, strategy: 'native', appType: 'nextcloud', status: 'running', isExposedLocally: true, localExposureUrl: cloudAt },
   });
@@ -226,6 +227,15 @@ describe('the pinned Nextcloud, signed in to through a real root by its pinned u
     expect(await me(open)).toBe(401);
     expect(await account(SHARED.id)).toBe('none');
     expect(await fileThere(SHARED.id, 'notes.txt')).toBe(false);
+  });
+
+  it('removes someone it was shared with who never signed in to it, and removes them for good, each done and safe to repeat, though it never made them an account', async () => {
+    await app().shared(NEVER_CAME.id, NEVER_CAME.email, 'user');
+    await app().lowered(NEVER_CAME.id, 'user');
+    await app().removed(NEVER_CAME.id);
+    await app().removedForGood(NEVER_CAME.id);
+    await app().removedForGood(NEVER_CAME.id);
+    expect(await account(NEVER_CAME.id)).toBe('none');
   });
 
   it('never deletes the owner\'s own account when the owner\'s account goes', async () => {
