@@ -5,6 +5,8 @@ import { useSocketEvent } from '../../platform'
 import { listKoalaPeople, peopleKeys, PROJECT_PEOPLE_CHANGED, shareApp, type KoalaInvite } from '../api/people'
 import { InviteForm } from './Settings/PersonRole'
 import { AppRoleSelect, OnApp, WaitingInvite } from './AppShare'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 export function AppPeople({ app, name }: { app: string; name: string }) {
   const queryClient = useQueryClient()
@@ -17,7 +19,8 @@ export function AppPeople({ app, name }: { app: string; name: string }) {
   const as = picked || shareable?.normal || ''
   const invite = useMutation({ mutationFn: (address: string) => shareApp(app, address, as), onSuccess: reread })
 
-  if (everyone.error) return <p role="alert" className="text-[11px] text-rose-300">{errorMessage(everyone.error)}</p>
+  const unread = unreadOf({ people: everyone })
+  if (unread) return <ReadFailed unread={unread} />
   if (!everyone.data) return null
   if (!shareable) return <p className="text-sm text-slate-400">{name} does not sign people in through root, so it cannot be shared.</p>
   const reaching = everyone.data.people.flatMap((person) => person.apps.filter((held) => held.app === app).map((held) => ({ person, held })))

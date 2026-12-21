@@ -6,6 +6,8 @@ import { PROJECT_PEOPLE_CHANGED } from '../../projects'
 import { joinKeys, leaveShare, listProjectsOn } from '../api'
 import { launcherChoice, type LauncherTile } from '../lib/launcher'
 import type { SharedThing } from '../types'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -47,7 +49,8 @@ export function Launcher({ refused = false, goStraight = false }: { refused?: bo
     if (going) window.location.assign(going)
   }, [going])
   const turnedAway = refused && <p role="status" className="text-sm text-amber-300">That Koala did not let you in: you are not on any of its projects.</p>
-  if (shared.isError) return <>{turnedAway}<p role="alert" className="text-xs text-rose-300">What is shared with you could not be read: {errorMessage(shared.error)}</p></>
+  const unread = unreadOf({ 'list of what is shared with you': shared })
+  if (unread) return <>{turnedAway}<ReadFailed unread={unread} /></>
   if (!choice) return turnedAway || null
   if ('go' in choice) {
     const only = [...shared.data!.projects, ...shared.data!.apps][0]!
