@@ -14,6 +14,11 @@ vi.mock('../../api/projects.js', async (importOriginal) => ({
   patchProject: vi.fn(),
 }))
 
+vi.mock('../../../releases/api/releases.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../releases/api/releases.js')>()),
+  listReleases: vi.fn(async () => ({ releases: [], addresses: {} })),
+}))
+
 vi.mock('../../../machines/api.js', async (importOriginal) => ({
   ...(await importOriginal<typeof localAgentsApi>()),
   listLocalAgentDevices: vi.fn(),

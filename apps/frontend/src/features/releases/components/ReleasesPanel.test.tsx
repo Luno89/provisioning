@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReleasesPanel } from './ReleasesPanel'
 import type { OdooRelease } from '../api/releases'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api/releases', async (original) => ({
   ...(await original<typeof import('../api/releases')>()),
@@ -37,6 +38,19 @@ beforeEach(() => {
 })
 
 describe('a project\'s releases', () => {
+  it('says it could not read the releases rather than showing none, and lists them once Koala answers', async () => {
+    vi.mocked(listReleases).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ releases: [release('r2', 'preview', { slot: 'b' })], addresses: {} })
+    show()
+    await saysItCouldNotRead('releases', 'Request failed with status code 502', () => screen.findByTestId('release-files'))
+  })
+
+  it('says it could not read the files a release changed, and shows them once Koala answers', async () => {
+    vi.mocked(listReleases).mockResolvedValue({ releases: [release('r2', 'preview', { slot: 'b' })], addresses: {} })
+    vi.mocked(releaseFiles).mockReset().mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ files: [], note: 'Nothing is live yet to compare it with.' })
+    show()
+    await saysItCouldNotRead('files this release changed', 'Request failed with status code 502', () => screen.findByText('Nothing is live yet to compare it with.'))
+  })
+
   it('shows nothing for a project that releases no other way than before', async () => {
     vi.mocked(listReleases).mockResolvedValue({ releases: [], addresses: {} })
     const { container } = show()

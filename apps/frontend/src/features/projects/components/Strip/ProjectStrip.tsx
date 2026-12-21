@@ -166,12 +166,15 @@ function RunsOnPanel({ tree }: { tree: WorkTree }) {
 
 function TreeWaiting({ tree, named }: { tree: WorkTree; named: boolean }) {
   const cards = useTreeCards(tree.id)
-  const { data: status } = useQuery({ queryKey: groveKeys.run(tree.id), queryFn: () => getTreeRun(tree.id) })
+  const statusRead = useQuery({ queryKey: groveKeys.run(tree.id), queryFn: () => getTreeRun(tree.id) })
+  const status = statusRead.data
+  const statusUnread = unreadOf({ [`run of ${tree.name}`]: statusRead })
   const asks = status?.state === 'running' ? status.asking ?? [] : []
-  if (cards.unreads.length === 0 && cards.open.length === 0 && cards.waiting.length === 0 && cards.pending.length === 0 && cards.asking.length === 0 && asks.length === 0) return null
+  if (!statusUnread && cards.unreads.length === 0 && cards.open.length === 0 && cards.waiting.length === 0 && cards.pending.length === 0 && cards.asking.length === 0 && asks.length === 0) return null
   return (
     <div className="space-y-2" data-testid="strip-waiting-tree">
       {named && <div className="text-[11px] text-slate-500">{tree.name}</div>}
+      {statusUnread && <ReadFailed unread={statusUnread} />}
       <TreeAsks asks={asks} />
       <div className="max-h-[40vh] overflow-y-auto rounded-md">
         <TreeProposalsPanel treeId={tree.id} quietWhenEmpty />
@@ -200,9 +203,10 @@ function WaitingCount({ trees, projectId }: { trees: readonly WorkTree[]; projec
 
 function TreeCount({ treeId }: { treeId: string }) {
   const cards = useTreeCards(treeId)
-  const { data: status } = useQuery({ queryKey: groveKeys.run(treeId), queryFn: () => getTreeRun(treeId) })
+  const statusRead = useQuery({ queryKey: groveKeys.run(treeId), queryFn: () => getTreeRun(treeId) })
+  const status = statusRead.data
   const asks = status?.state === 'running' ? status.asking?.length ?? 0 : 0
-  return <Counted n={cards.count + asks + cards.unreads.length} />
+  return <Counted n={cards.count + asks + cards.unreads.length + (unreadOf({ run: statusRead }) ? 1 : 0)} />
 }
 
 function PreviewCount({ projectId }: { projectId: string }) {

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProjectRoles } from './ProjectRoles'
 import type { ProjectRole } from '../../api/people'
 import { api } from '../../../../api/client'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../../../api/client', async (importOriginal) => (await import('../../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'put'))
 
@@ -24,6 +25,12 @@ const roleNamed = (name: string) => screen.getByRole('group', { name })
 
 describe('Roles, in a project\'s settings', () => {
   beforeEach(() => { vi.clearAllMocks() })
+
+  it('says it could not read the roles, with Try again, and shows them once Koala answers', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    renderRoles()
+    await saysItCouldNotRead('roles', 'Request failed with status code 502', () => screen.findByRole('group', { name: 'Collaborator' }))
+  })
 
   it('shows each role with what it lets someone do, and which one people get when they join', async () => {
     renderRoles()

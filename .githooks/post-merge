@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+set -u
+[ "$(git symbolic-ref --quiet --short HEAD)" = main ] || exit 0
+checkout="$(cd "$(dirname "$0")/.." && pwd)"
+if ! "$checkout/node_modules/.bin/tsx" "$checkout/tests/lib/worktree-sweep.ts"; then
+  echo "the worktree sweep failed (above); the merge itself stands. Run npm run worktrees:sweep to try again." >&2
+fi
+exit 0

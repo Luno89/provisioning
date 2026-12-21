@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, FileCode2, Loader2 } from 'lucide-react'
 import { releaseFiles, releaseKeys, type ReleaseFile } from '../api/releases'
-import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const STATUS: Record<ReleaseFile['status'], { mark: string; tone: string }> = {
   added: { mark: 'A', tone: 'text-emerald-300' },
@@ -53,7 +54,9 @@ function Group({ title, hint, files }: { title: string; hint: string; files: Rel
 }
 
 export function ReleaseFiles({ projectId, releaseId }: { projectId: string; releaseId: string }) {
-  const { data, isLoading, error } = useQuery({ queryKey: releaseKeys.files(projectId, releaseId), queryFn: () => releaseFiles(projectId, releaseId) })
+  const files = useQuery({ queryKey: releaseKeys.files(projectId, releaseId), queryFn: () => releaseFiles(projectId, releaseId) })
+  const { data, isLoading } = files
+  const unread = unreadOf({ 'files this release changed': files })
 
   return (
     <div className="space-y-1.5" data-testid="release-files">
@@ -62,7 +65,7 @@ export function ReleaseFiles({ projectId, releaseId }: { projectId: string; rele
         {data?.against && <span className="normal-case tracking-normal font-normal">since {data.against.commit.slice(0, 8)} ({data.against.state === 'live' ? 'live now' : 'the release it replaced'})</span>}
       </h5>
       {isLoading && <p className="flex items-center gap-1.5 text-[11px] text-slate-500"><Loader2 size={11} className="animate-spin" /> Reading what changed…</p>}
-      {error && <p className="text-[11px] text-rose-400">{errorMessage(error)}</p>}
+      {unread && <ReadFailed unread={unread} />}
       {data?.note && <p className="text-[11px] text-slate-500">{data.note}</p>}
       {data && !data.note && data.files.length === 0 && <p className="text-[11px] text-slate-500">No file differs.</p>}
       {data && (

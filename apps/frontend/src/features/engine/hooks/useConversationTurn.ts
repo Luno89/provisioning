@@ -106,7 +106,6 @@ export function useConversationTurn({
     enabled: enabled && writes,
   });
   const conversations = useMemo(() => conversationsRead.data ?? [], [conversationsRead.data]);
-  const conversationsUnread = unreadOf({ conversations: conversationsRead });
 
   const autoConvId = enabled && !pickedConvId && !externalConvId ? conversations[0]?.id ?? null : null;
   const selectedConvId = pickedConvId ?? autoConvId;
@@ -150,12 +149,14 @@ export function useConversationTurn({
   const streaming = currentTurn?.status === 'streaming' || creatingConversation;
   const liveState: ChatRenderState = currentTurn?.renderState ?? emptyChatRenderState;
 
-  const { data: activeConversation, isFetching: loadingConversation } = useQuery<ChatConversation | null>({
+  const conversationRead = useQuery<ChatConversation | null>({
     queryKey: chatPackKeys.conversation(selectedConvId ?? ''),
     queryFn: () => (selectedConvId ? getChatConversation(selectedConvId) : null),
     enabled: enabled && Boolean(selectedConvId),
     staleTime: 30_000,
   });
+  const { data: activeConversation, isFetching: loadingConversation } = conversationRead;
+  const conversationsUnread = unreadOf({ conversations: conversationsRead, conversation: conversationRead });
 
   const localMessages = useMemo(
     () => unsavedMessages(activeConversation?.messages ?? [], keptMessages),

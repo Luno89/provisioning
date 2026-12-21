@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import ProjectSettings from './index'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as peopleApi from '../../api/people'
@@ -36,7 +37,10 @@ vi.mock('../../../releases/api/release-settings', async (orig) => ({
   getReleaseOptions: vi.fn(async () => ({ agents: [{ slug: 'release', name: 'Release', needsApp: true }], apps: [{ id: 'odoo', title: 'Odoo' }] })),
 }))
 vi.mock('../../../releases/components/LiveCustomizations', () => ({ LiveCustomizations: () => <div>live customizations</div> }))
-vi.mock('../../../releases/hooks/useClientImport', () => ({ useClientImport: () => ({ data: { open: true } }) }))
+vi.mock('../../../releases/api/client-import', async (orig) => ({
+  ...(await orig<typeof import('../../../releases/api/client-import')>()),
+  getImport: vi.fn(async () => ({ open: true })),
+}))
 vi.mock('../../../releases/components/ClientImport', () => ({ ClientImport: () => <div>client import</div> }))
 vi.mock('../../../engine/api/mcp', async (orig) => ({
   ...(await orig<typeof import('../../../engine/api/mcp')>()),
@@ -68,7 +72,7 @@ describe('a tree\'s settings', () => {
     expect(screen.getByText('Auto mode', { selector: 'h2' })).toBeInTheDocument()
     expect(screen.getByText('Releases')).toBeInTheDocument()
     expect(screen.getByText('Made in the live app')).toBeInTheDocument()
-    expect(screen.getByText('Start from a client\'s database')).toBeInTheDocument()
+    expect(await screen.findByText('Start from a client\'s database')).toBeInTheDocument()
     expect(screen.getByText('Delete the tree')).toBeInTheDocument()
     expect(screen.getByText('Delete the project')).toBeInTheDocument()
     expect(await screen.findByText('Its own: [TabbyAPI] Qwen3.8-27B · Tabby')).toBeInTheDocument()
@@ -83,6 +87,13 @@ describe('a tree\'s settings', () => {
     expect(screen.queryByText('There is nothing here: it may have been deleted.')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('Delete the project')).toBeInTheDocument()
+  })
+
+  it('says it could not read the import of a client\'s database rather than leaving it out, and offers it once Koala answers', async () => {
+    const importApi = await import('../../../releases/api/client-import')
+    vi.mocked(importApi.getImport).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    renderIt({ projectId: 'p1' })
+    await saysItCouldNotRead('import of a client\'s database', 'Request failed with status code 502', () => screen.findByText('client import'))
   })
 
   it('shows only the project\'s settings for a project with no tree', async () => {

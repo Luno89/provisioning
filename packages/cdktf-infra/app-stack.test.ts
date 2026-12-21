@@ -44,9 +44,9 @@ describe("an app's stack", () => {
   });
 
   it("gives Immich's photos and database volumes the sizes it is told", () => {
-    const immich = stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", STORAGE_LIBRARY: "40Gi", STORAGE_DB: "7Gi" }) as Synthesised & { resource: { kubernetes_persistent_volume_claim: Record<string, { metadata: { name: string }; spec: { resources: { requests: { storage: string } } } }> } };
+    const immich = stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", STORAGE_LIBRARY: "40Gi", STORAGE_DB: "7Gi", IMMICH_ML_DEVICE: "cpu" }) as Synthesised & { resource: { kubernetes_persistent_volume_claim: Record<string, { metadata: { name: string }; spec: { resources: { requests: { storage: string } } } }> } };
     const sizes = Object.fromEntries(Object.values(immich.resource.kubernetes_persistent_volume_claim).map((claim) => [claim.metadata.name, claim.spec.resources.requests.storage]));
-    expect(sizes).toEqual({ "immich-library-pvc": "40Gi", "immich-database-pvc": "7Gi" });
+    expect(sizes).toEqual({ "immich-library-pvc": "40Gi", "immich-database-pvc": "7Gi", "immich-ml-cache-pvc": "10Gi" });
   });
 
   it("refuses an app type it knows no chart for, naming it", () => {
@@ -100,6 +100,20 @@ describe("an app's stack", () => {
     expect(tabby).not.toContain("HF_TOKEN");
     expect(tabby).not.toContain("main.py download");
     expect(tabby).not.toContain("progress_deadline_seconds");
+  });
+
+  it("runs Immich's machine learning on the image and GPU its deploy decided, and stops naming a device it was not told", () => {
+    const rocm = JSON.stringify(stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", IMMICH_ML_DEVICE: "rocm", IMMICH_ML_GPU_RESOURCE: "amd.com/gpu-ai-pro-r9700" }));
+    expect(rocm).toContain("immich-machine-learning:v3.4.2-rocm@sha256:");
+    expect(rocm).toContain('"amd.com/gpu-ai-pro-r9700":"1"');
+    vi.unstubAllEnvs();
+    const cpu = JSON.stringify(stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", IMMICH_ML_DEVICE: "cpu" }));
+    expect(cpu).toContain("immich-machine-learning:v3.4.2@sha256:");
+    expect(cpu).not.toContain("amd.com");
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos" })).toThrow('IMMICH_ML_DEVICE must be cpu, cuda or rocm; it is undefined');
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", IMMICH_ML_DEVICE: "openvino" })).toThrow('IMMICH_ML_DEVICE must be cpu, cuda or rocm; it is "openvino"');
   });
 
   it("gives Radiance its AMD card, its pinned image, its generated API key in a Secret and its planned context", () => {

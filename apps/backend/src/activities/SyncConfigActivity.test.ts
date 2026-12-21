@@ -63,28 +63,31 @@ async function handedToTheWorkflow(start: (workflow: MockProxy<Pick<WorkflowClie
   return { ...(options.args as [Record<string, unknown>])[0], logFile: LOG };
 }
 
-async function deployed(app: DeploymentMetadata = APP): Promise<Record<string, unknown>> {
-  const db = memoryDatabase();
-  await db.infrastructure.saveCluster(CLUSTER);
+interface Placed { db: ReturnType<typeof memoryDatabase>; app: DeploymentMetadata; cluster: ClusterMetadata }
+
+async function placed(app: DeploymentMetadata = APP, cluster: ClusterMetadata = CLUSTER): Promise<Placed> {
+  const db = records.db!;
+  await db.infrastructure.saveCluster(cluster);
   await db.infrastructure.saveDeploymentInfo(app);
+  return { db, app, cluster };
+}
+
+async function deployed({ db, app, cluster }: Placed): Promise<Record<string, unknown>> {
   return handedToTheWorkflow((workflow) => startAppDeploy(appDeployDepsFor({
     db, client: () => ({ workflow }) as never, masterKey: KEY, logDir: testDataDir(),
-    clusterById: async (id) => (id === CLUSTER.id ? CLUSTER : undefined),
+    clusterById: async (id) => (id === cluster.id ? cluster : undefined),
     handOver: async (clusterId) => ({ clusterId, reach: DESK }),
     toolCalling: mock<Pick<ToolCallParsers, 'decide' | 'pick'>>(),
   }), { id: app.id, clusterId: app.clusterId }, 'ann'));
 }
 
-async function askedOfTheBridge(app: DeploymentMetadata, ask: (bridge: TemporalBridge) => Promise<unknown>): Promise<Record<string, unknown>> {
-  const db = memoryDatabase();
-  await db.infrastructure.saveCluster(CLUSTER);
-  await db.infrastructure.saveDeploymentInfo(app);
+async function askedOfTheBridge({ db, cluster }: Placed, ask: (bridge: TemporalBridge) => Promise<unknown>): Promise<Record<string, unknown>> {
   const clusterAccess = mock<ClusterAccess>();
   clusterAccess.handOver.mockResolvedValue({ clusterId: DESK.clusterId, reach: DESK });
   const clusterService = mock<ClusterService>();
   Object.assign(clusterService, { access: clusterAccess });
   clusterService.isKoalasCluster.calledWith('machine-desk').mockReturnValue(true);
-  clusterService.ownCluster.mockResolvedValue(CLUSTER as never);
+  clusterService.ownCluster.mockResolvedValue(cluster as never);
   return handedToTheWorkflow(async (workflow) => {
     const bridge = new TemporalBridge(db, testDataDir(), undefined, KEY, clusterService);
     bridge.client = mock({ workflow }) as never;
@@ -92,8 +95,8 @@ async function askedOfTheBridge(app: DeploymentMetadata, ask: (bridge: TemporalB
   });
 }
 
-const synced = (app: DeploymentMetadata = APP) => askedOfTheBridge(app, (bridge) => bridge.syncConfig(app.id));
-const resized = (app: DeploymentMetadata, storage: Record<string, string>) => askedOfTheBridge(app, (bridge) => bridge.resizeDisk(app.id, storage));
+const synced = (at: Placed) => askedOfTheBridge(at, (bridge) => bridge.syncConfig(at.app.id));
+const resized = async (app: DeploymentMetadata, storage: Record<string, string>) => askedOfTheBridge(await placed(app), (bridge) => bridge.resizeDisk(app.id, storage));
 
 const FILMS: DeploymentMetadata = {
   id: 'films', name: 'films', namespace: 'films-4d5e6f', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'jellyfin',
@@ -130,28 +133,40 @@ beforeEach(async () => {
 });
 
 describe('a config sync of an app', () => {
-  it('hands the app\'s stack every setting a deploy of the same app hands it', async () => {
-    await DeployAppActivity(await deployed() as unknown as DeployAppArgs, steps());
+  const deployThenSync = async (at: Placed): Promise<{ onDeploy: Record<string, string>; onSync: Record<string, string> }> => {
+    await DeployAppActivity(await deployed(at) as unknown as DeployAppArgs, steps());
     const onDeploy = stackInputs();
     infra.deploy.mockClear();
-    await SyncConfigActivity(await synced() as unknown as SyncConfigArgs, steps());
-    const onSync = stackInputs();
+    const left = (await at.db.infrastructure.getDeployments()).find((one) => one.id === at.app.id)!;
+    const finished = await placed({ ...left, asked: undefined, followedFor: undefined, status: 'running' }, at.cluster);
+    await SyncConfigActivity(await synced(finished) as unknown as SyncConfigArgs, steps());
+    return { onDeploy, onSync: stackInputs() };
+  };
 
+  it('hands the app\'s stack every setting a deploy of the same app hands it', async () => {
+    const { onDeploy, onSync } = await deployThenSync(await placed());
     const dropped = Object.keys(onDeploy).filter((name) => onSync[name] !== onDeploy[name]);
     expect(dropped, `a sync hands the stack these differently from a deploy: ${dropped.map((name) => `${name} (deploy ${JSON.stringify(onDeploy[name])}, sync ${JSON.stringify(onSync[name])})`).join(', ')}`).toEqual([]);
     expect(onSync).toEqual(onDeploy);
+  });
+
+  it('keeps Immich\'s machine learning on the GPU its deploy decided from the machine\'s report, on deploy and sync alike', async () => {
+    const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 2, runtime: true };
+    const photos: DeploymentMetadata = { id: 'photos', name: 'photos', namespace: 'photos-1a2b3c', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'immich', status: 'running', deploymentId: 'photos1a', storage: {} };
+    const { onDeploy, onSync } = await deployThenSync(await placed(photos, { ...CLUSTER, gpus: [r9700], gpuProblems: [] }));
+    for (const env of [onDeploy, onSync]) expect(env).toMatchObject({ IMMICH_ML_DEVICE: 'rocm', IMMICH_ML_GPU_RESOURCE: 'amd.com/gpu-ai-pro-r9700' });
   });
 });
 
 describe('the disks of an app deployed from its spec', () => {
   it('are made at the sizes its spec gives, and at a size the person grew one to', async () => {
-    await DeployAppActivity(await deployed(FILMS) as unknown as DeployAppArgs, steps());
+    await DeployAppActivity(await deployed(await placed(FILMS)) as unknown as DeployAppArgs, steps());
     expect(claimSizes(stackInputs())).toEqual(['2Gi', '2Gi', '20Gi']);
   });
 
   it('grow when the person resizes one: the app is applied again from its spec, the new size on its disk and everything else as a deploy hands it', async () => {
     machineHolds({ 'jellyfin-data-2-pvc': { size: '20Gi', storageClass: 'longhorn' } }, ['longhorn']);
-    await DeployAppActivity(await deployed(FILMS) as unknown as DeployAppArgs, steps());
+    await DeployAppActivity(await deployed(await placed(FILMS)) as unknown as DeployAppArgs, steps());
     const onDeploy = stackInputs();
     infra.deploy.mockClear();
     await SyncConfigActivity(await resized(FILMS, { '/media': '50Gi' }) as unknown as SyncConfigArgs, steps());
@@ -182,7 +197,7 @@ describe('the disks of an app deployed from its spec', () => {
     access.kubectl.mockImplementation(async (target, args) => (args[0] === 'get' && args[1] === 'secret' && args[2] === 'jellyfin-secret'
       ? JSON.stringify({ data: { db_password: Buffer.from('held-by-its-clients').toString('base64') } })
       : answered(target, args)));
-    await SyncConfigActivity(await synced(FILMS) as unknown as SyncConfigArgs, steps());
+    await SyncConfigActivity(await synced(await placed(FILMS)) as unknown as SyncConfigArgs, steps());
     expect((JSON.parse(stackInputs().APP_SPEC_JSON!) as RenderedApp).secret?.data).toEqual({ db_password: 'held-by-its-clients' });
   });
 });

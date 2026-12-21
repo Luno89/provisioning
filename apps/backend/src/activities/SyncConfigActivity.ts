@@ -1,5 +1,5 @@
 import {
-  StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, type MachineOfCluster, type Reach, type SignInBundle,
+  StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, type MachineOfCluster, type Reach,
 } from '../infrastructure/index.js';
 import { applyWatched } from './watched-apply.js';
 import { specAppOf } from './spec-app.js';
@@ -7,10 +7,10 @@ import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
 import { ApplicationFailure } from '@temporalio/common';
-import type { CacheOwner } from '@koala/engine-core';
 import type { AppSettings } from '../platform/index.js';
+import type { AppStackArgs } from './stack-args.js';
 
-export interface SyncConfigArgs extends AppSettings {
+export interface SyncConfigArgs extends AppSettings, AppStackArgs {
   name: string;
   namespace?: string | undefined;
   clusterId: string;
@@ -23,18 +23,6 @@ export interface SyncConfigArgs extends AppSettings {
   webTag?: string | undefined;
   dbRepo?: string | undefined;
   dbTag?: string | undefined;
-  storage?: Record<string, string> | undefined;
-  logFile: string;
-  modelCacheHostPath?: string | undefined;
-  modelCacheOwner?: CacheOwner | undefined;
-  modelImage?: string | undefined;
-  downloadImage?: string | undefined;
-  gpuResource?: string | undefined;
-  modelPreDownloaded?: boolean | undefined;
-  deploymentId?: string | undefined;
-  deploymentRecordId?: string | undefined;
-  openaiApiBaseUrl?: string | undefined;
-  signInBundle?: SignInBundle | undefined;
 }
 
 export interface SyncConfigResult {
@@ -65,6 +53,7 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     modelPreDownloaded: args.modelPreDownloaded === true,
     modelImage: args.modelImage,
     gpuResource: args.gpuResource,
+    immichMlDevice: args.immichMlDevice,
     hfToken: modelHfToken(args),
     physicalName,
     strategy: args.strategy,

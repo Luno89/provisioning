@@ -7,6 +7,8 @@ import { listProjects, projectKeys } from '../api/projects'
 import { ownTouches } from '../lib/project-roles'
 import { InviteForm, RoleSelect } from './Settings/PersonRole'
 import { OnApp, ShareRow, WaitingInvite } from './AppShare'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -20,9 +22,11 @@ function OnProject({ person, project, onChanged }: { person: Person; project: Pe
   const roles = useQuery({ queryKey: peopleKeys.roles(project.projectId), queryFn: () => getProjectRoles(project.projectId) })
   const give = useMutation({ mutationFn: (share: ProjectShare) => setPersonRole(project.projectId, person.personId, share), onSettled: onChanged })
   const remove = useMutation({ mutationFn: () => removeFromProject(project.projectId, person.personId), onSettled: onChanged })
+  const unread = unreadOf({ [`roles on ${project.name}`]: roles })
   return (
-    <ShareRow name={project.name} joinedAt={project.joinedAt} removeLabel={`Remove ${person.email} from ${project.name}`} removing={remove.isPending} onRemove={() => remove.mutate()} failed={roles.error ?? give.error ?? remove.error}>
-      {roles.data && <RoleSelect label={`Role of ${person.email} on ${project.name}`} roles={roles.data} share={project} disabled={give.isPending} onPick={(share) => give.mutate(share)} />}
+    <ShareRow name={project.name} joinedAt={project.joinedAt} removeLabel={`Remove ${person.email} from ${project.name}`} removing={remove.isPending} onRemove={() => remove.mutate()} failed={give.error ?? remove.error}>
+      {unread && <ReadFailed unread={unread} />}
+      {roles.data &&<RoleSelect label={`Role of ${person.email} on ${project.name}`} roles={roles.data} share={project} disabled={give.isPending} onPick={(share) => give.mutate(share)} />}
       {ownTouches(project) && <span className="text-slate-500">{ownTouches(project)}</span>}
     </ShareRow>
   )
@@ -73,11 +77,13 @@ export function KoalaPeople() {
   const chosen = projectId || projects.data?.[0]?.id || ''
   const invite = useMutation({ mutationFn: (address: string) => inviteToProject(chosen, address), onSuccess: reread })
   const withdraw = useMutation({ mutationFn: ({ project, inviteId }: { project: string; inviteId: string }) => withdrawInvite(project, inviteId), onSettled: reread })
-  const failed = everyone.error ?? projects.error ?? invite.error ?? withdraw.error
+  const failed = invite.error ?? withdraw.error
+  const unread = unreadOf({ people: everyone, projects })
 
   return (
     <div className="space-y-3" data-testid="koala-people">
       <h4 className="text-lg font-bold text-white">People</h4>
+      {unread && <ReadFailed unread={unread} />}
       {everyone.data && everyone.data.people.length === 0 && everyone.data.invites.length === 0 && (
         <p className="text-sm text-slate-400">Nothing on this Koala is shared with anyone yet.</p>
       )}

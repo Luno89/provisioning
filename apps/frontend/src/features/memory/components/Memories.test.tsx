@@ -1,9 +1,11 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { MemoryItem } from '../types'
 import Memories from './Memories'
+import { useShellStore } from '../../platform'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api', async () => {
   const actual = await vi.importActual<typeof import('../api')>('../api')
@@ -23,11 +25,16 @@ vi.mock('../../models/api', async () => {
       { id: 'tabby', name: 'Tabby', source: 'deployment', model: 'qwen/q' },
       { id: 'or-1', name: 'Catalogue', source: 'endpoint', model: 'never/used' },
     ]),
-    getDefaultModel: vi.fn(async () => ({ defaultModelId: null, globalModelOverride: false })),
   }
 })
+vi.mock('../../../api/client', async () => {
+  const actual = await vi.importActual<typeof import('../../../api/client')>('../../../api/client')
+  return { ...actual, api: { ...actual.api, get: vi.fn(async () => ({ data: { defaultModelId: null, globalModelOverride: false } })) } }
+})
 
-const { listMemories, createMemory, updateMemory } = await import('../api')
+const { listMemories, createMemory, updateMemory, getConsolidation } = await import('../api')
+const { listModels } = await import('../../models/api')
+const { api } = await import('../../../api/client')
 
 const memory = (id: string, title: string, model?: string): MemoryItem => ({
   id, ownerId: 'u', category: 'lessons_learned', scope: 'global', status: 'active', title, text: `${title} text`, createdAt: 'a', updatedAt: 'a', ...(model ? { model } : {}),
@@ -59,6 +66,37 @@ describe('memories by where they were learned', () => {
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Where it was learned' }), 'Learned from outside text')
     expect(screen.getByText('Diagnose fast')).toBeInTheDocument()
     expect(screen.queryByText('Repo layout')).not.toBeInTheDocument()
+  })
+})
+
+describe('a read that failed', () => {
+  afterEach(() => { useShellStore.setState({ user: null }) })
+
+  it('says it could not read the memories rather than that none are found, and lists them once Koala answers', async () => {
+    vi.mocked(listMemories).mockReset().mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue([memory('m3', 'Repo layout')])
+    show()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByText('No memory items found in this filter.')).toBeNull()
+    await saysItCouldNotRead('memories', 'Request failed with status code 502', () => screen.findByText('Repo layout'))
+  })
+
+  it('says it could not read the models a memory may be kept for, and offers them once Koala answers', async () => {
+    vi.mocked(listModels).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    show()
+    await saysItCouldNotRead('models', 'Request failed with status code 502', () => screen.findByRole('option', { name: /qwen\/q/ }))
+  })
+
+  it('says it could not read the default model, and stops once Koala answers', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    show()
+    await saysItCouldNotRead('default model', 'Request failed with status code 502', () => screen.findByText('Repo layout'))
+  })
+
+  it('tells the operator it could not read the last consolidation, and shows it once Koala answers', async () => {
+    useShellStore.setState({ user: { id: 'op', email: 'op@example.com', permissions: { administer: true } } as never })
+    vi.mocked(getConsolidation).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ at: 't', indexed: 3, deduped: 1, promoted: 0, unreachable: 0, live: 2 })
+    show()
+    await saysItCouldNotRead('last consolidation', 'Request failed with status code 502', () => screen.findByText(/Last consolidation kept/))
   })
 })
 

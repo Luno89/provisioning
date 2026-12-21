@@ -3,6 +3,7 @@ import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { InstanceAddresses } from './InstanceAddresses'
 import * as addressesApi from '../../instances/api/instance-addresses'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../instances/api/instance-addresses', async (importOriginal) => ({
   ...(await importOriginal<typeof addressesApi>()),
@@ -23,6 +24,12 @@ describe('an instance\'s addresses in Settings', () => {
     const { container } = renderSection()
     await waitFor(() => expect(addressesApi.getInstanceAddresses).toHaveBeenCalled())
     expect(container).toBeEmptyDOMElement()
+  })
+
+  it('says it could not read the addresses rather than showing nothing, and shows them once Try again reads them', async () => {
+    vi.mocked(addressesApi.getInstanceAddresses).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue({ nested: false, name: 'luno', domain: 'koala.dev' })
+    renderSection()
+    await saysItCouldNotRead('addresses', 'Request failed with status code 500', () => screen.findByText('<app>-luno.koala.dev'))
   })
 
   it('switches to nested addresses and says while the certificate is being issued, with why it is not yet', async () => {

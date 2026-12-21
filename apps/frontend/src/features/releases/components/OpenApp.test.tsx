@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { OpenApp } from './OpenApp'
 import * as appApi from '../api/project-app'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api/project-app', async (orig) => ({
   ...(await orig<typeof appApi>()),
@@ -26,6 +27,12 @@ describe('opening a project\'s app', () => {
     vi.spyOn(window, 'open').mockImplementation(() => tab as unknown as Window)
   })
   afterEach(() => vi.restoreAllMocks())
+
+  it('says it could not read the app rather than offering nothing, and offers to open it once Koala answers', async () => {
+    vi.mocked(appApi.getProjectApp).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue(running())
+    renderOpen()
+    await saysItCouldNotRead('project\'s app', 'Request failed with status code 502', () => screen.findByRole('button', { name: /open app/i }))
+  })
 
   it('exposes it on this machine when it is not yet, and sends the tab it opened at the click there', async () => {
     vi.mocked(appApi.getProjectApp).mockResolvedValue(running())

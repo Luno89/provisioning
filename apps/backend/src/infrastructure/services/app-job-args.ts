@@ -77,12 +77,13 @@ export function appJobArgs(given: DeploymentMetadata, ask: AppJobAsk, place: Job
   if (action === 'app-destroy') return { ...destroyAppArgs(given, place.cluster, ask.logPath, place.handed) };
   const dep = action === 'app-deploy' ? given : withSettingDefaults(given);
   const openaiApiBaseUrl = resolveOpenaiApiBaseUrl(dep, place.all);
+  const immichMl = dep.immichMl ? { immichMlDevice: dep.immichMl.device } : {};
   if (action === 'app-sync-config' || action === 'app-resize') {
     const storage = action === 'app-resize' ? { ...dep.storage, ...ask.newStorage } : dep.storage || {};
     return {
       name: dep.name, namespace: dep.namespace, ...place.handed, ...appStackOf(dep, place.cluster), ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
       webRepo: dep.webRepo, webTag: dep.webTag, dbRepo: dep.dbRepo, dbTag: dep.dbTag, storage, logFile: ask.logPath,
-      ...appSettingsOf(dep), deploymentRecordId: dep.id, ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
+      ...appSettingsOf(dep), deploymentRecordId: dep.id, ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}), ...immichMl,
     };
   }
   const stack = appStackOf(dep, place.cluster);
@@ -90,6 +91,6 @@ export function appJobArgs(given: DeploymentMetadata, ask: AppJobAsk, place: Job
     name: dep.name, namespace: dep.namespace, ...place.handed, clusterName: stack.clusterName, ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
     modules: dep.modules || [], odooRepo: dep.webRepo || '', odooTag: dep.webTag || '', dbRepo: dep.dbRepo || '', dbTag: dep.dbTag || '',
     storage: dep.storage || {},
-    logFile: ask.logPath, deploymentId: stack.deploymentId, deploymentRecordId: dep.id, ...appSettingsOf(dep), ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
+    logFile: ask.logPath, deploymentId: stack.deploymentId, deploymentRecordId: dep.id, ...appSettingsOf(dep), ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}), ...immichMl,
   };
 }

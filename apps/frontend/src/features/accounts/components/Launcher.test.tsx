@@ -8,6 +8,7 @@ import { PROJECT_PEOPLE_CHANGED } from '../../projects'
 import { socketHandlers as handlers } from '../../../test/socket-events'
 import type { SharedWithYou } from '../types'
 import { replacedLocation } from '../../../test/location'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
 
@@ -111,9 +112,10 @@ describe('the launcher at root', () => {
     await vi.waitFor(() => expect(screen.queryByRole('link', { name: 'Open Shop' })).toBeNull())
   })
 
-  it('says why the list could not be read', async () => {
-    vi.mocked(accountsApi.listProjectsOn).mockRejectedValue(Object.assign(new Error('x'), { isAxiosError: true, response: { status: 503, data: { error: 'Mongo is down' } } }))
+  it('says it could not read what is shared with the person, and lists it once Try again reads it', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockRejectedValueOnce(Object.assign(new Error('x'), { isAxiosError: true, response: { status: 503, data: { error: 'Mongo is down' } } }))
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [shop, garden], apps: [] })
     renderLauncher()
-    expect((await screen.findByRole('alert')).textContent).toBe('What is shared with you could not be read: Mongo is down')
+    await saysItCouldNotRead('list of what is shared with you', 'Mongo is down', () => screen.findByRole('link', { name: 'Open Shop' }))
   })
 })

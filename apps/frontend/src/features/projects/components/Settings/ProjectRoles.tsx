@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../../../../api/client'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { getProjectRoles, GRANTABLE_PROJECT_ACTIONS, peopleKeys, saveProjectRoles, type ProjectRole } from '../../api/people'
 import { ACTION_SAID, madeDefault, newRole, toggled } from '../../lib/project-roles'
 
@@ -76,7 +78,8 @@ function RolesForm({ projectId, saved }: { projectId: string; saved: ProjectRole
 
 export function ProjectRoles({ projectId }: { projectId: string }) {
   const roles = useQuery({ queryKey: peopleKeys.roles(projectId), queryFn: () => getProjectRoles(projectId) })
-  if (roles.error) return <p role="alert" className="text-[11px] text-rose-300">{errorMessage(roles.error)}</p>
+  const unread = unreadOf({ roles })
+  if (unread) return <ReadFailed unread={unread} />
   if (!roles.data) return null
   return <RolesForm projectId={projectId} saved={roles.data} />
 }

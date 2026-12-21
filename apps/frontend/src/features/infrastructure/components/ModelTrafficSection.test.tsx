@@ -3,6 +3,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ModelTrafficSection from './ModelTrafficSection'
 import * as modelsApi from '../../models/api'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../models/api', async (orig) => ({ ...(await orig<typeof import('../../models/api')>()), getModelTraffic: vi.fn() }))
 
@@ -28,5 +29,11 @@ describe('model traffic', () => {
     vi.mocked(modelsApi.getModelTraffic).mockResolvedValue([])
     renderTraffic()
     expect(await screen.findByText('No model has been called since the server started.')).toBeInTheDocument()
+  })
+
+  it('says it could not read the model traffic, with Try again, and shows it once it reads it', async () => {
+    vi.mocked(modelsApi.getModelTraffic).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue([])
+    renderTraffic()
+    await saysItCouldNotRead('model traffic', 'Request failed with status code 502', () => screen.findByText('No model has been called since the server started.'))
   })
 })
