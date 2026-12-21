@@ -8,6 +8,7 @@ import { validateAppSettings } from '../lib/app-settings-schema.js';
 import { resourcePlanOf } from '../services/resource-plan.js';
 import { deployedSpecOf, visibleAppSpecs } from '../lib/app-spec.js';
 import { appVolumesOf, storageChangeRefusal } from '../lib/app-volumes.js';
+import { resizeAskedOf } from '../lib/app-jobs.js';
 import { deploymentConfigPatch, isTexts } from '../lib/deployment-config.js';
 import { pinnedBuildRefusal, unnamedModelRefusal } from '../lib/deploy-request.js';
 import { withdrawnAppRefusal } from '../lib/withdrawn-apps.js';
@@ -47,7 +48,7 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   router.get('/', asyncRoute(async (req, res) => {
     const apps = await appService.getAll(signedInUser(req).id);
     const specs = await db.infrastructure.getAppSpecs();
-    res.json(apps.map((app) => ({ ...app, volumes: appVolumesOf(app, deployedSpecOf(specs, app)), can: mayRun(req, app).allowed ? ['run'] : [] })));
+    res.json(apps.map((app) => ({ ...app, volumes: appVolumesOf(app, deployedSpecOf(specs, app), resizeAskedOf(app)), can: mayRun(req, app).allowed ? ['run'] : [] })));
   }));
 
   const storageRefusal = async (dep: DeploymentMetadata, asked: Record<string, string>): Promise<string | undefined> =>

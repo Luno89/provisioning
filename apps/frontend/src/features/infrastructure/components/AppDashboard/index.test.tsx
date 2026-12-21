@@ -406,6 +406,19 @@ describe('an app\'s volumes in its settings', () => {
     expect(screen.getByText('No Volumes Configured')).toBeInTheDocument();
   });
 
+  it('says the size a running resize is growing a volume to, beside the size it has', () => {
+    setup(deployment({ name: 'films', appType: 'jellyfin', status: 'deploying', volumes: [{ key: '/media', size: '20Gi', growingTo: '50Gi' }] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+    expect(screen.getByText('Growing to 50Gi')).toBeInTheDocument();
+  });
+
+  it('says why a resize was refused as that resize\'s own outcome, the app still running at the size it had', () => {
+    const why = '/media of films stays 20Gi: desk keeps it on the storage class local-path, which does not let a volume grow';
+    setup(deployment({ name: 'films', appType: 'jellyfin', status: 'running', volumes: [{ key: '/media', size: '20Gi' }], resizeRefused: { asked: { '/media': '50Gi' }, why, at: '2026-12-20T10:00:00.000Z' } } as Partial<Deployment>), 'storage');
+    expect(screen.getByRole('status', { name: 'Resize refused' })).toHaveTextContent(`Growing /media to 50Gi was refused: ${why}`);
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+  });
+
   it('says a volume whose size its chart picks has no size Koala knows, never a guessed one', () => {
     setup(deployment({ name: 'blog', appType: 'wordpress', strategy: 'helm', volumes: [{ key: 'db', size: '8Gi' }, { key: 'web' }] } as Partial<Deployment>), 'storage');
     expect(screen.getByText('Current: 8Gi')).toBeInTheDocument();

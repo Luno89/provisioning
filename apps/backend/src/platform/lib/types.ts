@@ -150,6 +150,12 @@ export interface ImmichMl {
   says: string;
 }
 
+export interface ResizeRefused {
+  asked: Record<string, string>;
+  why: string;
+  at: string;
+}
+
 export interface DeploymentMetadata extends AppSettings {
   id: string;
   immichMl?: ImmichMl | undefined;
@@ -159,6 +165,7 @@ export interface DeploymentMetadata extends AppSettings {
   startup?: ModelStartup | undefined;
   serverStopped?: boolean | undefined;
   failure?: string | undefined;
+  resizeRefused?: ResizeRefused | undefined;
   name: string;
   deploymentId?: string;
   clusterId: string;
@@ -205,7 +212,7 @@ export interface DeploymentMetadata extends AppSettings {
   vpnConfig?: string;
   vpnDedicatedIp?: string;
   temporalWorkflowId?: string;
-  followedFor?: { workflowId: string; action: AppJobAction; newStorage?: Record<string, string> | undefined; removeModel?: boolean | undefined } | undefined;
+  followedFor?: { workflowId: string; action: AppJobAction; newStorage?: Record<string, string> | undefined; removeModel?: boolean | undefined; statusBefore?: DeploymentMetadata['status'] | undefined } | undefined;
   generation?: number;
   asked?: AppJobAsk | undefined;
   lastSyncedAt?: string;

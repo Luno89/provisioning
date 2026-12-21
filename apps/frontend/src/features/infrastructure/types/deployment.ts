@@ -14,6 +14,17 @@ export type AppJobAction = 'app-deploy' | 'app-resize' | 'app-sync-config' | 'ap
 export interface AppVolume {
   key: string
   size?: string
+  growingTo?: string
+}
+
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `ResizeRefused` in apps/backend/src/platform/lib/types.ts.
+ */
+export interface ResizeRefused {
+  asked: Record<string, string>
+  why: string
+  at: string
 }
 
 export interface DependencyWait {
@@ -83,6 +94,7 @@ export interface Deployment {
   clusterId: string
   status: string
   failure?: string
+  resizeRefused?: ResizeRefused
   healthReason?: string
   deployNotes?: string[]
   immichMl?: ImmichMl

@@ -18,6 +18,11 @@ export function getVolumeDescription(volume: string): string {
   }
 }
 
+export function refusedResizeText(refused: { asked: Record<string, string>; why: string }): string {
+  const asked = Object.entries(refused.asked).map(([volume, size]) => `${volume} to ${size}`).join(', ')
+  return `Growing ${asked} was refused: ${refused.why}`
+}
+
 export function sizesTyped(inputs: Record<string, string>): Record<string, string> {
   return Object.fromEntries(Object.entries(inputs).filter(([, size]) => size.trim() !== ''));
 }

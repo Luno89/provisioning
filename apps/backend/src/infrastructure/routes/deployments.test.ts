@@ -80,6 +80,18 @@ describe('listing deployments', () => {
     expect(listed.find((app) => app.id === 'd1')?.volumes).toEqual([{ key: 'db', size: '8Gi' }, { key: 'web' }]);
   });
 
+  it('says the size a running resize is growing a volume to, and no longer once the resize ended', async () => {
+    const { appService, call } = setup();
+    const growing = { workflowId: 'app-d1-2', action: 'app-resize' as const, newStorage: { db: '12Gi' } };
+    appService.getAll.mockResolvedValue([
+      { ...deployment({ storage: { db: '8Gi' }, status: 'deploying', temporalWorkflowId: 'app-d1-2', followedFor: growing }), listing: { checked: true, onCluster: true } },
+      { ...deployment({ id: 'd2', storage: { db: '8Gi' }, status: 'running', temporalWorkflowId: 'app-d1-2', followedFor: growing }), listing: { checked: true, onCluster: true } },
+    ]);
+    const listed = (await call('')).data as { id: string; volumes: unknown }[];
+    expect(listed.find((app) => app.id === 'd1')?.volumes).toEqual([{ key: 'db', size: '8Gi', growingTo: '12Gi' }, { key: 'web' }]);
+    expect(listed.find((app) => app.id === 'd2')?.volumes).toEqual([{ key: 'db', size: '8Gi' }, { key: 'web' }]);
+  });
+
   it('lists what is deployable, built-ins and the person\'s own', async () => {
     const { db, call } = setup();
     await db.infrastructure.saveAppSpec({ id: 'mine', name: 'mine', ownerId: PERSON.id, spec: { image: 'x' } } as never);

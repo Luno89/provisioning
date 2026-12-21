@@ -1,7 +1,7 @@
-import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
+import { ActivityFailure, ApplicationFailure, RetryState, WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
 import { landingStarts } from '../testing/landing-starts.js';
 import { workFor } from '@koala/engine-core/work-for';
-import { WorkflowNotFoundError, type Client, type WorkflowClient, type WorkflowExecutionDescription, type WorkflowExecutionInfo, type WorkflowHandle } from '@temporalio/client';
+import { WorkflowFailedError, WorkflowNotFoundError, type Client, type WorkflowClient, type WorkflowExecutionDescription, type WorkflowExecutionInfo, type WorkflowHandle } from '@temporalio/client';
 import { containing, matching } from '../../platform/lib/test-matchers.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -461,6 +461,42 @@ describe('following work to its end', () => {
     expect(io.to).toHaveBeenCalledWith('user:u1');
     expect(told.emit).toHaveBeenCalledWith('deployment-updated');
     expect(io.emit).not.toHaveBeenCalledWith('deployment-updated');
+  });
+
+  describe('a resize', () => {
+    const resizing = { ...deploying, storage: { '/media': '20Gi' }, followedFor: { workflowId: 'wf-1', action: 'app-resize', newStorage: { '/media': '50Gi' }, statusBefore: 'running' } } as DeploymentMetadata;
+    const ended = (failure: ApplicationFailure) => async () => { throw new WorkflowFailedError('Workflow execution failed', new ActivityFailure('Activity task failed', 'SyncConfigActivity', '1', RetryState.NON_RETRYABLE_FAILURE, 'worker', failure), RetryState.NON_RETRYABLE_FAILURE); };
+    const stored = async (db: ReturnType<typeof bridge>['db']) => (await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1');
+
+    it('refused leaves the app as it was, at the size it had, with the refusal as the resize\'s own outcome', async () => {
+      const why = '/media of shop stays 20Gi: desk keeps it on the storage class local-path, which does not let a volume grow';
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment(resizing);
+      workflow.getHandle.mockReturnValue(closing(ended(ApplicationFailure.nonRetryable(why, 'VolumeCannotChange')), 'FAILED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', resizing);
+      const after = await stored(db);
+      expect(after).toMatchObject({ status: 'running', storage: { '/media': '20Gi' }, resizeRefused: { asked: { '/media': '50Gi' }, why } });
+      expect(after).not.toHaveProperty('failure');
+    });
+
+    it('that grows the disk drops a refusal from before', async () => {
+      const { db, workflow, ready } = bridge();
+      const refusedBefore = { ...resizing, resizeRefused: { asked: { '/media': '30Gi' }, why: 'no', at: 't0' } } as DeploymentMetadata;
+      await db.infrastructure.saveDeployment(refusedBefore);
+      workflow.getHandle.mockReturnValue(closing(async () => ({ workload: 'healthy', workloadReason: '' }), 'COMPLETED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', refusedBefore);
+      const after = await stored(db);
+      expect(after).toMatchObject({ status: 'running', storage: { '/media': '50Gi' } });
+      expect(after).not.toHaveProperty('resizeRefused');
+    });
+
+    it('that failed on its way says the app failed, with why', async () => {
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment(resizing);
+      workflow.getHandle.mockReturnValue(closing(ended(ApplicationFailure.nonRetryable('terraform could not reach the cluster', 'TerraformFailed')), 'FAILED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', resizing);
+      expect(await stored(db)).toMatchObject({ status: 'failed', failure: 'terraform could not reach the cluster', storage: { '/media': '20Gi' } });
+    });
   });
 
   it('keeps why an app failed on it, and clears it when a later deploy of it succeeds', async () => {

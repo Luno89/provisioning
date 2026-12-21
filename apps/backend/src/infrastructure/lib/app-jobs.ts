@@ -60,11 +60,18 @@ export function neverStarted(dep: DeploymentMetadata): string | undefined {
   return undefined;
 }
 
+export function resizeAskedOf(dep: DeploymentMetadata): Record<string, string> {
+  if (jobUnderway(dep) !== 'app-resize') return {};
+  return (dep.asked && !dep.asked.refused ? dep.asked.newStorage : dep.followedFor?.newStorage) ?? {};
+}
+
 export function startedRecord(dep: DeploymentMetadata, ask: AppJobAsk): DeploymentMetadata {
-  const { asked: _asked, ...rest } = dep;
+  const { asked: _asked, resizeRefused, ...rest } = dep;
   const workflowId = appJobId(dep.id, ask.generation);
+  const resizing = ask.action === 'app-resize';
   return {
     ...rest,
+    ...(resizing || !resizeRefused ? {} : { resizeRefused }),
     status: ask.action === 'app-destroy' ? 'destroying' : 'deploying',
     temporalWorkflowId: workflowId,
     followedFor: {
@@ -72,6 +79,7 @@ export function startedRecord(dep: DeploymentMetadata, ask: AppJobAsk): Deployme
       action: ask.action,
       ...(ask.newStorage ? { newStorage: ask.newStorage } : {}),
       ...(ask.removeModel ? { removeModel: true } : {}),
+      ...(resizing ? { statusBefore: dep.status } : {}),
     },
     generation: ask.generation,
     lastLogPath: ask.logPath,

@@ -6,6 +6,7 @@ import { parseQuantity } from './host-memory-plan.js';
 export interface AppVolume {
   key: string;
   size?: string | undefined;
+  growingTo?: string | undefined;
 }
 
 export function constructVolumeKeys(appType: string, strategy: string): string[] {
@@ -57,13 +58,16 @@ export function specVolumesOf(spec: Pick<AppSpec, 'volumes'>, storage: Record<st
 export function appVolumesOf(
   dep: { appType?: string | undefined; strategy: string; storage?: Record<string, string> | undefined },
   spec: Pick<AppSpec, 'volumes'> | undefined,
+  growing: Record<string, string> = {},
 ): AppVolume[] {
-  if (spec) return specVolumesOf(spec, dep.storage);
   const made = constructDefaultSizes(dep.appType ?? '', dep.strategy);
-  return constructVolumeKeys(dep.appType ?? '', dep.strategy).map((key) => {
-    const size = dep.storage?.[key] ?? made[key];
-    return size ? { key, size } : { key };
-  });
+  const volumes = spec
+    ? specVolumesOf(spec, dep.storage)
+    : constructVolumeKeys(dep.appType ?? '', dep.strategy).map((key): AppVolume => {
+      const size = dep.storage?.[key] ?? made[key];
+      return size ? { key, size } : { key };
+    });
+  return volumes.map((volume) => (growing[volume.key] ? { ...volume, growingTo: growing[volume.key] } : volume));
 }
 
 const notASize = (size: string) => `${size} is not a size: give one such as 20Gi`;

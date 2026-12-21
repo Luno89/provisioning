@@ -11,6 +11,15 @@ describe('the volumes an app keeps', () => {
     ]);
   });
 
+  it('say the size a resize is growing one to while it runs, beside the size it has', () => {
+    expect(appVolumesOf({ appType: 'jellyfin', strategy: 'native', storage: { '/media': '20Gi' } }, JELLYFIN_SPEC, { '/media': '50Gi' })).toEqual([
+      { key: '/config', size: '2Gi' },
+      { key: '/cache', size: '2Gi' },
+      { key: '/media', size: '20Gi', growingTo: '50Gi' },
+    ]);
+    expect(appVolumesOf({ appType: 'immich', strategy: 'native' }, undefined, { db: '8Gi' })).toEqual([{ key: 'library', size: '10Gi' }, { key: 'db', size: '5Gi', growingTo: '8Gi' }]);
+  });
+
   it('are at the size the person grew one to, and never list a disk that does not outlive the pod', () => {
     expect(appVolumesOf({ appType: 'verdaccio', strategy: 'native', storage: { '/verdaccio/storage': '40Gi' } }, VERDACCIO_SPEC)).toEqual([
       { key: '/verdaccio/storage', size: '40Gi' },
