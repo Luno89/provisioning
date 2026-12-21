@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TreeWorkspaceFilePanel } from './TreeWorkspaceFilePanel.js'
 import * as groveApi from '../../api/grove.js'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../../engine/api/workspaceDependencies', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../engine/api/workspaceDependencies')>()),
@@ -42,6 +43,12 @@ function renderPanel() {
 
 describe('TreeWorkspaceFilePanel', () => {
   beforeEach(() => { vi.clearAllMocks() })
+
+  it('says it could not read the tree\'s workspace, with Try again, and shows it once Koala answers', async () => {
+    vi.mocked(groveApi.getTreeWorkspaceFile).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue(VIEW)
+    renderPanel()
+    await saysItCouldNotRead('tree\'s workspace', 'Request failed with status code 502', () => screen.findByTestId('tree-workspace-file'))
+  })
 
   it('shows every line with where it came from, what main adds, the next build\'s stage and the builds', async () => {
     vi.mocked(groveApi.getTreeWorkspaceFile).mockResolvedValue(VIEW)

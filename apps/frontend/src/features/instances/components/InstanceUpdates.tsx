@@ -2,6 +2,8 @@ import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { useChangeInstanceUpdates, useInstanceUpdates, useReleaseFindings, type ReleaseRow, type UpdatesView } from '../api/instance-updates'
 import { findingPlace, releaseSummary, sortedFindings, STATE_LABEL } from '../lib/dependency-view'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const versionOf = (view: UpdatesView, imageTag: string | undefined): string | undefined =>
   imageTag ? view.releases.find((row) => row.imageTag === imageTag)?.version ?? imageTag : undefined
@@ -37,7 +39,10 @@ function Release({ row, view, moving, onMove }: { row: ReleaseRow; view: Updates
 }
 
 function ReleaseAdvisories() {
-  const answer = useReleaseFindings().data
+  const read = useReleaseFindings()
+  const unread = unreadOf({ 'advisories for the release it runs': read })
+  if (unread) return <ReadFailed unread={unread} className="mt-3" />
+  const answer = read.data
   const findings = sortedFindings(answer?.findings ?? [])
   const summary = releaseSummary(answer?.release, findings)
   if (!summary) return null
@@ -60,8 +65,10 @@ function ReleaseAdvisories() {
 export function InstanceUpdates() {
   const updates = useInstanceUpdates()
   const change = useChangeInstanceUpdates()
+  const unread = unreadOf({ updates })
   const view = updates.data
-  if (!view) return updates.isError ? <p role="alert" className="text-xs text-red-300">{errorMessage(updates.error)}</p> : null
+  if (unread) return <div className="pt-6 border-t border-slate-700"><h4 className="text-lg font-bold text-white mb-1">Updates</h4><ReadFailed unread={unread} /></div>
+  if (!view) return null
 
   const running = versionOf(view, view.running)
   const target = versionOf(view, view.target)

@@ -1,11 +1,22 @@
 import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { dangerPanel, quietButton, useInstanceAddresses, useSetNestedAddresses } from '../shared'
 
 export function InstanceAddresses() {
   const addresses = useInstanceAddresses()
   const change = useSetNestedAddresses()
+  const unread = unreadOf({ addresses })
   const view = addresses.data
+  if (unread) {
+    return (
+      <div className={dangerPanel}>
+        <h4 className="text-lg font-bold text-white mb-1">Addresses</h4>
+        <ReadFailed unread={unread} />
+      </div>
+    )
+  }
   if (!view) return null
 
   const flat = `<app>-${view.name}.${view.domain}`
@@ -39,9 +50,7 @@ export function InstanceAddresses() {
         {view.nested && (
           <button type="button" className={quietButton} disabled={change.isPending} onClick={() => change.mutate(false)}>Go back to flat addresses only</button>
         )}
-        {change.isError && <p role="alert" className="text-xs text-red-300">{errorMessage(change.error)}</p>}
-        {addresses.isError && <p role="alert" className="text-xs text-red-300">{errorMessage(addresses.error)}</p>}
-      </div>
+        {change.isError && <p role="alert" className="text-xs text-red-300">{errorMessage(change.error)}</p>}      </div>
     </div>
   )
 }

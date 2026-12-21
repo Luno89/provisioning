@@ -105,8 +105,8 @@ function ToolFileView({ tool, file }: { tool: EngineTool; file: ToolFile }) {
           <ul className="divide-y divide-[var(--bark-800)] rounded-md border border-[var(--bark-700)]">
             {[
               { id: 'definition', says: `${tool.effect === 'read' ? 'only reads' : tool.effect === 'propose' ? 'proposes, never changes' : 'changes things'} · ${tool.command ? `runs ${tool.command}` : `${tool.binding} tool`}` },
-              { id: 'checks', says: describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { tool: tool.name })) },
-              { id: 'learned', says: describeNotes(notesIn(notes.data ?? [], { tool: tool.name })) },
+              { id: 'checks', says: unreadOf({ scenarios, runs }) ? 'could not be read' : describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { tool: tool.name })) },
+              { id: 'learned', says: unreadOf({ notes }) ? 'could not be read' : describeNotes(notesIn(notes.data ?? [], { tool: tool.name })) },
             ].map((fact) => (
               <li key={fact.id}>
                 <Link to="/studio/tools/$name/$part" params={{ name: tool.name, part: fact.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">

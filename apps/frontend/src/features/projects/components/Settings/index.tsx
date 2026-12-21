@@ -93,9 +93,14 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
             <ProjectRelease projectId={project.id} />
           </Section>
         )}
-        {project && imported.data && (imported.data.open || imported.data.import) && (
+        {project && imported.unread && (
           <Section title="Start from a client's database">
-            <ClientImport projectId={project.id} view={imported.data} />
+            <ReadFailed unread={imported.unread} />
+          </Section>
+        )}
+        {project && imported.view && (imported.view.open || imported.view.import) && (
+          <Section title="Start from a client's database">
+            <ClientImport projectId={project.id} view={imported.view} />
           </Section>
         )}
         {project && (

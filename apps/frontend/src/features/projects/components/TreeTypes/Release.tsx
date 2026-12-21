@@ -2,12 +2,16 @@ import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { getReleaseOptions, releaseSettingKeys } from '../../../releases';
 import { field, label, type TreeType } from './shared.js';
+import { unreadOf } from '../../../../shared/lib/unread.js';
+import ReadFailed from '../../../../shared/components/ReadFailed.js';
 
 export function Release({ value, onChange }: {
   value: TreeType;
   onChange: (patch: Partial<TreeType>) => void;
 }) {
-  const { data: options } = useQuery({ queryKey: releaseSettingKeys.options(), queryFn: getReleaseOptions });
+  const optionsRead = useQuery({ queryKey: releaseSettingKeys.options(), queryFn: getReleaseOptions });
+  const options = optionsRead.data;
+  const unread = unreadOf({ 'release agents and apps': optionsRead });
   const agents = options?.agents ?? [];
   const apps = options?.apps ?? [];
   const chosen = value.release?.agent;
@@ -23,7 +27,7 @@ export function Release({ value, onChange }: {
     <div className="space-y-3">
       <div>
         <label className={label} htmlFor="release-agent">Released by</label>
-        <div className="flex flex-wrap items-center gap-2">
+        {unread ? <ReadFailed unread={unread} /> : <div className="flex flex-wrap items-center gap-2">
           <select id="release-agent" aria-label="Agent that releases builds" className={`${field} sm:max-w-sm`} value={chosen ?? ''} onChange={(event) => pickAgent(event.target.value)}>
             <option value="">what the repository holds — beside the live app with a chart, otherwise replacing it</option>
             {agents.map((entry) => (
@@ -35,7 +39,7 @@ export function Release({ value, onChange }: {
               open {chosen} <ExternalLink size={11} />
             </a>
           )}
-        </div>
+        </div>}
         {agent?.description && <p className="text-[11px] text-slate-500 mt-1">{agent.description}</p>}
       </div>
       {agent?.needsApp && (

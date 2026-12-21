@@ -156,7 +156,7 @@ function Overview({ procedure }: { procedure: ProcedureSummary }) {
         <ul className="divide-y divide-[var(--bark-800)] rounded-md border border-[var(--bark-700)]">
           {[
             { id: 'steps', says: procedure.mine ? 'open the canvas to change it' : 'open the canvas to read it' },
-            { id: 'checks', says: describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { procedure: procedure.id })) },
+            { id: 'checks', says: unreadOf({ scenarios, runs }) ? 'could not be read' : describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { procedure: procedure.id })) },
           ].map((fact) => (
             <li key={fact.id}>
               <Link to="/studio/procedures/$procedureId/$part" params={{ procedureId: procedure.id, part: fact.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">

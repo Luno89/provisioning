@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import * as groveApi from '../../api/grove'
 import * as turnsApi from '../../../engine/api/turns'
 import { StoryFeed } from './StoryFeed'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), getTreeRun: vi.fn() }))
 vi.mock('../../../engine/api/turns', async (orig) => ({ ...(await orig<typeof turnsApi>()), readRunsUnder: vi.fn() }))
@@ -53,6 +54,12 @@ describe('watching a story being worked', () => {
     vi.mocked(groveApi.getTreeRun).mockResolvedValue({ state: 'failed', startedAt: 't', reason: 'r', turnId: 'grove-run-t1' })
     renderFeed({ id: 'l1', status: 'succeeded', runId: 'leaf-run', updatedAt: 't' })
     expect(await screen.findByRole('button', { name: 'See how it was worked' })).toBeInTheDocument()
+  })
+
+  it('says it could not read the tree\'s run rather than offering nothing, and offers the story\'s work once Koala answers', async () => {
+    vi.mocked(groveApi.getTreeRun).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ state: 'failed', startedAt: 't', reason: 'r', turnId: 'grove-run-t1' })
+    renderFeed({ id: 'l1', status: 'succeeded', runId: 'leaf-run', updatedAt: 't' })
+    await saysItCouldNotRead('tree\'s run', 'Request failed with status code 502', () => screen.findByRole('button', { name: 'See how it was worked' }))
   })
 
   it('offers nothing for a story never worked', async () => {

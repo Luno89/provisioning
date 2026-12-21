@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as notificationsApi from '../../monitoring/api/notifications'
 import * as thisDevice from '../lib/this-device'
 import { PushDevices } from './PushDevices'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../monitoring/api/notifications', async (orig) => ({
   ...(await orig<typeof notificationsApi>()),
@@ -50,6 +51,21 @@ describe('Settings → Notifications → my devices', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stop notifying Chrome on Linux (this device)' }))
     await waitFor(() => expect(notificationsApi.removePushDevice).toHaveBeenCalledWith('d1'))
     expect(thisDevice.unsubscribeThisDevice).toHaveBeenCalled()
+  })
+
+  it('says it could not read the devices it notifies rather than showing nothing, and lists them once Try again reads them', async () => {
+    vi.mocked(notificationsApi.getPush).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue({ publicKey: 'BAEC_w', devices: [here] })
+    show()
+    await saysItCouldNotRead('devices it notifies', 'Request failed with status code 500', () => screen.findByText('Chrome on Linux'))
+  })
+
+  it('says it could not read this device\'s subscription rather than offering to notify a device it may already notify, and marks it once Try again reads it', async () => {
+    vi.mocked(notificationsApi.getPush).mockResolvedValue({ publicKey: 'BAEC_w', devices: [here] })
+    vi.mocked(thisDevice.thisDeviceEndpoint).mockRejectedValueOnce(new Error('The service worker is not ready')).mockResolvedValue(here.endpoint)
+    show()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Notify this device' })).toBeNull()
+    await saysItCouldNotRead('push subscription on this device', 'The service worker is not ready', () => screen.findByText('· this device'))
   })
 
   it('tells an iPhone to add Koala to the Home Screen first, and offers no switch', async () => {

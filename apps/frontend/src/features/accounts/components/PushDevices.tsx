@@ -1,5 +1,7 @@
 import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { quietButton, thisDeviceSupport, useForgetPushDevice, useNotifyThisDevice, usePushDevices, useSendTestPush, useThisDeviceEndpoint } from '../shared'
 
 const SUPPORT_SAID = {
@@ -14,7 +16,16 @@ export function PushDevices() {
   const notify = useNotifyThisDevice()
   const forget = useForgetPushDevice()
   const test = useSendTestPush()
+  const unread = unreadOf({ 'devices it notifies': push, 'push subscription on this device': thisEndpoint })
   const view = push.data
+  if (unread) {
+    return (
+      <div className="mt-4 space-y-2">
+        <p className="text-xs font-semibold text-slate-200">Notify my devices</p>
+        <ReadFailed unread={unread} />
+      </div>
+    )
+  }
   if (!view) return null
   const support = thisDeviceSupport()
   const thisDevice = view.devices.find((device) => device.endpoint === thisEndpoint.data)

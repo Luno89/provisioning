@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import AgentFile from './AgentFile'
 import type { Agent } from '../../api/agents'
+import { failingReads } from '../../../../test/read-failed'
 
 const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
 
@@ -23,13 +24,16 @@ vi.mock('../../../checks/components/ComparePanel', () => stub('compare'))
 vi.mock('../../../checks/components/PracticesPanel', () => stub('practices'))
 vi.mock('../../../checks/components/ProposalsPanel', () => stub('proposals'))
 vi.mock('../../../checks/components/ChangesPanel', () => stub('changes'))
-vi.mock('../../../checks/shared', () => ({
-  useScenarios: () => ({ data: [] }),
-  useLevel2Runs: () => ({ data: [] }),
-  usePractices: () => ({ data: [] }),
-  useProposals: () => ({ data: [] }),
-  useChanges: () => ({ data: [] }),
-}))
+vi.mock('../../../checks/shared', async () => {
+  const { switchableRead } = await import('../../../../test/read-failed')
+  return {
+    useScenarios: switchableRead('scenarios', []),
+    useLevel2Runs: switchableRead('runs', []),
+    usePractices: switchableRead('practices', []),
+    useProposals: switchableRead('proposals', []),
+    useChanges: switchableRead('changes', []),
+  }
+})
 vi.mock('./shared', () => ({
   useAgents: () => ({ data: [{ slug: 'research', recallsMemories: true }, { slug: 'koala', recallsMemories: true }] }),
   useEngineAgents: () => ({ data: [] }),
@@ -42,9 +46,20 @@ const agent = (over: Partial<Agent> = {}): Agent => ({
   usedBy: [{ kind: 'hand-off', by: 'koala' }, { kind: 'procedure', by: 'delivery' }], ...over,
 })
 
-beforeEach(() => { seen.props = {} })
+beforeEach(() => { seen.props = {}; failingReads.clear() })
 
 describe('a part of an agent, opened like a file', () => {
+  it('claims nothing at a glance about its practices, checks or changes when they could not be read', () => {
+    failingReads.add('scenarios').add('practices').add('changes')
+    render(<AgentFile agent={agent()} file="overview" />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Koala could not read its checks: Request failed with status code 502')
+    expect(screen.queryByText('no checks yet')).toBeNull()
+    expect(screen.queryByText(/practices? live/)).toBeNull()
+    expect(screen.getByText('practices could not be read · recalls the shared memories')).toBeInTheDocument()
+    expect(screen.queryByText('nothing waiting for you')).toBeNull()
+    expect(screen.getAllByText('could not be read')).toHaveLength(2)
+  })
+
   it('opens on how the agent is used and a line per part, each opening that part', () => {
     render(<AgentFile agent={agent()} file="overview" />)
     expect(screen.getByText('handed work by koala')).toBeInTheDocument()

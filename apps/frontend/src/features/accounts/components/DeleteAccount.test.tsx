@@ -5,6 +5,7 @@ import { DeleteAccount } from './DeleteAccount'
 import * as accountApi from '../api'
 import * as authApi from '../../platform/api'
 import { useShellStore } from '../../platform/stores/shell'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof accountApi>()),
@@ -68,6 +69,23 @@ describe('deleting your own account', () => {
     expect(await screen.findByText('This also deletes for good the 2 projects in Deleted projects.')).toBeInTheDocument()
   })
 
+  it('says it could not read what removing the account takes rather than showing nothing, and asks to confirm once Try again reads it', async () => {
+    vi.mocked(accountApi.getRemovalPreview).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue({ email: 'bo@example.com', blockers: [] })
+    renderSection()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }))
+    await saysItCouldNotRead('removal of your account', 'Request failed with status code 500', () => screen.findByRole('textbox'))
+  })
+
+  it('says it could not count the API clients removing it revokes, and counts them once Try again reads them', async () => {
+    vi.mocked(accountApi.getRemovalPreview).mockResolvedValue({ email: 'bo@example.com', blockers: [] })
+    vi.mocked(accountApi.getApiClientsRevoked).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ revokedApiClients: 2 })
+    renderSection()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete account…' }))
+    await saysItCouldNotRead('count of the API clients this revokes', 'Request failed with status code 502', () => screen.findByText('This revokes 2 API clients.'))
+  })
+
   it('shows what still stands in the way instead of the confirmation', async () => {
     vi.mocked(accountApi.getRemovalPreview).mockResolvedValue({ email: 'bo@example.com', blockers: ['the app "odoo" is still deployed; remove it first'] })
     renderSection()
@@ -118,12 +136,13 @@ describe('deleting your account from inside an instance', () => {
     expect(accountApi.getRemovalPreview).not.toHaveBeenCalled()
   })
 
-  it('says why it cannot send you to Koala when the instance does not answer', async () => {
-    vi.mocked(authApi.accountRemovalPlace).mockRejectedValue(Object.assign(new Error('Network Error'), { isAxiosError: true }))
+  it('says why it cannot send you to Koala when the instance does not answer, and sends you once Try again reads where', async () => {
+    vi.mocked(authApi.accountRemovalPlace).mockRejectedValueOnce(Object.assign(new Error('Network Error'), { isAxiosError: true })).mockResolvedValue('https://koala.dev/#/remove-account')
     renderSection()
 
-    expect(await screen.findByText('Network Error')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: 'Delete my account on Koala…' })).toBeNull()
+    await saysItCouldNotRead('place to delete your account', 'Network Error', () => screen.findByRole('link', { name: 'Delete my account on Koala…' }))
   })
 })
 

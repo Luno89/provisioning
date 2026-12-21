@@ -78,7 +78,9 @@ export default function AppDashboard({
   const availableModules = modulesRead.data ?? [];
   const loadingModules = modulesRead.isLoading;
   const modulesUnread = unreadOf({ modules: modulesRead });
-  const { data: resourcePlan } = useResourcePlan(currentDeployment);
+  const resourcePlanRead = useResourcePlan(currentDeployment);
+  const resourcePlan = resourcePlanRead.data;
+  const resourcePlanUnread = unreadOf({ 'memory plan': resourcePlanRead });
   const catalogueRead = useAppCatalogue();
   const catalogue = catalogueRead.data ?? [];
   const catalogueUnread = unreadOf({ 'app catalogue': catalogueRead });
@@ -519,6 +521,7 @@ export default function AppDashboard({
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Memory Limit (RAM)</label>
                          <input value={configInputs.tabbyMemoryLimit} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyMemoryLimit: e.target.value }))} title={resourcePlan?.basis ? `Computed from ${resourcePlan.basis}` : undefined} placeholder={resourcePlan?.memoryLimit ? `${resourcePlan.memoryLimit} — sized from the model` : 'e.g. 32G, 48G, 64G'} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all" />
+                         {resourcePlanUnread && <ReadFailed unread={resourcePlanUnread} className="mt-1" />}
                          {resourcePlan?.refusal && (
                            <p className="text-[11px] text-amber-400 mt-1">{resourcePlan.refusal}</p>
                          )}

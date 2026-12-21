@@ -1,10 +1,13 @@
 import { Loader2 } from 'lucide-react'
 import { EFFORT_MEASURES, TYPICAL_PERCENTILE } from '@koala/agent-engine/procedure'
 import { describeEffort } from '../../lib/procedure-drafts'
-import { errorMessage, useTrackRecords } from './shared'
+import { useTrackRecords } from './shared'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export default function TrackRecords({ procedureId }: { procedureId: string }) {
   const records = useTrackRecords(procedureId)
+  const unread = unreadOf({ 'track records': records })
   const typical = Math.round(TYPICAL_PERCENTILE * 100)
 
   return (
@@ -13,7 +16,7 @@ export default function TrackRecords({ procedureId }: { procedureId: string }) {
         What runs have actually used on each model, so you can see how hard this procedure is for it. "Usually needs" is what {typical}% of its successful runs stayed within. Nothing here holds a run back: the only limits are the budget you set.
       </p>
       {records.isPending && <p className="flex items-center gap-1 text-[11px] text-slate-500"><Loader2 size={11} className="animate-spin" /> Loading track records…</p>}
-      {records.isError && <p className="text-[11px] text-red-300">{errorMessage(records.error)}</p>}
+      {unread && <ReadFailed unread={unread} />}
       {records.data?.length === 0 && <p className="text-[11px] text-slate-500">No runs yet.</p>}
       {records.data?.map((record) => (
         <div key={record.modelKey} className="rounded-md border border-[var(--bark-700)] p-2 text-[11px]">

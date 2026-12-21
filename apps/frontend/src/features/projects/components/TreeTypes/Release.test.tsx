@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Release } from './Release'
 import * as api from '../../../releases/api/release-settings'
 import type { TreeType } from './shared'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../../releases/api/release-settings', async (importOriginal) => ({ ...(await importOriginal<typeof api>()), getReleaseOptions: vi.fn() }))
 
@@ -28,6 +29,14 @@ describe('a tree type\'s release, in the Studio', () => {
     expect(onChange).toHaveBeenLastCalledWith({ release: { agent: 'release-replace' } })
     fireEvent.change(screen.getByLabelText('Agent that releases builds'), { target: { value: '' } })
     expect(onChange).toHaveBeenLastCalledWith({ release: undefined })
+  })
+
+  it('says it could not read the agents that release rather than offering only what the repository holds, and offers them once Koala answers', async () => {
+    vi.mocked(api.getReleaseOptions).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ agents: [{ slug: 'release', name: 'Release', needsApp: true }], apps: [{ id: 'odoo', title: 'Odoo' }] })
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Release value={type} onChange={vi.fn()} /></QueryClientProvider>)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByLabelText('Agent that releases builds')).toBeNull()
+    await saysItCouldNotRead('release agents and apps', 'Request failed with status code 502', () => screen.findByRole('option', { name: 'Release (release)' }))
   })
 
   it('shows the adapter only for an agent that releases beside the live app', async () => {

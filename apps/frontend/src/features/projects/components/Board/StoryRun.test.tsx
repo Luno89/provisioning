@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { fireEvent, render as plainRender, screen } from '@testing-library/react'
+import { fireEvent, render as plainRender, screen, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import type { EngineEvent } from '../../../engine/api/engine'
@@ -39,6 +39,13 @@ const events: EngineEvent[] = [
 
 const runOf = (list: EngineEvent[]) => applyInstanceEvents([], list)[0]!
 
+const quiet = events.slice(0, 8)
+const shownThrough = (given: unknown) => plainRender(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <WorkSourceContext.Provider value={given as never}><StoryRun run={runOf(quiet)} turnId="grove-run-t1~1" events={quiet} /></WorkSourceContext.Provider>
+  </QueryClientProvider>,
+)
+
 describe('a run on a story\'s page', () => {
   it('draws its procedure read-only, inside the group of the step it is on, with that step lit', async () => {
     await render(<StoryRun run={runOf(events)} turnId="grove-run-t1~1" events={events} />)
@@ -47,6 +54,29 @@ describe('a run on a story\'s page', () => {
     expect(canvas.dataset.editable).toBe('false')
     expect(canvas.textContent).toContain('do-one-task at [turn] {"call":"running"}')
     expect(screen.getByTestId('story-run-now').textContent).toContain('turn.call')
+  })
+
+  it.each([
+    ['procedure do-one-task', 'getProcedure'],
+    ['platform\'s operations', 'listExtensions'],
+  ] as const)('says it could not read the %s rather than that it cannot be drawn, and draws it once Koala answers', async (what, read) => {
+    const fails = vi.fn().mockRejectedValueOnce(new Error('Request failed with status code 502')).mockImplementation((source as Record<typeof read, () => Promise<unknown>>)[read])
+    const failing = { ...(source as object), [read]: fails } as never
+    shownThrough(failing)
+    const drawing = within(screen.getByTestId('story-run-procedure'))
+    const notice = await drawing.findByRole('alert')
+    expect(notice).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 502`)
+    expect(screen.queryByText(/cannot be drawn/)).toBeNull()
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    expect(await drawing.findByTestId('canvas')).toBeInTheDocument()
+    expect(drawing.queryByRole('alert')).toBeNull()
+  })
+
+  it('says a procedure Koala no longer has is not here any more', async () => {
+    const gone = { ...(source as object), getProcedure: async () => { throw Object.assign(new Error('Request failed with status code 404'), { response: { status: 404 } }) } } as never
+    shownThrough(gone)
+    expect(await screen.findByText('The procedure "do-one-task" is not here any more, so it cannot be drawn.')).toBeInTheDocument()
+    expect(within(screen.getByTestId('story-run-procedure')).queryByRole('alert')).toBeNull()
   })
 
   it('lets the person look elsewhere, and go back to following it', async () => {

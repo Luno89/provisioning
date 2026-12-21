@@ -8,6 +8,7 @@ import { useRunning } from '../hooks/useRunning'
 import { hashFor } from '../lib/opens'
 import { formatHash } from '../../platform'
 import { BenchSchedule } from '../../checks'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { evalKeys } from '../../checks'
 import { Section } from '../../monitoring'
 import { waitingText } from '../shared'
@@ -76,7 +77,7 @@ function Row({ item }: { item: RunningItem }) {
 
 export default function RunningSection() {
   const qc = useQueryClient()
-  const { data, error } = useRunning({ enabled: true })
+  const { data, unread } = useRunning({ enabled: true })
   const refresh = () => void qc.invalidateQueries({ queryKey: runningKeys.view() })
   const bench = useMutation({ mutationFn: pauseBench, onSuccess: () => { refresh(); void qc.invalidateQueries({ queryKey: evalKeys.bench }) } })
   const keeper = useMutation({ mutationFn: pauseKeeper, onSuccess: refresh })
@@ -89,8 +90,8 @@ export default function RunningSection() {
       right={<a href={formatHash('temporal')} className="text-[11px] text-slate-400 hover:text-slate-200 hover:underline">All workflows</a>}
     >
       <div className="space-y-4">
-        {error && <p className="text-[12px] text-rose-400">{errorMessage(error)}</p>}
-        {!data && !error && <p className="text-[12px] text-slate-500">Reading what runs…</p>}
+        {unread && <ReadFailed unread={unread} />}
+        {!data && !unread && <p className="text-[12px] text-slate-500">Reading what runs…</p>}
         {data && data.items.length === 0 && <p className="text-[12px] text-slate-500">Nothing is running.</p>}
         {data && data.items.length > 0 && <ul className="space-y-2">{data.items.map((item) => <Row key={item.workflowId} item={item} />)}</ul>}
 

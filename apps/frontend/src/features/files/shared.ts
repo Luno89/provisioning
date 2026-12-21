@@ -13,6 +13,7 @@ import {
   type Upload, type UploadRefusal,
 } from './lib/file-upload'
 import type { FileScope, ShareDays } from './types'
+import { unreadOf } from '../../shared/lib/unread'
 
 export function useStoredFiles(scope: FileScope, dir: string, enabled = true) {
   return useQuery({ queryKey: fileKeys.list(scope, dir), queryFn: () => listStoredFiles(scope, dir), enabled })
@@ -124,7 +125,8 @@ export function useStoredSearch(scope: FileScope, query: string) {
 }
 
 export function useFileShares() {
-  return useQuery({ queryKey: fileKeys.shares, queryFn: listFileShares })
+  const read = useQuery({ queryKey: fileKeys.shares, queryFn: listFileShares })
+  return { shares: read.data, unread: unreadOf({ 'shared links': read }) }
 }
 
 export function useShareFile(scope: FileScope) {

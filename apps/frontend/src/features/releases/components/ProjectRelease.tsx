@@ -2,17 +2,23 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Rocket } from 'lucide-react'
 import { getProjectRelease, getReleaseOptions, releaseSettingKeys, setProjectRelease, type ReleaseHow } from '../api/release-settings'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const describe = (how: ReleaseHow, name?: string) => `${name ?? how.agent}${how.app ? ` · ${how.app}` : ''}`
 
 export function ProjectRelease({ projectId }: { projectId: string }) {
   const qc = useQueryClient()
-  const { data: current } = useQuery({ queryKey: releaseSettingKeys.project(projectId), queryFn: () => getProjectRelease(projectId) })
-  const { data: options } = useQuery({ queryKey: releaseSettingKeys.options(), queryFn: getReleaseOptions })
+  const currentRead = useQuery({ queryKey: releaseSettingKeys.project(projectId), queryFn: () => getProjectRelease(projectId) })
+  const optionsRead = useQuery({ queryKey: releaseSettingKeys.options(), queryFn: getReleaseOptions })
+  const current = currentRead.data
+  const options = optionsRead.data
   const change = useMutation({
     mutationFn: (release: ReleaseHow | null) => setProjectRelease(projectId, release),
     onSuccess: (saved) => qc.setQueryData(releaseSettingKeys.project(projectId), saved),
   })
+  const unread = unreadOf({ 'how this project is released': currentRead, 'release agents and apps': optionsRead })
+  if (unread) return <ReadFailed unread={unread} />
   if (!current) return null
   const agents = options?.agents ?? []
   const apps = options?.apps ?? []

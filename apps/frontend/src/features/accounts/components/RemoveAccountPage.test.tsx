@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { render, screen, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 import RemoveAccountPage from './RemoveAccountPage'
 import * as accountApi from '../api'
 import { useShellStore } from '../../platform/stores/shell'
@@ -92,6 +93,18 @@ describe('deleting your account on root', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('says it could not read what goes with the account, and says what goes once Try again reads it', async () => {
+    vi.mocked(accountApi.getRemovalPreview).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue({ email: 'bo@example.com', blockers: [], instance: { name: 'bo', status: 'ready', url: 'https://bo.koala.dev' } })
+    renderPage()
+    await saysItCouldNotRead('removal of your account', 'Request failed with status code 500', () => screen.findByText(/Your instance bo is let go of/))
+  })
+
+  it('says it could not read how the removal is going, and follows it once Try again reads it', async () => {
+    vi.mocked(accountApi.getMyRemovalProgress).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ removal: { startedAt: 'then', requestedBy: 'bo', state: { state: 'running', done: [] }, steps: ['instance', 'koala'] }, progress: 'renewed' })
+    await removeOnThePage()
+    await saysItCouldNotRead('progress removing your account', 'Request failed with status code 502', () => screen.findByTestId('my-removal-progress'))
   })
 
   it('says the account is removed once the removal has finished', async () => {
