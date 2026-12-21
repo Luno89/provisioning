@@ -4,7 +4,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import {
   renderApp, specSecrets, visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
   type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, planHostMemory,
-  parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, type SignInBundle, unsizedModel } from '../infrastructure/index.js';
+  parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, unsizedModel } from '../infrastructure/index.js';
 import { setupTarget } from './setup-target.js';
 import { readBindingCredentials, sanitiseNamespaceName, syncProjectSecrets } from '../projects/index.js';
 import { createDatabase, failureOf, type AppSettings } from '../platform/index.js';
@@ -16,7 +16,7 @@ import { handedReach } from './handed-reach.js';
 import { appServiceType, placedOnPool } from '../infrastructure/index.js';
 import { infisicalHostFor } from '../releases/index.js';
 import { ignore } from '@koala/engine-core/failures';
-import type { CacheOwner } from '@koala/engine-core';
+import type { AppStackArgs } from './stack-args.js';
 
 async function nodeAllocatableBytes(kubectl: (args: string[]) => Promise<string>): Promise<number> {
   const memories = await kubectl(['get', 'nodes', '-o', 'jsonpath={.items[*].status.allocatable.memory}']);
@@ -43,7 +43,7 @@ async function monitoredFirst(args: DeployAppArgs, reach: Reach, steps: DeploySt
   }
 }
 
-export interface DeployAppArgs extends AppSettings {
+export interface DeployAppArgs extends AppSettings, AppStackArgs {
   name: string;
   machine?: MachineOfCluster | undefined;
   reach?: Reach | undefined;
@@ -58,17 +58,6 @@ export interface DeployAppArgs extends AppSettings {
   odooTag: string;
   dbRepo: string;
   dbTag: string;
-  logFile: string;
-  deploymentId?: string | undefined;
-  deploymentRecordId?: string | undefined;
-  modelCacheHostPath?: string | undefined;
-  modelCacheOwner?: CacheOwner | undefined;
-  modelImage?: string | undefined;
-  downloadImage?: string | undefined;
-  gpuResource?: string | undefined;
-  modelPreDownloaded?: boolean | undefined;
-  openaiApiBaseUrl?: string | undefined;
-  signInBundle?: SignInBundle | undefined;
 }
 
 export interface DeployAppResult {
@@ -290,6 +279,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     modelPreDownloaded: args.modelPreDownloaded === true,
     modelImage: args.modelImage,
     gpuResource: args.gpuResource,
+    immichMlDevice: args.immichMlDevice,
     serviceType: appServiceType(onPool),
     ...(renderedSpec ? { renderedSpec } : {}),
     ...(bindingsJson ? { bindingsJson } : {}),

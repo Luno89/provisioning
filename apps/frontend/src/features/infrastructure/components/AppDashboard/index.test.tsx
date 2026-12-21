@@ -183,6 +183,12 @@ describe('a failed deployment', () => {
     expect(screen.getByTestId('deploy-notes').textContent).toContain('Memory is sized for an assumed 20 GB model');
   });
 
+  it('says where Immich\'s smart search and face recognition run, and why, as its deploy decided', () => {
+    const says = 'Smart search and face recognition run on the CPU, through Immich\'s CPU image: dev reports no NVIDIA or AMD GPU.';
+    setup(deployment({ appType: 'immich', status: 'running', immichMl: { device: 'cpu', says } }), 'general');
+    expect(screen.getByTestId('immich-ml').textContent).toBe(says);
+  });
+
   it('does not fetch it for a healthy one on the same tab', () => {
     setup(deployment({ status: 'running' }), 'general');
     expect(useInitialLogs).toHaveBeenCalledWith(expect.anything(), false);

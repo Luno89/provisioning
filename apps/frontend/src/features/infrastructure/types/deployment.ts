@@ -49,6 +49,16 @@ export interface LoadProgressShown {
   totalBytes?: number
 }
 
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `ImmichMl` in apps/backend/src/platform/lib/types.ts.
+ */
+export interface ImmichMl {
+  device: 'cpu' | 'cuda' | 'rocm'
+  resource?: string
+  says: string
+}
+
 export interface ModelStartup {
   phase: StartupPhase
   download?: DownloadShown
@@ -66,6 +76,7 @@ export interface Deployment {
   failure?: string
   healthReason?: string
   deployNotes?: string[]
+  immichMl?: ImmichMl
   listing?: AppListing
   strategy?: string
   modules?: string[]

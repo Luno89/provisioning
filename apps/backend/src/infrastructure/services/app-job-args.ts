@@ -80,17 +80,18 @@ export function appJobArgs(given: DeploymentMetadata, ask: AppJobAsk, place: Job
   }
   const dep = action === 'app-sync-config' ? withSettingDefaults(given) : given;
   const openaiApiBaseUrl = resolveOpenaiApiBaseUrl(dep, place.all);
+  const immichMl = dep.immichMl ? { immichMlDevice: dep.immichMl.device } : {};
   if (action === 'app-sync-config') {
     return {
       name: dep.name, namespace: dep.namespace, ...place.handed, ...appStackOf(dep, place.cluster), ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
       webRepo: dep.webRepo, webTag: dep.webTag, dbRepo: dep.dbRepo, dbTag: dep.dbTag, storage: dep.storage || {}, logFile: ask.logPath,
-      ...appSettingsOf(dep), deploymentRecordId: dep.id, ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
+      ...appSettingsOf(dep), deploymentRecordId: dep.id, ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}), ...immichMl,
     };
   }
   const stack = appStackOf(dep, place.cluster);
   return {
     name: dep.name, namespace: dep.namespace, ...place.handed, clusterName: stack.clusterName, ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
     modules: dep.modules || [], odooRepo: dep.webRepo || '', odooTag: dep.webTag || '', dbRepo: dep.dbRepo || '', dbTag: dep.dbTag || '',
-    logFile: ask.logPath, deploymentId: stack.deploymentId, deploymentRecordId: dep.id, ...appSettingsOf(dep), ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}),
+    logFile: ask.logPath, deploymentId: stack.deploymentId, deploymentRecordId: dep.id, ...appSettingsOf(dep), ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}), ...immichMl,
   };
 }
