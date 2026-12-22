@@ -221,6 +221,21 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
       ]);
     });
 
+    it('searches one local run: the formats an NVIDIA machine can run, each named with its engine', async () => {
+      hf.use(
+        http.get('https://huggingface.co/api/models', () => HttpResponse.json([{ id: 'org/a', downloads: 5, likes: 1, tags: [] }])),
+        http.get('https://huggingface.co/api/collections/turboderp/exl3-models', () => HttpResponse.json({ items: [
+          { repoType: 'model', id: 'turboderp/small', downloads: 1 },
+          { repoType: 'model', id: 'org/a', downloads: 9 },
+        ] })),
+      );
+      expect((await call('/local-search?vendor=nvidia')).data).toEqual([
+        { repo: 'org/a', engine: 'tabbyapi', format: 'exl3', downloads: 9 },
+        { repo: 'turboderp/small', engine: 'tabbyapi', format: 'exl3', downloads: 1 },
+      ]);
+      expect(await call('/local-search?vendor=intel')).toMatchObject({ status: 400, data: { error: 'vendor must be nvidia or amd' } });
+    });
+
     it('answers a search that Hugging Face failed for now with its state, since when and why', async () => {
       hf.use(
         http.get('https://huggingface.co/api/models', () => new HttpResponse(null, { status: 429, headers: { 'retry-after': '30' } })),

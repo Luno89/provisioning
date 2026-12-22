@@ -1,0 +1,86 @@
+# One way to run a model on your machines
+
+A rethink of how inference frameworks and local models are represented. Owner decisions on 2026-12-21:
+"Run a model, engine hidden" and "One 'On your machines' tier: deployments + mesh endpoints, same row
+type"; downloaded weights shown in Models, engine-agnostic.
+
+## The model
+
+The unit is a **model run**: a machine + weights, served by whatever engine the weights and the GPU
+allow. The engine is a fact derived from two inputs, never a choice the person makes first:
+
+- `.rad` weights → Radiance (AMD only)
+- EXL3 weights → TabbyAPI (NVIDIA only)
+- plain weights → vLLM (NVIDIA or AMD)
+
+An incompatible pair is refused with what would run, never silently swapped (no silent fallbacks).
+
+## Before → after
+
+**Before**
+
+- Studio → Models: default picker + provider cards only; the local servers were a hidden mechanism
+  ("a TabbyAPI or vLLM app you deploy shows up by itself").
+- To run a model you went to Apps → Deploy an app → picked a **framework** (vLLM / TabbyAPI /
+  Radiance) → a 6-step wizard whose model step spoke the framework's own vocabulary (EXL3 collection
+  for TabbyAPI, .rad files for Radiance, Hugging Face search for vLLM).
+- Three separate vocabularies for the same thing: deployments (`vllmModel`/`tabbyModel`/
+  `radianceModel`), mesh endpoints (Radiance as a self-hosted provider), and per-framework cache
+  folders on the machine, invisible from Models.
+
+**After (this branch)**
+
+- Studio → Models, top to bottom:
+  1. **Default model** (unchanged).
+  2. **Run a model** — pick a machine (only machines reporting a GPU), search one list, click. vLLM
+     deploys straight away with tool calling on; TabbyAPI/Radiance open the wizard prefilled so the
+     person only picks the variant (quantization branch / .rad file).
+  3. **On your machines** — deployments + mesh endpoints in one list; the engine is secondary text,
+     with the machine, context window, chat problem, Make default, Manage.
+  4. **Downloaded on your machines** — weights kept on each machine, one list per machine, with
+     size, what uses it, and removal (a run using it keeps it, as before).
+  5. **Providers** — hosted gateways, unchanged.
+- The wizard stays as the advanced path (and the only path for apps that are not a model run), with
+  `AppDeployPreset` extended so a model pick prefills it.
+- Pickers and first-run copy no longer name frameworks: "On your machines" tier, "run a model on one
+  of your machines", "then run a model on it".
+
+## The changes
+
+Backend (one new pure lib, one route, one string):
+
+- `models/lib/local-run.ts` — engine choice, the search sources per vendor, candidate merging, and
+  the run→wizard preset. Unit tested.
+- `GET /models/local-search?q=&vendor=` — one search answering "what can I run on this machine's
+  GPU": the vendor's formats, each result already named with its engine, deduped by repo. Behaviour
+  tested against the mocked Hugging Face, next to the per-framework search it replaces in this flow.
+- `ModelService.NO_MODELS` now says "Run a model on one of your machines…" (the three tests that
+  assert the string move with it).
+
+Frontend (new sections, no changes to the deploy path):
+
+- `models/lib/local-run.ts` (+ tests) — GPU vendors of a cluster, the preset, variant needs, labels.
+- `models/components/RunModel.tsx` — the flow above.
+- `models/components/LocalModels.tsx` — the two lists (On your machines, Downloaded).
+- `ModelsView` gains the three sections; `ModelPicker`'s Local tier is retitled; `FirstModel` copy.
+- `AppDeployPreset` gains an index signature so a model pick can preset wizard fields; the wizard
+  itself is untouched (it already merges a preset over its defaults).
+
+## What deliberately did not change
+
+- The per-framework storage (`vllmModel`/`tabbyModel`/`radianceModel`), the CDKTF constructs, the
+  deploy plan and GPU refusal — the engine choice lands on them through the same fields, so nothing
+  downstream learns about the new front door.
+- The per-framework search endpoints — the wizard's model step still uses them; `/local-search`
+  composes the same Hugging Face functions, it is a second reader, not a second implementation.
+- Hosted providers, the default/override, packs naming their own endpoint, and the routing layers
+  (request → pack → global → sole).
+
+## Known limits, named
+
+- Run a model always asks for 1 GPU first; the wizard's GPU count select is where a person gives it
+  more. (The deploy plan refuses what does not fit, as before.)
+- A machine reporting both vendor lines gets an explicit NVIDIA/AMD choice — the formats do not
+  overlap enough to guess.
+- TabbyAPI runs go through the wizard's tool-call-format step: a model without a format Koala knows
+  still refuses to be a default, as before.

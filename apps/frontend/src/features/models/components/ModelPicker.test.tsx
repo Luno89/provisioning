@@ -88,7 +88,7 @@ describe('a model that cannot run Koala\'s chats', () => {
 describe('tiers', () => {
   it('puts what you control above what you have set up', async () => {
     setup();
-    expect(await screen.findByText('Local')).toBeInTheDocument();
+    expect(await screen.findByText('On your machines')).toBeInTheDocument();
     expect(screen.getByText('Provisioned')).toBeInTheDocument();
   });
 
@@ -238,7 +238,7 @@ describe('filtering and choosing', () => {
   it('says where a model comes from when there is none, by the pages\' own names', async () => {
     listLlmProviders.mockResolvedValue([]);
     setup({ models: [] });
-    expect(await screen.findByText('No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.')).toBeInTheDocument();
+    expect(await screen.findByText('No models yet: run a model on one of your machines, or connect a provider under Studio → Models.')).toBeInTheDocument();
   });
 
   it('says so when nothing matches', async () => {
@@ -315,7 +315,7 @@ describe('ModelPicker — agents on your machines', () => {
 
   it('lists no machines where a machine cannot answer', async () => {
     setup();
-    await screen.findByText('Local');
+    await screen.findByText('On your machines');
     expect(screen.queryByText('My machines')).toBeNull();
     expect(useLocalAgentDevices).not.toHaveBeenCalled();
   });

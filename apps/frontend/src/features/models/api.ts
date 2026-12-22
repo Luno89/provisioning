@@ -75,6 +75,26 @@ export function useImageTags(repo: string, enabled: boolean, query: TagQuery = {
   })
 }
 
+export function useLocalModelSearch(vendor: 'nvidia' | 'amd' | undefined, query: string, enabled: boolean) {
+  const debounced = useDebounce(query, 400)
+  return useQuery({
+    queryKey: ['local-model-search', vendor, debounced] as const,
+    queryFn: () => api.get<LocalCandidate[]>('/models/local-search', {
+      params: { q: debounced, vendor },
+    }).then((r) => r.data),
+    enabled: enabled && vendor !== undefined,
+  })
+}
+
+export interface LocalCandidate {
+  repo: string
+  engine: 'vllm' | 'tabbyapi' | 'radiance'
+  format: 'safetensors' | 'exl3' | 'rad'
+  downloads?: number
+  likes?: number
+  pipeline?: string
+}
+
 export function useHfModelSize(
   params: { repo: string; revision?: string },
   enabled: boolean,

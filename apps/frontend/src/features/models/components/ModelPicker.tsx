@@ -224,7 +224,7 @@ function Picker({
         )}
 
         {local.length > 0 && (
-          <Tier label="Local">
+          <Tier label="On your machines">
             {/* One local model is not worth a group to expand — show it and what it runs on. */}
             {local.length === 1 && local[0]!.models.length === 1
               ? (() => {
@@ -281,7 +281,7 @@ function Picker({
 
         {offered === 0 && unconfigured.length === 0 && gatewaysRead.data && !unread && !devicesUnread && (
           <p className="text-[11px] text-amber-400/80 px-3 py-4">
-            No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
+            No models yet: run a model on one of your machines, or connect a provider under Studio → Models.
           </p>
         )}
         {offered > 0 && matchCount === 0 && (
