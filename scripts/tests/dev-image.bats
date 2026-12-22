@@ -67,3 +67,58 @@ setup() {
   assert_failure
   assert_output --partial "network is unreachable"
 }
+
+@test "the inputs change when a context file changes, and not when a pruned file changes" {
+  before="$(dev_image_inputs "$DEV_ROOT")"
+  echo "one more" >> "$DEV_ROOT/package-lock.json"
+  run dev_image_inputs "$DEV_ROOT"
+  assert_success
+  assert [ "$output" != "$before" ]
+  echo "x" >> "$DEV_ROOT/package-lock.json"
+  after="$(dev_image_inputs "$DEV_ROOT")"
+  mkdir -p "$DEV_ROOT/docker/node_modules"
+  echo "y" > "$DEV_ROOT/docker/node_modules/dep.js"
+  run dev_image_inputs "$DEV_ROOT"
+  assert_success
+  assert [ "$output" = "$after" ]
+}
+
+@test "in a git checkout the inputs track changed and untracked context files, not pruned ones" {
+  git -C "$DEV_ROOT" init -q
+  git -C "$DEV_ROOT" -c user.email=t@t -c user.name=t add -A
+  git -C "$DEV_ROOT" -c user.email=t@t -c user.name=t commit -qm base
+  before="$(dev_image_inputs "$DEV_ROOT")"
+  echo "changed" >> "$DEV_ROOT/docker/entrypoint.sh"
+  run dev_image_inputs "$DEV_ROOT"
+  assert_success
+  assert [ "$output" != "$before" ]
+  git -C "$DEV_ROOT" -c user.email=t@t -c user.name=t checkout -q -- docker/entrypoint.sh
+  mkdir -p "$DEV_ROOT/apps"
+  echo "new" > "$DEV_ROOT/apps/lib.ts"
+  run dev_image_inputs "$DEV_ROOT"
+  assert_success
+  assert [ "$output" != "$before" ]
+  rm "$DEV_ROOT/apps/lib.ts"
+  mkdir -p "$DEV_ROOT/apps/node_modules"
+  echo "z" > "$DEV_ROOT/apps/node_modules/dep.js"
+  run dev_image_inputs "$DEV_ROOT"
+  assert_success
+  assert [ "$output" = "$before" ]
+}
+
+@test "the newest input's change time tracks a source file, not a pruned one" {
+  mkdir -p "$DEV_ROOT/apps/backend"
+  touch -d "+1 hour" "$DEV_ROOT/apps/backend/a.ts"
+  newest="$(dev_image_newest_input_mtime "$DEV_ROOT")"
+  assert [ -n "$newest" ]
+  touch -d "+2 hours" "$DEV_ROOT/apps/backend/a.ts"
+  run dev_image_newest_input_mtime "$DEV_ROOT"
+  assert_success
+  assert [ "$output" != "$newest" ]
+  before2="$output"
+  mkdir -p "$DEV_ROOT/apps/node_modules"
+  touch -d "+3 hours" "$DEV_ROOT/apps/node_modules/dep.js"
+  run dev_image_newest_input_mtime "$DEV_ROOT"
+  assert_success
+  assert [ "$output" = "$before2" ]
+}

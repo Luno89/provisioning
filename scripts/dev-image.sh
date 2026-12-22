@@ -1,9 +1,25 @@
 DEV_IMAGE_ACCEPT='Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'
 DEV_IMAGE_LABEL='koala.dev.image-inputs'
+DEV_IMAGE_CONTEXT='Dockerfile .dockerignore apps packages scripts charts k8s docker vendor package.json package-lock.json dependencies.pins.json tsconfig.json'
+DEV_IMAGE_PRUNES='-path */node_modules -prune -o -path */.git -prune -o -path apps/backend/data -prune -o -path apps/frontend/dist -prune -o -name .env -prune -o -name .env.* -prune -o -name *.log -prune -o -name *.tfstate -prune -o -name *.tfstate.* -prune -o -path */terraform.tfstate.d -prune -o -path */.terraform -prune -o -path */cdktf.out -prune -o -path */test-results -prune -o -type f'
 
 dev_image_inputs() {
-  local root="$1"
-  cat "${root}/Dockerfile" "${root}/package-lock.json" "${root}/docker/entrypoint.sh" | sha256sum | cut -d' ' -f1
+  local root="$1" head file
+  if head="$(git -C "$root" rev-parse HEAD 2>/dev/null)"; then
+    {
+      printf 'head %s\n' "$head"
+      git -C "$root" diff HEAD --binary -- $DEV_IMAGE_CONTEXT
+      git -C "$root" ls-files --others --exclude-standard -- $DEV_IMAGE_CONTEXT | LC_ALL=C sort |
+        grep -v -E '(^|/)node_modules/|(^|/)\.git/|^apps/backend/data/|^apps/frontend/dist/|(^|/)\.env(\.|$)|\.log$|\.tfstate(\.|$)|(^|/)terraform\.tfstate\.d/|(^|/)\.terraform/|(^|/)cdktf\.out/|(^|/)test-results/' |
+        while IFS= read -r file; do
+          [ -f "$root/$file" ] || continue
+          printf 'untracked %s\n' "$file"
+          sha256sum "$root/$file"
+        done
+    } | sha256sum | cut -d' ' -f1
+  else
+    ( cd "$root" && set -f && find $DEV_IMAGE_CONTEXT $DEV_IMAGE_PRUNES -print 2>/dev/null | LC_ALL=C sort | xargs -r -d '\n' sha256sum ) | sha256sum | cut -d' ' -f1
+  fi
 }
 
 dev_image_present() {
@@ -31,17 +47,18 @@ dev_image_label() {
     | node -e 'const c = JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(c.config?.Labels?.["'"${DEV_IMAGE_LABEL}"'"] ?? "")' 2>/dev/null || true
 }
 
+dev_image_newest_input_mtime() {
+  local root="$1"
+  ( cd "${root}" && set -f && find $DEV_IMAGE_CONTEXT $DEV_IMAGE_PRUNES -printf '%T@\n' 2>/dev/null | sort -n | tail -1 )
+}
+
 dev_image_newer_than_inputs() {
-  local root="$1" registry="$2" created
+  local root="$1" registry="$2" created newest
   created="$(dev_image_config "${registry}" | node -e 'const c = JSON.parse(require("fs").readFileSync(0,"utf8")); console.log(c.created ?? "")' 2>/dev/null || true)"
   [ -n "${created}" ] || return 1
-  node -e '
-    const fs = require("fs");
-    const created = Date.parse(process.argv[1]);
-    if (Number.isNaN(created)) process.exit(1);
-    const newest = Math.max(...process.argv.slice(2).map((f) => fs.statSync(f).mtimeMs));
-    process.exit(created >= newest ? 0 : 1);
-  ' "${created}" "${root}/Dockerfile" "${root}/package-lock.json" "${root}/docker/entrypoint.sh"
+  newest="$(dev_image_newest_input_mtime "${root}")"
+  [ -n "${newest}" ] || return 0
+  node -e 'process.exit(Date.parse(process.argv[1]) >= Number(process.argv[2]) * 1000 ? 0 : 1)' "${created}" "${newest}"
 }
 
 ensure_dev_image() {
