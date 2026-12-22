@@ -75,12 +75,12 @@ export function useImageTags(repo: string, enabled: boolean, query: TagQuery = {
   })
 }
 
-export function useLocalModelSearch(vendor: 'nvidia' | 'amd' | undefined, query: string, enabled: boolean) {
+export function useLocalModelSearch(vendor: 'nvidia' | 'amd' | undefined, query: string, machineId: string | undefined, enabled: boolean) {
   const debounced = useDebounce(query, 400)
   return useQuery({
-    queryKey: ['local-model-search', vendor, debounced] as const,
-    queryFn: () => api.get<LocalCandidate[]>('/models/local-search', {
-      params: { q: debounced, vendor },
+    queryKey: ['local-model-search', vendor, debounced, machineId ?? ''] as const,
+    queryFn: () => api.get<LocalSearchResult>('/models/local-search', {
+      params: { q: debounced, vendor, ...(machineId ? { machineId } : {}) },
     }).then((r) => r.data),
     enabled: enabled && vendor !== undefined,
   })
@@ -93,6 +93,19 @@ export interface LocalCandidate {
   downloads?: number
   likes?: number
   pipeline?: string
+  /** The weights are already on the picked machine: the run starts without a download. */
+  onMachine?: boolean
+  sizeBytes?: number
+}
+
+/**
+ * One "run a model" search. `catalogue` is the state of the Hugging Face side — 'ok' or its
+ * failure — because what is already on the machine still shows in `candidates` when it does
+ * not answer.
+ */
+export interface LocalSearchResult {
+  candidates: LocalCandidate[]
+  catalogue: 'ok' | string
 }
 
 export function useHfModelSize(

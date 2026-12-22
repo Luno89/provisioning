@@ -1,6 +1,6 @@
 import { Router, type Request } from 'express';
 import { machineChoice } from '@koala/agent-engine/procedure';
-import { asyncRoute, at, DependencyDownError, type Database } from '../../platform/index.js';
+import { asyncRoute, at, DependencyDownError, principalFrom, type Database } from '../../platform/index.js';
 import type { CredentialService } from '../../infrastructure/index.js';
 import type { MachineService } from '../../machines/index.js';
 import {
@@ -8,7 +8,7 @@ import {
   getExl3ModelCollection, getHfModelBranches, getRadFiles, searchRadianceModels, searchVllmModels,
 } from '../../infrastructure/lib/huggingface.js';
 import { cannotChat, type ModelProvider } from '../lib/model-registry.js';
-import { localSearchSources, mergeLocalCandidates, type LocalSource, type WeightsFormat } from '../lib/local-run.js';
+import { localModelsSource, localSearchSources, mergeLocalCandidates, type LocalSource, type WeightsFormat } from '../lib/local-run.js';
 
 const userOf = (req: Request): { id: string; email: string } =>
   (req as unknown as { user: { id: string; email: string } }).user;
@@ -17,7 +17,7 @@ export interface ModelsRouterDeps {
   modelService: { list(userId: string): Promise<Array<Pick<ModelProvider, 'id' | 'name' | 'chatProblem'>>>; listAsServed(userId: string): Promise<ModelProvider[]> };
   db: Pick<Database, 'accounts'>;
   credentialService: Pick<CredentialService, 'resolveCredentials'>;
-  machines?: Pick<MachineService, 'choiceProblem'> | undefined;
+  machines?: Pick<MachineService, 'choiceProblem' | 'listDownloadedModels'> | undefined;
   rateLimits: (ownerId: string) => unknown;
 }
 
@@ -156,29 +156,44 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
   }));
 
   /**
-   * One search for "run a model on this machine": the weight formats its GPU can run, each
-   * already named with the engine that serves it. The person never picks an engine; the
-   * variant (a TabbyAPI branch, a Radiance .rad file) is picked after, in the wizard.
+   * One search for "run a model on this machine": what the machine already keeps, then the
+   * weight formats its GPU can run from the catalogue, each already named with the engine
+   * that serves it. The person never picks an engine; the variant (a TabbyAPI branch, a
+   * Radiance .rad file) is picked after, in the wizard.
+   *
+   * What the machine keeps is read from the machine, so the search answers with no internet:
+   * when the catalogue side cannot be read, it reports the failure in `catalogue` instead of
+   * failing the search, and what is already on the machine still shows.
    */
   router.get('/local-search', asyncRoute(async (req, res) => {
-    try {
-      const vendor = queryText(req, 'vendor');
-      if (vendor !== 'nvidia' && vendor !== 'amd') {
-        return res.status(400).json({ error: 'vendor must be nvidia or amd' });
-      }
-      const q = queryText(req, 'q') || '';
-      const byFormat = async (format: WeightsFormat) => {
-        if (format === 'exl3') return (await getExl3ModelCollection(q)).map((m) => ({ id: m.id, downloads: m.downloads }));
-        if (format === 'rad') return (await searchRadianceModels(q)).map((m) => ({ id: m.id, likes: m.likes, ...(m.pipeline ? { pipeline: m.pipeline } : {}) }));
-        return (await searchVllmModels(q)).map((m) => ({ id: m.id, downloads: m.downloads, likes: m.likes }));
-      };
-      const sources: LocalSource[] = await Promise.all(
-        localSearchSources(vendor).map(async (source) => ({ ...source, results: await byFormat(source.format) })),
-      );
-      res.json(mergeLocalCandidates(sources));
-    } catch (err) {
-      res.status(failedWith(err)).json({ error: messageOf(err) });
+    const vendor = queryText(req, 'vendor');
+    if (vendor !== 'nvidia' && vendor !== 'amd') {
+      return res.status(400).json({ error: 'vendor must be nvidia or amd' });
     }
+    const q = queryText(req, 'q') || '';
+    const machineId = queryText(req, 'machineId');
+    let onMachine: LocalSource[] = [];
+    if (machineId && deps.machines) {
+      const answer = await deps.machines.listDownloadedModels(principalFrom(req), machineId);
+      if (answer.ok) onMachine = localModelsSource(answer.value.models, vendor, q);
+    }
+    const byFormat = async (format: WeightsFormat) => {
+      if (format === 'exl3') return (await getExl3ModelCollection(q)).map((m) => ({ id: m.id, downloads: m.downloads }));
+      if (format === 'rad') return (await searchRadianceModels(q)).map((m) => ({ id: m.id, likes: m.likes, ...(m.pipeline ? { pipeline: m.pipeline } : {}) }));
+      return (await searchVllmModels(q)).map((m) => ({ id: m.id, downloads: m.downloads, likes: m.likes }));
+    };
+    let catalogue: 'ok' | string = 'ok';
+    const fromCatalogue: LocalSource[] = await Promise.all(
+      localSearchSources(vendor).map(async (source) => {
+        try {
+          return { ...source, results: await byFormat(source.format) };
+        } catch (err) {
+          catalogue = messageOf(err);
+          return { ...source, results: [] };
+        }
+      }),
+    );
+    res.json({ candidates: mergeLocalCandidates([...onMachine, ...fromCatalogue]), catalogue });
   }));
 
   const ofModelRepo = (read: (repo: string, token: string | undefined) => Promise<unknown>) => asyncRoute(async (req, res) => {

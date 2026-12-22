@@ -14,7 +14,7 @@ import { MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1, radianceModelsServing 
 
 const hf = interceptHttp();
 
-type Machines = Pick<MachineService, 'choiceProblem'>;
+type Machines = Pick<MachineService, 'choiceProblem' | 'listDownloadedModels'>;
 
 let db: Database;
 let listed: Array<{ id: string; name: string; chatProblem?: string }>;
@@ -229,11 +229,34 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
           { repoType: 'model', id: 'org/a', downloads: 9 },
         ] })),
       );
-      expect((await call('/local-search?vendor=nvidia')).data).toEqual([
-        { repo: 'org/a', engine: 'tabbyapi', format: 'exl3', downloads: 9 },
-        { repo: 'turboderp/small', engine: 'tabbyapi', format: 'exl3', downloads: 1 },
-      ]);
+      expect((await call('/local-search?vendor=nvidia')).data).toEqual({
+        candidates: [
+          { repo: 'org/a', engine: 'tabbyapi', format: 'exl3', downloads: 9 },
+          { repo: 'turboderp/small', engine: 'tabbyapi', format: 'exl3', downloads: 1 },
+        ],
+        catalogue: 'ok',
+      });
       expect(await call('/local-search?vendor=intel')).toMatchObject({ status: 400, data: { error: 'vendor must be nvidia or amd' } });
+    });
+
+    it('lists what the machine keeps when Hugging Face is not answering, and says the catalogue is not', async () => {
+      machines.listDownloadedModels.mockResolvedValue({ ok: true, value: { totalBytes: 41, models: [
+        { cache: 'vllm-model-cache', folder: 'qwen-qwen3-8b', sizeBytes: 16, complete: true, usedBy: [] },
+        { cache: 'vllm-model-cache', folder: 'llama-llama3-8b', sizeBytes: 17, complete: false, usedBy: [] },
+        { cache: 'tabbyapi-model-cache', folder: 'turboderp-qwen-exl3', sizeBytes: 8, complete: true, usedBy: [] },
+      ] } } as never);
+      hf.use(
+        http.get('https://huggingface.co/api/models', () => new HttpResponse(null, { status: 429, headers: { 'retry-after': '30' } })),
+        http.get('https://huggingface.co/api/collections/turboderp/exl3-models', () => new HttpResponse(null, { status: 503 })),
+      );
+      const answer = await call('/local-search?vendor=nvidia&machineId=desk');
+      expect(answer.status).toBe(200);
+      expect((answer.data as { catalogue: string }).catalogue).toMatch(/^Hugging Face isn't answering since \d\d:\d\d UTC: /);
+      expect((answer.data as { candidates: unknown }).candidates).toEqual([
+        { repo: 'qwen-qwen3-8b', engine: 'vllm', format: 'safetensors', sizeBytes: 16, onMachine: true },
+        { repo: 'turboderp-qwen-exl3', engine: 'tabbyapi', format: 'exl3', sizeBytes: 8, onMachine: true },
+      ]);
+      expect(machines.listDownloadedModels).toHaveBeenCalledWith(expect.anything(), 'desk');
     });
 
     it('answers a search that Hugging Face failed for now with its state, since when and why', async () => {

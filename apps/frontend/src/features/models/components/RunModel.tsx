@@ -12,6 +12,7 @@ import { engineLabel, localRunName, needsVariant, presetForCandidate, vendorsOf,
 const input = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2.5 py-1.5 font-mono text-xs text-slate-200 outline-none focus:border-[var(--leaf-stem)]'
 const primary = 'rounded-md bg-[var(--leaf-stem)] px-3 py-1.5 text-[11px] font-medium text-white hover:opacity-90 disabled:opacity-50'
 const quiet = 'rounded-md border border-[var(--bark-600)] px-2.5 py-1 text-[11px] text-slate-300 hover:bg-[var(--bark-700)]'
+const gib = (bytes: number): string => `${(bytes / 2 ** 30).toFixed(1)} GB`
 
 export function RunModel() {
   const qc = useQueryClient()
@@ -28,8 +29,14 @@ export function RunModel() {
   const clusterVendors = cluster ? vendorsOf(cluster) : []
   const chosenVendor = vendor && clusterVendors.includes(vendor) ? vendor : clusterVendors[0]
 
-  const search = useLocalModelSearch(chosenVendor, query, !!cluster)
+  const search = useLocalModelSearch(chosenVendor, query, cluster?.id, !!cluster)
   const searchUnread = unreadOf({ 'model search': search })
+  const candidates = search.data?.candidates ?? []
+  const catalogueProblem = search.data && search.data.catalogue !== 'ok' ? search.data.catalogue : null
+  // When the catalogue fails and the machine keeps nothing, the failure is the whole answer.
+  const catalogueUnread = catalogueProblem && candidates.length === 0
+    ? { what: 'model search', error: new Error(catalogueProblem), retry: () => { void search.refetch() } }
+    : undefined
 
   const run = useMutation({
     mutationFn: (candidate: LocalCandidate) => {
@@ -85,7 +92,7 @@ export function RunModel() {
               {search.isFetching && <p className="flex items-center gap-2 text-[11px] text-slate-400"><Loader2 size={11} className="animate-spin" /> Searching…</p>}
               {searchUnread && <ReadFailed unread={searchUnread} />}
               <ul className="max-h-64 space-y-1 overflow-y-auto">
-                {(search.data ?? []).map((candidate) => (
+                {candidates.map((candidate) => (
                   <li key={`${candidate.engine}:${candidate.repo}`}>
                     <button
                       type="button"
@@ -95,13 +102,19 @@ export function RunModel() {
                     >
                       <span className="min-w-0 truncate font-mono text-[12px] text-slate-200">{candidate.repo}</span>
                       <span className="shrink-0 text-[10px] text-slate-500">
-                        {engineLabel(candidate.engine)}{candidate.downloads ? ` · ${candidate.downloads.toLocaleString()} downloads` : ''}
+                        {engineLabel(candidate.engine)}{candidate.onMachine
+                          ? ` · on this machine${candidate.sizeBytes ? ` · ${gib(candidate.sizeBytes)}` : ''}`
+                          : candidate.downloads ? ` · ${candidate.downloads.toLocaleString()} downloads` : ''}
                       </span>
                     </button>
                   </li>
                 ))}
               </ul>
-              {search.data?.length === 0 && !search.isFetching && !searchUnread && (
+              {catalogueProblem && candidates.length > 0 && (
+                <p className="text-[11px] text-amber-300/90" role="status">The model catalogue isn&apos;t answering, so this is all what is already on the machine.</p>
+              )}
+              {catalogueUnread && <ReadFailed unread={catalogueUnread} />}
+              {candidates.length === 0 && !search.isFetching && !searchUnread && !catalogueUnread && (
                 <p className="text-[11px] text-slate-500">Nothing matches. Try a different name — or type a full model ID and Koala will still find it.</p>
               )}
             </>

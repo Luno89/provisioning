@@ -52,16 +52,27 @@ Backend (one new pure lib, one route, one string):
 
 - `models/lib/local-run.ts` — engine choice, the search sources per vendor, candidate merging, and
   the run→wizard preset. Unit tested.
-- `GET /models/local-search?q=&vendor=` — one search answering "what can I run on this machine's
-  GPU": the vendor's formats, each result already named with its engine, deduped by repo. Behaviour
-  tested against the mocked Hugging Face, next to the per-framework search it replaces in this flow.
+- `GET /models/local-search?q=&vendor=&machineId=` — one search answering "what can I run on this
+  machine's GPU": what the machine already keeps (read from the machine itself — `machineId` +
+  `MachineService.listDownloadedModels` — complete weights only, in a cache the vendor's GPU runs, flagged
+  `onMachine`), then the vendor's formats from the catalogue. Each result already named with its engine, deduped
+  by on-disk folder so what is on the machine beats its catalogue name. Behaviour tested against the mocked
+  Hugging Face, next to the per-framework search it replaces in this flow.
+- Offline: what the machine keeps is read from the machine, not the catalogue, so with Hugging Face unreachable
+  the search still answers with what is already on the machine; the catalogue failure rides back in a `catalogue`
+  field (`'ok'` or the reason) instead of failing the request. And running it never needed the internet: the
+  download job finds its `.complete`/`.listing` markers and reports "already on this machine" without touching the
+  network, and `modelPreDownloaded` (app-env → `VLLM_MODEL_PREDOWNLOADED` → the construct) makes the pod serve the
+  machine's cache path directly.
 - `ModelService.NO_MODELS` now says "Run a model on one of your machines…" (the three tests that
   assert the string move with it).
 
 Frontend (new sections, no changes to the deploy path):
 
 - `models/lib/local-run.ts` (+ tests) — GPU vendors of a cluster, the preset, variant needs, labels.
-- `models/components/RunModel.tsx` — the flow above.
+- `models/components/RunModel.tsx` — the flow above. It passes the picked machine to the search, shows
+  "on this machine · N GB" where a download count would be for weights already kept, an amber note when the
+  catalogue failed but the machine keeps something, and the read-failed state only when it keeps nothing.
 - `models/components/LocalModels.tsx` — the two lists (On your machines, Downloaded).
 - `ModelsView` gains the three sections; `ModelPicker` keeps its "Local" tier; `FirstModel` copy.
 - `AppDeployPreset` gains an index signature so a model pick can preset wizard fields; the wizard
@@ -85,3 +96,6 @@ Frontend (new sections, no changes to the deploy path):
   overlap enough to guess.
 - TabbyAPI runs go through the wizard's tool-call-format step: a model without a format Koala knows
   still refuses to be a default, as before.
+- "Run a model" is fully offline for plain weights (vLLM). TabbyAPI and Radiance runs of models the machine
+  already keeps still open the wizard, whose variant steps (branch list, .rad file list) read Hugging Face —
+  those need the network.
