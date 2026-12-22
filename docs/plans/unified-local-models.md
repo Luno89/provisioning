@@ -99,3 +99,20 @@ Frontend (new sections, no changes to the deploy path):
 - "Run a model" is fully offline for plain weights (vLLM). TabbyAPI and Radiance runs of models the machine
   already keeps still open the wizard, whose variant steps (branch list, .rad file list) read Hugging Face —
   those need the network.
+
+## Where models show up, and why
+
+A model has three shapes: weights on a machine (a fact about the machine), a running endpoint (a fact
+about the cluster), and a capability an agent or app is pointed at (a fact about the person's work).
+Each page organizes around the unit its reader makes decisions about:
+
+- **Studio → Models** — the person decides which model to use, so the model is the row. Run, download
+  and configure live here; it is where the agent's picker points.
+- **Infrastructure → a machine's cluster** — the person decides how to use the box, so the machine is
+  the row. The cluster page carries a read-only "Models on this machine" section: the weights it keeps
+  (engine, size, partial, what runs them) with a link through to Run a model. Running model endpoints
+  already appear under Workloads; the section adds the weights.
+- **My Machines** — the ownership view; the downloaded-weights list with remove stays there.
+
+Actions (run, download, remove) live in exactly one place each; the infrastructure section is a mirror
+that links out, never a second copy of the buttons.
