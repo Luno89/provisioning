@@ -59,9 +59,9 @@ describe('the agent reads which bundle it runs', () => {
     expect(ownBundle(path.join(work, 'nowhere'))).toBeUndefined();
   });
 
-  it('and understands what a started agent says about itself', () => {
+  it('and understands what a started agent says about itself, and says when it does not', () => {
     expect(versionSaid('noise\n{"bundle":"abc","version":"1.0.1"}\n')).toEqual({ bundle: 'abc', version: '1.0.1' });
-    expect(versionSaid('Error: Cannot find module')).toBeUndefined();
+    expect(() => versionSaid('Error: Cannot find module')).toThrow(/not its version/)
   });
 });
 
