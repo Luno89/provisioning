@@ -219,6 +219,18 @@ headscale_settings() {
   step "Pointing Headscale at a reachable address"
   sed -i "s|^server_url:.*|server_url: https://${MESH_DOMAIN}|" "$config"
   ok "server_url: https://${MESH_DOMAIN}"
+  if [ "${LAB:-0}" -eq 1 ]; then
+    sed -i "s|^    enabled:.*|    enabled: true|" "$config"
+    [ -n "${PUBLIC_IP:-}" ] && sed -i "s|^    ipv4:.*|    ipv4: ${PUBLIC_IP}|" "$config"
+    sed -i "s|^  urls:.*|  urls: []|" "$config"
+    sed -i "s|^  auto_update_enabled:.*|  auto_update_enabled: false|" "$config"
+    ok "lab Headscale uses its embedded DERP (no internet required)"
+  else
+    sed -i "s|^    enabled:.*|    enabled: false|" "$config"
+    sed -i 's|^  urls:.*|  urls: ["https://controlplane.tailscale.com/derpmap/default"]|' "$config"
+    sed -i "s|^  auto_update_enabled:.*|  auto_update_enabled: true|" "$config"
+    ok "DERP map from controlplane.tailscale.com"
+  fi
   grep -q "acl.hujson" "$config" || die "Headscale policy path is unset — tenants would not be isolated. See headscale/config/acl.hujson."
   ok "ACL policy is wired up"
 }
