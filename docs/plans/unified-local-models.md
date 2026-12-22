@@ -42,8 +42,9 @@ An incompatible pair is refused with what would run, never silently swapped (no 
   5. **Providers** — hosted gateways, unchanged.
 - The wizard stays as the advanced path (and the only path for apps that are not a model run), with
   `AppDeployPreset` extended so a model pick prefills it.
-- Pickers and first-run copy no longer name frameworks: "On your machines" tier, "run a model on one
-  of your machines", "then run a model on it".
+- Pickers and first-run copy no longer name frameworks: "run a model on one of your machines", "then
+  run a model on it". The default-model picker keeps its short "Local" tier: the page section below is
+  the home for the full list, and the same words in both places would read as one.
 
 ## The changes
 
@@ -62,7 +63,7 @@ Frontend (new sections, no changes to the deploy path):
 - `models/lib/local-run.ts` (+ tests) — GPU vendors of a cluster, the preset, variant needs, labels.
 - `models/components/RunModel.tsx` — the flow above.
 - `models/components/LocalModels.tsx` — the two lists (On your machines, Downloaded).
-- `ModelsView` gains the three sections; `ModelPicker`'s Local tier is retitled; `FirstModel` copy.
+- `ModelsView` gains the three sections; `ModelPicker` keeps its "Local" tier; `FirstModel` copy.
 - `AppDeployPreset` gains an index signature so a model pick can preset wizard fields; the wizard
   itself is untouched (it already merges a preset over its defaults).
 

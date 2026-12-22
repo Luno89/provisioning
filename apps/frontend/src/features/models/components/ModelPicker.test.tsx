@@ -88,7 +88,7 @@ describe('a model that cannot run Koala\'s chats', () => {
 describe('tiers', () => {
   it('puts what you control above what you have set up', async () => {
     setup();
-    expect(await screen.findByText('On your machines')).toBeInTheDocument();
+    expect(await screen.findByText('Local')).toBeInTheDocument();
     expect(screen.getByText('Provisioned')).toBeInTheDocument();
   });
 
@@ -315,7 +315,7 @@ describe('ModelPicker — agents on your machines', () => {
 
   it('lists no machines where a machine cannot answer', async () => {
     setup();
-    await screen.findByText('On your machines');
+    await screen.findByText('Local');
     expect(screen.queryByText('My machines')).toBeNull();
     expect(useLocalAgentDevices).not.toHaveBeenCalled();
   });

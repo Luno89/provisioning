@@ -224,7 +224,7 @@ function Picker({
         )}
 
         {local.length > 0 && (
-          <Tier label="On your machines">
+          <Tier label="Local">
             {/* One local model is not worth a group to expand — show it and what it runs on. */}
             {local.length === 1 && local[0]!.models.length === 1
               ? (() => {
