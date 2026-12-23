@@ -1511,4 +1511,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Release and image tags may be signed by the keys pinned in verify-release.sh and install-root.sh, koala-release and koala-release-2 (made on the dev box on 2026-12-20 while koala-release was away from it), and by whoever a signed release adds to scripts/root-node/release-signers. GitHub checks a tag against those pins and the signers the release before it names, never only the tag\'s own release-signers. Root trusts only its own signers file, which changes only through a release its current signers signed, so a root installed before the second key was pinned trusts koala-release alone until it is reinstalled or takes an update koala-release signed.',
   },
+  {
+    id: 'koala-cli',
+    subject: 'A CLI a person downloads to use their Koala from the terminal',
+    terms: ['cli', 'command line', 'terminal', 'download'],
+    words: [
+      { at: '2026-12-23T20:10', text: 'Lets plan out a cli for this project, I would like users to be able to down load a cli and be able to use their koala' },
+      { at: '2026-12-23T20:39', text: 'yeah we can start a new branch and work on that' },
+    ],
+    reading: 'A person downloads the Koala CLI — an npm package, or a single checked binary from a signed release — and signs in to root with their own sign-in, through a browser on the same machine or with a user code where there is no browser. The CLI keeps the person\'s root tokens and, for one Koala at a time, asks root for a short token for a Koala the person is admitted to (the owner of it, or a share on it). The Koala holds the CLI\'s requests the way it holds the browser\'s: through the permissions table and the collaborator\'s route list, so a collaborator\'s CLI reaches what their share allows and nothing else, and a revocation is felt at the next request, not the token\'s expiry. The CLI is a client of Koala\'s existing APIs, not an agent: it makes no clusters, runs no workflows, holds no kubeconfig and is not the machine\'s agent, and it reaches a Koala only through the Koala\'s own address. The audit, the design and the steps, signed off 2026-12-23, are docs/plans/koala-cli.md.',
+  },
 ];
