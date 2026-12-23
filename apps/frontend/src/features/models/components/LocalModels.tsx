@@ -1,12 +1,10 @@
-import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Trash2 } from 'lucide-react'
 import { clusterKeys, listClusters } from '../../infrastructure'
 import { listModels, providerKeys, setDefaultModel, type ModelProvider } from '../api'
 import { formatContext, isLocal } from '../lib/model-groups'
 import { deployedModelName } from '../lib/model-label'
 import { useShellStore } from '../../platform'
-import { localAgentKeys, listMachineModels, removeMachineModel, useLocalAgentDevices } from '../../machines'
+import { localAgentKeys, listMachineModels, useLocalAgentDevices } from '../../machines'
 import { errorMessage } from '../../../api/client'
 import { unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
@@ -57,13 +55,7 @@ export function OnYourMachines() {
 }
 
 function MachineDownloads({ deviceId, name }: { deviceId: string; name: string }) {
-  const qc = useQueryClient()
-  const [confirming, setConfirming] = useState<string | null>(null)
   const read = useQuery({ queryKey: localAgentKeys.models(deviceId), queryFn: () => listMachineModels(deviceId) })
-  const remove = useMutation({
-    mutationFn: ({ cache, folder }: { cache: string; folder: string }) => removeMachineModel(deviceId, cache, folder),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: localAgentKeys.models(deviceId) }); setConfirming(null) },
-  })
   if (read.isPending || !read.data) return null
   if (read.data.models.length === 0) return null
   return (
@@ -77,31 +69,26 @@ function MachineDownloads({ deviceId, name }: { deviceId: string; name: string }
               {(model.sizeBytes / 1e9).toFixed(1)} GB{model.complete ? '' : ' · still downloading'}
               {model.usedBy.length ? ` · used by ${model.usedBy.map((u) => u.name).join(', ')}` : ''}
             </span>
-            {confirming === `${model.cache}/${model.folder}` ? (
-              <>
-                <button type="button" className="rounded-md bg-rose-600 px-2 py-0.5 text-[11px] font-semibold text-white disabled:opacity-50" disabled={remove.isPending} onClick={() => remove.mutate({ cache: model.cache, folder: model.folder })}>Remove it</button>
-                <button type="button" className={quiet} onClick={() => setConfirming(null)}>Keep it</button>
-              </>
-            ) : (
-              <button type="button" aria-label={`Remove ${model.folder} from ${name}`} className={`${quiet} text-rose-300`} onClick={() => setConfirming(`${model.cache}/${model.folder}`)}><Trash2 size={11} /></button>
-            )}
           </li>
         ))}
       </ul>
-      {remove.isError && <p className="text-[11px] text-rose-300" role="alert">{errorMessage(remove.error)}</p>}
     </div>
   )
 }
 
-/** Weights already downloaded onto each machine, engine-agnostic: one folder list per machine. */
+/** Weights already downloaded onto each machine, engine-agnostic: one folder list per machine. Removal lives in My Machines; this is the mirror. */
 export function DownloadedOnMachines() {
+  const setView = useShellStore((s) => s.setView)
   const devices = useLocalAgentDevices()
   const online = (devices.data ?? []).filter((d) => d.online)
   if (devices.isPending || online.length === 0) return null
   return (
     <section className="space-y-2">
-      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Downloaded on your machines</h3>
-      <p className="text-[11px] text-slate-500">Weights kept on each machine, ready to run again without downloading. Removing one frees the space; a run using it keeps it.</p>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Downloaded on your machines</h3>
+        <button type="button" className={quiet} onClick={() => setView('mesh')}>Remove in My Machines</button>
+      </div>
+      <p className="text-[11px] text-slate-500">Weights kept on each machine, ready to run again without downloading. A run using one keeps it.</p>
       {online.map((d) => <MachineDownloads key={d.id} deviceId={d.id} name={d.name} />)}
     </section>
   )

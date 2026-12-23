@@ -38,7 +38,7 @@ An incompatible pair is refused with what would run, never silently swapped (no 
   3. **On your machines** — deployments + mesh endpoints in one list; the engine is secondary text,
      with the machine, context window, chat problem, Make default, Manage.
   4. **Downloaded on your machines** — weights kept on each machine, one list per machine, with
-     size, what uses it, and removal (a run using it keeps it, as before).
+     size, what uses it, and a link through to My Machines, where removal lives (a run using it keeps it, as before).
   5. **Providers** — hosted gateways, unchanged.
 - The wizard stays as the advanced path (and the only path for apps that are not a model run), with
   `AppDeployPreset` extended so a model pick prefills it.
