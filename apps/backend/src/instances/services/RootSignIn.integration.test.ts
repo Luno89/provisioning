@@ -8,7 +8,9 @@ import { instancesRouter } from '../routes/instances.js';
 import { rootTokenOf } from '../wiring/sign-in.js';
 import { InstanceWatchSetting } from './InstanceWatchSetting.js';
 import { InstanceUpdates } from './InstanceUpdates.js';
-import { appSignInThroughRoot, machinesThroughRoot, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
+import { appSignInThroughRoot, cookieOf, machinesThroughRoot, remember, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
+import { CliClient } from '@koala/engine-core/cli-client';
+import { decodeJwt } from 'jose';
 
 const freshInstanceDb = await emptiedEachTime();
 const freshRootDb = await emptiedEachTime();
@@ -72,4 +74,61 @@ describe('what an instance asks root for with what root signed', () => {
     await expect(new InstanceWatchSetting({ ...asInstance, instanceId: 'inst-other' }).read()).rejects.toMatchObject({ status: 401 });
   });
 
+});
+
+describe('the Koala CLI as a public client of root', () => {
+  it('signs a person in through a loopback redirect with PKCE, and the tokens are theirs', async () => {
+    const { rootJar } = await world.signInAs('u1');
+    const client = new CliClient({ rootUrl: world.root.url });
+    const loopback = await serve();
+    // The loopback redirect uri is the server's origin, with no trailing path: root
+    // matches it to the registered http://127.0.0.1 by host once the port is dropped.
+    const redirectUri = loopback.url;
+    const session = await client.startLoopback(redirectUri);
+    // The browser: follow the authorize url with the person's root session until the
+    // redirect reaches the loopback server the CLI bound.
+    let next = new URL(session.authorizeUrl);
+    while (next.origin !== new URL(redirectUri).origin) {
+      const answer = await fetch(next, { redirect: 'manual', headers: { cookie: cookieOf(rootJar) } });
+      remember(rootJar, answer);
+      const location = answer.headers.get('location');
+      if (!location) throw new Error(`root answered ${answer.status} with no way on: ${await answer.text()}`);
+      next = new URL(location, next);
+    }
+    const code = next.searchParams.get('code');
+    expect(next.searchParams.get('state')).toBe(session.state);
+    expect(code).toBeTruthy();
+    const tokens = await client.exchangeCode(code as string, session);
+    expect(tokens.accessToken).toBeTruthy();
+    expect(tokens.idToken).toBeTruthy();
+    expect(tokens.refreshToken).toBeTruthy();
+    const claims = decodeJwt(tokens.idToken) as Record<string, unknown>;
+    expect(claims.sub).toBe('u1');
+    expect(claims.email).toBe('u1@example.com');
+    // The refresh token keeps the CLI signed in without the person again.
+    const renewed = await client.refresh(tokens.refreshToken);
+    expect(renewed.accessToken).toBeTruthy();
+    expect(renewed.idToken).toBeTruthy();
+    await new Promise((resolve) => loopback.server.close(resolve));
+  });
+
+  it('offers a device sign-in to a machine with no browser: a code, a page, and a grant root will honour', async () => {
+    await world.signInAs('u1');
+    const client = new CliClient({ rootUrl: world.root.url });
+    const request = await client.startDevice();
+    // Root handed the CLI a code to poll and a code for the person to type.
+    expect(request.deviceCode).toBeTruthy();
+    expect(request.userCode).toMatch(/^[A-Z0-9]+-[A-Z0-9]+$/);
+    expect(request.expiresIn).toBeGreaterThan(0);
+    expect(request.interval).toBeGreaterThan(0);
+    // The page the person opens lives on root, and names the code for them.
+    const page = new URL(request.verificationUriComplete ?? request.verificationUri);
+    expect(page.origin).toBe(new URL(world.root.url).origin);
+    expect(page.pathname).toContain('/oidc/device');
+    const offered = new URL(request.verificationUriComplete ?? request.verificationUri);
+    expect(offered.searchParams.get('user_code')).toBe(request.userCode);
+    // Polling before the person confirms is a clean "not yet", not an error.
+    await expect(client.pollDevice(request.deviceCode, { deadlineMs: Date.now() + 1_000, intervalMs: 100 }))
+      .rejects.toMatchObject({ name: 'CliClientError' });
+  });
 });

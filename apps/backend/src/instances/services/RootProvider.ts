@@ -6,7 +6,7 @@ import { decodeProtectedHeader, SignJWT } from 'jose';
 import { appRoleOf, decryptValue, encryptValue, formActionAlso, reopening, shareKept, type AccessRevoked, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
-  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
+  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, cliMetadata, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
   logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppLogoutWaiting, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
   appsOnKoala, machineClientMetadata, metricsClientMetadata, NO_SHARES, projectAppShares, refusedClientOf, tokenRefusalLine, webSessionVouches, withOwnAppShares, type AppShareOn, type AppSignInClientUpdate, type ProjectShareOn, type SharesAt, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
@@ -61,7 +61,7 @@ interface KoalaClient {
   koala_project?: string;
 }
 
-const KNOWN_KINDS = new Set<ClientKind>(['instance', 'machine', 'machine-metrics', 'root-web', 'app-api', 'app-sso']);
+const KNOWN_KINDS = new Set<ClientKind>(['instance', 'machine', 'machine-metrics', 'root-web', 'app-api', 'app-sso', 'cli']);
 
 const kindOf = (client: unknown): { kind: ClientKind; owner?: string | undefined; instanceId?: string | undefined; deploymentId?: string | undefined; appType?: string | undefined; projectId?: string | undefined } => {
   const known = client as KoalaClient;
@@ -419,7 +419,7 @@ export class RootProvider {
     return {
       adapter: (name: string) => this.adapterFor(name),
       fetch: (url, options) => this.providerFetch(url, options),
-      clients: [rootWebMetadata(this.settings.web.publicUrl, this.settings.web.key) as ClientMetadata],
+      clients: [rootWebMetadata(this.settings.web.publicUrl, this.settings.web.key) as ClientMetadata, cliMetadata() as ClientMetadata],
       findAccount: async (ctx, sub) => {
         const user = await this.store.accounts.getUserById(sub);
         if (!user || user.removal) return undefined;
@@ -451,7 +451,7 @@ export class RootProvider {
       scopes: [...SIGN_IN_SCOPES, PROFILE_SCOPE, SERVICE_SCOPE, APP_SCOPE, RUN_SCOPE, MACHINE_SCOPE, METRICS_SCOPE],
       conformIdTokenClaims: false,
       clientDefaults: { grant_types: ['authorization_code'], id_token_signed_response_alg: SIGNING_ALG, response_types: ['code'], token_endpoint_auth_method: 'private_key_jwt' },
-      clientAuthMethods: ['private_key_jwt', 'client_secret_basic', 'client_secret_post'],
+      clientAuthMethods: ['private_key_jwt', 'client_secret_basic', 'client_secret_post', 'none'],
       extraClientMetadata: { properties: ['koala_kind', 'koala_owner', 'koala_instance', 'koala_deployment', 'koala_app_type', 'koala_project', METRICS_CLIENT_FIELDS.id, METRICS_CLIENT_FIELDS.secret] },
       responseTypes: ['code'],
       pkce: { required: (_ctx, client) => !isBuiltInPkceExempt(kindOf(client).appType) },
@@ -464,6 +464,7 @@ export class RootProvider {
       cookies: { keys: [this.settings.cookieKey], long: { httpOnly: true, sameSite: 'lax' }, short: { httpOnly: true, sameSite: 'lax' } },
       features: {
         devInteractions: { enabled: false },
+        deviceFlow: { enabled: true },
         claimsParameter: { enabled: true },
         clientCredentials: { enabled: true },
         revocation: { enabled: true },

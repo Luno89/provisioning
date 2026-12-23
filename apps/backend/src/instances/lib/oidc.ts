@@ -33,6 +33,7 @@ export const LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout'
 export const LOGOUT_TYP = 'logout+jwt';
 export const LOGOUT_TOKEN_SECONDS = 120;
 export const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
+export const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 export const OWNER_TOKEN_TYPE = 'urn:koala:params:oauth:token-type:owner';
 export const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 export const RUN_SCOPE = 'koala:run';
@@ -43,7 +44,7 @@ export const REGISTRATION_POLICY = 'koala-instance';
 export const runResourceOf = (clientId: string): string => `urn:koala:instance:${clientId}`;
 export const appResourceOf = (instanceId: string, deploymentId: string): string => `urn:koala:app:${instanceId}:${deploymentId}`;
 
-export type ClientKind = 'instance' | 'machine' | 'machine-metrics' | 'root-web' | 'app-api' | 'app-sso';
+export type ClientKind = 'instance' | 'machine' | 'machine-metrics' | 'root-web' | 'app-api' | 'app-sso' | 'cli';
 
 export interface RsaPrivateJwk {
   kty: 'RSA';
@@ -137,6 +138,25 @@ export function registeringOf(bound: Record<string, unknown> | undefined): Regis
 export const ROOT_WEB_CLIENT = 'root-web';
 
 export const ROOT_WEB_ID_TOKEN_CLAIMS = JSON.stringify({ id_token: { sid: null } });
+
+export const CLI_CLIENT = 'koala-cli';
+
+export const CLI_REDIRECT = 'http://127.0.0.1';
+
+export const CLI_NAME = 'The Koala CLI';
+
+export const cliMetadata = (): Record<string, unknown> => ({
+  client_id: CLI_CLIENT,
+  client_name: CLI_NAME,
+  application_type: 'native',
+  redirect_uris: [CLI_REDIRECT],
+  grant_types: ['authorization_code', 'refresh_token', DEVICE_GRANT],
+  response_types: ['code'],
+  scope: SIGN_IN_SCOPES.join(' '),
+  token_endpoint_auth_method: 'none',
+  id_token_signed_response_alg: SIGNING_ALG,
+  koala_kind: 'cli',
+});
 
 export type PublicJwk = ClientPublicJwk;
 
@@ -423,7 +443,7 @@ const sharedClaims = (client: { kind: ClientKind }, shares: SharesAt): Claim[] =
 ];
 
 export const claimsFor = (user: ClaimedUser, client: { kind: ClientKind; owner?: string | undefined }, shares: SharesAt = NO_SHARES): Claim[] =>
-  client.kind === 'root-web'
+  client.kind === 'root-web' || client.kind === 'cli'
     ? claimsOf(user, { role: 'root' })
     : [...claimsOf(user, { role: 'instance', instanceOwnerId: client.owner }), ...sharedClaims(client, shares)];
 

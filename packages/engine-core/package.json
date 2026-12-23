@@ -123,6 +123,10 @@
       "types": "./src/root-client.ts",
       "default": "./src/root-client.ts"
     },
+    "./cli-client": {
+      "types": "./src/cli-client.ts",
+      "default": "./src/cli-client.ts"
+    },
     "./work-for": {
       "types": "./src/work-for.ts",
       "default": "./src/work-for.ts"
