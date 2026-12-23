@@ -10,7 +10,7 @@ dev_image_inputs() {
       printf 'head %s\n' "$head"
       git -C "$root" diff HEAD --binary -- $DEV_IMAGE_CONTEXT
       git -C "$root" ls-files --others --exclude-standard -- $DEV_IMAGE_CONTEXT | LC_ALL=C sort |
-        grep -v -E '(^|/)node_modules/|(^|/)\.git/|^apps/backend/data/|^apps/frontend/dist/|(^|/)\.env(\.|$)|\.log$|\.tfstate(\.|$)|(^|/)terraform\.tfstate\.d/|(^|/)\.terraform/|(^|/)cdktf\.out/|(^|/)test-results/' |
+        { grep -v -E '(^|/)node_modules/|(^|/)\.git/|^apps/backend/data/|^apps/frontend/dist/|(^|/)\.env(\.|$)|\.log$|\.tfstate(\.|$)|(^|/)terraform\.tfstate\.d/|(^|/)\.terraform/|(^|/)cdktf\.out/|(^|/)test-results/' || true; } |
         while IFS= read -r file; do
           [ -f "$root/$file" ] || continue
           printf 'untracked %s\n' "$file"

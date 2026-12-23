@@ -57,7 +57,20 @@ export interface MonitoringSaid {
   logFile?: string | undefined;
   report?: ((line: string) => void) | undefined;
   signal?: AbortSignal | undefined;
+  /** With no network the observability charts cannot be downloaded. When true, a chart the install could not fetch degrades that part (reported, not failed) instead of failing the whole monitoring piece, so the core — prometheus and grafana — still settles up. */
+  degradeOffline?: boolean | undefined;
 }
+
+const hasChartBlock = (text: unknown): boolean => typeof text === 'string' && (text.includes('could not download chart') || text.includes('is not a valid chart repository or cannot be reached'));
+
+const chartDownloadBlocked = (err: unknown): boolean => {
+  let e: unknown = err;
+  for (let depth = 0; depth < 6 && e; depth += 1) {
+    if (hasChartBlock((e as { message?: unknown })?.message) || hasChartBlock((e as { stdout?: unknown })?.stdout) || hasChartBlock((e as { stderr?: unknown })?.stderr)) return true;
+    e = (e as { cause?: unknown })?.cause;
+  }
+  return false;
+};
 
 async function monitoringPlanOn(steps: Pick<ClusterSteps, 'access'>, cluster: Pick<MonitoredCluster, 'reach' | 'pool'> & { machine?: unknown }) {
   const kubectl = (args: string[]) => steps.access.kubectl(cluster.reach, args);
@@ -87,7 +100,7 @@ export async function monitoringMissing(steps: Pick<ClusterSteps, 'access'>, clu
 }
 
 export async function installClusterMonitoring(steps: Pick<ClusterSteps, 'access' | 'infra'>, cluster: MonitoredCluster, said: MonitoringSaid = {}): Promise<void> {
-  const { logFile, report, signal } = said;
+  const { logFile, report, signal, degradeOffline } = said;
   const plan = await monitoringPlanOn(steps, cluster);
   if (plan.keepIngress) {
     const trust = await edgeTrusted(steps, cluster);
@@ -111,7 +124,12 @@ export async function installClusterMonitoring(steps: Pick<ClusterSteps, 'access
   for (const part of plan.stacks) {
     const watched = { what: `the monitoring of ${cluster.physicalName}`, reach: cluster.reach, namespaces: monitoringNamespaces(part, plan.keepIngress), log, signal };
     if (part === 'observability') await lokiStoreSignIn(kubectl, (manifest) => steps.access.apply(cluster.reach, manifest));
-    await applyWatched(steps, monitoringStackName(cluster.physicalName, part), { env, ...(logFile ? { logFile } : {}) }, watched);
-    await untilRolledOut(steps, watched);
+    try {
+      await applyWatched(steps, monitoringStackName(cluster.physicalName, part), { env, ...(logFile ? { logFile } : {}) }, watched);
+      await untilRolledOut(steps, watched);
+    } catch (err) {
+      if (part !== 'observability' || !degradeOffline || !chartDownloadBlocked(err)) throw err;
+      log(`${cluster.physicalName}'s observability — its logs and traces — stays degraded: the charts for it could not be downloaded with no network, so prometheus and grafana keep running as before`);
+    }
   }
 }
