@@ -1,9 +1,10 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { here } from './processes.js';
 import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { changedBesidesLedger, failedDuring, failedFilesDuring, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { dirname, join, resolve } from 'node:path';
+import { changedBesidesLedger, failedDuring, failedFilesDuring, judgeVulnerabilities, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type JudgedVulnerability, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { minutesSince } from './app-image.js';
 import { gatesDir, WORLD_A_VARIABLE } from './suite-contract.js';
 import { auditFileOf, auditHolds, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
@@ -99,6 +100,52 @@ export function npmPublishTimes(repo: string): (name: string, version: string) =
     }
     return times.get(name)?.[version];
   };
+}
+
+const VULN_LEDGER = 'tests/vulnerabilities.json';
+
+export interface JudgedAdvisories { due: readonly JudgedVulnerability[]; waiting: readonly JudgedVulnerability[] }
+
+export interface VulnCheck { advisories: JudgedAdvisories; carriedFrom?: { commit: string; at: string } | undefined }
+
+/** The signatures of a scanner that reached for the network and could not: the OSV API host, a resolver that refused, or a dial that never connected. Anything else is a real scanner problem and still fails. */
+export const noNetworkOf = (error: unknown): boolean =>
+  error instanceof Error && /api\.osv\.dev|ENOTFOUND|EAI_AGAIN|server misbehaving|dial tcp/i.test(error.message);
+
+export function lockfileFingerprint(repo: string): string {
+  const file = join(repo, 'package-lock.json');
+  return existsSync(file) ? createHash('sha256').update(readFileSync(file)).digest('hex') : '';
+}
+
+interface VulnLedger { lockfile: string; commit: string; at: string; due: readonly JudgedVulnerability[]; waiting: readonly JudgedVulnerability[] }
+
+function readVulnerabilityLedger(repo: string): VulnLedger | undefined {
+  const file = join(repo, VULN_LEDGER);
+  return existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as VulnLedger) : undefined;
+}
+
+function writeVulnerabilityLedger(repo: string, now: Date, advisories: JudgedAdvisories): void {
+  const ledger: VulnLedger = { lockfile: lockfileFingerprint(repo), commit: git(repo, ['rev-parse', 'HEAD']), at: now.toISOString(), due: [...advisories.due], waiting: [...advisories.waiting] };
+  const file = join(repo, VULN_LEDGER);
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(file, `${JSON.stringify(ledger, null, 2)}\n`);
+}
+
+/** The lane's read of the packages' known vulnerabilities. With network it asks OSV and records what it was told; with none it carries the last recorded read when package-lock.json is byte-for-byte the one it was read on, and refuses to guess otherwise — a changed lockfile is exactly when a new answer is needed. */
+export function vulnerabilityCheck(repo: string, now: Date = new Date()): VulnCheck | { refused: string } {
+  let found: Vulnerability[];
+  try {
+    found = vulnerabilitiesIn(repo);
+  } catch (error) {
+    if (!noNetworkOf(error)) throw error;
+    const ledger = readVulnerabilityLedger(repo);
+    if (!ledger) return { refused: 'there is no network to ask OSV about the packages, and no recorded check to carry: run ship once from a machine with internet, and it records one' };
+    if (ledger.lockfile !== lockfileFingerprint(repo)) return { refused: `package-lock.json has changed since the last vulnerability check (${ledger.commit.slice(0, 12)} at ${ledger.at}), and there is no network to ask OSV about what is new: ship from a machine with internet` };
+    return { advisories: { due: ledger.due, waiting: ledger.waiting }, carriedFrom: { commit: ledger.commit, at: ledger.at } };
+  }
+  const advisories = judgeVulnerabilities(found, npmPublishTimes(repo), now);
+  writeVulnerabilityLedger(repo, now, advisories);
+  return { advisories };
 }
 
 const VERIFY_RELEASE = new URL('../../scripts/root-node/verify-release.sh', import.meta.url).pathname;
