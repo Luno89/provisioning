@@ -221,3 +221,43 @@ setup() {
   assert_failure
   assert_output --partial "Run as root — this installs packages and writes systemd units."
 }
+
+@test "a lab's Headscale keeps its embedded DERP with no external URL, and a real root uses Tailscale's public DERP map, idempotently" {
+  REPO_DIR="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$REPO_DIR/headscale/config"
+  cp "$BATS_TEST_DIRNAME/../../../headscale/config/config.yaml" "$REPO_DIR/headscale/config/config.yaml"
+  MESH_DOMAIN=mesh.koala.internal
+  PUBLIC_IP=10.0.2.15
+  LAB=1
+  run headscale_settings
+  assert_success
+  run grep '^server_url:' "$REPO_DIR/headscale/config/config.yaml"
+  assert_output "server_url: https://mesh.koala.internal"
+  run grep '^    enabled:' "$REPO_DIR/headscale/config/config.yaml"
+  assert_output "    enabled: true"
+  run grep '^    ipv4:' "$REPO_DIR/headscale/config/config.yaml"
+  assert_output "    ipv4: 10.0.2.15"
+  run grep '^  urls:' "$REPO_DIR/headscale/config/config.yaml"
+  assert_output "  urls: []"
+  run grep '^  auto_update_enabled:' "$REPO_DIR/headscale/config/config.yaml"
+  assert_output "  auto_update_enabled: false"
+
+  MESH_DOMAIN=mesh.nowrinkles.dev
+  PUBLIC_IP=203.0.113.10
+  LAB=0
+  run headscale_settings
+  assert_success
+  cp "$REPO_DIR/headscale/config/config.yaml" "$BATS_TEST_TMPDIR/prod-once"
+  run headscale_settings
+  assert_success
+  run diff "$BATS_TEST_TMPDIR/prod-once" "$REPO_DIR/headscale/config/config.yaml"
+  assert_success
+  run grep '^server_url:' "$REPO_DIR/headscale/config/config.yaml"
+  assert_output "server_url: https://mesh.nowrinkles.dev"
+  run grep '^    enabled:' "$REPO_DIR/headscale/config/config.yaml"
+  assert_output "    enabled: false"
+  run grep '^  urls:' "$REPO_DIR/headscale/config/config.yaml"
+  assert_output '  urls: ["https://controlplane.tailscale.com/derpmap/default"]'
+  run grep '^  auto_update_enabled:' "$REPO_DIR/headscale/config/config.yaml"
+  assert_output "  auto_update_enabled: true"
+}

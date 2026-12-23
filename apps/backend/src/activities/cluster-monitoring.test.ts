@@ -149,6 +149,32 @@ describe('a machine whose Traefik was set up before Koala named the proxies it b
   });
 });
 
+describe('offline, where the observability charts cannot be downloaded', () => {
+  const offlineChart = () => new Error('Command failed: npx (exit 1)\nError: could not download chart: looks like "https://prometheus-community.github.io/helm-charts" is not a valid chart repository or cannot be reached');
+  const coreUp = () => cluster({ operator: true, blackbox: false, charts: { 'kube-prometheus-stack': `kube-prometheus-stack-${MONITORING_CHARTS.stack.version}` } });
+
+  it('degrades the observability stack — reporting it, not failing the setup — when degrading is asked for', async () => {
+    const steps = coreUp();
+    steps.infra.deploy.mockRejectedValue(offlineChart());
+    const said: string[] = [];
+    await expect(installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }, { report: (line) => said.push(line), degradeOffline: true })).resolves.toBeUndefined();
+    expect(steps.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['shop-box-observability']);
+    expect(said).toContainEqual(expect.stringMatching(/stays degraded/));
+  });
+
+  it('still fails the monitoring when degrading is not asked for', async () => {
+    const steps = coreUp();
+    steps.infra.deploy.mockRejectedValue(offlineChart());
+    await expect(installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK })).rejects.toThrow('could not download chart');
+  });
+
+  it('still fails when the core cluster monitoring stack, not just the observability one, cannot be downloaded', async () => {
+    const steps = cluster({ operator: false, blackbox: false });
+    steps.infra.deploy.mockRejectedValue(offlineChart());
+    await expect(installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }, { degradeOffline: true })).rejects.toThrow('could not download chart');
+  });
+});
+
 describe('a cluster whose monitoring is at another version than Koala pins', () => {
   it('applies the operator\'s CRDs of the pinned stack server-side, then upgrades only the stack that is behind', async () => {
     const steps = cluster({ operator: true, blackbox: true, telemetry: true, lokiStore: LOKI_STORE.image, charts: { 'kube-prometheus-stack': 'kube-prometheus-stack-88.6.2', 'blackbox-exporter': `prometheus-blackbox-exporter-${MONITORING_CHARTS.blackbox.version}` } });

@@ -58,10 +58,10 @@ function workFor(run: ProvisionPieceRun, deps: ProvisionPieceDeps): (report: Rep
     const reach = startedMachine(target.clusterId, run.kubeconfig);
     if (piece === 'gpus') return gpusOf(target.clusterId, reach, deps);
     const cluster = { physicalName: target.clusterId, reach, pool: false, machine: machineMonitoringOf(steps), edgeFrom: edgeFromOf(steps) };
-    return (report) => installClusterMonitoring(steps, cluster, { report, signal });
+    return (report) => installClusterMonitoring(steps, cluster, { report, signal, degradeOffline: true });
   }
   const reach = steps.access.own();
-  if (piece === 'monitoring') return (report) => installClusterMonitoring(steps, koalaClusterMonitoring(place.pool, reach), { report, signal });
+  if (piece === 'monitoring') return (report) => installClusterMonitoring(steps, koalaClusterMonitoring(place.pool, reach), { report, signal, degradeOffline: true });
   if (piece === 'gpus') return gpusOf(target.clusterId, reach, deps);
   const service = PLATFORM_PLAN.find((entry) => entry.key === piece);
   if (!service) throw ApplicationFailure.nonRetryable(`Koala has no platform service ${piece} to set up`, 'UnknownPiece');

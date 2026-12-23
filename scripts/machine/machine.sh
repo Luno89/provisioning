@@ -68,7 +68,7 @@ install_agent() {
     mkdir -p "$next"
     tar -xzf "$bundle" -C "$next"
     rm -f "$bundle"
-    (cd "$next" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null) || die "the machine agent's packages could not be installed"
+    (cd "$next" && npm ci --omit=dev --ignore-scripts --no-audit --no-fund --prefer-offline --loglevel=error >/dev/null) || die "the machine agent's packages could not be installed"
     printf '%s\n' "$AGENT_SHA256" > "$next/bundle.sha256"
     rm -rf "$AGENT_DIR"
     mv "$next" "$AGENT_DIR"

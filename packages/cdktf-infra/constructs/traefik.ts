@@ -3,6 +3,7 @@ import { Release } from "../.gen/providers/helm/release/index.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { defaultServiceType } from "../lib/service-type.js";
 import { HELM_CEILING_SECONDS } from "../lib/helm-ceiling.js";
+import { helmValues } from "../lib/helm-values.js";
 import { chartRepository } from "../lib/chart-source.js";
 
 export interface TraefikConfig {
@@ -60,7 +61,7 @@ export class TraefikApp extends Construct {
       chart: "traefik",
       version: "41.4.0",
       namespace: ns.metadata.name,
-      values: [JSON.stringify(configValues)],
+      values: helmValues(configValues),
       set: [
         {
           name: "service.spec.type",
