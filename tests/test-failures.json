@@ -1545,6 +1545,10 @@
   {
    "at": "2026-12-20T20:27:08.651Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T20-23-20-120Z"
+  },
+  {
+   "at": "2026-12-21T03:22:21.048Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-21T03-17-41-041Z"
   }
  ],
  "tests/collaborators-live.ts#sees-the-project": [
@@ -1623,6 +1627,10 @@
   {
    "at": "2026-12-20T20:27:08.655Z",
    "why": "they open the project's Odoo and land in it as themselves, its admin by default, with no second sign-in: Error: their page inside the project's Odoo: the page reported 400 GET /oidc/auth (the page is at http://koala.localhost:5175/oidc/auth?response_type=code&client_id=app-sso-7a4eaad0026ae7a2f12e5605&redirect_uri=http%3A%2F%2Fcollaborators-check-mxwamqey-bem393.apps.local%2Fauth_oauth); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-20T20-23-20-120Z/run.log"
+  },
+  {
+   "at": "2026-12-21T03:22:21.053Z",
+   "why": "they open the project's Odoo and land in it as themselves, its admin by default, with no second sign-in: Error: their page inside the project's Odoo: the page reported 400 GET /oidc/auth (the page is at http://koala.localhost:5175/oidc/auth?response_type=code&client_id=app-sso-f5a5422eccd4d0553bb7137f&redirect_uri=http%3A%2F%2Fcollaborators-check-mxwpflf9-fqdomw.apps.local%2Fauth_oauth); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-21T03-17-41-041Z/run.log"
   }
  ]
 }
