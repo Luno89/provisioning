@@ -1,12 +1,11 @@
 import { describe, it, expect, vi } from 'vitest'
 import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ClusterModels } from './ClusterModels'
+import { api } from '../../../api/client'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get'))
-
-import { api } from '../../../api/client'
-import { ClusterModels } from './ClusterModels'
-import { saysItCouldNotRead } from '../../../test/read-failed'
 
 const get = vi.mocked(api.get)
 
