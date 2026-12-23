@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { argsOfStep, bookingHooks, shippedByRecord, failedThrough, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, failuresSaid, passedUnchanged, scopeSaid, shipRun, type GateStep, type StepBook, type StepFailed, shortName, stillToRun, ignoredRefusal, judgeVulnerabilities, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
+import { argsOfStep, bookingHooks, shippedByRecord, failedThrough, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, failuresSaid, passedUnchanged, scopeSaid, shipRun, type GateStep, type StepBook, type StepFailed, shortName, stillToRun, ignoredRefusal, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
 import { shipPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { ANSWERS } from './alignment/answers.js';
 import { currentDrift } from './alignment/drift-run.js';
 import { gateOf, gateRefusal } from './alignment/gate.js';
 import { minutesSince } from './lib/app-image.js';
-import { changedNow, codeCommitOf, commitLedger, git, ignoredIn, leaksIn, reportSlower, npmPublishTimes, pushedGates, readRecord, runSteps, vulnerabilitiesIn, writeRecord } from './lib/gate-runs.js';
+import { changedNow, codeCommitOf, commitLedger, git, ignoredIn, leaksIn, reportSlower, pushedGates, readRecord, runSteps, vulnerabilityCheck, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PUSH = !process.argv.includes('--no-push');
@@ -46,9 +46,11 @@ async function main(): Promise<void> {
   const leaks = leaksRefusal(leaksIn(REPO, 'origin/main..HEAD'));
   if (leaks) throw new Error(`main: ${leaks}`);
   console.log('━━ known vulnerabilities in the packages (osv-scanner) and when each fix was published');
-  const advisories = judgeVulnerabilities(vulnerabilitiesIn(REPO), npmPublishTimes(REPO), new Date());
-  for (const line of takeNowLines(advisories.due)) console.log(`to take now: ${line}`);
-  for (const line of waitingLines(advisories.waiting)) console.log(`waiting: ${line}`);
+  const checked = vulnerabilityCheck(REPO);
+  if ('refused' in checked) throw new Error(`main ${checked.refused}`);
+  for (const line of takeNowLines(checked.advisories.due)) console.log(`to take now: ${line}`);
+  for (const line of waitingLines(checked.advisories.waiting)) console.log(`waiting: ${line}`);
+  if (checked.carriedFrom) console.log(`carried from ${checked.carriedFrom.commit.slice(0, 12)} at ${checked.carriedFrom.at}: the lockfile is unchanged since the last check, so the same advisories stand; there was no network to re-ask OSV`);
   if (!HOTFIXING) console.log('━━ where the code and what was agreed part (drift)');
   const drifting = HOTFIXING ? undefined : gateRefusal(gateOf((await currentDrift(REPO)).findings, ANSWERS));
   if (drifting) throw new Error(drifting);
