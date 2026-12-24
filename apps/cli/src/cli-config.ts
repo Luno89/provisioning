@@ -14,7 +14,9 @@ export interface CliConfig {
   refreshToken: string;
   /** When the access token runs out, in milliseconds since the epoch. */
   expiresAtMs: number;
-  /** The Koala the CLI is pointed at (for `use`), if any. */
+  /** The Koala the CLI is pointed at (for `use`): its own client, the one root addresses it by. */
+  koalaId?: string | undefined;
+  /** The address the Koala is reached at, for `use`, if any. */
   koala?: string | undefined;
 }
 
@@ -49,7 +51,8 @@ export async function loadCliConfig(env: NodeJS.ProcessEnv = process.env): Promi
   const expiresAtMs = typeof record.expiresAtMs === 'number' ? record.expiresAtMs : undefined;
   if (!rootUrl || !accessToken || !idToken || !refreshToken || expiresAtMs === undefined) throw CORRUPT(file);
   const koala = text(record.koala);
-  return { rootUrl, accessToken, idToken, refreshToken, expiresAtMs, ...(koala ? { koala } : {}) };
+  const koalaId = text(record.koalaId);
+  return { rootUrl, accessToken, idToken, refreshToken, expiresAtMs, ...(koalaId ? { koalaId } : {}), ...(koala ? { koala } : {}) };
 }
 
 export async function saveCliConfig(config: CliConfig, env: NodeJS.ProcessEnv = process.env): Promise<void> {
@@ -63,11 +66,12 @@ export async function clearCliConfig(env: NodeJS.ProcessEnv = process.env): Prom
 }
 
 /** Fold the tokens a sign-in returned into the settings the CLI keeps. */
-export const configFromTokens = (rootUrl: string, tokens: CliTokens, koala?: string | undefined): CliConfig => ({
+export const configFromTokens = (rootUrl: string, tokens: CliTokens, kept: { koalaId?: string | undefined; koala?: string | undefined } = {}): CliConfig => ({
   rootUrl,
   accessToken: tokens.accessToken,
   idToken: tokens.idToken,
   refreshToken: tokens.refreshToken,
   expiresAtMs: tokens.expiresAtMs,
-  ...(koala ? { koala } : {}),
+  ...(kept.koalaId ? { koalaId: kept.koalaId } : {}),
+  ...(kept.koala ? { koala: kept.koala } : {}),
 });

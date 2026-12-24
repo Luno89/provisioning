@@ -12,7 +12,7 @@ import { generateIdentityKey, identityKeysFrom, publicKeyPem, trustedKeys, type 
 import type { RootProvider } from '../services/RootProvider.js';
 import type { InstanceReach } from '../services/InstanceReach.js';
 import { RootSignIn } from '../services/RootSignIn.js';
-import { RunBearers } from '../services/RunBearers.js';
+import { runBearersFor } from '../wiring/sign-in.js';
 import { InstanceService } from '../services/InstanceService.js';
 import { signInRouter } from '../routes/sign-in.js';
 import { IdentityService } from '../services/IdentityService.js';
@@ -102,8 +102,7 @@ export async function servedThroughRoot(options: ThroughRootOptions): Promise<Th
     };
   };
   const { sessions, signIn } = koalaProcess();
-  const bearers = new RunBearers({ tokens: signIn, grantOfRun: (runId) => instanceDb.engine.getRunGrantOfRun(runId), accounts: instanceDb.accounts, claims: { role: 'instance', instanceOwnerId: ownerId } });
-  const instanceAuth = createAuth({ db: instanceDb, publicUrl: instance.url, role: 'instance', open: openRoutesOf('instance'), instanceOwnerId: ownerId, throughRoot: { sessions, signIn }, bearer: (token) => bearers.signIn(token) });
+  const instanceAuth = createAuth({ db: instanceDb, publicUrl: instance.url, role: 'instance', open: openRoutesOf('instance'), instanceOwnerId: ownerId, throughRoot: { sessions, signIn }, bearer: runBearersFor(signIn, instanceDb, { role: 'instance', instanceOwnerId: ownerId }) });
   const identity = new IdentityService({ role: 'instance', trusted: trustedKeys([publicKeyPem(rootSigning.publicKey)]), instance: { id: instanceId, ownerId, rootUrl: root.url } }, instanceDb);
   instance.app.use('/api', instanceAuth.requireAuth);
   const confirmations = new AuthService(instanceDb, { codeKey: DATA_KEY, ...(options.now ? { now: options.now } : {}) });

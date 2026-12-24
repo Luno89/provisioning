@@ -39,6 +39,9 @@ export const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token'
 export const RUN_SCOPE = 'koala:run';
 export const RUN_TOKEN_SECONDS = 5 * 60;
 export const MACHINE_TOKEN_SECONDS = 5 * 60;
+export const CLI_TOKEN_SCOPE = 'koala:cli';
+export const CLI_TOKEN_SECONDS = 5 * 60;
+export const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
 export const ACCESS_JWT_TYP = 'at+jwt';
 export const REGISTRATION_POLICY = 'koala-instance';
 export const runResourceOf = (clientId: string): string => `urn:koala:instance:${clientId}`;
@@ -150,7 +153,7 @@ export const cliMetadata = (): Record<string, unknown> => ({
   client_name: CLI_NAME,
   application_type: 'native',
   redirect_uris: [CLI_REDIRECT],
-  grant_types: ['authorization_code', 'refresh_token', DEVICE_GRANT],
+  grant_types: ['authorization_code', 'refresh_token', DEVICE_GRANT, TOKEN_EXCHANGE],
   response_types: ['code'],
   scope: SIGN_IN_SCOPES.join(' '),
   token_endpoint_auth_method: 'none',

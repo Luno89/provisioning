@@ -11,6 +11,7 @@ import { InstanceUpdates } from './InstanceUpdates.js';
 import { appSignInThroughRoot, cookieOf, machinesThroughRoot, remember, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
 import { CliClient } from '@koala/engine-core/cli-client';
 import { login } from '@koala/cli/login';
+import { claimsFor, runResourceOf } from '../lib/oidc.js';
 import { decodeJwt } from 'jose';
 
 const freshInstanceDb = await emptiedEachTime();
@@ -155,5 +156,60 @@ describe('the Koala CLI as a public client of root', () => {
     const claims = decodeJwt(tokens.idToken) as Record<string, unknown>;
     expect(claims.sub).toBe('u1');
     expect(claims.email).toBe('u1@example.com');
+  });
+});
+
+describe('the Koala token the CLI takes from root for the person it acts for', () => {
+  // Sign the CLI in as the person and hand back its root tokens; the id token is
+  // what the CLI trades for a five-minute token to one of the person's Koalas.
+  const cliTokensAs = async (person: string) => {
+    const { rootJar } = await world.signInAs(person);
+    const openBrowser = async (page: string): Promise<void> => {
+      let next = new URL(page);
+      while (!next.searchParams.has('code')) {
+        const answer = await fetch(next, { redirect: 'manual', headers: { cookie: cookieOf(rootJar) } });
+        remember(rootJar, answer);
+        const location = answer.headers.get('location');
+        if (!location) return;
+        next = new URL(location, next);
+      }
+      await fetch(next, { redirect: 'manual' });
+    };
+    return login({ rootUrl: world.root.url, openBrowser });
+  };
+  const asBearer = (token: string) => fetch(`${world.instance.url}/api/whoami`, { headers: { authorization: `Bearer ${token}` } });
+  const joined = async (person: string, project: string) => {
+    await world.rootDb.accounts.saveInvite({ id: `i-${person}-${project}`, codeHash: `h-${person}-${project}`, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: `${person}@example.com`, project: { instanceId: 'inst-u1', projectId: project, name: project, role: 'collaborator' } });
+    expect(await world.rootDb.accounts.joinByInvite(`h-${person}-${project}`, person, '2026-12-18T01:00:00.000Z')).toBe(true);
+  };
+
+  it('lets the owner take a five-minute token to their own Koala and talk to it as themselves', async () => {
+    await world.signIn.register();
+    const tokens = await cliTokensAs('u1');
+    const { accessToken } = await new CliClient({ rootUrl: world.root.url }).koalaToken(tokens.idToken, 'inst-u1');
+    const payload = decodeJwt(accessToken) as Record<string, unknown>;
+    expect(payload.sub).toBe('u1');
+    expect(payload.aud).toContain(runResourceOf('inst-u1'));
+    expect(String(payload.scope).split(/\s+/)).toContain('koala:cli');
+    const me = await asBearer(accessToken);
+    expect(me.status).toBe(200);
+    expect(await me.json()).toMatchObject({ id: 'u1', claims: claimsFor({ id: 'u1' }, { kind: 'instance', owner: 'u1' }) });
+  });
+
+  it('lets a collaborator take a token to a Koala shared with them, with their own claims and none of the owner\'s', async () => {
+    await world.signIn.register();
+    await joined('u2', 'p1');
+    const tokens = await cliTokensAs('u2');
+    const { accessToken } = await new CliClient({ rootUrl: world.root.url }).koalaToken(tokens.idToken, 'inst-u1');
+    const me = await asBearer(accessToken);
+    expect(me.status).toBe(200);
+    expect(await me.json()).toMatchObject({ id: 'u2', claims: claimsFor({ id: 'u2' }, { kind: 'instance', owner: 'u1' }, { projects: [{ project: 'p1' }], apps: [] }) });
+  });
+
+  it('refuses a Koala nobody shared, saying whose it is, and issues no token to it', async () => {
+    await world.signIn.register();
+    const tokens = await cliTokensAs('u2');
+    await expect(new CliClient({ rootUrl: world.root.url }).koalaToken(tokens.idToken, 'inst-u1'))
+      .rejects.toThrow(/is not shared with the person the CLI acts for/);
   });
 });

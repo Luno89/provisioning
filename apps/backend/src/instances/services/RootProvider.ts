@@ -2,11 +2,11 @@ import crypto from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
 import Provider, { errors, type Adapter, type AdapterPayload, type ClientMetadata, type Configuration, type InteractionResults, type KoaContextWithOIDC, type ResourceServer } from 'oidc-provider';
 import { machinesKoalaOf } from '../lib/instances.js';
-import { decodeProtectedHeader, SignJWT } from 'jose';
-import { appRoleOf, decryptValue, encryptValue, formActionAlso, reopening, shareKept, type AccessRevoked, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
+import { decodeProtectedHeader, SignJWT, jwtVerify, type JWTPayload } from 'jose';
+import { appRoleOf, decryptValue, encryptValue, formActionAlso, reopening, shareKept, type AccessRevoked, type Claim, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
-  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, cliMetadata, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
+  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLI_CLIENT, CLI_TOKEN_SCOPE, CLI_TOKEN_SECONDS, CLAIMS_SECONDS, clientAt, cliMetadata, clientMetadata, claimsFor, ID_TOKEN_TYPE, instanceClient, INTERACTION_PATH, INSTANCE_OF_ANOTHER, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
   logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppLogoutWaiting, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
   appsOnKoala, machineClientMetadata, metricsClientMetadata, NO_SHARES, projectAppShares, refusedClientOf, tokenRefusalLine, webSessionVouches, withOwnAppShares, type AppShareOn, type AppSignInClientUpdate, type ProjectShareOn, type SharesAt, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
@@ -136,6 +136,25 @@ export class RootProvider {
     return new this.provider.ResourceServer(resource, { audience: resource, scope: RUN_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: RUN_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } });
   }
 
+  private cliServer(resource: string): InstanceType<Provider['ResourceServer']> {
+    return new this.provider.ResourceServer(resource, { audience: resource, scope: CLI_TOKEN_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: CLI_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } });
+  }
+
+  // The CLI acts for a person (its signed-in subject) toward one of that person's
+  // Koalas. Root admits the person to the named Koala by owner or share, and says
+  // whose Koala it is and what would be needed when it does not.
+  private async cliAdmission(indicator: string, person: string): Promise<{ koalaId: string; claims: Claim[]; email: string } | string> {
+    const koalaId = indicator.startsWith(`urn:koala:instance:`) ? indicator.slice(`urn:koala:instance:`.length) : undefined;
+    if (!koalaId) return 'the CLI asks for a Koala by its address, urn:koala:instance:<the Koala>';
+    const instance = (await this.store.instances.getInstances()).find((candidate) => candidate.id === koalaId);
+    if (!instance) return 'root knows no Koala at that address';
+    const user = await this.store.accounts.getUserById(person);
+    if (!user || user.removal) return 'the person the CLI acts for is not on this root';
+    const shares = await this.sharesAt({ clientId: koalaId, koala_kind: 'instance' } as KoalaClient, person);
+    if (instance.ownerId !== person && shares.projects.length === 0 && shares.apps.length === 0) return `${INSTANCE_OF_ANOTHER}; it is ${instance.ownerId}'s Koala and it is not shared with the person the CLI acts for`;
+    return { koalaId, claims: claimsFor(user, { kind: 'instance', owner: instance.ownerId }, shares), email: user.email };
+  }
+
   async resourceServerInfo(indicator: string, client: unknown): Promise<ResourceServer> {
     const kind = kindOf(client);
     if (kind.kind === 'app-sso') {
@@ -151,6 +170,13 @@ export class RootProvider {
       const koala = kind.owner ? machinesKoalaOf(await this.store.instances.getInstances(kind.owner)) : undefined;
       if (!koala || indicator !== runResourceOf(koala.id)) throw new errors.InvalidTarget('a machine takes tokens only for its owner\'s Koala');
       return { audience: indicator, scope: kind.kind === 'machine' ? MACHINE_SCOPE : METRICS_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: MACHINE_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
+    }
+    if (kind.kind === 'cli') {
+      const person = Provider.ctx?.oidc?.account?.accountId;
+      if (typeof person !== 'string' || !person) throw new errors.InvalidTarget('root cannot tell who the CLI acts for on this request');
+      const admitted = await this.cliAdmission(indicator, person);
+      if (typeof admitted === 'string') throw new errors.InvalidTarget(admitted);
+      return { audience: indicator, scope: CLI_TOKEN_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: CLI_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
     }
     if (indicator !== runResourceOf((client as KoalaClient).clientId)) throw new errors.InvalidTarget('root serves no such resource');
     return { audience: indicator, scope: RUN_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: RUN_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
@@ -190,6 +216,7 @@ export class RootProvider {
     const client = ctx.oidc.client;
     if (!client) throw new errors.InvalidClient('the client could not be identified');
     const params = ctx.oidc.params as Record<string, unknown>;
+    if (kindOf(client).kind === 'cli') { await this.cliExchange(ctx, client, params); return; }
     if (params.subject_token_type !== OWNER_TOKEN_TYPE) throw new errors.CustomOIDCProviderError('invalid_request', `a run token is exchanged for ${OWNER_TOKEN_TYPE}`);
     const resource = runResourceOf(client.clientId);
     if (params.resource !== resource) throw new errors.CustomOIDCProviderError('invalid_target', 'a run token is only for the instance asking for it');
@@ -217,6 +244,42 @@ export class RootProvider {
     const rt = new this.provider.RefreshToken({ accountId, client, grantId, gty: 'token_exchange', resource, rotations: 0, scope: RUN_SCOPE });
     const refreshToken = await rt.save();
     ctx.body = { access_token: accessToken, issued_token_type: ACCESS_TOKEN_TYPE, token_type: 'Bearer', expires_in: at.expiration, refresh_token: refreshToken, scope: RUN_SCOPE };
+  }
+
+  // The CLI exchanges its own id token (the person's, signed by root) for a fresh
+  // five-minute token to one of that person's Koalas. Root checks the id token,
+  // admits the person to the named Koala, and stamps the token with the person's
+  // claims for that Koala. The Koala checks it the way it checks a machine's.
+  private async cliExchange(ctx: KoaContextWithOIDC, client: NonNullable<KoaContextWithOIDC['oidc']['client']>, params: Record<string, unknown>): Promise<void> {
+    const subjectToken = params.subject_token;
+    if (params.subject_token_type !== ID_TOKEN_TYPE || typeof subjectToken !== 'string' || !subjectToken) {
+      throw new errors.CustomOIDCProviderError('invalid_request', 'the CLI exchanges its own id token: name it as subject_token with the id token type');
+    }
+    let payload: JWTPayload;
+    try {
+      ({ payload } = await jwtVerify(subjectToken, this.settings.signing.publicKey, {
+        issuer: this.issuer,
+        audience: CLI_CLIENT,
+        algorithms: [SIGNING_ALG],
+        requiredClaims: ['sub'],
+      }));
+    } catch (err) {
+      throw new errors.CustomOIDCProviderError('invalid_grant', `the CLI's identity could not be checked: ${(err as Error).message}`);
+    }
+    const person = payload.sub;
+    if (typeof person !== 'string' || !person) throw new errors.CustomOIDCProviderError('invalid_grant', 'the id token the CLI exchanged names no person');
+    const resource = params.resource;
+    if (typeof resource !== 'string' || !resource) throw new errors.InvalidTarget('the CLI names the Koala it asks for as resource');
+    const admitted = await this.cliAdmission(resource, person);
+    if (typeof admitted === 'string') throw new errors.InvalidTarget(admitted);
+    const grant = new this.provider.Grant({ accountId: person, clientId: client.clientId });
+    grant.addResourceScope(resource, CLI_TOKEN_SCOPE);
+    const grantId = await grant.save();
+    await this.store.instances.oidcUpsert('KoalaCli', grantId, { grantId, accountId: person, clientId: client.clientId, koalaId: admitted.koalaId, claims: admitted.claims, email: admitted.email }, SESSION_SECONDS);
+    const at = new this.provider.AccessToken({ accountId: person, client, grantId, gty: 'token_exchange', scope: CLI_TOKEN_SCOPE });
+    at.resourceServer = this.cliServer(resource);
+    const accessToken = await at.save();
+    ctx.body = { access_token: accessToken, issued_token_type: ACCESS_TOKEN_TYPE, token_type: 'Bearer', expires_in: at.expiration, scope: CLI_TOKEN_SCOPE };
   }
 
   private async codeFor(client: RegisteringClient & { ownerId: string }): Promise<string> {
@@ -513,8 +576,10 @@ export class RootProvider {
         }
         if (token.kind !== 'AccessToken' || !token.grantId) return undefined;
         const run = await this.store.instances.oidcFind('KoalaRun', token.grantId);
-        if (!run) return undefined;
-        return { koala_run: run.runId, ...(run.space ? { koala_space: run.space } : {}), [KOALA_CLAIMS]: run.claims, act: { sub: run.clientId } };
+        if (run) return { koala_run: run.runId, ...(run.space ? { koala_space: run.space } : {}), [KOALA_CLAIMS]: run.claims, act: { sub: run.clientId } };
+        const cli = await this.store.instances.oidcFind('KoalaCli', token.grantId);
+        if (cli) return { [KOALA_CLAIMS]: cli.claims, koala_email: cli.email, act: { sub: cli.clientId } };
+        return undefined;
       },
       rotateRefreshToken: true,
       loadExistingGrant: async (ctx: KoaContextWithOIDC) => {

@@ -12,14 +12,15 @@ describe('the CLI sign-in store', () => {
     const env = { KOALA_CLI_CONFIG: path.join(dir, 'cli.json') } as NodeJS.ProcessEnv;
     try {
       expect(await loadCliConfig(env)).toBeUndefined();
-      await saveCliConfig(configFromTokens('https://root', tokens, 'koala-1'), env);
+      await saveCliConfig(configFromTokens('https://root', tokens, { koalaId: 'koala-1', koala: 'http://koala-1' }), env);
       expect(await loadCliConfig(env)).toEqual({
         rootUrl: 'https://root',
         accessToken: 'at',
         idToken: 'it',
         refreshToken: 'rt',
         expiresAtMs: 123,
-        koala: 'koala-1',
+        koalaId: 'koala-1',
+        koala: 'http://koala-1',
       });
       const mode = (await stat(cliConfigFile(env))).mode & 0o777;
       expect(mode & 0o077).toBe(0);

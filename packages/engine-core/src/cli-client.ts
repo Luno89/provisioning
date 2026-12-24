@@ -11,6 +11,14 @@ import { OIDC_PATH } from './root-client.js';
 export const CLI_CLIENT_ID = 'koala-cli';
 // The RFC 8628 device code grant, exactly as the koala-cli client is registered for it.
 const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
+// The token exchange grant (RFC 8693): the CLI trades its own id token for a fresh
+// five-minute token to one of the person's Koalas.
+const TOKEN_EXCHANGE_GRANT = 'urn:ietf:params:oauth:grant-type:token-exchange';
+// The id token the CLI presents as the exchange's subject token, exactly as root names it.
+const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
+// The resource the CLI names for a Koala: the Koala's own client, addressed the way
+// root addresses every instance's resource.
+export const koalaResourceOf = (koalaId: string): string => `urn:koala:instance:${koalaId}`;
 // A subset of the scopes root registered the koala-cli client with (the sign-in scopes):
 // openid for the id token, email and koala for the person's claims, offline_access for
 // the refresh token that keeps the CLI signed in.
@@ -251,6 +259,28 @@ export class CliClient {
       const body = await jsonBody(answer);
       throw tokenRefusal(answer.status, body);
     }
+  }
+
+  /**
+   * Ask root for a fresh five-minute token to one of the person's Koalas. The CLI
+   * trades its own id token (the person's, signed by root) for a token addressed to
+   * the named Koala; root admits the person by owner or share and refuses, saying
+   * whose Koala it is, when it would not let them in. `koalaId` is the Koala's own
+   * client, the one its address is served from.
+   */
+  async koalaToken(idToken: string, koalaId: string): Promise<{ accessToken: string; expiresAtMs: number }> {
+    const endpoints = await this.endpointsFor();
+    const answer = await this.reach(endpoints.token, {
+      method: 'POST',
+      headers: FORM_HEADERS,
+      body: form({ grant_type: TOKEN_EXCHANGE_GRANT, client_id: this.clientId, subject_token: idToken, subject_token_type: ID_TOKEN_TYPE, resource: koalaResourceOf(koalaId) }),
+    });
+    const body = await jsonBody(answer);
+    if (!answer.ok) throw tokenRefusal(answer.status, body);
+    const accessToken = body.access_token;
+    if (typeof accessToken !== 'string' || !accessToken) throw new CliClientError('root gave the CLI no token to the Koala');
+    const expiresIn = typeof body.expires_in === 'number' ? body.expires_in : 300;
+    return { accessToken, expiresAtMs: this.now() + expiresIn * 1000 };
   }
 
   private async tokensFrom(answer: Response): Promise<CliTokens> {

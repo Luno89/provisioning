@@ -1,4 +1,6 @@
 import crypto from 'crypto';
+import { decodeJwt } from 'jose';
+import { ignore } from '@koala/engine-core/failures';
 import type { AccessRevocations, Database, DependencyReporter, InstanceClient, LocalAgentDeviceMetadata, Off, PlatformKeys, RoleConfig, SecretKey } from '../../platform/index.js';
 import { ODOO_PROJECT_APP } from '../../releases/index.js';
 import { APP_APIS } from '../services/app-apis.js';
@@ -7,12 +9,13 @@ import { AppSignIn } from '../services/AppSignIn.js';
 import { EdgeRevocations } from '../services/EdgeRevocations.js';
 import { RootClient } from '../services/RootClient.js';
 import { rootIssuerOf } from '@koala/engine-core/root-client';
-import { publicJwkOf, ROOT_WEB_CLIENT } from '../lib/oidc.js';
+import { CLI_TOKEN_SCOPE, publicJwkOf, ROOT_WEB_CLIENT } from '../lib/oidc.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import { RootProvider, type MachineTokens } from '../services/RootProvider.js';
 import type { InstanceReach } from '../services/InstanceReach.js';
 import { RootSignIn, type RootSignInDeps } from '../services/RootSignIn.js';
 import { RunBearers } from '../services/RunBearers.js';
+import { CliBearers } from '../services/CliBearers.js';
 import type { BearerSignIn, ClaimSettings } from '../../platform/index.js';
 
 const currentOf = (key: PlatformKeys['session']): string => (typeof key === 'string' ? key : key.current);
@@ -88,9 +91,24 @@ export function rootSignInFor(deps: { role: RoleConfig; client: InstanceClient |
 
 export function runBearersFor(signIn: RootSignIn | undefined, db: Database, claims: ClaimSettings): ((token: string) => Promise<BearerSignIn>) | undefined {
   if (!signIn) return undefined;
-  const bearers = new RunBearers({ tokens: signIn, grantOfRun: (runId) => db.engine.getRunGrantOfRun(runId), accounts: db.accounts, claims });
-  return (token) => bearers.signIn(token);
+  const runs = new RunBearers({ tokens: signIn, grantOfRun: (runId) => db.engine.getRunGrantOfRun(runId), accounts: db.accounts, claims });
+  const cli = new CliBearers({ tokens: signIn, accounts: db.accounts, revocations: new EdgeRevocations(db) });
+  return (token) => (cliToken(token) ? cli.signIn(token) : runs.signIn(token));
 }
+
+// The bearer hook dispatches on the token itself: a Koala token the CLI took from
+// root carries the koala:cli scope, and everything else goes to the run bearers as
+// before. Reading the scope here is routing, not verification — each branch checks
+// the token against root's keys, its audience and the time for itself.
+const cliToken = (token: string): boolean => {
+  let scope: unknown;
+  try {
+    scope = (decodeJwt(token) as { scope?: unknown }).scope;
+  } catch (err) {
+    ignore('a bearer that decodes to no scope is not the CLI\'s, so it goes to the run bearers and is refused there')(err);
+  }
+  return typeof scope === 'string' && scope.split(/\s+/).includes(CLI_TOKEN_SCOPE);
+};
 
 export function rootTokenOf(signIn: Pick<RootSignIn, 'serviceToken'>): () => Promise<string>;
 export function rootTokenOf(signIn: Pick<RootSignIn, 'serviceToken'> | undefined): (() => Promise<string>) | undefined;
