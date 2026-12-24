@@ -86,6 +86,7 @@ cdktf.out/
 
 .DS_Store
 Thumbs.db
+apps/cli/dist/
 apps/frontend/dist/
 scripts/root-node/.root-node-key*
 

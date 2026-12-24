@@ -4,6 +4,8 @@
   "description": "A person's terminal client for their Koala: sign in, point at a Koala, and use it through the routes and permissions its shares allow.",
   "type": "module",
   "main": "src/index.ts",
+  "bin": { "koala": "./dist/koala.mjs" },
+  "files": ["dist/koala.mjs"],
   "exports": {
     "./login": { "types": "./src/login.ts", "default": "./src/login.ts" },
     "./cli-config": { "types": "./src/cli-config.ts", "default": "./src/cli-config.ts" },
@@ -12,6 +14,7 @@
   },
   "scripts": {
     "start": "tsx src/index.ts",
+    "build": "node scripts/bundle-cli.mjs",
     "test": "npm run test:unit && npm run test:integration",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration --maxWorkers=50%",
