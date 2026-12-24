@@ -72,6 +72,7 @@
     "yaml": "^2.9.0"
   },
   "devDependencies": {
+    "@koala/cli": "*",
     "@temporalio/testing": "^1.23.0",
     "@types/cors": "^2.8.19",
     "@types/express": "^5.0.0",

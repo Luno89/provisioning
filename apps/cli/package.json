@@ -1,0 +1,32 @@
+{
+  "name": "@koala/cli",
+  "version": "0.1.0",
+  "description": "A person's terminal client for their Koala: sign in, point at a Koala, and use it through the routes and permissions its shares allow.",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    "./login": { "types": "./src/login.ts", "default": "./src/login.ts" },
+    "./cli-config": { "types": "./src/cli-config.ts", "default": "./src/cli-config.ts" },
+    "./logout": { "types": "./src/logout.ts", "default": "./src/logout.ts" },
+    "./whoami": { "types": "./src/whoami.ts", "default": "./src/whoami.ts" }
+  },
+  "scripts": {
+    "start": "tsx src/index.ts",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration --maxWorkers=50%",
+    "lint": "eslint ."
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@koala/engine-core": "*",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0",
+    "vitest": "^4.1.12"
+  }
+}

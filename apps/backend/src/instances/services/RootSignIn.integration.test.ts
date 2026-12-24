@@ -10,6 +10,7 @@ import { InstanceWatchSetting } from './InstanceWatchSetting.js';
 import { InstanceUpdates } from './InstanceUpdates.js';
 import { appSignInThroughRoot, cookieOf, machinesThroughRoot, remember, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
 import { CliClient } from '@koala/engine-core/cli-client';
+import { login } from '@koala/cli/login';
 import { decodeJwt } from 'jose';
 
 const freshInstanceDb = await emptiedEachTime();
@@ -130,5 +131,29 @@ describe('the Koala CLI as a public client of root', () => {
     // Polling before the person confirms is a clean "not yet", not an error.
     await expect(client.pollDevice(request.deviceCode, { deadlineMs: Date.now() + 1_000, intervalMs: 100 }))
       .rejects.toMatchObject({ name: 'CliClientError' });
+  });
+
+  it('lets the login command sign a person in: it opens the browser, the loopback catches the code, and the tokens belong to the person', async () => {
+    const { rootJar } = await world.signInAs('u1');
+    // The browser the login command opens: follow root's redirects with the
+    // person's session until the redirect carries the code to the loopback the CLI
+    // bound, then load it so the CLI's server catches the code.
+    const openBrowser = async (url: string): Promise<void> => {
+      let next = new URL(url);
+      while (!next.searchParams.has('code')) {
+        const answer = await fetch(next, { redirect: 'manual', headers: { cookie: cookieOf(rootJar) } });
+        remember(rootJar, answer);
+        const location = answer.headers.get('location');
+        if (!location) return;
+        next = new URL(location, next);
+      }
+      await fetch(next, { redirect: 'manual' });
+    };
+    const tokens = await login({ rootUrl: world.root.url, openBrowser });
+    expect(tokens.accessToken).toBeTruthy();
+    expect(tokens.refreshToken).toBeTruthy();
+    const claims = decodeJwt(tokens.idToken) as Record<string, unknown>;
+    expect(claims.sub).toBe('u1');
+    expect(claims.email).toBe('u1@example.com');
   });
 });
