@@ -82,7 +82,6 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
 
   const DEFAULT_APP_REPOS: Record<string, { repo: string; tag: string }> = {
     wordpress: { repo: 'library/wordpress', tag: 'latest' },
-    nextcloud: { repo: 'library/nextcloud', tag: 'latest' },
     vllm: { repo: 'vllm/vllm-openai', tag: 'latest' },
     openwebui: { repo: 'ghcr.io/open-webui/open-webui', tag: 'main' },
     hermes: { repo: 'nousresearch/hermes-agent', tag: 'latest' },

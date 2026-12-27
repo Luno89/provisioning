@@ -7,7 +7,6 @@ import { signInBundleFrom } from "./lib/sign-in.js";
 import { OdooNativeApp } from "./constructs/odoo-native.js";
 import { WordPressApp } from "./constructs/wordpress.js";
 import { WordPressNativeApp } from "./constructs/wordpress-native.js";
-import { NextcloudApp } from "./constructs/nextcloud.js";
 import { NextcloudNativeApp } from "./constructs/nextcloud-native.js";
 import { PrometheusApp } from "./constructs/prometheus.js";
 import { TemporalApp } from "./constructs/temporal.js";
@@ -127,8 +126,8 @@ export class AppStack extends TerraformStack {
           namespace: deploymentName,
           ...nextcloudPasswords,
           ...(storageWeb ? { webStorage: storageWeb } : {}),
-          ...webImage,
-          ...dbImage,
+          ...(storageDb ? { dbStorage: storageDb } : {}),
+          ...(signIn ? { signIn } : {}),
           ...vpnProps,
         });
       } else if (appType === 'vllm') {
@@ -326,8 +325,6 @@ export class AppStack extends TerraformStack {
     } else {
       if (appType === 'wordpress') {
         new WordPressApp(this, "wordpress-app", webAndDbChart);
-      } else if (appType === 'nextcloud') {
-        new NextcloudApp(this, "nextcloud-app", { ...webAndDbChart, ...nextcloudPasswords });
       } else if (appType === 'prometheus') {
         new PrometheusApp(this, "prometheus-app", {
           namespace: deploymentName,

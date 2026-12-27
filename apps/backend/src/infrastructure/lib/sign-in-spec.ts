@@ -1,3 +1,5 @@
+import { NEXTCLOUD_OCC, NEXTCLOUD_PROVIDER, NEXTCLOUD_SIGN_IN_SET_UP } from './nextcloud-set-up.js';
+
 export type SignInValueKey =
   | 'KOALA_OIDC_ISSUER'
   | 'KOALA_OIDC_DISCOVERY_URL'
@@ -6,6 +8,7 @@ export type SignInValueKey =
   | 'KOALA_OIDC_SCOPES'
   | 'KOALA_OIDC_REDIRECT_URI'
   | 'KOALA_APP_URL'
+  | 'KOALA_APP_HOSTS'
   | 'KOALA_OWNER_SUB'
   | 'KOALA_OWNER_EMAIL'
   | 'KOALA_OWNER_NAME';
@@ -48,17 +51,23 @@ export interface AccountCommand {
 
 export interface BackChannelLogout {
   backChannelPath: string;
+  tokens?: AccountCommand | undefined;
 }
 
 export interface AppAccounts {
   endSessions: AccountCommand | BackChannelLogout | 'api' | 'edge';
   disable: AccountCommand | 'api' | 'none';
   admit: 'api' | 'at-sign-in';
-  removeForGood: 'api' | 'none';
+  removeForGood: AccountCommand | 'api' | 'none';
 }
 
-export const isAccountCommand = (step: AppAccounts['endSessions'] | AppAccounts['disable']): step is AccountCommand =>
+export const isAccountCommand = (step: AppAccounts['endSessions'] | AppAccounts['disable'] | AppAccounts['removeForGood']): step is AccountCommand =>
   typeof step === 'object' && 'command' in step;
+
+export const sessionCommandOf = (endSessions: AppAccounts['endSessions']): AccountCommand | undefined => {
+  if (isAccountCommand(endSessions)) return endSessions;
+  return typeof endSessions === 'object' ? endSessions.tokens : undefined;
+};
 
 export const reachesAppApi = (signIn: { delivery: readonly Delivery[]; accounts?: AppAccounts | undefined }): boolean =>
   signIn.delivery.some((step) => step.kind === 'api')
@@ -128,6 +137,7 @@ const SECRET_KEYS: ReadonlySet<SignInValueKey> = new Set([
   'KOALA_OIDC_SCOPES',
   'KOALA_OIDC_REDIRECT_URI',
   'KOALA_APP_URL',
+  'KOALA_APP_HOSTS',
   'KOALA_OWNER_SUB',
   'KOALA_OWNER_EMAIL',
   'KOALA_OWNER_NAME',
@@ -320,6 +330,41 @@ const IMMICH_SIGN_IN: AppSignIn = {
   addressInConfig: false,
 };
 
+const NEXTCLOUD_SIGN_IN: AppSignIn = {
+  method: 'oidc',
+  oidc: {
+    redirectPaths: ['/apps/user_oidc/code'],
+    pkce: 'S256',
+    tokenAuth: 'client_secret_post',
+    scopes: ['openid', 'email', 'profile'],
+  },
+  delivery: [
+    {
+      kind: 'env',
+      map: {
+        KOALA_OIDC_ISSUER: 'KOALA_OIDC_ISSUER',
+        KOALA_OIDC_DISCOVERY_URL: 'KOALA_OIDC_DISCOVERY_URL',
+        KOALA_OIDC_CLIENT_ID: 'KOALA_OIDC_CLIENT_ID',
+        KOALA_OIDC_CLIENT_SECRET: 'KOALA_OIDC_CLIENT_SECRET',
+        KOALA_APP_URL: 'KOALA_APP_URL',
+        KOALA_APP_HOSTS: 'KOALA_APP_HOSTS',
+      },
+    },
+    { kind: 'exec', container: 'nextcloud', command: ['sh', '-c', NEXTCLOUD_SIGN_IN_SET_UP] },
+  ],
+  appRoles: { claim: 'groups', normal: 'user', admin: 'admin', values: { user: [], admin: ['admin'] } },
+  accounts: {
+    endSessions: {
+      backChannelPath: `/index.php/apps/user_oidc/backchannel-logout/${NEXTCLOUD_PROVIDER}`,
+      tokens: { container: 'nextcloud', command: [...NEXTCLOUD_OCC, 'user:auth-tokens:delete', '--last-used-before=9999-12-31'] },
+    },
+    disable: 'none',
+    admit: 'at-sign-in',
+    removeForGood: { container: 'nextcloud', command: [...NEXTCLOUD_OCC, 'user:delete'] },
+  },
+  addressInConfig: true,
+};
+
 const OWN_LOGIN_TODO = (app: string): AppSignIn => ({
   method: 'own-login',
   why: `${app} keeps its own login behind Koala's edge check until its OIDC adapter lands.`,
@@ -334,7 +379,7 @@ export const BUILT_IN_APP_SIGN_IN: Readonly<Record<string, AppSignIn>> = {
   odoo: ODOO_SIGN_IN,
   'odoo-project': ODOO_SIGN_IN,
   wordpress: OWN_LOGIN_TODO('WordPress'),
-  nextcloud: OWN_LOGIN_TODO('Nextcloud'),
+  nextcloud: NEXTCLOUD_SIGN_IN,
   openwebui: OWN_LOGIN_TODO('Open WebUI'),
   immich: IMMICH_SIGN_IN,
   audiobookshelf: AUDIOBOOKSHELF_SIGN_IN,
@@ -407,7 +452,7 @@ export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean
     for (const step of signIn.delivery) {
       if (step.kind === 'exec') problems.push('custom app specs cannot run exec sign-in steps');
     }
-    if (signIn.accounts && (isAccountCommand(signIn.accounts.endSessions) || isAccountCommand(signIn.accounts.disable))) {
+    if (signIn.accounts && (sessionCommandOf(signIn.accounts.endSessions) || isAccountCommand(signIn.accounts.disable) || isAccountCommand(signIn.accounts.removeForGood))) {
       problems.push('custom app specs cannot run commands to end sessions or disable accounts');
     }
     if (reachesAppApi(signIn) || signIn.api) problems.push('custom app specs cannot reach an app through its own API');

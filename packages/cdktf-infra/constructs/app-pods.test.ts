@@ -9,7 +9,6 @@ import { ImmichNativeApp } from "./immich-native.js";
 import { JellyfinNativeApp } from "./jellyfin-native.js";
 import { KavitaNativeApp } from "./kavita-native.js";
 import { NavidromeNativeApp } from "./navidrome-native.js";
-import { NextcloudApp } from "./nextcloud.js";
 import { NextcloudNativeApp } from "./nextcloud-native.js";
 import { OdooNativeApp } from "./odoo-native.js";
 import { OpenWebUiApp } from "./open-webui.js";
@@ -97,7 +96,6 @@ const apps: [string, (scope: Construct) => unknown][] = [
   ];
 
 const helmApps: [string, (scope: Construct) => unknown][] = [
-  ["Nextcloud through its chart", (scope) => new NextcloudApp(scope, "app", {})],
   ["WordPress through its chart", (scope) => new WordPressApp(scope, "app", {})],
 ];
 

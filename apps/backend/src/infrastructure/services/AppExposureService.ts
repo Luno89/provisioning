@@ -10,6 +10,7 @@ import {
 import { namespaceOf } from '../lib/app-namespace.js';
 import type { Reach } from '../lib/cluster-places.js';
 import { assertUpstreamTarget } from '../lib/upstream-target.js';
+import { nextcloudBeforeRoot } from '../lib/nextcloud-before-root.js';
 import { EXPOSED, EXPOSED_PREVIEW, ROUTE_BEFORE, WEB_MARKER, exposedIngress, markerFromRouteBefore, webServiceOf, type WebService } from '../lib/exposed-ingress.js';
 import { nextcloudTrusts, wordpressMoved } from '../lib/told-address.js';
 import { builtInSignInOf } from '../lib/sign-in-spec.js';
@@ -290,6 +291,16 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     }
   }
 
+  private async leftAsItIs(dep: DeploymentMetadata): Promise<string | undefined> {
+    const { access } = this.clusters;
+    try {
+      return await nextcloudBeforeRoot(async (args) => access.kubectl(await access.reach(dep.clusterId), args), { name: dep.name, namespace: namespaceOf(dep), appType: dep.appType });
+    } catch (err) {
+      if (err instanceof ClusterUnreachable) return undefined;
+      throw err;
+    }
+  }
+
   private async routeOnlyWhatIsLeft(dep: DeploymentMetadata): Promise<void> {
     try {
       const reach = await this.clusters.access.reach(dep.clusterId);
@@ -323,6 +334,12 @@ export class AppExposureService extends BaseService<AppExposureDb> {
       await this.db.infrastructure.saveDeployment({ ...dep, signInStatus: 'failed', signInReason: NO_SIGN_IN_HERE });
       return;
     }
+    const refused = await this.leftAsItIs(dep);
+    if (refused) {
+      await this.db.infrastructure.saveDeployment({ ...dep, signInStatus: 'failed', signInReason: refused });
+      tellDeploymentChanged(this.io, dep.ownerId);
+      return;
+    }
     const result = await signIn.syncHosts(dep.id);
     if (result.needsConfigSync && this.onSignInChanged) {
       await this.onSignInChanged(dep.id);
@@ -338,6 +355,8 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     if (!signIn) throw Object.assign(new Error(NO_SIGN_IN_HERE), { status: 503 });
     const following = this.onSignInChanged;
     if (!following) throw new Error('this Koala cannot start an app\'s sign-in setup before it has finished starting');
+    const refused = await this.leftAsItIs(dep);
+    if (refused) throw Object.assign(new Error(refused), { status: 409 });
     await this.db.infrastructure.saveDeployment({ ...dep, signInStatus: 'running', signInReason: '' });
     tellDeploymentChanged(this.io, dep.ownerId);
     try {

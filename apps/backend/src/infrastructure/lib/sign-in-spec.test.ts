@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { USER_OIDC_IN_IMAGE } from 'cdktf-infra/nextcloud-images';
 import { BUILT_IN_SPECS, CONSTRUCT_BACKED_TYPES } from './app-spec.js';
 import {
   appRoleClaims, appRolesOf, backChannelPathOf, BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
@@ -13,6 +14,7 @@ const VALUES: SignInValues = {
   KOALA_OIDC_SCOPES: 'openid profile email',
   KOALA_OIDC_REDIRECT_URI: 'https://shop.me.example/auth_oauth/signin',
   KOALA_APP_URL: 'https://shop.me.example',
+  KOALA_APP_HOSTS: 'https://shop.me.example http://shop.localhost:8000',
   KOALA_OWNER_SUB: 'owner-1',
   KOALA_OWNER_EMAIL: 'owner@example.com',
   KOALA_OWNER_NAME: 'Owner',
@@ -106,6 +108,62 @@ describe('built-in app sign-in descriptions', () => {
     expect(backChannelPathOf(BUILT_IN_APP_SIGN_IN.immich)).toBe('/api/oauth/backchannel-logout');
     expect(appRoleClaims('immich', 'admin')).toEqual({ immich_role: 'admin' });
     expect(appRoleClaims('immich', 'user')).toEqual({ immich_role: 'user' });
+  });
+
+  it('has Nextcloud sign people in through root by its pinned user_oidc app, set up by occ in its own container with the client\'s secret read from the pod by reference', () => {
+    const cloud = BUILT_IN_APP_SIGN_IN.nextcloud as Extract<AppSignIn, { method: 'oidc' }>;
+    expect(cloud).toMatchObject({
+      method: 'oidc',
+      oidc: { redirectPaths: ['/apps/user_oidc/code'], pkce: 'S256', tokenAuth: 'client_secret_post', scopes: ['openid', 'email', 'profile'] },
+      addressInConfig: true,
+    });
+    const [env, setUp, ...rest] = cloud.delivery;
+    expect(rest).toEqual([]);
+    expect(env).toMatchObject({ kind: 'env', map: { KOALA_OIDC_CLIENT_SECRET: 'KOALA_OIDC_CLIENT_SECRET' } });
+    expect(setUp).toMatchObject({ kind: 'exec', container: 'nextcloud' });
+    const script = setUp?.kind === 'exec' ? setUp.command.join(' ') : '';
+    expect(script).toContain(USER_OIDC_IN_IMAGE);
+    expect(script).not.toMatch(/curl|wget|github|https?:\/\/[a-z]/);
+    expect(script).toContain('--clientsecret-env=KOALA_OIDC_CLIENT_SECRET');
+    expect(script).not.toContain(VALUES.KOALA_OIDC_CLIENT_SECRET);
+    const bundle = renderSignInBundle('nextcloud', cloud, VALUES);
+    expect(JSON.stringify(bundle.afterReady)).not.toContain(VALUES.KOALA_OIDC_CLIENT_SECRET);
+    expect(bundle.env).toContainEqual({ name: 'KOALA_OIDC_CLIENT_SECRET', secretKey: 'KOALA_OIDC_CLIENT_SECRET' });
+    expect(bundle.env).toContainEqual({ name: 'KOALA_APP_HOSTS', secretKey: 'KOALA_APP_HOSTS' });
+    expect(bundle.secretData.KOALA_APP_HOSTS).toBe(VALUES.KOALA_APP_HOSTS);
+  });
+
+  it('makes a Nextcloud admin of whoever holds its admin role, by the groups claim user_oidc reads at every sign-in, and an ordinary user of the rest', () => {
+    expect(appRoleClaims('nextcloud', 'admin')).toEqual({ groups: ['admin'] });
+    expect(appRoleClaims('nextcloud', 'user')).toEqual({ groups: [] });
+    expect(appRolesOf('nextcloud')).toMatchObject({ normal: 'user', admin: 'admin' });
+  });
+
+  it('has Nextcloud end sessions by root\'s back-channel logout and app passwords by occ, keep a removed person\'s account, and delete it by occ only when they are removed for good', () => {
+    const cloud = BUILT_IN_APP_SIGN_IN.nextcloud as Extract<AppSignIn, { method: 'oidc' }>;
+    expect(backChannelPathOf(cloud)).toBe('/index.php/apps/user_oidc/backchannel-logout/koala');
+    const occ = ['runuser', '-u', 'www-data', '--', 'php', '/var/www/html/occ'];
+    expect(cloud.accounts).toEqual({
+      endSessions: {
+        backChannelPath: '/index.php/apps/user_oidc/backchannel-logout/koala',
+        tokens: { container: 'nextcloud', command: [...occ, 'user:auth-tokens:delete', '--last-used-before=9999-12-31'] },
+      },
+      disable: 'none',
+      admit: 'at-sign-in',
+      removeForGood: { container: 'nextcloud', command: [...occ, 'user:delete'] },
+    });
+  });
+
+  it('refuses a custom spec that would run a command for an app\'s tokens or to delete an account', () => {
+    const { accounts: _accounts, ...odoo } = BUILT_IN_APP_SIGN_IN.odoo as Extract<AppSignIn, { method: 'oidc' }>;
+    const custom: AppSignIn = {
+      ...odoo,
+      delivery: [{ kind: 'env', map: {} }],
+      accounts: { endSessions: { backChannelPath: '/logout', tokens: { container: 'app', command: ['forget'] } }, disable: 'none', admit: 'at-sign-in', removeForGood: { container: 'app', command: ['delete'] } },
+    };
+    expect(validateAppSignIn(custom, { builtIn: false })).toContain('custom app specs cannot run commands to end sessions or disable accounts');
+    expect(validateAppSignIn({ ...custom, accounts: { endSessions: 'edge', disable: 'none', admit: 'at-sign-in', removeForGood: { container: 'app', command: ['delete'] } } }, { builtIn: false }))
+      .toContain('custom app specs cannot run commands to end sessions or disable accounts');
   });
 
   it('keeps Odoo\'s accounts there when someone is removed for good, since Koala has no way yet to delete them', () => {

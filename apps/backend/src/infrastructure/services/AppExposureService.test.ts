@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import { NEXTCLOUD_IMAGE } from 'cdktf-infra/nextcloud-images';
 import type { ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
 import { MemoryInfrastructureStore } from '../testing/memory-store.js';
 import { ClusterUnreachable } from './ClusterAccess.js';
@@ -148,6 +149,49 @@ describe('setting an app\'s own sign-in up again', () => {
     const none = await setUp([app({ appType: 'odoo', ownerId: 'bo' })]);
     await expect(none.service.signInAgain('d1abcdef')).rejects.toMatchObject({ status: 503, message: 'this Koala holds no client of root, so it cannot sign anyone in to an app' });
     expect((await none.stored()).signInStatus).toBeUndefined();
+  });
+});
+
+describe('a Nextcloud deployed before Koala signed people in to it through root', () => {
+  const old = (over: Partial<DeploymentMetadata> = {}) => app({ appType: 'nextcloud', ownerId: 'bo', isExposedLocally: true, localExposureUrl: 'http://shop.localhost:8000', ...over });
+  const cloudOn = async (image: string, over: Partial<DeploymentMetadata> = {}) => {
+    const followed: string[] = [];
+    const world = await setUp([old(over)], {
+      signIn: { syncHosts: async (id) => { followed.push(`client ${id}`); return { synced: true, needsConfigSync: true }; } },
+      onSignInChanged: async (id) => { followed.push(`set up ${id}`); },
+    });
+    const answer = world.access.kubectl.getMockImplementation()!;
+    world.access.kubectl.mockImplementation(async (reach, args) => (args[1] === 'deployments'
+      ? JSON.stringify({ items: [{ spec: { template: { spec: { containers: [{ name: 'nextcloud', image }] } } } }] })
+      : answer(reach, args)));
+    return { ...world, followed };
+  };
+
+  it('keeps its address and keeps running as it is when Koala starts, its page saying why sign-in through Koala is not set up in it', async () => {
+    const { service, stored, files, followed } = await cloudOn('library/nextcloud:30.0-apache');
+    await service.syncExposedApps();
+    expect(followed).toEqual([]);
+    expect(files()).toEqual(['shop-d1abcd.local.caddy']);
+    expect(await stored()).toMatchObject({ status: 'running', signInStatus: 'failed', signInReason: expect.stringContaining('Koala leaves it and its files as they are') as unknown });
+  });
+
+  it('refuses to set its sign-in up again, changing nothing', async () => {
+    const { service, stored, followed } = await cloudOn('docker.io/bitnamilegacy/nextcloud:latest');
+    await expect(service.signInAgain('d1abcdef')).rejects.toMatchObject({ status: 409, message: expect.stringContaining('Koala leaves it and its files as they are') as unknown });
+    expect(followed).toEqual([]);
+    expect((await stored()).signInStatus).toBeUndefined();
+  });
+
+  it('is told from one on Koala\'s own image, whose sign-in follows its address', async () => {
+    const { service, followed } = await cloudOn(NEXTCLOUD_IMAGE);
+    await service.syncExposedApps();
+    expect(followed).toEqual(['client d1abcdef', 'set up d1abcdef']);
+  });
+
+  it('can lose its address while its machine is stopped, when what runs there cannot be read', async () => {
+    const { service, stored } = await cloudOn('library/nextcloud:30.0-apache', { clusterId: 'machine-off' });
+    await service.unexposeLocal('d1abcdef');
+    expect(await stored()).toMatchObject({ isExposedLocally: false });
   });
 });
 

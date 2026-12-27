@@ -1,22 +1,20 @@
 import { randomBytes } from "node:crypto";
 import { Construct, Namespace, appDeployment, mariadb, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { NEXTCLOUD_DATABASE, NEXTCLOUD_DATABASE_IMAGE, NEXTCLOUD_IMAGE, NEXTCLOUD_PORT, NEXTCLOUD_ROOT, nextcloudEnv } from "../lib/nextcloud-images.js";
+import { SignIn, type SignInBundle } from "../lib/sign-in.js";
 import { NATIVE_VOLUMES } from "../lib/volume-sizes.js";
 
 export interface NextcloudNativeConfig extends VpnConfig {
   readonly namespace?: string;
-  readonly webRepo?: string;
-  readonly webTag?: string;
-  readonly dbRepo?: string;
-  readonly dbTag?: string;
   readonly dbStorage?: string;
   readonly webStorage?: string;
   readonly serviceType?: string;
   readonly adminPassword?: string;
   readonly dbPassword?: string;
   readonly dbRootPassword?: string;
+  readonly signIn?: SignInBundle;
 }
 
-export const NEXTCLOUD_ADMIN = "admin";
 export const NEXTCLOUD_TRUSTED_HOST = "nextcloud";
 
 export class NextcloudNativeApp extends Construct {
@@ -24,8 +22,6 @@ export class NextcloudNativeApp extends Construct {
     super(scope, id);
 
     const namespaceName = config.namespace || "nextcloud-native";
-    const webImage = `${config.webRepo || "library/nextcloud"}:${config.webTag || "30.0-apache"}`;
-    const dbImage = `${config.dbRepo || "library/mariadb"}:${config.dbTag || "11.4"}`;
     const dbSize = config.dbStorage || NATIVE_VOLUMES.nextcloud.db.size;
     const webSize = config.webStorage || NATIVE_VOLUMES.nextcloud.web.size;
     const adminPassword = config.adminPassword || randomBytes(24).toString("hex");
@@ -64,45 +60,29 @@ export class NextcloudNativeApp extends Construct {
       },
     });
 
-    mariadb(this, { name: "nextcloud", id, namespace: ns.metadata.name, image: dbImage, claim: NATIVE_VOLUMES.nextcloud.db.claim, storage: dbSize, secretName: dbSecret.metadata.name });
+    mariadb(this, { name: NEXTCLOUD_DATABASE, id, namespace: ns.metadata.name, image: NEXTCLOUD_DATABASE_IMAGE, claim: NATIVE_VOLUMES.nextcloud.db.claim, storage: dbSize, secretName: dbSecret.metadata.name });
 
+    const fromSecret = (key: string) => ({ secretKeyRef: { name: dbSecret.metadata.name, key } });
+    const trusted = [NEXTCLOUD_TRUSTED_HOST, "localhost"];
     const podSpec: DeploymentSpecTemplateSpec = {
       container: [
         {
           name: "nextcloud",
-          image: webImage,
+          image: NEXTCLOUD_IMAGE,
           resources: { requests: { memory: "512Mi", cpu: "100m" } },
           env: [
-            { name: "MYSQL_HOST", value: "nextcloud-db-svc" },
-            { name: "MYSQL_USER", value: "nextcloud" },
-            {
-              name: "MYSQL_PASSWORD",
-              valueFrom: {
-                secretKeyRef: {
-                  name: dbSecret.metadata.name,
-                  key: "mysql-password",
-                },
-              },
-            },
-            { name: "MYSQL_DATABASE", value: "nextcloud" },
-            { name: "NEXTCLOUD_ADMIN_USER", value: NEXTCLOUD_ADMIN },
-            {
-              name: "NEXTCLOUD_ADMIN_PASSWORD",
-              valueFrom: {
-                secretKeyRef: {
-                  name: dbSecret.metadata.name,
-                  key: "admin-password",
-                },
-              },
-            },
-            { name: "NEXTCLOUD_TRUSTED_DOMAINS", value: `${NEXTCLOUD_TRUSTED_HOST} localhost` },
+            ...Object.entries(nextcloudEnv(`${NEXTCLOUD_DATABASE}-db-svc`, trusted)).map(([name, value]) => ({ name, value })),
+            { name: "MYSQL_PASSWORD", valueFrom: fromSecret("mysql-password") },
+            { name: "NEXTCLOUD_ADMIN_PASSWORD", valueFrom: fromSecret("admin-password") },
           ],
-          port: [{ containerPort: 80 }],
-          volumeMount: [{ name: "web-data", mountPath: "/var/www/html" }],
+          port: [{ containerPort: NEXTCLOUD_PORT }],
+          volumeMount: [{ name: "web-data", mountPath: NEXTCLOUD_ROOT }],
         },
       ],
       volume: [{ name: "web-data", persistentVolumeClaim: { claimName: webPvc.metadata.name } }],
     };
+
+    SignIn.apply(this, ns.metadata.name, podSpec, config.signIn, "nextcloud");
 
     appDeployment(this, "web-deployment", { name: "nextcloud", namespace: ns.metadata.name, label: `nextcloud-web-${id}`, pod: podSpec, vpn: config });
 
@@ -114,14 +94,14 @@ export class NextcloudNativeApp extends Construct {
       spec: {
         type: serviceType,
         selector: { app: `nextcloud-web-${id}` },
-        port: [{ port: 80, targetPort: "80" }],
+        port: [{ port: NEXTCLOUD_PORT, targetPort: String(NEXTCLOUD_PORT) }],
       },
     });
 
     exposeApp(this, {
       namespace: ns,
       serviceName: "nextcloud",
-      servicePort: 80,
+      servicePort: NEXTCLOUD_PORT,
     });
   }
 }
