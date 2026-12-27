@@ -4,7 +4,7 @@ import { fieldChanges } from '../platform/lib/collection.js';
 import { keepWrittenDocuments, watchDeletes, watchDocument, watchWrites, type Watching } from '../platform/lib/change-streams.js';
 import { stampServed, type InstanceRecord } from './lib/instances.js';
 import type { InstanceRelease, Withdrawal } from './lib/instance-updates.js';
-import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from './lib/oidc.js';
+import { extendedPayload, keptRootSession,REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from './lib/oidc.js';
 import type { LogoutDelivery } from './lib/sign-in-state.js';
 import type { InstanceWatchRecord, Reach } from './lib/instance-watch.js';
 import type { DependencyCheck, DependencyFinding } from './lib/dependency-findings.js';
@@ -24,6 +24,7 @@ export interface InstancesStore extends AreaStore {
   oidcUpsert(model: string, id: string, payload: Record<string, unknown>, expiresIn?: number): Promise<void>;
   oidcFind(model: string, id: string): Promise<Record<string, unknown> | undefined>;
   oidcFindBy(model: string, field: 'uid' | 'userCode', value: string): Promise<Record<string, unknown> | undefined>;
+  oidcExtend(model: string, id: string, seconds: number): Promise<boolean>;
   oidcConsume(model: string, id: string): Promise<void>;
   oidcDestroy(model: string, id: string): Promise<void>;
   oidcTake(model: string, id: string): Promise<Record<string, unknown> | undefined>;
@@ -290,6 +291,15 @@ export class MongoInstancesStore implements InstancesStore {
 
   async oidcFindBy(model: string, field: 'uid' | 'userCode', value: string): Promise<Record<string, unknown> | undefined> {
     return asStored(await this.oidcArtifacts.findOne({ model, [field]: value }));
+  }
+
+  async oidcExtend(model: string, id: string, seconds: number): Promise<boolean> {
+    const _id = `${model}:${id}` as never;
+    const held = await this.oidcArtifacts.findOne({ _id });
+    const extended = extendedPayload(asStored(held), seconds, Date.now());
+    if (!extended) return false;
+    const { matchedCount } = await this.oidcArtifacts.updateOne({ _id, payload: held!.payload }, { $set: { payload: JSON.stringify(extended), expiresAt: new Date(Date.now() + seconds * 1000) } });
+    return matchedCount > 0;
   }
 
   async oidcConsume(model: string, id: string): Promise<void> {

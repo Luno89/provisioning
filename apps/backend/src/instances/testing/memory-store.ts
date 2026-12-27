@@ -2,7 +2,7 @@ import { asStored } from '../../platform/testing/as-stored.js';
 import { collectionIn, copied, type Collections } from '../../platform/testing/memory-records.js';
 import { stampServed, type InstanceRecord } from '../lib/instances.js';
 import type { InstanceRelease, Withdrawal } from '../lib/instance-updates.js';
-import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from '../lib/oidc.js';
+import { extendedPayload, keptRootSession,REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from '../lib/oidc.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceWatchRecord, Reach } from '../lib/instance-watch.js';
 import type { DependencyCheck, DependencyFinding } from '../lib/dependency-findings.js';
@@ -226,6 +226,14 @@ export class MemoryInstancesStore implements InstancesStore {
   async oidcFindBy(model: string, field: 'uid' | 'userCode', value: string): Promise<Record<string, unknown> | undefined> {
     const found = [...this.artifacts.values()].find((artifact) => artifact.model === model && artifact[field] === value);
     return found ? JSON.parse(found.payload) as Record<string, unknown> : undefined;
+  }
+
+  async oidcExtend(model: string, id: string, seconds: number): Promise<boolean> {
+    const found = this.artifacts.get(`${model}:${id}`);
+    const extended = extendedPayload(found && JSON.parse(found.payload) as Record<string, unknown>, seconds, Date.now());
+    if (!found || !extended) return false;
+    found.payload = JSON.stringify(extended);
+    return true;
   }
 
   async oidcConsume(model: string, id: string): Promise<void> {

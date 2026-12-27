@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import { mock } from 'vitest-mock-extended';
-import { encryptValue, reopening } from '../../platform/index.js';
+import { encryptValue, reopening, type BrowserPerson } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { serveInProcess } from '../testing/serve-in-process.js';
@@ -254,6 +254,70 @@ describe('an instance keeping its session with root', () => {
     const person = (await world.heldPerson(instanceJar))!;
     await world.rootDb.instances.oidcForgetAccount('u1');
     world.offset = 10 * 60 * 60 * 1000;
+    expect(await world.signIn.renew(person)).toBe('ended');
+  });
+});
+
+describe('a sign-in that is used', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const signedIn = async (): Promise<BrowserPerson> => {
+    await world.signIn.register();
+    const { instanceJar } = await world.signInAs('u1');
+    return (await world.heldPerson(instanceJar))!;
+  };
+  const daysPass = (days: number): void => { vi.setSystemTime(Date.now() + days * DAY); };
+  const renewed = async (person: BrowserPerson): Promise<BrowserPerson> => {
+    const fresh = await world.signIn.renew(person);
+    if (typeof fresh === 'string') throw new Error(`the sign-in was ${fresh}`);
+    return fresh;
+  };
+
+  it('lasts as long as it is used within every 14 days, however long ago it began, and ends after 14 days without use', async () => {
+    let person = await signedIn();
+    for (const _month of [1, 2, 3]) {
+      daysPass(10);
+      person = await renewed(person);
+    }
+    daysPass(15);
+    expect(await world.signIn.renew(person)).toBe('ended');
+  });
+
+  it('lasts for a run too, whose token still names the run after a month of work', async () => {
+    await signedIn();
+    let run = await world.signIn.runToken('run-1', 'u1');
+    for (const _time of [1, 2, 3]) {
+      daysPass(10);
+      run = await world.signIn.renewRunToken(run.refreshToken);
+    }
+    expect(await world.signIn.checkRunToken(run.accessToken)).toMatchObject({ personId: 'u1', runId: 'run-1' });
+  });
+
+  it('signed in again at root after 10 days, lasts 14 days from then', async () => {
+    await world.signIn.register();
+    const { rootJar } = await world.signInAs('u1');
+    daysPass(10);
+    const { instanceJar } = await world.signInAs('u1', undefined, rootJar);
+    const person = (await world.heldPerson(instanceJar))!;
+    daysPass(10);
+    expect(await world.signIn.renew(person)).toMatchObject({ sub: 'u1' });
+  });
+
+  it('does not come back when it is revoked just as its use would lengthen it', async () => {
+    const person = await signedIn();
+    daysPass(1);
+    const store = world.rootDb.instances;
+    const extend = store.oidcExtend.bind(store);
+    store.oidcExtend = async (...asked) => {
+      await store.oidcForgetAccount('u1');
+      return extend(...asked);
+    };
+    await world.signIn.renew(person);
+    expect(await store.oidcGrantsOf('u1')).toEqual([]);
+    store.oidcExtend = extend;
     expect(await world.signIn.renew(person)).toBe('ended');
   });
 });

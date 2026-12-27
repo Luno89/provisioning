@@ -360,6 +360,25 @@ export function instancesStoreContract(make: () => Promise<InstancesStore>): voi
       expect(await store.oidcFind('AuthorizationCode', 'never')).toBeUndefined();
     });
 
+    it('extends an artifact that is still good from now, keeping the rest of it, and never one that ran out or is gone', async () => {
+      const store = await make();
+      const now = Math.floor(Date.now() / 1000);
+      await store.oidcUpsert('Grant', 'g1', { accountId: 'p1', clientId: 'c1', exp: now + 60 }, 60);
+      await store.oidcUpsert('KoalaRun', 'g1', { grantId: 'g1', runId: 'run-1' }, 60);
+      await store.oidcUpsert('Grant', 'over', { accountId: 'p1', clientId: 'c1', exp: now - 1 }, 60);
+      expect(await store.oidcExtend('Grant', 'g1', 600)).toBe(true);
+      expect(await store.oidcExtend('KoalaRun', 'g1', 600)).toBe(true);
+      expect(await store.oidcExtend('Grant', 'over', 600)).toBe(false);
+      expect(await store.oidcExtend('Grant', 'never', 600)).toBe(false);
+      const extended = await store.oidcFind('Grant', 'g1');
+      expect(extended).toMatchObject({ accountId: 'p1', clientId: 'c1' });
+      expect(extended?.exp).toBeGreaterThanOrEqual(now + 600);
+      expect(await store.oidcFind('KoalaRun', 'g1')).toEqual({ grantId: 'g1', runId: 'run-1' });
+      expect(await store.oidcFind('Grant', 'over')).toMatchObject({ exp: now - 1 });
+      expect(await store.oidcFind('Grant', 'never')).toBeUndefined();
+      expect(await store.oidcGrantsOf('p1')).toHaveLength(2);
+    });
+
     it('revokes a grant with everything issued under it and nothing else', async () => {
       const store = await make();
       await store.oidcUpsert('Grant', 'g1', { accountId: 'p1', clientId: 'c1' });
