@@ -2,6 +2,7 @@ import http from 'node:http';
 import { mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, truncateSync, unlinkSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { modelSourceIn } from '@koala/engine-core/downloaded-models';
 import { afterEach, describe, expect, it } from 'vitest';
 import { nodeProcesses } from '../../platform/index.js';
 import { loopbackServers } from '../../platform/testing/loopback-server.js';
@@ -157,6 +158,26 @@ describe('the model download\'s script, keeping only whole files', () => {
     const again = await downloaded(endpoint, root);
     expect(again.stdout).toContain('already on this machine');
     expect(again.stdout).not.toContain('fetched');
+  });
+
+  it('writes down which model the folder holds, as its folder name cannot be turned back into one', async () => {
+    const root = cache();
+    expect((await downloaded(await huggingFace(whole), root)).code).toBe(0);
+    expect(modelSourceIn(readFileSync(join(root, 'acme-tiny.complete'), 'utf8'))).toEqual({ repo: 'acme/tiny' });
+
+    const variant = cache();
+    expect((await downloaded(await huggingFace(whole), variant, undefined, { REVISION: 'main', FILE: 'weights.bin' })).code).toBe(0);
+    expect(modelSourceIn(readFileSync(join(variant, 'acme-tiny.complete'), 'utf8'))).toEqual({ repo: 'acme/tiny', revision: 'main', file: 'weights.bin' });
+  });
+
+  it('writes it down for weights an earlier Koala kept without saying, when they are deployed again, with no internet', async () => {
+    const root = cache();
+    expect((await downloaded(await huggingFace(whole), root)).code).toBe(0);
+    truncateSync(join(root, 'acme-tiny.complete'), 0);
+    const again = await downloaded('http://127.0.0.1:9', root);
+    expect(again.code).toBe(0);
+    expect(again.stdout).toContain('already on this machine');
+    expect(modelSourceIn(readFileSync(join(root, 'acme-tiny.complete'), 'utf8'))).toEqual({ repo: 'acme/tiny' });
   });
 
   it('downloads every file at the commit its listing was read at, while main moves on', async () => {

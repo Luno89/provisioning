@@ -1,6 +1,5 @@
 export type { ProcedureSource } from './agent/procedure-source.js';
 
-// Events & Bus
 export {
   createEventBus,
   type EventBus,
@@ -9,7 +8,6 @@ export {
   type RunOutcome,
 } from './runtime/events.js';
 
-// Run State & Budget
 export {
   createRunState,
   applyModelResult,
@@ -22,7 +20,6 @@ export {
   type RunResult,
 } from './runtime/run.js';
 
-// Monitors
 export {
   createMonitorSet,
   overthinkMonitor,
@@ -35,7 +32,6 @@ export {
 } from './runtime/monitors.js';
 export type { ModelThinkingProfile } from './model/thinking-classifier.js';
 
-// Approval Gates
 export {
   allowAll,
   denyAll,
@@ -43,7 +39,6 @@ export {
   type ApprovalGate,
 } from './runtime/approval.js';
 
-// Agents & Personas
 export {
   resolveAgent,
   visibleAgents,
@@ -74,7 +69,6 @@ export {
   type GrantMap,
 } from './agent/grants.js';
 
-// Tool Catalogue & Contracts
 export {
   contractsFor,
   checkDefinition,
@@ -89,9 +83,6 @@ export {
 } from './tools/catalogue.js';
 export type { ToolContract } from '@koala/engine-core';
 
-// Builtin Step Handlers
-
-// Model Calling & Sampling
 export {
   callModel,
   ModelCallError,
@@ -108,7 +99,6 @@ export { resolveSampling } from './model/pack-sampling.js';
 export { getModelRateLimiterSnapshot, type ModelRateLimitBucketSnapshot } from './model/model-rate-limiter.js';
 export { sameCircle, circlingNudge, circlingNotice, silentNudge, silentNotice } from './model/circling.js';
 
-// Stream Parser
 export {
   createStreamParser,
   type StreamEvent,
@@ -116,7 +106,6 @@ export {
   type StreamParser,
 } from './runtime/stream.js';
 
-// Context & Environment Composition
 export {
   resolveToolSet,
   type ToolSetRequest,
@@ -179,10 +168,8 @@ export {
 } from './environment/dependencies.js';
 export type { ModelProvider } from './model/model-registry.js';
 
-// Builder Tool Schemas
 export { BUILDER_TOOLS } from './tools/builder-tools-catalogue.js';
 
-// Built-in Seeds
 export {
   SEEDED_AGENTS,
   SEEDED_GRANTS,

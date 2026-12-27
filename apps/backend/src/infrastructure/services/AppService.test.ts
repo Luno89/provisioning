@@ -13,6 +13,7 @@ const at = 'then';
 const cluster: ClusterMetadata = { id: 'c1', name: 'desk', machineId: 'desk', status: 'healthy', ownerId: 'bo' };
 const toldTo = (told: string[]): SocketServer => ({ to: (room: string) => ({ emit: (event: string) => { told.push(`${room} ${event}`); return true; } }) }) as unknown as SocketServer;
 const namespaceList = (names: string[]): string => JSON.stringify({ items: names.map((name) => ({ metadata: { name } })) });
+const claim = (name: string, namespace: string, size: string) => ({ kind: 'PersistentVolumeClaim', metadata: { name, namespace }, spec: { storageClassName: 'local-path', resources: { requests: { storage: size } } } });
 const app = (over: Partial<DeploymentMetadata> & Pick<DeploymentMetadata, 'id' | 'name'>): DeploymentMetadata => ({ clusterId: 'c1', strategy: 'helm', ownerId: 'bo', status: 'running', createdAt: at, ...over }) as DeploymentMetadata;
 
 function setup(namespaces: string[] = []) {
@@ -42,8 +43,11 @@ describe('listing apps', () => {
   it('reads each cluster once as it lists, never drops an app, and says plainly which ones it could not check and why', async () => {
     const { db, apps, access } = setup([]);
     access.kubectl.mockImplementation(async (cluster, args) => {
-      expect(args).toEqual(['get', 'namespaces', '-o', 'json']);
-      if (cluster === 'c1') return namespaceList(['wordpress', 'shop-1a2b3c']);
+      expect(args).toEqual(['get', 'namespaces,persistentvolumeclaims', '--all-namespaces', '-o', 'json']);
+      if (cluster === 'c1') return JSON.stringify({ items: [
+        { kind: 'Namespace', metadata: { name: 'wordpress' } }, { kind: 'Namespace', metadata: { name: 'shop-1a2b3c' } },
+        claim('gone-4d5e6f', 'shop-1a2b3c', '1Gi'), claim('odoo-pg-pvc', 'shop-1a2b3c', '30Gi'),
+      ] });
       throw new Error('machine-desk is stopped until something runs on it');
     });
     await db.infrastructure.saveDeploymentInfo(app({ id: 'wp', name: 'WordPress' }));
@@ -60,6 +64,7 @@ describe('listing apps', () => {
       ['gone', { checked: true, onCluster: false }],
       ['tabby', { checked: false, why: 'machine-desk is stopped until something runs on it' }],
     ]);
+    expect(listed.map((entry) => [entry.id, entry.held?.get('odoo-pg-pvc')?.size])).toEqual([['wp', undefined], ['shop', '30Gi'], ['gone', undefined], ['tabby', undefined]]);
     expect(access.kubectl).toHaveBeenCalledTimes(2);
     expect((await db.infrastructure.getDeployments()).map((entry) => entry.id)).toEqual(['wp', 'shop', 'gone', 'tabby', 'theirs']);
   });
@@ -113,6 +118,19 @@ describe('reading an app on its cluster', () => {
     await expect(apps.getHelmStatus('wp', 'bo')).rejects.toThrow('desk is stopped');
   });
 
+  it('reads the disks the app holds in its own namespace, each with its size, and says when the cluster could not be read', async () => {
+    const { db, access, apps } = setup();
+    const shop = app({ id: 'shop', name: 'Shop', namespace: 'shop-1a2b3c', appType: 'odoo' });
+    await db.infrastructure.saveDeploymentInfo(shop);
+    access.kubectl.mockResolvedValue(JSON.stringify({ items: [claim('odoo-pg-pvc', 'shop-1a2b3c', '30Gi')] }));
+    expect(await apps.disksOf(shop)).toEqual(new Map([['odoo-pg-pvc', { size: '30Gi', storageClass: 'local-path' }]]));
+    expect(access.kubectl).toHaveBeenCalledWith('c1', ['get', 'pvc', '-n', 'shop-1a2b3c', '-o', 'json']);
+    access.kubectl.mockResolvedValue(JSON.stringify({ items: [] }));
+    expect(await apps.disksOf(shop)).toEqual(new Map());
+    access.kubectl.mockRejectedValue(new Error('desk is stopped until something runs on it'));
+    await expect(apps.disksOf(shop)).rejects.toThrow('desk is stopped');
+  });
+
   it('will not guess an app\'s Helm release when no app type is recorded', async () => {
     const { db, apps } = setup();
     await db.infrastructure.saveDeploymentInfo(app({ id: 'x', name: 'Mystery' }));
@@ -123,19 +141,20 @@ describe('reading an app on its cluster', () => {
 describe('updating an Odoo app\'s modules', () => {
   const odoo = app({ id: 'd1', name: 'shop', appType: 'odoo', deploymentId: 'shop1a2b', namespace: 'shop-1a2b3c', webRepo: 'library/odoo', webTag: '18.0', dbRepo: 'library/postgres', dbTag: '16' });
 
-  it('builds the modules on the image the app records and applies them to the app\'s own stack', async () => {
-    const { db, infra, apps } = setup();
+  it('builds the modules on the image the app records and applies them to the app\'s own stack, its disk left at the size the machine holds', async () => {
+    const { db, infra, apps, access } = setup();
+    access.kubectl.mockResolvedValue(JSON.stringify({ items: [claim('odoo-pg-pvc', 'shop-1a2b3c', '30Gi')] }));
     const builder = mock<BuilderService>();
     builder.buildCustomImage.mockResolvedValue('registry/shop:mods');
     const updating = new AppService(db, infra, (apps as unknown as { clusters: ClusterService }).clusters, builder);
     const applied = new Promise<unknown[]>((settle) => { infra.deploy.mockImplementation(async (...args: unknown[]) => { settle(args); return { stdout: '', logFile: '' }; }); });
-    await db.infrastructure.saveDeploymentInfo(odoo);
+    await db.infrastructure.saveDeploymentInfo({ ...odoo, storage: { db: '10Gi' } });
     const told: string[] = [];
     await updating.updateModules('d1', ['sale'], 'bo', toldTo(told));
     expect(told).toContain('user:bo deployment-updated');
     const [stack, options] = await applied as [string, { env: Record<string, string> }];
     expect(stack).toBe('app-desk-shop1a2b');
-    expect(options.env).toMatchObject({ DEPLOYMENT_ID: 'shop1a2b', APP_TYPE: 'odoo', DB_IMAGE_TAG: '16' });
+    expect(options.env).toMatchObject({ DEPLOYMENT_ID: 'shop1a2b', APP_TYPE: 'odoo', DB_IMAGE_TAG: '16', STORAGE_DB: '30Gi' });
     expect(builder.buildCustomImage).toHaveBeenCalledWith('library/odoo:18.0', ['sale'], 'odoo', expect.anything());
   });
 

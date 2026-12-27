@@ -81,12 +81,6 @@ export function claimEvidence(tasks: readonly LeafTask[]): string {
     .join('\n');
 }
 
-/**
- * What a work run said for itself, as a claim can carry it.
- *
- * A leaf worked in one run — a paper written rather than a task list finished — has no task evidence,
- * so the run's own outputs are what the judge gets to weigh.
- */
 export function runEvidence(outputs: Readonly<Record<string, unknown>>, limit = 2000): string {
   const said = Object.entries(outputs)
     .filter(([name, value]) => name !== 'message' && typeof value === 'string' && value.trim())
@@ -96,13 +90,6 @@ export function runEvidence(outputs: Readonly<Record<string, unknown>>, limit = 
   return said.length > limit ? `${said.slice(0, limit)}…` : said;
 }
 
-/**
- * What a claim says for itself.
- *
- * The tasks' evidence, where a task actually reported something. Otherwise the run's own account: a
- * leaf worked in one run — a paper written rather than a task list finished — leaves its tasks
- * sitting at `accepted` with nothing to say, and a judge handed only that has nothing to weigh.
- */
 export function claimEvidenceFor(tasks: readonly LeafTask[], runSaid?: string | undefined): string {
   const fromTasks = claimEvidence(tasks);
   const reported = tasks.some((task) => task.status !== 'proposed' && Boolean(task.evidence?.trim()));
@@ -124,16 +111,7 @@ export interface LeafNeedingPlan {
 type PlannableLeaf = { id: string; title: string; body?: string | undefined; status: string; replans?: number | undefined; findings?: string | undefined; review?: { reason?: string | undefined } | undefined; claim?: { evidence: string } | undefined };
 type PlannableTask = LeafTask & { leafId?: string | undefined };
 
-/**
- * How many times a leaf may be replanned before it is left for the person.
- *
- * Unlimited unless the tree's type says otherwise: the bound that used to live here was arbitrary, and
- * it guarded nothing that is not already guarded — every replan is a proposal a person approves, and
- * every run has its own pass cap. What a type can want is either fewer (a paper that fails twice is
- * worth a person's eye) or none at all (fail the leaf and stop).
- */
 export interface ReplanPolicy {
-  /** absent means as many as it takes; 0 means never — a failed leaf stays failed for the person */
   attempts?: number | undefined;
 }
 
@@ -145,9 +123,6 @@ export function leavesNeedingPlan(
 ): LeafNeedingPlan[] {
   const needs: LeafNeedingPlan[] = [];
   for (const leaf of leaves) {
-    // Every leaf is engine-run; the `runner` field that used to gate this outlived the split it named,
-    // and nothing wrote it, so a failed leaf was never replanned and a leaf with no tasks never
-    // broken down. A leaf that already has a proposal waiting is the only one left out.
     if (openProposalLeafIds.has(leaf.id)) continue;
     const own = tasks.filter((task) => task.leafId === leaf.id);
 

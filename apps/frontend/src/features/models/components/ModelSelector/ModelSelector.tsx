@@ -83,7 +83,6 @@ export default function ModelSelector({
     }
   }, [open])
 
-  // Filtered & grouped models
   const { localDeployments, gatewayModels } = useMemo(() => {
     const q = search.trim().toLowerCase()
     const matches = (m: ModelProvider) => {
@@ -114,7 +113,6 @@ export default function ModelSelector({
     close()
   }
 
-  // Label to show on the closed trigger button
   const triggerLabel = useMemo(() => {
     if (!value) {
       if (showAccountDefault) {
@@ -181,7 +179,6 @@ export default function ModelSelector({
           role="listbox"
           className="absolute left-0 z-50 mt-1 max-h-96 w-80 sm:w-96 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950 shadow-2xl shadow-black/80 animate-in fade-in zoom-in-95 duration-100"
         >
-          {/* Search Header */}
           <div className="border-b border-slate-800 p-2.5">
             <div className="relative flex items-center">
               <Search size={14} className="absolute left-2.5 text-slate-500" />
@@ -196,9 +193,7 @@ export default function ModelSelector({
             </div>
           </div>
 
-          {/* List content */}
           <div className="max-h-72 overflow-y-auto p-1.5 space-y-2">
-            {/* Option: Account Default */}
             {showAccountDefault && (
               <div className="space-y-0.5">
                 <button
@@ -235,7 +230,6 @@ export default function ModelSelector({
 
             {machines && <MachineChoices selectedId={value} onSelect={(id) => handleSelect(id, undefined)} query={search} />}
 
-            {/* Local & Cluster Deployments */}
             {localDeployments.length > 0 && (
               <div>
                 <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400/90">
@@ -286,7 +280,6 @@ export default function ModelSelector({
               </div>
             )}
 
-            {/* Connected Gateways */}
             {gatewayModels.length > 0 && (
               <div>
                 <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-400/90">
@@ -329,7 +322,6 @@ export default function ModelSelector({
               </div>
             )}
 
-            {/* Empty States */}
             {models.length === 0 && machineOffered === 0 && modelsRead.data && !unread && !devicesUnread && (
               <p className="p-4 text-center text-xs text-amber-400">
                 No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.

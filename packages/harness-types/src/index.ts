@@ -1,4 +1,3 @@
-
 export type WorkspaceLanguage = 'node' | 'python' | 'go' | 'base';
 
 export type ModelKind = 'vllm' | 'tabbyapi' | 'radiance';
@@ -34,21 +33,12 @@ export interface AgentRequest {
   fromProfile?: string[];
   fromPersona?: string[];
   fromPack?: string[];
-  /**
-   * The pack this run was configured by, with its values copied in at the moment the run started.
-   * A pack id alone would be a lie the first time the pack is edited.
-   */
   ranAs?: {
     packId: string;
     slug: string;
     packUpdatedAt: string;
     sampling: SamplingConfig;
     budget: BudgetConfig;
-    /**
-     * The engine this run actually reached, and which layer named it. Without `source` an account
-     * default is indistinguishable from a pack that pinned the same endpoint, so flipping the
-     * default would silently re-attribute every past run — the §9 bug in a new place.
-     */
     endpoint?: { id: string; source: 'request' | 'pack' | 'global' | 'sole' };
   };
   loop?: { maxSteps: number; think: boolean; toolResultCap: number };
@@ -75,15 +65,7 @@ export interface Tunable {
   choicesFrom?: 'models';
   settableAt?: ('profile' | 'persona' | 'pack' | 'request')[];
   choices?: { value: string; label: string; note?: string }[];
-  /**
-   * Optional because a sampler knob has no default here any more — the pack says what it is set to,
-   * and this table only describes the knob. Present for the ones a pack does not carry.
-   */
   default?: unknown;
-  /**
-   * The pack field this knob sets, as a dotted path. This is what makes a knob editable: the pack
-   * editor and the Lab's axis picker write here, and a knob with no path is descriptive only.
-   */
   path?: string;
   promptId?: string;
   suggested?: unknown[];
@@ -105,10 +87,6 @@ export type ExperimentOverrides = Overrides & { language?: WorkspaceLanguage };
 
 export interface ExperimentVariant {
   label: string;
-  /**
-   * The pack this arm runs as. Required: an arm varies a pack now, not a bag of overrides layered
-   * under one. For an arm that changes a knob this is a derived pack (see `PersonaPack.derivedFrom`).
-   */
   packId: string;
 }
 
@@ -274,7 +252,6 @@ export interface PromotionProvenance {
 
 export interface ProfileVersion {
   id: string;
-  /** The pack this account was running as before the version that superseded it. */
   packId?: string;
   from?: PromotionProvenance;
   supersededAt: string;
@@ -282,7 +259,6 @@ export interface ProfileVersion {
 
 export interface HarnessProfile {
   ownerId: string;
-  /** Which pack this account runs as. The profile carries no values of its own any more. */
   packId?: string;
   from?: PromotionProvenance;
   history?: ProfileVersion[];
@@ -302,7 +278,6 @@ export interface PromotionStanding {
   medianTokens: number;
 }
 
-/** One pack value a promotion would overwrite, as a dotted path into the pack. */
 export interface PackChange {
   path: string;
   from: unknown;
@@ -355,13 +330,6 @@ export interface Persona {
   updatedAt: string;
 }
 
-
-/**
- * The sampler, stated per turn kind and per engine. Concrete values, not a diff: a pack that says
- * nothing used to still run at temperature 0.3 with a frequency penalty, decided in a module the
- * user cannot reach. `byEngine` is layered on top of the turn's values because a loop guard is a
- * property of the engine — TabbyAPI's DRY parameters mean nothing to an OpenAI endpoint.
- */
 export interface SamplingConfig {
   toolTurn: Record<string, number | string | boolean>;
   conversation: Record<string, number | string | boolean>;
@@ -369,63 +337,33 @@ export interface SamplingConfig {
 }
 
 export interface CompactionConfig {
-  /** Pressure threshold (0 to 1) to begin masking older tool observations. Default: 0.65 */
   softThreshold: number;
-  /** Pressure threshold (0 to 1) to collapse middle turns into a Continuity State Frame. Default: 0.78 */
   hardThreshold: number;
-  /** Pressure threshold (0 to 1) to trigger checkpoint reset. Default: 0.90 */
   criticalThreshold: number;
-  /** Number of recent turns preserved completely unmasked in active working memory. Default: 6 */
   liveTailTurns: number;
-  /** Number of head turns (system prompt + initial user prompt) strictly preserved. Default: 2 */
   preserveHeadTurns: number;
-  /** Maximum characters for raw tool execution output (dual-boundary clipped). Default: 30_000 */
   maxOutputChars: number;
-  /** Ratio of output characters allocated to the head snippet (rest to tail). Default: 0.20 */
   outputHeadRatio: number;
-  /** Maximum characters for memory context injection. Default: 6_000 */
   memoryChars: number;
-  /** Maximum branch messages kept in transcript. Default: 200 */
   maxBranchMessages: number;
-  /** Number of recent turns to retain reasoning/thinking traces. Default: 6 */
   reasoningKeptTurns: number;
-  /** Maximum characters for the primary task goal in the continuity state vector. Default: 1200 */
   goalChars?: number | undefined;
-  /** Maximum number of findings/discoveries extracted into the continuity state vector. Default: 8 */
   maxDiscoveries?: number | undefined;
-  /** Maximum characters per discovery summary in the continuity state vector. Default: 240 */
   discoveryChars?: number | undefined;
-  /** Payload byte threshold above which historical tool write calls are elided to receipts. Default: 400 */
   elidePayloadAboveBytes?: number | undefined;
 }
 
-/**
- * What one run may spend, and what it is shown. Concrete values, not a diff — a pack that said
- * nothing still ran to a 800-token reply cap, 8 rounds and a 60,000-character conversation budget,
- * all decided in modules no user can reach.
- *
- * The three groups are not interchangeable. `replyTokens` and `rounds` decide what the model
- * PRODUCES; `toolResultChars`, `conversationChars` and `handoff` decide what it is SHOWN; `record`
- * decides only what is written down afterwards and never reaches the model at all.
- */
 export interface BudgetConfig {
   replyTokens: {
-    /** A turn whose job is to call a tool. */
     tool: number;
-    /** A turn that is allowed to think first. */
     thinking: number;
-    /** A turn that writes files, which needs room for the file. */
     writingFiles: number;
-    /** A /plan turn. */
     plan: number;
-    /** The most any single turn may be given, whatever the caller asks for. */
     ceiling: number;
   };
-  /** Used when the endpoint does not report its own window. The endpoint wins when it does. */
   contextTokens: number;
   contextMargin: number;
   minReplyTokens: number;
-  /** Rounds of tool calling within one turn. */
   rounds: number;
   proposalsPerReply: number;
   toolResultChars: number;
@@ -438,7 +376,6 @@ export interface BudgetConfig {
     pacing?: { atRemaining: number; message: string }[];
   };
   handoff: {
-    /** Fraction of the context window at which a conversation is handed off rather than continued. */
     at: number;
     tail: number;
     reasoningKept: number;
@@ -456,49 +393,22 @@ export interface BudgetConfig {
     traceToolResult: number;
     traceToolArgs: number;
   };
-  /** Configurable progressive compaction, observation masking, and dual-boundary limits. */
   compaction?: CompactionConfig;
 }
 
-/**
- * Everything wrapped around a persona's own prompt, and the thresholds that reshape it.
- *
- * Sections are templates: `{{name}}` is filled at compose time. Only the escalated-role block and
- * the pressure notice take a value today, but the placeholders are what let a user rewrite a
- * section without losing the one piece the harness has to supply.
- *
- * A section set to an empty string is not emitted at all, which is how a pack turns one off.
- */
 export interface PromptConfig {
-  /**
-   * Fractions of the context window at which the prompt changes shape. `compactAt` drops usage
-   * guidance, `minimalAt` drops to one phrase per tool, `noticeAt` appends the notice. They are
-   * independent: the notice sits between the two tool thresholds and is meant to.
-   */
   pressure: { compactAt: number; minimalAt: number; noticeAt: number };
   sections: {
-    /** Exactly one of these three is emitted, in this order of precedence. */
     role: { admin: string; escalated: string; standard: string };
-    /** Emitted when the pack grants a secrets tool. */
     secrets: string;
-    /** The heading above the active tool list. */
     toolGuidance: string;
     services: { none: string; heading: string };
     memories: string;
     pressureNotice: string;
-    /** Injected by a planning turn, beside the persona's prompt. */
     toolDiscipline: string;
-    /**
-     * The planner's output contract — the shape a proposal must take. Optional because only a
-     * planning pack has one. This used to be `planSystemPrompt`, 48 lines of literal text in
-     * `lib/plan-mode.ts` that duplicated and partly contradicted the persona row beside it.
-     */
     planning?: string;
-    /** Output contract for ambient (mid-conversation, text-parsed) proposals — not `planning`'s tool-call contract. */
     ambientPlanning?: string;
-    /** System prompt for the secondary model call that extracts leaf proposals out of reply text. */
     extraction?: string;
-    /** Framing for the nudge sent when a proposed leaf has no persona assigned. */
     assignmentNudge?: string;
   };
 }
@@ -513,47 +423,18 @@ export interface PersonaPack {
   basedOn?: string;
   tools: string[];
   mcp?: string[];
-  /** Whether this pack does sandboxed work (a leaf can be assigned to it) vs. conversation-only (planner/judge/merger roles). No workspace of its own — the tree type supplies the environment. */
   canRunLeaf?: boolean;
-  /** Where this pack's product lands in the shared workspace, e.g. '/work/findings.md'. */
   output?: string;
-  /** Which deployment this pack's sampling/DRY values were tuned against. */
   tunedFor?: string;
   sampling: SamplingConfig;
   budget: BudgetConfig;
   prompt: PromptConfig;
-  /**
-   * Which engine this pack runs on. `endpointId` is a provider id from the owner's own list, so it
-   * is empty on a shipped pack — the platform ships no endpoints. Empty means the caller must name
-   * one; nothing named anywhere is an error rather than whichever endpoint was listed first.
-   */
-  /**
-   * `null` is how the editor clears it — `mergeValues` deep-merges, so omitting the key leaves
-   * the old endpoint in place and only an explicit null unsets it.
-   */
   model?: { endpointId?: string | null };
-  /**
-   * Set when this pack is one experiment arm's copy of another pack. Such a pack is scoped to its
-   * experiment and hidden from the user's pack list — an arm has to be a pack now that a variant
-   * varies a pack, and without this a five-arm experiment would leave five near-duplicates behind.
-   */
   derivedFrom?: { packId: string; experimentId: string; label: string };
 
-  /**
-   * The runaway-generation monitor's own tuning — how quick it is to interrupt a turn that has
-   * gone into a repetition loop or lost the thread. Was a per-request client override
-   * (`thoughtMonitorSensitivity`/`ngramRepeatThreshold`/`failurePredictionThreshold`); moved here
-   * because a pack is the only thing allowed to decide how a turn runs — a client-side slider
-   * overriding it per-turn was exactly the "independently configured" pattern this whole
-   * persona-pack architecture exists to remove. No UI to edit this yet (that's still open, same as
-   * several `sampling`/`budget` fields); absent means the defaults below.
-   */
   overthinking?: {
-    /** Default 'medium'. */
     sensitivity?: 'low' | 'medium' | 'high';
-    /** Times a sequence may repeat before it counts as a loop. Default 5. */
     ngramRepeatCap?: number;
-    /** Predicted-failure probability that interrupts the turn. Default 0.65. */
     failureThreshold?: number;
   };
 
@@ -580,18 +461,13 @@ export interface OutcomeCounts {
 export type PlanStatus = 'proposed' | 'superseded' | 'adopting' | 'adopted' | 'rejected' | 'failed';
 
 export interface TaskChecks {
-  /** run-command: a command that must exit clean, and what its output must contain */
   command?: string | undefined;
   expects?: string[] | undefined;
-  /** file-exists: the path that must exist when the task is done */
   fileExists?: string | undefined;
-  /** content-matches: the path whose contents must hold the pattern */
   contentPath?: string | undefined;
   contentPattern?: string | undefined;
-  /** http-probe: the endpoint that must answer, and with which status (default 200) */
   httpUrl?: string | undefined;
   httpStatus?: number | undefined;
-  /** browser tests: Playwright specs run against the workspace's own app, or an address that needs no login */
   e2e?: { specs: string[]; url?: string | undefined } | undefined;
 }
 
@@ -602,7 +478,6 @@ export interface PlanTask {
   role: string;
   doneMeans: string;
   dependsOn: string[];
-  /** What code can check when the task is done — run before any judge is asked, and not a matter of opinion. */
   checks?: TaskChecks | undefined;
 }
 

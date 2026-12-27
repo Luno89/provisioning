@@ -26,9 +26,7 @@ export interface PlanAdoptionOptions {
   stores: PlanAdoptionStores;
   treeWorkspaces: TreeWorkspaces;
   environments: Pick<EnvironmentResolver, 'forRun'>;
-  /** The types this owner can see, so a tree they create starts from its type's scaffold. */
   treeTypes?: ((ownerId: string) => Promise<TreeTypeSpec[]>) | undefined;
-  /** Where the project's registry is reached, which a scaffold file may name. */
   registryHost?: string | undefined;
   homeTree?: ((tree: Tree) => Promise<Tree>) | undefined;
   projectChoices?: ((ownerId: string, projectId: string, choices: Pick<NewTreeSpec, 'release' | 'startsFrom'>) => Promise<void>) | undefined;
@@ -58,10 +56,6 @@ const shell = (value: string): string => `'${value.replace(/'/g, `'\\''`)}'`;
 export function createPlanAdoption(options: PlanAdoptionOptions): PlanAdoption {
   const now = options.now ?? (() => new Date().toISOString());
 
-  /**
-   * The files a type ships, rendered for this project: what a new tree starts from, so whoever works
-   * a leaf fills in a structure instead of inventing one and a judge has something to check against.
-   */
   const scaffoldFor = async (ownerId: string, treeId: string, projectName: string): Promise<{ path: string; content: string; executable?: boolean | undefined }[]> => {
     const treeTypes = options.treeTypes;
     if (!treeTypes) return [];

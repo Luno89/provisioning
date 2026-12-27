@@ -1,8 +1,5 @@
 import type { ContinuityState } from './state-vector.js';
 
-/**
- * Renders a Continuity State Vector into a compact, model-readable Markdown frame.
- */
 export function renderContinuityNotice(state: ContinuityState): string {
   const sections: string[] = [
     'Earlier messages in this conversation were intelligently compacted to fit the context window.',

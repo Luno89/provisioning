@@ -4,23 +4,12 @@ import type { TaskChecks } from '../../projects/index.js';
 import { browserTestsMissing } from './browser-tests.js';
 import { E2E_REPORT, E2E_RUNNER_MISSING, e2eCommand, e2eSummary, e2eTarget, printedTail, readE2EReport, type E2ERequest } from './e2e.js';
 
-/**
- * The checks a task carries, run where the claim says the work is.
- *
- * A check is code: a file that must exist, a pattern that must match, a command that must exit clean
- * and say certain things, an endpoint that must answer. None of it is a matter of opinion, so none of
- * it is put to the model — a claim whose checks fail is settled against, and the leaf goes back to be
- * replanned with the failure in hand. The judge weighs the prose; this weighs the rest.
- */
-
-/** The slice of a sandbox the checks need, so they can be tested against a fake. */
 export interface CheckEnvironment {
   exec(command: string, timeoutMs?: number): Promise<{ stdout: string; stderr: string; exitCode: number }>;
   readFile(path: string): Promise<string | undefined>;
 }
 
 export interface CheckOutcome {
-  /** what was checked, in words a replan can act on */
   check: string;
   passed: boolean;
   says: string;
@@ -51,8 +40,6 @@ async function contentMatches(environment: CheckEnvironment, path: string, patte
   try {
     matches = linearPattern(pattern, { multiline: true }).test(content);
   } catch (err) {
-    // A pattern that is not a regular expression is a plan's mistake, and it is not the work's fault —
-    // but it cannot pass either, so it fails saying what is wrong with the pattern.
     return { check, passed: false, says: `the pattern is not a regular expression Koala runs (${PATTERN_DIALECT}): ${(err as Error).message}` };
   }
 
@@ -75,7 +62,6 @@ async function runCommand(environment: CheckEnvironment, command: string, expect
 
 async function httpProbe(environment: CheckEnvironment, url: string, status: number): Promise<CheckOutcome> {
   const check = `${url} answers ${status}`;
-  // Probed from inside the sandbox, because that is the network the work lives on.
   const outcome = await environment.exec(
     `curl -s -o /dev/null -w '%{http_code}' --connect-timeout ${CONNECT_MS / 1000} ${quote(url)}`,
   );
@@ -111,7 +97,6 @@ async function browserTests(environment: CheckEnvironment, request: E2ERequest):
   ];
 }
 
-/** Every check a task carries, in the order a person would read them. */
 export async function runTaskChecks(environment: CheckEnvironment, checks: TaskChecks | undefined): Promise<CheckOutcome[]> {
   if (!checks) return [];
 
@@ -127,7 +112,6 @@ export async function runTaskChecks(environment: CheckEnvironment, checks: TaskC
 
 export const checksFailed = (outcomes: readonly CheckOutcome[]): boolean => outcomes.some((outcome) => !outcome.passed);
 
-/** What a claim settled against by its checks carries, so the replan can see which one and why. */
 export function checkReport(outcomes: readonly CheckOutcome[]): string {
   return outcomes
     .map((outcome) => `${outcome.passed ? 'passed' : 'FAILED'} — ${outcome.check}: ${outcome.says}`)

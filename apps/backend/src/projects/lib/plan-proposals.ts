@@ -105,12 +105,6 @@ export function cycleIn(edges: ReadonlyMap<string, readonly string[]>): string[]
   return undefined;
 }
 
-/**
- * The checks a task carries, kept only when they are shaped like checks.
- *
- * A plan's typo must not become a claim's failure: a half-formed check is dropped, and the judge is
- * left with the prose, rather than a check that fails for a reason nobody wrote down.
- */
 function parseChecks(raw: unknown): TaskChecks | undefined {
   const checks = record(raw);
   if (!checks) return undefined;
@@ -127,7 +121,6 @@ function parseChecks(raw: unknown): TaskChecks | undefined {
   const parsed: TaskChecks = {
     ...(command ? { command, ...(expects.length > 0 ? { expects } : {}) } : {}),
     ...(fileExists ? { fileExists } : {}),
-    // A pattern with no file to match against, or a file with no pattern, checks nothing.
     ...(contentPath && contentPattern ? { contentPath, contentPattern } : {}),
     ...(httpUrl ? { httpUrl, ...(httpStatus ? { httpStatus } : {}) } : {}),
     ...(e2e ? { e2e } : {}),

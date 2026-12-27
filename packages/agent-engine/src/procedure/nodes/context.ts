@@ -470,8 +470,6 @@ export function extendConversation(
     state.rounds.push({ reply, results: [] });
   }
 
-  // Every tool result this run brought in is filed under the round that asked for it,
-  // so a later save can remember what the tools did in the middle of a multi-round turn.
   for (const batch of results) {
     for (const result of batch) {
       const round = state.rounds.find((candidate) => candidate.reply.id === result.forReply);

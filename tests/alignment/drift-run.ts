@@ -10,6 +10,7 @@ import { traceStep, type StepTrace } from './trace.js';
 import { V1_FLOWS } from './v1-flows.js';
 
 const PLANS_DIR = 'docs/plans';
+const RULES_DIR = '.claude/rules';
 
 export interface Drift {
   commit: string;
@@ -26,10 +27,13 @@ export async function currentDrift(root: string): Promise<Drift> {
   const graph = repoGraph(root, undefined, { withinFiles: true, handOffs: true });
   const touches = touchesIn(graph, sourceOf, CONCEPTS);
   const traces = new Map(V1_FLOWS.flatMap((flow) => flow.steps).map((step) => [step.id, traceStep(graph, step, CONCEPTS.map((concept) => concept.id), touches)]));
-  const plansAt = join(root, PLANS_DIR);
-  const plans = [
-    { file: 'CLAUDE.md', text: sourceOf('CLAUDE.md') ?? '' },
-    ...(existsSync(plansAt) ? readdirSync(plansAt).filter((name) => name.endsWith('.md')).sort() : []).map((name) => ({ file: `${PLANS_DIR}/${name}`, text: readFileSync(join(plansAt, name), 'utf8') })),
-  ];
-  return { commit: git('rev-parse', '--short=9', 'HEAD'), traces, findings: driftOf({ flows: V1_FLOWS, decisions: DECISIONS, traces, sourceOf, plans }) };
+  return { commit: git('rev-parse', '--short=9', 'HEAD'), traces, findings: driftOf({ flows: V1_FLOWS, decisions: DECISIONS, traces, sourceOf, plans: writingsIn(root) }) };
+}
+
+export function writingsIn(root: string): Array<{ file: string; text: string }> {
+  const markdownIn = (dir: string): string[] =>
+    existsSync(join(root, dir))
+      ? readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' }).filter((name) => name.endsWith('.md')).sort().map((name) => `${dir}/${name}`)
+      : [];
+  return ['CLAUDE.md', ...markdownIn(RULES_DIR), ...markdownIn(PLANS_DIR)].map((file) => ({ file, text: readFileSync(join(root, file), 'utf8') }));
 }

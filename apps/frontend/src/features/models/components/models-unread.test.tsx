@@ -58,6 +58,7 @@ beforeEach(() => {
   answers.set('/models', [opus])
   answers.set('/models/default', { defaultModelId: 'm1', globalModelOverride: false })
   answers.set('/mesh/local-agents', desk)
+  answers.set('/mesh/local-agents/d1/models', { models: [], totalBytes: 0 })
   answers.set('/credentials/llm', { providers: [] })
   answers.set('/clusters', [])
   vi.mocked(clientApi.get).mockImplementation((url: string) => {

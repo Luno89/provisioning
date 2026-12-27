@@ -2,9 +2,9 @@
 import { DeployAppActivity, type DeployAppArgs } from './activities/DeployAppActivity.js';
 import { CheckWorkloadActivity, type CheckWorkloadArgs } from './activities/CheckWorkloadActivity.js';
 import { DestroyAppActivity, type DestroyAppArgs } from './activities/DestroyAppActivity.js';
-import { ResizeDiskActivity, type ResizeDiskArgs } from './activities/ResizeDiskActivity.js';
 import { SyncConfigActivity, type SyncConfigArgs } from './activities/SyncConfigActivity.js';
 import { PushOpenWebUiSettingsActivity, type PushOpenWebUiSettingsArgs } from './activities/PushOpenWebUiSettingsActivity.js';
+import { ResizeDiskActivity } from './activities/ResizeDiskActivity.js';
 import { DownloadModelActivity, type DownloadModelArgs } from './activities/DownloadModelActivity.js';
 import { VerifyGpuRuntimeActivity, type VerifyGpuRuntimeArgs } from './activities/VerifyGpuRuntimeActivity.js';
 import { RunPipelineActivity, type RunPipelineArgs } from './activities/RunPipelineActivity.js';
@@ -54,9 +54,9 @@ export const clusterActivities = (steps: ClusterSteps, setup: ClusterSetup, hugg
       DeployAppActivity: (args: DeployAppArgs) => DeployAppActivity(args, { ...steps, provisioner: setup.provisioner }, Context.current().cancellationSignal),
       CheckWorkloadActivity: (args: CheckWorkloadArgs) => CheckWorkloadActivity(args, { ...steps, startups: setup.startups }),
       DestroyAppActivity: (args: DestroyAppArgs) => DestroyAppActivity(args, steps),
-      ResizeDiskActivity: (args: ResizeDiskArgs) => ResizeDiskActivity(args, steps, Context.current().cancellationSignal),
       SyncConfigActivity: (args: SyncConfigArgs) => SyncConfigActivity(args, steps, Context.current().cancellationSignal),
       PushOpenWebUiSettingsActivity: (args: PushOpenWebUiSettingsArgs) => PushOpenWebUiSettingsActivity(args, steps),
+      ResizeDiskActivity,
       DownloadModelActivity: (args: DownloadModelArgs) => DownloadModelActivity(args, { ...steps, startups: setup.startups }, huggingFace),
       VerifyGpuRuntimeActivity: (args: VerifyGpuRuntimeArgs) => VerifyGpuRuntimeActivity(args, { access: steps.access, provisioner: setup.provisioner }),
       RunPipelineActivity: (args: RunPipelineArgs) => RunPipelineActivity(args, steps),

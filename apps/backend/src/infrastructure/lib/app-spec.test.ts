@@ -442,10 +442,17 @@ describe('a spec deploy\'s secrets', () => {
       { name: 'CRAWL4AI_API_TOKEN', fromSecret: 'api_token', generate: 'password' as const },
       { name: 'OTHER', fromSecret: 'other', generate: 'password' as const },
     ] };
-    const secrets = specSecrets('crawl4ai', spec, { crawl4aiApiToken: 'recorded-token' }, () => 'generated');
+    const secrets = specSecrets('crawl4ai', spec, { crawl4aiApiToken: 'recorded-token' }, {}, () => 'generated');
     expect(secrets).toEqual({ api_token: 'recorded-token', other: 'generated' });
-    expect(specSecrets('crawl4ai', spec, {}, () => 'generated').api_token).toBe('generated');
+    expect(specSecrets('crawl4ai', spec, {}, {}, () => 'generated').api_token).toBe('generated');
     expect(specSecrets('searxng', { env: [{ name: 'K', fromSecret: 'secret_key', generate: 'password' }, { name: 'U', fromSecret: 'root_user', generate: 'username' }] },
-      { searxngSecretKey: 'recorded-key' }, (kind) => kind)).toEqual({ secret_key: 'recorded-key', root_user: 'username' });
+      { searxngSecretKey: 'recorded-key' }, {}, (kind) => kind)).toEqual({ secret_key: 'recorded-key', root_user: 'username' });
+  });
+
+  it('keep what the app already has on its machine, so applying it again changes no password its clients hold', async () => {
+    const { specSecrets, MARIADB_SPEC } = await import('./app-spec.js');
+    expect(specSecrets('mariadb', MARIADB_SPEC, {}, { root_password: 'held-by-its-clients' }, () => 'generated')).toEqual({ root_password: 'held-by-its-clients' });
+    expect(specSecrets('crawl4ai', { env: [{ name: 'T', fromSecret: 'api_token', generate: 'password' }] }, { crawl4aiApiToken: 'recorded-token' }, { api_token: 'on-the-machine' }, () => 'generated'))
+      .toEqual({ api_token: 'recorded-token' });
   });
 });

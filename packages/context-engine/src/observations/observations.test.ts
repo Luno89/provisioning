@@ -40,7 +40,7 @@ describe('smart observation masking', () => {
     const result = { content: 'ok' };
 
     const masked = maskToolObservation(call, result);
-    expect(masked.content).toBe('ok'); // short result left intact
+    expect(masked.content).toBe('ok');
   });
 
   it('NEVER masks away or hides errors or failed executions', () => {

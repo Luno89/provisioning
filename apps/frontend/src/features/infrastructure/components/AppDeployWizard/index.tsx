@@ -109,9 +109,6 @@ export default function AppDeployWizard({
   const catalogueUnread = unreadOf({ 'app catalogue': catalogueRead });
   const uiDefaultsFor = (appType: string): AppUiDefaults => catalogue.find((c) => c.id === appType)?.uiDefaults ?? EMPTY_UI_DEFAULTS;
   const catalogueOnlyEntries = catalogue.filter((c) => c.deploysFromSpec);
-  // An app that deploys entirely from a stored spec — steps 2-5 would show fields that are
-  // silently ignored if submitted, so those apps skip straight to confirm. A construct-backed app
-  // (Odoo, WordPress, vLLM, ...) is also in the catalogue now, but still needs those steps.
   const isCatalogueApp = catalogue.some((c) => c.id === wizardData.appType && c.deploysFromSpec);
   const currentUiDefaults = uiDefaultsFor(wizardData.appType);
   const currentStrategies = currentUiDefaults.strategies ?? [];
@@ -129,8 +126,10 @@ export default function AppDeployWizard({
   const loadingTabbyModelBranches = tabbyBranchesRead.isFetching;
   const tabbyBranchesUnread = unreadOf({ 'quantization branches': tabbyBranchesRead });
 
+  const presetNamesRevision = preset?.tabbyRevision !== undefined && preset.tabbyModel === wizardData.tabbyModel;
+
   useEffect(() => {
-    if (tabbyModelBranches.length > 0 && !wizardData.tabbyRevision) {
+    if (tabbyModelBranches.length > 0 && !wizardData.tabbyRevision && !presetNamesRevision) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- see the note below
       setWizardData((prev) => ({ ...prev, tabbyRevision: tabbyModelBranches[0]! }));
     }
@@ -258,7 +257,6 @@ export default function AppDeployWizard({
   );
 
   return (
-
     <div className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 z-50">
       <div className="bg-slate-800 border border-slate-700 rounded-3xl p-10 w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         <div className="flex justify-between items-center mb-8">

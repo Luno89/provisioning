@@ -59,7 +59,6 @@ describe('parsePlan', () => {
       plan: { branches: [{ leaves: [{ tasks: [{ key: 't1', checks: { command: 'sh test.sh', expects: ['ok'], fileExists: 'dist/index.js' } }] }] }] },
     });
 
-    // A pattern with no file to match checks nothing, so it is dropped rather than failing a claim later.
     const half = parsePlan(plan({
       branches: [{ title: 'Operability', leaves: [leaf({ tasks: [task({ checks: { contentPattern: '^ok$' } })] })] }],
     }), world);
@@ -198,7 +197,6 @@ describe('parseLeafPlan', () => {
     expect(parseLeafPlan(raw({ tasks: JSON.stringify([task({ role: '' })]) }), world)).toMatchObject({ problem: containing('what part it plays') });
   });
 });
-
 
 describe('a new tree\'s service name', () => {
   const trees = [{ id: 't0', ownerId: 'u1', name: 'Old widgets', serviceName: 'widgets', projectIds: ['p0'] }, { id: 't9', ownerId: 'u2', name: 'Theirs', serviceName: 'gadgets', projectIds: ['p9'] }];

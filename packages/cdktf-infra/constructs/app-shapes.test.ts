@@ -143,7 +143,7 @@ describe("Prometheus", () => {
 describe("Immich", () => {
   interface Full extends Container { args?: string[]; command?: string[]; resources?: { limits?: Record<string, string>; requests?: Record<string, string> }; security_context?: { supplemental_groups?: number[] } }
   type Config = ConstructorParameters<typeof ImmichNativeApp>[2];
-  const resources = (config: Partial<NonNullable<Config>> = {}) => synth((scope) => new ImmichNativeApp(scope, "app", { namespace: "photos", libraryStorage: "50Gi", mlDevice: "cpu", ...config }));
+  const resources = (config: Partial<NonNullable<Config>> = {}) => synth((scope) => new ImmichNativeApp(scope, "app", { namespace: "photos", libraryStorage: "50Gi", databaseStorage: "8Gi", mlDevice: "cpu", ...config }));
   type Pod = { container: Full[]; security_context?: { supplemental_groups?: number[] }; volume?: { name: string; persistent_volume_claim?: { claim_name: string }; empty_dir?: { medium?: string } }[] };
   const podOf = (r: Resources) => named(r.kubernetes_deployment, "immich")?.spec.template.spec as Pod | undefined;
   const pod = () => podOf(resources());
@@ -164,10 +164,10 @@ describe("Immich", () => {
     expect(env(containers[3])).toMatchObject({ IMMICH_HOST: "127.0.0.1", IMMICH_PORT: "3003", MACHINE_LEARNING_CACHE_FOLDER: "/cache" });
   });
 
-  it("keeps the photos, the database and machine learning's models on volumes of their own, the photos of the size asked, and is reached through its Service", () => {
+  it("keeps the photos, the database and machine learning's models on volumes of their own, the photos and the database each of the size asked, and is reached through its Service", () => {
     const r = resources();
     expect(named(r.kubernetes_persistent_volume_claim, "immich-library-pvc")?.spec.resources.requests.storage).toBe("50Gi");
-    expect(named(r.kubernetes_persistent_volume_claim, "immich-database-pvc")).toBeDefined();
+    expect(named(r.kubernetes_persistent_volume_claim, "immich-database-pvc")?.spec.resources.requests.storage).toBe("8Gi");
     expect(named(r.kubernetes_persistent_volume_claim, "immich-ml-cache-pvc")?.spec.resources.requests.storage).toBe("10Gi");
     const mounts = Object.fromEntries((pod()?.container ?? []).map((one) => [one.name, (one.volume_mount ?? []).map((mount) => mount.mount_path)]));
     expect(mounts).toMatchObject({ immich: ["/data"], database: expect.arrayContaining(["/var/lib/postgresql/data", "/dev/shm"]) as unknown, "machine-learning": ["/cache"] });

@@ -1,5 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { definedFields, deployRequestOf, DeployRequestProblem } from './deploy-request.js';
+import { definedFields, deployRequestOf, DeployRequestProblem, otherAppRefusal } from './deploy-request.js';
+
+describe('a deploy that names an app the person already has', () => {
+  const tabby = { name: 'qwen', appType: 'tabbyapi', tabbyModel: 'turboderp/qwen', tabbyRevision: '6.0bpw' };
+  const rad = { name: 'mini', appType: 'radiance', radianceModel: 'StillDeadcode/minicpm', radianceFile: 'iq8r.rad' };
+
+  it('is that app when it asks for the same weights, or names none', () => {
+    expect(otherAppRefusal(tabby, { ...tabby, tabbyModel: ' turboderp/qwen ' }, 'desk')).toBeUndefined();
+    expect(otherAppRefusal(rad, rad, 'desk')).toBeUndefined();
+    expect(otherAppRefusal(tabby, { name: 'qwen' }, 'desk')).toBeUndefined();
+    expect(otherAppRefusal({ name: 'shop', appType: 'wordpress' }, { appType: 'wordpress' }, 'desk')).toBeUndefined();
+  });
+
+  it('is another app when it asks for another revision or file of the same model', () => {
+    expect(otherAppRefusal(tabby, { ...tabby, tabbyRevision: '4.0bpw' }, 'desk')).toBe('qwen on desk already runs turboderp/qwen (6.0bpw), and this asks for turboderp/qwen (4.0bpw): give the new app another name. Nothing was deployed.');
+    expect(otherAppRefusal(tabby, { appType: 'tabbyapi', tabbyModel: 'turboderp/qwen' }, 'desk')).toContain('this asks for turboderp/qwen: give');
+    expect(otherAppRefusal(rad, { ...rad, radianceFile: 'iq4r.rad' }, 'desk')).toContain('already runs StillDeadcode/minicpm (iq8r.rad), and this asks for StillDeadcode/minicpm (iq4r.rad)');
+  });
+});
 
 describe('a deploy request read from what was sent', () => {
   it('keeps the fields a deployment has, by their kind, and leaves out the rest', () => {

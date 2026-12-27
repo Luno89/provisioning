@@ -1,3 +1,4 @@
+import { ignore } from '@koala/engine-core/failures';
 import { markFailing } from './lib/failure-evidence.js';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -123,7 +124,7 @@ async function teardown(): Promise<void> {
   issuerProcess?.kill('SIGTERM');
   for (const vm of rootVms) await vm.destroy().catch(() => undefined);
   if (mirror) await (await mirror).close();
-  try { run('docker', ['rm', '-f', '-v', MINIO]); } catch { /* gone */ }
+  try { run('docker', ['rm', '-f', '-v', MINIO]); } catch (err) { ignore('a store that is already gone needs no removing')(err); }
   if (work) rmSync(work, { recursive: true, force: true });
 }
 

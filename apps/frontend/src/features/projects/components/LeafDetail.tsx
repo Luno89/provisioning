@@ -14,11 +14,6 @@ import { useWorkSource } from '../lib/work-source'
 
 const ERROR_PREVIEW_CHARS = 240;
 
-/**
- * A leaf failure's `error` can be a one-word code ("context_length_exceeded") or, when the
- * overthinking monitor fires, several KB of embedded loop transcript and shell commands — collapsed
- * to the first line by default so one attempt's error can't push the whole leaf view off screen.
- */
 function AttemptError({ error }: { error: string }) {
   const [expanded, setExpanded] = useState(false);
   const firstLine = (error.split('\n')[0] ?? error).trim();

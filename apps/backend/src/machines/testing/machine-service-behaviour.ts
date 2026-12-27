@@ -296,7 +296,7 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
         value: {
           totalBytes: 1500,
           models: [
-            { cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 1000, complete: true, usedBy: [{ id: 'app-1', name: 'qwen-main', appType: 'vllm', model: 'acme/tiny' }] },
+            { cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 1000, complete: true, source: { repo: 'acme/tiny' }, usedBy: [{ id: 'app-1', name: 'qwen-main', appType: 'vllm', model: 'acme/tiny' }] },
             { cache: 'vllm-model-cache', folder: 'acme-old', sizeBytes: 500, complete: false, usedBy: [] },
           ],
         },

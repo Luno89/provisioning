@@ -76,6 +76,20 @@ describe('listCachedModels', () => {
     expect(result.models.every((m) => typeof m.modifiedAt === 'string' && !Number.isNaN(Date.parse(m.modifiedAt)))).toBe(true);
   });
 
+  it('says which model each folder holds from what its download wrote down, and says nothing for one whose download wrote nothing', async () => {
+    const root = await makeTempDir();
+    const cache = path.join(root, 'tabbyapi-model-cache');
+    for (const folder of ['turboderp-qwen-6-0bpw', 'from-before']) await mkdir(path.join(cache, folder), { recursive: true });
+    await writeFile(path.join(cache, 'turboderp-qwen-6-0bpw.complete'), '{"repo": "turboderp/qwen", "revision": "6.0bpw"}');
+    await writeFile(path.join(cache, 'from-before.complete'), '');
+
+    const result = await listCachedModels(root);
+    expect(result.ok && result.models.map((m) => [m.folder, m.complete, m.source])).toEqual([
+      ['from-before', true, undefined],
+      ['turboderp-qwen-6-0bpw', true, { repo: 'turboderp/qwen', revision: '6.0bpw' }],
+    ]);
+  });
+
   it('refuses invalid extra cache names rather than scanning arbitrary paths', async () => {
     const root = await makeTempDir();
     expect(await listCachedModels(root, ['../etc'])).toMatchObject({ ok: false });

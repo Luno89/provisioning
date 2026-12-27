@@ -14,7 +14,5 @@ var __exportStar = (this && this.__exportStar) || function(m, exports) {
     for (var p in m) if (p !== "default" && !Object.prototype.hasOwnProperty.call(exports, p)) __createBinding(exports, m, p);
 };
 Object.defineProperty(exports, "__esModule", { value: true });
-// This tests workflow with .ts file in WORKSPACE
 const url_1 = require("url");
 __exportStar(require("./test-input-workflow.js"), exports);
-//# sourceMappingURL=index.js.map

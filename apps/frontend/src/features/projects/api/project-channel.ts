@@ -22,5 +22,4 @@ export const getProjectChannel = (projectId: string): Promise<ProjectChannel> =>
 export const postChannelMessage = (conversationId: string, content: string, attachments: SentAttachment[] = []): Promise<void> =>
   api.post(apiPath`/conversations/${conversationId}/messages`, { content, ...(attachments.length ? { attachments } : {}) }).then(() => undefined)
 
-/** Mirrors `mentionsKoala` in apps/backend/src/engine/lib/conversations.ts. */
 export const mentionsKoala = (text: string): boolean => /(^|\s)@koala\b/i.test(text)

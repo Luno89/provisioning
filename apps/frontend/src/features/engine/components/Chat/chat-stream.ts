@@ -15,7 +15,6 @@ function frameOf(payload: string): unknown {
   }
 }
 
-/** One `data:` SSE frame at a time, shared by both scopes — they emit the exact same UnifiedFrame wire format. */
 export async function readSseFrames(body: ReadableStream<Uint8Array>, onFrame: (frame: unknown) => void): Promise<void> {
   const reader = body.getReader();
   const decoder = new TextDecoder();
@@ -41,12 +40,6 @@ export async function readSseFrames(body: ReadableStream<Uint8Array>, onFrame: (
   }
 }
 
-/**
- * What's been streamed so far, turned into a real message — used both when a turn finishes
- * normally and when it's cut short (Stop, or any other mid-stream failure), so a stopped/failed
- * turn's partial text, thinking, and tool calls survive instead of vanishing with the live bubble
- * that only rendered them while `streaming` was true.
- */
 export function assistantMsgFromRenderState(state: ChatRenderState): ChatMessageRecord | null {
   if (!(state.live || state.liveThinking || state.tools.length > 0 || state.interruptedReason)) return null;
   return {

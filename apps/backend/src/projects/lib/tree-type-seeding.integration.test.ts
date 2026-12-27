@@ -7,6 +7,14 @@ import { TREE_TYPE_SEEDS } from './tree-type-seeds.js';
 describe('seeding an owner\'s tree types', () => {
   const owned = async (db: MongoDB, ownerId = 'u1') => (await db.projects.getTreeTypes(ownerId));
 
+  const seededWithPaper = async () => {
+    const db = await testDatabase();
+    await seedTreeTypes(db.projects);
+
+    const shipped = (await db.projects.getTreeTypes()).find((t) => t.id === 'research-paper')!;
+    return { db, shipped };
+  };
+
   it('gives a new owner every shipped type', async () => {
     const db = await testDatabase();
 
@@ -25,11 +33,7 @@ describe('seeding an owner\'s tree types', () => {
   });
 
   it("never overwrites a person's edit of a shipped type", async () => {
-    const db = await testDatabase();
-    await seedTreeTypes(db.projects);
-
-    // The product writes an edit as the person's own row, which shadows the shipped one by id.
-    const shipped = (await db.projects.getTreeTypes()).find((t) => t.id === 'research-paper')!;
+    const { db, shipped } = await seededWithPaper();
     await db.projects.saveTreeType({ ...shipped, ownerId: 'u1', label: 'My renamed type', language: 'python' });
 
     await seedTreeTypes(db.projects);
@@ -41,11 +45,7 @@ describe('seeding an owner\'s tree types', () => {
   });
 
   it('brings a shipped row back to its seed, so a changed type reaches the installs that already have it', async () => {
-    const db = await testDatabase();
-    await seedTreeTypes(db.projects);
-
-    // An install from before the type named its grove agent.
-    const shipped = (await db.projects.getTreeTypes()).find((t) => t.id === 'research-paper')!;
+    const { db, shipped } = await seededWithPaper();
     await db.projects.saveTreeType({ ...shipped, agent: undefined });
 
     expect(await seedTreeTypes(db.projects)).toBe(1);
@@ -59,7 +59,6 @@ describe('seeding an owner\'s tree types', () => {
     const renamed = (await owned(db)).find((t) => t.id === 'dataset')!;
     await db.projects.saveTreeType({ ...renamed, ownerId: 'u1', label: 'Kept' });
 
-    // Only the missing shipped type is written; the person's own row is theirs.
     expect(await seedTreeTypes(db.projects)).toBe(1);
 
     expect((await owned(db)).find((t) => t.id === 'library')).toBeDefined();
@@ -71,8 +70,6 @@ describe('seeding an owner\'s tree types', () => {
 
     await seedTreeTypes(db.projects);
 
-    // Seeded rows are ownerless now, the same as packs and personas. Copying them per user is what
-    // made a changed shipped type reach nobody who already had a copy.
     expect((await owned(db, 'u1')).map((t) => t.id)).toContain('api-service');
     expect((await owned(db, 'u2')).map((t) => t.id)).toContain('api-service');
   });

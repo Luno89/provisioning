@@ -77,12 +77,10 @@ describe('AgentConfigDrawer', () => {
   it('shows the drafted agent\'s details, including its model pick and grants', async () => {
     const { container } = renderDrawer({ selectedAgentSlug: 'koala' });
 
-    // Koala has no model of its own — it follows the conversation's pick.
     await screen.findByRole('button', { name: /Koala/ });
     expect(screen.getByText(/follows this conversation's model pick/)).toBeInTheDocument();
     expect(screen.getByText('No tools granted — pure conversation only.')).toBeInTheDocument();
 
-    // Drafting heron swaps the details pane to her grants and pinned model.
     fireEvent.click(screen.getByRole('button', { name: /Heron/ }));
     expect(screen.getByText('read')).toBeInTheDocument();
     expect(screen.getByText('write')).toBeInTheDocument();

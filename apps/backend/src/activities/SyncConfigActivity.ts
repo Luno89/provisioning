@@ -1,10 +1,11 @@
 import {
   StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, type MachineOfCluster, type Reach,
 } from '../infrastructure/index.js';
-import { applyApp } from './apply-app.js';
+import { applyWatched } from './watched-apply.js';
+import { appToApply } from './spec-app.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
-import { appServiceType, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
+import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
 import { ApplicationFailure } from '@temporalio/common';
 import type { AppSettings } from '../platform/index.js';
 import type { AppStackArgs } from './stack-args.js';
@@ -22,7 +23,6 @@ export interface SyncConfigArgs extends AppSettings, AppStackArgs {
   webTag?: string | undefined;
   dbRepo?: string | undefined;
   dbTag?: string | undefined;
-  storage?: Record<string, string> | undefined;
 }
 
 export interface SyncConfigResult {
@@ -43,9 +43,10 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
   const physicalName = args.clusterName;
   const kubeconfigPath = await steps.access.kubeconfigOf(reach);
 
-  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, args.storage || {});
   if (!args.deploymentId) throw ApplicationFailure.nonRetryable(`${args.name} ${NO_STACK_ID}`);
   const deploymentId = args.deploymentId;
+  const { renderedSpec, storage } = await appToApply(steps, args, { deploymentId, namespace, reach });
+  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, storage);
 
   const env = buildAppEnv({
     ...envSettingsOf(args),
@@ -67,10 +68,11 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     dbTag: args.dbTag,
     openaiApiBaseUrl: args.openaiApiBaseUrl,
     ...(args.signInBundle ? { signInBundle: args.signInBundle } : {}),
+    ...(renderedSpec ? { renderedSpec } : {}),
     storageEnv,
   });
 
-  await applyApp(steps, { name: args.name, namespace, appType: args.appType, clusterName: physicalName, deploymentId, reach }, { logFile, env }, signal);
+  await applyWatched(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespaces: [namespace], signal });
   await kubectl(['rollout', 'restart', 'deployment', '-n', namespace]);
 
   return { status: 'synced', msg: `Config synced and restart triggered for ${args.name}`, namespace };

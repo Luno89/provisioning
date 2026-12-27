@@ -34,7 +34,6 @@ export interface ToolRunOutcome {
   digest: string;
   content?: string | undefined;
   asks?: boolean | undefined;
-  /** The call ran, but the peer refused it — a site that blocks fetches replying 401/403, for example. */
   declined?: boolean | undefined;
   artifacts?: Artifact[] | undefined;
   child?: ChildSteps | undefined;
@@ -169,7 +168,6 @@ export function callNeedsAsking(name: string, context: AskingContext): boolean {
   if (context.environment?.kind === 'sandbox' && tool?.binding === 'environment') return false;
   return tool?.destructive === true;
 }
-/** Shown on a saved tool call that never got a result — the run ended before it could run. */
 export const NOT_RUN_CALL = 'it did not run — the run ended before it got a result';
 
 const DEFAULT_DIGEST_CHARS = 2000;
@@ -439,7 +437,6 @@ export function createOrchestrationNodes(ports: OrchestrationPorts): NodeImpleme
       let list: unknown = inputs.items;
       const written = textOf(node.settings, 'items');
       if (written) {
-        // A whole reference like '{{values.ready}}' resolves to the raw value, list intact.
         list = fillTemplate({ items: written }, {
           values: (inputs.values as Record<string, unknown> | undefined) ?? {},
           text: typeof inputs.text === 'string' ? inputs.text : '',

@@ -5,7 +5,6 @@ const LANGUAGES: WorkspaceLanguage[] = ['node', 'python', 'go', 'odoo', 'base'];
 export function Overview({ value, onChange, idEditable, idError }: {
   value: TreeType;
   onChange: (patch: Partial<TreeType>) => void;
-  /** True only for a not-yet-saved draft — id is the URL param for every other type, so it's fixed once created. */
   idEditable?: boolean;
   idError?: string | undefined;
 }) {

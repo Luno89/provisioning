@@ -1,4 +1,3 @@
-
 export type TreeType = string;
 
 export interface Tree {
@@ -8,14 +7,9 @@ export interface Tree {
   type: TreeType;
   version?: string;
   goal?: string;
-  /**
-   * What Koala learned in the conversation that proposed this. The goal is one or two sentences;
-   * these carry the rest, so the planner does not start from a paraphrase of a paraphrase.
-   */
   brief?: string;
   context?: string;
   openQuestions?: string;
-  /** The conversation this came from, so the Grove can link back to it. */
   conversationId?: string;
   projectIds?: string[];
   serviceName?: string;
