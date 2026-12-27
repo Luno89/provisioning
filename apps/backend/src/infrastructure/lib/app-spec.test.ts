@@ -139,6 +139,13 @@ describe('the rules that stay code', () => {
     expect(out.pvcs).toEqual([]);
     expect(out.secret).toBeUndefined();
   });
+
+  it('tells no built-in app to sign anyone in from a trusted header', () => {
+    expect(BUILT_IN_SPECS.map((spec) => spec.id)).toContain('navidrome');
+    for (const spec of BUILT_IN_SPECS) {
+      expect(JSON.stringify(renderApp(spec, ctx)), spec.id).not.toMatch(/X-Koala|AUTH_TRUSTED|ND_EXTAUTH|ND_REVERSEPROXY|auth\.proxy|Remote-User/i);
+    }
+  });
 });
 
 describe('what a deployment may override', () => {

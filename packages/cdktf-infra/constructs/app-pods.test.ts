@@ -8,7 +8,6 @@ import { HomeassistantNativeApp } from "./homeassistant-native.js";
 import { ImmichNativeApp } from "./immich-native.js";
 import { JellyfinNativeApp } from "./jellyfin-native.js";
 import { KavitaNativeApp } from "./kavita-native.js";
-import { NavidromeNativeApp } from "./navidrome-native.js";
 import { NextcloudNativeApp } from "./nextcloud-native.js";
 import { OdooNativeApp } from "./odoo-native.js";
 import { OpenWebUiApp } from "./open-webui.js";
@@ -68,7 +67,6 @@ const apps: [string, (scope: Construct) => unknown][] = [
     ["Immich", (scope) => new ImmichNativeApp(scope, "app", { mlDevice: "cpu" })],
     ["Jellyfin", (scope) => new JellyfinNativeApp(scope, "app", {})],
     ["Kavita", (scope) => new KavitaNativeApp(scope, "app", {})],
-    ["Navidrome", (scope) => new NavidromeNativeApp(scope, "app", {})],
     ["Nextcloud", (scope) => new NextcloudNativeApp(scope, "app", {})],
     ["Odoo", (scope) => new OdooNativeApp(scope, "app", { dbPassword: "pg", adminPassword: "admin" })],
     ["Open WebUI", (scope) => new OpenWebUiApp(scope, "app", {})],

@@ -141,7 +141,6 @@
  "src packages/cdktf-infra/constructs/jellyfin-native.ts <-> packages/cdktf-infra/constructs/plex-native.ts #6d80aa914129": 1,
  "src packages/cdktf-infra/constructs/jellyfin-native.ts <-> packages/cdktf-infra/constructs/plex-native.ts #d1dee6fe6a05": 1,
  "src packages/cdktf-infra/constructs/kavita-native.ts <-> packages/cdktf-infra/constructs/plex-native.ts #bc11ce5b7918": 1,
- "src packages/cdktf-infra/constructs/navidrome-native.ts <-> packages/cdktf-infra/constructs/papra-native.ts #e83df952ec74": 1,
  "src packages/cdktf-infra/constructs/nextcloud-native.ts <-> packages/cdktf-infra/constructs/wordpress-native.ts #3662f6f0b403": 1,
  "src packages/cdktf-infra/constructs/papra-native.ts <-> packages/cdktf-infra/constructs/plex-native.ts #6a57fa8e57df": 1,
  "src packages/cdktf-infra/constructs/tabbyapi.ts <-> packages/cdktf-infra/constructs/vllm.ts #ddf2aec4add6": 1,
