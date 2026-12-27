@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Locator, Page } from '@playwright/test';
-import { reached, seen, type PageReader, type Watched } from './watched-page.js';
+import { reached, refusedBy, seen, type PageReader, type Watched } from './watched-page.js';
 
 const pageAt = (at: () => string, closed = () => false): Page => ({ url: at, isClosed: closed }) as unknown as Page;
 const reading = (says = ''): PageReader => ({ send: async () => ({ result: { type: 'object', value: { readyState: 'complete', text: says } } }) }) as unknown as PageReader;
@@ -52,5 +52,23 @@ describe('a wait on what a browser shows', () => {
     const going = await withFakeTimers(() => reached(watching, 'root', (url) => url.origin === 'http://root.test', async () => { at = 'http://root.test/oidc/session/end'; return undefined; }));
     expect(going.origin).toBe('http://root.test');
     await expect(reached({ page: pageAt(() => 'http://instance.test/#/chat'), problems: [], reader: reading() }, 'root', (url) => url.origin === 'http://root.test', async () => 'the browser is back on the instance, signed in')).rejects.toThrow('root: the browser is back on the instance, signed in');
+  });
+});
+
+describe('what a page refuses', () => {
+  const alerting = (text: string | undefined): Page => {
+    const alert = { isVisible: async () => text !== undefined, innerText: async () => text ?? '' };
+    return { getByRole: () => ({ first: () => alert }) } as unknown as Page;
+  };
+
+  it('is what its alert says, with each request the browser lost and why', async () => {
+    const responses = ['404 GET /api/icon', 'failed DELETE /api/projects/p1/people/u1: net::ERR_NETWORK_CHANGED'];
+    expect(await refusedBy({ page: alerting('Network Error'), problems: [], reader: reading(), recent: { console: [], responses } }))
+      .toBe('the page says no: Network Error (failed DELETE /api/projects/p1/people/u1: net::ERR_NETWORK_CHANGED)');
+  });
+
+  it('is the alert alone when no request was lost, and nothing without an alert', async () => {
+    expect(await refusedBy({ page: alerting('That email is taken.'), problems: [], reader: reading(), recent: { console: [], responses: ['409 POST /api/people'] } })).toBe('the page says no: That email is taken.');
+    expect(await refusedBy({ page: alerting(undefined), problems: [], reader: reading() })).toBeUndefined();
   });
 });

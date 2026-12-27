@@ -40,7 +40,7 @@ async function setupSignIn(
       deploymentId: 'dep-1',
       kind: 'app-sso',
       appType: 'odoo',
-      name: 'shop sign-in',
+      name: 'shop',
       redirectUris: [],
       createdAt: '2026-12-10T00:00:00.000Z',
       issuer: 'https://root.example/oidc',
@@ -110,7 +110,7 @@ describe('AppSignIn', () => {
     expect(clients.create).toHaveBeenCalledWith({
       deploymentId: 'dep-1',
       kind: 'app-sso',
-      name: 'shop sign-in',
+      name: 'shop',
       appType: 'odoo',
       hosts: ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'],
     });

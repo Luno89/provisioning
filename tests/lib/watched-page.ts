@@ -53,6 +53,13 @@ export function nothingWentWrong(watching: Watched, during: string): void {
   assert.deepEqual(watching.problems, [], `the page reported problems during ${during}`);
 }
 
+export async function refusedBy(watching: Watched): Promise<string | undefined> {
+  const refusal = watching.page.getByRole('alert').first();
+  if (!(await refusal.isVisible())) return undefined;
+  const lost = (watching.recent?.responses ?? []).filter((line) => line.startsWith('failed '));
+  return `the page says no: ${await refusal.innerText()}${lost.length > 0 ? ` (${lost.join('; ')})` : ''}`;
+}
+
 export type Ended = () => Promise<string | undefined>;
 
 const endedFor = (watching: Watched, ended?: Ended) => async (): Promise<string | undefined> => {

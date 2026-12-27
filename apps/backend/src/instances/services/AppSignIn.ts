@@ -145,7 +145,7 @@ export class AppSignIn {
       const registered = await this.deps.clients.create({
         deploymentId: dep.id,
         kind: 'app-sso',
-        name: `${dep.name} sign-in`,
+        name: dep.name,
         appType: dep.appType,
         hosts,
         ...about,
