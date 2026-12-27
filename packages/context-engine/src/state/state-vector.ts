@@ -40,12 +40,6 @@ function cleanOneLine(text: string, maxLen = 200): string {
   return cleaned.length > maxLen ? `${cleaned.slice(0, maxLen - 1)}…` : cleaned;
 }
 
-/**
- * Extracts a high-fidelity Continuity State Vector from a conversation history.
- *
- * Captures all user steering directives, modified files, environment facts,
- * and negative knowledge (errors and failed approaches) without loss.
- */
 export function extractContinuityState(
   messages: readonly GenericMessage[],
   config: Pick<ExtendedCompactionConfig, 'goalChars' | 'maxDiscoveries' | 'discoveryChars'>,
@@ -67,13 +61,11 @@ export function extractContinuityState(
     const role = (m.role || '').toLowerCase();
     const content = stringContent(m.content);
 
-    // User Directives
     if (role === 'user' && content) {
       if (isFirstUser) {
         goal = cleanOneLine(content, config.goalChars);
         isFirstUser = false;
       } else {
-        // Collect subsequent user instructions, corrections, or constraints
         const directive = cleanOneLine(content, 300);
         if (directive && !cumulativeUserDirectives.includes(directive)) {
           cumulativeUserDirectives.push(`Turn ${i + 1}: ${directive}`);
@@ -81,7 +73,6 @@ export function extractContinuityState(
       }
     }
 
-    // Inspect Tool Calls (Assistant role)
     const calls = m.toolCalls ?? (m.tool_calls?.map((tc) => ({
       id: tc.id,
       name: tc.function?.name,
@@ -103,13 +94,11 @@ export function extractContinuityState(
         }
       }
 
-      // Check proposals
       if (name.includes('propose')) {
         const title = String(argsObj.name || argsObj.title || argsObj.goal || 'proposal');
         if (call.ok) openProposals.push(cleanOneLine(title, 120));
       }
 
-      // Record Negative Knowledge from failed tool calls
       if (call.ok === false) {
         const reason = call.digest || stringContent(call.args);
         const item = `Tool "${call.name}" failed: ${cleanOneLine(reason, 200)}`;
@@ -117,7 +106,6 @@ export function extractContinuityState(
       }
     }
 
-    // Inspect Tool Results
     if (role === 'tool') {
       const isOk = m.ok !== false;
       const toolName = m.name || 'tool';
@@ -128,14 +116,12 @@ export function extractContinuityState(
           negativeKnowledge.push(errorSummary);
         }
       } else {
-        // Environment Facts extraction
         const portMatch = content.match(/\b(?:port|listening on|reachable at)\s*[:=]?\s*([0-9]{2,5}|http[^\s]+)/i);
         if (portMatch?.[1]) {
           environmentFacts.add(`Service endpoint: ${portMatch[1]}`);
         }
       }
 
-      // Record in discoveries (most recent first)
       const discovery = `${toolName} → ${cleanOneLine(content, config.discoveryChars)}`;
       discoveries.push(discovery);
     }
@@ -147,7 +133,7 @@ export function extractContinuityState(
     filesCreated: Array.from(filesCreated),
     filesModified: Array.from(filesModified).filter((f) => !filesCreated.has(f)),
     environmentFacts: Array.from(environmentFacts),
-    negativeKnowledge: negativeKnowledge.slice(-10), // keep up to 10 recent failure lessons
+    negativeKnowledge: negativeKnowledge.slice(-10),
     recentDiscoveries: discoveries.slice(-config.maxDiscoveries).reverse(),
     openProposals: openProposals.slice(0, 10),
     acceptedProposals: acceptedProposals.slice(0, 10),

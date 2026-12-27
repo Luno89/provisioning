@@ -32,7 +32,7 @@ export const linodeAdapter: VpsCatalogAdapter = {
         label: String(p.label ?? p.id),
         vcpu: Number(p.vcpus ?? 0),
         cpuType,
-        arch: 'x86', // Linode's compute line is x86 throughout.
+        arch: 'x86',
         ramGb: Number(p.memory ?? 0) / 1024,
         diskGb: Number(p.disk ?? 0) / 1024,
         ...(p.transfer ? { bandwidthTb: Number(p.transfer) / 1000 } : {}),
@@ -330,7 +330,6 @@ export function ovhOffersFromCatalog(data: unknown): AdapterResult {
     ...(subsidiary ? { market: { subsidiary, currency, ...(Number.isFinite(taxRate) ? { taxRate } : {}) } } : {}),
   };
 }
-
 
 export function ovhAdapterFor(subsidiary: string | (() => string)): VpsCatalogAdapter {
   const subsidiaryNow = typeof subsidiary === 'function' ? subsidiary : () => subsidiary;

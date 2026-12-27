@@ -5,12 +5,6 @@ import { chartRepository } from "../lib/chart-source.js";
 import { InMonitoringNamespace } from "./owned-namespace.js";
 
 export class MonitoringStack extends InMonitoringNamespace {
-  /**
-   * The kube-prometheus-stack release, exposed so IngressStack can declare an explicit dependency
-   * on it. Traefik's chart renders a ServiceMonitor, which needs the monitoring.coreos.com CRDs
-   * this release installs — without an ordering edge Terraform is free to apply them in parallel
-   * and Traefik fails to render. See ClusterStack in main.ts.
-   */
   public readonly prometheusRelease: Release;
 
   constructor(scope: Construct, id: string, existing: ReadonlySet<string>) {

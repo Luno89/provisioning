@@ -16,16 +16,6 @@ const REACHES: { reach: ModelReach; label: string; detail: string }[] = [
   { reach: 'chat', label: 'This chat only', detail: 'The agents it hands work to stay on their own models.' },
 ];
 
-/**
- * Which engine this conversation runs on.
- *
- * A sibling of PersonaConfigDrawer rather than a section inside it: WHO answers and WHAT it runs
- * on are chosen independently, and burying the model under a persona editor is what left the
- * composer's model control unwired for as long as it was.
- *
- * Choosing nothing here is a real choice — the conversation follows the account default, so
- * switching provider globally moves it too.
- */
 export function ModelConfigDrawer({
   isOpen,
   onClose,

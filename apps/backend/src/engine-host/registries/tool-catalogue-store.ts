@@ -24,7 +24,6 @@ export function createStoredToolCatalogue(
     const stored = withBuiltIns(await options.tools.list(ownerId), ownerId, (tool) => tool.name);
     const storedNames = new Set(stored.map((tool) => tool.name));
 
-    // One catalogue. What is stored is what runs, and a persona granting it is the whole gate.
     return [...bootstrap.filter((tool) => !storedNames.has(tool.name)), ...stored];
   };
 

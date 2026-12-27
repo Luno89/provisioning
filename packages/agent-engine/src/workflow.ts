@@ -1,6 +1,3 @@
-// Deterministic runtime exports for Temporal Workflows (V8 sandbox safe, no node:crypto or node:path)
-
-// Events & Bus
 export {
   createEventBus,
   type EventBus,
@@ -9,7 +6,6 @@ export {
   type RunOutcome,
 } from './runtime/events.js';
 
-// Run State & Budget
 export {
   createRunState,
   budgetExceeded,
@@ -20,7 +16,6 @@ export {
   type RunResult,
 } from './runtime/run.js';
 
-// Monitors
 export {
   createMonitorSet,
   overthinkMonitor,

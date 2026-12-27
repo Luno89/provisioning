@@ -1,0 +1,42 @@
+---
+paths:
+  - "tests/ship.ts"
+  - "tests/soak.ts"
+  - "tests/release*.ts"
+  - "tests/gate-check.ts"
+  - "tests/lib/**"
+  - ".github/**"
+  - ".githooks/**"
+  - "docker/**"
+  - "dependencies.pins.json"
+  - "scripts/pin*"
+  - "scripts/deps*"
+  - "scripts/root-node/*release*"
+  - "scripts/root-node/update.sh"
+---
+
+## Releases: every gate before what it protects
+
+- **Two lanes.** Ship, the merge lane, protects main with the tiers and the coupling rules alone; the live and VM suites are the
+  soak, which runs on the head of main (each night once `npm run soak:schedule` has installed its timer), blocks nothing, and what
+  it finds is fixed forward, each fix proven at the cheapest layer that catches it.
+- **Ship** is how `main` is pushed: typecheck, the unit tier, lint, the integration tier and the coupling rules, on a clean
+  checkout of `main`. The mechanics checks fail whenever a check fails. Claude runs it (`npx tsx tests/ship.ts --no-push`)
+  whenever it has not passed in a day and pushes only on the owner's say. Known vulnerabilities are listed, never a block.
+- **Each step runs only what a change reaches** since the nearest commit that step passed on; a step whose last run failed, or
+  that no ancestor passed, runs in full, and a suite runs in full until it keeps a proof of what it ran. A change to the
+  repository's own configuration places only the steps that read it.
+- **A gate run carries on past a failure** and ends with every failure in one list; it stops early only where the rest would mean
+  nothing. The soak runs the merge lane's steps a commit has not passed itself first, through ship's own step runner.
+- **A release** is cut only from a commit that shipped and soaked completely, so what people run has passed every gate. GitHub
+  builds, attests and publishes the image; nothing from GitHub runs on root, and no CI repeats ship.
+- The pre-push hook refuses `main` without a ship record and a tag Koala did not sign.
+- **The rehearsal updates root from a root known to run**: for a release no root can run, it stands in the last candidate it
+  passed, or a commit named, and refuses to guess.
+- **What Koala did not write is built apart, tested alone and pinned**. Its image is built only by the dependency image workflow
+  from a signed tag, its own test runs against the pinned digest, and nothing that checks Koala, root included, builds it.
+- **Every version, checksum and chart repository is edited in the pins file alone**. Every installer checks a checksum before it
+  runs.
+- **Each instance's updates are its owner's**: automatic by default, or a picked release. A release root rolled back from is
+  withdrawn. An instance never moves below its data.
+- **An upgrade drops no request**: it drains on events.

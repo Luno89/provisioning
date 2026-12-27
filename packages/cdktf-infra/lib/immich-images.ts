@@ -24,6 +24,11 @@ export const IMMICH_CACHE_PORT = 6379;
 export const IMMICH_MEDIA_PATH = "/data";
 export const IMMICH_DATABASE_PATH = "/var/lib/postgresql/data";
 
+export const IMMICH_VOLUMES = {
+  library: { claim: "immich-library-pvc", size: "10Gi" },
+  db: { claim: "immich-database-pvc", size: "5Gi" },
+} as const;
+
 export const immichDatabaseEnv: Readonly<Record<string, string>> = {
   POSTGRES_USER: "postgres",
   POSTGRES_DB: "immich",

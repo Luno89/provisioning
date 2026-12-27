@@ -23,8 +23,6 @@ describe('sameSeededRow', () => {
   });
 
   it('treats an absent field and an explicit undefined as the same', () => {
-    // `exactOptionalPropertyTypes` means seeds spread fields in conditionally; a row read back
-    // from Mongo simply lacks them.
     expect(sameSeededRow({ id: 'a' }, { id: 'a', mcp: undefined })).toBe(true);
   });
 

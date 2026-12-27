@@ -54,7 +54,6 @@ describe('runCommand', () => {
   });
 
   it('clamps large output with dual-boundary preserving head and tail', async () => {
-    // Generate output with start marker and end failure marker
     const script = 'echo "START_MARKER"; for i in $(seq 1 100); do echo "line $i"; done; echo "CRITICAL_ERROR_AT_TAIL"';
     const result = await runCommand(rootDir, script, { maxOutputChars: 150 });
     expect(result.stdout).toContain('START_MARKER');

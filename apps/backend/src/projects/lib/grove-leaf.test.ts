@@ -121,8 +121,6 @@ describe('leavesNeedingPlan', () => {
   });
 
   it('replans a failed leaf that carries no runner field, because nothing ever wrote one', () => {
-    // The guard this replaced asked for `runner === 'engine'`, and no code set it — so in the live
-    // grove a failed leaf was never replanned and a leaf with no tasks was never broken down.
     const needs = leavesNeedingPlan(
       [{ id: 'l1', title: 'leaf l1', status: 'failed', review: { reason: 'its own checks failed' } }],
       [],
@@ -141,7 +139,6 @@ describe('leavesNeedingPlan', () => {
   it('replans a failed leaf however many times it has been replanned, unless the type says otherwise', () => {
     const worn = [leaf('worn', { status: 'failed', replans: 7 })];
 
-    // No bound by default: every replan is a proposal a person approves, and a run has its own pass cap.
     expect(leavesNeedingPlan(worn, [], new Set()).map((need) => need.leafId)).toEqual(['worn']);
     expect(leavesNeedingPlan(worn, [], new Set(), { attempts: 2 })).toEqual([]);
     expect(leavesNeedingPlan(worn, [], new Set(), { attempts: 8 }).map((need) => need.leafId)).toEqual(['worn']);

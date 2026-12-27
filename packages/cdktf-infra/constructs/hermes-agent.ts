@@ -1,4 +1,5 @@
-import { Construct, Namespace, AppDeployment, Service, PersistentVolumeClaim, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { Construct, Namespace, AppDeployment, Service, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { dataVolume } from "../lib/data-volume.js";
 import { secretEnv, type SecretEnvEntry } from "../lib/app-secret.js";
 
 export interface HermesAgentConfig {
@@ -25,27 +26,9 @@ export class HermesAgentApp extends Construct {
     const serviceType = config.serviceType || defaultServiceType();
 
     if (!config.dashboardAuthPassword) throw new Error("Hermes needs a dashboard password: Koala generates one for every deploy, and there is no default");
-    const ns = new Namespace(this, "ns", {
-      metadata: {
-        name: namespaceName,
-      },
-    });
+    const ns = new Namespace(this, "ns", { metadata: { name: namespaceName } });
 
-    const dataPvc = new PersistentVolumeClaim(this, "data-pvc", {
-      metadata: {
-        name: "hermes-data",
-        namespace: ns.metadata.name,
-      },
-      spec: {
-        accessModes: ["ReadWriteOnce"],
-        resources: {
-          requests: {
-            storage: storageSize,
-          },
-        },
-      },
-      waitUntilBound: false,
-    });
+    const dataPvc = dataVolume(this, ns, "hermes-data", storageSize);
 
     const env: ({ name: string; value: string } | SecretEnvEntry)[] = [
       { name: "HERMES_DASHBOARD", value: "true" },

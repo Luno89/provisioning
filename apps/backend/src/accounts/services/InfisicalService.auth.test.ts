@@ -26,13 +26,6 @@ afterAll(() => { rmSync(dataDir, { recursive: true, force: true }); });
 
 const IDENTITY_FILE = path.join(dataDir, '.infisical-machine-identity');
 
-/**
- * Regression for real bugs found live: /api/v1/auth/login 404s on this Infisical version, and
- * /admin/bootstrap 400s "already been set up" on every call after the first — so caching its
- * one-off identity token doesn't survive losing the cache. Fixed by minting a permanent Universal
- * Auth machine identity (clientId/clientSecret) once and persisting THAT. Also, our own project
- * ids are never real Infisical workspace ids.
- */
 function mockFirstTimeProvisioning() {
   post
     .mockResolvedValueOnce({ data: { identity: { id: 'id1', credentials: { token: 'boottok' } }, organization: { id: 'org1' } } })
@@ -70,7 +63,7 @@ describe('InfisicalService auth + workspace resolution', () => {
     const fresh = new InfisicalService(masterKey, { url: 'http://vault:8080', production: false }, dataDir);
     const token = await fresh.authenticate();
     expect(token).toBe('atok2');
-    expect(post).toHaveBeenCalledTimes(5); // one more call: universal-auth login, no re-provisioning
+    expect(post).toHaveBeenCalledTimes(5);
   });
 
   it('resolves a real workspace id instead of using the platform project id directly', async () => {

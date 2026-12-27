@@ -213,7 +213,7 @@ export class ClusterProxyService {
       const preAuthCookie = initial.headers.getSetCookie().map((c) => c.split(';')[0]).join('; ');
       const res = await fetch(`${targetUrl}user/login`, {
         method: 'POST',
-        redirect: 'manual', // a successful login 303-redirects — don't follow it, just read its Set-Cookie
+        redirect: 'manual',
         headers: {
           'Content-Type': 'application/x-www-form-urlencoded',
           Cookie: preAuthCookie,
@@ -225,9 +225,6 @@ export class ClusterProxyService {
     }
 
     if (serviceKey === 'infisical') {
-      // Infisical's /api/v1/auth/login returns a JWT in JSON, not a cookie — we set it as a
-      // cookie so the browser sends it on the subsequent page load. The cookie name and path
-      // match what the Infisical frontend expects.
       const res = await fetch(`${targetUrl}api/v1/auth/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },

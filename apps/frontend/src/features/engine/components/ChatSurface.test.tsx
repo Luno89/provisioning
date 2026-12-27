@@ -126,12 +126,6 @@ vi.mock('../../projects/api/grove', async (orig) => ({
   }]),
 }));
 
-/**
- * The chat turns ride an engine run: startRun POSTs /engine/runs, and the run's engine events
- * arrive on TURN_LOG_CHANNEL as turn log entries via the socket bridge. The mock below keeps a module-level
- * table of the registered handlers so a test can deliver a scripted event stream to the surface
- * exactly as the socket bridge would.
- */
 const { socketHandlers, turnLog } = vi.hoisted(() => ({
   socketHandlers: new Map<string, (event: unknown) => void>(),
   turnLog: [] as { turnId: string; seq: number; events: unknown[]; at: string }[],
@@ -177,7 +171,6 @@ function renderWithProviders(ui: ReactNode) {
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
 }
 
-
 let runs = 0;
 let RUN_ID = 'run-1';
 const AT = '2025-01-01T00:00:00.000Z';
@@ -190,14 +183,12 @@ function deliver(turnId: string, event: EngineEvent, announce = true) {
   if (announce) socketHandlers.get(TURN_LOG_CHANNEL)?.(entry);
 }
 
-/** Deliver a scripted engine-event stream to the registered socket handler. */
 function emit(...seeds: EventSeed[]) {
   for (const seed of seeds) {
     deliver(RUN_ID, { runId: RUN_ID, at: AT, ...(seed as object) } as EngineEvent);
   }
 }
 
-/** Wait until sendConversationTurn has posted the /engine/runs start, so the event stream can land. */
 async function waitForRunStarted() {
   await waitFor(() => expect(engineApi.startRun).toHaveBeenCalledTimes(1));
 }
@@ -226,7 +217,7 @@ beforeEach(() => {
   vi.mocked(chatPackApi.getConversationContext).mockResolvedValue({ given: {}, text: '' });
   vi.mocked(plansApi.listPlans).mockResolvedValue([]);
   vi.mocked(projectsApi.listProjects).mockResolvedValue([]);
-  try { localStorage.clear(); } catch { /* none */ }
+  localStorage.clear();
 });
 
 describe('ChatSurface in a channel', () => {
@@ -420,10 +411,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     emit({ type: 'content', delta: 'Hello' });
     await waitFor(() => expect(screen.getByText('Hello')).toBeInTheDocument());
 
-    // The in-flight run and its reply accumulation live in module scope (live-turns store and
-    // the liveRuns table), so a real unmount — a view swap in App.tsx — drops the listener but
-    // not the turn. The remaining delta lands while nobody is subscribed, and on remount the
-    // surface picks up the still-streaming turn right where it left off.
     first.unmount();
     emit({ type: 'content', delta: ' world' });
 
@@ -438,8 +425,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'hi' } });
     fireEvent.click(screen.getByRole('button', { name: /send/i }));
 
-    // Same component instance, as clicking a different thread in the sidebar mid-turn — the
-    // in-flight run (still keyed by conversation c1) keeps painting in the background.
     rerender(<QueryClientProvider client={queryClient}><ChatSurface conversationId="c2" /></QueryClientProvider>);
     rerender(<QueryClientProvider client={queryClient}><ChatSurface conversationId="c1" /></QueryClientProvider>);
 
@@ -466,14 +451,11 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
 
     fireEvent.click(screen.getByTitle(/stop gen/i));
 
-    // Stop asks the engine to cancel the run and settles the bubble immediately — the partial
-    // must not be lost, and a late run.finished on its tail must not double-save it.
     expect(engineApi.cancelRun).toHaveBeenCalledWith(RUN_ID);
     expect(screen.getByText('run_command')).toBeInTheDocument();
     expect(screen.getByText(/interrupted/i)).toBeInTheDocument();
     expect(screen.getByText('Stopped')).toBeInTheDocument();
 
-    // A run.finished event coming afterwards must not double-append the partial.
     emit({ type: 'run.finished', outcome: 'interrupted' });
     await waitFor(() => expect(screen.getAllByText('Partial answer')).toHaveLength(1));
   });
@@ -614,7 +596,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
   it('renders starter prompt chips in empty state and sends when clicked', async () => {
     renderWithProviders(<ChatSurface conversationId="c1" />);
 
-    // The conversation fetches first — otherwise the hero flashes and gets replaced.
     expect(await screen.findByText('Propose Project Tree')).toBeInTheDocument();
     expect(screen.getByText('Inspect Infrastructure')).toBeInTheDocument();
     expect(screen.getByText('Propose App Spec')).toBeInTheDocument();
@@ -627,7 +608,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     expect(started?.message).toContain('Propose a new project architecture');
     expect(started?.inputs).toEqual({ conversationId: 'c1' });
 
-    // Drain the run so no half-finished turn leaks into the next test's surface.
     emit({ type: 'run.finished', outcome: 'ok' });
     await waitFor(() =>
       expect(useLiveTurnsStore.getState().turns[conversationTurnKey('c1')]?.status).toBe('done'),
@@ -758,8 +738,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     }) as never);
 
     renderWithProviders(<ChatSurface conversationId="c1" />);
-    // The stored doc's pinned model only reaches the pick state once the conversation has
-    // loaded — wait for that before sending, so the launch carries the doc's picks.
     await screen.findByRole('button', { name: /m1-model/ });
     fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'hello' } });
     fireEvent.click(screen.getByRole('button', { name: /send/i }));
@@ -771,7 +749,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
       conversationId: 'c1',
       modelId: 'm1',
     }));
-    // The picks already match the stored doc, so no re-patch goes out.
     expect(chatPackApi.patchChatConversation).not.toHaveBeenCalled();
   });
 
@@ -788,7 +765,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
 
     const modelButton = await screen.findByRole('button', { name: /m1-model/ });
     fireEvent.click(modelButton);
-    // Filter first: it expands every group/vendor, so the target row is always visible.
     fireEvent.change(screen.getByRole('textbox', { name: /filter models/i }), { target: { value: 'm2' } });
     fireEvent.click(await screen.findByRole('button', { name: /m2-model/ }));
 
@@ -819,14 +795,11 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     const chipTitle = 'Pick who answers in this conversation, and see its directives and tools';
 
     renderWithProviders(<ChatSurface conversationId="c1" />);
-    // The composer remounts once the conversation finishes loading, so re-query the chip each
-    // time instead of holding a node reference across that transition.
     await waitFor(() => expect(screen.getByTitle(chipTitle)).toHaveTextContent('Koala'));
     fireEvent.click(screen.getByTitle(chipTitle));
 
     const drawer = screen.getByText('Agent & Capabilities').closest('.fixed') as HTMLElement;
     fireEvent.click(within(drawer).getByRole('button', { name: /Heron/ }));
-    // Right pane shows the drafted agent's grants before anything is committed.
     expect(within(drawer).getByText('read')).toBeInTheDocument();
     fireEvent.click(await within(drawer).findByRole('button', { name: /use this agent/i }));
 

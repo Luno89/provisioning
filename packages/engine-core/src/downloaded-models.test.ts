@@ -5,9 +5,30 @@ import {
   MACHINE_MODELS_LIST,
   MACHINE_MODELS_REMOVE,
   MODEL_CACHE_ROOT,
+  modelSourceIn,
+  modelSourceOf,
   validateCacheName,
   validateModelFolder,
 } from './downloaded-models.js';
+
+describe('which model a downloaded folder holds', () => {
+  it('reads the repository, revision and file the download wrote down', () => {
+    expect(modelSourceIn('{"repo": "Qwen/Qwen3-8B"}')).toEqual({ repo: 'Qwen/Qwen3-8B' });
+    expect(modelSourceIn('{"repo": "turboderp/Qwen3-exl3", "revision": "6.0bpw"}')).toEqual({ repo: 'turboderp/Qwen3-exl3', revision: '6.0bpw' });
+    expect(modelSourceIn('{"repo": "StillDeadcode/minicpm", "file": "minicpm-iq8r.rad"}')).toEqual({ repo: 'StillDeadcode/minicpm', file: 'minicpm-iq8r.rad' });
+  });
+
+  it('names no model for the empty marker an earlier Koala left, one cut short, or one that names no repository', () => {
+    for (const marker of ['', '{"repo": "Qwen/Qw', '[]', 'null', '{"repo": ""}', '{"repo": 7}', '{"revision": "main"}']) {
+      expect(modelSourceIn(marker), marker).toBeUndefined();
+    }
+  });
+
+  it('takes no source whose revision or file is not text', () => {
+    expect(modelSourceOf({ repo: 'a/b', revision: 3 })).toBeUndefined();
+    expect(modelSourceOf({ repo: 'a/b', file: {} })).toBeUndefined();
+  });
+});
 
 describe('downloaded model path validation', () => {
   it('declares the cache root, default caches and socket events once', () => {

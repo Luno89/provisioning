@@ -8,10 +8,11 @@ import { appServiceType, placedOnPool } from '../lib/cluster-places.js';
 import { AppStackUnknown, appStackName, appStackOf } from '../lib/deployment-id.js';
 import { standInGone } from '../lib/exposed-ingress.js';
 import { listingOf, namespaceOf, namespacesByName, type AppListing, type ClusterRead } from '../lib/app-namespace.js';
+import { claimsByNamespace, sizesToApply, volumesMade, type HeldClaim, type HeldClaims } from '../lib/app-volumes.js';
 
 import { appWaitsFor, machinesOffline, type MachineWait } from '../lib/machine-waits.js';
 
-export type ListedApp = DeploymentMetadata & { listing: AppListing; waitsFor?: MachineWait | undefined };
+export type ListedApp = DeploymentMetadata & { listing: AppListing; held?: HeldClaims | undefined; waitsFor?: MachineWait | undefined };
 import { appSignIns, PALWORLD_SECRET, secretValues, type AppSignIn } from '../lib/app-sign-in.js';
 import { Server as SocketServer } from 'socket.io';
 
@@ -38,7 +39,8 @@ export class AppService extends BaseService {
     const reads = new Map<string, ClusterRead>();
     await Promise.all([...new Set(mine.map((dep) => dep.clusterId))].map(async (clusterId) => {
       try {
-        reads.set(clusterId, { namespaces: new Set(namespacesByName(await this.clusters.access.kubectl(clusterId, ['get', 'namespaces', '-o', 'json'])).keys()) });
+        const listed = await this.clusters.access.kubectl(clusterId, ['get', 'namespaces,persistentvolumeclaims', '--all-namespaces', '-o', 'json']);
+        reads.set(clusterId, { namespaces: new Set(namespacesByName(listed).keys()), claims: claimsByNamespace(listed) });
       } catch (err) {
         reads.set(clusterId, { unread: (err as Error).message });
       }
@@ -46,8 +48,16 @@ export class AppService extends BaseService {
     const offline = machinesOffline(await this.db.infrastructure.getClusters());
     return mine.map((dep) => {
       const waitsFor = appWaitsFor(dep, offline);
-      return { ...dep, listing: listingOf(dep, reads.get(dep.clusterId)!), ...(waitsFor ? { waitsFor } : {}) };
+      const read = reads.get(dep.clusterId)!;
+      const held = 'unread' in read ? undefined : read.claims.get(namespaceOf(dep));
+      return { ...dep, listing: listingOf(dep, read), ...(held ? { held } : {}), ...(waitsFor ? { waitsFor } : {}) };
     });
+  }
+
+  async disksOf(dep: DeploymentMetadata): Promise<HeldClaims> {
+    const namespace = namespaceOf(dep);
+    const listed = await this.clusters.access.kubectl(dep.clusterId, ['get', 'pvc', '-n', namespace, '-o', 'json']);
+    return claimsByNamespace(listed).get(namespace) ?? new Map<string, HeldClaim>();
   }
 
   async updateModules(id: string, modules: string[], userId: string, io: SocketServer) {
@@ -74,7 +84,7 @@ export class AppService extends BaseService {
           
           const physicalName = cluster.name;
           const kubeconfigPath = await this.clusters.access.kubeconfigOf(cluster.id);
-          const storageEnv = StorageAdapter.getStorageEnv(appType, dep.strategy, dep.storage || {});
+          const storageEnv = StorageAdapter.getStorageEnv(appType, dep.strategy, sizesToApply(volumesMade(dep, undefined), await this.disksOf(dep), dep.storage ?? {}));
           const env: Record<string, string> = {
             STACK_TYPE: 'app',
             CLUSTER_NAME: physicalName,

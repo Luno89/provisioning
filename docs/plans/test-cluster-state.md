@@ -37,7 +37,7 @@ Measured on a bare cluster plus `mongo:8.0`, the code on `main`: ready in 56 s, 
 **1.47 GB** (its `/proc/<pid>/io` `write_bytes`), the container's cgroup **2.48 GB** of block writes, and the volume held 1.4 GB.
 
 **After.** The four folders are tmpfs mounts (`K3S_IN_RAM` in `k3s-container.ts`): `/var/lib/rancher/k3s` 12 GiB,
-`/var/lib/kubelet` 2 GiB, `/var/lib/cni` 64 MiB, `/var/log` 1 GiB, mounted `exec` and `suid` as a disk would be (k3s runs its
+`/var/lib/kubelet` 12 GiB, `/var/lib/cni` 64 MiB, `/var/log` 1 GiB, mounted `exec` and `suid` as a disk would be (k3s runs its
 binaries from its data folder). A tmpfs takes RAM only for what is written, and a size is a ceiling, not a reservation. Docker
 makes no volume for a path a tmpfs covers, so nothing is left after removal, even after a crash.
 
@@ -62,10 +62,14 @@ reason. There is no second place to write to.
 - A test run killed mid-way (this one, while it hung) left its container, and once that was removed by hand no Docker volume was
   left: the count of dangling volumes stayed what it was before.
 
-**Risks.** The sizes of 12 and 2 GiB come from one cluster with one workload (1.4 GB in k3s's folder, under 1 MB in each other),
-with headroom for the integration tier's workloads, which were not measured; if they are too small the tier ends with the message above and the fix is the number. Two layers'
-clusters running at once can hold their images in RAM together (a few GB each); the VM rounds already pack by free memory and do
-not count this.
+**Private clusters (corrected 2026-12-27).** The first sizes came from one cluster with one workload, and both layers that make
+private clusters could not start on them. Each private cluster copies its control plane's programs (428 MiB) into the kubelet's
+folder. On a tmpfs those bytes are charged to the copying step, whose chart limit is 256 MiB, so the kernel killed it every
+time; and the container layer's 17 copies need 7.3 GB of a folder that had 2. The copy's limit and the folder's size now follow
+`CONTROL_PLANE_COPY_MIB` and the number of private clusters, which `private-cluster.test.ts` holds together.
+
+**Risks.** Two layers' clusters running at once hold their images and copies in RAM together (up to about 15 GB for the
+container layer); the VM rounds already pack by free memory and do not count this.
 
 ## Step 2 (plan): save the state, unpack once
 

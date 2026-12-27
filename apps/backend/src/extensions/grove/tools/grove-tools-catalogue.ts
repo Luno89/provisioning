@@ -27,10 +27,6 @@ const PLAN_LEAF = {
   required: ['key', 'title', 'body', 'brief'],
 };
 
-/**
- * Engine tools for shaping a Grove tree: branches and leaves. Tasks under a leaf belong to
- * propose_work; this catalogue is the other half of the planner's hands.
- */
 export const GROVE_TOOLS: ToolDefinition[] = [
   {
     name: 'propose_story_change',

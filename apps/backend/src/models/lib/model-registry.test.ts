@@ -215,7 +215,6 @@ describe('routeProvider', () => {
   });
 
   it('errors rather than falling through when a named endpoint is gone', () => {
-    // Falling back to the global here would be the silent substitution §9 exists to prevent.
     expect(routeProvider(providers, undefined, 'deleted', 'd')).toBeUndefined();
     expect(routeProvider(providers, 'deleted', 'a', 'd')).toBeUndefined();
   });

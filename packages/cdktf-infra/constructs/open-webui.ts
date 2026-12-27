@@ -1,4 +1,5 @@
-import { Construct, Namespace, AppDeployment, Service, PersistentVolumeClaim, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { Construct, Namespace, AppDeployment, Service, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { dataVolume } from "../lib/data-volume.js";
 import { secretEnv, type SecretEnvEntry } from "../lib/app-secret.js";
 
 export interface OpenWebUiConfig {
@@ -23,27 +24,9 @@ export class OpenWebUiApp extends Construct {
     const storageSize = config.storage || "5Gi";
     const serviceType = config.serviceType || defaultServiceType();
 
-    const ns = new Namespace(this, "ns", {
-      metadata: {
-        name: namespaceName,
-      },
-    });
+    const ns = new Namespace(this, "ns", { metadata: { name: namespaceName } });
 
-    const dataPvc = new PersistentVolumeClaim(this, "data-pvc", {
-      metadata: {
-        name: "open-webui-data",
-        namespace: ns.metadata.name,
-      },
-      spec: {
-        accessModes: ["ReadWriteOnce"],
-        resources: {
-          requests: {
-            storage: storageSize,
-          },
-        },
-      },
-      waitUntilBound: false,
-    });
+    const dataPvc = dataVolume(this, ns, "open-webui-data", storageSize);
 
     const env: ({ name: string; value: string } | SecretEnvEntry)[] = [
       { name: "ENABLE_OLLAMA_API", value: "false" },

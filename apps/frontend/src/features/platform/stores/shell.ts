@@ -42,7 +42,6 @@ interface ShellState {
   projectsOpen: boolean
   setProjectsOpen: (open: boolean | ((open: boolean) => boolean)) => void
 
-
   user: AppUser | null
   setUser: (user: AppUser | null) => void
   authLoading: boolean
@@ -64,7 +63,6 @@ interface ShellState {
 export interface AppDeployPreset {
   appType: string
   name?: string
-  /** Wizard fields preset from a "run a model" choice (model, GPU vendor/count, …). */
   [key: string]: unknown
 }
 
@@ -100,7 +98,6 @@ export const useShellStore = create<ShellState>((set) => ({
   setProjectsOpen: (open) => set((s) => ({
     projectsOpen: typeof open === 'function' ? open(s.projectsOpen) : open,
   })),
-
 
   user: null,
   setUser: (user) => set({ user }),

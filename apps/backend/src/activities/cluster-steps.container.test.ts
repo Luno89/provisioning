@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ApplicationFailure } from '@temporalio/common';
-import { nodeProcesses, nodeStreams } from '../platform/index.js';
+import { createDatabase, nodeProcesses, nodeStreams } from '../platform/index.js';
 import { ClusterAccess, startedMachine, type Reach } from '../infrastructure/index.js';
 import { applyWatched, CannotRollOut } from './watched-apply.js';
 import { readyGpus } from './machine-gpus.js';
@@ -21,7 +21,7 @@ import { CheckWorkloadActivity } from './CheckWorkloadActivity.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import type { StartupTold } from './startup-told.js';
 import { DestroyAppActivity } from './DestroyAppActivity.js';
-import { ResizeDiskActivity } from './ResizeDiskActivity.js';
+import { SyncConfigActivity } from './SyncConfigActivity.js';
 import { mongoTarget } from '../platform/lib/mongo-target.js';
 import { testDataDir } from '../platform/testing/data-dir.js';
 
@@ -64,10 +64,16 @@ beforeAll(async () => {
     'K8sProviderService.fromEnv(stack);',
     'const ns = new Namespace(stack, "ns", { metadata: { name: process.env.DEPLOYMENT_NAME!, labels: { app: process.env.APP_TYPE ?? "none" } } });',
     'if (process.env.STUCK_IMAGE) new DeploymentV1(stack, "stuck", { dependsOn: [ns], waitForRollout: true, metadata: { name: "stuck", namespace: process.env.DEPLOYMENT_NAME! }, spec: { selector: { matchLabels: { app: "stuck" } }, template: { metadata: { labels: { app: "stuck" } }, spec: { container: [{ name: "stuck", image: process.env.STUCK_IMAGE }] } } } });',
+    'if (process.env.APP_TYPE) new DeploymentV1(stack, "app", { dependsOn: [ns], waitForRollout: false, metadata: { name: "app", namespace: process.env.DEPLOYMENT_NAME! }, spec: { replicas: "0", selector: { matchLabels: { app: "app" } }, template: { metadata: { labels: { app: "app" } }, spec: { container: [{ name: "app", image: "registry.k8s.io/pause:3.9" }] } } } });',
     'keepState(app, process.env);',
     'app.synth();',
     '',
   ].join('\n'));
+  const records = createDatabase({ mongo: mongoTarget(process.env), dataKey: 'integration-key' });
+  await records.init();
+  await records.infrastructure.saveDeploymentInfo({ id: 'books', name: 'books', clusterId: KOALA.clusterId, ownerId: 'ann', strategy: 'native', appType: 'audiobookshelf', status: 'running' });
+  await records.infrastructure.saveDeploymentInfo({ id: 'notes', name: 'notes', clusterId: DESK.clusterId, ownerId: 'ann', strategy: 'native', appType: 'papra', status: 'running' });
+  await records.close();
   steps = { access, infra: new InfrastructureService({ cdktfDir, stateDir: path.join(root, 'state'), logDir: path.join(root, 'logs'), runsDir, mirrorDir: terraformPlacesFor({ kind: 'local' }, root).mirrorDir, home: { kind: 'local', dir: path.join(root, 'state') } }), gitea: new GiteaService('integration-key' as never, { none: 'the apps these tests deploy are not built in Gitea' }, { dataDir: testDataDir() }), infisical: new InfisicalService('integration-key' as never, { none: 'the apps these tests deploy keep no secrets in Infisical' }, testDataDir()), database: { mongo: mongoTarget(process.env), dataKey: 'integration-key' }, machineMetricsUrl: { off: 'these tests deploy to no other machine' }, edgeFrom: { off: 'these tests deploy to no other machine' } };
 });
 
@@ -112,8 +118,8 @@ describe('cluster steps against a real k3s, through ClusterAccess', () => {
   });
 
   it('applies an app\'s stack with Terraform through the kubeconfig Koala\'s own service account makes, then removes it the same way', async () => {
-    const app = { name: 'books', namespace: 'books-1a2b3c', deploymentId: 'd1', clusterId: KOALA.clusterId, clusterName: 'own', strategy: 'native', logFile: path.join(root, 'books.log'), reach: KOALA };
-    await ResizeDiskActivity({ ...app, appType: 'audiobookshelf', storage: {} }, steps);
+    const app = { name: 'books', namespace: 'books-1a2b3c', deploymentId: 'd1', deploymentRecordId: 'books', clusterId: KOALA.clusterId, clusterName: 'own', strategy: 'native', logFile: path.join(root, 'books.log'), reach: KOALA };
+    await SyncConfigActivity({ ...app, appType: 'audiobookshelf', storage: {} }, steps);
     expect(await access.kubectl(KOALA, ['get', 'namespace', 'books-1a2b3c', '-o', 'jsonpath={.metadata.labels.app}'])).toBe('audiobookshelf');
     await DestroyAppActivity({ ...app, appType: 'audiobookshelf' }, steps);
     expect(await exists(KOALA, 'books-1a2b3c')).toBe(false);
@@ -140,8 +146,8 @@ describe('cluster steps against a real k3s, through ClusterAccess', () => {
   });
 
   it('applies an app\'s stack with Terraform on another machine through the kubeconfig its workflow handed over', async () => {
-    const app = { name: 'notes', namespace: 'notes-4d5e6f', deploymentId: 'd2', clusterId: DESK.clusterId, clusterName: 'desk', strategy: 'native', logFile: path.join(root, 'notes.log'), reach: DESK };
-    await ResizeDiskActivity({ ...app, appType: 'papra', storage: {} }, steps);
+    const app = { name: 'notes', namespace: 'notes-4d5e6f', deploymentId: 'd2', deploymentRecordId: 'notes', clusterId: DESK.clusterId, clusterName: 'desk', strategy: 'native', logFile: path.join(root, 'notes.log'), reach: DESK };
+    await SyncConfigActivity({ ...app, appType: 'papra', storage: {} }, steps);
     expect(await exists(DESK, 'notes-4d5e6f')).toBe(true);
     await DestroyAppActivity({ ...app, appType: 'papra' }, steps);
     expect(await exists(DESK, 'notes-4d5e6f')).toBe(false);

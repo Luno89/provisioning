@@ -75,7 +75,6 @@ export interface EngineHostStores {
     trees: { list(): Promise<import('../projects/index.js').Tree[]>; save(tree: import('../projects/index.js').Tree): Promise<void> };
     branches: { list(): Promise<import('../projects/index.js').Branch[]>; save(branch: import('../projects/index.js').Branch): Promise<void> };
     leaves: { list(): Promise<import('../projects/index.js').Leaf[]>; save(leaf: import('../projects/index.js').Leaf): Promise<void> };
-    /** optional: when absent, no leaf has tasks (P0 planner world) */
     tasks?: { list(): Promise<import('./tools/tasks.js').Task[]> };
     plans?: {
       save(proposal: import('../projects/index.js').PlanProposal): Promise<void>;
@@ -147,7 +146,6 @@ export interface EngineHostOptions {
   projects?: Omit<import('./tools/project-tools.js').ProjectToolStores, 'proposals'> | undefined;
   egressSecret?: string | undefined;
   checks?: import('./tools/check-tools.js').CheckAccess | undefined;
-  /** Everyone whose agents could run, so the image sweep asks what each of them wants. */
   owners?: (() => Promise<string[]>) | undefined;
   hidden?: ((ownerId: string) => Promise<import('../engine/index.js').HiddenVocabulary>) | undefined;
   published?: ((ownerId: string) => Promise<import('@koala/agent-engine/procedure').GroupDefinition[]>) | undefined;
@@ -174,7 +172,6 @@ export interface EngineHost {
   treeWorkspaces: TreeWorkspaces;
   conversationWorkspaces: ConversationWorkspaces | undefined;
   images: ImageBuilder;
-  /** Lets go of the workspace images nothing would run; absent where there is no registry account. */
   imagePruner: ImagePruner | undefined;
   tools: ToolRuntime;
   services: HostNodeServices;

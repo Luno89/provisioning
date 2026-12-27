@@ -7,11 +7,6 @@ const providers = [
   { id: 'end-1', name: 'Workstation', model: 'llama', source: 'endpoint' },
 ] as unknown as ModelProvider[];
 
-/**
- * `routeProvider` used to return `providers[0]` when nothing named an endpoint, so a run silently
- * took whichever model happened to be listed first — and the run record said nothing about it. A
- * pack names its endpoint; nothing named anywhere is an error, not a quiet pick.
- */
 describe('which engine a run reaches', () => {
   it('uses the endpoint the caller names', () => {
     expect(routeProvider(providers, 'end-1')?.provider.id).toBe('end-1');
@@ -47,10 +42,6 @@ describe('the account default, so switching engines is one edit not nine', () =>
   });
 });
 
-/**
- * The override is a FLAG, not an edit to each pack. A pack keeps the engine it names either way,
- * so turning the override off returns every pack to its own — which overwriting them could not do.
- */
 describe('the global override', () => {
   it('lets the account default beat a pack that names its own engine', () => {
     const routed = routeProvider(providers, undefined, 'dep-1', 'end-1', { overrideGlobal: true });
@@ -88,7 +79,6 @@ describe('an account with exactly one endpoint', () => {
   const one = [providers[0]!];
 
   it('runs without anything naming it, because there is nothing to choose between', () => {
-    // ModelService reaches the sole endpoint itself, as source 'sole'; routeProvider never guesses.
     expect(routeProvider(one, undefined, one[0]!.id)?.provider.id).toBe('dep-1');
   });
 });

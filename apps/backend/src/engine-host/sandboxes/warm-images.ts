@@ -10,7 +10,6 @@ export interface WorkspaceImage extends ImageStanding {
   fingerprint: string;
 }
 
-/** A fingerprint something would still run on, and what needs it. */
 export interface WantedImage {
   fingerprint: string;
   who: string;
@@ -22,7 +21,6 @@ export interface WarmImagesOptions {
   tools(ownerId?: string): Promise<ToolDefinition[]>;
   servers?: ((ownerId: string) => Promise<readonly McpServerRecord[]>) | undefined;
   dependencies?: ((ownerId: string) => Promise<readonly WorkspaceDependency[]>) | undefined;
-  /** Everyone whose agents could run. Without it, only the owners who have rows of their own. */
   owners?(): Promise<string[]>;
 }
 
@@ -99,12 +97,6 @@ export function createWorkspaceImages(options: WarmImagesOptions): WorkspaceImag
       return sayWaiting({ agent: agentSlug, fingerprint: plan.fingerprint, ...state });
     },
 
-    /**
-     * Every fingerprint something would still build: each sandboxed persona's own image, plus the
-     * shared workspace a grove tree works in. The pruner keeps these and lets go of the rest — a
-     * fingerprint it drops by mistake is not a loss, because the same plan names the same image and
-     * the next run rebuilds it.
-     */
     async wanted(): Promise<WantedImage[]> {
       const rows = await options.personas();
       const owners = options.owners
@@ -127,7 +119,6 @@ export function createWorkspaceImages(options: WarmImagesOptions): WorkspaceImag
           if (plan && needsBuilding(plan)) want(plan.fingerprint, persona.slug);
         }
 
-        // The tree workspace is its own image: the union of the grove agents, not any one of them.
         const shared = mergeWorkspaceAgents(
           GROVE_WORKSPACE_AGENTS.map((slug) => personas.find((persona) => persona.slug === slug)),
           'grove-runner',

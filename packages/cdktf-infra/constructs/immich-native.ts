@@ -1,12 +1,13 @@
 import { Construct, Namespace, appDeployment, type DeploymentSpecTemplateSpec, Service, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
 import {
-  IMMICH_CACHE_IMAGE, IMMICH_DATABASE_IMAGE, IMMICH_DATABASE_PATH, IMMICH_MEDIA_PATH, IMMICH_ML_CACHE_PATH, IMMICH_ML_IMAGES, IMMICH_SERVER_IMAGE, IMMICH_VIDEO_GROUP,
+  IMMICH_CACHE_IMAGE, IMMICH_DATABASE_IMAGE, IMMICH_DATABASE_PATH, IMMICH_MEDIA_PATH, IMMICH_ML_CACHE_PATH, IMMICH_ML_IMAGES, IMMICH_SERVER_IMAGE, IMMICH_VIDEO_GROUP, IMMICH_VOLUMES,
   immichCacheCommand, immichDatabaseCommand, immichDatabaseEnv, immichMlEnv, immichServerEnv, type ImmichMlDevice,
 } from "../lib/immich-images.js";
 
 export interface ImmichNativeConfig extends VpnConfig {
   readonly namespace?: string;
   readonly libraryStorage?: string;
+  readonly databaseStorage?: string;
   readonly serviceType?: string;
   readonly mlDevice: ImmichMlDevice;
   readonly mlGpuResource?: string | undefined;
@@ -36,8 +37,8 @@ export class ImmichNativeApp extends Construct {
       spec: { accessModes: ["ReadWriteOnce"], resources: { requests: { storage } } },
       waitUntilBound: false,
     });
-    const libraryPvc = claim("library-pvc", "immich-library-pvc", config.libraryStorage || "10Gi");
-    const databasePvc = claim("database-pvc", "immich-database-pvc", "5Gi");
+    const libraryPvc = claim("library-pvc", IMMICH_VOLUMES.library.claim, config.libraryStorage || IMMICH_VOLUMES.library.size);
+    const databasePvc = claim("database-pvc", IMMICH_VOLUMES.db.claim, config.databaseStorage || IMMICH_VOLUMES.db.size);
     const mlCachePvc = claim("ml-cache-pvc", "immich-ml-cache-pvc", "10Gi");
 
     const podSpec: DeploymentSpecTemplateSpec = {

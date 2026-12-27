@@ -37,9 +37,6 @@ export interface ConversationMessage {
   toolCalls?: ConversationToolCall[];
   attachments?: MessageAttachment[] | undefined;
   runId?: string;
-  /** Set when this message is a salvaged partial reply — the turn was stopped or failed mid-stream
-   * rather than completing normally. Names why, so it reads as "cut short" rather than a finished
-   * answer, both live and after a reload. */
   interruptedReason?: string;
 }
 
@@ -62,16 +59,7 @@ export interface Conversation {
   ownerId: string;
   title: string;
   messages: ConversationMessage[];
-  /**
-   * The engine this conversation was last sent on, so reopening it does not silently move to
-   * whatever the account defaults to today. Absent means it follows the pack and the default.
-   */
   modelId?: string | undefined;
-  /**
-   * The agent slug this conversation runs turns on ("koala" for the default chat persona).
-   * Absent means the default agent. The engine's save path preserves stored fields such as this
-   * rather than replacing the document: chat-owned metadata rides the conversation doc.
-   */
   agentSlug?: string | undefined;
   modelReach?: ModelReach | undefined;
   treeId?: string | undefined;
