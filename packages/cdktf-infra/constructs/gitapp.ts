@@ -1,5 +1,5 @@
 import { Construct } from "constructs";
-import { exposeApp } from "../lib/app-ingress.js";
+import { exposeApp } from "../lib/app-web.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { AppDeployment } from "../lib/app-deployment.js";
 import { Service } from "../.gen/providers/kubernetes/service/index.js";
@@ -149,7 +149,6 @@ export class GitappApp extends Construct {
       namespace: ns,
       serviceName: "gitapp",
       servicePort: containerPort,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

@@ -4,6 +4,7 @@ import { here } from './processes.js';
 
 export const MAIN = 'main';
 export const WATCHED_MOUNTS = ['/', '/home'];
+const REBUILT = /(^|\/)(node_modules|dist|cdktf\.out|\.gen|\.terraform|\.terraform-cache|\.ci-tools|\.stryker-tmp|\.coupling|test-results|playwright-report|blob-report)\/|^bin\/(terraform-providers|temporal-|mongod-)|^tests\/\.(vm-work|vm-logs)\/|\.log$/;
 const LOW_FREE = 0.15;
 const GIB = 1024 ** 3;
 
@@ -123,6 +124,9 @@ async function whyKept(repo: string, main: string, mainLine: Set<string>, tree: 
   const status = (await gitOut(tree.path, 'status', '--porcelain=v1')).split('\n').filter(Boolean);
   if (status.some((line) => !line.startsWith('??'))) return 'it has changes to tracked files';
   if (status.length > 0) return 'it has untracked files that are not ignored';
+  const ignored = (await gitOut(tree.path, '-c', 'core.quotePath=false', 'status', '--porcelain=v1', '--ignored')).split('\n').filter((line) => line.startsWith('!! ')).map((line) => line.slice(3));
+  const kept = ignored.filter((path) => !REBUILT.test(path));
+  if (kept.length > 0) return `it holds ignored files nothing rebuilds: ${kept.join(', ')}`;
   return undefined;
 }
 
@@ -168,8 +172,6 @@ export interface Prune { what: string; args: string[] }
 
 export const DOCKER_PRUNES: Prune[] = [
   { what: 'Docker\'s build cache', args: ['builder', 'prune', '-f'] },
-  { what: 'Docker\'s anonymous volumes no container uses', args: ['volume', 'prune', '-f'] },
-  { what: 'Docker\'s images no container has used for 72 hours', args: ['image', 'prune', '-a', '-f', '--filter', 'until=72h'] },
 ];
 
 export async function pruneDocker(prunes: readonly Prune[]): Promise<string[]> {

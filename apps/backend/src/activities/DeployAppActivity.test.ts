@@ -113,6 +113,19 @@ describe('deploying an app on the cluster it was handed', () => {
     expect(access.kubectl).toHaveBeenCalledWith(DESK, ['rollout', 'restart', 'deployment/palworld', '-n', 'blog-1a2b3c']);
   });
 
+  it('refuses to deploy over a Nextcloud from before Koala signed people in to it through root, applying nothing, and deploys one that is not there yet', async () => {
+    const cloud = { name: 'cloud', namespace: 'cloud-1a2b3c', appType: 'nextcloud' };
+    const answer = access.kubectl.getMockImplementation()!;
+    let there: unknown[] = [{ spec: { template: { spec: { containers: [{ name: 'nextcloud', image: 'docker.io/bitnamilegacy/nextcloud:latest' }] } } } }];
+    access.kubectl.mockImplementation(async (target, args) => (args.join(' ') === 'get deployments -n cloud-1a2b3c -o json' ? JSON.stringify({ items: there }) : answer(target, args)));
+    await expect(DeployAppActivity(deploy(cloud), steps())).rejects.toMatchObject({ nonRetryable: true, message: expect.stringContaining('Koala leaves it and its files as they are') as unknown });
+    expect(infra.deploy).not.toHaveBeenCalled();
+    expect(access.apply).not.toHaveBeenCalled();
+    there = [];
+    await DeployAppActivity(deploy(cloud), steps());
+    expect(infra.deploy.mock.calls.map(([stack]) => stack)).toEqual(['app-desk-d1']);
+  });
+
   it('refuses Odoo modules to bake into an image before it touches any cluster, since no cluster pulls from this computer\'s Docker', async () => {
     await expect(DeployAppActivity(deploy({ appType: 'odoo', modules: ['sale'] }), steps())).rejects.toThrow('release the modules through the project\'s repository instead');
     expect(access.kubectl).not.toHaveBeenCalled();

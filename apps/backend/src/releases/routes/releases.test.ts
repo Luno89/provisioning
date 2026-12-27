@@ -12,7 +12,7 @@ import { COLLABORATOR_REACHES } from '../../projects/index.js';
 import { releasesRouter, type ReleasesRouterDeps } from './releases.js';
 
 const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id } as ProjectMetadata;
-const release = (state: OdooRelease['state']): OdooRelease => ({ id: 'r1', ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'i', state, host: 'h', startedAt: 't', updatedAt: 't' });
+const release = (state: OdooRelease['state']): OdooRelease => ({ id: 'r1', ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'i', state,startedAt: 't', updatedAt: 't' });
 
 async function setUp(user: HarnessUser = TEST_USER) {
   const releases = mock<ReleasesRouterDeps['releases']>();

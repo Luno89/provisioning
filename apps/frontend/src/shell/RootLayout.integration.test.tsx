@@ -60,7 +60,7 @@ let releases: OdooReleaseService | undefined
 const SHOP_PODS = { crashing: false }
 const podsOf = (crashing: boolean) => JSON.stringify({ items: [{ metadata: { name: 'shop-0' }, status: { phase: 'Running', containerStatuses: [crashing ? { name: 'web', ready: false, state: { waiting: { reason: 'CrashLoopBackOff' } } } : { name: 'web', ready: true, state: {} }] } }] })
 const kubectl = async (args: readonly string[]): Promise<string> => {
-  if (args.includes('namespaces')) return JSON.stringify({ items: [{ metadata: { name: 'shop-abcdef' } }] })
+  if (args.some((arg) => arg.split(',')[0] === 'namespaces')) return JSON.stringify({ items: [{ kind: 'Namespace', metadata: { name: 'shop-abcdef' } }] })
   if (args.includes('pods')) return podsOf(SHOP_PODS.crashing)
   throw new Error(`kubectl ${args.join(' ')} is not scripted here`)
 }
@@ -111,7 +111,7 @@ await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 
 await db.infrastructure.saveCluster({ id: 'machine-rack', name: 'rack', status: 'healthy', ownerId: owner.id, machineId: 'rack', kubeconfigEnc: encryptValue('apiVersion: v1', DATA_KEY) })
 await db.infrastructure.saveCluster({ id: 'machine-laptop', name: 'laptop', status: 'stopped', ownerId: owner.id, machineId: 'laptop' })
 for (const seeded of [
-  app('hermes'), app('books'), app('old'), app('side'), app('erp', { appType: 'odoo', webRepo: 'odoo', webTag: '18', dbRepo: 'postgres', dbTag: '16' }),
+  app('hermes'), app('books', { appType: 'palworld', storage: { data: '20Gi' } }), app('old'), app('side'), app('erp', { appType: 'odoo', webRepo: 'odoo', webTag: '18', dbRepo: 'postgres', dbTag: '16' }),
   app('shop', { clusterId: 'machine-rack' }), app('travels', { clusterId: 'machine-laptop' }),
   app('odoo-p1', { appType: 'odoo', status: 'deploying', gitappProjectId: 'p1' }),
 ]) await db.infrastructure.saveDeployment(seeded)
@@ -153,7 +153,7 @@ interface StatusChange {
 const changes: StatusChange[] = [
   { change: 'a deploy starts', act: () => deployApp(deployPayloadOf({ ...EMPTY_WIZARD_DATA, name: 'qwen', clusterId: 'machine-desk', appType: 'tabbyapi' })), shows: { app: 'qwen', status: 'deploying', health: BEING_DEPLOYED } },
   { change: 'a deploy ends running', act: toldByTheBackend(async () => temporal.complete(await workOf('qwen'), { workload: 'healthy' })), shows: { app: 'qwen', status: 'running', health: STOPPED_DESK } },
-  { change: 'a re-apply of its settings starts', act: () => patchDeploymentConfig('hermes', { storage: { data: '20Gi' } }), shows: { app: 'hermes', status: 'deploying', health: BEING_DEPLOYED } },
+  { change: 'a re-apply of its settings starts', act: () => patchDeploymentConfig('hermes', { webTag: 'v2' }), shows: { app: 'hermes', status: 'deploying', health: BEING_DEPLOYED } },
   { change: 'a re-apply of its settings ends cancelled', act: toldByTheBackend(async () => temporal.client.workflow.getHandle(await workOf('hermes')).cancel()), shows: { app: 'hermes', status: 'failed', health: DEPLOY_FAILED, failure: 'its workflow was cancelled' } },
   { change: 'a disk resize starts', act: () => api.patch('/deployments/books/storage', { storage: { data: '30Gi' } }), shows: { app: 'books', status: 'deploying', health: BEING_DEPLOYED } },
   { change: 'a disk resize ends with the workload unhealthy', act: toldByTheBackend(async () => temporal.complete(await workOf('books'), { workload: 'unhealthy', workloadReason: 'books-0: CrashLoopBackOff' })), shows: { app: 'books', status: 'unhealthy', health: 'Downbooks-0: CrashLoopBackOff; its cluster its machine stops it while nothing runs on it', reason: 'books-0: CrashLoopBackOff' } },
@@ -173,7 +173,7 @@ const changes: StatusChange[] = [
   { change: 'its machine is removed', act: () => machines!.forget({ id: 'laptop', ownerId: owner.id }), shows: { app: 'travels', gone: true } },
   {
     change: 'its project\'s release goes live',
-    act: toldByTheBackend(() => db.releases.saveOdooRelease({ id: 'r1', ownerId: owner.id, projectId: 'p1', pipelineRunId: 'run-1', commit: 'abc', image: 'reg/p1:abc', state: 'live', host: 'p1.koala.test', startedAt: '2026-11-18T10:00:00.000Z', updatedAt: '2026-11-18T10:05:00.000Z', toldAt: '2026-11-18T10:00:00.000Z' })),
+    act: toldByTheBackend(() => db.releases.saveOdooRelease({ id: 'r1', ownerId: owner.id, projectId: 'p1', pipelineRunId: 'run-1', commit: 'abc', image: 'reg/p1:abc', state: 'live', startedAt: '2026-11-18T10:00:00.000Z', updatedAt: '2026-11-18T10:05:00.000Z', toldAt: '2026-11-18T10:00:00.000Z' })),
     shows: { app: 'odoo-p1', status: 'running', health: STOPPED_DESK },
   },
 ]

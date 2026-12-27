@@ -111,7 +111,6 @@ export class PlexNativeApp extends Construct {
       namespace: ns,
       serviceName: "plex",
       servicePort: 32400,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

@@ -169,6 +169,7 @@ export class AppSignIn {
       KOALA_OIDC_SCOPES: spec.oidc.scopes.join(' '),
       KOALA_OIDC_REDIRECT_URI: redirectUri,
       KOALA_APP_URL: appUrl,
+      KOALA_APP_HOSTS: hosts.join(' '),
       KOALA_OWNER_SUB: owner.id,
       KOALA_OWNER_EMAIL: owner.email,
       KOALA_OWNER_NAME: owner.email.split('@')[0] || owner.email,

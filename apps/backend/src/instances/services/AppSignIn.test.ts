@@ -118,6 +118,7 @@ describe('AppSignIn', () => {
     expect(first?.bundle.secretData.KOALA_APP_URL).toBe('https://shop.bo.koala.app');
     expect(first?.bundle.secretData.KOALA_OIDC_REDIRECT_URI).toBe('https://shop.bo.koala.app/auth_oauth/signin');
     expect(first?.bundle.afterReady).toHaveLength(1);
+    expect(first?.bundle.secretData).not.toHaveProperty('KOALA_APP_HOSTS');
 
     const second = made(await service.ensure('dep-1'));
     expect(second?.created).toBe(false);
@@ -161,6 +162,16 @@ describe('AppSignIn', () => {
     expect(moved).toMatchObject({ synced: true, needsConfigSync: true, ensured: { created: false } });
     expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], {});
     expect(await service.syncHosts('minio')).toEqual({ synced: false, needsConfigSync: false });
+  });
+
+  it('hands a Nextcloud every address it is reached at now, the main one first, and no longer one it lost', async () => {
+    const { db, service } = await setupSignIn([dep({ appType: 'nextcloud' })]);
+    expect(made(await service.ensure('dep-1')).bundle.secretData).toMatchObject({
+      KOALA_APP_URL: 'https://shop.bo.koala.app',
+      KOALA_APP_HOSTS: 'https://shop.bo.koala.app https://shop-bo.koala.app http://shop.localhost:8080',
+    });
+    await db.infrastructure.saveDeploymentInfo({ id: 'dep-1', isExposedPublicly: false });
+    expect(made(await service.ensure('dep-1')).bundle.secretData).toMatchObject({ KOALA_APP_URL: 'http://shop.localhost:8080', KOALA_APP_HOSTS: 'http://shop.localhost:8080' });
   });
 
   it('shows on the app\'s page that sign-in waits for an address when the app lost its last one', async () => {
@@ -484,6 +495,27 @@ describe('what could not be done to someone\'s account in an app', () => {
       expect(await shown('shop')).toMatchObject({ accountsUndone: `cy@example.com's account could not be reached in shop: this version of shop has no command Koala ends sessions with: ${missing}` });
       expect(await service.appsLeft()).toEqual([]);
     }
+  });
+
+  it('is kept and tried again in a Nextcloud whose commands failed, without another word to root, and is done for someone who never signed in to it', async () => {
+    const { service, asked, down, reach, shown } = await koala([dep({ id: 'cloud', name: 'cloud', appType: 'nextcloud' })]);
+    const occ = 'cloud runuser -u www-data -- php /var/www/html/occ';
+    down.add('cloud');
+    await expect(service.revoked({ personId: 'cy', because: 'removed-from-app', appId: 'cloud', at: REMOVED_AT }, reach)).rejects.toThrow('cloud: its machine is off');
+    await expect(service.revoked({ personId: 'cy', because: 'account-removed', at: REMOVED_AT }, reach)).rejects.toThrow('cloud: its machine is off');
+    expect(await shown('cloud')).toMatchObject({ accountsUndone: 'cy@example.com\'s account could not be reached in cloud: its machine is off' });
+    down.clear();
+    expect(await service.carryOut('cloud', reach)).toBe(false);
+    expect([...asked].sort()).toEqual([`${occ} user:auth-tokens:delete --last-used-before=9999-12-31 cy`, `${occ} user:delete cy`]);
+    expect(await shown('cloud')).toMatchObject({ accountsUndone: '' });
+  });
+
+  it('waits for a Nextcloud that is still installing itself, whose commands are not there yet', async () => {
+    const { service, reach } = await koala([dep({ id: 'cloud', appType: 'nextcloud' })]);
+    const installing = 'cloud-5c1: Nextcloud is not installed - only a limited number of commands are available\nThere are no commands defined in the "user:auth-tokens" namespace.';
+    await expect(service.revoked({ personId: 'cy', because: 'signed-out-everywhere', at: REMOVED_AT }, { ...reach, exec: async () => { throw new Error(installing); } })).rejects.toThrow('Nextcloud is not installed');
+    expect(await service.appsLeft()).toEqual(['cloud']);
+    expect(await service.carryOut('cloud', reach)).toBe(false);
   });
 
   it('is tried once more when Koala starts again, though it could not be done before', async () => {

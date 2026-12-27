@@ -36,8 +36,6 @@ export interface ReleaseRunInput {
   projectId: string;
   adapter: string;
   target: ReleaseTarget;
-  host: string;
-  previewHost: string;
   build: ReleaseBuildInput;
 }
 
@@ -71,6 +69,7 @@ export const releaseRunId = (projectId: string, stamp: string): string => `${rel
 
 export const UNSETTLED_STATES: readonly ReleaseState[] = ['queued', 'preparing', 'preview', 'cutting-over', 'rolling-back'];
 export const FINAL_STATES: readonly ReleaseState[] = ['superseded', 'rolled-back', 'discarded', 'failed'];
+export const changesWhatAnswers = (state: ReleaseState): boolean => state === 'preview' || state === 'live' || FINAL_STATES.includes(state);
 
 export interface ReleaseMark {
   state: ReleaseState;

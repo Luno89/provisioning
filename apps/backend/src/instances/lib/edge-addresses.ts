@@ -50,10 +50,12 @@ export interface EdgeSiteOptions {
   authBackend?: string | undefined;
 }
 
-const proxyBlock = (backendTarget: string, appHostname: string, proto: 'http' | 'https', indent: string): string =>
+const CONNECTION_OPENS_WITHIN = '5s';
+
+const proxyBlock = (backendTarget: string, proto: 'http' | 'https', indent: string): string =>
   `${indent}reverse_proxy ${backendTarget} {
-${indent}\theader_up Host ${appHostname}
 ${indent}\theader_up X-Forwarded-Proto ${proto}
+${indent}\tlb_try_duration ${CONNECTION_OPENS_WITHIN}
 ${indent}\ttransport http {
 ${indent}\t\tread_timeout 0
 ${indent}\t\twrite_timeout 0
@@ -65,7 +67,6 @@ const stripInbound = EDGE_STRIPPED_HEADERS.map((name) => `\trequest_header -${na
 export function edgeSite(
   hosts: readonly string[],
   backendTarget: string,
-  appHostname: string,
   proto: 'http' | 'https' = 'https',
   options: EdgeSiteOptions = {},
 ): string {
@@ -91,14 +92,14 @@ ${stripInbound}`;
 				header_up X-Forwarded-Proto ${proto}
 				copy_headers ${copyHeaders}
 			}
-${proxyBlock(backendTarget, appHostname, proto, '\t\t\t')}
+${proxyBlock(backendTarget, proto, '\t\t\t')}
 		}
 	}
 }
 `;
   }
   return `${header}
-${proxyBlock(backendTarget, appHostname, proto, '\t')}
+${proxyBlock(backendTarget, proto, '\t')}
 }
 `;
 }

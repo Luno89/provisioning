@@ -3,7 +3,7 @@ import { type DeploymentSpecTemplateSpecContainer } from "../.gen/providers/kube
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { Service } from "../.gen/providers/kubernetes/service/index.js";
 import { AppDeployment } from "../lib/app-deployment.js";
-import { exposeApp } from "../lib/app-ingress.js";
+import { exposeApp } from "../lib/app-web.js";
 import { modelFolderOf, modelServerPod, workloadNameOf } from "../lib/model-server-pod.js";
 import { defaultServiceType } from "../lib/service-type.js";
 
@@ -194,7 +194,6 @@ export class TabbyApiApp extends Construct {
       namespace: ns,
       serviceName: `${sanitizedName}-tabbyapi`,
       servicePort: 5000,
-      hostname: `${namespaceName}.apps.local`,
       path: "/health",
     });
   }

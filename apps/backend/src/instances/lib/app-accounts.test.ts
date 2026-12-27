@@ -93,6 +93,32 @@ describe('what a narrowing of someone\'s access does to their accounts in the ap
     expect(accountWorkFor(event({ because: 'removed-from-project', projectId: 'p1' }), [{ ...PHOTOS, gitappProjectId: 'p1' }])).toEqual([]);
   });
 
+  it('runs the command that ends the tokens root\'s back-channel logout does not reach, on every narrowing of someone other than the owner, keeping their account', () => {
+    const tokens = { container: 'nextcloud', command: ['occ', 'user:auth-tokens:delete'] };
+    const cloud: AppWithAccounts = { id: 'cloud', ownerId: 'owner-1', gitappProjectId: 'p1', accounts: { endSessions: { backChannelPath: '/backchannel-logout/koala', tokens }, disable: 'none', admit: 'at-sign-in', removeForGood: 'none' } };
+    const ended = [{ deploymentId: 'cloud', container: 'nextcloud', command: ['occ', 'user:auth-tokens:delete', 'cy'] }];
+    for (const narrowing of [
+      event({ because: 'signed-out-everywhere' }),
+      event({ because: 'password-or-2fa' }),
+      event({ because: 'app-role-lowered', appId: 'cloud' }),
+      event({ because: 'removed-from-app', appId: 'cloud' }),
+      event({ because: 'removed-from-project', projectId: 'p1' }),
+      event({ because: 'account-removed' }),
+    ]) expect(accountWorkFor(narrowing, [cloud])).toEqual(ended);
+    expect(accountWorkFor(event({ personId: 'owner-1', because: 'removed-from-app', appId: 'cloud' }), [cloud])).toEqual([]);
+  });
+
+  it('deletes someone\'s account by a command in the app\'s container once their account is removed for good, but never the app owner\'s own', () => {
+    const cloud: AppWithAccounts = {
+      id: 'cloud', ownerId: 'owner-1',
+      accounts: { endSessions: { backChannelPath: '/backchannel-logout/koala', tokens: { container: 'nextcloud', command: ['occ', 'user:auth-tokens:delete'] } }, disable: 'none', admit: 'at-sign-in', removeForGood: { container: 'nextcloud', command: ['occ', 'user:delete'] } },
+    };
+    expect(accountWorkFor(event({ because: 'account-removed' }), [cloud])).toEqual([{ deploymentId: 'cloud', container: 'nextcloud', command: ['occ', 'user:delete', 'cy'] }]);
+    expect(accountWorkFor(event({ personId: 'owner-1', because: 'account-removed' }), [cloud])).toEqual([
+      { deploymentId: 'cloud', container: 'nextcloud', command: ['occ', 'user:auth-tokens:delete', 'owner-1'] },
+    ]);
+  });
+
   it('deletes someone\'s account through the app\'s own API in an app that can, once their account is removed for good, but never the app owner\'s own', () => {
     expect(accountWorkFor(event({ because: 'account-removed' }), [PHOTOS, ...apps]).map(commandOf)).toEqual([
       'photos remove-for-good', 'shop disable', 'shop end-sessions', 'books disable', 'books end-sessions',

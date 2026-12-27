@@ -135,13 +135,12 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
     it('records the release, gives the project a deployment, and starts the release agent on it as the project\'s owner', async () => {
       const name = newReleaseName(project);
       const release = await service().release(project, run('b1', 'abc'));
-      expect(release).toMatchObject({ id: 'r1', state: 'preparing', host: `${name}.apps.local`, previewHost: `${name}-preview.apps.local`, image: 'reg/bo/shop:abc' });
+      expect(release).toMatchObject({ id: 'r1', state: 'preparing', image: 'reg/bo/shop:abc' });
       expect(started).toEqual([{
         projectId: 'p1', ownerId: 'bo', agent: 'release',
         inputs: {
           ownerId: 'bo', projectId: 'p1', adapter: 'odoo',
           target: { clusterId: 'c1', clusterName: 'dev', namespace: name, release: name, owner: { ownerId: 'bo', projectId: 'p1' } },
-          host: `${name}.apps.local`, previewHost: `${name}-preview.apps.local`,
           build: { releaseId: 'r1', image: 'reg/bo/shop:abc', source: { owner: 'bo', repo: 'shop', commit: 'abc' } },
         },
       }]);
@@ -157,7 +156,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       await svc.release(project, run('b2', 'def'));
       expect(started.map((entry) => entry.inputs.target.namespace)).toEqual([first, first]);
 
-      await db.releases.saveOdooRelease({ id: 'old', ownerId: 'bo', projectId: 'p9', pipelineRunId: 'x', commit: 'c', image: 'i:t', state: 'live', host: 'h', startedAt: 't', updatedAt: 't' });
+      await db.releases.saveOdooRelease({ id: 'old', ownerId: 'bo', projectId: 'p9', pipelineRunId: 'x', commit: 'c', image: 'i:t', state: 'live', startedAt: 't', updatedAt: 't' });
       endRun();
       await svc.release({ ...project, id: 'p9', name: 'Old Shop' }, run('b3', 'aaa'));
       expect(started.at(-1)!.inputs.target.namespace).toBe('old-shop');
@@ -185,7 +184,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
     it('carries the database password of a chart that keeps its own into the vault, and keeps reading it where the chart does', async () => {
       const kept: string[] = [];
       let seeded: string | undefined;
-      await db.releases.saveOdooRelease({ id: 'old', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'x', commit: 'c', image: 'i:t', state: 'live', host: 'h', startedAt: 't', updatedAt: 't' });
+      await db.releases.saveOdooRelease({ id: 'old', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'x', commit: 'c', image: 'i:t', state: 'live', startedAt: 't', updatedAt: 't' });
       const svc = new Stopped({
         store: db, runs, chartAt: async () => true, newId: () => 'r1',
         secrets: {
@@ -628,8 +627,8 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
 
     it('releases the same build without asking whether anything changed, and records which release it repeats', async () => {
       await db.releases.savePipelineRun(run('b1', 'abc'));
-      await db.releases.saveOdooRelease({ id: 'live', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b0', commit: 'aaa', image: 'reg/bo/shop:aaa', state: 'live', host: 'h', startedAt: 't0', updatedAt: 't0' });
-      await db.releases.saveOdooRelease({ id: 'old', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'reg/bo/shop:abc', state: 'discarded', host: 'h', startedAt: 't1', updatedAt: 't1' });
+      await db.releases.saveOdooRelease({ id: 'live', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b0', commit: 'aaa', image: 'reg/bo/shop:aaa', state: 'live', startedAt: 't0', updatedAt: 't0' });
+      await db.releases.saveOdooRelease({ id: 'old', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'reg/bo/shop:abc', state: 'discarded', startedAt: 't1', updatedAt: 't1' });
       const again = await deciding().releaseAgain('bo', project, 'old');
       expect(again).toMatchObject({ state: 'preparing', again: 'old', commit: 'abc', image: 'reg/bo/shop:abc', pipelineRunId: 'b1' });
       expect(started).toHaveLength(1);
@@ -637,7 +636,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
 
     it('queues behind a waiting preview and stops it, as a new build does', async () => {
       await db.releases.savePipelineRun(run('b1', 'abc'));
-      await db.releases.saveOdooRelease({ id: 'waiting', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'reg/bo/shop:abc', state: 'preview', host: 'h', startedAt: 't1', updatedAt: 't1' });
+      await db.releases.saveOdooRelease({ id: 'waiting', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'reg/bo/shop:abc', state: 'preview', startedAt: 't1', updatedAt: 't1' });
       running = true;
       const svc = deciding();
       expect(await svc.releaseAgain('bo', project, 'waiting')).toMatchObject({ state: 'queued', again: 'waiting' });
@@ -647,9 +646,9 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
     });
 
     it('refuses a release that is live or still in progress, one it does not know, and one whose build is gone', async () => {
-      await db.releases.saveOdooRelease({ id: 'live', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'i', state: 'live', host: 'h', startedAt: 't', updatedAt: 't' });
-      await db.releases.saveOdooRelease({ id: 'prep', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'i', state: 'preparing', host: 'h', startedAt: 't', updatedAt: 't' });
-      await db.releases.saveOdooRelease({ id: 'lost', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'gone', commit: 'abc', image: 'i', state: 'failed', host: 'h', startedAt: 't', updatedAt: 't' });
+      await db.releases.saveOdooRelease({ id: 'live', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'i', state: 'live', startedAt: 't', updatedAt: 't' });
+      await db.releases.saveOdooRelease({ id: 'prep', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'b1', commit: 'abc', image: 'i', state: 'preparing', startedAt: 't', updatedAt: 't' });
+      await db.releases.saveOdooRelease({ id: 'lost', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'gone', commit: 'abc', image: 'i', state: 'failed', startedAt: 't', updatedAt: 't' });
       expect(await deciding().releaseAgain('bo', project, 'live')).toEqual({ status: 409, error: 'the release is live, so its build cannot be released again' });
       expect(await deciding().releaseAgain('bo', project, 'prep')).toEqual({ status: 409, error: 'the release is preparing, so its build cannot be released again' });
       expect(await deciding().releaseAgain('bo', project, 'nope')).toEqual({ status: 404, error: 'This project has no release with that id' });
@@ -670,7 +669,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       releaseWhen: async () => ['addons/**'],
     });
     const save = (id: string, commit: string, state: 'live' | 'preview' | 'superseded', extra: object = {}) =>
-      db.releases.saveOdooRelease({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit, image: `i:${commit}`, state, host: 'h', startedAt: id, updatedAt: id, ...extra });
+      db.releases.saveOdooRelease({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit, image: `i:${commit}`, state, startedAt: id, updatedAt: id, ...extra });
 
     beforeEach(() => { asked.length = 0; });
 
@@ -690,7 +689,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       expect(await reading().files('bo', project, 'one')).toMatchObject({ against: { releaseId: 'two', state: 'live' } });
       expect(asked).toEqual(['aaa..bbb', 'bbb..aaa']);
       asked.length = 0;
-      await db.releases.saveOdooRelease({ id: 'two', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'two', commit: 'aaa', image: 'i', state: 'preview', host: 'h', startedAt: 'two', updatedAt: 'two' });
+      await db.releases.saveOdooRelease({ id: 'two', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'two', commit: 'aaa', image: 'i', state: 'preview', startedAt: 'two', updatedAt: 'two' });
       await save('one', 'aaa', 'live');
       expect(await reading().files('bo', project, 'two')).toEqual({ against: { releaseId: 'one', commit: 'aaa', state: 'live' }, files: [], note: 'It is the same commit as what it is compared with, so no file differs.' });
       expect(asked).toEqual([]);
@@ -707,7 +706,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
 
   describe('what the service says without a run to follow', () => {
     const stored = (id: string, state: 'live' | 'preparing' | 'queued' | 'failed', extra: object = {}) =>
-      db.releases.saveOdooRelease({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: id, image: `i:${id}`, state, host: 'h', startedAt: id, updatedAt: id, ...extra });
+      db.releases.saveOdooRelease({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: id, image: `i:${id}`, state, startedAt: id, updatedAt: id, ...extra });
 
     it('lists a project\'s releases for its owner only', async () => {
       await stored('one', 'live');
@@ -739,11 +738,11 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
     });
 
     it('fails a queued release when its project or its cluster is gone by the time its turn comes', async () => {
-      await db.releases.saveOdooRelease({ id: 'lost', ownerId: 'bo', projectId: 'gone', pipelineRunId: 'x', commit: 'c', image: 'i', state: 'queued', host: 'h', startedAt: 't', updatedAt: 't' });
+      await db.releases.saveOdooRelease({ id: 'lost', ownerId: 'bo', projectId: 'gone', pipelineRunId: 'x', commit: 'c', image: 'i', state: 'queued', startedAt: 't', updatedAt: 't' });
       await service().follow('bo', 'gone');
       expect((await db.releases.getOdooReleases('bo', 'gone'))[0]).toMatchObject({ state: 'failed', reason: 'the project is gone' });
       await db.projects.saveProject({ ...project, id: 'p3', giteaRepo: 'other', targetClusterId: 'nowhere', appType: 'gitapp', createdAt: 't' });
-      await db.releases.saveOdooRelease({ id: 'lost3', ownerId: 'bo', projectId: 'p3', pipelineRunId: 'x', commit: 'c', image: 'i', state: 'queued', host: 'h', startedAt: 't', updatedAt: 't' });
+      await db.releases.saveOdooRelease({ id: 'lost3', ownerId: 'bo', projectId: 'p3', pipelineRunId: 'x', commit: 'c', image: 'i', state: 'queued', startedAt: 't', updatedAt: 't' });
       await service().follow('bo', 'p3');
       expect((await db.releases.getOdooReleases('bo', 'p3'))[0]).toMatchObject({ state: 'failed', reason: 'the project\'s cluster is gone' });
     });
@@ -835,7 +834,7 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
       await svc.release(project, run('b2', 'bbbbbbbbbb'));
       await engineMarks('r2', { state: 'live', slot: 'b' });
       await runEnds(svc);
-      await db.releases.saveOdooRelease({ id: 'waiting', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'x', commit: 'c', image: 'i', state: 'preview', host: 'h', startedAt: '1', updatedAt: '1' });
+      await db.releases.saveOdooRelease({ id: 'waiting', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'x', commit: 'c', image: 'i', state: 'preview', startedAt: '1', updatedAt: '1' });
       running = true;
       expect(await svc.rollBack('bo', project, 'r2')).toEqual({ status: 409, error: 'a preview is waiting: cut it over or discard it first' });
     });
@@ -846,8 +845,8 @@ export function odooReleaseServiceBehaviour(make: () => Promise<Database>): void
     });
 
     it('says the files cannot be read when no diff was given', async () => {
-      await db.releases.saveOdooRelease({ id: 'one', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'one', commit: 'aaa', image: 'i', state: 'live', host: 'h', startedAt: 'a', updatedAt: 'a' });
-      await db.releases.saveOdooRelease({ id: 'two', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'two', commit: 'bbb', image: 'i', state: 'preview', host: 'h', startedAt: 'b', updatedAt: 'b' });
+      await db.releases.saveOdooRelease({ id: 'one', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'one', commit: 'aaa', image: 'i', state: 'live', startedAt: 'a', updatedAt: 'a' });
+      await db.releases.saveOdooRelease({ id: 'two', ownerId: 'bo', projectId: 'p1', pipelineRunId: 'two', commit: 'bbb', image: 'i', state: 'preview', startedAt: 'b', updatedAt: 'b' });
       expect(await service().files('bo', project, 'two')).toEqual({ against: { releaseId: 'one', commit: 'aaa', state: 'live' }, files: [], note: 'The files it changes cannot be read here.' });
     });
   });

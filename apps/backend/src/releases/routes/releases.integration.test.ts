@@ -72,7 +72,7 @@ afterAll(async () => {
 const ownedProject = (db: Database) => projectReachIn(db.projects);
 
 const release = (over: Partial<OdooRelease> & Pick<OdooRelease, 'id' | 'state'>): OdooRelease => ({
-  ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: after, image: 'reg/shop:two', host: 'shop-1a2b3c.apps.local', previewHost: 'shop-1a2b3c-preview.apps.local',
+  ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: after, image: 'reg/shop:two',
   startedAt: '2026-10-09T11:00:00Z', updatedAt: '2026-10-09T11:00:00Z', toldAt: '2026-10-09T11:00:00Z', ...over,
 });
 
@@ -217,7 +217,7 @@ describe('a project\'s releases', () => {
     const again = await axios.post(h.url('/api/projects/p1/releases/r1/again'), {}, quiet);
     expect([again.status, again.data]).toEqual([202, { release: {
       id: 'r2', ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: after, image: 'reg/shop:two', state: 'preparing', again: 'r1',
-      host: 'shop-1a2b3c.apps.local', previewHost: 'shop-1a2b3c-preview.apps.local', startedAt: NOW, updatedAt: NOW, toldAt: NOW,
+      startedAt: NOW, updatedAt: NOW, toldAt: NOW,
     } }]);
     expect(temporal.started.map((run) => [run.agent, run.projectId, (run.inputs.build as { releaseId: string }).releaseId])).toEqual([['release', 'p1', 'r2']]);
     expect((await axios.post(h.url('/api/projects/p2/releases/r1/again'), {}, quiet)).status).toBe(404);

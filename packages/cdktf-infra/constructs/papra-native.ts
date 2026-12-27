@@ -111,7 +111,6 @@ export class PapraNativeApp extends Construct {
       namespace: ns,
       serviceName: "papra",
       servicePort: 1221,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

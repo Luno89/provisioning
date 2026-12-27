@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Construct } from "constructs";
-import { exposeApp } from "../lib/app-ingress.js";
+import { exposeApp } from "../lib/app-web.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { type DeploymentSpecTemplateSpec } from "../.gen/providers/kubernetes/deployment/index.js";
 import { AppDeployment } from "../lib/app-deployment.js";
@@ -126,7 +126,6 @@ export class SearxngNativeApp extends Construct {
       namespace: ns,
       serviceName: "searxng",
       servicePort: 8080,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

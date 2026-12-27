@@ -7,7 +7,7 @@ import {
 } from '../../projects/index.js';
 import { latestBuildOf, odooVersionOfDockerfile, projectMajor } from '../lib/client-import.js';
 import { buildPlanAt } from '../lib/build-plan.js';
-import { releaseHowOf } from '../lib/release-run.js';
+import { changesWhatAnswers, releaseHowOf } from '../lib/release-run.js';
 import { CHART_FILE, ODOO_RELEASE_SECRETS, OWN_SECRET_FILE, releaseTargetOf } from '../lib/odoo-release.js';
 import { managedSecretName } from '../lib/infisical-sync.js';
 import { createSlotCluster } from '../../extensions/releases/slot-cluster.js';
@@ -22,7 +22,7 @@ import { ReleaseSettings } from '../services/ReleaseSettings.js';
 import { CustomizationsService } from '../services/CustomizationsService.js';
 import { ClientImportService } from '../services/ClientImportService.js';
 import { ProjectAppService } from '../services/ProjectAppService.js';
-import { namespaceOf } from '../../infrastructure/index.js';
+import { namespaceOf, PLACED_AT_NEXT_START } from '../../infrastructure/index.js';
 import type { TemporalBridge, AppExposureService, ClusterService, InfisicalService } from '../../infrastructure/index.js';
 import type { ConversationNoticeService } from '../../engine/index.js';
 import { releaseSettingsRouter } from '../routes/release-settings.js';
@@ -87,6 +87,12 @@ export function wireReleases(deps: ReleasesWiringDeps): ReleasesWiring {
   const decideRelease = releaseDecider({ trees: db.projects, changed: changedBetween });
   temporalBridge.decideRelease = decideRelease;
 
+  const routedAgain = async (projectId: string): Promise<void> => {
+    const project = (await db.projects.getProjects()).find((entry) => entry.id === projectId);
+    const deployment = project && deploymentForProject(project, await db.infrastructure.getDeployments());
+    if (deployment) await deps.exposure.placeAgain(deployment.id);
+  };
+
   const customizations = new CustomizationsService({
     projects: () => db.projects.getProjects(),
     clusterById,
@@ -115,6 +121,7 @@ export function wireReleases(deps: ReleasesWiringDeps): ReleasesWiring {
     },
     notify: (ownerId, release) => {
       deps.io.to(`user:${ownerId}`).emit('odoo-release-updated', release);
+      if (changesWhatAnswers(release.state)) void routedAgain(release.projectId).catch(ignore(PLACED_AT_NEXT_START));
       postNotice('a release changed', treeOfProject(release.projectId).then(async (tree) => {
         const made = release.restore && release.state === 'live' ? await customizations.drift(ownerId, release.projectId).then((drift) => (drift.ok && drift.value.state === 'held' ? drift.value.items.length : undefined), ignore('the notice goes without the count of what was made in the app')) : undefined;
         const notice = releaseNotice(release, tree?.id, made);

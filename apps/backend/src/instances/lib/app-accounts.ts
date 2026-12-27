@@ -1,5 +1,5 @@
-import type { AppAccounts } from '../../infrastructure/index.js';
-import { isAccountCommand } from '../../infrastructure/lib/sign-in-spec.js';
+import type { AccountCommand, AppAccounts } from '../../infrastructure/index.js';
+import { sessionCommandOf } from '../../infrastructure/lib/sign-in-spec.js';
 import type { AccessRevoked, Claim } from '../../platform/index.js';
 
 export interface AppWithAccounts {
@@ -14,23 +14,25 @@ export type AppApiWork = 'end-sessions' | 'disable' | 'remove-for-good';
 export class CannotBeDone extends Error {}
 
 export const commandIsMissing = (why: string): boolean =>
-  /executable file not found|exit code 127\b|Command "[^"]+" is not defined|There are no commands defined in the "[^"]+" namespace/.test(why);
+  !why.includes('only a limited number of commands are available')
+  && /executable file not found|exit code 127\b|Command "[^"]+" is not defined|There are no commands defined in the "[^"]+" namespace/.test(why);
 
 export type AccountWork =
   | { deploymentId: string; container: string; command: string[] }
   | { deploymentId: string; api: AppApiWork; personId: string };
 
-const wayTo = (app: AppWithAccounts, step: AppApiWork): AppAccounts['endSessions'] | AppAccounts['disable'] =>
-  ({ 'end-sessions': app.accounts.endSessions, disable: app.accounts.disable, 'remove-for-good': app.accounts.removeForGood })[step];
-
-const takes = (app: AppWithAccounts, step: AppApiWork): boolean => {
-  const way = wayTo(app, step);
-  return way === 'api' || isAccountCommand(way);
+const wayTo = (app: AppWithAccounts, step: AppApiWork): AccountCommand | 'api' | undefined => {
+  const { endSessions, disable, removeForGood } = app.accounts;
+  if (step === 'end-sessions') return endSessions === 'api' ? 'api' : sessionCommandOf(endSessions);
+  const way = step === 'disable' ? disable : removeForGood;
+  return way === 'none' ? undefined : way;
 };
+
+const takes = (app: AppWithAccounts, step: AppApiWork): boolean => wayTo(app, step) !== undefined;
 
 export function workOf(app: AppWithAccounts, step: AppApiWork, personId: string): AccountWork {
   const way = wayTo(app, step);
-  return isAccountCommand(way)
+  return typeof way === 'object'
     ? { deploymentId: app.id, container: way.container, command: [...way.command, personId] }
     : { deploymentId: app.id, api: step, personId };
 }
