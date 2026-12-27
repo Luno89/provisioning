@@ -353,6 +353,215 @@ describe('removing someone for good from the apps that keep their accounts behin
   });
 });
 
+describe('what could not be done to someone\'s account in an app', () => {
+  const REMOVED_AT = '2026-12-20T09:00:00.000Z';
+  const removedAt = Date.parse(REMOVED_AT);
+  const removed = { personId: 'cy', because: 'removed-from-app' as const, appId: 'books', at: REMOVED_AT };
+  const asUser = (claimsAt: number, app = 'books') => ({ sub: 'cy', email: 'cy@example.com', claimsAt, claims: [{ role: 'app' as const, app, as: 'user' }] });
+  const books = (over: Partial<DeploymentMetadata> = {}) => dep({ id: 'books', name: 'books', appType: 'audiobookshelf', appApiKey: 'held-key', signInStatus: 'applied', ...over });
+
+  async function koala(deployments = [books()], apis: Parameters<typeof setupSignIn>[2] = undefined) {
+    const made = await setupSignIn(deployments, undefined, apis);
+    await made.db.accounts.saveUser({ id: 'cy', email: 'cy@example.com' } as never);
+    const down = new Set<string>();
+    const reach = {
+      exec: async (app: { id: string }, _container: string, command: readonly string[]) => {
+        if (down.has(app.id)) throw new Error('its machine is off');
+        made.asked.push(`${app.id} ${command.join(' ')}`);
+      },
+      at: async (app: { id: string }) => {
+        if (down.has(app.id)) throw new Error('its machine is off');
+        return httpOf(app.id);
+      },
+    };
+    const shown = async (id = 'books') => {
+      const { signInStatus, signInReason, accountsUndone } = (await made.db.infrastructure.getDeployments()).find((one) => one.id === id)!;
+      return { signInStatus, signInReason, accountsUndone };
+    };
+    return { ...made, down, reach, shown };
+  }
+
+  it('is kept, and done once the app answers, for the person as this Koala knew them though it has forgotten them since', async () => {
+    const { db, service, asked, down, reach, shown } = await koala();
+    down.add('books');
+    const kept = vi.fn();
+    await expect(service.revoked(removed, reach, kept)).rejects.toThrow('books: its machine is off');
+    expect(kept).toHaveBeenCalledOnce();
+    expect(await shown()).toMatchObject({ signInStatus: 'failed', signInReason: 'cy@example.com\'s account could not be disabled in books: its machine is off' });
+    await db.accounts.deleteUser('cy');
+    expect(await service.appsLeft()).toEqual(['books']);
+    expect(await service.carryOut('books', reach)).toBe(true);
+
+    down.clear();
+    expect(await service.carryOut('books', reach)).toBe(false);
+    expect(asked).toEqual(['disable cy@example.com with held-key', 'end cy@example.com with held-key']);
+    expect(await service.appsLeft()).toEqual([]);
+    expect(await shown()).toEqual({ signInStatus: 'applied', signInReason: '', accountsUndone: '' });
+    await service.revoked(removed, reach);
+    expect(asked).toHaveLength(2);
+  });
+
+  it('is kept before the app is reached at all, so an app that never answers holds up nothing but itself', async () => {
+    const { service, asked, reach } = await koala([books(), dep({ id: 'shop' })]);
+    let kept = false;
+    void service.revoked({ personId: 'cy', because: 'signed-out-everywhere', at: REMOVED_AT }, { ...reach, at: () => new Promise(() => undefined) }, () => { kept = true; });
+    await vi.waitFor(() => { expect(asked).toEqual(['shop koala-account end-sessions cy']); });
+    expect(kept).toBe(true);
+    expect(await service.appsLeft()).toEqual(['books']);
+  });
+
+  it('no longer disables someone shared with again since they were removed: their older sessions there end and they are let back in', async () => {
+    const { service, asked, down, reach } = await koala();
+    down.add('books');
+    await expect(service.revoked(removed, reach)).rejects.toThrow('its machine is off');
+    await service.admitted(asUser(removedAt + 60_000), reach.at);
+    down.clear();
+    expect(await service.carryOut('books', reach)).toBe(false);
+    expect(asked).toEqual(['end cy@example.com with held-key', 'admit cy@example.com as user with held-key']);
+  });
+
+  it('no longer disables someone back on the project of an app that lets people in at its own sign-in', async () => {
+    const { service, asked, down, reach } = await koala([dep({ id: 'shop', gitappProjectId: 'p1' })]);
+    down.add('shop');
+    await expect(service.revoked({ personId: 'cy', because: 'removed-from-project', projectId: 'p1', at: REMOVED_AT }, reach)).rejects.toThrow('its machine is off');
+    await service.admitted({ sub: 'cy', claims: [{ role: 'collaborator', project: 'p1' }], claimsAt: removedAt + 60_000 }, reach.at);
+    down.clear();
+    expect(await service.carryOut('shop', reach)).toBe(false);
+    expect(asked).toEqual(['shop koala-account end-sessions cy']);
+  });
+
+  it('never lets someone back in on a sign-in from before they were removed, though it is heard of after', async () => {
+    const { service, asked, reach } = await koala();
+    await service.revoked(removed, reach);
+    await service.admitted(asUser(removedAt - 1), reach.at);
+    expect(asked).toEqual(['disable cy@example.com with held-key', 'end cy@example.com with held-key']);
+    await service.admitted(asUser(removedAt + 1), reach.at);
+    expect(asked[2]).toBe('admit cy@example.com as user with held-key');
+  });
+
+  it('lets someone in once the app answers, when it did not as they signed in', async () => {
+    const { service, asked, down, reach, shown } = await koala();
+    down.add('books');
+    await service.admitted(asUser(removedAt), reach.at);
+    expect(await shown()).toMatchObject({ accountsUndone: 'cy@example.com could not be let back into books: its machine is off' });
+    down.clear();
+    expect(await service.carryOut('books', reach)).toBe(false);
+    expect(asked).toEqual(['admit cy@example.com as user with held-key']);
+    expect(await shown()).toMatchObject({ signInStatus: 'applied', accountsUndone: '' });
+  });
+
+  it('is not tried again blindly in an app Koala holds no key to, says so on the app, and is done once sign-in is set up there', async () => {
+    const { db, service, asked, reach, shown } = await koala([books({ appApiKey: '' })]);
+    await expect(service.revoked(removed, reach)).rejects.toThrow('Koala holds no key to books\'s API yet');
+    expect(await service.appsLeft()).toEqual([]);
+    const said = 'cy@example.com\'s account could not be disabled in books: Koala holds no key to books\'s API yet; it gets one when sign-in through root is set up in the app';
+    expect(await shown()).toEqual({ signInStatus: 'failed', signInReason: said, accountsUndone: said });
+
+    await service.recordApplied('books', { status: 'running' });
+    expect(await shown()).toEqual({ signInStatus: 'running', signInReason: '', accountsUndone: said });
+    await db.infrastructure.saveDeploymentInfo({ id: 'books', appApiKey: 'made-key' });
+    await service.recordApplied('books', { status: 'applied' });
+    expect(await service.appsLeft()).toEqual(['books']);
+    expect(await service.carryOut('books', reach)).toBe(false);
+    expect(asked).toEqual(['disable cy@example.com with made-key', 'end cy@example.com with made-key']);
+    expect(await shown()).toEqual({ signInStatus: 'applied', signInReason: '', accountsUndone: '' });
+  });
+
+  it('is not tried again blindly in an app whose version has no such account command, and is while the app\'s container is only not running yet', async () => {
+    const { service, down, reach, shown } = await koala([dep({ id: 'shop' })]);
+    const signedOut = { personId: 'cy', because: 'signed-out-everywhere' as const, at: REMOVED_AT };
+    down.add('shop');
+    await expect(service.revoked(signedOut, reach)).rejects.toThrow('its machine is off');
+    expect(await service.appsLeft()).toEqual(['shop']);
+    for (const missing of [
+      'shop-7d9: OCI runtime exec failed: exec failed: unable to start container process: exec: "koala-account": executable file not found in $PATH: unknown',
+      'shop-7d9: command terminated with exit code 127',
+      'cloud-5c1: In Application.php line 743: Command "user:auth-tokens:delete" is not defined.',
+      'cloud-5c1: There are no commands defined in the "user:auth-tokens" namespace.',
+    ]) {
+      await service.freeStuck();
+      expect(await service.carryOut('shop', { ...reach, exec: async () => { throw new Error(missing); } })).toBe(false);
+      expect(await shown('shop')).toMatchObject({ accountsUndone: `cy@example.com's account could not be reached in shop: this version of shop has no command Koala ends sessions with: ${missing}` });
+      expect(await service.appsLeft()).toEqual([]);
+    }
+  });
+
+  it('is tried once more when Koala starts again, though it could not be done before', async () => {
+    const { service, reach } = await koala([books({ appApiKey: '' })]);
+    await expect(service.revoked(removed, reach)).rejects.toThrow('Koala holds no key');
+    await service.freeStuck();
+    expect(await service.appsLeft()).toEqual(['books']);
+    expect(await service.carryOut('books', reach)).toBe(false);
+    expect(await service.appsLeft()).toEqual([]);
+  });
+
+  it('is shown beside a failed set-up of the app\'s sign-in, never in its place, and leaves with it still shown', async () => {
+    const { service, down, reach, shown } = await koala();
+    await service.recordApplied('books', { status: 'failed', error: 'its address does not resolve' });
+    down.add('books');
+    await expect(service.revoked(removed, reach)).rejects.toThrow('its machine is off');
+    expect(await shown()).toEqual({ signInStatus: 'failed', signInReason: 'its address does not resolve', accountsUndone: 'cy@example.com\'s account could not be disabled in books: its machine is off' });
+    down.clear();
+    await service.carryOut('books', reach);
+    expect(await shown()).toEqual({ signInStatus: 'failed', signInReason: 'its address does not resolve', accountsUndone: '' });
+  });
+
+  it('tells the app\'s owner when what is shown there changes', async () => {
+    const told: string[] = [];
+    const { db, clients, reach } = await koala();
+    const service = new AppSignIn({ db, clients, rootUrl: 'https://root.example', dataKey: key, apis: { audiobookshelf: { setUp: async () => undefined } }, told: (ownerId) => { told.push(String(ownerId)); } });
+    await expect(service.revoked(removed, reach)).rejects.toThrow('no way to do that there');
+    expect(told).toEqual(['u1']);
+    await expect(service.revoked({ ...removed, at: '2026-12-21T09:00:00.000Z' }, reach)).rejects.toThrow('no way to do that there');
+    expect(told).toEqual(['u1']);
+  });
+
+  it('closes every app at once for someone who left the Koala, while it still knows them, and the removals heard after ask nothing more', async () => {
+    const { db, service, asked, reach } = await koala([books(), books({ id: 'films', name: 'films' })]);
+    await service.revoked({ ...removed, left: true }, reach);
+    const [disabled, ended] = ['disable cy@example.com with held-key', 'end cy@example.com with held-key'];
+    expect([...asked].sort()).toEqual([disabled, disabled, ended, ended]);
+    await db.accounts.deleteUser('cy');
+    await service.revoked({ ...removed, appId: 'films', left: true }, reach);
+    expect(asked).toHaveLength(4);
+  });
+
+  it('hands the app what tells the person\'s account from others\': their earlier emails, the account they were found to have, and what is somebody else\'s', async () => {
+    const seen: unknown[] = [];
+    const found: Record<string, string> = { cy: 'a1', dee: 'a2' };
+    const { db, service, reach } = await koala([books()], {
+      audiobookshelf: { setUp: async () => undefined, admit: async (_http, _key, person, known) => { seen.push({ person, known }); return found[person.sub]; } },
+    });
+    await service.admitted(asUser(removedAt), reach.at);
+    await db.accounts.saveUser({ id: 'cy', email: 'cy@example.org', formerEmails: ['cy@example.com'], everyEmailKept: true } as never);
+    await db.accounts.saveUser({ id: 'dee', email: 'cy@example.com' } as never);
+    await service.admitted({ ...asUser(removedAt), email: 'cy@example.org' }, reach.at);
+    await service.admitted({ ...asUser(removedAt), sub: 'dee', email: 'cy@example.com' }, reach.at);
+    expect(seen).toEqual([
+      { person: { sub: 'cy', email: 'cy@example.com' }, known: ['owner@example.com', 'cy@example.com'] },
+      { person: { sub: 'cy', email: 'cy@example.org', formerEmails: ['cy@example.com'], everyEmailKept: true, account: 'a1', sharedEmails: ['cy@example.com'] }, known: ['owner@example.com', 'cy@example.org', 'cy@example.com'] },
+      { person: { sub: 'dee', email: 'cy@example.com', othersAccounts: ['a1'] }, known: ['owner@example.com', 'cy@example.org', 'cy@example.com'] },
+    ]);
+  });
+
+  it('is forgotten with the app once it is removed', async () => {
+    const { db, service, down, reach } = await koala();
+    down.add('books');
+    await expect(service.revoked(removed, reach)).rejects.toThrow('its machine is off');
+    await service.revoke('books');
+    expect(await db.instances.getAppAccounts()).toEqual([]);
+  });
+
+  it('is left alone while its app is being removed', async () => {
+    const { db, service, down, reach } = await koala();
+    down.add('books');
+    await expect(service.revoked(removed, reach)).rejects.toThrow('its machine is off');
+    await db.infrastructure.saveDeploymentInfo({ id: 'books', status: 'destroying' });
+    expect(await service.appsLeft()).toEqual([]);
+    expect(await service.carryOut('books', reach)).toBe(false);
+  });
+});
+
 describe('signing a person in to the project a release brings up', () => {
   const project = (over: Partial<DeploymentMetadata> = {}) => dep({ id: 'dep-p', appType: 'odoo-project', gitappProjectId: 'p1', ...over });
 

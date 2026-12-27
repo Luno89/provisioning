@@ -12,15 +12,22 @@ export interface AppAdmin {
 export interface AppPerson {
   sub: string;
   email?: string | undefined;
+  formerEmails?: readonly string[] | undefined;
+  everyEmailKept?: true | undefined;
+  account?: string | undefined;
+  sharedEmails?: readonly string[] | undefined;
+  othersAccounts?: readonly string[] | undefined;
 }
 
-export type AccountReach = (http: AppHttp, apiKey: string, person: AppPerson, known: readonly string[]) => Promise<void>;
+export type AccountFound = string | undefined;
+
+export type AccountReach = (http: AppHttp, apiKey: string, person: AppPerson, known: readonly string[]) => Promise<AccountFound | void>;
 
 export interface AppApiAdapter {
   setUp(http: AppHttp, given: AppApiSetUp, held: AppAdmin, keep: (admin: AppAdmin) => Promise<void>): Promise<void>;
   endSessions?: AccountReach;
   disable?: AccountReach;
-  admit?: (http: AppHttp, apiKey: string, person: AppPerson, known: readonly string[], role: string | readonly string[]) => Promise<void>;
+  admit?: (http: AppHttp, apiKey: string, person: AppPerson, known: readonly string[], role: string | readonly string[]) => Promise<AccountFound | void>;
   removeForGood?: AccountReach;
 }
 

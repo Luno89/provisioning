@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, principalThroughRoot, projectsOnly, QUEUES, reportingFetch, type DeploymentMetadata } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, principalThroughRoot, projectsOnly, QUEUES, reportingFetch } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -33,7 +33,7 @@ import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
 import { heldOnProjectThrough, InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
-import { instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
+import { appAccountsKept, instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
@@ -56,7 +56,7 @@ import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
   AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
-  reportHuggingFaceTo, execInAppPods, appServiceHttp, namespaceOf, type AppApi,
+  reportHuggingFaceTo, execInAppPods, appServiceHttp,
 } from './infrastructure/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
@@ -431,16 +431,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     app.use('/api/edge', edgeAuthRouter({ edgeAuth, auth, sessions: browserSessions }));
   }
   const appSignInOfInstance = role.instance && rootToken
-    ? instanceAppSignIn({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, db, dataKey: keys.data, dependency: dependencies })
+    ? instanceAppSignIn({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, db, dataKey: keys.data, dependency: dependencies, io })
     : undefined;
   appOAuthClients = appSignInOfInstance?.clients;
   appSignIn = appSignInOfInstance?.signIn;
-  if (appSignInOfInstance) {
-    const toAppApi = appServiceHttp(clusterProxyService, dependencyFetch);
-    const reachApps = { exec: execInAppPods(clusterService.access), at: (dep: DeploymentMetadata, api: AppApi) => toAppApi(dep.clusterId, namespaceOf(dep), api) };
-    revocations.listen((event) => appSignInOfInstance.signIn.revoked(event, reachApps));
-    browserSessions.onAdmitted((person) => appSignInOfInstance.signIn.admitted(person, reachApps.at));
-  }
+  const appAccounts = appSignInOfInstance
+    ? await appAccountsKept({ signIn: appSignInOfInstance.signIn, db, revocations, sessions: browserSessions, exec: execInAppPods(clusterService.access), apiAt: appServiceHttp(clusterProxyService, dependencyFetch) })
+    : undefined;
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });
@@ -619,7 +616,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     if (stopping) return;
     stopping = true;
     void stopBackend({
-      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); void provisioning?.close(); },
+      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); void provisioning?.close(); void appAccounts?.stop(); },
       sockets: signedInSockets,
       streams: engineStream,
       drain: { place, ...(account ? { slices: inClusterSlices(account) } : {}), server: httpServer, log: (line) => console.log(line) },

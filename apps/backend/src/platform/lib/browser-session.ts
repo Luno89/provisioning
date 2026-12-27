@@ -15,6 +15,7 @@ export interface BrowserPerson {
   claims: Claim[];
   sessionAt: number;
   begunAt?: number | undefined;
+  claimsAt?: number | undefined;
   accessExp: number;
   rootSid?: string | undefined;
   tokens: { access: string; refresh: string; id: string };

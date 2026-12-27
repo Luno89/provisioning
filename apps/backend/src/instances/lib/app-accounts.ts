@@ -11,43 +11,56 @@ export interface AppWithAccounts {
 
 export type AppApiWork = 'end-sessions' | 'disable' | 'remove-for-good';
 
+export class CannotBeDone extends Error {}
+
+export const commandIsMissing = (why: string): boolean =>
+  /executable file not found|exit code 127\b|Command "[^"]+" is not defined|There are no commands defined in the "[^"]+" namespace/.test(why);
+
 export type AccountWork =
   | { deploymentId: string; container: string; command: string[] }
   | { deploymentId: string; api: AppApiWork; personId: string };
 
-const run = (app: AppWithAccounts, step: AppAccounts['endSessions'] | AppAccounts['disable'], api: AppApiWork, personId: string): AccountWork[] => {
-  if (isAccountCommand(step)) return [{ deploymentId: app.id, container: step.container, command: [...step.command, personId] }];
-  return step === 'api' ? [{ deploymentId: app.id, api, personId }] : [];
+const wayTo = (app: AppWithAccounts, step: AppApiWork): AppAccounts['endSessions'] | AppAccounts['disable'] =>
+  ({ 'end-sessions': app.accounts.endSessions, disable: app.accounts.disable, 'remove-for-good': app.accounts.removeForGood })[step];
+
+const takes = (app: AppWithAccounts, step: AppApiWork): boolean => {
+  const way = wayTo(app, step);
+  return way === 'api' || isAccountCommand(way);
 };
 
-const ending = (app: AppWithAccounts, personId: string): AccountWork[] => run(app, app.accounts.endSessions, 'end-sessions', personId);
+export function workOf(app: AppWithAccounts, step: AppApiWork, personId: string): AccountWork {
+  const way = wayTo(app, step);
+  return isAccountCommand(way)
+    ? { deploymentId: app.id, container: way.container, command: [...way.command, personId] }
+    : { deploymentId: app.id, api: step, personId };
+}
 
-const disabling = (app: AppWithAccounts, personId: string): AccountWork[] =>
-  app.ownerId === personId
-    ? ending(app, personId)
-    : [...run(app, app.accounts.disable, 'disable', personId), ...ending(app, personId)];
-
-const removing = (app: AppWithAccounts, personId: string): AccountWork[] =>
-  app.accounts.removeForGood === 'api' && app.ownerId !== personId
-    ? [{ deploymentId: app.id, api: 'remove-for-good', personId }]
-    : disabling(app, personId);
-
-export function accountWorkFor(event: AccessRevoked, apps: readonly AppWithAccounts[]): AccountWork[] {
+const stepsAsked = (event: AccessRevoked, app: AppWithAccounts): AppApiWork[] => {
+  const owns = app.ownerId === event.personId;
+  const closing: AppApiWork[] = owns ? [] : ['disable', 'end-sessions'];
   switch (event.because) {
     case 'removed-from-project':
-      return apps.filter((app) => app.gitappProjectId === event.projectId && app.ownerId !== event.personId).flatMap((app) => disabling(app, event.personId));
+      return event.left || app.gitappProjectId === event.projectId ? closing : [];
+    case 'removed-from-app':
+      return event.left || app.id === event.appId ? closing : [];
     case 'account-removed':
-      return apps.flatMap((app) => removing(app, event.personId));
+      if (owns) return ['end-sessions'];
+      return takes(app, 'remove-for-good') ? ['remove-for-good'] : closing;
     case 'signed-out-everywhere':
     case 'password-or-2fa':
-      return apps.flatMap((app) => ending(app, event.personId));
-    case 'removed-from-app':
-      return apps.filter((app) => app.id === event.appId && app.ownerId !== event.personId).flatMap((app) => disabling(app, event.personId));
+      return ['end-sessions'];
     case 'app-role-lowered':
-      return apps.filter((app) => app.id === event.appId).flatMap((app) => ending(app, event.personId));
+      return app.id === event.appId ? ['end-sessions'] : [];
     case 'role-narrowed':
       return [];
   }
+};
+
+export const stepsFor = (event: AccessRevoked, app: AppWithAccounts): AppApiWork[] => stepsAsked(event, app).filter((step) => takes(app, step));
+
+export interface PersonWithClaims {
+  sub: string;
+  claims: readonly Claim[];
 }
 
 export interface Admission {
@@ -55,10 +68,17 @@ export interface Admission {
   as: string;
 }
 
-export function admissionsFor(person: { sub: string; claims: readonly Claim[] }, apps: readonly AppWithAccounts[], adminOf: (app: AppWithAccounts) => string): Admission[] {
+const sharedAs = (person: PersonWithClaims, app: AppWithAccounts): string | undefined =>
+  person.claims.find((claim): claim is Extract<Claim, { role: 'app' }> => claim.role === 'app' && claim.app === app.id)?.as;
+
+export function admissionsFor(person: PersonWithClaims, apps: readonly AppWithAccounts[], adminOf: (app: AppWithAccounts) => string): Admission[] {
   return apps.filter((app) => app.accounts.admit === 'api').flatMap((app) => {
     if (app.ownerId === person.sub) return [{ deploymentId: app.id, as: adminOf(app) }];
-    const held = person.claims.find((claim): claim is Extract<Claim, { role: 'app' }> => claim.role === 'app' && claim.app === app.id);
-    return held ? [{ deploymentId: app.id, as: held.as }] : [];
+    const as = sharedAs(person, app);
+    return as === undefined ? [] : [{ deploymentId: app.id, as }];
   });
 }
+
+export const reachesApp = (person: PersonWithClaims, app: AppWithAccounts): boolean =>
+  app.ownerId === person.sub || sharedAs(person, app) !== undefined
+  || person.claims.some((claim) => claim.role === 'collaborator' && app.gitappProjectId !== undefined && claim.project === app.gitappProjectId);

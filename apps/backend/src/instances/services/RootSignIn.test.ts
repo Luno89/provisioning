@@ -183,6 +183,29 @@ describe('what an instance does when the sign-in does not go through', () => {
       expect((await world.whoami(since)).status).toBe(200);
     });
 
+    it('says to every part of the Koala that someone left, and forgets them, but not once they were invited again and signed in since', async () => {
+      const invited = async (code: string) => {
+        await world.rootDb.accounts.saveInvite({ id: `i-${code}`, codeHash: code, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: 'u2@example.com', app: { instanceId: 'inst-u1', app: 'books', name: 'books', as: 'user' } });
+        await world.rootDb.accounts.joinByInvite(code, 'u2', '2026-12-18T01:00:00.000Z');
+      };
+      const toldTheyLeft = async (id: string, revokedAt: string) =>
+        world.signIn.backchannel(await world.provider.logoutToken({ id, clientId: 'inst-u1', url: 'x', subject: 'u2', revokedAt, why: 'removed-from-app', appId: 'books', left: true, attempts: 0 }));
+      await world.signIn.register();
+      await invited('h1');
+      await world.signInAs('u2');
+      later(5_000);
+      const revokedAt = new Date().toISOString();
+      expect(await toldTheyLeft('d1', revokedAt)).toEqual({ ok: true });
+      expect(world.heard).toEqual([{ personId: 'u2', because: 'removed-from-app', appId: 'books', at: revokedAt, left: true }]);
+      expect(await world.instanceDb.accounts.getUserById('u2')).toBeUndefined();
+
+      later(5_000);
+      const { instanceJar } = await world.signInAs('u2');
+      expect(await toldTheyLeft('d2', revokedAt)).toEqual({ ok: true });
+      expect(await world.heldPerson(instanceJar)).toMatchObject({ sub: 'u2' });
+      expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u2@example.com' });
+    });
+
     it('ends a session that began before the revocation though it was renewed since, and one that began on a Koala whose own clock runs ahead of root\'s', async () => {
       await world.signIn.register();
       world.offset = 60 * 60_000;
@@ -296,6 +319,31 @@ describe('an instance keeping its session with root', () => {
     await world.rootDb.instances.oidcForgetAccount('u1');
     world.offset = 10 * 60 * 60 * 1000;
     expect(await world.signIn.renew(person)).toBe('ended');
+  });
+});
+
+describe('the emails this Koala knows someone by', () => {
+  const renamedAtRoot = async (email: string): Promise<void> => {
+    await world.rootDb.accounts.saveUser({ ...(await world.rootDb.accounts.getUserById('u1'))!, email });
+  };
+
+  it('are every one they signed in with since they first did, kept as such', async () => {
+    await world.signIn.register();
+    const { rootJar } = await world.signInAs('u1');
+    expect(await world.instanceDb.accounts.getUserById('u1')).toMatchObject({ email: 'u1@example.com', everyEmailKept: true });
+    for (const email of ['new@example.com', 'u1@example.com', 'newer@example.com']) {
+      await renamedAtRoot(email);
+      await world.signInAs('u1', undefined, rootJar);
+    }
+    expect(await world.instanceDb.accounts.getUserById('u1')).toMatchObject({ email: 'newer@example.com', formerEmails: ['u1@example.com', 'new@example.com'], everyEmailKept: true });
+  });
+
+  it('are not said to be every one for someone this Koala knew before it kept them', async () => {
+    await world.signIn.register();
+    await world.instanceDb.accounts.saveUser({ id: 'u1', email: 'u1@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: 'x' });
+    const { instanceJar } = await world.signInAs('u1');
+    expect(await world.instanceDb.accounts.getUserById('u1')).not.toHaveProperty('everyEmailKept');
+    expect((await world.heldPerson(instanceJar))!.claimsAt).toBeGreaterThan(Date.now() - 60_000);
   });
 });
 

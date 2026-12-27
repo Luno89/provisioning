@@ -166,9 +166,14 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
               {deployment.signInStatus === 'applied' && (
                 <div className="text-emerald-400 mt-1">Sign-in is set up.</div>
               )}
+              {deployment.accountsUndone && (
+                <div className="text-amber-300 mt-1">People's accounts in this app are not up to date: {deployment.accountsUndone}</div>
+              )}
               {deployment.signInStatus === 'failed' && (
                 <div className="mt-1 flex flex-col items-start gap-2">
-                  <div className="text-red-400">Sign-in setup failed: {deployment.signInReason}</div>
+                  {deployment.signInReason !== deployment.accountsUndone && (
+                    <div className="text-red-400">Sign-in setup failed: {deployment.signInReason}</div>
+                  )}
                   {automatic && (
                     <button
                       type="button"
