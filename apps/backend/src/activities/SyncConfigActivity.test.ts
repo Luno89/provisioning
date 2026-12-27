@@ -39,6 +39,7 @@ const EVERY_SETTING = {
   searxngSecretKey: 'searxng-key', searxngEngines: 'duckduckgo', crawl4aiApiToken: 'crawl-token', crawl4aiMemoryLimit: '3Gi', crawl4aiShmSize: '1Gi',
   nextcloudAdminPassword: 'nc-admin', nextcloudDbPassword: 'nc-db',
   nextcloudDbRootPassword: 'nc-root', odooDbPassword: 'odoo-db', odooAdminPassword: 'odoo-admin', hermesDashboardPassword: 'hermes-password',
+  wordpressDbPassword: 'wp-db', wordpressDbRootPassword: 'wp-root',
   verdaccioUpstream: 'https://registry.npmjs.org/', verdaccioStorage: '9Gi',
   gitappEnv: 'GITHUB_TOKEN=abc', webuiEnableWebSearch: false, webuiWebSearchEngine: 'brave', webuiWebSearchApiKey: 'brave-key',
   appSettings: { theme: 'dark' },

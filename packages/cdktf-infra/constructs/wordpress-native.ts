@@ -3,6 +3,8 @@ import { NATIVE_VOLUMES } from "../lib/volume-sizes.js";
 
 export interface WordPressNativeConfig extends VpnConfig {
   readonly namespace?: string;
+  readonly dbPassword: string;
+  readonly dbRootPassword: string;
   readonly webRepo?: string;
   readonly webTag?: string;
   readonly dbRepo?: string;
@@ -13,7 +15,7 @@ export interface WordPressNativeConfig extends VpnConfig {
 }
 
 export class WordPressNativeApp extends Construct {
-  constructor(scope: Construct, id: string, config: WordPressNativeConfig = {}) {
+  constructor(scope: Construct, id: string, config: WordPressNativeConfig) {
     super(scope, id);
 
     const namespaceName = config.namespace || "wordpress-native";
@@ -35,8 +37,8 @@ export class WordPressNativeApp extends Construct {
         namespace: ns.metadata.name,
       },
       data: {
-        "mysql-root-password": Buffer.from("wordpress_root_password").toString("base64"),
-        "mysql-password": Buffer.from("wordpress_secure_password").toString("base64"),
+        "mysql-root-password": config.dbRootPassword,
+        "mysql-password": config.dbPassword,
       },
     });
 

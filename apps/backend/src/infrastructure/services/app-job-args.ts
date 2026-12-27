@@ -2,7 +2,7 @@ import type { CacheOwner } from '@koala/engine-core';
 import type { AppJobAction, AppJobAsk, ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
 import { destroyAppArgs } from '../lib/app-destroy.js';
 import { resolveAppSettingsDefaults } from '../lib/app-schemas.js';
-import { resolveCrawl4aiDefaults, resolveHermesDefaults, resolveNextcloudDefaults, resolveOdooDefaults, resolveRadianceDefaults, resolveSearxngDefaults, resolveTabbyDefaults } from '../lib/app-env.js';
+import { resolveCrawl4aiDefaults, resolveHermesDefaults, resolveNextcloudDefaults, resolveOdooDefaults, resolveRadianceDefaults, resolveSearxngDefaults, resolveTabbyDefaults, resolveWordPressDefaults } from '../lib/app-env.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { appSettingsOf } from '../lib/deploy-request.js';
 import { resolveImmichDefaults } from '../lib/immich-ml.js';
@@ -65,7 +65,7 @@ const appTypeOf = (dep: Pick<DeploymentMetadata, 'name' | 'appType'>): string =>
 };
 
 export const withSettingDefaults = (dep: DeploymentMetadata): DeploymentMetadata =>
-  resolveAppSettingsDefaults(resolveImmichDefaults(resolveHermesDefaults(resolveOdooDefaults(resolveNextcloudDefaults(resolveSearxngDefaults(resolveCrawl4aiDefaults(resolveRadianceDefaults(resolveTabbyDefaults(dep)))))))));
+  resolveAppSettingsDefaults(resolveImmichDefaults(resolveHermesDefaults(resolveOdooDefaults(resolveNextcloudDefaults(resolveWordPressDefaults(resolveSearxngDefaults(resolveCrawl4aiDefaults(resolveRadianceDefaults(resolveTabbyDefaults(dep))))))))));
 
 export interface JobPlace {
   handed: HandOver;

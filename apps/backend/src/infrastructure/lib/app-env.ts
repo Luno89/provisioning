@@ -75,6 +75,14 @@ export function resolveOdooDefaults(dep: DeploymentMetadata): DeploymentMetadata
   });
 }
 
+export function resolveWordPressDefaults(dep: DeploymentMetadata): DeploymentMetadata {
+  if (dep.appType !== 'wordpress' || dep.strategy !== 'native') return dep;
+  return Object.assign({}, dep, {
+    wordpressDbPassword: dep.wordpressDbPassword || randomBytes(24).toString('hex'),
+    wordpressDbRootPassword: dep.wordpressDbRootPassword || randomBytes(24).toString('hex'),
+  });
+}
+
 export function resolveHermesDefaults(dep: DeploymentMetadata): DeploymentMetadata {
   if (dep.appType !== 'hermes') return dep;
   return Object.assign({}, dep, {
@@ -185,6 +193,8 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     NEXTCLOUD_DB_ROOT_PASSWORD: a.nextcloudDbRootPassword || '',
     ODOO_DB_PASSWORD: a.odooDbPassword || '',
     ODOO_ADMIN_PASSWORD: a.odooAdminPassword || '',
+    WORDPRESS_DB_PASSWORD: a.wordpressDbPassword || '',
+    WORDPRESS_DB_ROOT_PASSWORD: a.wordpressDbRootPassword || '',
     HERMES_DASHBOARD_PASSWORD: a.hermesDashboardPassword || '',
     VERDACCIO_UPSTREAM: a.verdaccioUpstream || '',
     VERDACCIO_STORAGE: a.verdaccioStorage || '',

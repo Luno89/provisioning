@@ -117,6 +117,8 @@ export class AppStack extends TerraformStack {
       if (appType === 'wordpress') {
         new WordPressNativeApp(this, "wordpress-native", {
           namespace: deploymentName,
+          dbPassword: generatedSecret("WORDPRESS_DB_PASSWORD"),
+          dbRootPassword: generatedSecret("WORDPRESS_DB_ROOT_PASSWORD"),
           ...webImage,
           ...dbImage,
           ...(storageWeb ? { webStorage: storageWeb } : {}),
