@@ -6,7 +6,7 @@ import { resolveCrawl4aiDefaults, resolveHermesDefaults, resolveNextcloudDefault
 import type { HandOver } from '../lib/cluster-places.js';
 import { appSettingsOf } from '../lib/deploy-request.js';
 import { resolveImmichDefaults } from '../lib/immich-ml.js';
-import { AppStackUnknown,appStackOf } from '../lib/deployment-id.js';
+import { AppStackUnknown, appStackOf } from '../lib/deployment-id.js';
 import { modelDownloadImageOf, modelImageOf, type ModelApp } from '../lib/model-images.js';
 import { resolveRadianceCacheHostPath, resolveTabbyCacheHostPath, resolveVllmCacheHostPath } from '../../models/index.js';
 

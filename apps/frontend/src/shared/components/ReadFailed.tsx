@@ -10,7 +10,7 @@ const saidOf = ({ what, error, since }: Unread): string => (since
   ? `Koala has not been able to refresh its ${what} since ${shownSince(since)}, so what is shown may be out of date: ${errorMessage(error)}`
   : `Koala could not read its ${what}: ${errorMessage(error)}`)
 
-export function ReadFailed({ unread, said, className = '' }: { unread: Unread; said?: string | undefined;className?: string }) {
+export function ReadFailed({ unread, said, className = '' }: { unread: Unread; said?: string | undefined; className?: string }) {
   return (
     <div role="alert" className={`flex flex-wrap items-center gap-2 text-[12px] text-amber-200 ${className}`}>
       <AlertTriangle size={13} className="shrink-0 text-amber-400" aria-hidden="true" />
