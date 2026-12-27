@@ -7,8 +7,10 @@ export { IMAGE_CACHES, imageMirrorsOnThisComputer } from './lib/image-caches.js'
 export { deployRequestFrom, namespaceOf, platformNamespaceProblem, podLogTarget, removeNamespace } from './lib/app-namespace.js';
 export type { DeployRequest } from './lib/deploy-request.js';
 export { explainSpecProblems, validateSpec } from './lib/app-spec-validate.js';
-export { renderApp, seedAppSpecs, seedConstructBackedTypes, specSecrets, visibleAppSpecs } from './lib/app-spec.js';
-export type { AppSpec } from './lib/app-spec.js';
+export { deployedSpecOf, renderApp, seedAppSpecs, seedConstructBackedTypes, specSecrets, visibleAppSpecs } from './lib/app-spec.js';
+export type { AppSpec, KnownAppSecrets, RenderedApp } from './lib/app-spec.js';
+export { appVolumesOf, claimChangeRefusal, claimsByNamespace, disksLeftOut, sizesToApply, storageChangeRefusal, volumesMade } from './lib/app-volumes.js';
+export type { AppVolume, HeldClaim, HeldClaims } from './lib/app-volumes.js';
 export { bindingFiles, resolveBindings } from './lib/binding-resolve.js';
 export type { ResolvedBinding } from './lib/binding-resolve.js';
 export { seedBindingTypes } from './lib/binding-type-seeds.js';
