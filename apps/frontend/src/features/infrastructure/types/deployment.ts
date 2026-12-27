@@ -113,6 +113,7 @@ export interface Deployment {
   signInStatus?: 'running' | 'applied' | 'failed' | 'waiting'
   signInReason?: string
   signInAppliedAt?: string
+  accountsUndone?: string
   url?: string
 
   webRepo?: string

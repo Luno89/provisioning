@@ -28,7 +28,7 @@ const answer = <T,>(res: Response, outcome: { ok: true; value: T } | { ok: false
 
 const notifyOf = (req: Request): unknown => ((req.body ?? {}) as { notifyWhenUnreachable?: unknown }).notifyWhenUnreachable;
 
-export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/:clientId/hosts', '/app-clients/deployment/:deploymentId', '/people', '/people/:personId', '/projects/:projectId/people', '/projects/:projectId/people/:personId', '/projects/:projectId/invites/:inviteId', '/projects/:projectId/deleted'];
+export const INSTANCES_OPEN: readonly OpenRoute[] = ['/chart.tgz', '/chart/:file', '/release', '/status', '/addresses', '/updates', '/release-findings', '/groups', '/groups/check', '/groups/:projectId', '/watch', '/mail', '/owner-removal', '/setup-again', '/app-clients', '/app-clients/:clientId', '/app-clients/:clientId/hosts', '/app-clients/deployment/:deploymentId', '/people', '/people/:personId', '/projects/:projectId/people', '/projects/:projectId/people/:personId', '/projects/:projectId/invites/:inviteId', '/projects/:projectId/deleted', '/apps/:app/people', '/apps/:app/people/:personId', '/apps/:app/invites/:inviteId'];
 
 export type MyKoalaAction = 'set-up-again';
 

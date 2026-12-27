@@ -29,6 +29,7 @@ export interface AccessRevoked {
   kept?: KeptSession | undefined;
   projectId?: string | undefined;
   appId?: string | undefined;
+  left?: true | undefined;
 }
 
 const named = (value: unknown): boolean => typeof value === 'string' && value.length > 0;

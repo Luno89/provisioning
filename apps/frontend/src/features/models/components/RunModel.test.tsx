@@ -48,6 +48,23 @@ describe('running a model', () => {
     expect(get).toHaveBeenCalledWith('/models/local-search', { params: { q: '', vendor: 'amd', machineId: 'desk' } })
   })
 
+  it('searches for what is typed, for the GPU picked on a machine with two kinds, and deploys for that one', async () => {
+    const both = { id: 'machine-both', machineId: 'both', name: 'Both', status: 'healthy', gpus: [gpu('amd'), gpu('nvidia')] }
+    get.mockImplementation(async (path: string, config) => {
+      const asked = config?.params as { q: string; vendor: string } | undefined
+      return { data: path === '/clusters' ? [...clusters, both] : path === '/deployments' ? [] : asked?.q === 'qwen' && asked.vendor === 'amd' ? { ...nothing, candidates: [qwen] } : nothing }
+    })
+    await show('machine-both')
+    expect(await screen.findByText(/Nothing matches/)).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'AMD GPU' }))
+    fireEvent.change(screen.getByLabelText('Search models to run'), { target: { value: 'qwen' } })
+    await run(/Qwen\/Qwen3-8B/)
+
+    expect(await screen.findByRole('status')).toHaveTextContent('Qwen3-8B is deploying on Both.')
+    expect(post.mock.calls[0]?.[1]).toMatchObject({ clusterId: 'machine-both', vllmModel: 'Qwen/Qwen3-8B', vllmGpuVendor: 'amd' })
+  })
+
   it('says, before anything is clicked, that a model already there still needs the internet to start, and says nothing of it when none is there', async () => {
     search = { ...nothing, candidates: [kept] }
     await show()

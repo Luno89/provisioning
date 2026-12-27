@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { appRoleOf, holds, inviteCodeHash, inviteExpiry, newInviteCode, type InviteMetadata, type MailMessage, type Principal, type ProjectShare, type Share, type SharedThing, type UserMetadata } from '../../platform/index.js';
+import { appRoleOf, changeOn, holds, inviteCodeHash, inviteExpiry, joinedBy, newInviteCode, sharedInviteOf, type InviteMetadata, type MailMessage, type PeopleChange, type Principal, type ProjectShare, type Share, type SharedThing, type UserMetadata } from '../../platform/index.js';
 import { DEFAULT_INVITE_LIMITS, projectInviteRefusal, type InviteLimits } from '../lib/project-invite-limits.js';
-import { appInviteMail, appRoleLowered, deletedMail, invitationState, joinLink, joinRefusal, koalaPeopleView, memberView, peopleView, projectInviteMail, removedEverywhereMail, removedMail, sharedInviteOf, sharedWithView, waitingOn, type AppOnKoala, type InvitationState, type KoalaPeopleView, type ProjectPeopleView, type SharedWithPerson } from '../lib/project-people.js';
+import { appInviteMail, appRoleLowered, deletedMail, invitationState, joinLink, joinRefusal, koalaPeopleView, memberView, peopleView, projectInviteMail, removedEverywhereMail, removedMail, sharedWithView, waitingOn, type AppOnKoala, type InvitationState, type KoalaPeopleView, type ProjectPeopleView, type SharedWithPerson } from '../lib/project-people.js';
 import { appThing, projectThing } from '../lib/shares.js';
 import { emailProblem, normalEmail } from '../lib/sign-up.js';
 import type { AccountsStore } from '../store.js';
@@ -9,16 +9,6 @@ import type { AccountsStore } from '../store.js';
 export type { AppOnKoala, AppRoleChoice, KoalaPeopleView, SharedWithPerson } from '../lib/project-people.js';
 
 export type PeopleOutcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409 | 410 | 429; error: string };
-
-export interface PeopleChange {
-  instanceId: string;
-  projectId?: string | undefined;
-  app?: string | undefined;
-  people: readonly string[];
-}
-
-const changeOn = (instanceId: string, to: SharedThing, people: readonly string[]): PeopleChange =>
-  (to.kind === 'project' ? { instanceId, projectId: to.id, people } : { instanceId, app: to.id, people });
 
 const NOT_HELD: Readonly<Record<SharedThing['kind'], { owner: string; person: string; invite: string }>> = {
   project: { owner: 'That person is not on this project', person: 'You are not on that project', invite: 'There is no invite waiting with that id on this project' },
@@ -235,7 +225,7 @@ export class People {
     if (!(await this.deps.store.joinByInvite(inviteCodeHash(code), person.id, at.toISOString()))) {
       return { ok: false, status: 410, error: 'This invite has already been used; ask whoever sent it for a new one' };
     }
-    this.deps.changed(changeOn(shared.instanceId, shared.to, [person.id]));
+    this.deps.changed(joinedBy(invite!, person.id)!);
     return { ok: true, value: await this.joinedOn(shared.instanceId, shared.to) };
   }
 

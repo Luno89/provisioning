@@ -27,6 +27,8 @@ export { ACCOUNT_KEY, afterFailure, attemptsKeyFor, CONFIRM_CODES, confirmCodesK
 export type { LockoutRule, SignInAttempts } from './lib/http-limits.js';
 export { INVITE_DAYS, inviteCodeHash, inviteExpired, inviteExpiry, inviteView, newInviteCode } from './lib/invite-codes.js';
 export type { InviteView } from './lib/invite-codes.js';
+export { appInviteOf, changeOn, collaboratorInviteOf, joinedBy, sharedInviteOf } from './lib/shared-invites.js';
+export type { PeopleChange } from './lib/shared-invites.js';
 export { at, isRecord, listAt, numberAt, recordAt, textAt } from './lib/json-shapes.js';
 export type { JsonRecord } from './lib/json-shapes.js';
 export { ensureReplicaSet } from '@koala/environments/mongo';
@@ -117,7 +119,7 @@ export { routeId, signedInUser } from './middleware/request-user.js';
 export { createAuth, parseCookie, principalFrom, requireAllowed } from './middleware/auth.js';
 export type { Auth, OpenMount, OpenRoute } from './middleware/auth.js';
 export { BrowserSessions, browserSessionsFor } from './services/BrowserSessions.js';
-export { BROWSER_SESSION_COOKIE } from './lib/browser-session.js';
+export { BROWSER_SESSION_COOKIE, sessionsRevokedBy } from './lib/browser-session.js';
 export { deviceLabel } from './lib/device-label.js';
 export { signInRefusedPage } from './lib/sign-in-pages.js';
 export type { BrowserPerson, Freshened, HeldConfirmation, PersonThroughRoot, SessionsRenewed, SignInStarted } from './lib/browser-session.js';

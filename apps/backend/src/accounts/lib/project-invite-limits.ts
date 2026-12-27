@@ -1,6 +1,6 @@
 import { inviteExpired } from '../../platform/lib/invite-codes.js';
 import type { InviteMetadata } from '../../platform/index.js';
-import { sharedInviteOf } from './project-people.js';
+import { sharedInviteOf } from '../../platform/lib/shared-invites.js';
 
 export interface InviteLimits {
   accounts: number;

@@ -12,6 +12,13 @@ describe('what the edge remembers was revoked', () => {
     expect(await edge.userRevokedAt('p2')).toBe(0);
   });
 
+  it('keeps the latest revocation of a person when an older one reaches it after', async () => {
+    const edge = new EdgeRevocations(memoryDatabase());
+    await edge.recordUserRevocation({ personId: 'p1', because: 'signed-out-everywhere', at: '2026-12-11T09:00:00.000Z' });
+    await edge.recordUserRevocation({ personId: 'p1', because: 'role-narrowed', projectId: 'p', at: '2026-12-11T08:00:00.000Z' });
+    expect(await edge.userRevokedAt('p1')).toBe(Date.parse('2026-12-11T09:00:00.000Z'));
+  });
+
   it('counts a revocation whose time cannot be read from the moment it is heard', async () => {
     vi.useFakeTimers({ now: new Date('2026-12-11T10:00:00.000Z') });
     const edge = new EdgeRevocations(memoryDatabase());

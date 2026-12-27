@@ -2,6 +2,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type express from 'express';
 import { randomUUID } from 'node:crypto';
 import session from 'express-session';
+import { ignore } from '@koala/engine-core/failures';
 import { arrivedOverHttps, cookieNamed } from '../lib/auth.js';
 import { signsInThroughRoot, type PlatformRole } from '../lib/platform-role.js';
 import { ringOf, type SecretKey } from '../lib/crypto.js';
@@ -55,15 +56,17 @@ export class BrowserSessions {
     req.session.person = person;
     req.session.signedInFrom = { ...(req.ip ? { address: req.ip } : {}), device: deviceLabel(req.headers['user-agent']), at: Date.now() };
     await settled((done) => req.session.save(done));
-    await this.admitted(person);
+    this.admitted(person);
   }
 
   onAdmitted(listener: (person: BrowserPerson) => Promise<void>): void {
     this.admissions.push(listener);
   }
 
-  private async admitted(person: BrowserPerson): Promise<void> {
-    for (const listener of this.admissions) await listener(person);
+  private admitted(person: BrowserPerson): void {
+    for (const listener of this.admissions) {
+      void Promise.resolve(listener(person)).catch(ignore('whoever admits people tries again itself and shows what it could not do, and the person is signed in either way'));
+    }
   }
 
   async keep(req: express.Request, person: BrowserPerson): Promise<void> {
@@ -97,7 +100,7 @@ export class BrowserSessions {
     if (renewed === 'ended' || renewed === 'kept') return renewed;
     if (renewed.askedHere && !sameClaims(held.claims, renewed.person.claims)) {
       for (const listener of this.renewals) listener(sid, renewed.person);
-      await this.admitted(renewed.person);
+      this.admitted(renewed.person);
     }
     return renewed.person;
   }
@@ -116,7 +119,7 @@ export class BrowserSessions {
         done.kept.push(sid);
       } else {
         for (const listener of this.renewals) listener(sid, renewed.person);
-        await this.admitted(renewed.person);
+        this.admitted(renewed.person);
         done.renewed.push(sid);
       }
     }

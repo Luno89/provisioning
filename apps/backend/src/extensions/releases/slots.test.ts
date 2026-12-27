@@ -7,15 +7,7 @@ import { SNAPSHOT_SQL } from './postgres-compare.js';
 import { askingNodes, runOnHost } from '../testing/host-op-runs.js';
 import { createReleaseOperations } from './operations/handlers.js';
 import { REPLACE, SLOTS, SLOTS_ROLL_BACK, SLOTS_SIGN_IN } from './procedures.js';
-import { acting, fakeSlotAdapter, memorySlotCluster, recordedReleases } from './testing/fake-slots.js';
-
-const INPUT: ReleaseRunInput = {
-  ownerId: 'bo', projectId: 'p1', adapter: 'fake',
-  target: { clusterId: 'machine-dev', clusterName: 'dev', namespace: 'shop', release: 'shop' },
-  build: { releaseId: 'r2', image: 'reg/shop:two', source: { owner: 'bo', repo: 'shop', commit: 'two' } },
-};
-
-const record = (id: string, extra: Partial<OdooRelease> = {}): OdooRelease => ({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: id === 'r1' ? 'one' : 'two', image: `reg/shop:${id === 'r1' ? 'one' : 'two'}`, state: 'preparing',startedAt: id, updatedAt: id, ...extra });
+import { acting, fakeSlotAdapter, memorySlotCluster, recordedReleases, shopRelease as record, SHOP_RUN as INPUT } from './testing/fake-slots.js';
 
 interface Compared {
   live: SchemaSnapshot;

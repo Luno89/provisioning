@@ -81,7 +81,11 @@ export class MongoPlatformStore implements PlatformStore {
 
   async endBrowserSessions(of: BrowserSessionsOf): Promise<string[]> {
     const sessions = this.db().collection(BROWSER_SESSIONS);
-    const filter = 'sub' in of ? { 'session.person.sub': of.sub, ...(of.except ? { _id: { $ne: of.except as never } } : {}) } : { 'session.person.rootSid': of.rootSid };
+    const filter = 'sub' in of ? {
+      'session.person.sub': of.sub,
+      ...(of.except ? { _id: { $ne: of.except as never } } : {}),
+      ...(of.begunBy === undefined ? {} : { $or: [{ 'session.person.begunAt': { $exists: false } }, { 'session.person.begunAt': { $lte: of.begunBy } }] }),
+    } : { 'session.person.rootSid': of.rootSid };
     const ids = (await sessions.find(filter, { projection: { _id: 1 } }).toArray()).map((doc) => String(doc._id));
     if (ids.length) await sessions.deleteMany({ _id: { $in: ids as never[] } });
     return ids;

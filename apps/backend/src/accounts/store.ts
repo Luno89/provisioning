@@ -67,7 +67,7 @@ export interface AccountsStore extends AreaStore {
 
 export type SharesOf = { instanceId: string; to?: SharedThing | undefined } | { personId: string };
 
-const sharesFilter = (of: SharesOf): Record<string, string> =>
+export const sharesFilter = (of: SharesOf): Record<string, string> =>
   'personId' in of ? { personId: of.personId } : { instanceId: of.instanceId, ...(of.to ? { 'to.kind': of.to.kind, 'to.id': of.to.id } : {}) };
 
 export const shareMatches = (of: SharesOf) => (share: Share): boolean =>
