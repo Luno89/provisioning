@@ -19,7 +19,7 @@ describe('AnsiText Component', () => {
 
     const styledDiv = container.querySelector('div');
     expect(styledDiv).toBeInTheDocument();
-    expect(styledDiv?.style.color).toBe('rgb(74, 222, 128)'); // #4ade80
+    expect(styledDiv?.style.color).toBe('rgb(74, 222, 128)');
   });
 
   it('parses explicit ANSI color escape codes', () => {
@@ -28,7 +28,7 @@ describe('AnsiText Component', () => {
 
     const span = container.querySelector('span');
     expect(span).toBeInTheDocument();
-    expect(span?.style.color).toBe('rgb(74, 222, 128)'); // #4ade80
+    expect(span?.style.color).toBe('rgb(74, 222, 128)');
   });
 
   it('replaces consecutive stack progress status lines in-place', () => {

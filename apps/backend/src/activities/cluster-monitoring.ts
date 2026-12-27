@@ -57,7 +57,6 @@ export interface MonitoringSaid {
   logFile?: string | undefined;
   report?: ((line: string) => void) | undefined;
   signal?: AbortSignal | undefined;
-  /** With no network the observability charts cannot be downloaded. When true, a chart the install could not fetch degrades that part (reported, not failed) instead of failing the whole monitoring piece, so the core — prometheus and grafana — still settles up. */
   degradeOffline?: boolean | undefined;
 }
 

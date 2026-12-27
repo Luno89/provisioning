@@ -118,7 +118,6 @@ export const checkToolFailures: BuiltInNode = {
     for (const result of results) {
       if (result.ok) consecutive = 0;
       else if (!result.declined) consecutive += 1;
-      // A declined call is the peer saying no, not a broken tool: it neither feeds the count nor heals it.
     }
 
     const state = { consecutive, counted: batch === undefined ? counted : [...counted, batch] };

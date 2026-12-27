@@ -19,9 +19,6 @@ export function treeTypesRouter(deps: TreeTypesRouterDeps): Router {
   router.get('/', asyncRoute(async (req, res) => {
     const userId = signedInUser(req).id;
     const all = await db.projects.getTreeTypes(userId);
-    // A user's own row wins over the shipped one at the same id — getTreeTypes(ownerId) returns
-    // both (it's an owner-scoped filter, not a merge), same as resolveTreeType() already handles
-    // for a single lookup. Without this, editing any built-in type makes it appear twice here.
     const byId = new Map<string, typeof all[number]>();
     for (const t of all) {
       const existing = byId.get(t.id);

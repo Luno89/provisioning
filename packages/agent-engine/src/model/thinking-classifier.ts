@@ -1,4 +1,3 @@
-
 export interface ThoughtFeatureVector {
   reasoningTokens: number;
   promptTokens: number;
@@ -92,11 +91,6 @@ export function predictFailure(
   features: ThoughtFeatureVector,
   profile?: ModelThinkingProfile,
   sensitivity: 'low' | 'medium' | 'high' = 'medium',
-  /**
-   * 0.85 made every formulaic path below unreachable at 'medium' sensitivity (its 0.85 multiplier
-   * caps them at 0.7225/0.765/0.697) — verified live against a real repetition loop that this
-   * function never flagged. 0.65 is the default callers actually rely on now.
-   */
   threshold = 0.65,
   ngramRepeatCap = 5
 ): { pFailure: number; shouldInterrupt: boolean; reason?: string } {

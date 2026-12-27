@@ -80,8 +80,6 @@ const NODE_PACKAGE = (name: string) => `${JSON.stringify({
   private: true,
   type: 'module',
   main: 'src/server.js',
-  // The runtime's own runner. There is a package registry in the cluster, but a project that needs
-  // nothing installed to run its tests is one less thing that can fail.
   scripts: { test: 'node --test test/*.test.js', start: 'node src/server.js' },
 }, null, 2)}\n`;
 

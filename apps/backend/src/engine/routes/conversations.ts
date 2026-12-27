@@ -119,12 +119,6 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     res.json({ success: true });
   }));
 
-  /**
-   * Patch chat-owned metadata on a conversation: the running agent (slug) and the model this
-   * conversation was last sent on. The engine's save path preserves stored fields it does not
-   * write itself, so these ride the conversation doc and survive engine turns; the chat surface
-   * hydrates both from the doc on load and patches them when the user makes a choice.
-   */
   router.patch('/:id', asyncRoute(async (req, res) => {
     const userId = userOf(req).id;
     const found = (await deps.ownedConversations(userId)).find((c) => c.id === req.params.id);

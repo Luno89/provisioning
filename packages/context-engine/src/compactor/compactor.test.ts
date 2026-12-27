@@ -22,23 +22,19 @@ describe('progressive compaction pipeline', () => {
       { role: 'user', content: 'initial task' },
       { role: 'assistant', content: 'reading file', tool_calls: [{ id: '1', type: 'function', function: { name: 'read_file', arguments: JSON.stringify({ path: 'big.ts' }) } }] },
       { role: 'tool', name: 'read_file', content: bigFileContent },
-      // Live tail:
       { role: 'user', content: 'follow up question' },
       { role: 'assistant', content: 'final answer' },
     ];
 
-    // Force soft_mask pressure range
     const result = progressiveCompact(messages, {
       windowTokens: 3000,
       config: { softThreshold: 0.40, hardThreshold: 0.95 },
     });
 
     expect(result.phase).toBe('soft_mask');
-    // Middle tool result was masked
     const toolMsg = result.messages.find((m) => m.role === 'tool');
     expect(String(toolMsg?.content)).toContain('File read: "big.ts"');
     expect(String(toolMsg?.content)).toContain('content elided');
-    // Live tail remained intact
     expect(result.messages[result.messages.length - 1]?.content).toBe('final answer');
   });
 
@@ -65,7 +61,6 @@ describe('progressive compaction pipeline', () => {
     expect(String(notice?.content)).toContain('### Primary Goal & Objective');
     expect(String(notice?.content)).toContain('build feature X');
     expect(String(notice?.content)).toContain('User Guidance & Cumulative Constraints');
-    // Preserves recent tail
     expect(result.messages[result.messages.length - 1]?.content).toBe('live tail assistant');
   });
 

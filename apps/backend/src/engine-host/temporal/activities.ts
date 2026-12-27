@@ -135,7 +135,6 @@ export interface EngineServices extends StreamServices {
   autoMode?: ((args: AutoModeArgs) => Promise<boolean>) | undefined;
   treeModel?: ((ownerId: string, turnId: string, agentSlug: string) => Promise<{ modelId?: string | undefined } | undefined>) | undefined;
   machineProblem?: ((ownerId: string, choice: MachineChoice) => Promise<string | undefined>) | undefined;
-  /** the grove's tree stores (read-only use by the partition activity) */
   grove?: GroveStores | undefined;
   treeWorkspaces?: TreeWorkspaces | undefined;
   machineWork?: MachineWork | undefined;
@@ -148,13 +147,11 @@ export interface EngineServices extends StreamServices {
   plans?: { list(ownerId: string): Promise<import('../../projects/index.js').PlanProposal[]> } | undefined;
 }
 
-/** Read-side of a grove's stores: just enough for the ready-leaves partition. */
 export interface GroveStores {
   trees: { list(): Promise<Tree[]> };
   branches: { list(): Promise<Branch[]> };
   leaves: { list(): Promise<Leaf[]>; save?(leaf: Leaf): Promise<void> };
   tasks: { list(): Promise<Task[]> };
-  /** the tree types this owner can see, each with the agents it names for its stages */
   treeTypes?: ((ownerId: string) => Promise<TreeTypeChoice[]>) | undefined;
 }
 

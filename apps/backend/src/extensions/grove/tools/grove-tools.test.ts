@@ -114,19 +114,19 @@ describe('ready_leaves', () => {
       updatedAt: 'now',
     });
     leaves.push(
-      leaf('leaf-ready', 'pending'), // no deps, one open task
-      leaf('leaf-ready-after-done', 'pending', { dependsOn: ['leaf-done'] }), // dep succeeded
-      leaf('leaf-blocked', 'pending', { dependsOn: ['leaf-ready', 'ghost-leaf'] }), // dep pending + unknown
-      leaf('leaf-unbroken', 'pending'), // pending but zero tasks
+      leaf('leaf-ready', 'pending'),
+      leaf('leaf-ready-after-done', 'pending', { dependsOn: ['leaf-done'] }),
+      leaf('leaf-blocked', 'pending', { dependsOn: ['leaf-ready', 'ghost-leaf'] }),
+      leaf('leaf-unbroken', 'pending'),
       leaf('leaf-claimed', 'claimed'),
       leaf('leaf-running', 'running'),
       leaf('leaf-done', 'succeeded'),
       leaf('leaf-failed', 'failed'),
-      leaf('leaf-other-tree', 'pending', { branchId: 'branch-2' }), // another tree — must not appear
+      leaf('leaf-other-tree', 'pending', { branchId: 'branch-2' }),
     );
     tasks.push(
       task('task-1', 'leaf-ready', 'accepted'),
-      task('task-2', 'leaf-ready', 'dropped'), // settled — does not count
+      task('task-2', 'leaf-ready', 'dropped'),
       task('task-3', 'leaf-ready-after-done', 'accepted'),
       task('task-4', 'leaf-done', 'done'),
       task('task-5', 'leaf-unbroken', 'proposed'),
@@ -149,7 +149,7 @@ describe('ready_leaves', () => {
       settled: { id: string; status: string }[];
     };
     expect(content.ready.map((entry) => entry.id)).toEqual(['leaf-ready', 'leaf-ready-after-done']);
-    expect(content.ready.find((entry) => entry.id === 'leaf-ready')!.taskCount).toBe(1); // the dropped task does not count
+    expect(content.ready.find((entry) => entry.id === 'leaf-ready')!.taskCount).toBe(1);
     expect(content.unbroken.map((entry) => entry.id)).toEqual(['leaf-unbroken']);
     expect(content.blocked).toEqual([{ id: 'leaf-blocked', title: 'leaf leaf-blocked', waitingOn: ['leaf-ready', 'ghost-leaf'] }]);
     expect(content.claimed.map((entry) => entry.id)).toEqual(['leaf-claimed']);
@@ -392,7 +392,7 @@ describe('settle_leaf', () => {
     const saved = leaves.find((leaf) => leaf.id === 'leaf-j1')!;
     expect(saved.status).toBe('succeeded');
     expect(saved.verified).toBe(true);
-    expect(saved.claim).toBeDefined(); // the claim stays on file as the trace of the verdict
+    expect(saved.claim).toBeDefined();
   });
 
   it('keeps a thin claim claimed, with the thinness on file for the next judge or person', async () => {
@@ -406,7 +406,7 @@ describe('settle_leaf', () => {
     expect(outcome.ok).toBe(true);
     expect(outcome.digest).toContain('kept leaf-j2 claimed');
     const saved = leaves.find((leaf) => leaf.id === 'leaf-j2')!;
-    expect(saved.status).toBe('claimed'); // stayed — not promoted, not re-run
+    expect(saved.status).toBe('claimed');
     expect(saved.review).toMatchObject({ verdict: 'concern', reason: containing('two more load samples') });
   });
 
@@ -577,7 +577,6 @@ describe('a claim the judge kept for a person', () => {
     expect(leaves[0]).toMatchObject({ status: 'succeeded', verified: true });
   });
 });
-
 
 describe('a conversation about one tree', () => {
   const PLAN = {

@@ -10,7 +10,6 @@ import { ignore } from '@koala/engine-core/failures';
 import { writePrivate } from '@koala/engine-core/files';
 import { apiPath } from '@koala/engine-core/url-path';
 
-
 export interface InfisicalSecretRecord {
   key: string;
   secretReference: string;
@@ -99,13 +98,6 @@ export class InfisicalService {
     }
   }
 
-  /**
-   * A fresh instance has no credential to log in with — bootstrap it into a permanent, non-expiring
-   * Universal Auth machine identity (clientId/clientSecret) instead of relying on the bootstrap
-   * response's own identity token, which is a one-off: /admin/bootstrap 400s "already been set up"
-   * on every call after the first, so that token can never be re-derived once lost. Runs at most
-   * once per instance, ever.
-   */
   private async provisionMachineIdentity(): Promise<{ clientId: string; clientSecret: string; orgId: string } | null> {
     const baseUrl = await this.resolveBaseUrl();
     const { password: adminPassword } = await this.getAdminCredentials();

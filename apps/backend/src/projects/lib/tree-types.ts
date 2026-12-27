@@ -206,7 +206,6 @@ export function renderStarterFiles(files: readonly TreeTypeFile[], vars: Starter
   return files.map((f) => ({
     path: fill(f.path),
     content: fill(f.content),
-    // A starter script is no use to anybody if it arrives unrunnable.
     ...(f.executable ? { executable: true } : {}),
   }));
 }
@@ -215,19 +214,10 @@ export interface TreeTypeStore {
   getTreeTypes(ownerId?: string): Promise<TreeTypeSpec[]>;
 }
 
-/**
- * The types a person can choose from: their own row shadows the shipped one at the same id.
- *
- * `getTreeTypes(ownerId)` is an owner-scoped filter, not a merge, so it hands back both rows for a
- * type somebody has edited — and a caller that takes the first match reads the shipped defaults
- * instead of what the person chose.
- */
 export function treeTypesFor<T extends { id: string; ownerId?: string | undefined }>(
   rows: readonly T[],
   ownerId: string,
 ): T[] {
-  // Somebody else's row is not a choice this person has, whatever the caller handed over — and an
-  // unfiltered list would let their edit shadow the shipped type for everyone.
   const visible = rows.filter((row) => row.ownerId === undefined || row.ownerId === ownerId);
   const mine = new Set(visible.filter((row) => row.ownerId === ownerId).map((row) => row.id));
   return visible.filter((row) => row.ownerId === ownerId || !mine.has(row.id));
@@ -323,11 +313,6 @@ export async function treeTypeOfProject(
 
 export type TreeTypeSeed = Omit<TreeTypeSpec, 'ownerId'>;
 
-/**
- * The narrow view of the types a person can choose from — what the planner's `list_tree_types` shows
- * and what a grove run reads its agent from. One rule, so the two cannot disagree about which row
- * wins.
- */
 export function treeTypeChoices(
   rows: readonly TreeTypeSpec[],
   ownerId: string,
@@ -366,10 +351,6 @@ export async function seedTreeTypes(store: TreeTypeSeedStore): Promise<number> {
   let seeded = 0;
   for (const seed of TREE_TYPE_SEEDS_VALUE) {
     const existing = shipped.get(seed.id);
-    // A shipped type keeps up with its seed: a type that gains a stage has to reach the installs that
-    // already hold it, or they silently run the defaults. A person's own edit shadows the shipped row
-    // by id and is never written over. Types the code stops shipping are left alone — a tree may
-    // still be of that type, and deleting it would orphan the tree rather than help anybody.
     if (existing && sameSeededRow(existing, seed)) continue;
     await store.saveTreeType({ ...seed } as TreeTypeSpec);
     seeded++;

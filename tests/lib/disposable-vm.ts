@@ -1,15 +1,3 @@
-/**
- * Boots a real, disposable QEMU/KVM virtual machine — used by
- * tests/remote-host-integration.ts to prove the distributed-systems plan's Phase 2
- * ("generic SSH-based k3s bootstrap for remote hosts") actually works, without needing a real
- * VPS or touching the developer's own machine. A real VM (not a container) is required here:
- * k3s's install script manages itself via systemd, which a plain Docker container's init
- * doesn't run — confirmed while investigating this test, a container-based target isn't a
- * faithful stand-in for what Phase 2 actually targets (a real VPS or bare-metal workstation).
- *
- * Shells out to `qemu-system-x86_64`/`qemu-img`/`xorriso`/`ssh-keygen` — matches this
- * codebase's existing convention of shelling out to CLI tools rather than pulling in SDKs.
- */
 import { untilFileSays } from '@koala/environments/testing/watch-file';
 import { spawn } from 'child_process';
 import { succeeded, type Followed } from '@koala/engine-core/processes';
@@ -36,15 +24,6 @@ const PINS_FILE = path.join(path.dirname(new URL(import.meta.url).pathname), '..
 export interface DisposableVm {
   host: string;
   port: number;
-  /**
-   * The HOST-side port forwarded to the VM's k3s API server (VM port 6443). Confirmed live this
-   * is required, not optional: with only SSH forwarded, CDKTF's kubectl-equivalent call to
-   * "https://127.0.0.1:6443" silently hit THIS machine's own real management cluster (also
-   * listening on 127.0.0.1:6443) instead of the VM's — a TLS cert mismatch, not a connection
-   * error, so it looked like a k3s misconfiguration until traced to the missing port-forward.
-   * A real remote target (a real VPS/workstation with its own mesh IP) never has this collision;
-   * it's purely an artifact of this VM living on the same host as the thing testing it.
-   */
   k3sApiPort: number;
   username: string;
   privateKeyPath: string;
@@ -157,10 +136,6 @@ export function findFreePort(): Promise<number> {
   });
 }
 
-/**
- * Boots a fresh VM of the chosen OS reachable at 127.0.0.1:<forwarded-port> over SSH as a
- * passwordless-sudo user — everything ProvisionRemoteHostActivity needs from a real target.
- */
 export interface DisposableVmOptions {
   memoryMB?: number;
   cpus?: number;
@@ -206,11 +181,6 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   const publicKey = options.identity ? '' : (await fs.readFile(`${keyPath}.pub`, 'utf8')).trim();
   const privateKey = await fs.readFile(keyPath, 'utf8');
 
-  // Without an explicit size, the overlay inherits the base image's tiny ~2.2GB virtual size —
-  // confirmed live: k3s's install ran fine but the k3s service itself then failed on every
-  // startup with "no space left on device" partway through extracting its bundled images.
-  // Ubuntu cloud images run cloud-init's growpart/resizefs modules by default on first boot, so
-  // giving the overlay a real virtual size here is all that's needed — no extra cloud-init config.
   const diskGB = options.diskGB ?? 20;
   console.log(`  💽 Creating copy-on-write overlay disk for ${name} (${diskGB}G, auto-grown by cloud-init)...`);
   await succeeded(here, { command: 'qemu-img', args: ['create', '-f', 'qcow2', '-F', 'qcow2', '-b', baseImage, overlayPath, `${diskGB}G`] });
@@ -258,18 +228,6 @@ export async function createDisposableVm(name: string, options: DisposableVmOpti
   const sshPort = await findFreePort();
   const k3sApiPort = await findFreePort();
 
-  // -cpu host: without it, QEMU defaults to a conservative virtual CPU model that doesn't expose
-  // the host's real instruction set — confirmed live this made loki's minio sub-component crash
-  // outright ("Fatal glibc error: CPU does not support x86-64-v2"), not a resource-pressure issue.
-  // `-cpu host` passes the real host CPU's features straight through under KVM, matching what
-  // every other pod on this platform already gets on bare metal.
-  //
-  // Memory is calculated (see tests/lib/memory-budget.ts), not guessed — repeatedly guessing
-  // round numbers (2048 → 4096 → 6144 → 8192MB) here previously burned several full
-  // deploy-and-fail cycles chasing a real "Insufficient memory" scheduling failure that turned
-  // out to be an unconstrained Loki chart default (~9.8Gi for one sub-component alone, now fixed
-  // in constructs/logging.ts) — no amount of guessing the VM size upward would have reliably
-  // found that; measuring what's actually requested did.
   const memoryMB = options.memoryMB ?? await calculateRequiredVmMemoryMB();
   console.log(`  🚀 Booting ${name} (KVM-accelerated, ${memoryMB}MB RAM, SSH on 127.0.0.1:${sshPort}, k3s API on 127.0.0.1:${k3sApiPort})...`);
   const qemuErr = path.join(workDir, 'qemu.err');

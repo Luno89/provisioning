@@ -163,11 +163,6 @@ export async function composeRunWorkspace(input: {
   return { workspace, ...(plan ? { plan } : {}), fileEnv };
 }
 
-/**
- * The one workspace a grove tree works in: the union of what its agents need. Shared with the image
- * pruner, which has to know this fingerprint is wanted or it would delete the image every tree runs
- * in, and each run would rebuild it.
- */
 export class NothingToShareError extends Error {
   constructor(agents: readonly string[]) {
     super(`none of ${agents.join(', ')} works in a sandbox, so there is nothing to share`);

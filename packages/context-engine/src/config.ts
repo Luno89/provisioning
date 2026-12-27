@@ -3,13 +3,9 @@ import type { CompactionConfig } from '@koala/harness-types';
 export type { CompactionConfig };
 
 export interface ExtendedCompactionConfig extends CompactionConfig {
-  /** Payload byte threshold above which historical tool write calls are elided to receipts. Default: 400 */
   elidePayloadAboveBytes: number;
-  /** Maximum number of findings/discoveries extracted into the continuity state vector. Default: 8 */
   maxDiscoveries: number;
-  /** Maximum characters per discovery summary in the continuity state vector. Default: 240 */
   discoveryChars: number;
-  /** Maximum characters for the primary task goal in the continuity state vector. Default: 1200 */
   goalChars: number;
 }
 

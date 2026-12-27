@@ -9,13 +9,6 @@ import { useShellStore } from '../../platform';
 import { unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 
-/**
- * Drawer that picks which engine agent answers in a normal (non-branch) conversation, and shows
- * what that agent is allowed to do. The pick is applied straight away via `onSelectAgent` — the
- * conversation hook persists it to the conversation document, so the next turn runs on that agent.
- * Deep editing of an agent (prompt, procedure, grants) deliberately stays in the Studio; this
- * drawer only selects and explains.
- */
 export function AgentConfigDrawer({
   isOpen,
   onClose,

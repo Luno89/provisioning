@@ -70,7 +70,6 @@ describe('not building what does not need building', () => {
 });
 
 describe('building what does', () => {
-  /** The registry starts empty and serves the image once the build has been applied. */
   const servedAfterApply = (calls: { args: string[] }[]) => async () => calls.some((call) => call.args[0] === 'apply');
 
   it('applies a kaniko job that pushes to the fingerprinted tag', async () => {
@@ -236,7 +235,6 @@ describe('reading what a build job is doing', () => {
     expect(countsIn('||')).toEqual({ active: 0, succeeded: 0, failed: 0 });
   });
 });
-
 
 describe('saying why a build failed', () => {
   it('picks the first line that names the cause, not the wrapper it ends with', () => {

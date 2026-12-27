@@ -35,7 +35,6 @@ export const slugOf = (file: string): string => basename(file).replace(/\.((inte
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 const ENFORCES_NETWORK_POLICIES = new Set(['loki-store']);
-const SEES_REAL_NODES = new Set(['appexposureservice']);
 
 export const CONTROL_PLANE_COPY_MIB = 450;
 
@@ -47,10 +46,7 @@ export const privateClusterValues = (nodeAddress: string, name: string) => ({
     statefulSet: { persistence: { volumeClaim: { enabled: false } }, resources: { requests: { 'ephemeral-storage': `${CONTROL_PLANE_COPY_MIB + 50}Mi` } } },
   },
   rbac: { enableVolumeSnapshotRules: { enabled: false } },
-  sync: {
-    ...(ENFORCES_NETWORK_POLICIES.has(name) ? { toHost: { networkPolicies: { enabled: true } } } : {}),
-    ...(SEES_REAL_NODES.has(name) ? { fromHost: { nodes: { enabled: true, selector: { all: true } } } } : {}),
-  },
+  sync: { ...(ENFORCES_NETWORK_POLICIES.has(name) ? { toHost: { networkPolicies: { enabled: true } } } : {}) },
 });
 
 interface CrdListed { items?: { metadata?: { name?: string }; status?: { conditions?: { type?: string; status?: string }[] } }[] }
@@ -116,16 +112,7 @@ export async function privateCluster(file: string): Promise<PrivateCluster> {
   const inside = startedMachine(`private-${made.namespace}`, made.admin);
   const ending = controlPlaneEnding(access.chartCluster(access.own()), made.namespace, k3sEnding(shared.place));
   await controlPlaneAnswering(access.chartCluster(access.own()), access.chartCluster(inside), made.namespace, ending);
-  const stop = async (): Promise<void> => {
-    await releaseClusterWide(access, name, made.namespace);
-    await wipedOn(shared, made.namespace);
-  };
-  return { ...made, kubectl: (args) => access.kubectl(inside, [...args]), cluster: access.chartCluster(inside), ending, stop };
-}
-
-async function releaseClusterWide(access: ClusterAccess, name: string, namespace: string): Promise<void> {
-  if (!SEES_REAL_NODES.has(name)) return;
-  await access.helm(access.own(), ['uninstall', RELEASE, '-n', namespace]);
+  return { ...made, kubectl: (args) => access.kubectl(inside, [...args]), cluster: access.chartCluster(inside), ending, stop: () => wipedOn(shared, made.namespace) };
 }
 
 const accessOn = (folder: string, account: ServiceAccount): ClusterAccess =>
@@ -160,7 +147,7 @@ export async function makePrivateCluster(name: string, shared: SharedK3sOf & { a
     await untilMadeAndRolledOut(cluster, 'kube-system', 'deployment/coredns', ending);
     const range = await podRangeOf(access, host);
     for (const node of (await access.kubectl(inside, ['get', 'nodes', '-o', 'name'])).split('\n').filter(Boolean)) {
-      if (!SEES_REAL_NODES.has(name)) await access.kubectl(inside, ['patch', node, '--type=merge', '-p', JSON.stringify({ spec: { podCIDR: range, podCIDRs: [range] } })]);
+      await access.kubectl(inside, ['patch', node, '--type=merge', '-p', JSON.stringify({ spec: { podCIDR: range, podCIDRs: [range] } })]);
     }
     const k3sOwn = JSON.parse(await access.kubectl(host, ['get', ...K3S_OWN, '-o', 'json'])) as { items: { apiVersion: string; kind: string; metadata: { name: string; labels?: Record<string, string> }; status?: unknown }[] };
     await access.apply(inside, k3sOwn.items.map(({ apiVersion, kind, metadata, status: _status, ...rest }) => JSON.stringify({ apiVersion, kind, metadata: { name: metadata.name, labels: metadata.labels ?? {} }, ...rest })).join('\n---\n'));

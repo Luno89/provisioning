@@ -72,7 +72,6 @@ describe('buildIntelligenceIndex', () => {
   });
 
   it('keeps the first score when two records collapse to one key, not the last', () => {
-    // Overwriting would make the answer depend on their ordering, which we do not control.
     const index = buildIntelligenceIndex([
       { slug: 'gpt-4o', intelligence_index: 62 },
       { slug: 'GPT_4O', intelligence_index: 99 },

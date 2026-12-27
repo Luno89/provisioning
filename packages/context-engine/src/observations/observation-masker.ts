@@ -18,15 +18,6 @@ export interface MaskOptions {
   preserveErrors?: boolean | undefined;
 }
 
-/**
- * Distills an older tool observation into a high-signal, compact receipt.
- *
- * Invariant Rules:
- * 1. Errors, non-zero exits, and failure states are NEVER hidden or dropped.
- * 2. File reads and writes are reduced to concise structural receipts.
- * 3. Search results retain match counts and target file paths.
- * 4. Verbose command outputs preserve command signature and tail exit summaries.
- */
 export function maskToolObservation(
   call: MaskToolCall,
   result: MaskToolResult,
@@ -35,8 +26,6 @@ export function maskToolObservation(
   const maxChars = options.maxChars ?? 8000;
   const rawContent = result.content ?? '';
 
-  // Invariant 1: If execution failed, do not mask it away into a generic receipt!
-  // High-entropy failure information prevents the agent from repeating the same bug.
   const isFailure = result.ok === false
     || /\b(error|failed|exception|exit code [1-9]|traceback|crash)\b/i.test(rawContent.slice(0, 300))
     || /\b(error|failed|exception|exit code [1-9]|traceback|crash)\b/i.test(rawContent.slice(-400));
@@ -52,7 +41,6 @@ export function maskToolObservation(
     };
   }
 
-  // If already fits comfortably in a tiny scalar response (e.g. "ok", numbers), keep it
   if (rawContent.length <= 60 && !rawContent.includes('\n')) {
     return result;
   }
@@ -60,7 +48,6 @@ export function maskToolObservation(
   const args = toolArgs(call.arguments);
   const toolName = (call.name || result.name || '').toLowerCase();
 
-  // File Read Tools (read_file, view_file, cat)
   if (toolName.includes('read') || toolName.includes('view') || toolName === 'cat') {
     const path = String(args.path || args.AbsolutePath || args.target || args.file || 'the file');
     const lines = rawContent.split('\n').length;
@@ -71,7 +58,6 @@ export function maskToolObservation(
     };
   }
 
-  // File Write Tools (write_file, write_to_file, edit_file)
   if (toolName.includes('write') || toolName.includes('edit') || toolName.includes('replace')) {
     const path = String(args.path || args.TargetFile || args.target || args.file || 'the file');
     const bytes = typeof args.content === 'string' ? args.content.length : rawContent.length;
@@ -81,7 +67,6 @@ export function maskToolObservation(
     };
   }
 
-  // Search Tools (grep_search, find_by_name, search)
   if (toolName.includes('search') || toolName.includes('grep') || toolName.includes('find')) {
     const query = String(args.query || args.Query || args.pattern || '');
     const lines = rawContent.split('\n').filter(Boolean);
@@ -92,7 +77,6 @@ export function maskToolObservation(
     };
   }
 
-  // Directory Listing (list_dir, ls)
   if (toolName.includes('list') || toolName === 'ls') {
     const dir = String(args.path || args.DirectoryPath || '.');
     const lines = rawContent.split('\n').filter(Boolean);
@@ -102,7 +86,6 @@ export function maskToolObservation(
     };
   }
 
-  // Command Execution (run_command, exec, bash)
   if (toolName.includes('command') || toolName.includes('exec') || toolName.includes('bash') || toolName === 'shell') {
     const command = String(args.command || args.CommandLine || args.cmd || '');
     return {
@@ -114,7 +97,6 @@ export function maskToolObservation(
     };
   }
 
-  // Generic Tool: Use dual-boundary clamping
   return {
     ...result,
     content: clampDualBoundary(rawContent, {
