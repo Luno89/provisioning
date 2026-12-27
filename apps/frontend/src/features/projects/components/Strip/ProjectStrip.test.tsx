@@ -1,5 +1,5 @@
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProjectStrip from './ProjectStrip'
 import { ProjectWork } from '../ProjectWork'
@@ -52,8 +52,6 @@ const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => rende
 )
 
 beforeEach(() => {
-  localStorage.clear()
-  vi.mocked(groveApi.stopTreeRun).mockClear()
   cardsUnreads.length = 0
   machines.read = { data: [], isError: false, error: null, refetch: async () => undefined }
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
@@ -76,6 +74,11 @@ beforeEach(() => {
     ],
     addresses: {},
   } as never)
+})
+
+afterEach(() => {
+  localStorage.clear()
+  vi.mocked(groveApi.stopTreeRun).mockClear()
 })
 
 describe('the strip across the top of a project', () => {

@@ -47,13 +47,13 @@ describe('a page told its session changed elsewhere', () => {
   it('takes the answer to the latest change, never a slower one to a change before it', async () => {
     const page = onAPage()
     let late = (_answer: { data: unknown }): void => undefined
-    get.mockReturnValueOnce(new Promise((resolve) => { late = resolve })).mockResolvedValueOnce({ data: ann })
+    get.mockReturnValueOnce(new Promise((resolve) => { late = resolve })).mockResolvedValueOnce({ data: ann }).mockRejectedValueOnce(answered(401, { error: 'Sign in first' }))
     told()
     told()
     await waitFor(() => expect(page.signedIn).toHaveBeenCalledWith(ann))
     late({ data: bo })
-    await Promise.resolve()
-    await Promise.resolve()
-    expect(page.signedIn.mock.calls).toEqual([[ann]])
+    told()
+    await waitFor(() => expect(page.signedIn).toHaveBeenCalledWith(null))
+    expect(page.signedIn.mock.calls).toEqual([[ann], [null]])
   })
 })
