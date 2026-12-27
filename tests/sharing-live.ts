@@ -11,6 +11,7 @@ import { liveSteps, made as got } from './lib/live-steps.js';
 
 const NAME = `share-${Date.now().toString(36)}`;
 const PHOTOS = `photos-${Date.now().toString(36)}`;
+const CLOUD = `cloud-${Date.now().toString(36)}`;
 const EMAIL = `shared-${randomBytes(4).toString('hex')}@example.com`;
 const PASSWORD = randomBytes(18).toString('base64url');
 const KOALA = new URL(devKoalaPage).origin;
@@ -59,6 +60,9 @@ async function main(): Promise<void> {
   let link: string | undefined;
   let photosId: string | undefined;
   let photosAt: string | undefined;
+  let cloudId: string | undefined;
+  let cloudAt: string | undefined;
+  let theirCloudAccount: string | undefined;
   const pages = () => ({ owners: got(owners, 'the owner\'s page'), theirs: got(theirs, 'the person\'s page') });
   let booksId: string | undefined;
   let booksAt: string | undefined;
@@ -73,6 +77,7 @@ async function main(): Promise<void> {
   const appFailed = failedOf(() => appId);
   const photosFailed = failedOf(() => photosId);
   const booksFailed = failedOf(() => booksId);
+  const cloudFailed = failedOf(() => cloudId);
   const deployedAt = async (name: string, appType: string, failed: Ended): Promise<{ id: string; at: string }> => {
     const asked = await asOwner('/api/deployments', { method: 'POST', body: { name, clusterId: `machine-${machineId}`, appType, strategy: 'native' } });
     assert.ok(asked.status < 300, `${name} was not deployed: ${asked.status} ${asked.body}`);
@@ -127,6 +132,24 @@ async function main(): Promise<void> {
   };
   const photosAnswers = async (watching: Watched): Promise<number> =>
     (await watching.page.request.get(`${got(photosAt, 'Immich\'s address')}/api/users/me`, { maxRedirects: 0 })).status();
+  interface CloudMe { id: string; email: string; groups: string[] }
+  const OCS = { 'OCS-APIREQUEST': 'true', accept: 'application/json' };
+  const cloudAnswers = async (watching: Watched, path: string) =>
+    watching.page.request.get(`${got(cloudAt, 'Nextcloud\'s address')}${path}`, { headers: OCS, maxRedirects: 0 });
+  const inCloud = async (watching: Watched): Promise<CloudMe> => {
+    const at = got(cloudAt, 'Nextcloud\'s address');
+    await watching.page.goto(`${at}/index.php/login`);
+    await reached(watching, 'their files in Nextcloud', (url) => url.origin === at && /^\/(index\.php\/)?apps\//.test(url.pathname) && !url.pathname.startsWith('/apps/user_oidc'), either(settled(watching), cloudFailed));
+    const me = await cloudAnswers(watching, '/ocs/v2.php/cloud/user?format=json');
+    assert.equal(me.status(), 200, `Nextcloud did not know them once they landed: ${me.status()}`);
+    return ((await me.json()) as { ocs: { data: CloudMe } }).ocs.data;
+  };
+  const cloudRefuses = async (watching: Watched, what: string): Promise<void> => {
+    await until(what, async () => {
+      const status = (await cloudAnswers(watching, '/ocs/v2.php/cloud/user?format=json')).status();
+      return status === 401 ? true : waiting(`Nextcloud still answers them ${status}`);
+    }, either(settled(pages().owners), cloudFailed));
+  };
   const steps = liveSteps('sharing-live', {
     whenFailed: async () => {
       for (const [who, watching] of [['the owner', owners], ['the person', theirs]] as const) {
@@ -356,6 +379,48 @@ async function main(): Promise<void> {
       }, either(settled(owners), booksFailed));
       nothingWentWrong(owners, 'removing them from Audiobookshelf');
       console.log(`  ${BOOKS} refuses their session`);
+    });
+
+    steps.dependent('cloud-deployed', `the owner deploys a Nextcloud of their own, set up with its own occ to take root's sign-in alone, and lands in it as its admin: ${CLOUD}`, async () => {
+      ({ id: cloudId, at: cloudAt } = await deployedAt(CLOUD, 'nextcloud', cloudFailed));
+      const owner = await inCloud(pages().owners);
+      assert.equal(owner.email, devOwnerSignIn().email, `Nextcloud signed the owner in as ${owner.email}`);
+      assert.ok(owner.groups.includes('admin'), `Nextcloud did not make its owner its admin: ${JSON.stringify(owner.groups)}`);
+      nothingWentWrong(pages().owners, 'landing in their own Nextcloud');
+    });
+
+    steps.dependent('cloud-shared', 'the owner shares the Nextcloud with the same person, who takes it from the email with the account they already have, and lands in it as an ordinary user', async () => {
+      await shareTaken(got(cloudId, 'the Nextcloud'), CLOUD, got(cloudAt, 'Nextcloud\'s address'), cloudFailed);
+      const watching = pages().theirs;
+      const them = await inCloud(watching);
+      assert.equal(them.email, EMAIL, `Nextcloud signed them in as ${them.email}`);
+      assert.ok(!them.groups.includes('admin'), 'Nextcloud made them its admin, though the share gives its normal role');
+      theirCloudAccount = them.id;
+      nothingWentWrong(watching, 'landing in the Nextcloud');
+    });
+
+    steps.dependent('cloud-role-lowered', 'given Nextcloud\'s admin role they come back as its admin; when it is lowered their Nextcloud session ends at once, and they come back as a user', async () => {
+      const id = got(cloudId, 'the Nextcloud');
+      const watching = pages().theirs;
+      await roleGiven(id, CLOUD, 'user', 'admin');
+      await watching.page.context().clearCookies({ domain: new URL(got(cloudAt, 'Nextcloud\'s address')).hostname });
+      assert.ok((await inCloud(watching)).groups.includes('admin'), 'signing in again after the owner gave them admin did not make them Nextcloud\'s admin');
+      await roleGiven(id, CLOUD, 'admin', 'user');
+      await cloudRefuses(watching, 'their Nextcloud session ended');
+      assert.ok(!(await inCloud(watching)).groups.includes('admin'), 'their open session in Nextcloud outlived the lowering: they are still its admin');
+      const infra = json<{ appLogouts?: { waiting: unknown[]; unread?: string } }>(await asOwner('/api/infrastructure'));
+      assert.deepEqual(infra.appLogouts, { waiting: [] }, `the owner's Needs attention lists a logout Nextcloud did not take: ${JSON.stringify(infra.appLogouts)}`);
+      nothingWentWrong(watching, 'coming back to the Nextcloud after the lowering');
+    });
+
+    steps.dependent('cloud-unshared', 'the owner removes them from the Nextcloud; their session there ends and the edge refuses them, and their Nextcloud account is kept for if it is shared again', async () => {
+      const { page } = pages().owners;
+      await page.goto(`${devKoalaPage}/#/settings`);
+      await pressed(pages().owners, `Remove ${EMAIL} from ${CLOUD}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${CLOUD}` }), settled(pages().owners));
+      await cloudRefuses(pages().theirs, 'Nextcloud refusing them');
+      const kept = await cloudAnswers(pages().owners, `/ocs/v2.php/cloud/users/${encodeURIComponent(got(theirCloudAccount, 'their Nextcloud account'))}?format=json`);
+      assert.equal(kept.status(), 200, `Nextcloud no longer holds their account, though they were only removed from the share: ${kept.status()}`);
+      nothingWentWrong(pages().owners, 'removing them from the Nextcloud');
     });
 
     await steps.run();

@@ -112,6 +112,21 @@ export async function servedThroughRoot(options: ThroughRootOptions): Promise<Th
   return { provider, rootService, sessions, signIn, instanceAuth, clientKeys, registrationCode, rootAuth, rootRevocations, signInAtRoot, koalaProcess };
 }
 
+export async function walkedThroughRoot(appAt: string, start: string, stops: (at: string, next: string) => boolean, headers: Record<string, string> = {}): Promise<{ appJar: Jar; at: string }> {
+  const appJar: Jar = new Map();
+  const rootJar: Jar = new Map();
+  const follow = async (at: string): Promise<string> => {
+    const jar = at.startsWith(appAt) ? appJar : rootJar;
+    const res = await fetch(at, { redirect: 'manual', headers: { ...headers, ...(jar.size ? { cookie: cookieOf(jar) } : {}) } });
+    remember(jar, res);
+    const location = res.headers.get('location');
+    if (!location || ![302, 303].includes(res.status)) throw new Error(`${at} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const next = new URL(location, at).toString();
+    return stops(at, next) ? next : follow(next);
+  };
+  return { appJar, at: await follow(start) };
+}
+
 export async function signInThroughRoot(rootUrl: string, at: string, rootJar: Jar, from: Record<string, string> = {}): Promise<{ instanceJar: Jar; landed: Response }> {
   const instanceJar: Jar = new Map();
   const rootOrigin = new URL(rootUrl).origin;

@@ -358,8 +358,13 @@ async function main(): Promise<void> {
   assert.match(pods, /Running/, `the app's pods on the machine are ${pods}`);
   const nodePort = (await kubectlOnMachine('get service -n traefik traefik -o jsonpath="{.spec.ports[?(@.name==\'web\')].nodePort}"')).trim();
   assert.match(nodePort, /^\d+$/, 'the machine\'s cluster has no ingress for the edge to reach');
-  const viaMesh = (await sh(instanceVm, `curl -s -o /dev/null -w "%{http_code}" -H "Host: ${booksApp.namespace}.apps.local" http://${machineMeshIp}:${nodePort}/`)).trim();
-  assert.ok(Number(viaMesh) > 0 && Number(viaMesh) < 400, `the app answered ${viaMesh} over the mesh`);
+  const exposed = await onKoala(`/api/deployments/${books}/expose`, { method: 'POST', body: { mode: 'local' } });
+  assert.equal(exposed.status, 200, exposed.body);
+  const address = new URL(json<{ localExposureUrl: string }>(exposed).localExposureUrl).hostname;
+  const viaMesh = await until(`books answering as ${address} over the mesh`, async () => {
+    const answered = (await sh(instanceVm, `curl -s -o /dev/null -w "%{http_code}" -H "Host: ${address}" http://${machineMeshIp}:${nodePort}/`)).trim();
+    return Number(answered) > 0 && Number(answered) < 400 ? answered : waiting(`it answered ${answered}`);
+  }, gone);
   assert.equal(await reaches(instanceVm, machineMeshIp, 6443), true, 'the Koala does not reach the machine\'s cluster over the mesh');
   note(`books runs in ${booksApp.namespace} on ${machineMeshIp}, answering ${viaMesh} through its ingress on :${nodePort}`);
   madeBooksNamespace = booksApp.namespace;

@@ -1,7 +1,7 @@
 import { afterEach, describe, it, expect, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { scriptedRollout } from '@koala/provision/testing';
-import { existsSync, readFileSync } from 'fs';
+import { existsSync, readdirSync, readFileSync } from 'fs';
 import { Readable } from 'stream';
 import { createSlotCluster, preparedNamespace, releaseCluster, releaseNamespace, type RepoFiles, type VaultSyncArgs } from './slot-cluster.js';
 import { REGISTRY_PULL_SECRET } from '../../instances/lib/registry-pull.js';
@@ -153,6 +153,24 @@ describe('installing the chart a build holds', () => {
     expect(applied()[0]).toEqual({ where: 'machine-own', manifest: preparedNamespace(target, login) });
     expect(access.helm).toHaveBeenCalledWith('machine-own', ['upgrade', '--install', 'shop-1a2b3c', chartDir, '-n', 'shop-1a2b3c', '--create-namespace', '--set', 'live=a']);
     expect(existsSync(chartDir)).toBe(false);
+  });
+
+  it('installs the chart as its app\'s adapter gives it back, and stops before the cluster when the adapter refuses it', async () => {
+    const files: Record<string, string> = { 'deploy/chart/Chart.yaml': 'name: shop\n', 'deploy/chart/templates/old.yaml': 'kind: Old\n' };
+    const { access, cluster } = made({ repo: { listPaths: async () => Object.keys(files), getRawFile: async (_o, _r, file) => files[file] ?? null } });
+    let templates: string[] = [];
+    access.helm.mockImplementation(async (_at, args) => { templates = readdirSync(`${args[3]!}/templates`); return ''; });
+    await cluster.apply(target, source, [], (given) => {
+      expect(given).toEqual(files);
+      return { 'deploy/chart/Chart.yaml': files['deploy/chart/Chart.yaml']!, 'deploy/chart/templates/new.yaml': 'kind: New\n' };
+    });
+    expect(templates).toEqual(['new.yaml']);
+
+    access.apply.mockClear();
+    access.helm.mockClear();
+    await expect(cluster.apply(target, source, [], () => { throw new Error('the project changed it'); })).rejects.toMatchObject({ message: 'the project changed it', nonRetryable: true });
+    expect(access.helm).not.toHaveBeenCalled();
+    expect(access.apply).not.toHaveBeenCalled();
   });
 
   it('refuses a chart with an entry that leads out of deploy/chart, writing nothing and reaching no cluster', async () => {

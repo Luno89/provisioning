@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { ApplicationFailure } from '@temporalio/common';
 import { ignore } from '@koala/engine-core/failures';
 import {
-  appServiceType, claimChangeRefusal, claimsByNamespace, deployedSpecOf, disksLeftOut, placedOnPool, renderApp, sizesToApply, specSecrets, volumesMade,
+  appServiceType, claimChangeRefusal, claimsByNamespace, deployedSpecOf, disksLeftOut, nextcloudBeforeRoot, placedOnPool, renderApp, sizesToApply, specSecrets, volumesMade,
   type HeldClaim, type HeldClaims, type KnownAppSecrets, type Reach, type RenderedApp,
 } from '../infrastructure/index.js';
 import { createDatabase } from '../platform/index.js';
@@ -55,14 +55,16 @@ async function specDeployedBy(steps: ClusterSteps, args: AppToApplyArgs) {
   return deployedSpecOf(specs, record);
 }
 
-async function growthChecked(kubectl: Kubectl, args: AppToApplyArgs, volume: { key: string; claim: string }, size: string, held: HeldClaim): Promise<void> {
+async function growthChecked(kubectl: Kubectl, args: AppToApplyArgs, volume: { key: string; claim: string; fixedByChart?: boolean | undefined }, size: string, held: HeldClaim): Promise<void> {
   const live = { ...held, classGrows: held.size !== size && await classGrows(kubectl, held.storageClass) };
-  const refused = claimChangeRefusal({ what: args.name, machine: args.clusterName, volume: volume.key, claim: volume.claim, size, live });
+  const refused = claimChangeRefusal({ what: args.name, machine: args.clusterName, volume: volume.key, claim: volume.claim, size, fixedByChart: volume.fixedByChart, live });
   if (refused) throw ApplicationFailure.nonRetryable(refused, 'VolumeCannotChange');
 }
 
 export async function appToApply(steps: ClusterSteps, args: AppToApplyArgs, place: AppPlace): Promise<AppToApply> {
   const kubectl: Kubectl = (argv) => steps.access.kubectl(place.reach, argv);
+  const beforeRoot = await nextcloudBeforeRoot(kubectl, { name: args.name, namespace: place.namespace, appType: args.appType });
+  if (beforeRoot) throw ApplicationFailure.nonRetryable(beforeRoot, 'NextcloudBeforeRoot');
   const spec = await specDeployedBy(steps, args);
   const made = volumesMade(args, spec);
   const held: HeldClaims = spec || made.some((volume) => volume.claim)
@@ -78,11 +80,11 @@ export async function appToApply(steps: ClusterSteps, args: AppToApplyArgs, plac
   }
 
   const storage = sizesToApply(made, held, args.storage ?? {}, args.growing);
-  for (const { key, claim } of made) {
+  for (const { key, claim, fixedByChart } of made) {
     const size = storage[key];
-    if (claim && !size) throw ApplicationFailure.nonRetryable(`the spec of ${args.appType} gives the volume ${claim} no size`, 'SpecVolumeUnsized');
+    if (spec && claim && !size) throw ApplicationFailure.nonRetryable(`the spec of ${args.appType} gives the volume ${claim} no size`, 'SpecVolumeUnsized');
     const live = claim ? held.get(claim) : undefined;
-    if (claim && size && live && args.growing?.[key]) await growthChecked(kubectl, args, { key, claim }, size, live);
+    if (claim && size && live && args.growing?.[key]) await growthChecked(kubectl, args, { key, claim, fixedByChart }, size, live);
   }
   if (!spec) return { storage };
 

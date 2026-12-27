@@ -104,7 +104,7 @@ describe('the steps that delete a project', () => {
   it('removes what its releases\' browser tests kept, and nothing of another project\'s', async () => {
     const artifacts = new ArtifactService({ files: stored().files });
     for (const [id, projectId] of [['rel1', 'p1'], ['rel2', 'p2']] as const) {
-      await db.releases.saveOdooRelease({ id, ownerId: 'bo', projectId, pipelineRunId: 'x', commit: 'c', image: 'i:t', state: 'preview', host: 'h', startedAt: at, updatedAt: at });
+      await db.releases.saveOdooRelease({ id, ownerId: 'bo', projectId, pipelineRunId: 'x', commit: 'c', image: 'i:t', state: 'preview',startedAt: at, updatedAt: at });
       await artifacts.put('bo', id, [{ name: 'shot.png', bytes: Buffer.from('png') }]);
     }
     const removed = await createProjectRemovalActivities({ ...deps(), artifacts }).RemoveProjectRecordsActivity({ projectId: 'p1' });

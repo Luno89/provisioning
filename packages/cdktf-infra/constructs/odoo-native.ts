@@ -228,7 +228,6 @@ export class OdooNativeApp extends Construct {
       namespace: ns,
       serviceName: "odoo",
       servicePort: 8069,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

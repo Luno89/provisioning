@@ -570,6 +570,41 @@ vouched for by the Koala's client authentication and the person's live sign-in),
 ### expose-app (`deployments.ts#exposeDeployment`)
 - Unchanged ends; `AppSignIn.syncHosts` already updates the client's hosts. Sharing reads the exposure only through the edge.
 
+### Apps are exposed through an instance's edge (expose-app, the address an app is told)
+Found by collaborators-live: Odoo sent a collaborator to `http://<ns>.apps.local/auth_oauth/signin`, which root refused, because
+the edge rewrote the request's host to a made-up name every app is routed by.
+- Before: each app construct makes an Ingress `app` on `<namespace>.apps.local` to its web Service
+  (`packages/cdktf-infra/lib/app-ingress.ts` `createAppIngress`, through `exposeApp`); the Odoo release chart makes its own on
+  `host` and `previewHost` (`releases/lib/odoo-chart-template.ts`, set by `releasePlace` and `helmSets`). The edge's site for an
+  exposed app proxies to the machine's Traefik with `header_up Host <namespace>.apps.local` (`instances/lib/edge-addresses.ts`
+  `edgeSite`, called from `AppExposureService.placeLocal`/`placePublic`), so an app that builds links from the request sends the
+  person to an address nothing answers. Nextcloud trusts `<namespace>.apps.local` (`nextcloud-native.ts`). Ends: Apps shows the
+  address; the app answers there; its own links and sign-in point elsewhere.
+- After: the edge passes the person's host unchanged. Exposure owns one Ingress per exposed app, `exposed`, and one for an Odoo
+  project's preview, `exposed-preview`, in the app's namespace, on exactly the addresses the person was given (on this computer and
+  public, flat and nested), applied through `ClusterAccess` when an app is exposed, re-placed, or its access changes, and removed
+  when it is taken away. A construct names its web Service and port in a ConfigMap `koala-web` (`exposeApp`) and makes no Ingress;
+  the Odoo chart names its `-live` Service, and a `-preview` Service on the idle slot while a preview waits, the same way, and takes
+  `preview` in place of `host` and `previewHost`. Nextcloud trusts the addresses it is exposed at, re-synced as sign-in hosts are.
+  `.apps.local` is gone. Ends: Apps shows the address; the app answers there and is told it, so its links and sign-in return there.
+- Changes: `AppExposureService.upstream`, `placeLocal`, `placePublic`, `unexposeLocal`, `unexposePublic`, `syncExposedApps`;
+  `edgeSite`; `createAppIngress` and `exposeApp` with each construct that calls them; `ODOO_CHART_FILES`, `releasePlace`, `helmSets`,
+  `slotStateFrom`, `SlotAdapter.sets`, the release handlers' `apply`, `ReleaseRunInput` and its persona schemas, `OdooRelease.host`
+  and `previewHost` with `OdooReleaseService` and the frontend's `Release`; `nextcloud-native.ts`; `tests/mesh-live.ts` and
+  `tests/odoo-release-live.ts`.
+- An app deployed before this keeps answering through an upgrade. The first time it is placed (every exposed app is, when the
+  upgraded Koala starts, and a machine that was off when it is next placed), Koala makes its `exposed` route, tells the app its new
+  address, writes the `koala-web` it lacks from the Ingress `app` it was deployed with, and only then changes the edge's site. If
+  any of that fails, the edge keeps the site it had and the old route still answers. The app's next deploy, settings change or
+  resize replaces that `koala-web` with the stack's own and removes the Ingress `app`.
+- Nextcloud and WordPress remember their address: a Nextcloud from before this is told each address it is given, and a WordPress
+  whose stored address is `<namespace>.apps.local` is moved to the one it is exposed at. What a WordPress post links to in its own
+  text is left as the person wrote it.
+- A project made before this keeps the old chart in its own repository. A release lays Koala's `web.yaml` over it when its
+  `ingress.yaml` is as Koala wrote it, and refuses, before touching the cluster, when the project changed that file.
+- An app applied again, or a release that goes to preview, goes live or ends, is placed again, so a web Service that changed is
+  followed at once.
+
 ### post-in-channel (the run token)
 - Today: ends "Everyone on the project sees Koala's run live, and the one who asked answers what it asks"; the run's token is the
   owner's (audit 9).
@@ -912,6 +947,36 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
   - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains an Immich share;
     written, not run.
 - **8c. Nextcloud.** OIDC through its `user_oidc` app, pinned, built and tested apart, installed by the exec adapter.
+  - Built on `login/8c-nextcloud`, not merged. Nextcloud runs only through its own construct, on Koala's image built apart from
+    `docker/nextcloud` by the dependency image workflow: the pinned Nextcloud 35.0.3 (2026-11-12) with `user_oidc` v8.13.0
+    (2026-11-05) unpacked into `/usr/src/koala`, its tarball checked by its sha256 when the image is built. Its MariaDB 11.4.13
+    is pinned by digest. The chart path is gone.
+  - Nextcloud 35 only (owner, 2026-12-20: "ship 35 only, nobody runs 30"): there is no way up from 30. Nextcloud moves its files up
+    only one major version at a time, so Koala leaves any Nextcloud not on its own image, and its files, as they are: a deploy,
+    a settings change, a resize or a new sign-in set-up of one is refused saying why and how to move to a new one, and Koala's
+    own start leaves it running and says so on its page.
+  - It answers at each address the app has now as that address, with its own scheme, and at a name only the cluster knows as
+    the app's main one. The set-up writes the whole list of trusted addresses each time, so an address the app lost is refused
+    at the next set-up. While the edge rewrites every request to the app's cluster name, someone at a second address is
+    answered as the main one; once it passes the real address on, each address keeps its own.
+  - Koala's set-up, run with occ in the app's container after it is ready, copies `user_oidc` from the image into
+    `custom_apps` when the image holds another build of it than the one placed, and fetches nothing.
+  - Departure from section 6c, accepted: every Nextcloud operation is occ in its container, one path, in place of the typed OCS
+    provisioning API, so Koala holds no Nextcloud password of its own and removing an account is safe to repeat. The provider
+    takes its secret from the container's environment (`--clientsecret-env`), with the person's id as their Nextcloud account
+    (`--unique-uid=0`), and Nextcloud sends a person straight to root.
+  - Departure from section 6c, accepted: roles come at sign-in from the `groups` claim, which `user_oidc` syncs at every
+    sign-in (its group provisioning), so no role is pushed through OCS. Groups the owner makes inside Nextcloud are kept; only
+    `admin` follows root.
+  - A lowered role or removal from a share: root's back-channel logout ends every Nextcloud session of theirs (it ends them all
+    when the token names no `sid`), and `occ user:auth-tokens:delete` deletes their app passwords, which Nextcloud's web server
+    may answer from its cache for up to ten seconds more.
+  - Departure from the brief, accepted: a person removed from a share keeps an enabled account with its files, and the edge
+    and root refuse them. `user_oidc` never enables a disabled account again, so a disabled one could not sign in when shared
+    again.
+  - Removed for good: `occ user:delete`, never the owner's.
+  - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains a Nextcloud share;
+    written, not run.
 - **8d. Navidrome.** No OIDC: Koala makes the account, and Koala's sign-in page logs them in (section 6b); brings the account
   adapter and the page.
 - **8e. Plex.** Edge only: its page says its accounts are plex.tv's.

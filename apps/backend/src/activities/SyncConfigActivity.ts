@@ -1,7 +1,7 @@
 import {
   StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, type MachineOfCluster, type Reach,
 } from '../infrastructure/index.js';
-import { applyWatched } from './watched-apply.js';
+import { applyApp } from './apply-app.js';
 import { appToApply } from './spec-app.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
@@ -72,7 +72,7 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     storageEnv,
   });
 
-  await applyWatched(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespaces: [namespace], signal });
+  await applyApp(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespace, signal });
   await kubectl(['rollout', 'restart', 'deployment', '-n', namespace]);
 
   return { status: 'synced', msg: `Config synced and restart triggered for ${args.name}`, namespace };
