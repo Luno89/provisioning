@@ -95,7 +95,7 @@ const ASKS_WAIT_ON: readonly DependencyId[] = ['temporal', 'mongo', 'cluster']
 
 type BuildStart = { started: string } | { waiting: AskWaiting } | { failed: string }
 
-const RESIZE_REFUSALS = new Set(['VolumeCannotChange', 'DiskWouldBeLost', 'ResizeAskedOfEarlierKoala'])
+const RESIZE_REFUSALS = new Set(['VolumeCannotChange', 'DiskWouldBeLost', 'NextcloudBeforeRoot', 'ResizeAskedOfEarlierKoala'])
 
 const EVENTS: Record<AppJobAction, string> = { 'app-deploy': 'app-deploy', 'app-resize': 'disk-resize', 'app-sync-config': 'config-sync', 'app-destroy': 'app-destroy' }
 

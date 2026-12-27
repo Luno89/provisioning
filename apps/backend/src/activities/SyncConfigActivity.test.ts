@@ -269,6 +269,44 @@ describe('the disks of an app Koala deploys natively with its own construct', ()
   });
 });
 
+describe('the disks of WordPress deployed from its chart', () => {
+  const blog = (storage: Record<string, string>): DeploymentMetadata => ({
+    id: 'blog', name: 'blog', namespace: 'blog-1a2b3c', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'helm', appType: 'wordpress', status: 'running', deploymentId: 'blog1a2b', storage,
+  });
+  const holds = (storageClass: string, growing: string[]) => machineHolds({ wordpress: { size: '10Gi', storageClass }, 'data-wordpress-mariadb-0': { size: '8Gi', storageClass } }, growing);
+
+  it('are refused, saying why and applying nothing, when the machine\'s storage class does not let a volume grow', async () => {
+    await records.db!.infrastructure.saveDeploymentInfo(blog({}));
+    holds('local-path', []);
+    await expect(SyncConfigActivity(await resized(blog({}), { web: '20Gi' }) as unknown as SyncConfigArgs, steps()))
+      .rejects.toMatchObject({ type: 'VolumeCannotChange', message: 'web of blog stays 10Gi: desk keeps it on the storage class local-path, which does not let a volume grow' });
+    expect(infra.deploy).not.toHaveBeenCalled();
+  });
+
+  it('are refused for its database on any storage class, since the chart fixes that size as it makes it, and its files still grow', async () => {
+    await records.db!.infrastructure.saveDeploymentInfo(blog({}));
+    holds('longhorn', ['longhorn']);
+    await expect(SyncConfigActivity(await resized(blog({}), { db: '20Gi' }) as unknown as SyncConfigArgs, steps()))
+      .rejects.toMatchObject({ type: 'VolumeCannotChange', message: expect.stringContaining('db of blog stays 8Gi') as string });
+    expect(infra.deploy).not.toHaveBeenCalled();
+    await SyncConfigActivity(await resized(blog({}), { web: '20Gi' }) as unknown as SyncConfigArgs, steps());
+    expect(stackInputs()).toMatchObject({ STORAGE_DB: '8Gi', STORAGE_WEB: '20Gi' });
+  });
+
+  it('stay at the sizes the machine holds when anything else about the app changes, whatever its record says', async () => {
+    holds('local-path', []);
+    await SyncConfigActivity(await synced(await placed(blog({ db: '50Gi' }))) as unknown as SyncConfigArgs, steps());
+    expect(stackInputs()).toMatchObject({ STORAGE_DB: '8Gi', STORAGE_WEB: '10Gi' });
+  });
+
+  it('are left to the chart to size when none is made yet and no one chose a size', async () => {
+    machineHolds({}, []);
+    await SyncConfigActivity(await synced(await placed(blog({}))) as unknown as SyncConfigArgs, steps());
+    expect(stackInputs()).not.toHaveProperty('STORAGE_DB');
+    expect(stackInputs()).not.toHaveProperty('STORAGE_WEB');
+  });
+});
+
 describe('the disks of Immich, which Koala deploys with its own construct', () => {
   const PHOTOS: DeploymentMetadata = {
     id: 'photos', name: 'photos', namespace: 'photos-7a8b9c', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'immich',
