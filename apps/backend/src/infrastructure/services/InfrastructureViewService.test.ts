@@ -4,7 +4,8 @@ import type { Overview, Viewer } from '../../monitoring/index.js';
 import type { RunningItem } from '../lib/running.js';
 import type { WorkFailure } from '../lib/work-failures.js';
 import type { BrokenWorkload, ClusterContents, UnreadCluster } from './ClusterContentsService.js';
-import { idsToClear, InfrastructureViewService, waitingOnPerson, type InfrastructureViewDeps } from './InfrastructureViewService.js';
+import { idsToClear, InfrastructureViewService, waitingOnPerson, withdrawnBindingsOf, type InfrastructureViewDeps } from './InfrastructureViewService.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import type { DependencyDown, DependencyStateRow, Principal } from '../../platform/index.js';
 import type { RunningView } from './RunningService.js';
 
@@ -31,6 +32,16 @@ function deps(over: { attention?: Overview['attention']; broken?: BrokenWorkload
   const all: InfrastructureViewDeps = { monitoring, contents, running, failures, memory, withdrawn, ...(over.dependencies ? { dependencies: { own: () => over.dependencies!.own, workers: async () => { const workers = over.dependencies!.workers; if (workers instanceof Error) throw workers; return workers; } } } : {}), ...(over.signals ? { signals } : {}) };
   return { all, monitoring, contents, running, failures, signals, memory, withdrawn };
 }
+
+describe('withdrawnBindingsOf', () => {
+  it('names, from the records, the person\'s own project bound to an app Koala no longer deploys, and nothing to someone else', async () => {
+    const db = memoryDatabase();
+    await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', createdAt: 't', needs: [{ service: 'files', as: 's3' }] } as never);
+    await db.infrastructure.saveDeployment({ id: 'd1', name: 'files', appType: 'minio', ownerId: 'ann', status: 'running', createdAt: 't' } as never);
+    expect(await withdrawnBindingsOf(db).boundOf('ann')).toEqual([expect.objectContaining({ projectId: 'p1', projectName: 'Shop', appId: 'd1', appName: 'files' })]);
+    expect(await withdrawnBindingsOf(db).boundOf('bob')).toEqual([]);
+  });
+});
 
 describe('waitingOnPerson', () => {
   it('keeps the work that asks a question or waits for a step', () => {
