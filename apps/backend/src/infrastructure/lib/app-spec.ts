@@ -473,10 +473,10 @@ export const NATIVE_APP_UI_DEFAULTS: Record<string, AppUiDefaults> = {
     strategies: ['helm', 'native'],
   },
   nextcloud: {
-    helm: { webRepo: 'bitnamilegacy/nextcloud', webTag: 'latest', dbRepo: 'bitnamilegacy/mariadb', dbTag: 'latest' },
-    native: { webRepo: 'library/nextcloud', webTag: 'stable-apache', dbRepo: 'library/mariadb', dbTag: 'latest' },
+    native: BLANK_IMAGE,
     hasDatabase: true,
-    strategies: ['helm', 'native'],
+    strategies: ['native'],
+    pinned: 'Nextcloud 35.0.3',
   },
   palworld: {
     helm: { webRepo: 'thijsvanloef/palworld-server-docker', webTag: 'latest', dbRepo: '', dbTag: '' },

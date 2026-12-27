@@ -147,7 +147,13 @@ describe('updating an Odoo app\'s modules', () => {
     const builder = mock<BuilderService>();
     builder.buildCustomImage.mockResolvedValue('registry/shop:mods');
     const updating = new AppService(db, infra, (apps as unknown as { clusters: ClusterService }).clusters, builder);
-    const applied = new Promise<unknown[]>((settle) => { infra.deploy.mockImplementation(async (...args: unknown[]) => { settle(args); return { stdout: '', logFile: '' }; }); });
+    const applied = new Promise<unknown[]>((settle) => {
+      infra.deploy.mockImplementation(async (...args: unknown[]) => {
+        expect(access.kubectl).toHaveBeenLastCalledWith('c1', ['delete', 'configmap', '-n', 'shop-1a2b3c', '-l', 'koala.dev/web-named-from=route-before', '--ignore-not-found']);
+        settle(args);
+        return { stdout: '', logFile: '' };
+      });
+    });
     await db.infrastructure.saveDeploymentInfo({ ...odoo, storage: { db: '10Gi' } });
     const told: string[] = [];
     await updating.updateModules('d1', ['sale'], 'bo', toldTo(told));

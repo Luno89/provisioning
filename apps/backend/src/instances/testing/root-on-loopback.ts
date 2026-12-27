@@ -17,12 +17,12 @@ export interface RootOnLoopback {
   close(): Promise<void>;
 }
 
-export async function rootOnLoopback(db: Database, cookieKey: string, signingIn: () => string): Promise<RootOnLoopback> {
+export async function rootOnLoopback(db: Database, cookieKey: string, signingIn: () => string, host = '127.0.0.1'): Promise<RootOnLoopback> {
   const dataKey = generateKey();
   const rootApp = express();
   const server = http.createServer(rootApp);
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  const rootUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await new Promise<void>((done) => server.listen(0, host, done));
+  const rootUrl = `http://${host}:${(server.address() as AddressInfo).port}`;
   const issuer = `${rootUrl}${OIDC_PATH}`;
   const rp = new RootProvider({
     issuer,

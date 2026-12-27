@@ -112,6 +112,7 @@ function machineHolds(claims: Record<string, { size: string; storageClass: strin
     if (args[0] === 'get' && args[1] === 'pvc') {
       return JSON.stringify({ items: Object.entries(claims).map(([name, held]) => ({ kind: 'PersistentVolumeClaim', metadata: { name, namespace: args[3] }, spec: { storageClassName: held.storageClass, resources: { requests: { storage: held.size } } } })) });
     }
+    if (args[0] === 'get' && args[1] === 'deployments') return JSON.stringify({ items: [] });
     if (args[0] === 'get' && args[1] === 'storageclass') return JSON.stringify({ metadata: { name: args[2] }, ...(classesThatGrow.includes(args[2]!) ? { allowVolumeExpansion: true } : {}) });
     return answered(target, args);
   });

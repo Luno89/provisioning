@@ -25,7 +25,8 @@ export const fakeSlotAdapter = (act: Acting['act']): SlotAdapter => ({
   title: 'Fake',
   workload: (_target, slot) => `app-${slot}`,
   dataStore: () => 'data',
-  sets: ({ image, state, host, signIn, previewHost }) => helmSets({ repository: image.split(':')[0]!, state, host, signIn, previewHost }),
+  sets: ({ image, state, signIn, preview }) => helmSets({ repository: image.split(':')[0]!, state, signIn, preview }),
+  chart: (files) => ({ ...files, 'deploy/chart/templates/named-by-the-adapter.yaml': '' }),
   init: async (_c, _t, slot) => { await act(`init ${slot}`); },
   copy: async (_c, _t, from, to) => { await act(`copy ${from}->${to}`); },
   quiet: async (_c, _t, slot) => { await act(`quiet ${slot}`); },
@@ -53,24 +54,28 @@ function valuesOf(sets: readonly string[]): Values {
 const said = (values: Values): string => {
   const state = slotStateFrom(values);
   const signIn = ((values.signIn as Values | undefined)?.checksum as string | undefined) || '-';
-  return `live=${state.live} a=${state.tags.a ?? '-'} b=${state.tags.b ?? '-'}${state.previewHost ? ' preview' : ''} sign-in=${signIn}`;
+  return `live=${state.live} a=${state.tags.a ?? '-'} b=${state.tags.b ?? '-'}${state.preview ? ' preview' : ''} sign-in=${signIn}`;
 };
 
 export interface MemorySlotCluster extends SlotCluster {
+  charts: string[][];
   seed(target: Pick<ReleaseTarget, 'namespace' | 'release'>, state: SlotState): void;
 }
 
 export function memorySlotCluster(act: Acting['act'], own: Partial<Pick<SlotCluster, 'exec' | 'put'>> = {}): MemorySlotCluster {
   const installed = new Map<string, Values>();
   const keyOf = (target: Pick<ReleaseTarget, 'namespace' | 'release'>) => `${target.namespace}/${target.release}`;
+  const charts: string[][] = [];
   return {
+    charts,
     seed: (target, state) => {
       if (!state.installed) installed.delete(keyOf(target));
-      else installed.set(keyOf(target), valuesOf(helmSets({ repository: 'seeded', state, host: 'seeded', signIn: '', previewHost: state.previewHost })));
+      else installed.set(keyOf(target), valuesOf(helmSets({ repository: 'seeded', state, signIn: '', preview: state.preview })));
     },
     state: async (target) => slotStateFrom(installed.get(keyOf(target)) ?? null),
-    apply: async (target, source, sets) => {
+    apply: async (target, source, sets, chart) => {
       const values = valuesOf(sets);
+      charts.push(chart ? Object.keys(chart({})) : []);
       await act(`apply ${source.commit} ${said(values)}`);
       installed.set(keyOf(target), values);
     },

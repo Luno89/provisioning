@@ -7,7 +7,7 @@ import { ConfigMap } from "../.gen/providers/kubernetes/config-map/index.js";
 import { PersistentVolumeClaim } from "../.gen/providers/kubernetes/persistent-volume-claim/index.js";
 import { type VpnConfig, VpnService } from "../lib/vpn-service.js";
 import { SignIn, type SignInBundle } from "../lib/sign-in.js";
-import { createAppIngress } from "../lib/app-ingress.js";
+import { nameWebService } from "../lib/app-web.js";
 import { createAppProbe } from "../lib/app-probe.js";
 import type { RenderedAppConfig } from "../lib/env-json.js";
 
@@ -24,7 +24,6 @@ export class SpecApp extends Construct {
     const { rendered } = config;
 
     const ns = new Namespace(this, "ns", { metadata: rendered.namespace.metadata });
-    const namespaceName = rendered.namespace.metadata.name;
 
     if (rendered.secret) {
       new Secret(this, "secret", {
@@ -65,12 +64,7 @@ export class SpecApp extends Construct {
     });
 
     if (rendered.ingressPort) {
-      createAppIngress(this, "ingress", {
-        namespace: ns,
-        serviceName: rendered.service.metadata.name,
-        servicePort: rendered.ingressPort,
-        hostname: `${namespaceName}.apps.local`,
-      });
+      nameWebService(this, "web", { namespace: ns, serviceName: rendered.service.metadata.name, servicePort: rendered.ingressPort });
     }
 
     if (rendered.health) {

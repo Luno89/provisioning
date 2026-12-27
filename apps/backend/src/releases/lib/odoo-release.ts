@@ -19,7 +19,7 @@ export interface SlotState {
   installed: boolean;
   live: Slot;
   tags: Record<Slot, string | undefined>;
-  previewHost?: string | undefined;
+  preview?: boolean | undefined;
 }
 
 export const NOTHING_INSTALLED: SlotState = { installed: false, live: 'a', tags: { a: undefined, b: undefined } };
@@ -35,8 +35,6 @@ export interface OdooRelease {
   image: string;
   slot?: Slot | undefined;
   state: ReleaseState;
-  host: string;
-  previewHost?: string | undefined;
   reason?: string | undefined;
   e2e?: ReleaseE2E | undefined;
   testsFrom?: string | undefined;
@@ -84,9 +82,9 @@ export function newReleaseName(project: Pick<ProjectMetadata, 'id' | 'name'>): s
   return `${base}-${shortHash(project.id)}`;
 }
 
-export function releasePlace(name: string, domain = 'apps.local'): { namespace: string; release: string; host: string; previewHost: string } {
-  return { namespace: name, release: name, host: `${name}.${domain}`, previewHost: `${name}-preview.${domain}` };
-}
+export const releasePlace = (name: string): { namespace: string; release: string } => ({ namespace: name, release: name });
+
+export const previewServiceOf = (release: string): string => `${release}-preview`;
 
 export interface ReleasePlaceOnCluster {
   clusterId: string;
@@ -118,7 +116,7 @@ export function splitImage(image: string): { repository: string; tag: string } {
 
 export function slotStateFrom(values: unknown): SlotState {
   if (!values || typeof values !== 'object') return NOTHING_INSTALLED;
-  const given = values as { live?: unknown; slots?: Record<string, { tag?: unknown } | undefined>; previewHost?: unknown };
+  const given = values as { live?: unknown; slots?: Record<string, { tag?: unknown } | undefined>; preview?: unknown };
   const tag = (slot: Slot): string | undefined => {
     const value = given.slots?.[slot]?.tag;
     return typeof value === 'string' && value ? value : undefined;
@@ -127,16 +125,15 @@ export function slotStateFrom(values: unknown): SlotState {
     installed: true,
     live: given.live === 'b' ? 'b' : 'a',
     tags: { a: tag('a'), b: tag('b') },
-    ...(typeof given.previewHost === 'string' && given.previewHost ? { previewHost: given.previewHost } : {}),
+    ...(given.preview === 'true' ? { preview: true } : {}),
   };
 }
 
-export function helmSets(input: { repository: string; state: SlotState; host: string; signIn: string; previewHost?: string | undefined }): string[] {
+export function helmSets(input: { repository: string; state: SlotState; signIn: string; preview?: boolean | undefined }): string[] {
   const pairs: [string, string][] = [
     ['image.repository', input.repository],
     ['live', input.state.live],
-    ['host', input.host],
-    ['previewHost', input.previewHost ?? ''],
+    ['preview', input.preview ? 'true' : ''],
     ['signIn.checksum', input.signIn],
     ...SLOTS.map((slot): [string, string] => [`slots.${slot}.tag`, input.state.tags[slot] ?? '']),
   ];

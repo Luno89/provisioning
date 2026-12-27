@@ -18,8 +18,8 @@ describe('the addresses an instance gives its apps', () => {
     expect(`${freeLabel('a'.repeat(80), 'luno', new Set([long]))}-luno`.length).toBeLessThanOrEqual(63);
   });
 
-  it('serves every address of an app from one plain-http block, gated by forward_auth by default, sending the app\'s own host to its cluster', () => {
-    const site = edgeSite(['shop-luno.koala.dev', 'shop.luno.koala.dev'], '100.64.0.9:31080', 'shop.apps.local', 'https', { authBackend: '127.0.0.1:3001' });
+  it('serves every address of an app from one plain-http block, gated by forward_auth by default, passing on the host the person reached', () => {
+    const site = edgeSite(['shop-luno.koala.dev', 'shop.luno.koala.dev'], '100.64.0.9:31080', 'https', { authBackend: '127.0.0.1:3001' });
     expect(site).toMatch(/^http:\/\/shop-luno\.koala\.dev, http:\/\/shop\.luno\.koala\.dev \{/);
     expect(site).toContain('handle /.koala/auth/callback');
     expect(site).toContain('rewrite * /api/edge/callback');
@@ -28,18 +28,19 @@ describe('the addresses an instance gives its apps', () => {
     expect(site).toContain('uri /api/edge/auth');
     expect(site).toContain('copy_headers X-Koala-User X-Koala-Email X-Koala-Name X-Koala-Roles');
     expect(site).toContain('reverse_proxy 100.64.0.9:31080');
-    expect(site).toContain('header_up Host shop.apps.local');
+    expect(site).not.toContain('header_up Host');
     expect(site).toContain('header_up X-Forwarded-Proto https');
     expect(site.indexOf('request_header -X-Koala-*')).toBeLessThan(site.indexOf('handle'));
     expect(site.indexOf('forward_auth')).toBeLessThan(site.indexOf('reverse_proxy 100.64.0.9:31080'));
   });
 
   it('refuses to render a private site without an explicit authBackend', () => {
-    expect(() => edgeSite(['shop-luno.koala.dev'], '100.64.0.9:31080', 'shop.apps.local')).toThrow(/authBackend/);
+    expect(() => edgeSite(['shop-luno.koala.dev'], '100.64.0.9:31080')).toThrow(/authBackend/);
   });
 
   it('serves explicit public opt-in apps without forward_auth while still stripping every inbound X-Koala-* header', () => {
-    const site = edgeSite(['site-luno.koala.dev'], '100.64.0.9:31080', 'site.apps.local', 'https', { auth: 'public' });
+    const site = edgeSite(['site-luno.koala.dev'], '100.64.0.9:31080', 'https', { auth: 'public' });
+    expect(site).not.toContain('header_up Host');
     expect(site).not.toContain('forward_auth');
     expect(site).not.toContain('/.koala/auth/callback');
     expect(site).toContain('request_header -X-Koala-*');
@@ -47,8 +48,15 @@ describe('the addresses an instance gives its apps', () => {
     expect(site).toContain('reverse_proxy 100.64.0.9:31080');
   });
 
+  it('keeps opening a connection to the app\'s machine for a moment when it is refused, so a request made while its Traefik is replaced is answered', () => {
+    const opening = 'lb_try_duration 5s\n';
+    expect(edgeSite(['site-luno.koala.dev'], '100.64.0.9:31080', 'https', { auth: 'public' })).toContain(opening);
+    expect(edgeSite(['shop-luno.koala.dev'], '100.64.0.9:31080', 'https', { authBackend: '127.0.0.1:3001' }).split(opening)).toHaveLength(2);
+  });
+
   it('gates an app on this computer at <label>.localhost behind forward_auth by default while stripping inbound X-Koala-* headers', () => {
-    const site = edgeSite([localHost('tabbyapi', 8000)], 'traefik.kube-system.svc.cluster.local:80', 'tabbyapi-ab12cd.apps.local', 'http', { authBackend: '127.0.0.1:3001' });
+    const site = edgeSite([localHost('tabbyapi', 8000)], 'traefik.kube-system.svc.cluster.local:80', 'http', { authBackend: '127.0.0.1:3001' });
+    expect(site).not.toContain('header_up Host');
     expect(site).toMatch(/^http:\/\/tabbyapi\.localhost:8000 \{/);
     expect(site).toContain('forward_auth 127.0.0.1:3001');
     expect(site).toContain('handle /.koala/auth/callback');

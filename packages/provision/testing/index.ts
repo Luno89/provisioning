@@ -1,5 +1,5 @@
 export { fakeCommands, type Answer, type FakeCommands } from './fake-commands.js';
-export { RUN_NEEDS } from './footprint.js';
+export { CLUSTER_RUN_NEEDS, RUN_NEEDS } from './footprint.js';
 export { memoryReporter, type MemoryReporter, type Reported } from './memory-reporter.js';
 export { stepFailureOf } from './step-failure.js';
 export { containerProvider, removeContainer, type ContainerContext, type ContainerProvider, type ContainerSpec } from './container.js';
