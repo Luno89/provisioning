@@ -98,18 +98,17 @@ export async function followDevKoalaLogs(kubeconfig: string, out: NodeJS.Writabl
   });
 }
 
-if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const kubeconfig = process.argv[2];
-  if (!kubeconfig) {
-    console.error('dev-koala-logs needs the kubeconfig of the k3s your Koala runs on');
-    process.exitCode = 1;
-  } else {
-    followDevKoalaLogs(kubeconfig, process.stdout).then((why) => {
-      console.error(why);
-      process.exitCode = 1;
-    }, (err: unknown) => {
-      console.error(`your Koala's logs could not be followed: ${err instanceof Error ? err.message : String(err)}`);
-      process.exitCode = 1;
-    });
+export async function whyLogsEnded(args: readonly string[], out: NodeJS.WritableStream): Promise<string> {
+  const [kubeconfig] = args;
+  if (!kubeconfig) return 'dev-koala-logs needs the kubeconfig of the k3s your Koala runs on';
+  try {
+    return await followDevKoalaLogs(kubeconfig, out);
+  } catch (err) {
+    return `your Koala's logs could not be followed: ${err instanceof Error ? err.message : String(err)}`;
   }
+}
+
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
+  console.error(await whyLogsEnded(process.argv.slice(2), process.stdout));
+  process.exitCode = 1;
 }
