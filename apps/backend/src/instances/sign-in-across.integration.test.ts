@@ -268,6 +268,7 @@ describe('signing in across root and an instance, each its own process', () => {
       await until('the instance to show root as down', async () => ((await rootDown()) ? true : waiting('the instance does not list root as down')));
       await root.start();
       await until('the instance to stop showing root as down', async () => ((await rootDown()) ? waiting('the instance still lists root as down') : true));
+      await until('root, started again, to see the instance present and reachable', presentAtRoot);
     } finally {
       await rootLease.release();
     }
