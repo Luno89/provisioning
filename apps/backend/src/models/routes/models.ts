@@ -8,7 +8,7 @@ import {
   getExl3ModelCollection, getHfModelBranches, getRadFiles, searchRadianceModels, searchVllmModels,
 } from '../../infrastructure/lib/huggingface.js';
 import { cannotChat, type ModelProvider } from '../lib/model-registry.js';
-import { localModelsSource, localSearchSources, mergeLocalCandidates, type LocalSource, type WeightsFormat } from '../lib/local-run.js';
+import { localModelsSource, localSearchSources, mergeLocalCandidates, type LocalSearchAnswer, type LocalSource,type WeightsFormat } from '../lib/local-run.js';
 
 const userOf = (req: Request): { id: string; email: string } =>
   (req as unknown as { user: { id: string; email: string } }).user;
@@ -21,7 +21,9 @@ export interface ModelsRouterDeps {
   rateLimits: (ownerId: string) => unknown;
 }
 
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const NO_MACHINES_HERE = 'this server cannot reach people\'s machines';
+
+const messageOf =(err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 const failedWith = (err: unknown): number => (err instanceof DependencyDownError ? err.status : 500);
 
@@ -48,11 +50,6 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     }
   }));
 
-  /**
-   * The account's default engine. A pack that names no `model.endpointId` of its own runs on this,
-   * so switching every pack from one provider to another is this one setting rather than an edit
-   * per pack. A pack that does name one still wins — see `routeProvider`.
-   */
   router.put('/default', asyncRoute(async (req, res) => {
     const user = userOf(req);
     const modelId = at(req.body, 'modelId');
@@ -61,7 +58,7 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     }
     const onMachine = machineChoice(modelId);
     if (onMachine) {
-      if (!deps.machines) return res.status(400).json({ error: 'this server cannot reach people\'s machines' });
+      if (!deps.machines) return res.status(400).json({ error: NO_MACHINES_HERE });
       const problem = await deps.machines.choiceProblem(user.id, onMachine);
       if (problem) return res.status(400).json({ error: problem });
     } else if (modelId) {
@@ -77,12 +74,6 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     res.json({ success: true, defaultModelId: modelId || null });
   }));
 
-  /**
-   * Whether the account default beats a pack's own engine, or only fills in for a pack without one.
-   *
-   * A flag, deliberately: turning it off returns every pack to the engine it names, which writing
-   * the default into each pack could not do.
-   */
   router.put('/default/override', asyncRoute(async (req, res) => {
     const override = at(req.body, 'override');
     if (typeof override !== 'boolean') {
@@ -155,16 +146,6 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     }
   }));
 
-  /**
-   * One search for "run a model on this machine": what the machine already keeps, then the
-   * weight formats its GPU can run from the catalogue, each already named with the engine
-   * that serves it. The person never picks an engine; the variant (a TabbyAPI branch, a
-   * Radiance .rad file) is picked after, in the wizard.
-   *
-   * What the machine keeps is read from the machine, so the search answers with no internet:
-   * when the catalogue side cannot be read, it reports the failure in `catalogue` instead of
-   * failing the search, and what is already on the machine still shows.
-   */
   router.get('/local-search', asyncRoute(async (req, res) => {
     const vendor = queryText(req, 'vendor');
     if (vendor !== 'nvidia' && vendor !== 'amd') {
@@ -172,28 +153,31 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     }
     const q = queryText(req, 'q') || '';
     const machineId = queryText(req, 'machineId');
-    let onMachine: LocalSource[] = [];
-    if (machineId && deps.machines) {
-      const answer = await deps.machines.listDownloadedModels(principalFrom(req), machineId);
-      if (answer.ok) onMachine = localModelsSource(answer.value.models, vendor, q);
-    }
+    if (!machineId) return res.status(400).json({ error: 'machineId is required' });
     const byFormat = async (format: WeightsFormat) => {
       if (format === 'exl3') return (await getExl3ModelCollection(q)).map((m) => ({ id: m.id, downloads: m.downloads }));
       if (format === 'rad') return (await searchRadianceModels(q)).map((m) => ({ id: m.id, likes: m.likes, ...(m.pipeline ? { pipeline: m.pipeline } : {}) }));
       return (await searchVllmModels(q)).map((m) => ({ id: m.id, downloads: m.downloads, likes: m.likes }));
     };
-    let catalogue: 'ok' | string = 'ok';
-    const fromCatalogue: LocalSource[] = await Promise.all(
-      localSearchSources(vendor).map(async (source) => {
-        try {
-          return { ...source, results: await byFormat(source.format) };
-        } catch (err) {
-          catalogue = messageOf(err);
-          return { ...source, results: [] };
-        }
-      }),
-    );
-    res.json({ candidates: mergeLocalCandidates([...onMachine, ...fromCatalogue]), catalogue });
+    const readMachine = deps.machines
+      ? deps.machines.listDownloadedModels(principalFrom(req), machineId)
+      : Promise.resolve({ ok: false as const, error: NO_MACHINES_HERE });
+    const [machine, ...searched] = await Promise.all([
+      readMachine,
+      ...localSearchSources(vendor).map((source) => byFormat(source.format).then(
+        (results) => ({ source: { ...source, results } }),
+        (err: unknown) => ({ unsearched: { engine: source.engine, problem: messageOf(err) } }),
+      )),
+    ]);
+    const catalogue: LocalSource[] = searched.flatMap((search) => ('source' in search ? [search.source] : []));
+    const kept = localModelsSource(machine.ok ? machine.value.models : [], vendor, q, catalogue);
+    const answer: LocalSearchAnswer = {
+      candidates: mergeLocalCandidates([...kept.sources, ...catalogue]),
+      unnamed: kept.unnamed,
+      ...(machine.ok ? {} : { machineUnread: machine.error }),
+      unsearched: searched.flatMap((search) => ('unsearched' in search ? [search.unsearched] : [])),
+    };
+    res.json(answer);
   }));
 
   const ofModelRepo = (read: (repo: string, token: string | undefined) => Promise<unknown>) => asyncRoute(async (req, res) => {
