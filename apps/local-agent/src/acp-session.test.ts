@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { RequestError } from '@agentclientprotocol/sdk';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -28,6 +28,42 @@ describe('a coding agent waiting for the person to sign it in', () => {
     expect(streams.recorded.map((recorded) => recorded.stoppedWith)).toEqual(['SIGKILL']);
     await writeFile(signedIn, 'yes');
     await rm(dir, { recursive: true, force: true });
+  });
+});
+
+describe('a coding agent that is signed in on the machine already', () => {
+  const METHODS = [{ id: 'api-key', name: 'API Key' }, { id: 'chat-gpt', name: 'ChatGPT' }];
+  const REFUSES = 'CODEX_API_KEY or OPENAI_API_KEY is not set';
+  const codex = (saved: string | undefined, askable = true) => recordingProcesses(() => ({
+    converses: scriptedProgram({ name: 'codex-acp', version: '2.7.0', signIn: { methods: METHODS, refuses: REFUSES, ...(saved ? { saved } : {}), ...(askable ? { saysStatus: true } : {}) }, models: { current: 'm', available: [{ id: 'm', name: 'M' }] }, turns: [] }),
+  }));
+  const codexWith = (signIn: string) => ({ command: 'codex-acp', args: [], signIn });
+
+  it('opens with the key it saved when that is the way chosen, asking for no key again', async () => {
+    const probed = await probeAcp(codexWith('api-key'), '/work', codex('api-key'));
+    expect(probed.noSession).toBeUndefined();
+    expect(probed.models?.current).toBe('m');
+    const session = await openAcpSession({ launch: codexWith('api-key'), cwd: '/work', streams: codex('api-key'), onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) });
+    expect(session.sessionId).toBe('scripted-1');
+    await session.close();
+  });
+
+  it('signs in the way chosen when it is signed in another way, or not at all, or does not say', async () => {
+    const refused = `codex-acp could not sign in with api-key: ${REFUSES}`;
+    expect((await probeAcp(codexWith('api-key'), '/work', codex('chat-gpt'))).noSession).toBe(refused);
+    expect((await probeAcp(codexWith('api-key'), '/work', codex(undefined))).noSession).toBe(refused);
+    expect((await probeAcp(codexWith('api-key'), '/work', codex('api-key', false))).noSession).toBe(refused);
+  });
+});
+
+describe('the keys a person set for their coding agents', () => {
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it.each(['CODEX_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY'])('reach the agent as %s', async (name) => {
+    vi.stubEnv(name, 'a-key');
+    const streams = recordingProcesses(() => undefined);
+    await expect(probeAcp(launch, '/work', streams)).rejects.toThrow('could not start');
+    expect(streams.recorded[0]?.run.env).toMatchObject({ [name]: 'a-key' });
   });
 });
 
