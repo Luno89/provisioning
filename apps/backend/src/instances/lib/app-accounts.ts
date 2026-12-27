@@ -13,6 +13,8 @@ export type AppApiWork = 'end-sessions' | 'disable' | 'remove-for-good';
 
 export class CannotBeDone extends Error {}
 
+export class KeepsItsOwnLogin extends CannotBeDone {}
+
 export const commandIsMissing = (why: string): boolean =>
   !why.includes('only a limited number of commands are available')
   && /executable file not found|exit code 127\b|Command "[^"]+" is not defined|There are no commands defined in the "[^"]+" namespace/.test(why);
@@ -73,10 +75,12 @@ export interface Admission {
 const sharedAs = (person: PersonWithClaims, app: AppWithAccounts): string | undefined =>
   person.claims.find((claim): claim is Extract<Claim, { role: 'app' }> => claim.role === 'app' && claim.app === app.id)?.as;
 
+export const roleIn = (person: PersonWithClaims, app: AppWithAccounts, admin: string): string | undefined =>
+  (app.ownerId === person.sub ? admin : sharedAs(person, app));
+
 export function admissionsFor(person: PersonWithClaims, apps: readonly AppWithAccounts[], adminOf: (app: AppWithAccounts) => string): Admission[] {
   return apps.filter((app) => app.accounts.admit === 'api').flatMap((app) => {
-    if (app.ownerId === person.sub) return [{ deploymentId: app.id, as: adminOf(app) }];
-    const as = sharedAs(person, app);
+    const as = roleIn(person, app, adminOf(app));
     return as === undefined ? [] : [{ deploymentId: app.id, as }];
   });
 }

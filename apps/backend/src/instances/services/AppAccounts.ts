@@ -1,8 +1,9 @@
 import { REVOKED_SAID, type AccessRevoked, type Database, type DeploymentMetadata, type UserMetadata } from '../../platform/index.js';
-import type { AppApi, AppSignIn as AppSignInSpec } from '../../infrastructure/index.js';
-import { admissionsFor, CannotBeDone, commandIsMissing, reachesApp, stepsFor, workOf, type AppApiWork, type AppWithAccounts, type PersonWithClaims } from '../lib/app-accounts.js';
-import { accountRow, admitted, admitting, failing, freed, leftToDo, owing, settled, stepsOwed, withEmails, type AppAccountFailure, type AppAccountRow } from '../lib/app-account-rows.js';
-import type { AccountFound, AccountReach, AppApiAdapter, AppHttp, AppPerson } from './app-apis.js';
+import type { AppApi, SignInKoalaSetsUp } from '../../infrastructure/index.js';
+import { admissionsFor, CannotBeDone, commandIsMissing, reachesApp, roleIn, stepsFor, workOf, type AppApiWork, type AppWithAccounts, type PersonWithClaims } from '../lib/app-accounts.js';
+import { accountRow, admitted, admitting, failing, freed, holding, leftToDo, owing, settled, stepsOwed, withEmails, type AppAccountFailure, type AppAccountRow } from '../lib/app-account-rows.js';
+import type { AppSession } from '../lib/app-session-page.js';
+import { makesAccounts, type AccountFound, type AccountReach, type AppAdapter, type AppHttp, type AppPerson, type HeldAccount } from './app-apis.js';
 
 export type AppExec = (dep: DeploymentMetadata, container: string, command: readonly string[]) => Promise<void>;
 
@@ -15,7 +16,7 @@ export interface AppRunners {
 
 export interface AppHeld extends AppWithAccounts {
   dep: DeploymentMetadata;
-  spec: Extract<AppSignInSpec, { method: 'oidc' }>;
+  spec: SignInKoalaSetsUp;
 }
 
 export interface PersonAdmitted extends PersonWithClaims {
@@ -26,8 +27,9 @@ export interface PersonAdmitted extends PersonWithClaims {
 export interface AppAccountsDeps {
   db: Pick<Database, 'infrastructure' | 'accounts' | 'instances'>;
   held: () => Promise<AppHeld[]>;
-  adapterOf: (api: AppApi) => AppApiAdapter;
-  apiKeyOf: (dep: DeploymentMetadata) => string;
+  adapterOf: (api: AppApi) => AppAdapter;
+  keyOf: (dep: DeploymentMetadata, adapter: AppAdapter) => string;
+  passwords: { seal: (plain: string) => string; open: (sealed: string) => string };
   told?: ((ownerId: string | undefined) => void) | undefined;
 }
 
@@ -69,7 +71,7 @@ export class AppAccounts {
     const claimsAt = person.claimsAt ?? Date.now();
     const admissions = admissionsFor(person, apps, (app) => apps.find((entry) => entry.id === app.id)!.spec.appRoles.admin);
     const kept = new Set((await this.rows()).map((row) => row.id));
-    const emails = [...new Set([...(person.email ? [person.email] : []), ...emailsOf(await this.deps.db.accounts.getUserById(person.sub))])];
+    const emails = await this.emailsKnownOf(person);
     const asked: AppHeld[] = [];
     for (const app of apps) {
       const admission = admissions.find((entry) => entry.deploymentId === app.id);
@@ -84,6 +86,53 @@ export class AppAccounts {
       for (const row of await this.rows(app.id, person.sub)) if (stepsOwed(row).length === 0) await this.admit(app, row, at);
       await this.show(app.id);
     })));
+  }
+
+  async handOver(deploymentId: string, person: PersonAdmitted, run: AppRunners): Promise<AppSession> {
+    return this.inTurn(deploymentId, async () => {
+      const app = (await this.deps.held()).find((entry) => entry.id === deploymentId);
+      if (app?.spec.method !== 'account') throw new CannotBeDone('Koala signs nobody in to this app itself');
+      const as = roleIn(person, app, app.spec.appRoles.admin);
+      if (as === undefined) throw new CannotBeDone(`${app.dep.name} is not shared with you`);
+      const claimsAt = person.claimsAt ?? Date.now();
+      const emails = await this.emailsKnownOf(person);
+      const row = await this.change(app, person.sub, (held) => admitting(withEmails(held, emails), '', claimsAt, false));
+      if (row.admission?.claimsAt !== claimsAt) throw new CannotBeDone('what you may do there changed since you signed in to Koala; sign in again');
+      try {
+        return await this.sessionIn(app, await this.settledFirst(app, row, run), as, claimsAt, run.at);
+      } finally {
+        await this.show(app.id);
+      }
+    });
+  }
+
+  private async settledFirst(app: AppHeld, row: AppAccountRow, run: AppRunners): Promise<AppAccountRow> {
+    if (stepsOwed(row).length === 0) return row;
+    await this.carry(app, row, run);
+    const now = (await this.rows(app.id, row.personId))[0]!;
+    if (now.failed) throw new Error(`your earlier sessions there could not be ended: ${now.failed.why}`);
+    return now;
+  }
+
+  private async sessionIn(app: AppHeld, row: AppAccountRow, as: string, claimsAt: number, at: AppApiAt): Promise<AppSession> {
+    const { person } = await this.personOf(app, row);
+    try {
+      const { role, api, adapter } = this.inApp(app, as);
+      if (!makesAccounts(adapter)) throw new CannotBeDone(`${app.dep.name}'s sign-in says Koala makes accounts in it, yet Koala has no way to do that there`);
+      const keep = async ({ account, password }: HeldAccount): Promise<void> => {
+        await this.change(app, row.personId, (held) => holding(held, { account, password: password && this.deps.passwords.seal(password) }));
+      };
+      const session = await adapter.handOver(await at(app.dep, api),this.deps.keyOf(app.dep, adapter), person, role, keep);
+      await this.change(app, row.personId, (held) => admitted(held, claimsAt));
+      return session;
+    } catch (err) {
+      await this.change(app, row.personId, (held) => failing(held, failureOf(err, (why) => `${person.email ?? row.personId} could not be signed in to ${app.dep.name}: ${why}`)));
+      throw err;
+    }
+  }
+
+  private async emailsKnownOf(person: PersonAdmitted): Promise<string[]> {
+    return [...new Set([...(person.email ? [person.email] : []), ...emailsOf(await this.deps.db.accounts.getUserById(person.sub))])];
   }
 
   async carryOut(deploymentId: string, run: AppRunners): Promise<boolean> {
@@ -169,8 +218,10 @@ export class AppAccounts {
         return { account: undefined };
       }
       if (!app.spec.api) throw new CannotBeDone(`${app.dep.name}'s sign-in reaches accounts through its API, yet names none`);
-      const reach = this.reachOf(app, app.spec.api, step);
-      const apiKey = this.deps.apiKeyOf(app.dep);
+      const adapter = this.deps.adapterOf(app.spec.api);
+      if (makesAccounts(adapter) && !row.account && !row.password) return { account: undefined };
+      const reach = this.reachOf(app, adapter, step);
+      const apiKey = this.deps.keyOf(app.dep, adapter);
       return { account: (await reach(await run.at(app.dep, app.spec.api), apiKey, person, known)) ?? undefined };
     } catch (err) {
       const what = 'command' in work ? 'account could not be reached' : ACCOUNT_REACH[step].failed;
@@ -188,19 +239,24 @@ export class AppAccounts {
   private async letIn(app: AppHeld, row: AppAccountRow, as: string, at: AppApiAt): Promise<{ account: AccountFound } | { failed: AppAccountFailure }> {
     const { person, known } = await this.personOf(app, row);
     try {
-      const role = app.spec.appRoles.values[as];
-      if (role === undefined || !app.spec.api) throw new CannotBeDone(`the role "${as}" is not one of ${app.dep.name}'s roles`);
-      const adapter = this.deps.adapterOf(app.spec.api);
-      if (!adapter.admit) throw new CannotBeDone(`${app.dep.name}'s sign-in says Koala lets people back in through its API, yet Koala has no way to do that there`);
-      const apiKey = this.deps.apiKeyOf(app.dep);
-      return { account: (await adapter.admit(await at(app.dep, app.spec.api), apiKey, person, known, role)) ?? undefined };
+      const { role, api, adapter } = this.inApp(app, as);
+      if (makesAccounts(adapter) ||!adapter.admit) throw new CannotBeDone(`${app.dep.name}'s sign-in says Koala lets people back in through its API, yet Koala has no way to do that there`);
+      const apiKey = this.deps.keyOf(app.dep, adapter);
+      return { account: (await adapter.admit(await at(app.dep, api),apiKey, person, known, role)) ?? undefined };
     } catch (err) {
       return { failed: failureOf(err, (why) => `${person.email ?? row.personId} could not be let back into ${app.dep.name}: ${why}`) };
     }
   }
 
-  private reachOf(app: AppHeld, api: AppApi, step: AppApiWork): AccountReach {
-    const reach = this.deps.adapterOf(api)[ACCOUNT_REACH[step].method];
+  private inApp(app: AppHeld, as: string): { role: string | readonly string[]; api: AppApi; adapter: AppAdapter } {
+    const role = app.spec.appRoles.values[as];
+    const { api } = app.spec;
+    if (role === undefined || !api) throw new CannotBeDone(`the role "${as}" is not one of ${app.dep.name}'s roles`);
+    return { role, api, adapter: this.deps.adapterOf(api) };
+  }
+
+  private reachOf(app: AppHeld, adapter: AppAdapter, step: AppApiWork): AccountReach {
+    const reach = adapter[ACCOUNT_REACH[step].method];
     if (!reach) throw new CannotBeDone(`${app.dep.name}'s sign-in says Koala can ${ACCOUNT_REACH[step].doing} through its API, yet Koala has no way to do that there`);
     return reach;
   }
@@ -222,6 +278,7 @@ export class AppAccounts {
         ...(formerEmails.length ? { formerEmails } : {}),
         ...(user?.everyEmailKept ? { everyEmailKept: true as const } : {}),
         ...(row.account ? { account: row.account } : {}),
+        ...(row.password ? { password: this.deps.passwords.open(row.password) } : {}),
         ...(sharedEmails.length ? { sharedEmails } : {}),
         ...(othersAccounts.length ? { othersAccounts } : {}),
       },

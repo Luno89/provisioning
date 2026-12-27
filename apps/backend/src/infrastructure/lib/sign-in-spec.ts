@@ -57,7 +57,7 @@ export interface BackChannelLogout {
 export interface AppAccounts {
   endSessions: AccountCommand | BackChannelLogout | 'api' | 'edge';
   disable: AccountCommand | 'api' | 'none';
-  admit: 'api' | 'at-sign-in';
+  admit: 'api' | 'at-sign-in' | 'at-hand-over';
   removeForGood: AccountCommand | 'api' | 'none';
 }
 
@@ -80,6 +80,7 @@ export interface LogoutConfig {
 
 export type AppSignIn =
   | { method: 'oidc'; oidc: OidcNeeds; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; api?: AppApi | undefined; logout?: LogoutConfig | undefined; addressInConfig: boolean }
+  | { method: 'account'; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; api: AppApi; note: string; addressInConfig: boolean }
   | { method: 'own-login'; why: string }
   | { method: 'edge-only' }
   | { method: 'not-http' };
@@ -100,7 +101,7 @@ export interface AppApiSetUp {
 export interface AfterReadyApiStep {
   kind: 'api';
   api: AppApi;
-  given: AppApiSetUp;
+  given?: AppApiSetUp | undefined;
 }
 
 export type AfterReadyStep = AfterReadyExecStep | AfterReadyApiStep;
@@ -116,11 +117,23 @@ export interface SignInBundle extends PodContribution {
   secretName: string;
 }
 
-export type OidcSignIn = Extract<AppSignIn, { method: 'oidc' }>;
+export type SignInKoalaSetsUp = Extract<AppSignIn, { method: 'oidc' | 'account' }>;
+
+export const koalaSetsUp = (signIn: AppSignIn | undefined): signIn is SignInKoalaSetsUp => signIn?.method === 'oidc' || signIn?.method === 'account';
+
+export const EDGE_APP_CALLBACK_PATH = '/.koala/auth/callback';
+export const EDGE_APP_START_PATH = '/.koala/auth/start';
+
+export type SignInClient = Pick<OidcNeeds, 'redirectPaths' | 'tokenAuth' | 'scopes'>;
+
+export function signInClientOf(signIn: AppSignIn | undefined): SignInClient | undefined {
+  if (signIn?.method === 'account') return { redirectPaths: [EDGE_APP_CALLBACK_PATH], tokenAuth: 'client_secret_basic', scopes: [] };
+  return signIn?.method === 'oidc' ? signIn.oidc : undefined;
+}
 
 export interface SignInDelivery<K extends Delivery['kind']> {
   kind: K;
-  render(step: Extract<Delivery, { kind: K }>, values: SignInValues, index: number, signIn: OidcSignIn): PodContribution;
+  render(step: Extract<Delivery, { kind: K }>, values: SignInValues, index: number, signIn: SignInKoalaSetsUp): PodContribution;
 }
 
 export const RESERVED_OIDC_CLAIMS: ReadonlySet<string> = new Set([
@@ -226,7 +239,7 @@ export const apiDeliveryAdapter: SignInDelivery<'api'> = {
       afterReady: [{
         kind: 'api',
         api: signIn.api,
-        given: { issuer: values.KOALA_OIDC_ISSUER, clientId: values.KOALA_OIDC_CLIENT_ID, clientSecret: values.KOALA_OIDC_CLIENT_SECRET, roleClaim: signIn.appRoles.claim },
+        ...(signIn.method === 'oidc' ? { given: { issuer: values.KOALA_OIDC_ISSUER, clientId: values.KOALA_OIDC_CLIENT_ID, clientSecret: values.KOALA_OIDC_CLIENT_SECRET, roleClaim: signIn.appRoles.claim } } : {}),
       }],
     };
   },
@@ -247,7 +260,7 @@ export function renderSignInBundle(
   values: SignInValues,
   registry: DeliveryRegistry = DEFAULT_DELIVERY_REGISTRY,
 ): SignInBundle {
-  if (signIn.method !== 'oidc') throw new Error(`${appType} does not use OIDC sign-in`);
+  if (!koalaSetsUp(signIn)) throw new Error(`Koala sets no sign-in up in ${appType}`);
   const secretName = `${appType.toLowerCase().replace(/[^a-z0-9-]+/g, '-')}-sign-in`;
   const secretData: Record<string, string> = {};
   const env: PodContribution['env'] = [];
@@ -414,11 +427,11 @@ export function isBuiltInPkceExempt(appType: string | undefined): boolean {
 
 export function appRolesOf(appType: string | undefined): AppRoles | undefined {
   const row = builtInSignInOf(appType);
-  return row?.method === 'oidc' ? row.appRoles : undefined;
+  return koalaSetsUp(row) ? row.appRoles : undefined;
 }
 
 export const appRoleClaimNames = (): string[] =>
-  [...new Set(Object.values(BUILT_IN_APP_SIGN_IN).flatMap((row) => (row.method === 'oidc' ? [row.appRoles.claim] : [])))];
+  [...new Set(Object.values(BUILT_IN_APP_SIGN_IN).flatMap((row) => (koalaSetsUp(row) ? [row.appRoles.claim] : [])))];
 
 export function appRoleClaims(appType: string | undefined, as: string): Readonly<Record<string, string | readonly string[]>> | undefined {
   const roles = appRolesOf(appType);
@@ -435,8 +448,24 @@ export function backChannelPathOf(signIn: AppSignIn | undefined): string | undef
   return typeof ends === 'object' && 'backChannelPath' in ends ? ends.backChannelPath : undefined;
 }
 
+const apiProblems = (api: AppApi | undefined): string[] =>
+  api && (!api.service || !Number.isInteger(api.port) || api.port <= 0) ? ['the app\'s API must name its Service and a port'] : [];
+
+const roleProblems = (roles: AppRoles): string[] => [
+  ...(RESERVED_OIDC_CLAIMS.has(roles.claim) ? [`the role claim "${roles.claim}" is reserved and cannot be overridden`] : []),
+  ...([['normal', roles.normal], ['admin', roles.admin]] as const).filter(([, role]) => !Object.hasOwn(roles.values, role)).map(([kind, role]) => `the ${kind} role "${role}" has no value for its claim`),
+];
+
 export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean }): string[] {
   const problems: string[] = [];
+  if (signIn.method === 'account') {
+    return [
+      ...(options.builtIn ? [] : ['custom app specs cannot have Koala make accounts in an app']),
+      ...apiProblems(signIn.api),
+      ...(signIn.accounts.admit === 'at-hand-over' ? [] : ['an app Koala makes accounts in lets people in as Koala hands them over (admit: at-hand-over)']),
+      ...roleProblems(signIn.appRoles),
+    ];
+  }
   if (signIn.method !== 'oidc') return problems;
   if (signIn.oidc.redirectPaths.length === 0) problems.push('oidc sign-in must list at least one redirectPath');
   for (const redirectPath of signIn.oidc.redirectPaths) {
@@ -458,22 +487,18 @@ export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean
     if (reachesAppApi(signIn) || signIn.api) problems.push('custom app specs cannot reach an app through its own API');
   }
   if (reachesAppApi(signIn) && !signIn.api) problems.push('a sign-in that sets up or reaches accounts through the app\'s own API must name that API (api)');
-  if (signIn.api && (!signIn.api.service || !Number.isInteger(signIn.api.port) || signIn.api.port <= 0)) problems.push('the app\'s API must name its Service and a port');
+  problems.push(...apiProblems(signIn.api));
+  if (signIn.accounts?.admit === 'at-hand-over') problems.push('only an app Koala makes accounts in lets people in as Koala hands them over');
   if (!signIn.accounts) problems.push('oidc sign-in must say how a person\'s sessions end and how their account is disabled (accounts)');
   const backChannelPath = backChannelPathOf(signIn);
   if (backChannelPath !== undefined && !isAppPath(backChannelPath)) {
     problems.push(`the back-channel logout path "${backChannelPath}" must be a path of the app itself, starting with one "/"`);
   }
-  const roles = signIn.appRoles;
-  if (RESERVED_OIDC_CLAIMS.has(roles.claim)) problems.push(`the role claim "${roles.claim}" is reserved and cannot be overridden`);
-  for (const [kind, role] of [['normal', roles.normal], ['admin', roles.admin]] as const) {
-    if (!Object.hasOwn(roles.values, role)) problems.push(`the ${kind} role "${role}" has no value for its claim`);
-  }
-  return problems;
+  return [...problems, ...roleProblems(signIn.appRoles)];
 }
 
 export interface SignInSummary {
-  mode: 'oidc' | 'edge-only' | 'app-own' | 'none';
+  mode: 'oidc' | 'account' | 'edge-only' | 'app-own' | 'none';
   label: string;
   description: string;
   automatic: boolean;
@@ -496,6 +521,14 @@ export function signInSummaryOf(appType: string | undefined, stored?: AppSignIn 
       mode: 'oidc',
       label: 'Single sign-on via Koala (OIDC)',
       description: 'Signs you in automatically through Koala root using OpenID Connect (PKCE + RS256).',
+      automatic: true,
+    };
+  }
+  if (signIn.method === 'account') {
+    return {
+      mode: 'account',
+      label: 'Koala signs people in',
+      description: `Koala makes an account in this app for each person who may use it and signs them in to it once they have signed in to Koala. ${signIn.note}`,
       automatic: true,
     };
   }

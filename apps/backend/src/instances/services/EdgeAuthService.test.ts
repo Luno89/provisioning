@@ -3,7 +3,9 @@ import { principalOf, type Claim, type DeploymentMetadata } from '../../platform
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { EDGE_APP_CALLBACK_PATH, EDGE_START_PATH, signEdgeCookie } from '../lib/edge-auth.js';
 import { saveBackChannelApp } from '../../infrastructure/testing/back-channel-app.js';
-import { EdgeAuthService } from './EdgeAuthService.js';
+import { ACCOUNT_APP, saveAccountApp } from '../../infrastructure/testing/account-app.js';
+import { signInOwnerSession } from '../testing/edge-people.js';
+import { EdgeAuthService, type HandOver } from './EdgeAuthService.js';
 
 const SESSION_KEY = 'edge-test-session-key-at-least-32-chars';
 const DATA_KEY = 'edge-test-data-key-at-least-32-chars';
@@ -26,7 +28,7 @@ function dep(over: Partial<DeploymentMetadata> = {}): DeploymentMetadata {
   };
 }
 
-function setUp(checkAppToken?: NonNullable<ConstructorParameters<typeof EdgeAuthService>[0]['appTokens']>['checkAppToken']) {
+function setUp(checkAppToken?: NonNullable<ConstructorParameters<typeof EdgeAuthService>[0]['appTokens']>['checkAppToken'], handOver?: HandOver) {
   const db = memoryDatabase();
   const service = new EdgeAuthService({
     db,
@@ -35,6 +37,7 @@ function setUp(checkAppToken?: NonNullable<ConstructorParameters<typeof EdgeAuth
     publicUrl: 'https://desk.nowrinkles.app',
     claims: CLAIMS,
     appTokens: checkAppToken ? { checkAppToken } : undefined,
+    handOver,
     now: () => Date.parse('2026-12-10T12:00:00Z'),
   });
   return { db, service };
@@ -54,6 +57,82 @@ describe('root\'s back-channel logout at the edge', () => {
     expect(await posted('chat-desk.nowrinkles.app', '/oauth/backchannel-logout?next=/admin')).toMatchObject({ kind: 'deny', status: 401 });
     expect(await posted('chat-desk.nowrinkles.app', '/api/chats')).toMatchObject({ kind: 'deny', status: 401 });
     expect(await posted('odoo-desk.nowrinkles.app', '/oauth/backchannel-logout')).toMatchObject({ kind: 'deny', status: 401 });
+  });
+});
+
+describe('opening an app Koala makes accounts in', () => {
+  const HOST = 'music-desk.nowrinkles.app';
+  const SESSION = { set: { token: 'token-of-alice' }, clear: [] };
+  const music = (over: Partial<DeploymentMetadata> = {}) => dep({ id: 'dep-music', name: 'Music', appType: ACCOUNT_APP, publicHostname: HOST, publicExposureUrl: `https://${HOST}`, ...over });
+
+  async function opening(handOver: HandOver | undefined, over: Partial<DeploymentMetadata> = {}) {
+    const { db, service } = setUp(undefined, handOver);
+    await saveAccountApp(db);
+    await db.infrastructure.saveDeployment(music(over));
+    const principal = principalOf(OWNER, CLAIMS);
+    await signInOwnerSession(db, 'sid-1', OWNER, principal);
+    const code = async (path = '/app/') => {
+      const started = await service.startHandoff({ sessionId: 'sid-1', user: OWNER, principal }, HOST, path);
+      if (!started.ok) throw new Error(started.error);
+      return new URL(started.redirectTo).searchParams.get('code');
+    };
+    return { db, service, code };
+  }
+
+  it('signs the person in to it as they arrive and hands their browser the session on a page, as their live sign-in says who they are', async () => {
+    const handed: unknown[] = [];
+    const { service, code } = await opening(async (deploymentId, person) => { handed.push([deploymentId, person]); return SESSION; });
+    const completed = await service.completeCallback(await code(), HOST, true);
+    expect(completed).toMatchObject({ ok: true, setCookie: expect.stringMatching(/^__Host-koala_edge=/) as string });
+    if (!('page' in completed)) throw new Error('expected a page');
+    expect(completed.page.html).toContain('token-of-alice');
+    expect(completed.page.html).toContain('"next":"/app/"');
+    expect(handed).toEqual([['dep-music', { sub: OWNER.id, email: OWNER.email, claims: principalOf(OWNER, CLAIMS).claims, claimsAt: expect.any(Number) as number }]]);
+  });
+
+  it('says why when it cannot, offers to try again where they were going, and lets them no further, since another person\'s session may be in that browser', async () => {
+    const { service, code } = await opening(async () => { throw new Error('its machine is off'); });
+    const completed = await service.completeCallback(await code('/app/?a=1'), HOST, true);
+    expect(completed).toMatchObject({ ok: false, status: 503 });
+    expect(completed).not.toHaveProperty('setCookie');
+    if (!('page' in completed)) throw new Error('expected a page');
+    expect(completed.page.html).toContain('Koala could not sign you in to Music: its machine is off');
+    expect(completed.page.html).toContain('<a href="/.koala/auth/start?path=%2Fapp%2F%3Fa%3D1">Try again</a>');
+  });
+
+  it('signs nobody in whose sign-in to the Koala ended on the way, or who may no longer use it', async () => {
+    const asked: string[] = [];
+    const { db, service, code } = await opening(async () => { asked.push('handed over'); return SESSION; });
+    const late = await code();
+    const elsewhere = await code();
+    await db.infrastructure.saveDeployment(music({ ownerId: 'someone-else' }));
+    await signInOwnerSession(db, 'sid-1', OWNER, { ...principalOf(OWNER, CLAIMS), claims: [{ role: 'person' }] });
+    expect(await service.completeCallback(elsewhere, HOST, true)).toMatchObject({ ok: false, status: 403 });
+    await db.platform.endBrowserSessions({ sub: OWNER.id });
+    expect(await service.completeCallback(late, HOST, true)).toMatchObject({ ok: false, status: 401 });
+    expect(asked).toEqual([]);
+  });
+
+  it('takes someone whose session in it lapsed back through Koala, wherever they were', async () => {
+    const { service } = await opening(async () => SESSION);
+    expect(await service.signInAgain(HOST, '/app/#/album')).toEqual({ kind: 'redirect', location: `https://desk.nowrinkles.app${EDGE_START_PATH}?host=${HOST}&path=%2Fapp%2F%23%2Falbum` });
+    expect(await service.signInAgain(HOST, undefined)).toEqual({ kind: 'redirect', location: `https://desk.nowrinkles.app${EDGE_START_PATH}?host=${HOST}&path=%2F` });
+    expect(await service.signInAgain('nothing.nowrinkles.app', '/')).toMatchObject({ kind: 'deny', status: 403 });
+  });
+
+  it('leaves someone at the login of an app that keeps its own, and says so when they ask for Koala there', async () => {
+    const { service, code } = await opening(async () => { throw new Error('nobody is handed over here'); }, { keepsOwnLogin: true, signInReason: 'Music has accounts Koala did not make' });
+    expect(await service.completeCallback(await code(), HOST, true)).toMatchObject({ ok: true, redirectTo: '/app/' });
+    const again = await service.signInAgain(HOST, '/');
+    if (again.kind !== 'page') throw new Error('expected a page');
+    expect(again.page.html).toContain('Koala does not sign people in to Music: it had accounts of its own, so it keeps them and its own login.');
+    expect(again.page.html).toContain('<a href="/">Open Music</a>');
+  });
+
+  it('refuses on a server that signs nobody in to apps', async () => {
+    const { service, code } = await opening(undefined);
+    const completed = await service.completeCallback(await code(), HOST, true);
+    expect(completed).toMatchObject({ ok: false, status: 503, page: { html: expect.stringContaining('this Koala holds no client of root, so it cannot sign anyone in to an app') as string } });
   });
 });
 
@@ -103,7 +182,7 @@ describe('instance edge auth service', () => {
 
     const completed = await service.completeCallback(code, 'odoo-desk.nowrinkles.app', true);
     expect(completed.ok).toBe(true);
-    if (!completed.ok) return;
+    if (!('redirectTo' in completed)) throw new Error('the edge did not send them on to the app');
     expect(completed.redirectTo).toBe('/web');
     const cookieHeader = completed.setCookie.split(';')[0]!;
 
@@ -155,7 +234,7 @@ describe('instance edge auth service', () => {
     const started = await service.startHandoff({ sessionId: 'sid-cy', user: member, principal: { kind: 'person', id: 'cy', claims: memberClaims } }, 'odoo-desk.nowrinkles.app', '/odoo');
     if (!started.ok) throw new Error(`the edge refused someone the app is shared with: ${started.error}`);
     const completed = await service.completeCallback(new URL(started.redirectTo).searchParams.get('code'), 'odoo-desk.nowrinkles.app', true);
-    if (!completed.ok) throw new Error(completed.error);
+    if (!completed.ok) throw new Error(JSON.stringify(completed));
     expect(await service.checkForwardAuth({ host: 'odoo-desk.nowrinkles.app', uri: '/odoo', proto: 'https', method: 'GET', accept: 'text/html', cookie: completed.setCookie.split(';')[0] })).toMatchObject({ kind: 'allow', headers: { 'X-Koala-User': 'cy' } });
 
     const otherClaims = [{ role: 'person' as const }, { role: 'collaborator' as const, project: 'p2' }, { role: 'app' as const, app: 'dep-2', as: 'admin' }];

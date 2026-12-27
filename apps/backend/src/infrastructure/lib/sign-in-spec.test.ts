@@ -3,8 +3,9 @@ import { USER_OIDC_IN_IMAGE } from 'cdktf-infra/nextcloud-images';
 import { BUILT_IN_SPECS, CONSTRUCT_BACKED_TYPES } from './app-spec.js';
 import {
   appRoleClaims, appRolesOf, backChannelPathOf, BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
-  signInSummaryOf, validateAppSignIn, type AppSignIn, type SignInValues,
+  signInClientOf, signInSummaryOf, validateAppSignIn, type AppSignIn, type SignInValues,
 } from './sign-in-spec.js';
+import { ACCOUNT_APP_SIGN_IN } from '../testing/account-app.js';
 
 const VALUES: SignInValues = {
   KOALA_OIDC_ISSUER: 'https://root.example/oidc',
@@ -215,6 +216,40 @@ describe('built-in app sign-in descriptions', () => {
     for (const wrong of ['oauth/logout', '//elsewhere.example/logout', '/logout?next=1', '/logout#x', 'https://elsewhere.example/logout']) {
       expect(validateAppSignIn({ ...hearing, accounts: { endSessions: { backChannelPath: wrong }, disable: 'none', admit: 'at-sign-in', removeForGood: 'none' } }, { builtIn: false })).toContain(`the back-channel logout path "${wrong}" must be a path of the app itself, starting with one "/"`);
     }
+  });
+});
+
+describe('an app with no OpenID Connect that Koala makes accounts in', () => {
+  it('is known to root by a client with Koala\'s own path on the app\'s address, so its owner can share it like any app root signs people in to', () => {
+    expect(signInClientOf(ACCOUNT_APP_SIGN_IN)).toEqual({ redirectPaths: ['/.koala/auth/callback'], tokenAuth: 'client_secret_basic', scopes: [] });
+    expect(signInClientOf(BUILT_IN_APP_SIGN_IN.audiobookshelf)).toMatchObject({ redirectPaths: ['/auth/openid/callback', '/auth/openid/mobile-redirect'], tokenAuth: 'client_secret_basic' });
+    expect(signInClientOf(BUILT_IN_APP_SIGN_IN.vllm)).toBeUndefined();
+    expect(signInClientOf(undefined)).toBeUndefined();
+  });
+
+  it('hands its pod only what its description says, and has Koala take its administration over once it is up, handing it no client of root', () => {
+    expect(renderSignInBundle('music', ACCOUNT_APP_SIGN_IN, VALUES)).toEqual({
+      secretName: 'music-sign-in', secretData: {}, mounts: [],
+      env: [{ name: 'MUSIC_WELCOME', value: '<a href="/.koala/auth/start">Sign in with Koala</a>' }],
+      afterReady: [{ kind: 'api', api: { adapter: 'music', service: 'music', port: 4533 } }],
+    });
+  });
+
+  it('is described with what does not work in it', () => {
+    expect(signInSummaryOf('music', ACCOUNT_APP_SIGN_IN)).toEqual({
+      mode: 'account', automatic: true, label: 'Koala signs people in',
+      description: 'Koala makes an account in this app for each person who may use it and signs them in to it once they have signed in to Koala. Phone apps for it do not work.',
+    });
+  });
+
+  it('is refused when it names no API, lets people in any other way than as Koala hands them over, or is a person\'s own spec', () => {
+    expect(validateAppSignIn(ACCOUNT_APP_SIGN_IN, { builtIn: true })).toEqual([]);
+    expect(validateAppSignIn(ACCOUNT_APP_SIGN_IN, { builtIn: false })).toEqual(['custom app specs cannot have Koala make accounts in an app']);
+    expect(validateAppSignIn({ ...ACCOUNT_APP_SIGN_IN, api: { ...ACCOUNT_APP_SIGN_IN.api, port: 0 } }, { builtIn: true })).toEqual(['the app\'s API must name its Service and a port']);
+    expect(validateAppSignIn({ ...ACCOUNT_APP_SIGN_IN, accounts: { ...ACCOUNT_APP_SIGN_IN.accounts, admit: 'api' } }, { builtIn: true })).toEqual(['an app Koala makes accounts in lets people in as Koala hands them over (admit: at-hand-over)']);
+    expect(validateAppSignIn({ ...ACCOUNT_APP_SIGN_IN, appRoles: { ...ACCOUNT_APP_SIGN_IN.appRoles, admin: 'boss' } }, { builtIn: true })).toEqual(['the admin role "boss" has no value for its claim']);
+    const oidc = BUILT_IN_APP_SIGN_IN.audiobookshelf as Extract<AppSignIn, { method: 'oidc' }>;
+    expect(validateAppSignIn({ ...oidc, accounts: { ...oidc.accounts, admit: 'at-hand-over' } }, { builtIn: true })).toEqual(['only an app Koala makes accounts in lets people in as Koala hands them over']);
   });
 });
 

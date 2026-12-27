@@ -3,8 +3,9 @@ import {
   arrivedOverHttps, authorize, principalOf,
   type AccessRevoked, type Claim, type ClaimSettings, type Database, type DeploymentMetadata, type Principal, type SecretKey, type UserMetadata,
 } from '../../platform/index.js';
+import { appKeepsLoginPage, appSessionPage, appSessionRefusedPage, type AppPage, type AppSession } from '../lib/app-session-page.js';
 import {
-  cookieFromHeader, EDGE_APP_CALLBACK_PATH, EDGE_HANDOFF_TTL_SECONDS, EDGE_START_PATH,
+  cookieFromHeader, EDGE_APP_CALLBACK_PATH, EDGE_APP_START_PATH, EDGE_HANDOFF_TTL_SECONDS, EDGE_START_PATH,
   edgeCookieName, formatEdgeSetCookie, identityHeadersOf, isBrowserRequest, matchedDeploymentOrigin, matchesDeploymentHost, normalizeHost, safeAppPath,
   signEdgeCookie, verifyEdgeCookie,
 } from '../lib/edge-auth.js';
@@ -13,6 +14,15 @@ import { appSignInSpecOf } from './AppSignIn.js';
 import { EdgeRevocations } from './EdgeRevocations.js';
 import type { RootSignIn } from './RootSignIn.js';
 
+export interface PersonAtEdge {
+  sub: string;
+  email: string;
+  claims: readonly Claim[];
+  claimsAt: number;
+}
+
+export type HandOver = (deploymentId: string, person: PersonAtEdge) => Promise<AppSession>;
+
 export interface EdgeAuthDeps {
   db: Pick<Database, 'infrastructure' | 'platform' | 'instances' | 'accounts'>;
   sessionSecret: SecretKey;
@@ -20,6 +30,7 @@ export interface EdgeAuthDeps {
   publicUrl: string;
   claims: ClaimSettings;
   appTokens?: Pick<RootSignIn, 'checkAppToken'> | undefined;
+  handOver?: HandOver | undefined;
   now?: (() => number) | undefined;
 }
 
@@ -39,6 +50,24 @@ export type EdgeAuthDecision =
   | { kind: 'allow'; headers: Record<string, string> }
   | { kind: 'redirect'; location: string }
   | { kind: 'deny'; status: 401 | 403; error: string };
+
+export type EdgeCallback =
+  | { ok: true; setCookie: string; redirectTo: string }
+  | { ok: true; setCookie: string; page: AppPage }
+  | { ok: false; status: number; error: string }
+  | { ok: false; status: number; page: AppPage };
+
+export type SignInAgain =
+  | Exclude<EdgeAuthDecision, { kind: 'allow' }>
+  | { kind: 'page'; page: AppPage };
+
+interface HeldPerson {
+  sub?: string;
+  email?: string;
+  claims?: readonly Claim[];
+  sessionAt?: number;
+  claimsAt?: number;
+}
 
 interface StoredHandoff {
   sid: string;
@@ -68,13 +97,26 @@ export class EdgeAuthService {
     return deployments.find((dep) => matchesDeploymentHost(dep, host));
   }
 
-  private getBrowserSession(sid: string): Promise<{ person?: { sub?: string; email?: string; claims?: readonly Claim[]; sessionAt?: number } } | undefined> {
+  private getBrowserSession(sid: string): Promise<{ person?: HeldPerson } | undefined> {
     return new Promise((resolve) => {
       this.deps.db.platform.browserSessions().get(sid, (err, found) => {
         if (err || !found || typeof found !== 'object') return resolve(undefined);
-        resolve(found as { person?: { sub?: string; email?: string; claims?: readonly Claim[]; sessionAt?: number } });
+        resolve(found as { person?: HeldPerson });
       });
     });
+  }
+
+  private async signedIn(sid: string, sub: string, since: number): Promise<PersonAtEdge | undefined> {
+    const person = (await this.getBrowserSession(sid))?.person;
+    if (!person || person.sub !== sub || typeof person.email !== 'string' || !person.email) return undefined;
+    const revokedAt = await this.revocations.userRevokedAt(sub);
+    const sessionAt = person.sessionAt ?? since;
+    if (revokedAt !== 0 && sessionAt <= revokedAt) return undefined;
+    return { sub, email: person.email, claims: person.claims ?? principalOf({ id: sub }, this.deps.claims).claims, claimsAt: person.claimsAt ?? sessionAt };
+  }
+
+  private startAt(host: string, rawPath: unknown): string {
+    return `${this.deps.publicUrl.replace(/\/+$/, '')}${EDGE_START_PATH}?host=${encodeURIComponent(host)}&path=${encodeURIComponent(safeAppPath(rawPath))}`;
   }
 
   private useDecision(
@@ -120,25 +162,11 @@ export class EdgeAuthService {
     const cookieVal = cookieFromHeader(input.cookie, edgeCookieName(secure));
     const parsed = verifyEdgeCookie(cookieVal, this.deps.sessionSecret);
     if (parsed && parsed.host === host && parsed.dep === deployment.id) {
-      const active = await this.getBrowserSession(parsed.sid);
-      const person = active?.person;
-      if (person && person.sub === parsed.sub && typeof person.email === 'string' && person.email) {
-        const revokedAt = await this.revocations.userRevokedAt(person.sub);
-        if (revokedAt === 0 || (person.sessionAt ?? parsed.at) > revokedAt) {
-          const claims: readonly Claim[] = person.claims ?? principalOf({ id: person.sub }, this.deps.claims).claims;
-          return this.useDecision(deployment, { id: person.sub, email: person.email, claims });
-        }
-      }
+      const person = await this.signedIn(parsed.sid, parsed.sub, parsed.at);
+      if (person) return this.useDecision(deployment, { id: person.sub, email: person.email, claims: person.claims });
     }
 
-    if (isBrowserRequest(input.method, input.accept, input.secFetchMode)) {
-      const origin = this.deps.publicUrl.replace(/\/+$/, '');
-      const path = safeAppPath(input.uri);
-      return {
-        kind: 'redirect',
-        location: `${origin}${EDGE_START_PATH}?host=${encodeURIComponent(host)}&path=${encodeURIComponent(path)}`,
-      };
-    }
+    if (isBrowserRequest(input.method, input.accept, input.secFetchMode)) return { kind: 'redirect', location: this.startAt(host, input.uri) };
     return { kind: 'deny', status: 401, error: 'Sign in through Koala or pass an OAuth Bearer token.' };
   }
 
@@ -173,7 +201,7 @@ export class EdgeAuthService {
     rawCode: unknown,
     rawHost: string | undefined,
     secure: boolean,
-  ): Promise<{ ok: true; setCookie: string; redirectTo: string } | { ok: false; status: number; error: string }> {
+  ): Promise<EdgeCallback> {
     const code = typeof rawCode === 'string' && rawCode ? rawCode : undefined;
     const host = normalizeHost(rawHost);
     if (!code || !host) return { ok: false, status: 400, error: 'Missing edge sign-in code or host.' };
@@ -186,10 +214,33 @@ export class EdgeAuthService {
       dep: stored.dep,
       at: this.now(),
     }, this.deps.sessionSecret);
-    return {
-      ok: true,
-      setCookie: formatEdgeSetCookie(signed, secure),
-      redirectTo: safeAppPath(stored.path),
-    };
+    const setCookie = formatEdgeSetCookie(signed, secure);
+    const deployment = await this.signsInTo(host);
+    if (!deployment) return { ok: true, setCookie, redirectTo: safeAppPath(stored.path) };
+    const person = await this.signedIn(stored.sid, stored.sub, this.now());
+    if (!person) return { ok: false, status: 401, error: 'Your sign-in to Koala ended on the way. Open the app again.' };
+    const decision = this.useDecision(deployment, { id: person.sub, email: person.email, claims: person.claims });
+    if (decision.kind === 'deny') return { ok: false, status: decision.status, error: decision.error };
+    try {
+      if (!this.deps.handOver) throw new Error('this Koala holds no client of root, so it cannot sign anyone in to an app');
+      return { ok: true, setCookie, page: appSessionPage(deployment.name, await this.deps.handOver(deployment.id, person), stored.path) };
+    } catch (err) {
+      const again = `${EDGE_APP_START_PATH}?path=${encodeURIComponent(safeAppPath(stored.path))}`;
+      return { ok: false, status: 503, page: appSessionRefusedPage(deployment.name, (err as Error).message, again) };
+    }
+  }
+
+  private async signsInTo(host: string): Promise<DeploymentMetadata | undefined> {
+    const deployment = await this.deploymentAt(host);
+    if (!deployment || deployment.keepsOwnLogin) return undefined;
+    return (await appSignInSpecOf(this.deps.db, deployment.appType))?.method === 'account' ? deployment : undefined;
+  }
+
+  async signInAgain(rawHost: string | undefined, rawPath: unknown): Promise<SignInAgain> {
+    const host = normalizeHost(rawHost);
+    const deployment = host ? await this.deploymentAt(host) : undefined;
+    if (!host || !deployment) return { kind: 'deny', status: 403, error: 'No exposed app at this host.' };
+    if (deployment.keepsOwnLogin) return { kind: 'page', page: appKeepsLoginPage(deployment.name) };
+    return { kind: 'redirect', location: this.startAt(host, rawPath) };
   }
 }

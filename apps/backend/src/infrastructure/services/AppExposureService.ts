@@ -4,7 +4,7 @@ import type { Server as SocketServer } from 'socket.io';
 import { BaseService, listAt, numberAt, textAt, type ClusterMetadata, type Database, type DeploymentMetadata } from '../../platform/index.js';
 import { ODOO_PROJECT_APP } from '../../releases/index.js';
 import {
-  addressScope, appLabel, edgeSite, flatHost, freeLabel, inScope, labelOfFlat, labelOfLocal, localHost, nestedHost, offersNested,
+  addressScope, appLabel, appSignInSpecOf, edgeSite, flatHost, freeLabel, inScope, labelOfFlat, labelOfLocal, localHost, nestedHost, offersNested,
   type AddressScope, type AppSignIn,
 } from '../../instances/index.js';
 import { namespaceOf } from '../lib/app-namespace.js';
@@ -13,7 +13,7 @@ import { assertUpstreamTarget } from '../lib/upstream-target.js';
 import { nextcloudBeforeRoot } from '../lib/nextcloud-before-root.js';
 import { EXPOSED, EXPOSED_PREVIEW, ROUTE_BEFORE, WEB_MARKER, exposedIngress, markerFromRouteBefore, webServiceOf, type WebService } from '../lib/exposed-ingress.js';
 import { nextcloudTrusts, wordpressMoved } from '../lib/told-address.js';
-import { builtInSignInOf } from '../lib/sign-in-spec.js';
+import { koalaSetsUp } from '../lib/sign-in-spec.js';
 import { tellDeploymentChanged } from './deployment-told.js';
 import { ClusterUnreachable, type ClusterAccess } from './ClusterAccess.js';
 
@@ -40,7 +40,7 @@ export const NO_SIGN_IN_HERE = 'this Koala holds no client of root, so it cannot
 export const PLACED_AT_NEXT_START = 'an app that cannot be placed again is said to its owner, so only Koala\'s own database being away ends here, and every exposed app is placed again when Koala starts';
 
 export interface AppExposureDb {
-  infrastructure: Pick<Database['infrastructure'], 'getDeployments' | 'saveDeployment' | 'saveDeploymentInfo'>;
+  infrastructure: Pick<Database['infrastructure'], 'getDeployments' | 'saveDeployment' | 'saveDeploymentInfo' | 'getAppSpecs'>;
 }
 
 export interface ExposureClusters {
@@ -285,9 +285,10 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     await this.route(up, sites);
     await this.tell(dep, up.reach, nextcloudTrusts({ ...dep, namespace: up.namespace }, hosts), hosts.join(', '));
     await this.nameItsWeb(dep, up);
+    const signsIn = (await appSignInSpecOf(this.db, dep.appType))?.method === 'account';
     for (const site of sites) {
       const key = site.of === 'app' ? up.namespace : this.previewKeyOf(dep);
-      await this.writeSite(key, site.kind, edgeSite(site.hosts, up.backendTarget, site.kind === 'local' ? 'http' : 'https', { auth: access, authBackend: this.authBackend }));
+      await this.writeSite(key, site.kind, edgeSite(site.hosts, up.backendTarget, site.kind === 'local' ? 'http' : 'https', { auth: access, authBackend: this.authBackend, signsIn }));
     }
   }
 
@@ -330,7 +331,7 @@ export class AppExposureService extends BaseService<AppExposureDb> {
   private async syncSignIn(dep: DeploymentMetadata): Promise<void> {
     const signIn = this.signIn();
     if (!signIn) {
-      if (builtInSignInOf(dep.appType)?.method !== 'oidc') return;
+      if (!koalaSetsUp(await appSignInSpecOf(this.db, dep.appType))) return;
       await this.db.infrastructure.saveDeployment({ ...dep, signInStatus: 'failed', signInReason: NO_SIGN_IN_HERE });
       return;
     }
@@ -348,7 +349,7 @@ export class AppExposureService extends BaseService<AppExposureDb> {
 
   async signInAgain(id: string): Promise<DeploymentMetadata> {
     const dep = await this.deployment(id);
-    if (builtInSignInOf(dep.appType)?.method !== 'oidc') {
+    if (!koalaSetsUp(await appSignInSpecOf(this.db, dep.appType))) {
       throw Object.assign(new Error(`Koala does not set sign-in up inside ${dep.appType ?? dep.name} itself, so there is nothing to set up again`), { status: 409 });
     }
     const signIn = this.signIn();

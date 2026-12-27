@@ -334,12 +334,15 @@ shared person in with the normal role, and a project member in with the admin ro
 The owner, 2026-12-20: "koala should make the accounts and we should log them in if they passed the login on root, for jellyfin and navidrome we should be able to log them in if we have the passwords right".
 
 For Jellyfin, Navidrome and Hermes, sharing the app makes the person's account in it:
-- **The account.** Koala makes it through the app's own admin API, with the role the share names. The password is generated, sealed
-  in the app's Secret, and shown to nobody. A role change changes the account. A removal deletes it, and the edge refuses the
-  person at once.
-- **Signing in.** After root's sign-in, the edge sends the person to a small sign-in page Koala serves on the app's own address.
-  The page logs in to the app with the stored password and hands the app its session where the app's web client keeps it, so the
-  person lands signed in. Nothing is injected into the app's own pages.
+- **The account.** Koala makes it through the app's own admin API as the person first opens the app, with the role the share names.
+  The password is generated, sealed with the data key on the person's account row (the one `AppAccounts` keeps and retries), and
+  shown to nobody. A role change changes the account at the next opening. A removal ends the sessions, drops the password and leaves
+  the account; removal for good deletes it. The edge refuses the person at once either way.
+- **Signing in.** After root's sign-in, the edge's callback on the app's own address signs the person in to the app from Koala's
+  server and answers with a small page. The page puts the session where the app's web client keeps it, so the person lands signed
+  in. Nothing is injected into the app's own pages. When it cannot, the page says why and offers to try again, and they are let no
+  further, since an earlier person's session may be in that browser.
+- **An app that already has accounts** keeps them and its own login. Koala signs nobody in to it, and its page says so.
 - **Where each app keeps its session.**
   - Navidrome: the UI posts `{ username, password }` to `/auth/login` and keeps `token`, `userId`, `username`, `role`,
     `subsonic-salt`, `subsonic-token` and `is-authenticated` in `localStorage`
@@ -360,9 +363,9 @@ For Jellyfin, Navidrome and Hermes, sharing the app makes the person's account i
     `POST /Users/AuthenticateByName`. That the web client's storage is the browser's `localStorage` is read from the client
     library, not seen in jellyfin-web's own source. Jellyfin's contract test proves it before the step is called done.
   - Hermes: read from its own source when its slice starts.
-- **In the engine** this is a new kind of sign-in description, `method: 'account'`. Its data names the admin API calls (make,
-  set role, delete), the login call, and where the session goes. It is carried out by two new pieces of the engine: an account
-  adapter and the session sign-in page. Adding another such app is a description.
+- **In the engine** this is a new kind of sign-in description, `method: 'account'`, whose `accounts.admit` is `at-hand-over`. Its
+  data names the app's API and adapter, its roles, its settings and the note its page shows. Adding another such app is a
+  description and an adapter with `takeOver`, `handOver`, `endSessions`, `disable` and `removeForGood`.
 - **Rejected:** Navidrome's reverse-proxy header login (`ExtAuth.UserHeader`, default `Remote-User`,
   [docs](https://www.navidrome.org/docs/usage/integration/authentication/)). The register's `apps-sign-in-through-root` ("yes turn
   it off, use oidc where apps support it") means no app signs a person in from a trusted header.
@@ -997,7 +1000,7 @@ one of each kind, each a description on an adapter that by then exists, in an or
 
 **9. The account adapter and the session sign-in page** (section 6b), built inside 8d for Navidrome; this lists its parts.
 - Changes: `sign-in-spec.ts` gains `method: 'account'`, the account adapter, the sign-in page served at the edge on the app's
-  address (`instances/routes/edge-auth.ts`), and the account's password sealed in the app's Secret; Navidrome's description in 8d,
+  address (`instances/routes/edge-auth.ts`), and the account's password sealed on its account row; Navidrome's description in 8d,
   Jellyfin's and Hermes's later.
 - Tests:
   - unit: the description's validation and the page's handing-on;

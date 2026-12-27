@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { NEXTCLOUD_IMAGE } from 'cdktf-infra/nextcloud-images';
 import type { ClusterMetadata, DeploymentMetadata } from '../../platform/index.js';
+import { ACCOUNT_APP, saveAccountApp } from '../testing/account-app.js';
 import { MemoryInfrastructureStore } from '../testing/memory-store.js';
 import { ClusterUnreachable } from './ClusterAccess.js';
 import { AppExposureService, type ExposureClusters, type InstanceEdge } from './AppExposureService.js';
@@ -453,6 +454,37 @@ describe('exposing an app publicly, at an address root routes to the edge', () =
     expect(site('shop-d1abcd.public.caddy')).toContain('forward_auth 127.0.0.1:3001');
     expect(site('shop-d1abcd.local.caddy')).toContain('forward_auth 127.0.0.1:3001');
     expect(edge?.reloads).toBe(4);
+  });
+});
+
+describe('an app with no OpenID Connect that Koala makes accounts in', () => {
+  const music = (over: Partial<DeploymentMetadata> = {}) => app({ appType: ACCOUNT_APP, ownerId: 'bo', name: 'Music', namespace: 'music-d1abcd', ...over });
+
+  it('takes people back through Koala from its own address, whether everyone may open it or not', async () => {
+    domain = 'luno.koala.dev';
+    const { service, site, store } = await setUp([music()]);
+    await saveAccountApp({ infrastructure: store });
+    await service.exposePublic('d1abcdef');
+    expect(site('music-d1abcd.public.caddy')).toContain('handle /.koala/auth/start');
+    await service.setPublicAccess('d1abcdef', 'public');
+    expect(site('music-d1abcd.public.caddy')).toContain('handle /.koala/auth/start');
+    expect(site('music-d1abcd.public.caddy')).not.toContain('forward_auth');
+  });
+
+  it('has its sign-in set up again as any app Koala sets sign-in up in, and says so where this Koala cannot', async () => {
+    const synced: string[] = [];
+    const { service, store } = await setUp([music()], {
+      signIn: { syncHosts: async (id) => { synced.push(id); return { synced: true, needsConfigSync: false }; } },
+      onSignInChanged: async (id) => { synced.push(`set up ${id}`); },
+    });
+    await saveAccountApp({ infrastructure: store });
+    expect(await service.signInAgain('d1abcdef')).toMatchObject({ signInStatus: 'running' });
+    expect(synced).toEqual(['d1abcdef', 'set up d1abcdef']);
+
+    const none = await setUp([music()]);
+    await saveAccountApp({ infrastructure: none.store });
+    await none.service.exposeLocal('d1abcdef');
+    expect(await none.stored()).toMatchObject({ signInStatus: 'failed', signInReason: 'this Koala holds no client of root, so it cannot sign anyone in to an app' });
   });
 });
 

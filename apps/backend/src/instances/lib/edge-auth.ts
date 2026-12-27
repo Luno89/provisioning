@@ -8,7 +8,8 @@ export const EDGE_COOKIE_NAME = 'koala_edge';
 export const EDGE_AUTH_PATH = '/api/edge/auth';
 export const EDGE_START_PATH = '/api/edge/start';
 export const EDGE_CALLBACK_PATH = '/api/edge/callback';
-export const EDGE_APP_CALLBACK_PATH = '/.koala/auth/callback';
+export const EDGE_AGAIN_PATH = '/api/edge/again';
+export { EDGE_APP_CALLBACK_PATH, EDGE_APP_START_PATH } from '../../infrastructure/lib/sign-in-spec.js';
 export const EDGE_HANDOFF_TTL_SECONDS = 60;
 export const EDGE_REVOCATION_TTL_SECONDS = 20 * 60;
 

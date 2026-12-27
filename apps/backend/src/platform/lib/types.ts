@@ -197,11 +197,12 @@ export interface DeploymentMetadata extends AppSettings {
   previewLocalUrl?: string;
   previewPublicUrl?: string;
   publicHostname?: string;
-  ssoMode?: 'oidc' | 'app-own' | 'edge-only';
+  ssoMode?: 'oidc' | 'account' | 'app-own' | 'edge-only';
   ssoClientId?: string;
   ssoClientSecret?: string;
   appAdminPassword?: string;
   appApiKey?: string;
+  keepsOwnLogin?: boolean;
   signInStatus?: 'running' | 'applied' | 'failed' | 'waiting';
   signInReason?: string;
   signInAppliedAt?: string;

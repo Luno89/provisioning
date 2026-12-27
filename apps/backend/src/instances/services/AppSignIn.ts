@@ -1,14 +1,15 @@
 import { createHash } from 'node:crypto';
-import { decryptValue, looksEncrypted, type AccessRevoked, type Database, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
-import { CannotBeDone } from '../lib/app-accounts.js';
+import { decryptValue, encryptValue, looksEncrypted, type AccessRevoked, type Database, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
+import { CannotBeDone, KeepsItsOwnLogin } from '../lib/app-accounts.js';
 import {
-  backChannelPathOf, builtInSignInOf, renderSignInBundle, validateAppSignIn,
-  type AfterReadyApiStep, type AppApi, type AppSignIn as AppSignInSpec, type SignInBundle, type SignInValues,
+  backChannelPathOf, builtInSignInOf, koalaSetsUp, renderSignInBundle, signInClientOf, validateAppSignIn,
+  type AfterReadyApiStep, type AppApi, type AppSignIn as AppSignInSpec, type SignInBundle, type SignInKoalaSetsUp, type SignInValues,
 } from '../../infrastructure/index.js';
 import { deploymentPublicHosts } from '../lib/edge-auth.js';
 import { OIDC_PATH } from '../lib/oidc.js';
 import { AppAccounts, type AppAccountsDeps, type AppApiAt, type AppHeld, type AppRunners, type PersonAdmitted } from './AppAccounts.js';
-import type { AppAdmin, AppApiAdapter, AppHttp } from './app-apis.js';
+import type { AppSession } from '../lib/app-session-page.js';
+import { makesAccounts,type AppAdapter, type AppAdmin, type AppHttp } from './app-apis.js';
 import type { AppOAuthClients } from './AppOAuthClients.js';
 
 export interface AppSignInDeps {
@@ -16,7 +17,7 @@ export interface AppSignInDeps {
   clients: Pick<AppOAuthClients, 'create' | 'updateHosts' | 'revokeForDeployment'>;
   rootUrl: string;
   dataKey: SecretKey;
-  apis: Readonly<Record<string, AppApiAdapter>>;
+  apis: Readonly<Record<string, AppAdapter>>;
   told?: AppAccountsDeps['told'];
 }
 
@@ -43,7 +44,7 @@ export function signInChecksumOf(bundle: SignInBundle): string {
 
 export interface EnsuredAppSignIn {
   bundle: SignInBundle;
-  spec: Extract<AppSignInSpec, { method: 'oidc' }>;
+  spec: SignInKoalaSetsUp;
   hosts: string[];
   clientId: string;
   created: boolean;
@@ -86,7 +87,7 @@ export function deploymentSignInHosts(dep: Pick<
   return ordered;
 }
 
-export async function appSignInSpecOf(db: Pick<Database, 'infrastructure'>, appType: string | undefined): Promise<AppSignInSpec | undefined> {
+export async function appSignInSpecOf(db: { infrastructure: Pick<Database['infrastructure'], 'getAppSpecs'> },appType: string | undefined): Promise<AppSignInSpec | undefined> {
   if (!appType) return undefined;
   const stored = (await db.infrastructure.getAppSpecs()).find((spec) => spec.id === appType);
   if (stored?.signIn) {
@@ -107,7 +108,8 @@ export class AppSignIn {
       told: deps.told,
       held: () => this.heldApps(),
       adapterOf: (api) => this.adapterOf(api),
-      apiKeyOf: (dep) => this.apiKeyOf(dep),
+      keyOf: (dep, adapter) => this.keyOf(dep, adapter),
+      passwords: { seal: (plain) => encryptValue(plain, deps.dataKey), open: (sealed) => decryptValue(sealed, deps.dataKey) },
     });
   }
 
@@ -123,7 +125,8 @@ export class AppSignIn {
     const dep = (await this.deps.db.infrastructure.getDeployments()).find((entry) => entry.id === deploymentId);
     if (!dep || !dep.appType) return undefined;
     const spec = await this.specOf(dep);
-    if (!spec || spec.method !== 'oidc') return undefined;
+    const client = signInClientOf(spec);
+    if (!koalaSetsUp(spec) || !client) return undefined;
 
     const hosts = deploymentSignInHosts(dep);
     if (hosts.length === 0) return { waiting: APP_NO_ADDRESS_YET };
@@ -152,7 +155,7 @@ export class AppSignIn {
       created = true;
       await this.deps.db.infrastructure.saveDeploymentInfo({
         id: dep.id,
-        ssoMode: 'oidc',
+        ssoMode: spec.method,
         ssoClientId: clientId,
         ssoClientSecret: clientSecret,
       });
@@ -160,13 +163,13 @@ export class AppSignIn {
 
     const issuer = `${this.deps.rootUrl.replace(/\/+$/, '')}${OIDC_PATH}`;
     const appUrl = hosts[0]!;
-    const redirectUri = `${appUrl}${spec.oidc.redirectPaths[0]}`;
+    const redirectUri = `${appUrl}${client.redirectPaths[0]}`;
     const values: SignInValues = {
       KOALA_OIDC_ISSUER: issuer,
       KOALA_OIDC_DISCOVERY_URL: `${issuer}/.well-known/openid-configuration`,
       KOALA_OIDC_CLIENT_ID: clientId,
       KOALA_OIDC_CLIENT_SECRET: clientSecret,
-      KOALA_OIDC_SCOPES: spec.oidc.scopes.join(' '),
+      KOALA_OIDC_SCOPES: client.scopes.join(' '),
       KOALA_OIDC_REDIRECT_URI: redirectUri,
       KOALA_APP_URL: appUrl,
       KOALA_APP_HOSTS: hosts.join(' '),
@@ -210,10 +213,25 @@ export class AppSignIn {
         ...(admin.apiKey ? { appApiKey: admin.apiKey } : {}),
       });
     };
-    await this.adapterOf(step.api).setUp(await run.at(step.api), step.given, this.adminOf(dep), keep);
+    const adapter = this.adapterOf(step.api);
+    const http = await run.at(step.api);
+    if (makesAccounts(adapter)) return this.takeOver(dep.id, () => adapter.takeOver(http, this.adminOf(dep), keep));
+    if (!step.given) throw new CannotBeDone(`${dep.name}'s sign-in is set up with a client of root, and none was handed over`);
+    await adapter.setUp(http, step.given, this.adminOf(dep), keep);
   }
 
-  private adapterOf(api: AppApi): AppApiAdapter {
+  private async takeOver(deploymentId: string, take: () => Promise<void>): Promise<void> {
+    const { infrastructure } = this.deps.db;
+    try {
+      await take();
+      await infrastructure.saveDeploymentInfo({ id: deploymentId, keepsOwnLogin: false });
+    } catch (err) {
+      if (err instanceof KeepsItsOwnLogin) await infrastructure.saveDeploymentInfo({ id: deploymentId, keepsOwnLogin: true, appAdminPassword: '' });
+      throw err;
+    }
+  }
+
+  private adapterOf(api: AppApi): AppAdapter {
     const adapter = this.deps.apis[api.adapter];
     if (!adapter) throw new CannotBeDone(`Koala has no way to reach the API "${api.adapter}" that this app's sign-in names`);
     return adapter;
@@ -226,8 +244,12 @@ export class AppSignIn {
     };
   }
 
-  private apiKeyOf(dep: DeploymentMetadata): string {
-    const { apiKey } = this.adminOf(dep);
+  private keyOf(dep: DeploymentMetadata, adapter: AppAdapter): string {
+    const { apiKey, password } = this.adminOf(dep);
+    if (makesAccounts(adapter)) {
+      if (!password) throw new CannotBeDone(`Koala is not the administrator of ${dep.name} yet; it becomes one when sign-in is set up in the app`);
+      return password;
+    }
     if (!apiKey) throw new CannotBeDone(`Koala holds no key to ${dep.name}'s API yet; it gets one when sign-in through root is set up in the app`);
     return apiKey;
   }
@@ -235,9 +257,9 @@ export class AppSignIn {
   private async heldApps(): Promise<AppHeld[]> {
     const apps: AppHeld[] = [];
     for (const dep of await this.deps.db.infrastructure.getDeployments()) {
-      if (dep.status === 'destroying') continue;
+      if (dep.status === 'destroying' || dep.keepsOwnLogin) continue;
       const spec = await this.specOf(dep);
-      if (spec?.method === 'oidc') apps.push({ id: dep.id, ownerId: dep.ownerId, gitappProjectId: dep.gitappProjectId, accounts: spec.accounts, dep, spec });
+      if (koalaSetsUp(spec)) apps.push({ id: dep.id, ownerId: dep.ownerId, gitappProjectId: dep.gitappProjectId, accounts: spec.accounts, dep, spec });
     }
     return apps;
   }
@@ -248,6 +270,10 @@ export class AppSignIn {
 
   admitted(person: PersonAdmitted, at: AppApiAt): Promise<void> {
     return this.accounts.admitted(person, at);
+  }
+
+  handOver(deploymentId: string, person: PersonAdmitted, run: AppRunners): Promise<AppSession> {
+    return this.accounts.handOver(deploymentId, person, run);
   }
 
   carryOut(deploymentId: string, run: AppRunners): Promise<boolean> {

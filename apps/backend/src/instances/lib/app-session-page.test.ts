@@ -1,6 +1,6 @@
 import { runInNewContext } from 'node:vm';
 import { describe, expect, it } from 'vitest';
-import { appSessionPage, appSessionRefusedPage } from './app-session-page.js';
+import { appKeepsLoginPage, appSessionPage, appSessionRefusedPage } from './app-session-page.js';
 
 const SESSION = { set: { token: 't-1', name: '</script><img src=x onerror=alert(1)>\u2028&"' }, clear: ['avatar'] };
 
@@ -27,6 +27,13 @@ describe('the page that hands an app\'s session to the browser', () => {
     const { html } = appSessionPage('Music', SESSION, '/');
     const tried = opened(html, {}, () => { throw new Error('storage is blocked'); });
     expect(tried).toEqual({ stored: {}, went: [], said: 'Koala could not sign you in to Music: this browser does not let it keep your sign-in (storage is blocked). Allow this address to store data, then open it again.' });
+  });
+
+  it('leaves nothing of an earlier person\'s session there when the browser keeps none of the new one', () => {
+    const { html } = appSessionPage('Music', SESSION, '/');
+    const tried = opened(html, { token: 'earlier', name: 'earlier', avatar: 'earlier', theme: 'dark' }, () => { throw new Error('it is full'); });
+    expect(tried.stored).toEqual({ theme: 'dark' });
+    expect(tried.went).toEqual([]);
   });
 
   it('never leaves the app\'s own address', () => {
@@ -62,5 +69,11 @@ describe('the page shown when Koala could not sign someone in to an app', () => 
     expect(html).toContain('<a href="/.koala/again?path=/app/&#38;x=1">Try again</a>');
     expect(headers['Content-Security-Policy']).toBe("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
     expect(headers['Cache-Control']).toBe('no-store');
+  });
+
+  it('says an app keeps its own login, and offers the app itself', () => {
+    const { html } = appKeepsLoginPage('Mu<sic');
+    expect(html).toContain('Koala does not sign people in to Mu&#60;sic: it had accounts of its own, so it keeps them and its own login.');
+    expect(html).toContain('<a href="/">Open Mu&#60;sic</a>');
   });
 });

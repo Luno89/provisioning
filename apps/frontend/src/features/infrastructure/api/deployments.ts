@@ -229,7 +229,7 @@ export const setExposurePath = (id: string, path: string): Promise<void> =>
 export type PublicAccess = 'private' | 'public'
 
 export interface AppSsoDescriptor {
-  mode: 'oidc' | 'edge-only' | 'app-own' | 'none'
+  mode: 'oidc' | 'account' | 'edge-only' | 'app-own' | 'none'
   label: string
   description: string
   automatic: boolean

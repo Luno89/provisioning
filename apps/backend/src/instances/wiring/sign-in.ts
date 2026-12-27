@@ -4,7 +4,8 @@ import { ODOO_PROJECT_APP } from '../../releases/index.js';
 import { namespaceOf, tellDeploymentChanged, type AppApi } from '../../infrastructure/index.js';
 import { APP_APIS, type AppHttp } from '../services/app-apis.js';
 import { AppAccountKeeper } from '../services/AppAccountKeeper.js';
-import type { AppExec } from '../services/AppAccounts.js';
+import type { AppExec, AppRunners } from '../services/AppAccounts.js';
+import type { HandOver } from '../services/EdgeAuthService.js';
 import { AppOAuthClients } from '../services/AppOAuthClients.js';
 import { AppSignIn } from '../services/AppSignIn.js';
 import { EdgeRevocations } from '../services/EdgeRevocations.js';
@@ -129,17 +130,22 @@ export function instanceAppSignIn(deps: { rootUrl: string; instanceId: string; t
   return { clients, signIn: new AppSignIn({ db: deps.db, clients, rootUrl: deps.rootUrl, dataKey: deps.dataKey, apis: APP_APIS, told: (ownerId) => tellDeploymentChanged(deps.io, ownerId) }) };
 }
 
+export const appReach = (deps: { exec: AppExec; apiAt: (clusterId: string, namespace: string, api: AppApi) => Promise<AppHttp> }): AppRunners =>
+  ({ exec: deps.exec, at: (dep, api) => deps.apiAt(dep.clusterId, namespaceOf(dep), api) });
+
+export const handsOver = (signIn: Pick<AppSignIn, 'handOver'> | undefined, reach: AppRunners): HandOver | undefined =>
+  (signIn ? (deploymentId, person) => signIn.handOver(deploymentId, person, reach) : undefined);
+
 export async function appAccountsKept(deps: {
   signIn: AppSignIn;
   db: Pick<Database, 'instances'>;
   revocations: Pick<AccessRevocations, 'listen'>;
   sessions: Pick<BrowserSessions, 'onAdmitted'>;
-  exec: AppExec;
-  apiAt: (clusterId: string, namespace: string, api: AppApi) => Promise<AppHttp>;
+  reach: AppRunners;
 }): Promise<AppAccountKeeper> {
   const keeper = new AppAccountKeeper({
     signIn: deps.signIn,
-    reach: { exec: deps.exec, at: (dep, api) => deps.apiAt(dep.clusterId, namespaceOf(dep), api) },
+    reach: deps.reach,
     watch: (on) => deps.db.instances.watchAppAccounts(on),
     problem: (what) => { console.warn(`[app-accounts] ${what}`); },
   });

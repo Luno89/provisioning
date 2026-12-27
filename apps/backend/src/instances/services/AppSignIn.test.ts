@@ -1,9 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
-import { generateKey, type DeploymentMetadata } from '../../platform/index.js';
+import { decryptValue, generateKey, looksEncrypted, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { ACCOUNT_APP, saveAccountApp } from '../../infrastructure/testing/account-app.js';
 import { saveBackChannelApp } from '../../infrastructure/testing/back-channel-app.js';
-import { BUILT_IN_APP_SIGN_IN } from '../../infrastructure/index.js';
-import { APP_APIS, type AccountReach, type AppApiAdapter, type AppHttp } from './app-apis.js';
+import { BUILT_IN_APP_SIGN_IN, koalaSetsUp } from '../../infrastructure/index.js';
+import { KeepsItsOwnLogin } from '../lib/app-accounts.js';
+import { APP_APIS, type AccountAppAdapter, type AccountReach, type AppAdapter, type AppApiAdapter, type AppHttp, type AppPerson } from './app-apis.js';
 import { AppSignIn, deploymentSignInHosts, type EnsuredAppSignIn } from './AppSignIn.js';
 
 const made = (ensured: EnsuredAppSignIn | { waiting: string } | undefined): EnsuredAppSignIn => {
@@ -47,7 +49,7 @@ async function setupSignIn(
     updateHosts: vi.fn().mockResolvedValue({ clientId: 'app-sso-1' }),
     revokeForDeployment: vi.fn().mockResolvedValue(undefined),
   },
-  apis: Readonly<Record<string, AppApiAdapter>> = {},
+  apis: Readonly<Record<string, AppAdapter>> = {},
 ) {
   const db = memoryDatabase();
   await db.accounts.saveUser({ id: 'u1', email: 'owner@example.com' } as never);
@@ -227,14 +229,15 @@ describe('AppSignIn', () => {
 
   it('has every built-in app that reaches its accounts through its own API name one Koala can do each of those things through', () => {
     const reaches = ['endSessions', 'disable', 'admit', 'removeForGood'] as const;
-    const throughApis = Object.entries(BUILT_IN_APP_SIGN_IN).flatMap(([appType, signIn]) => (signIn.method === 'oidc' && signIn.api ? [{ appType, signIn, api: signIn.api }] : []));
+    const throughApis = Object.entries(BUILT_IN_APP_SIGN_IN).flatMap(([appType, signIn]) => (koalaSetsUp(signIn) && signIn.api ?[{ appType, signIn, api: signIn.api }] : []));
     expect(throughApis.map((one) => one.appType).sort()).toEqual(['audiobookshelf', 'immich']);
     for (const { appType, signIn, api } of throughApis) {
       const adapter = APP_APIS[api.adapter];
       expect(adapter, `${appType} names the API "${api.adapter}"`).toBeDefined();
       for (const reach of reaches.filter((one) => signIn.accounts[one] === 'api')) {
-        expect(adapter?.[reach], `${appType} says Koala reaches ${reach} through its API`).toBeTypeOf('function');
+        expect((adapter as Partial<AppApiAdapter>)[reach],`${appType} says Koala reaches ${reach} through its API`).toBeTypeOf('function');
       }
+      expect('handOver' in adapter!, `${appType} is ${signIn.method === 'account' ? '' : 'not '}one Koala makes accounts in`).toBe(signIn.method === 'account');
     }
   });
 });
@@ -591,6 +594,188 @@ describe('what could not be done to someone\'s account in an app', () => {
     await db.infrastructure.saveDeploymentInfo({ id: 'books', status: 'destroying' });
     expect(await service.appsLeft()).toEqual([]);
     expect(await service.carryOut('books', reach)).toBe(false);
+  });
+});
+
+describe('an app with no OpenID Connect that Koala makes accounts in', () => {
+  const sharedWith = (sub: string, claimsAt = 1_000, as = 'user') => ({ sub, email: `${sub}@example.com`, claimsAt, claims: [{ role: 'app' as const, app: 'music', as }] });
+  const at = (moment: number) => new Date(moment).toISOString();
+
+  async function music(over: Partial<DeploymentMetadata> = {}) {
+    const asked: string[] = [];
+    const wrong: { why?: string | undefined; theirs?: boolean } = {};
+    const during: { do?: () => Promise<void> } = {};
+    let passwords = 0;
+    const said = (what: string, admin: string, { email, account, password }: AppPerson) => {
+      asked.push(`${what} ${email} with ${admin}, holding ${account ?? 'no account'} and ${password ?? 'no password'}`);
+      if (wrong.why) throw new Error(wrong.why);
+    };
+    const adapter: AccountAppAdapter = {
+      takeOver: async (_http, held, keep) => {
+        asked.push(`take over holding ${held.password ?? 'no password'}`);
+        await keep({ password: 'music-admin' });
+        if (wrong.theirs) throw new KeepsItsOwnLogin('it has accounts Koala did not make, so it keeps them and its own login');
+      },
+      handOver: async (_http, admin, person, role, keep) => {
+        said(`hand over as ${role}`, admin, person);
+        await during.do?.();
+        await keep({ account: person.account ?? `id-of-${person.sub}`, password: person.password ?? `password-${passwords += 1}` });
+        return { set: { token: `token-of-${person.sub}` }, clear: [] };
+      },
+      endSessions: async (_http, admin, person) => { said('end', admin, person); },
+      disable: async (_http, admin, person) => { said('disable', admin, person); },
+      removeForGood: async (_http, admin, person) => { said('remove', admin, person); },
+    };
+    const made = await setupSignIn([dep({ id: 'music', name: 'music', appType: ACCOUNT_APP, appAdminPassword: 'music-admin', signInStatus: 'applied', ...over })], undefined, { music: adapter });
+    await saveAccountApp(made.db);
+    for (const id of ['cy', 'dee']) await made.db.accounts.saveUser({ id, email: `${id}@example.com` } as never);
+    const reach = { exec: noCommands, at: async () => httpOf('music') };
+    const rowOf = async (personId: string) => (await made.db.instances.getAppAccounts()).find((row) => row.personId === personId);
+    const recorded = async () => (await made.db.infrastructure.getDeployments()).find((one) => one.id === 'music')!;
+    return { ...made, asked, wrong, during, reach, rowOf, recorded };
+  }
+
+  it('is registered at root under Koala\'s own path on its address, so it can be shared, and its sign-in is set up in it once', async () => {
+    const { service, clients, asked, reach, recorded } = await music({ appAdminPassword: '' });
+    const synced = await service.syncHosts('music');
+    expect(synced).toMatchObject({ synced: true, needsConfigSync: true });
+    expect(clients.create).toHaveBeenCalledWith(expect.objectContaining({ kind: 'app-sso', appType: ACCOUNT_APP, hosts: ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'] }));
+    await service.applyAfterReady('music', made(synced.ensured).bundle, { exec: noCommands, at: reach.at });
+    expect(asked).toEqual(['take over holding no password']);
+    expect((await recorded()).appAdminPassword).toBe('music-admin');
+    expect(await service.syncHosts('music')).toMatchObject({ synced: true, needsConfigSync: false });
+  });
+
+  it('hands someone over with a session in the account it keeps for them, as the role they hold there, their password sealed', async () => {
+    const { service, asked, reach, rowOf } = await music();
+    expect(await service.handOver('music', sharedWith('cy'), reach)).toEqual({ set: { token: 'token-of-cy' }, clear: [] });
+    await service.handOver('music', { sub: 'u1', email: 'owner@example.com', claimsAt: 1_000, claims: [] }, reach);
+    await service.handOver('music', sharedWith('cy', 2_000, 'admin'), reach);
+    expect(asked).toEqual([
+      'hand over as user cy@example.com with music-admin, holding no account and no password',
+      'hand over as admin owner@example.com with music-admin, holding no account and no password',
+      'hand over as admin cy@example.com with music-admin, holding id-of-cy and password-1',
+    ]);
+    const { account, password } = (await rowOf('cy'))!;
+    expect(account).toBe('id-of-cy');
+    expect(looksEncrypted(password!)).toBe(true);
+    expect(decryptValue(password!, key)).toBe('password-1');
+  });
+
+  it('makes no account and hands nobody over as they sign in to the Koala, only as they open the app', async () => {
+    const { service, asked, reach, rowOf } = await music();
+    await service.admitted(sharedWith('cy'), reach.at);
+    expect(asked).toEqual([]);
+    expect(await rowOf('cy')).toBeUndefined();
+  });
+
+  it('refuses someone it is not shared with, and anything that is not such an app', async () => {
+    const { service, asked, reach } = await music();
+    await expect(service.handOver('music', { ...sharedWith('dee'), claims: [] }, reach)).rejects.toThrow('music is not shared with you');
+    await expect(service.handOver('gone', sharedWith('cy'), reach)).rejects.toThrow('Koala signs nobody in to this app itself');
+    expect(asked).toEqual([]);
+  });
+
+  it('hands people over one at a time, so two first sign-ins at once make one account', async () => {
+    const { service, asked, during, reach } = await music();
+    let going = 0;
+    let most = 0;
+    during.do = async () => {
+      going += 1;
+      most = Math.max(most, going);
+      await new Promise((resolve) => { setImmediate(resolve); });
+      going -= 1;
+    };
+    await Promise.all([service.handOver('music', sharedWith('cy'), reach), service.handOver('music', sharedWith('cy'), reach)]);
+    expect(most).toBe(1);
+    expect(asked[1]).toBe('hand over as user cy@example.com with music-admin, holding id-of-cy and password-1');
+  });
+
+  it('ends what someone had there when their access ends, forgets the password, and never hands them over on what they were allowed before', async () => {
+    const { service, asked, reach, rowOf } = await music();
+    await service.handOver('music', sharedWith('cy', 1_000), reach);
+    asked.length = 0;
+    await service.revoked({ personId: 'cy', because: 'removed-from-app', appId: 'music', at: at(2_000) }, reach);
+    expect(asked).toEqual([
+      'disable cy@example.com with music-admin, holding id-of-cy and password-1',
+      'end cy@example.com with music-admin, holding id-of-cy and password-1',
+    ]);
+    expect(await rowOf('cy')).toMatchObject({ account: 'id-of-cy' });
+    expect(await rowOf('cy')).not.toHaveProperty('password');
+    asked.length = 0;
+    await expect(service.handOver('music', sharedWith('cy', 1_500), reach)).rejects.toThrow('what you may do there changed since you signed in to Koala; sign in again');
+    expect(asked).toEqual([]);
+    await service.handOver('music', sharedWith('cy', 3_000), reach);
+    expect(asked).toEqual(['hand over as user cy@example.com with music-admin, holding id-of-cy and no password']);
+  });
+
+  it('ends someone\'s sessions there when their role is lowered or they sign out everywhere, and lets them in again only as they open it', async () => {
+    const { service, asked, reach } = await music();
+    await service.handOver('music', sharedWith('cy', 1_000, 'admin'), reach);
+    asked.length = 0;
+    await service.revoked({ personId: 'cy', because: 'app-role-lowered', appId: 'music', at: at(2_000) }, reach);
+    await service.revoked({ personId: 'cy', because: 'signed-out-everywhere', at: at(3_000) }, reach);
+    expect(asked).toEqual(['end cy@example.com with music-admin, holding id-of-cy and password-1', 'end cy@example.com with music-admin, holding id-of-cy and no password']);
+    expect(await service.appsLeft()).toEqual([]);
+  });
+
+  it('removes the account with the person, and asks nothing of the app about someone Koala made no account for', async () => {
+    const { service, asked, reach, rowOf } = await music();
+    await service.handOver('music', sharedWith('cy'), reach);
+    asked.length = 0;
+    await service.revoked({ personId: 'dee', because: 'account-removed', at: at(2_000) }, reach);
+    await service.revoked({ personId: 'cy', because: 'account-removed', at: at(2_000) }, reach);
+    expect(asked).toEqual(['remove cy@example.com with music-admin, holding id-of-cy and password-1']);
+    const row = await rowOf('cy');
+    expect(row).not.toHaveProperty('account');
+    expect(row).not.toHaveProperty('password');
+  });
+
+  it('finishes what is still owed to someone\'s older sessions there before handing them over again, and does not hand them over while it cannot', async () => {
+    const { service, asked, wrong, reach } = await music();
+    await service.handOver('music', sharedWith('cy', 1_000), reach);
+    wrong.why = 'its machine is off';
+    await expect(service.revoked({ personId: 'cy', because: 'removed-from-app', appId: 'music', at: at(2_000) }, reach)).rejects.toThrow('music: its machine is off');
+    asked.length = 0;
+    await expect(service.handOver('music', sharedWith('cy', 3_000), reach)).rejects.toThrow('your earlier sessions there could not be ended: its machine is off');
+    expect(asked).toEqual(['end cy@example.com with music-admin, holding id-of-cy and password-1']);
+    wrong.why = undefined;
+    asked.length = 0;
+    await service.handOver('music', sharedWith('cy', 3_000), reach);
+    expect(asked.map((one) => one.split(' ')[0])).toEqual(['end', 'hand']);
+  });
+
+  it('shows on the app\'s page that someone could not be handed over, until they are', async () => {
+    const { service, wrong, reach, recorded } = await music();
+    wrong.why = 'it refused';
+    await expect(service.handOver('music', sharedWith('cy'), reach)).rejects.toThrow('it refused');
+    expect((await recorded()).accountsUndone).toBe('cy@example.com could not be signed in to music: it refused');
+    expect(await service.appsLeft()).toEqual([]);
+    wrong.why = undefined;
+    await service.handOver('music', sharedWith('cy'), reach);
+    expect(await recorded()).toMatchObject({ accountsUndone: '', signInStatus: 'applied' });
+  });
+
+  it('keeps the login of an app that has accounts Koala did not make, holds no administrator of it, and does nothing to anyone there', async () => {
+    const { service, asked, wrong, reach, recorded } = await music({ appAdminPassword: '' });
+    wrong.theirs = true;
+    const { bundle } = made(await service.ensure('music'));
+    await expect(service.applyAfterReady('music', bundle, { exec: noCommands, at: reach.at })).rejects.toThrow('it keeps them and its own login');
+    expect(await recorded()).toMatchObject({ keepsOwnLogin: true, appAdminPassword: '' });
+    asked.length = 0;
+    await service.revoked({ personId: 'cy', because: 'account-removed', at: at(2_000) }, reach);
+    await expect(service.handOver('music', sharedWith('cy'), reach)).rejects.toThrow('Koala signs nobody in to this app itself');
+    expect(asked).toEqual([]);
+    wrong.theirs = false;
+    await service.applyAfterReady('music', bundle, { exec: noCommands, at: reach.at });
+    expect(await recorded()).toMatchObject({ keepsOwnLogin: false, appAdminPassword: 'music-admin' });
+  });
+
+  it('forgets everyone\'s passwords there with the app', async () => {
+    const { db, service, reach } = await music();
+    await service.handOver('music', sharedWith('cy'), reach);
+    await service.revoke('music');
+    expect(await db.instances.getAppAccounts()).toEqual([]);
   });
 });
 

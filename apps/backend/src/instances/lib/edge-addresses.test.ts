@@ -48,6 +48,20 @@ describe('the addresses an instance gives its apps', () => {
     expect(site).toContain('reverse_proxy 100.64.0.9:31080');
   });
 
+  it('takes someone who asks to sign in with Koala on the app\'s address back through Koala, outside its own gate, on a public app too when Koala signs people in to it', () => {
+    const again = 'handle /.koala/auth/start {\n\t\trewrite * /api/edge/again\n';
+    const gated = edgeSite(['music-luno.koala.dev'], '100.64.0.9:31080', 'https', { authBackend: '127.0.0.1:3001' });
+    expect(gated).toContain(again);
+    expect(gated.indexOf(again)).toBeLessThan(gated.indexOf('forward_auth'));
+    const open = edgeSite(['music-luno.koala.dev'], '100.64.0.9:31080', 'https', { auth: 'public', authBackend: '127.0.0.1:3001', signsIn: true });
+    expect(open).toContain(again);
+    expect(open).toContain('handle /.koala/auth/callback');
+    expect(open).not.toContain('forward_auth');
+    expect(open).toContain('reverse_proxy 100.64.0.9:31080');
+    expect(edgeSite(['site-luno.koala.dev'], '100.64.0.9:31080', 'https', { auth: 'public', authBackend: '127.0.0.1:3001' })).not.toContain('/.koala/');
+    expect(() => edgeSite(['music-luno.koala.dev'], '100.64.0.9:31080', 'https', { auth: 'public', signsIn: true })).toThrow(/authBackend/);
+  });
+
   it('keeps opening a connection to the app\'s machine for a moment when it is refused, so a request made while its Traefik is replaced is answered', () => {
     const opening = 'lb_try_duration 5s\n';
     expect(edgeSite(['site-luno.koala.dev'], '100.64.0.9:31080', 'https', { auth: 'public' })).toContain(opening);

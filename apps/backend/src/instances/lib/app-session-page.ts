@@ -15,7 +15,7 @@ export interface AppPage {
 const HANDING_ON = `
 const { app, set, clear, next } = JSON.parse(document.getElementById('session').textContent);
 try {
-  for (const key of clear) localStorage.removeItem(key);
+  for (const key of [...clear, ...Object.keys(set)]) localStorage.removeItem(key);
   for (const key of Object.keys(set)) localStorage.setItem(key, set[key]);
   location.replace(next);
 } catch (err) {
@@ -46,5 +46,8 @@ export function appSessionPage(app: string, session: AppSession, next: string): 
   );
 }
 
-export const appSessionRefusedPage = (app: string, why: string, again: string): AppPage =>
+export const appKeepsLoginPage = (app: string): AppPage =>
+  page(app, `<p>Koala does not sign people in to ${escaped(app)}: it had accounts of its own, so it keeps them and its own login.</p><p><a href="/">Open ${escaped(app)}</a></p>`, []);
+
+export const appSessionRefusedPage =(app: string, why: string, again: string): AppPage =>
   page(`Koala could not sign you in to ${app}`, `<p>Koala could not sign you in to ${escaped(app)}: ${escaped(why)}</p><p><a href="${escaped(again)}">Try again</a></p>`, []);
