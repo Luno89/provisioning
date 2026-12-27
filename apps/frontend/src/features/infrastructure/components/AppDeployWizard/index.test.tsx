@@ -269,11 +269,27 @@ describe('the GPUs a model server is offered', () => {
     expect(options(/^GPU Count/)).toEqual(['1', '2']);
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct');
     await user.selectOptions(screen.getByLabelText(/^GPU Count/), '2');
+    await user.type(screen.getByLabelText(/^Hugging Face Access Token/), 'hf_vllm_tok');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     const payload = onDeploy.mock.calls[0]![0] as Record<string, unknown>;
-    expect(payload).toMatchObject({ appType: 'vllm', clusterId: 'rig', vllmGpuCount: 2, vllmGpuVendor: 'nvidia', vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct' });
+    expect(payload).toMatchObject({ appType: 'vllm', clusterId: 'rig', vllmGpuCount: 2, vllmGpuVendor: 'nvidia', vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct', vllmHfToken: 'hf_vllm_tok' });
     expect(payload).not.toHaveProperty('odooTag');
+  });
+
+  it('sends TabbyAPI the model, the token for a private one, and the tool call format picked', async () => {
+    const { user, onDeploy } = setup();
+    await walkToGpus(user, 'tabbyapi');
+    await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'me/private-exl3');
+    await user.type(screen.getByLabelText(/^Hugging Face Access Token/), 'hf_tabby_tok');
+    await user.click(screen.getByRole('button', { name: /Advanced TabbyAPI/ }));
+    const format = screen.getByLabelText('Tool Call Format');
+    expect(format).toHaveValue('qwen3_coder');
+    await user.selectOptions(format, 'mistral');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'tabbyapi', tabbyModel: 'me/private-exl3', tabbyHfToken: 'hf_tabby_tok', tabbyToolFormat: 'mistral' });
   });
 
   it('offers no count and goes no further, saying why, when the machine cannot pass its GPUs to a pod', async () => {

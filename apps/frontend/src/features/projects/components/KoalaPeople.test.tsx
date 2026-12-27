@@ -72,6 +72,16 @@ describe('People, in the owner\'s Koala settings', () => {
     await waitFor(() => expect(api.delete).toHaveBeenCalledWith('/koala-people/bo'))
   })
 
+  it('removes nobody when the owner keeps them instead of confirming', async () => {
+    answering({ people: [bo], invites: [] })
+    renderPeople()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove bo@example.com from everything here' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Keep them' }))
+    expect(screen.queryByRole('button', { name: /^Yes, remove/ })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Remove bo@example.com from everything here' })).toBeDefined()
+    expect(api.delete).not.toHaveBeenCalled()
+  })
+
   it('invites an address to the project picked, and withdraws an invite waiting', async () => {
     answering({ people: [], invites: [waiting] })
     vi.mocked(api.post).mockResolvedValue({ data: { invite: { id: 'i2', email: 'dee@example.com', createdAt: 't', expiresAt: 't' }, link: 'l', emailed: true } })
