@@ -35,9 +35,10 @@ const writeWhole = (file: string, value: unknown): void => {
   renameSync(writing, file);
 };
 
-export function proofsIn(store: string): KeptProof[] {
+export function proofsIn(store: string, of?: readonly string[]): KeptProof[] {
   if (!existsSync(store)) return [];
-  return readdirSync(store).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(store, name), 'utf8')) as KeptProof);
+  const named = of?.map((test) => `${recordName(test)}.`);
+  return readdirSync(store).filter((name) => name.endsWith('.json') && (named === undefined || named.some((start) => name.startsWith(start)))).map((name) => JSON.parse(readFileSync(join(store, name), 'utf8')) as KeptProof);
 }
 
 export function keepProofs(store: string, proofs: readonly KeptProof[], keep = KEPT_PER_TEST): void {
