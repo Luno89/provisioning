@@ -110,10 +110,11 @@ export function normalizeHost(raw: string | undefined): string | undefined {
   return /^[a-z0-9.-]+$/.test(host) ? host : undefined;
 }
 
+const AN_APP = 'https://app.invalid';
+
 export function safeAppPath(raw: unknown): string {
-  if (typeof raw !== 'string') return '/';
-  if (!raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\') || /[\r\n]/.test(raw)) return '/';
-  return raw;
+  if (typeof raw !== 'string' || !raw.startsWith('/') || /[\r\n]/.test(raw)) return '/';
+  return URL.canParse(raw, AN_APP) && new URL(raw, AN_APP).origin === AN_APP ? raw : '/';
 }
 
 export function isBrowserRequest(method: string | undefined, accept: string | undefined, secFetchMode: string | undefined): boolean {
