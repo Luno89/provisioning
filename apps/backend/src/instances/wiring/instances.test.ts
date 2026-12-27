@@ -1,14 +1,46 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import type { InstanceRecord } from '../lib/instances.js';
 import { adminEdge } from '../services/InstanceAddresses.js';
-import { edgeOf } from './instances.js';
+import { edgeOf, presenceAtRoot } from './instances.js';
 import { edgeSettingsFrom } from '../lib/edge-settings.js';
 
 const edgeFrom = (env: Record<string, string>) => edgeOf(edgeSettingsFrom(env), () => undefined);
 
 const SETTINGS = { EDGE_ADMIN_URL: 'http://localhost:2019', EDGE_CADDYFILE: '/etc/edge/Caddyfile', EDGE_SITES: '/data/caddy/apps' };
+
+describe('a Koala root loses sight of', () => {
+  it('shows as away on its owner\'s open pages at once and is mailed to its owner once it has been gone past the limit, and to no one else', async () => {
+    vi.useFakeTimers();
+    onTestFinished(() => { vi.useRealTimers(); });
+    const store = memoryDatabase().instances;
+    const anns: InstanceRecord = { id: 'inst-ann', ownerId: 'ann', url: 'https://ann.example', createdAt: 't', updatedAt: 't', status: 'ready', name: 'ann' };
+    await store.saveInstance(anns);
+    await store.saveInstance({ ...anns, id: 'inst-bo', ownerId: 'bo', name: 'bo' });
+    const mailed: unknown[] = [];
+    const shown: unknown[] = [];
+    const presence = presenceAtRoot(
+      { to: (room) => ({ emit: (event) => shown.push([room, event]) }) },
+      store,
+      { toOwner: async (ownerId, message) => { mailed.push([ownerId, message.subject]); } },
+      300_000,
+    );
+    onTestFinished(() => presence.stop());
+
+    await presence.arrived(anns, 'connection');
+    shown.length = 0;
+    await presence.left(anns.id, 'connection');
+    expect(shown).toEqual([['user:ann', KOALA_INSTALL_CHANGED]]);
+    expect(mailed).toEqual([]);
+
+    await vi.advanceTimersByTimeAsync(301_000);
+    expect(mailed).toEqual([['ann', 'Your instance ann (inst-ann) has not answered for 5 minutes']]);
+  });
+});
 
 describe('the edge an instance runs beside its backend', () => {
   it('is read from the settings the chart gives every instance, its local port only where it has one and its name only with a domain', () => {

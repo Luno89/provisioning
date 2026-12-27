@@ -22,7 +22,7 @@ import { DependencyWatch } from '../services/DependencyWatch.js';
 import { DEPENDENCY_WATCH_ID } from '../lib/dependency-findings.js';
 import { WithdrawalNotices } from '../services/WithdrawalNotices.js';
 import { InstanceMailLimit } from '../services/InstanceMailLimit.js';
-import { InstancePresence } from '../services/InstancePresence.js';
+import { InstancePresence, type InstancePresenceDeps } from '../services/InstancePresence.js';
 import { InstanceWatchSetting } from '../services/InstanceWatchSetting.js';
 import { RootPresence } from '../services/RootPresence.js';
 import { instanceWatchRouter } from '../routes/instance-watch.js';
@@ -179,6 +179,14 @@ export interface InstancesWiring {
   peopleChanged?: ((change: PeopleChange) => void) | undefined;
 }
 
+export const presenceAtRoot = (io: SocketLike, store: InstancePresenceDeps['store'], mail: { toOwner: InstancePresenceDeps['tellOwner'] }, afterMs: number): InstancePresence =>
+  new InstancePresence({
+    store,
+    tellOwner: (ownerId, message) => mail.toOwner(ownerId, message),
+    reachChanged: (instance) => { io.to(userRoom(instance.ownerId)).emit(KOALA_INSTALL_CHANGED, {}); },
+    afterMs,
+  });
+
 export async function wireInstances(deps: InstancesWiringDeps): Promise<InstancesWiring> {
   const { role, settings, app, tenant, db, identity, publicUrl } = deps;
   deps.side.follow(deps.syncExposedApps);
@@ -273,12 +281,12 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     refused: 'Starting the daily check of dependencies',
     stopsNaming: deps.stopsNaming,
   });
-  let presenceOf: ((instanceId: string) => boolean) | undefined;
+  const presence = presenceAtRoot(deps.io, db.instances, deps.mail, settings.tests.unreachableAfterMs);
   let tellInstance: InstancesWiring['tellInstance'];
   const provider = deps.provider;
   if (!provider) throw new Error('root holds the instances, and it has no OpenID provider to register them and check their tokens with');
   const instanceService = new InstanceService(db, {
-    connected: (instanceId) => presenceOf?.(instanceId) ?? false,
+    connected: presence.connected.bind(presence),
     serviceChanged: deps.instanceArrived,
     rootUrl: publicUrl,
     rootPublicKeys: () => identity.publicKeys().map((key) => key.publicKey),
@@ -297,13 +305,6 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     tell: (instanceId, event) => tellInstance?.(instanceId, event),
   }, undefined, instanceRoutes?.changed.bind(instanceRoutes));
   instanceRoutes?.start();
-  const presence = new InstancePresence({
-    store: db.instances,
-    tellOwner: (ownerId, message) => deps.mail.toOwner(ownerId, message),
-    reachChanged: (instance) => { deps.io.to(userRoom(instance.ownerId)).emit(KOALA_INSTALL_CHANGED, {}); },
-    afterMs: settings.tests.unreachableAfterMs,
-  });
-  presenceOf = (instanceId) => presence.connected(instanceId);
   tellInstance = wireInstancePresence(deps.io, presence, {
     caller: (instanceId, token) => instanceService.presenceCaller(instanceId, token),
     removals: (on) => db.instances.watchInstanceRemovals(on),
