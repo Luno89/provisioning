@@ -15,6 +15,7 @@ export interface MadeVolume {
   key: string;
   claim?: string | undefined;
   size?: string | undefined;
+  fixedByChart?: boolean | undefined;
 }
 
 export interface HeldClaim {
@@ -31,16 +32,16 @@ const NATIVE_CLAIMS: Readonly<Record<string, Readonly<Record<string, { claim: st
   immich: IMMICH_VOLUMES,
 };
 
-const CHART_VOLUMES: Readonly<Record<string, readonly string[]>> = {
-  wordpress: ['db', 'web'],
-  nextcloud: ['db', 'web'],
-  prometheus: ['server'],
+const CHART_VOLUMES: Readonly<Record<string, readonly MadeVolume[]>> = {
+  wordpress: [{ key: 'db', claim: 'data-wordpress-mariadb-0', fixedByChart: true }, { key: 'web', claim: 'wordpress' }],
+  nextcloud: [{ key: 'db' }, { key: 'web' }],
+  prometheus: [{ key: 'server', claim: 'prometheus-prometheus-kube-prometheus-prometheus-db-prometheus-prometheus-kube-prometheus-prometheus-0', fixedByChart: true }],
 };
 
 export function volumesMade(dep: { appType?: string | undefined; strategy: string }, spec: VolumesOf | undefined): MadeVolume[] {
   if (spec) return specClaimsOf(spec);
   const appType = dep.appType ?? '';
-  if (strategyOf(appType, dep.strategy) !== 'native') return (CHART_VOLUMES[appType] ?? []).map((key) => ({ key }));
+  if (strategyOf(appType, dep.strategy) !== 'native') return [...(CHART_VOLUMES[appType] ?? [])];
   return Object.entries(NATIVE_CLAIMS[appType] ?? {}).map(([key, made]) => ({ key, ...made }));
 }
 
@@ -112,6 +113,7 @@ export interface ClaimChange {
   volume: string;
   claim: string;
   size: string;
+  fixedByChart?: boolean | undefined;
   live: LiveClaim | undefined;
 }
 
@@ -124,6 +126,7 @@ export function claimChangeRefusal(change: ClaimChange): string | undefined {
   if (held === undefined) return `${change.volume} of ${change.what} holds ${live.size} on ${change.machine}, a size Koala cannot read, so it is not changed`;
   if (asked === held) return undefined;
   if (asked < held) return `${change.volume} of ${change.what} holds ${live.size} on ${change.machine}, and a volume can only grow: give ${live.size} or more`;
+  if (change.fixedByChart) return `${change.volume} of ${change.what} stays ${live.size}: the chart ${change.what} was deployed from sets this volume's size only when it first makes it`;
   if (!live.storageClass) return `${change.volume} of ${change.what} stays ${live.size}: ${change.machine} keeps it on no storage class, and only a storage class that lets a volume grow can grow it`;
   if (!live.classGrows) return `${change.volume} of ${change.what} stays ${live.size}: ${change.machine} keeps it on the storage class ${live.storageClass}, which does not let a volume grow`;
   return undefined;

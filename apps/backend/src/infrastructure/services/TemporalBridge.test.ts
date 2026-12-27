@@ -538,6 +538,14 @@ describe('following work to its end', () => {
       expect(await stored(db)).toMatchObject({ status: 'running', resizeRefused: { why: 'shop keeps jellyfin-media-pvc on desk' } });
     });
 
+    it('refused because the Nextcloud is from before Koala signed people in to it leaves the app running too', async () => {
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment(resizing);
+      workflow.getHandle.mockReturnValue(closing(ended(ApplicationFailure.nonRetryable('shop runs an earlier Nextcloud', 'NextcloudBeforeRoot')), 'FAILED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', resizing);
+      expect(await stored(db)).toMatchObject({ status: 'running', resizeRefused: { why: 'shop runs an earlier Nextcloud' } });
+    });
+
     it('that grows the disk drops a refusal from before', async () => {
       const { db, workflow, ready } = bridge();
       const refusedBefore = { ...resizing, resizeRefused: { asked: { '/media': '30Gi' }, why: 'no', at: 't0' } } as DeploymentMetadata;
