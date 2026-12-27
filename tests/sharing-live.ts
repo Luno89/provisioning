@@ -12,6 +12,7 @@ import { liveSteps, made as got } from './lib/live-steps.js';
 const NAME = `share-${Date.now().toString(36)}`;
 const PHOTOS = `photos-${Date.now().toString(36)}`;
 const CLOUD = `cloud-${Date.now().toString(36)}`;
+const MUSIC = `music-${Date.now().toString(36)}`;
 const EMAIL = `shared-${randomBytes(4).toString('hex')}@example.com`;
 const PASSWORD = randomBytes(18).toString('base64url');
 const KOALA = new URL(devKoalaPage).origin;
@@ -64,6 +65,8 @@ async function main(): Promise<void> {
   let cloudAt: string | undefined;
   let theirCloudAccount: string | undefined;
   const pages = () => ({ owners: got(owners, 'the owner\'s page'), theirs: got(theirs, 'the person\'s page') });
+  let musicId: string | undefined;
+  let musicAt: string | undefined;
   let booksId: string | undefined;
   let booksAt: string | undefined;
   let booksToken: string | undefined;
@@ -78,6 +81,7 @@ async function main(): Promise<void> {
   const photosFailed = failedOf(() => photosId);
   const booksFailed = failedOf(() => booksId);
   const cloudFailed = failedOf(() => cloudId);
+  const musicFailed = failedOf(() => musicId);
   const deployedAt = async (name: string, appType: string, failed: Ended): Promise<{ id: string; at: string }> => {
     const asked = await asOwner('/api/deployments', { method: 'POST', body: { name, clusterId: `machine-${machineId}`, appType, strategy: 'native' } });
     assert.ok(asked.status < 300, `${name} was not deployed: ${asked.status} ${asked.body}`);
@@ -150,6 +154,15 @@ async function main(): Promise<void> {
       return status === 401 ? true : waiting(`Nextcloud still answers them ${status}`);
     }, either(settled(pages().owners), cloudFailed));
   };
+  interface MusicSession { username: string; role: string; token: string }
+  const inMusic = async (watching: Watched): Promise<MusicSession> => {
+    const at = got(musicAt, 'Navidrome\'s address');
+    await watching.page.goto(`${at}/app/`);
+    await reached(watching, 'their music in Navidrome', (url) => url.origin === at && url.pathname === '/app/' && url.hash.startsWith('#/album'), either(settled(watching), musicFailed));
+    return watching.page.evaluate<MusicSession>('({ username: localStorage.getItem("username"), role: localStorage.getItem("role"), token: localStorage.getItem("token") })');
+  };
+  const musicAnswers = async (watching: Watched, session: MusicSession): Promise<number> =>
+    (await watching.page.request.get(`${got(musicAt, 'Navidrome\'s address')}/api/song?_start=0&_end=1`, { headers: { accept: 'application/json', 'x-nd-authorization': `Bearer ${session.token}` }, maxRedirects: 0 })).status();
   const steps = liveSteps('sharing-live', {
     whenFailed: async () => {
       for (const [who, watching] of [['the owner', owners], ['the person', theirs]] as const) {
@@ -421,6 +434,55 @@ async function main(): Promise<void> {
       const kept = await cloudAnswers(pages().owners, `/ocs/v2.php/cloud/users/${encodeURIComponent(got(theirCloudAccount, 'their Nextcloud account'))}?format=json`);
       assert.equal(kept.status(), 200, `Nextcloud no longer holds their account, though they were only removed from the share: ${kept.status()}`);
       nothingWentWrong(pages().owners, 'removing them from the Nextcloud');
+    });
+
+    steps.dependent('music-deployed', `the owner deploys a Navidrome of their own, where Koala makes the accounts, and lands in it as its admin with no login of its own: ${MUSIC}`, async () => {
+      ({ id: musicId, at: musicAt } = await deployedAt(MUSIC, 'navidrome', musicFailed));
+      const owner = await inMusic(pages().owners);
+      assert.equal(owner.username, devOwnerSignIn().email, `Navidrome signed the owner in as ${owner.username}`);
+      assert.equal(owner.role, 'admin', 'Navidrome did not make its owner its admin');
+      nothingWentWrong(pages().owners, 'landing in their own Navidrome');
+    });
+
+    steps.dependent('music-shared', 'the owner shares the Navidrome with the same person, who takes it from the email and lands in it as themselves, an ordinary user', async () => {
+      await shareTaken(got(musicId, 'the Navidrome'), MUSIC, got(musicAt, 'Navidrome\'s address'), musicFailed);
+      const watching = pages().theirs;
+      const them = await inMusic(watching);
+      assert.equal(them.username, EMAIL, `Navidrome signed them in as ${them.username}`);
+      assert.equal(them.role, 'regular', 'Navidrome made them its admin, though the share gives its normal role');
+      assert.equal(await musicAnswers(watching, them), 200, 'Navidrome did not know them once they landed');
+      nothingWentWrong(watching, 'landing in the Navidrome');
+    });
+
+    steps.dependent('music-role-lowered', 'given Navidrome\'s admin role they come back as its admin; when it is lowered they come back as a user, and Navidrome no longer takes the admin session they had', async () => {
+      const id = got(musicId, 'the Navidrome');
+      const watching = pages().theirs;
+      await roleGiven(id, MUSIC, 'user', 'admin');
+      await watching.page.context().clearCookies({ domain: new URL(got(musicAt, 'Navidrome\'s address')).hostname });
+      const raised = await inMusic(watching);
+      assert.equal(raised.role, 'admin', 'signing in again after the owner gave them admin did not make them Navidrome\'s admin');
+      await roleGiven(id, MUSIC, 'admin', 'user');
+      await until('their admin session in Navidrome ended', async () => {
+        const status = await musicAnswers(watching, raised);
+        return status === 401 ? true : waiting(`Navidrome still answers it ${status}`);
+      }, either(settled(pages().owners), musicFailed));
+      const lowered = await inMusic(watching);
+      assert.equal(lowered.role, 'regular', 'their open session in Navidrome outlived the lowering: they are still its admin');
+      assert.equal(await musicAnswers(watching, lowered), 200, 'Navidrome did not know them once they came back');
+      assert.equal(await musicAnswers(watching, raised), 401, 'Navidrome itself still takes the admin session they had');
+      nothingWentWrong(watching, 'coming back to the Navidrome after the lowering');
+    });
+
+    steps.dependent('music-unshared', 'the owner removes them from the Navidrome; their open session there ends', async () => {
+      const { page } = pages().owners;
+      const session = await inMusic(pages().theirs);
+      await page.goto(`${devKoalaPage}/#/settings`);
+      await pressed(pages().owners, `Remove ${EMAIL} from ${MUSIC}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${MUSIC}` }), settled(pages().owners));
+      await until('Navidrome refusing them', async () => {
+        const status = await musicAnswers(pages().theirs, session);
+        return status === 401 ? true : waiting(`Navidrome still answers them ${status}`);
+      }, either(settled(pages().owners), musicFailed));
+      nothingWentWrong(pages().owners, 'removing them from the Navidrome');
     });
 
     await steps.run();
