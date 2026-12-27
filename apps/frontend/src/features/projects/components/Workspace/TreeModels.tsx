@@ -9,7 +9,7 @@ import { modelOptionLabel } from '../../../models'
 import { useShellStore } from '../../../platform'
 import { ModelPicker } from '../../../models'
 import { wholeTreeChanges } from '../Strip/shared'
-import { unreadOf } from '../../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const nameOf = (models: readonly ModelProvider[], id: string): string => {
@@ -63,8 +63,9 @@ function Row({ treeId, row, models }: { treeId: string; row: TreeModelRow; model
           </button>
         )}
       </div>
+      {row.chosen && machinesUnread?.since && <ReadFailed unread={machinesUnread} />}
       {row.chosen
-        ? machinesUnread
+        ? nothingRead(machinesUnread)
           ? <ReadFailed unread={machinesUnread} />
           : row.chosen.gone
           ? <span className="text-amber-400">{machine ? `${machine} can no longer do this work` : `${row.chosen.modelId} is no longer among your models`}, so its runs will fail until you choose another.</span>
@@ -147,11 +148,12 @@ export function TreeModels({ treeId }: { treeId: string }) {
   const models = useQuery({ queryKey: providerKeys.list(), queryFn: listModels })
 
   const unread = unreadOf({ 'agents\' models': rows, models })
-  if (unread) return <ReadFailed unread={unread} />
+  if (nothingRead(unread)) return <ReadFailed unread={unread} />
   if (!rows.data) return null
 
   return (
     <section className="flex flex-col gap-2 border-t border-[var(--bark-800)] pt-2" data-testid="tree-models">
+      {unread && <ReadFailed unread={unread} />}
       <div className="flex items-center gap-1.5 text-slate-200 font-semibold">
         <Cpu size={12} className="text-emerald-400" /> Models
       </div>

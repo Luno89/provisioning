@@ -6,7 +6,7 @@ import { listLlmProviders, credentialKeys, type LlmProviderStatus } from '../../
 import { listClusters, clusterKeys } from '../../infrastructure';
 import { modelOptionLabel } from '../lib/model-label';
 import { MachineChoices, machineRows, useLocalAgentDevices, type LocalAgentDevice } from '../../machines';
-import { unreadOf, type Unread } from '../../../shared/lib/unread';
+import { nothingRead, unreadOf, type Unread } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 import {
   tierModels, modelRowLabel, formatPrice, formatContext, formatIntelligence, sourceOf,
@@ -268,7 +268,7 @@ function Picker({
           </Tier>
         )}
 
-        {offered === 0 && unconfigured.length === 0 && gatewaysRead.data && !unread && !devicesUnread && (
+        {offered === 0 && unconfigured.length === 0 && gatewaysRead.data && !nothingRead(unread) && !nothingRead(devicesUnread) && (
           <p className="text-[11px] text-amber-400/80 px-3 py-4">
             No models yet: run a model on one of your machines, or connect a provider under Studio → Models.
           </p>

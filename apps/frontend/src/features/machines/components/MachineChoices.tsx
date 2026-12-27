@@ -22,8 +22,8 @@ export function MachineChoices({ selectedId, onSelect, query = '', onManage }: M
   const [opened, setOpened] = useState<Set<string>>(new Set())
   const groups = machineGroups(read.data ?? [], query)
   const unread = unreadOf({ machines: read })
-  if (unread) return <ReadFailed unread={unread} className="px-2.5 py-1" />
-  if (groups.length === 0) return null
+  const failed = unread && <ReadFailed unread={unread} className="px-2.5 py-1" />
+  if (groups.length === 0) return failed
 
   const toggle = (key: string) => setOpened((prev) => {
     const next = new Set(prev)
@@ -76,6 +76,7 @@ export function MachineChoices({ selectedId, onSelect, query = '', onManage }: M
 
   return (
     <div>
+      {failed}
       <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-amber-300/90">
         <Laptop size={12} /> My machines
         {onManage && (

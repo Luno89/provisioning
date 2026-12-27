@@ -52,7 +52,7 @@ export function ProjectPeople({ projectId }: { projectId: string }) {
           ))}
         </ul>
       )}
-      {!people.isError && <InviteForm pending={invite.isPending} sent={invite.data} onInvite={(address, done) => invite.mutate(address, { onSuccess: done })} />}
+      {!kept && (people.data || !people.isError) && <InviteForm pending={invite.isPending} sent={invite.data} onInvite={(address, done) => invite.mutate(address, { onSuccess: done })} />}
       {failed && <p role="alert" className="text-[11px] text-rose-300">{errorMessage(failed)}</p>}
     </div>
   )

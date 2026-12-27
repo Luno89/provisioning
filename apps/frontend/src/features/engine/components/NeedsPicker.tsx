@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { X } from 'lucide-react'
 import { useDependencies } from '../api/workspaceDependencies'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 interface NeedsPickerProps {
@@ -16,7 +16,7 @@ export default function NeedsPicker({ value, onChange, label = 'Workspace depend
   const unread = unreadOf({ 'workspace dependencies': dependencies })
   const left = known.filter((dependency) => !value.includes(dependency.name))
   const summaryOf = (name: string) => known.find((dependency) => dependency.name === name)?.summary
-  const missing = (name: string) => !unread && !summaryOf(name)
+  const missing = (name: string) => !nothingRead(unread) && !summaryOf(name)
 
   return (
     <div className="space-y-1.5" data-testid="needs-picker">
@@ -31,7 +31,8 @@ export default function NeedsPicker({ value, onChange, label = 'Workspace depend
             </button>
           </span>
         ))}
-        {unread ? <ReadFailed unread={unread} /> : (
+        {unread && <ReadFailed unread={unread} />}
+        {!nothingRead(unread) && (
           <select
             aria-label={`Add to ${label.toLowerCase()}`}
             value=""

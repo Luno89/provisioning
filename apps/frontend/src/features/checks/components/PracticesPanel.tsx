@@ -31,12 +31,13 @@ export default function PracticesPanel({ agent }: { agent?: string | undefined }
   const all = mine.filter((practice) => matchesModel(practice, modelFilter))
   const error = live.error ?? retire.error
   const unread = unreadOf({ practices })
-  if (unread) return <section className={panelClass}><ReadFailed unread={unread} /></section>
-  if (mine.length === 0) return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (mine.length === 0) return failed ? <section className={panelClass}>{failed}</section> : null
 
   return (
     <section className={`flex flex-col gap-3 ${panelClass}`}>
       <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Practices</h3>
+      {failed}
       <p className="text-xs text-slate-500">Lessons about how an agent should work, learned from its runs. Each one is tried on the bench first and goes live only if nothing gets worse. One kept for a model reaches the agent only on that model, and is tried on it.</p>
       {models.length > 0 && (
         <select aria-label="Practices for which model" value={modelFilter} onChange={(event) => setModelFilter(event.target.value)} className="self-start rounded border border-[var(--bark-600)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-300">

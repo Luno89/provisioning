@@ -8,7 +8,7 @@ import RunCard from '../EngineRun/RunCard'
 import { errorMessage, useEngineAgents, useStudioContext } from './shared'
 import { stepCheckFrom } from '../../../checks'
 import { useChecksStore } from '../../../checks'
-import { unreadOf } from '../../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export interface StudioRun {
@@ -86,7 +86,8 @@ export default function RunPanel({ procedure, blockedBecause, runs, activeRunId,
     <div className="flex h-full min-h-0 overflow-x-auto">
       <div className="flex w-[24rem] min-w-[18rem] shrink flex-col gap-2 overflow-y-auto border-r border-[var(--bark-700)] p-2">
         <div className="flex flex-wrap items-center gap-2">
-          {agentsUnread ? <ReadFailed unread={agentsUnread} /> : (
+          {agentsUnread && <ReadFailed unread={agentsUnread} />}
+          {!nothingRead(agentsUnread) && (
             <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
               As
               <select aria-label="Run as agent" className={field} value={agent} onChange={(event) => setAgentChoice(event.target.value)}>

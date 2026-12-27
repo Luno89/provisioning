@@ -38,7 +38,8 @@ export function InstanceWatch() {
   return (
     <div className="pt-6 border-t border-slate-700" data-testid="instance-watch">
       <h4 className="text-lg font-bold text-white mb-1">When this instance cannot be reached</h4>
-      {unread ? <ReadFailed unread={unread} /> : view && <UnreachableSwitch view={view} saving={change.isPending} error={change.error} onChange={(on) => change.mutate(on)} />}
+      {unread && <ReadFailed unread={unread} />}
+      {view && <UnreachableSwitch view={view} saving={change.isPending} error={change.error} onChange={(on) => change.mutate(on)} />}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { useCheckDependencies, useDependencies, type ComponentKind, type DependencyFinding, type FindingState } from '../api/dependencies'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import { ageOf, buildLine, findingPlace, goneLine, byWhatRuns, componentMatches, countsByState, findingMatches, sortedFindings, STATE_LABEL } from '../lib/dependency-view'
 
@@ -58,7 +58,7 @@ export function DependenciesSection() {
     <section id="dependencies" className="space-y-3" aria-labelledby="dependencies-heading">
       <div className="flex flex-wrap items-center gap-3">
         <h2 id="dependencies-heading" className="text-sm font-semibold">Koala's dependencies</h2>
-        {!unread && (
+        {!nothingRead(unread) && (
           <span className="text-xs text-slate-400">
             {view?.check ? `Checked ${shown(view.check.checkedAt)} against OSV` : 'Not checked yet'}
           </span>
@@ -104,7 +104,7 @@ export function DependenciesSection() {
         </ul>
       )}
 
-      {!unread && <div className="flex flex-wrap items-center gap-2 text-xs">
+      {!nothingRead(unread) && <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-slate-300">{counts.due} due · {counts.waiting} waiting · {counts['no-fix']} without a fix</span>
         <label className="ml-auto flex items-center gap-1 text-slate-400">
           <span className="sr-only">Search advisories</span>

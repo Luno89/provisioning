@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { agentKeys, listAgents } from '../../../engine';
 import { field, label, type TreeType } from './shared.js';
-import { unreadOf } from '../../../../shared/lib/unread.js';
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread.js';
 import ReadFailed from '../../../../shared/components/ReadFailed.js';
 
 /**
@@ -28,7 +28,8 @@ export function GroveAgent({ value, onChange }: {
       <label className={label} htmlFor="grove-agent">
         {chosen ?? `${DEFAULT_GROVE_AGENT}, the default`}
       </label>
-      {unread ? <ReadFailed unread={unread} /> : <div className="flex flex-wrap items-center gap-2">
+      {unread && <ReadFailed unread={unread} />}
+      {!nothingRead(unread) && <div className="flex flex-wrap items-center gap-2">
         <select
           id="grove-agent"
           aria-label="Agent that grows trees of this type"

@@ -3,7 +3,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { GitPullRequestArrow, Loader2 } from 'lucide-react'
 import { customizationKeys, getDrift, proposeAdoption, type DriftItem } from '../api/customizations'
 import { errorMessage } from '../../../api/client'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 const KIND_LABELS: Record<string, string> = {
@@ -21,16 +21,18 @@ export function LiveCustomizations({ projectId }: { projectId: string }) {
   })
 
   const unread = unreadOf({ 'customizations made in the live app': drift })
-  if (unread) return <ReadFailed unread={unread} />
+  const failed = unread && <ReadFailed unread={unread} />
+  if (nothingRead(unread)) return failed
   if (!drift.data) return <p className="text-[12px] text-slate-500">Reading the live app…</p>
   const read = drift.data
-  if (read.state !== 'held') return <p className="text-[12px] text-slate-400">{read.state === 'nothing-live' ? `Nothing live yet. ${read.why}` : read.why}</p>
+  if (read.state !== 'held') return <>{failed}<p className="text-[12px] text-slate-400">{read.state === 'nothing-live' ? `Nothing live yet. ${read.why}` : read.why}</p></>
   const { items, module } = read
-  if (items.length === 0) return <p className="text-[12px] text-slate-400">Nothing was made or changed in the live app that is not in git.</p>
+  if (items.length === 0) return <>{failed}<p className="text-[12px] text-slate-400">Nothing was made or changed in the live app that is not in git.</p></>
   const chosen = items.filter((item) => !left.has(refOf(item))).map(refOf)
 
   return (
     <div className="space-y-2" data-testid="live-customizations">
+      {failed}
       <p className="text-[11px] text-slate-400">
         The live app holds these, made or changed in the app and not in git. A release that changes what they rest on can reset or lose them.
         Bringing them in puts exact copies in <span className="font-mono">addons/{module}</span>, and every release keeps them.

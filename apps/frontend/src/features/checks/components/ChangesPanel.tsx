@@ -71,12 +71,13 @@ export default function ChangesPanel({ agent }: { agent?: string | undefined } =
   })
   const waiting = (changes.data ?? []).filter((change: AgentChange) => WAITING.has(change.status) && (!agent || change.agent === agent))
   const unread = unreadOf({ 'proposed agent changes': changes })
-  if (unread) return <section className={panelClass}><ReadFailed unread={unread} /></section>
-  if (waiting.length === 0) return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (waiting.length === 0) return failed ? <section className={panelClass}>{failed}</section> : null
 
   return (
     <section className={`flex flex-col gap-3 ${panelClass}`}>
       <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Proposed changes ({waiting.length})</h3>
+      {failed}
       <p className="text-xs text-slate-500">Prompt changes are compared on the bench and always wait for you. Procedure changes are asked for in plain words; hand one to the agent builder to make it.</p>
       {handOver.error && <p className="text-xs text-rose-300">{errorMessage(handOver.error)}</p>}
       <ul className="flex flex-col gap-2">

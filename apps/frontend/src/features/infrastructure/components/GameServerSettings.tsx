@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Search, RotateCcw, AlertTriangle, Loader2 } from 'lucide-react';
 import { getAppSchema, type AppSetting, type AppSettingsSchema } from '../api/app-schemas';
-import { unreadOf } from '../../../shared/lib/unread';
+import { nothingRead, unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 
 interface Props {
@@ -56,7 +56,7 @@ export default function GameServerSettings({ appType, value, onChange }: Props) 
       </div>
     );
   }
-  if (unread) return <ReadFailed unread={unread} />;
+  if (nothingRead(unread)) return <ReadFailed unread={unread} />;
   if (!schema) return null;
 
   const modifiedCount = schema.settings.filter(isModified).length;
@@ -114,6 +114,7 @@ export default function GameServerSettings({ appType, value, onChange }: Props) 
 
   return (
     <div className="space-y-4">
+      {unread && <ReadFailed unread={unread} />}
       <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex items-start gap-3">
         <AlertTriangle className="text-amber-500 flex-shrink-0 mt-0.5" size={16} />
         <p className="text-[11px] text-slate-400 leading-relaxed">

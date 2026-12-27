@@ -11,7 +11,7 @@ import { DownloadedOnMachines, OnYourMachines } from './LocalModels'
 import { RunModel } from './RunModel'
 import { providerKeys } from '../api'
 import { safeHref } from '../../../shared/lib/safe-href'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 const LLM_KEYS = ['credentials', 'llm'] as const
@@ -24,12 +24,15 @@ function ProviderField({ field, value, onChange }: { field: LlmProviderField; va
   const machines = useLocalAgentDevices(field.kind === 'machine')
   const machinesUnread = unreadOf({ machines })
   const name = <span className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">{field.label}</span>
-  if (machinesUnread) return <div className="block space-y-1">{name}<ReadFailed unread={machinesUnread} /></div>
+  if (nothingRead(machinesUnread)) return <div className="block space-y-1">{name}<ReadFailed unread={machinesUnread} /></div>
   return (
-    <label className="block space-y-1">
-      {name}
-      <ProviderInput field={field} value={value} onChange={onChange} machines={machines.data ?? []} />
-    </label>
+    <div className="space-y-1">
+      <label className="block space-y-1">
+        {name}
+        <ProviderInput field={field} value={value} onChange={onChange} machines={machines.data ?? []} />
+      </label>
+      {machinesUnread && <ReadFailed unread={machinesUnread} />}
+    </div>
   )
 }
 

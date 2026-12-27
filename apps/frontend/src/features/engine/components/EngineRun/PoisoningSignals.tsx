@@ -55,10 +55,11 @@ export function RunSignals({ runId }: { runId: string | undefined }) {
   const signals = useRunSignals(runId)
   const shown = openSignals(signals.data ?? [])
   const unread = unreadOf({ 'signals for this run': signals })
-  if (unread) return <ReadFailed unread={unread} />
-  if (!shown.length) return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (!shown.length) return failed
   return (
     <div className="rounded-md border border-rose-500/30 bg-rose-500/5 px-3 py-2 text-xs space-y-1.5" data-testid="run-signals">
+      {failed}
       <p className="font-semibold text-rose-200">Koala noticed something in this run</p>
       <ul className="space-y-1.5">
         {shown.map((signal) => <SignalRow key={signal.id} signal={signal} className="flex flex-wrap items-center gap-x-3 gap-y-1" />)}
