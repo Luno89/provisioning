@@ -6,7 +6,8 @@ import type { AccessRevoked, Database, DeploymentMetadata, Share, ShareKey, User
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { backchannelLogoutUriOf } from '../lib/oidc.js';
 import { APP_APIS, type AppHttp } from '../services/app-apis.js';
-import { AppSignIn, type AppRunners } from '../services/AppSignIn.js';
+import type { AppRunners } from '../services/AppAccounts.js';
+import { AppSignIn } from '../services/AppSignIn.js';
 import { rootOnLoopback, type RootOnLoopback } from './root-on-loopback.js';
 
 export interface AppThroughRoot {

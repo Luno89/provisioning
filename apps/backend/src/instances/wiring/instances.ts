@@ -82,7 +82,8 @@ import { DependencyWatchWorkflow } from '../../workflows/DependencyWatchWorkflow
 import { QUEUES } from '../../platform/index.js';
 import { notifyPeopleChanged, peopleChangedAtRoot, userRoom, type SocketLike } from '../../engine-host/temporal/stream-worker.js';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
-import { peopleRouter, People, type PeopleChange } from '../../accounts/index.js';
+import type { PeopleChange } from '../../platform/index.js';
+import { peopleRouter, People } from '../../accounts/index.js';
 
 
 export function edgeOf(edge: EdgeSettings | Off, addresses: () => InstanceAddresses | undefined): InstanceEdge | undefined {

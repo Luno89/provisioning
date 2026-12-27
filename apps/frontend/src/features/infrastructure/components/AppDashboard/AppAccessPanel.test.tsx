@@ -24,12 +24,12 @@ vi.mock('../../../../api/client', async (original) => ({
 const renderPanel = (dep: Deployment) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <AppAccessPanel deployment={dep} />
     </QueryClientProvider>,
   )
-  return { invalidate }
+  return { invalidate, unmount }
 }
 
 const OIDC_SSO = {
@@ -140,6 +140,25 @@ describe('AppAccessPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Set it up again' }))
       await waitFor(() => expect(postMock).toHaveBeenCalledWith('/deployments/dep-1/sign-in/again'))
       await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['deployments', 'list'] }))
+    })
+
+    it('says whose account could not be brought up to date in the app and why, apart from its set-up, and offers to set sign-in up again', async () => {
+      const undone = 'cy@example.com\'s account could not be disabled in erp: Koala holds no key to erp\'s API yet'
+      renderPanel({ ...odooDep, signInStatus: 'failed', signInReason: undone, accountsUndone: undone })
+      await waitFor(() => expect(screen.getByText(`People's accounts in this app are not up to date: ${undone}`)).toBeTruthy())
+      expect(screen.queryByText(/Sign-in setup failed/)).toBeNull()
+      expect(screen.getAllByRole('button', { name: 'Set it up again' })).toHaveLength(1)
+    })
+
+    it('says both when the set-up failed too, and says the accounts beside a set-up that is running', async () => {
+      const both = renderPanel({ ...odooDep, signInStatus: 'failed', signInReason: 'Name or service not known', accountsUndone: 'its machine is off' })
+      await waitFor(() => expect(screen.getByText('Sign-in setup failed: Name or service not known')).toBeTruthy())
+      expect(screen.getByText('People\'s accounts in this app are not up to date: its machine is off')).toBeTruthy()
+      expect(screen.getAllByRole('button', { name: 'Set it up again' })).toHaveLength(1)
+      both.unmount()
+      renderPanel({ ...odooDep, signInStatus: 'running', signInReason: '', accountsUndone: 'its machine is off' })
+      await waitFor(() => expect(screen.getByText('People\'s accounts in this app are not up to date: its machine is off')).toBeTruthy())
+      expect(screen.queryByRole('button', { name: 'Set it up again' })).toBeNull()
     })
 
     it('says why sign-in could not be set up again, in the server\'s words', async () => {

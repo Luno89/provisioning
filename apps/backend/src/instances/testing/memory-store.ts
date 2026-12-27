@@ -1,8 +1,9 @@
 import { asStored } from '../../platform/testing/as-stored.js';
 import { collectionIn, copied, type Collections } from '../../platform/testing/memory-records.js';
+import { newlyAsked, type AppAccountRow } from '../lib/app-account-rows.js';
 import { stampServed, type InstanceRecord } from '../lib/instances.js';
 import type { InstanceRelease, Withdrawal } from '../lib/instance-updates.js';
-import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from '../lib/oidc.js';
+import { extendedPayload, keptRootSession,REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from '../lib/oidc.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceWatchRecord, Reach } from '../lib/instance-watch.js';
 import type { DependencyCheck, DependencyFinding } from '../lib/dependency-findings.js';
@@ -44,7 +45,11 @@ export class MemoryInstancesStore implements InstancesStore {
   private readonly removalWatchers = new Set<(instanceId: string) => void>();
   private readonly followers = new Map<string, Set<(instance: InstanceRecord | undefined) => void>>();
 
+  private readonly appAccounts: Map<string, AppAccountRow>;
+  private readonly appAccountWatchers = new Set<(deploymentId: string) => void>();
+
   constructor(collections: Collections = new Map()) {
+    this.appAccounts = collectionIn<AppAccountRow>(collections, 'appAccounts');
     this.instances = collectionIn<InstanceRecord>(collections, 'instances');
     this.watches = collectionIn<StoredWatch>(collections, 'instanceWatches');
     this.artifacts = collectionIn<Artifact>(collections, 'oidcArtifacts');
@@ -228,6 +233,14 @@ export class MemoryInstancesStore implements InstancesStore {
     return found ? JSON.parse(found.payload) as Record<string, unknown> : undefined;
   }
 
+  async oidcExtend(model: string, id: string, seconds: number): Promise<boolean> {
+    const found = this.artifacts.get(`${model}:${id}`);
+    const extended = extendedPayload(found && JSON.parse(found.payload) as Record<string, unknown>, seconds, Date.now());
+    if (!found || !extended) return false;
+    found.payload = JSON.stringify(extended);
+    return true;
+  }
+
   async oidcConsume(model: string, id: string): Promise<void> {
     const found = this.artifacts.get(`${model}:${id}`);
     if (!found) return;
@@ -359,6 +372,28 @@ export class MemoryInstancesStore implements InstancesStore {
 
   async deleteAppClient(clientId: string): Promise<boolean> {
     return this.appClients.delete(clientId);
+  }
+
+  async getAppAccounts(): Promise<AppAccountRow[]> {
+    return [...this.appAccounts.values()].sort((a, b) => a.id.localeCompare(b.id)).map(copied);
+  }
+
+  async saveAppAccount(row: AppAccountRow): Promise<boolean> {
+    if ((this.appAccounts.get(row.id)?.version ?? 0) !== row.version) return false;
+    this.appAccounts.set(row.id, asStored(copied({ ...row, version: row.version + 1 })));
+    if (newlyAsked(row)) for (const watcher of this.appAccountWatchers) queueMicrotask(() => watcher(row.deploymentId));
+    return true;
+  }
+
+  async deleteAppAccounts(deploymentId: string): Promise<number> {
+    const theirs = [...this.appAccounts.values()].filter((row) => row.deploymentId === deploymentId);
+    for (const row of theirs) this.appAccounts.delete(row.id);
+    return theirs.length;
+  }
+
+  watchAppAccounts(on: (deploymentId: string) => void): Watching {
+    this.appAccountWatchers.add(on);
+    return { ready: Promise.resolve(), close: async () => { this.appAccountWatchers.delete(on); } };
   }
 
   async deleteDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number> {
