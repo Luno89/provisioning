@@ -26,11 +26,10 @@ const adapter = fakeSlotAdapter(act);
 const input: ReleaseRunInput = {
   ownerId: 'bo', projectId: 'p1', adapter: 'fake',
   target: { clusterId: 'machine-dev', clusterName: 'dev', namespace: 'shop', release: 'shop' },
-  host: 'shop.apps.local', previewHost: 'shop-preview.apps.local',
   build: { releaseId: 'r2', image: 'reg/shop:two', source: { owner: 'bo', repo: 'shop', commit: 'two' } },
 };
 
-const release = (id: string, extra: Partial<OdooRelease> = {}): OdooRelease => ({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: id === 'r1' ? 'one' : 'two', image: `reg/shop:${id === 'r1' ? 'one' : 'two'}`, state: 'preparing', host: 'h', startedAt: id, updatedAt: id, ...extra });
+const release = (id: string, extra: Partial<OdooRelease> = {}): OdooRelease => ({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: id === 'r1' ? 'one' : 'two', image: `reg/shop:${id === 'r1' ? 'one' : 'two'}`, state: 'preparing',startedAt: id, updatedAt: id, ...extra });
 
 const signIn: ReleaseSignIn = {
   ready: async () => signInReady,
@@ -81,6 +80,12 @@ describe('installing the first release', () => {
   it('installs a fresh app into slot a', async () => {
     expect(await ops()['releases.install-first']!(request({ release: input }))).toMatchObject({ exit: 'done', outputs: { release: { slot: 'a' } } });
     expect(actions).toEqual(['put Secret', 'apply two live=a a=- b=- sign-in=c1', 'wait data', 'init a', 'apply two live=a a=two b=- sign-in=c1', 'wait app-a', 'sign in app-a']);
+  });
+
+  it('applies the build\'s chart as the app\'s adapter gives it back, every time', async () => {
+    cluster.charts.length = 0;
+    await ops()['releases.install-first']!(request({ release: input }));
+    expect(cluster.charts).toEqual([['deploy/chart/templates/named-by-the-adapter.yaml'], ['deploy/chart/templates/named-by-the-adapter.yaml']]);
   });
 
   it('restores a client\'s database instead, brings the repository\'s modules in, then lets the upload go', async () => {
@@ -226,7 +231,7 @@ describe('signing the person in to the slot a release brings up', () => {
     actions.length = 0;
     cluster.seed(input.target, { installed: true, live: 'b', tags: { a: 'one', b: 'two' } });
     records = [release('r1', { state: 'rolled-back', slot: 'a' }), release('r2', { state: 'live', slot: 'b' })];
-    const back: RollBackRunInput = { ownerId: 'bo', projectId: 'p1', adapter: 'fake', target: input.target, host: input.host, previewHost: input.previewHost, from: 'r2', to: { releaseId: 'r1', image: 'reg/shop:one', source: { owner: 'bo', repo: 'shop', commit: 'one' } } };
+    const back: RollBackRunInput = { ownerId: 'bo', projectId: 'p1', adapter: 'fake', target: input.target, from: 'r2', to: { releaseId: 'r1', image: 'reg/shop:one', source: { owner: 'bo', repo: 'shop', commit: 'one' } } };
     expect(await ops()['releases.roll-back']!(request({}, {}, back))).toMatchObject({ exit: 'done' });
     expect(actions.slice(-2)).toEqual(['wait app-a', 'sign in app-a']);
   });
@@ -254,7 +259,7 @@ describe('clearing a preview', () => {
 });
 
 describe('signing the person in again when the project\'s address changes', () => {
-  const again: SignInRunInput = { ownerId: 'bo', projectId: 'p1', adapter: 'fake', target: input.target, host: input.host, previewHost: input.previewHost, live: { releaseId: 'r1', image: 'reg/shop:one', source: { owner: 'bo', repo: 'shop', commit: 'one' } } };
+  const again: SignInRunInput = { ownerId: 'bo', projectId: 'p1', adapter: 'fake', target: input.target, live: { releaseId: 'r1', image: 'reg/shop:one', source: { owner: 'bo', repo: 'shop', commit: 'one' } } };
 
   it('writes the new sign-in, rolls the live slot onto it, and sets sign-in up there once it serves', async () => {
     expect(await ops()['releases.sign-in']!(request({}, {}, again))).toEqual({ exit: 'done', outputs: {} });

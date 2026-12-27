@@ -1,5 +1,5 @@
 import { Construct } from "constructs";
-import { exposeApp } from "../lib/app-ingress.js";
+import { exposeApp } from "../lib/app-web.js";
 import { bitnamiApp, type BitnamiAppConfig } from "../lib/bitnami-app.js";
 
 export interface NextcloudConfig extends BitnamiAppConfig {
@@ -27,6 +27,6 @@ export class NextcloudApp extends Construct {
       chart: "oci://registry-1.docker.io/bitnamicharts/nextcloud",
       signIn: signInValues(config),
     }, config);
-    exposeApp(this, { namespace: ns, serviceName: "nextcloud", servicePort: 80, hostname: `${config.namespace || "nextcloud"}.apps.local` });
+    exposeApp(this, { namespace: ns, serviceName: "nextcloud", servicePort: 80 });
   }
 }

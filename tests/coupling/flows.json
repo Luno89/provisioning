@@ -587,6 +587,7 @@
     "concepts": [
       "work",
       "calls-out",
+      "cluster-command",
       "config",
       "store",
       "dependencies"
@@ -596,6 +597,12 @@
         "title": "Apps shows the app's address, or why it was refused",
         "entries": [
           "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+        ]
+      },
+      {
+        "title": "The app answers at that address and is told it, so its own links and sign-in return there",
+        "entries": [
+          "apps/backend/src/infrastructure/services/AppExposureService.ts#AppExposureService.syncExposedApps"
         ]
       }
     ]

@@ -173,7 +173,7 @@ const changes: StatusChange[] = [
   { change: 'its machine is removed', act: () => machines!.forget({ id: 'laptop', ownerId: owner.id }), shows: { app: 'travels', gone: true } },
   {
     change: 'its project\'s release goes live',
-    act: toldByTheBackend(() => db.releases.saveOdooRelease({ id: 'r1', ownerId: owner.id, projectId: 'p1', pipelineRunId: 'run-1', commit: 'abc', image: 'reg/p1:abc', state: 'live', host: 'p1.koala.test', startedAt: '2026-11-18T10:00:00.000Z', updatedAt: '2026-11-18T10:05:00.000Z', toldAt: '2026-11-18T10:00:00.000Z' })),
+    act: toldByTheBackend(() => db.releases.saveOdooRelease({ id: 'r1', ownerId: owner.id, projectId: 'p1', pipelineRunId: 'run-1', commit: 'abc', image: 'reg/p1:abc', state: 'live', startedAt: '2026-11-18T10:00:00.000Z', updatedAt: '2026-11-18T10:05:00.000Z', toldAt: '2026-11-18T10:00:00.000Z' })),
     shows: { app: 'odoo-p1', status: 'running', health: STOPPED_DESK },
   },
 ]

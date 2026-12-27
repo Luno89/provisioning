@@ -95,7 +95,7 @@ export class NextcloudNativeApp extends Construct {
                 },
               },
             },
-            { name: "NEXTCLOUD_TRUSTED_DOMAINS", value: `${NEXTCLOUD_TRUSTED_HOST} localhost ${namespaceName}.apps.local` },
+            { name: "NEXTCLOUD_TRUSTED_DOMAINS", value: `${NEXTCLOUD_TRUSTED_HOST} localhost` },
           ],
           port: [{ containerPort: 80 }],
           volumeMount: [{ name: "web-data", mountPath: "/var/www/html" }],
@@ -122,7 +122,6 @@ export class NextcloudNativeApp extends Construct {
       namespace: ns,
       serviceName: "nextcloud",
       servicePort: 80,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

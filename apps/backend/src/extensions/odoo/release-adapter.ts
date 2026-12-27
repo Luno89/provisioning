@@ -1,4 +1,5 @@
 import { copyDatabaseScript, databaseOf, filestoreJob, helmSets, modulesIn, odooJob, splitImage, type Slot } from '../../releases/lib/odoo-release.js';
+import { chartNamingItsWeb } from '../../releases/lib/odoo-chart-web.js';
 import { QUIET_PREVIEW_SQL } from '../../releases/lib/release-e2e.js';
 import type { SlotAdapter, SlotBuild } from '../releases/adapter.js';
 import type { ReleaseTarget, InventoryItem } from '../../releases/index.js';
@@ -33,7 +34,9 @@ export const ODOO_RELEASE_ADAPTER: SlotAdapter = {
 
   dataStore: (target) => `statefulset/${target.release}-postgres`,
 
-  sets: ({ image, state, host, signIn, previewHost }) => helmSets({ repository: splitImage(image).repository, state, host, signIn, ...(previewHost ? { previewHost } : {}) }),
+  sets: ({ image, state, signIn, preview }) => helmSets({ repository: splitImage(image).repository, state, signIn, preview }),
+
+  chart: chartNamingItsWeb,
 
   async init(cluster, target, slot, build) {
     await cluster.job(target, `${target.release}-init-${slot}`, odooJob({

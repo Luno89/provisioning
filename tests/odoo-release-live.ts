@@ -135,7 +135,7 @@ const vaultOf = (projectId: string, keys: string[], removeFirst: boolean): Promi
   return { ...removed, held };
 `);
 
-interface Release { id: string; state: string; commit: string; image: string; again?: string; slot?: string; reason?: string; previewHost?: string; e2e?: BrowserTests; testsFrom?: string; changes?: Changes }
+interface Release { id: string; state: string; commit: string; image: string; again?: string; slot?: string; reason?: string; e2e?: BrowserTests; testsFrom?: string; changes?: Changes }
 
 async function main(): Promise<void> {
   const owner = await devOwner();
@@ -266,7 +266,8 @@ async function main(): Promise<void> {
     assert.doesNotMatch(await columns('odoo_a'), /colour/, 'the live database changed before the cutover');
     assert.equal(await kubectl('get', 'svc', `${place.release}-live`, '-o', 'jsonpath={.spec.selector.koala\\.dev/slot}'), 'a');
     assert.equal(await health(`${place.release}-odoo-b`), '200', 'the preview slot does not answer');
-    assert.match(await kubectl('get', 'ingress', 'app', '-o', 'jsonpath={.spec.rules[*].host}'), new RegExp(place.previewHost.replace(/\./g, '\\.')));
+    assert.equal(await kubectl('get', 'configmap', 'koala-web', '-o', 'jsonpath={.data.service}:{.data.port} {.data.preview-service}'), `${place.release}-live:8069 ${place.release}-preview`);
+    assert.equal(await kubectl('get', 'ingress', '-o', 'name'), '', 'the release made a route of its own, which only giving the app an address does');
     console.log('    preview on slot b: it has the colour field, the live slot does not');
     assert.equal(fingerprint(await vaultData()), given, 'the release gave the app passwords other than the ones it had');
     const keys = JSON.parse(await vaultData()) as Record<string, string>;
@@ -400,9 +401,15 @@ async function main(): Promise<void> {
       return failed ? `a release failed: ${failed.reason}` : undefined;
     });
     const LOGIN = /name="login"/;
-    assert.match(await through(place.host, LOGIN), LOGIN, 'the live host does not reach an Odoo');
-    assert.match(await through(place.previewHost, LOGIN), LOGIN, 'the preview host does not reach an Odoo');
-    console.log(`    ${place.host} and ${place.previewHost} both reach an Odoo through Traefik: the live one, and the preview the Ingress sends to slot b`);
+    const app = ((await http.get('/deployments')).data as { id: string; gitappProjectId?: string }[]).find((dep) => dep.gitappProjectId === projectId);
+    assert.ok(app, 'the project has no app');
+    const exposed = await http.post(`/deployments/${app.id}/expose`, { mode: 'local' });
+    assert.equal(exposed.status, 200, JSON.stringify(exposed.data));
+    const at = exposed.data as { localExposureUrl: string; previewLocalUrl: string };
+    const [liveHost, previewHost] = [new URL(at.localExposureUrl).hostname, new URL(at.previewLocalUrl).hostname];
+    assert.match(await through(liveHost, LOGIN), LOGIN, 'the live address does not reach an Odoo');
+    assert.match(await through(previewHost, LOGIN), LOGIN, 'the preview address does not reach an Odoo');
+    console.log(`    ${liveHost} and ${previewHost} both reach an Odoo through Traefik: the live one, and the preview on slot b`);
     });
 
     steps.dependent('cut-over', '[4] cutting over waits for the loss to be confirmed, then moves the project to slot b', async () => {

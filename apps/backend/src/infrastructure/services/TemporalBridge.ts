@@ -269,6 +269,7 @@ export class TemporalBridge {
 
   onBuilt?: (project: ProjectMetadata, run: PipelineRunMetadata) => Promise<boolean>
   onModelServed?: (ownerId: string) => void
+  onAppApplied?: (deploymentId: string) => void
   onRemoveAppModel?: (dep: DeploymentMetadata) => Promise<{ removed: true } | { removed: false; kept: string } | { removed: false; error: string } | undefined>
 
   ensureSecrets?: (project: ProjectMetadata) => Promise<{ waiting: string[] }>
@@ -434,6 +435,7 @@ export class TemporalBridge {
         const storage = action === 'app-resize' ? { ...meta?.storage, ...meta?.followedFor?.newStorage } : meta?.storage
         await updateDeploymentStatus(this.db, resourceId, done.meta, done.status, storage)
         if (action === 'app-resize') await forgetRefusedResize(this.db, resourceId)
+        this.onAppApplied?.(resourceId)
         if (action === 'app-deploy' && done.status === 'running') {
           await maybeSetDefaultModel(this.db, resourceId, done.meta.ownerId, done.meta.appType)
           if (done.meta.ownerId && isModelKind(done.meta.appType)) this.onModelServed?.(done.meta.ownerId)
