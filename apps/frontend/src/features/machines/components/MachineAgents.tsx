@@ -42,11 +42,11 @@ function SignInChoice({ device, agent, methods }: { device: LocalAgentDevice; ag
           onChange={(e) => { if (e.target.value) choose.mutate(e.target.value); }}
           className="bg-slate-950 border border-slate-700 rounded px-1.5 py-0.5 text-[11px] text-slate-200 focus:outline-none focus:border-blue-500"
         >
-          {!chosen && <option value="">choose…</option>}
+          {!chosen && <option value="">{agent.noSession ? 'choose…' : 'as it is signed in already'}</option>}
           {methods.map((method) => <option key={method.id} value={method.id}>{method.name}</option>)}
         </select>
       </label>
-      {!chosen && <div className="text-[11px] text-amber-300/90 mt-1">Choose how {title} signs in on {device.name}: it runs nothing until you do.</div>}
+      {!chosen && agent.noSession && <div className="text-[11px] text-amber-300/90 mt-1">Choose how {title} signs in on {device.name}: it runs nothing until you do.</div>}
       {choose.isError && <div className="text-[11px] text-red-400 mt-1">{errorMessage(choose.error) || 'Could not keep that choice.'}</div>}
     </div>
   );

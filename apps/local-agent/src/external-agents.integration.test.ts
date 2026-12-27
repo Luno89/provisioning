@@ -91,9 +91,9 @@ describe('external agents on a machine', () => {
       expect(gate.idle).toBe(true);
     });
 
-    it('ends asking the person to choose how the agent signs in, when the check found it offers ways and none was chosen', async () => {
+    it('ends asking the person to choose how the agent signs in, when the check opened no session, found it offers ways and none was chosen', async () => {
       const { machineSessions } = await waiting();
-      machineSessions.setLaunches({ antigravity: { command: '/usr/bin/antigravity', args: [] } }, [{ ...CHECKING, state: 'ready', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }] }]);
+      machineSessions.setLaunches({ antigravity: { command: '/usr/bin/antigravity', args: [] } }, [{ ...CHECKING, state: 'ready', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }], noSession: 'Authentication required' }]);
       expect(failure(await next(machineSessions))).toBe('choose how Antigravity signs in on this machine, on My Machines');
     });
 
