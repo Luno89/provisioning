@@ -322,7 +322,7 @@ Sources are each app's documentation or source, read on 2026-12-19. "Adapter" is
 | Home Assistant | HACS `hass-oidc-auth` only ([repo](https://github.com/christiaangoossens/hass-oidc-auth)) | YAML → file adapter | roles only when the user is made | not found | 8 (low) |
 | MinIO (as an app) | native, but the community repository is archived since 2026-04-25 and its console lost administration ([repo](https://github.com/minio/minio)) | — | — | — | dropped as an app (step 10) |
 | Jellyfin | none in core; the SSO plugin `9p4/jellyfin-plugin-sso` is archived ([repo](https://github.com/9p4/jellyfin-plugin-sso)) | admin API → account adapter (6b) | the account's administrator flag | — | step 9 |
-| Navidrome | none; header auth only ([docs](https://www.navidrome.org/docs/usage/integration/authentication/)), which `apps-sign-in-through-root` rules out | admin API → account adapter (6b) | the account's admin flag (`role` admin or regular) | — | step 9 |
+| Navidrome | since 0.66.0 only through a plugin whose README asks for a new maintainer ([repo](https://github.com/navidrome/oidc-plugin)), not used; header auth ([docs](https://www.navidrome.org/docs/usage/integration/authentication/)) is ruled out by `apps-sign-in-through-root` | admin API → account adapter (6b) | the account's admin flag (`role` admin or regular) | — | step 9 |
 | Plex | none; every user is a plex.tv account | — | — | — | edge only |
 
 Each app's slice is: its image pinned and one deploy path (removing the chart or the native construct, item 21), its sign-in
@@ -344,6 +344,16 @@ For Jellyfin, Navidrome and Hermes, sharing the app makes the person's account i
   - Navidrome: the UI posts `{ username, password }` to `/auth/login` and keeps `token`, `userId`, `username`, `role`,
     `subsonic-salt`, `subsonic-token` and `is-authenticated` in `localStorage`
     ([authProvider.js](https://raw.githubusercontent.com/navidrome/navidrome/master/ui/src/authProvider.js)).
+    Seen on the real 0.66.0, 2026-12-27:
+    - Koala's server signs in with the stored password and the page carries only the session, so the password never reaches the
+      browser. A page that signed in from the browser would have to hold it.
+    - Each person's account is kept by its id, never matched by email: the email changes at root, and an account of that name may
+      be someone else's.
+    - The session ends 48 hours after its last use. Navidrome then shows its own password form, which `ND_HIDEPASSWORDLOGIN` does
+      not hide without a sign-in plugin. `ND_UIWELCOMEMESSAGE` puts a "Sign in with Koala" link on it, and one click signs them in.
+    - Five sign-ins in 20 seconds are taken from one address, and behind the edge everyone is one address, so
+      `ND_AUTHREQUESTLIMIT` has to be raised.
+    - Phone music apps cannot pass Koala's sign-in, so they do not work; the app's page says so.
   - Jellyfin: the client keeps its servers, each with `AccessToken` and `UserId`, under `jellyfin_credentials` in the app's
     storage ([credentials.js](https://raw.githubusercontent.com/jellyfin/jellyfin-apiclient-javascript/master/src/credentials.js);
     the key was agreed in [jellyfin-web#361](https://github.com/jellyfin/jellyfin-web/pull/361)). The token comes from
@@ -459,7 +469,7 @@ Each app has one contract test against its real pinned image, at the dependency 
 | Audiobookshelf (8a) | typed: deactivate, re-activate, or `PATCH /api/users/:id`. Every request reloads the user and refuses an inactive one. Whether its one-hour tokens can be cut sooner is checked in its contract test | at sign-in: the group claim picks admin, user or guest each time; plus typed `DELETE /api/users/:id` on removal | yes | [OidcAuthStrategy.js](https://github.com/advplyr/audiobookshelf/blob/master/server/auth/OidcAuthStrategy.js), [ApiRouter.js](https://github.com/advplyr/audiobookshelf/blob/master/server/routers/ApiRouter.js) |
 | Immich (8b) | back-channel logout, `/api/oauth/backchannel-logout` | at sign-in (`immich_role`); typed `DELETE /api/admin/users/{id}` on removal | yes, synchronised at later sign-ins | [docs](https://docs.immich.app/administration/oauth) |
 | Nextcloud (8c) | back-channel logout, `/index.php/apps/user_oidc/backchannel-logout/{provider}`; typed `occ user:auth-tokens:delete` for app passwords | at sign-in (groups); typed OCS provisioning API `/ocs/v1.php/cloud/users` for role and removal, since refreshing groups at each sign-in is not documented | not stated: pushed | [user_oidc README](https://github.com/nextcloud/user_oidc/blob/main/README.md), [occ users](https://docs.nextcloud.com/server/stable/admin_manual/occ_users.html) |
-| Navidrome (8d) | typed: change the account's password (its tokens stop on a password change), then the Koala sign-in page logs in again | typed: `navidrome user create/edit/delete` command, or its admin REST API, whichever its contract test proves | n/a: Koala owns the account | [authentication](https://navidrome.org/docs/usage/integration/authentication/), [jellyfin-api](https://www.navidrome.org/docs/developers/jellyfin-api/) |
+| Navidrome (8d) | typed: change the account's password, which ends its browser sessions, and take back its app keys, which a password change leaves working; the Koala sign-in page gives a new password at the next sign-in | typed: its admin REST API, `/api/user`; the command asks for passwords on a terminal | n/a: Koala owns the account | [authentication](https://navidrome.org/docs/usage/integration/authentication/), [jellyfin-api](https://www.navidrome.org/docs/developers/jellyfin-api/) |
 | Plex (8e) | `edge` only | none: plex.tv accounts | n/a | — |
 
 Later apps take the same table: Open WebUI has back-channel logout and SCIM
@@ -471,7 +481,6 @@ its user endpoints are confirmed against its pinned image's OpenAPI when its sli
 Some claims above were not confirmed from a primary source:
 - that an Immich admin may delete another person's session;
 - what Audiobookshelf's `invalidateJwtSessionsForUser` is called by;
-- Navidrome's admin REST API;
 - Jellyfin's user endpoints.
 Each is a line of that app's contract test, not an assumption of the design.
 
@@ -494,7 +503,7 @@ The owner, 2026-12-20: "don't need an email, yeah kept until remove for good".
 | Audiobookshelf | `PATCH /api/users/:id` `isActive` false | `DELETE /api/users/:id` | [UserController.js](https://github.com/advplyr/audiobookshelf/blob/master/server/controllers/UserController.js) |
 | Immich | no disable flag found | `DELETE /api/admin/users/:id`, which can be undone by `POST /api/admin/users/:id/restore` | [user-admin.controller.ts](https://github.com/immich-app/immich/blob/main/server/src/controllers/user-admin.controller.ts) |
 | Nextcloud | `PUT /ocs/v1.php/cloud/users/{userid}/disable` | `DELETE /ocs/v1.php/cloud/users/{userid}` | [user provisioning API](https://docs.nextcloud.com/server/stable/admin_manual/configuration_user/instruction_set_for_users.html) |
-| Navidrome | no disable flag found | delete the user | [jellyfin-api](https://www.navidrome.org/docs/developers/jellyfin-api/) |
+| Navidrome | no disable flag: a password nobody holds, and its app keys taken back | `DELETE /api/user/:id` | seen on the real 0.66.0 |
 | Plex | none: Koala makes no Plex account | none | — |
 
 - **Where an app has no disable**, the plan does not guess. It names the substitute per app, and People shows it beside the
@@ -502,7 +511,8 @@ The owner, 2026-12-20: "don't need an email, yeah kept until remove for good".
   - **Immich:** removal is Immich's own soft delete, undone by its restore route. How long Immich keeps a soft-deleted user
     before purging it is Immich's setting; the contract test reads it, and People says it.
   - **Navidrome:** Koala holds the account's password, so disabling is setting a new password that nobody holds. Navidrome
-    stops its tokens on a password change, so this also ends the sessions. The account and its data stay.
+    stops its tokens on a password change, so this also ends the sessions; its app keys go on working, so Koala takes those back
+    too. The account and its data stay.
 - Audiobookshelf's `isActive` false does not end its tokens by itself (`UserController.js`: sessions are invalidated only on a
   username or password change). Its `endSessions` therefore runs alongside disabling, as section 6c says.
 
