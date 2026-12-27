@@ -1,8 +1,11 @@
-import { clusterUnanswered, stillDown } from '@koala/engine-core/failures';
+import { chartHostUnanswered, clusterUnanswered,stillDown } from '@koala/engine-core/failures';
 import { stateSecretName } from 'cdktf-infra/state-name';
 
 export function terraformFailure(stackName: string, failed: Error & { stdout: string; stderr: string }): Error {
-  const line = clusterUnanswered(`${failed.stderr}\n${failed.stdout}`, 'another-program');
+  const said = `${failed.stderr}\n${failed.stdout}`;
+  const chart = chartHostUnanswered(said);
+  if (chart !== undefined) return Object.assign(stillDown(`a chart of ${stackName} could not be downloaded: ${chart}`), { cause: failed });
+  const line = clusterUnanswered(said, 'another-program');
   return line === undefined ? failed : Object.assign(stillDown(`the cluster did not answer Terraform for ${stackName}: ${line}`), { cause: failed });
 }
 
