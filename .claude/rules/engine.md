@@ -1,0 +1,29 @@
+---
+paths:
+  - "apps/backend/src/engine/**"
+  - "apps/backend/src/memory/**"
+  - "apps/backend/src/checks/**"
+  - "apps/frontend/src/features/engine/**"
+  - "apps/frontend/src/features/memory/**"
+  - "apps/frontend/src/features/checks/**"
+  - "apps/backend/src/engine-host/**"
+  - "apps/backend/src/eval/**"
+  - "packages/agent-engine/**"
+  - "packages/engine-core/**"
+  - "packages/context-engine/**"
+  - "packages/harness-types/**"
+---
+
+## The engine
+
+- **An agent never lists its tools.** It holds grants: shipped, granted or revoked. A built-in agent stays built in when only its
+  tools change. MCP servers are a catalogue of their own, offered only while their capture matches how they run.
+- **Every run works with a grant** that ends with the run or on revocation; every tool call is checked against it.
+- **Asking before a call** is separate from what is allowed: on a person's own machine every call asks, elsewhere a destructive
+  tool asks, and auto mode (per agent, tree or chat) turns asking off.
+- **Poisoning is noticed, never blocked**. Hidden text never reaches the model. A call the watch could not check goes on, and the
+  person sees it.
+- **Memories are made by the memory keeper**, driven by events, never by a hidden model call.
+- **Checks** run each scenario in a fresh hidden space that is removed afterwards. Every mechanics check passes on an instance
+  except those marked with why. A failed check says where it failed.
+- A tree's workspace is composed, built and published; a task that needs what is not built yet waits for it, never fails.

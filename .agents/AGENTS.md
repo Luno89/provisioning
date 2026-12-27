@@ -2,7 +2,7 @@
 
 ## Complete Implementation & No Placeholders
 - **Zero Half-Implementations**: NEVER half-implement any feature, view, route, or subsystem. Every feature must be 100% implemented end-to-end across the entire stack — backend services, persistence, API contracts, frontend UI, real-time events, and operational tests. Never leave half-wired buttons, superficial veneers, stubbed callbacks, or partial capabilities.
-- **No Dummy Code**: NEVER write placeholders, stubbed functions, mock fallbacks, or incomplete TODOs. Test doubles belong in tests only. Product mock modes that `CLAUDE.md` documents (mock cloud mode, the OAuth and Twilio fallbacks) are features, not stubs.
+- **No Dummy Code**: NEVER write placeholders, stubbed functions, mock fallbacks, or incomplete TODOs. Test doubles belong in tests only.
 - **What half-implemented looked like in this repo**, every item shipped and passed its tests:
   - **A UI control the server never reads.** A "sandbox" execution toggle that nothing branched on.
   - **A fake that passes by construction.** A mock model that calls exactly the tools a case expects, scored by checking those same tools.
@@ -14,7 +14,7 @@
 
 ## Proactive Questioning & Architectural Alignment
 - **Ask Before Assuming**: If you are not 100% confident about requirements, terminology, design trade-offs, or system boundaries, STOP and ask the user directly using `ask_question`. Never guess or assume intent.
-- **Consult Existing Plans**: Cross-reference existing plan documents (`docs/plans/`, `CLAUDE.md`) and project history first so questions are informed and focused on unsettled decisions.
+- **Consult Existing Plans**: Cross-reference existing plan documents (`docs/plans/`, `CLAUDE.md`, `.claude/rules/`) and project history first so questions are informed and focused on unsettled decisions.
 - **Surface Architectural Decisions**: Any architectural decision, abstraction boundary, or UX paradigm shift MUST be surfaced to the user for explicit review and sign-off before proceeding with execution.
 
 ## End-to-End Operational Verification Before Declaring Done
@@ -29,4 +29,4 @@
 ## Diagnostics & Worker Reloading
 - **Inspect Full Logs**: Read full un-truncated error logs before diagnosing. Never mask symptoms or swallow exceptions.
 - **Complete Interfaces**: Inspect full symbol definitions before writing consuming code.
-- **Temporal Worker Warning**: Activity/workflow edits require restarting `npm run dev` (workers run plain `tsx` and do NOT hot-reload).
+- **Workers hot-reload**: saving a file a worker imports restarts it and kills what it was running. Wait for a live run to finish before saving.

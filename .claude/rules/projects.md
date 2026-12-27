@@ -1,0 +1,16 @@
+---
+paths:
+  - "apps/backend/src/projects/**"
+  - "apps/backend/src/releases/**"
+  - "apps/frontend/src/features/projects/**"
+  - "apps/frontend/src/features/releases/**"
+---
+
+## Projects and releases
+
+- A project's channel hears what happens to its work. Koala changes work in a chat only through a card the person approves.
+- A collaborator reaches a project only through the one check the permissions table answers; only its owner changes its settings,
+  people, secrets and releases.
+- Invites that would make an account are limited per person.
+- How a project's builds are released is a procedure its type names. A release that would lose something the person made waits for
+  them to see it. The cluster is the truth for which slot is live.
