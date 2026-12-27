@@ -79,7 +79,10 @@ function RolesForm({ projectId, saved }: { projectId: string; saved: ProjectRole
 export function ProjectRoles({ projectId }: { projectId: string }) {
   const roles = useQuery({ queryKey: peopleKeys.roles(projectId), queryFn: () => getProjectRoles(projectId) })
   const unread = unreadOf({ roles })
-  if (unread) return <ReadFailed unread={unread} />
-  if (!roles.data) return null
-  return <RolesForm projectId={projectId} saved={roles.data} />
+  return (
+    <>
+      {unread && <ReadFailed unread={unread} />}
+      {roles.data && <RolesForm projectId={projectId} saved={roles.data} />}
+    </>
+  )
 }

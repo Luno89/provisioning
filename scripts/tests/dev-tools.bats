@@ -94,6 +94,25 @@ calls() { cat "$CALLS" 2>/dev/null || true; }
   assert_equal "$("$TOOLS/theirs/typescript-language-server" --version)" 4.0.0
 }
 
+@test "without Claude Code setup ends well wherever PATH points: nothing is fetched for it, and what is left out, why, and how to add it later are said" {
+  rm "$TOOLS/claude"
+  PATH="$TOOLS:/usr/bin:/bin"
+  run dev_tools_set_up
+  assert_success
+  assert_line --index 0 "Skipped the TypeScript language server, which only Claude Code runs: Claude Code (claude) is not on your PATH. Once it is installed, npm run setup adds it."
+  assert_line --index 1 --partial "Skipped Claude Code's typescript-lsp@claude-plugins-official plugin"
+  assert_equal "${#lines[@]}" 2
+  assert_equal "$(calls)" ""
+}
+
+@test "with Claude Code on PATH setup gives it both the language server and the plugin" {
+  run dev_tools_set_up
+  assert_success
+  run calls
+  assert_line --partial "npm install --global --prefix ${TS_LANGUAGE_SERVER_PREFIX}"
+  assert_line "claude plugin install typescript-lsp@claude-plugins-official --scope user"
+}
+
 @test "without Claude Code on PATH setup skips the plugin, saying what it skipped, why, and the command that adds it later" {
   rm "$TOOLS/claude"
   run typescript_lsp_plugin_wanted

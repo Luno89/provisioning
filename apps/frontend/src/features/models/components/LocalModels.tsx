@@ -7,7 +7,7 @@ import { useShellStore } from '../../platform'
 import { Loader2 } from 'lucide-react'
 import { localAgentKeys, listMachineModels, useLocalAgentDevices, useMachineModelsLive, type LocalAgentDevice } from '../../machines'
 import { errorMessage } from '../../../api/client'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 const quiet = 'rounded-md border border-[var(--bark-600)] px-2 py-0.5 text-[11px] text-slate-300 hover:bg-[var(--bark-700)] disabled:opacity-50'
@@ -31,7 +31,7 @@ export function OnYourMachines() {
     <section className="space-y-2">
       <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">On your machines</h3>
       {unread && <ReadFailed unread={unread} />}
-      {!unread && local.length === 0 && <p className="text-[11px] text-slate-500">Nothing is running yet. Run a model above, or connect a machine on your mesh.</p>}
+      {!nothingRead(unread) && local.length === 0 && <p className="text-[11px] text-slate-500">Nothing is running yet. Run a model above, or connect a machine on your mesh.</p>}
       <ul className="space-y-1">
         {local.map((m) => (
           <li key={m.id} className="flex flex-wrap items-center gap-2 rounded-md border border-[var(--bark-700)] px-2.5 py-1.5">

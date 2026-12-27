@@ -9,7 +9,7 @@ import { groupPathIn } from '../../engine'
 import type { ScenarioResult } from '../api'
 import { useCheckProcedure } from '../shared'
 import { isMissing } from '../../../api/client'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 function Json({ value }: { value: unknown }) {
@@ -51,20 +51,20 @@ export default function ScenarioTrace({ result }: { result: ScenarioResult }) {
 
   return (
     <div className="flex min-h-[26rem] min-w-0 flex-col gap-2 lg:flex-row">
-      <div className="h-[26rem] min-w-0 flex-1 overflow-hidden rounded border border-[var(--bark-700)]">
+      <div className="flex h-[26rem] min-w-0 flex-1 flex-col overflow-hidden rounded border border-[var(--bark-700)]">
         {((stored.isPending || (storedGone && own.isPending)) || context.isPending) && (
           <p className="flex h-full items-center justify-center gap-2 text-xs text-slate-500">
             <Loader2 size={14} className="animate-spin" /> Opening {result.procedure.id}…
           </p>
         )}
-        {contextUnread && <ReadFailed unread={contextUnread} className="h-full justify-center" />}
-        {procedureUnread && <ReadFailed unread={procedureUnread} className="h-full justify-center" />}
+        {[contextUnread, procedureUnread].map((unread) => unread && <ReadFailed key={unread.what} unread={unread} className={nothingRead(unread) ? 'h-full justify-center' : 'p-2'} />)}
         {storedGone && own.isError && isMissing(own.error) && (
           <p className="flex h-full items-center justify-center text-xs text-rose-400">
             The procedure "{result.procedure.id}" is not here any more, so its canvas cannot be shown.
           </p>
         )}
         {loaded.data && context.data && (
+          <div className="min-h-0 flex-1">
           <ReactFlowProvider>
             <ProcedureCanvas
               procedure={loaded.data.procedure}
@@ -79,6 +79,7 @@ export default function ScenarioTrace({ result }: { result: ScenarioResult }) {
               onRefused={() => undefined}
             />
           </ReactFlowProvider>
+          </div>
         )}
       </div>
 

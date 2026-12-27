@@ -10,7 +10,7 @@ import { ModelPicker } from './ModelPicker';
 import { errorMessage } from '../../../api/client';
 import { useMachineChoiceLabel } from '../../machines';
 import { useShellStore } from '../../platform';
-import { unreadOf } from '../../../shared/lib/unread';
+import { firstUnread, nothingRead, unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 
 export function DefaultModelPicker() {
@@ -52,7 +52,7 @@ export function DefaultModelPicker() {
 
   const current = models.find((m) => m.id === currentId);
   const machine = useMachineChoiceLabel(currentId);
-  const unread = unreadOf({ models: modelsRead, 'default model': settingRead }) ?? machine.unread;
+  const unread = firstUnread(unreadOf({ models: modelsRead, 'default model': settingRead }), machine.unread);
 
   return (
     <div className="space-y-2">
@@ -73,13 +73,14 @@ export function DefaultModelPicker() {
           ? <span className="font-mono text-emerald-300">{modelOptionLabel(current)}</span>
           : machine.label
             ? <span className="font-mono text-amber-200">{machine.label}<span className="font-sans text-slate-500"> — chats and the agents that can hand their work to a machine run on it; checks and the bench still need a model</span></span>
-          : unread
+          : nothingRead(unread)
             ? <ReadFailed unread={unread} className="inline-flex" />
           : !setting || !modelsRead.data
             ? null
           : currentId
             ? <span className="text-amber-400">{currentId} — no longer in your list</span>
             : <span className="text-amber-400/80">not set — agents naming no model will fail</span>}
+        {unread?.since && <ReadFailed unread={unread} />}
       </div>
 
       <div className="flex items-start justify-between gap-3 p-2.5 rounded-md bg-[var(--bark-950,#090d0b)] border border-[var(--bark-800,#1b2620)]">

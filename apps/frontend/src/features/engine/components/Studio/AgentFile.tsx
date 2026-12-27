@@ -14,7 +14,7 @@ import { ChangesPanel } from '../../../checks'
 import { useChanges, useLevel2Runs, usePractices, useProposals, useScenarios } from '../../../checks'
 import { useAgents, useEngineAgents, useProcedureList } from './shared'
 import { AGENT_FILES, type AgentFileId } from './agent-files'
-import { unreadOf } from '../../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 import ImageContents from '../ImageContents'
 import { imageStateText } from '../../lib/image-contents'
@@ -143,9 +143,9 @@ function ProposedNothing({ agent }: { agent: Agent }) {
   const proposals = useProposals()
   const changes = useChanges()
   const unread = unreadOf({ 'proposed checks': proposals, 'proposed agent changes': changes })
-  if (unread) return <ReadFailed unread={unread} />
-  if (waitingFor(agent.slug, proposals.data ?? [], changes.data ?? []) > 0) return null
-  return <p className="text-sm text-slate-500">Nothing is waiting. The memory keeper proposes tests and changes for {agent.name} here when something it sees calls for one.</p>
+  const failed = unread && <ReadFailed unread={unread} />
+  if (nothingRead(unread) || waitingFor(agent.slug, proposals.data ?? [], changes.data ?? []) > 0) return failed
+  return <>{failed}<p className="text-sm text-slate-500">Nothing is waiting. The memory keeper proposes tests and changes for {agent.name} here when something it sees calls for one.</p></>
 }
 
 function Overview({ agent }: { agent: Agent }) {

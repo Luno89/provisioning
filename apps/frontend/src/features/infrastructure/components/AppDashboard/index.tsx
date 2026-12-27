@@ -23,7 +23,7 @@ import { ClusterHealth } from '../../../monitoring';
 import { NO_WEB_UI_APP_TYPES } from '../../lib/app-ui';
 import { getVolumeDescription, refusedResizeText, sizesTyped } from '../../lib/app-volumes';
 import { safeHref } from '../../../../shared/lib/safe-href';
-import { unreadOf } from '../../../../shared/lib/unread';
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread';
 import ReadFailed from '../../../../shared/components/ReadFailed';
 import { configInputsOf } from '../../lib/app-config-inputs';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
@@ -88,7 +88,7 @@ export default function AppDashboard({
     Boolean(catalogue.find((c) => c.id === (appType || 'odoo'))?.uiDefaults?.hasDatabase);
   const pinnedBuildOf = (appType: string | undefined) => catalogue.find((c) => c.id === appType)?.uiDefaults?.pinned;
   const tabbyToolFormats = catalogue.find((c) => c.id === 'tabbyapi')?.uiDefaults?.toolFormats ?? [];
-  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread, cachedUnread: tabbyCachedUnread } = useTabbyImageTags(
+  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread, stale: tabbyTagsStale, cachedUnread: tabbyCachedUnread } = useTabbyImageTags(
     currentDeployment?.appType === 'tabbyapi',
   );
 
@@ -258,7 +258,8 @@ export default function AppDashboard({
                   {podsCheckedAt ? <span className="text-[9px] text-slate-600" title="Last time the pod list was refreshed">checked {new Date(podsCheckedAt).toLocaleTimeString()}</span> : null}
                 </div>
                 <div className="space-y-2">
-                   {podsUnread ? <ReadFailed unread={podsUnread} /> : pods.length > 0 ? pods.map((p, i) => (
+                   {podsUnread && <ReadFailed unread={podsUnread} />}
+                   {nothingRead(podsUnread) ? null : pods.length > 0 ? pods.map((p, i) => (
                      <button key={p?.metadata?.name ?? `pod-${i}`} onClick={() => {setSelectedPod(p.metadata?.name ?? null); setKubeLogs(''); setLastLogAt(null);}} className={`w-full text-left p-3 rounded-lg text-xs transition-all border ${selectedPod === p?.metadata?.name ? 'bg-blue-600/20 border-blue-500 text-blue-100' : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
                        <div className="font-bold truncate">{p?.metadata?.name || 'Unknown'}</div>
                        <div className="flex items-center gap-1.5 mt-1 opacity-70"><div className={`w-1.5 h-1.5 rounded-full ${p?.status?.phase === 'Running' ? 'bg-green-500' : 'bg-yellow-500'}`}></div>{p?.status?.phase || 'Pending'}</div>
@@ -273,9 +274,10 @@ export default function AppDashboard({
                     <div><h4 className="text-xl font-bold">Module Marketplace</h4><p className="text-slate-400 text-xs">Manage custom addons for this instance.</p></div>
                     <button disabled={updateAppModules.isPending} onClick={() => updateAppModules.mutate({ id: currentDeployment.id, modules: currentDeployment.modules ?? [] })} className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all">{updateAppModules.isPending ? <Loader2 size={16} className="animate-spin" /> : <><Check size={16} /> Apply Changes</>}</button>
                 </div>
+                {modulesUnread && <ReadFailed unread={modulesUnread} />}
                 {loadingModules ? (
                   <div className="flex-1 flex items-center justify-center"><Loader2 className="animate-spin text-slate-600" size={32} /></div>
-                ) : modulesUnread ? <ReadFailed unread={modulesUnread} /> : (
+                ) : nothingRead(modulesUnread) ? null : (
                   <div className="grid grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar">
                      {availableModules.map((mod) => {
                        const isEnabled = currentDeployment.modules?.includes(mod.id);
@@ -501,6 +503,7 @@ export default function AppDashboard({
                            </select>
                          )}
                          {loadingTabbyImageTags && <p className="text-[11px] text-slate-500 mt-1">Fetching available tags from ghcr.io...</p>}
+                         {tabbyTagsStale && <ReadFailed unread={tabbyTagsStale} className="mt-1" />}
                          {tabbyCachedUnread && <ReadFailed unread={tabbyCachedUnread} className="mt-1" />}
                        </div>
                        <div className="flex items-center gap-3 pt-6">
@@ -1056,7 +1059,8 @@ export default function AppDashboard({
                      {lastLogAt ? `last log ${new Date(lastLogAt).toLocaleTimeString()}` : 'waiting for logs...'}
                    </div>
                  )}
-                 {logUnread ? <ReadFailed unread={logUnread} /> :
+                 {logUnread && <ReadFailed unread={logUnread} />}
+                 {nothingRead(logUnread) ? null :
                  logTab === 'provision' ? <AnsiText text={((initialLogs?.content || '') + socketLogs) || 'Loading flow...'} /> :
                  logTab === 'helm' ? <AnsiText text={helmStatus?.content || 'Fetching Helm...'} /> :
                  logTab === 'diagnostics' ? <AnsiText text={diagnostics?.content || 'Scanning cluster for errors...'} /> :

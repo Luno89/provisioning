@@ -95,12 +95,12 @@ describe('TemporalPanel', () => {
     expect(screen.getByRole('button', { name: 'Everything' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('keeps the workflows it last read and says why reading them again failed', async () => {
+  it('keeps the workflows it last read and says since when it could not refresh them, and why', async () => {
     const { client } = renderPanel([{ workflowId: 'w1', status: 'RUNNING', owner: 'a' }]);
     await screen.findByText('w1');
     vi.mocked(temporalApi.listWorkflows).mockRejectedValue(new Error('Temporal is not reachable'));
     await act(() => client.refetchQueries({ queryKey: temporalApi.temporalKeys.workflows(undefined) }));
-    expect(await screen.findByText('Temporal is not reachable')).toBeDefined();
+    expect(await screen.findByText(/^Koala has not been able to refresh its workflows since .+, so what is shown may be out of date: Temporal is not reachable$/)).toBeDefined();
     expect(screen.getByText('w1')).toBeDefined();
     expect(screen.queryByText('The workflows could not be read')).toBeNull();
   });

@@ -27,7 +27,8 @@ export default function Coverage({ scope }: { scope: CoverageScope }) {
         <h2 className="mb-2 text-sm font-semibold text-slate-300">
           {'tool' in scope ? 'How reliably a model chooses it' : 'How reliably it chooses its tools'}
         </h2>
-        {reliabilityUnread ? <ReadFailed unread={reliabilityUnread} /> : !scenarios.data || !runs.data ? null : turnChecks.length === 0
+        {reliabilityUnread && <ReadFailed unread={reliabilityUnread} />}
+        {!scenarios.data || !runs.data ? null : turnChecks.length === 0
           ? <p className="text-sm text-slate-500">No turn check {'tool' in scope ? 'expects a model to choose it' : 'is of this agent'} yet.</p>
           : reliability
             ? (

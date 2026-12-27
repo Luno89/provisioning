@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '../../api/client'
 import { useDebounce } from '../../shared/lib/use-debounce'
-import { tabbyImageOptions } from './lib/tabby-image-tags'
-import { unreadOf } from '../../shared/lib/unread'
+import { tabbyImageOptions, type TabbyImageTag } from './lib/tabby-image-tags'
+import { nothingRead, unreadOf, type Unread } from '../../shared/lib/unread'
 
 export interface HfModelSize {
   totalBytes: number
@@ -154,7 +154,15 @@ export function useRadFiles(repo: string, enabled: boolean) {
 
 export const TABBY_IMAGE_REPO = 'ghcr.io/theroyallab/tabbyapi';
 
-export function useTabbyImageTags(enabled: boolean) {
+export interface TabbyImageTagsRead {
+  options: TabbyImageTag[]
+  loading: boolean
+  unread?: string | undefined
+  stale?: Unread | undefined
+  cachedUnread?: Unread | undefined
+}
+
+export function useTabbyImageTags(enabled: boolean): TabbyImageTagsRead {
   const tabbyQuery: TagQuery = { pageSize: 100 }
   const remote = useQuery({
     queryKey: modelKeys.tags(TABBY_IMAGE_REPO, tabbyQuery),
@@ -170,13 +178,15 @@ export function useTabbyImageTags(enabled: boolean) {
   })
 
   const options = tabbyImageOptions(remote.data ?? [], local.data ?? [])
+  const tagsUnread = unreadOf({ 'TabbyAPI image tags': remote })
   const cachedUnread = unreadOf({ 'TabbyAPI images on this machine': local })
 
   return {
     options,
     loading: remote.isLoading,
-    ...(remote.isError && remote.data === undefined ? { unread: errorMessage(remote.error) } : {}),
-    ...(cachedUnread ? { cachedUnread } : {}),
+    unread: nothingRead(tagsUnread) ? errorMessage(tagsUnread.error) : undefined,
+    stale: nothingRead(tagsUnread) ? undefined : tagsUnread,
+    cachedUnread,
   }
 }
 

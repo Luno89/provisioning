@@ -1,10 +1,9 @@
 import { useState } from 'react'
 import { acceptProposal, type ScenarioProposal } from '../api'
 import { errorMessage } from '../../../api/client'
-import { unreadOf } from '../../../shared/lib/unread'
-import ReadFailed from '../../../shared/components/ReadFailed'
 import ScenarioEditor from './ScenarioEditor'
-import { panelClass, primaryButton, quietButton, useDecideProposal, useProposals } from '../shared'
+import { primaryButton, quietButton, useDecideProposal, useProposals } from '../shared'
+import WaitingPanel from './WaitingPanel'
 
 function expectations(proposal: ScenarioProposal): string {
   const expect = proposal.scenario.expect
@@ -22,13 +21,9 @@ export default function ProposalsPanel({ agents, procedures, agent }: { agents: 
   const [editing, setEditing] = useState<ScenarioProposal>()
   const waiting = (proposals.data ?? []).filter((proposal) => proposal.status === 'proposed' && (!agent || proposal.scenario.agent === agent))
   const error = accept.error ?? dismiss.error
-  const unread = unreadOf({ 'proposed checks': proposals })
-  if (unread) return <section className={panelClass}><ReadFailed unread={unread} /></section>
-  if (waiting.length === 0) return null
 
   return (
-    <section className={`flex flex-col gap-3 ${panelClass}`}>
-      <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Proposed tests ({waiting.length})</h3>
+    <WaitingPanel title="Proposed tests" what="proposed checks" query={proposals} count={waiting.length}>
       <p className="text-xs text-slate-500">Written from what went wrong — a failure, a judge's diagnosis, or you correcting an agent. Nothing runs until you accept it; then the bench runs it with the rest.</p>
       {error && (
         <p className="text-xs text-rose-300">
@@ -63,6 +58,6 @@ export default function ProposalsPanel({ agents, procedures, agent }: { agents: 
           onSaved={() => setEditing(undefined)}
         />
       )}
-    </section>
+    </WaitingPanel>
   )
 }

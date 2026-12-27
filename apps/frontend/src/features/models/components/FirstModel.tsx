@@ -8,7 +8,7 @@ import { firstModelChoices, firstModelStep } from '../lib/first-model'
 import { formatIntelligence, formatPrice } from '../lib/model-groups'
 import { useLocalAgentDevices } from '../../machines'
 import { machineRows, type MachineRow } from '../../machines'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 const LATER_KEY = 'koala.firstModel.later'
@@ -75,7 +75,7 @@ export function FirstModel() {
   const putOff = () => { chooseLater(); setLater(true) }
   if (later || setting.data?.defaultModelId) return null
   const unread = unreadOf({ models, 'default model': setting, machines: devices })
-  if (unread) {
+  if (nothingRead(unread)) {
     return (
       <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-label="Give Koala a model">
         <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6 space-y-4 text-slate-100">
@@ -95,6 +95,7 @@ export function FirstModel() {
     <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-label="Give Koala a model">
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 space-y-4 text-slate-100">
         <h2 className="text-lg font-bold">Give Koala a model to think with</h2>
+        {unread && <ReadFailed unread={unread} />}
         {step === 'connect' ? (
           <>
             <p className="text-sm text-slate-300">Koala needs a language model before it can do anything. There are three ways to give it one.</p>

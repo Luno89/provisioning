@@ -19,7 +19,7 @@ vi.mock('../../api/grove', async (orig) => ({
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn(), listProjectRuns: vi.fn(async () => []) }))
 vi.mock('../../../releases/api/releases', async (orig) => ({ ...(await orig<typeof releasesApi>()), listReleases: vi.fn() }))
 vi.mock('../../../models/api', async (orig) => ({ ...(await orig<typeof modelsApi>()), listModels: vi.fn(async () => []) }))
-const { machines } = vi.hoisted(() => ({ machines: { read: { data: [] as unknown, isError: false, error: null as unknown, refetch: async (): Promise<unknown> => undefined } } }))
+const { machines } = vi.hoisted(() => ({ machines: { read: { data: [] as unknown, isError: false, error: null as unknown, dataUpdatedAt: 0, refetch: async (): Promise<unknown> => undefined } } }))
 vi.mock('../../../machines/api', async (orig) => ({
   ...(await orig<typeof agentsApi>()),
   useMachineChoiceLabels: (ids: readonly string[]) => {
@@ -65,7 +65,7 @@ const stopTheRun = (strip: HTMLElement): void => {
 
 beforeEach(() => {
   cardsUnreads.length = 0
-  machines.read = { data: [], isError: false, error: null, refetch: async () => undefined }
+  machines.read = { data: [], isError: false, error: null, dataUpdatedAt: 1, refetch: async () => undefined }
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
   vi.mocked(groveApi.listTrees).mockResolvedValue([tree] as never)
   vi.mocked(groveApi.listBranches).mockResolvedValue([{ id: 'b1', title: 'Labels', treeId: 't1' }] as never)
@@ -205,13 +205,21 @@ describe('the strip when the Koala cannot read what it shows', () => {
 
   it('says it could not read the machines an agent was put on rather than naming it by its id, asking only for the machines the tree\'s agents use', async () => {
     const refetch = vi.fn(async () => undefined)
-    machines.read = { data: undefined, isError: true, error: failure, refetch }
+    machines.read = { data: undefined, isError: true, error: failure, dataUpdatedAt: 0, refetch }
     renderStrip()
     const notice = await within(await screen.findByTestId('project-strip')).findByRole('alert')
     expect(notice).toHaveTextContent('Koala could not read its machines: Request failed with status code 500')
     expect(screen.queryByTestId('strip-runs-on')).toBeNull()
     fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
     expect(refetch).toHaveBeenCalled()
+  })
+
+  it('keeps what each agent runs on when the machines could not be refreshed, and says since when', async () => {
+    machines.read = { data: [], isError: true, error: failure, dataUpdatedAt: Date.now(), refetch: vi.fn(async () => undefined) }
+    renderStrip()
+    const strip = await screen.findByTestId('project-strip')
+    expect(await within(strip).findByTestId('strip-runs-on')).toHaveTextContent('Antigravity · Desk')
+    expect(within(strip).getByRole('alert')).toHaveTextContent(/^Koala has not been able to refresh its machines since .+, so what is shown may be out of date: Request failed with status code 500/)
   })
 
   it('opens what waits on the person when whether the tree asks anything could not be read, saying so there', async () => {

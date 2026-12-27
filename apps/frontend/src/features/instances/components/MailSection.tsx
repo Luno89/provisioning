@@ -2,7 +2,7 @@ import { Loader2, RefreshCw } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { MailReportLines } from '../../../shared/components/MailReport'
 import { useCheckMailReputation, useMailReputation } from '../api/mail-reputation'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 const shown = (iso: string) => new Date(iso).toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
@@ -19,7 +19,7 @@ export function MailSection() {
     <section id="mail" className="space-y-3" aria-labelledby="mail-heading">
       <div className="flex flex-wrap items-center gap-3">
         <h2 id="mail-heading" className="text-sm font-semibold">Root's mail</h2>
-        {!unread && (
+        {!nothingRead(unread) && (
           <span className="text-xs text-slate-400">
             {checking ? 'Checking…' : report ? `Checked ${shown(report.check.checkedAt)}${report.check.ip ? ` for ${report.check.ip}` : ''}` : 'Not checked yet'}
           </span>

@@ -4,7 +4,7 @@ import { Loader2 } from 'lucide-react'
 import { clusterKeys, deployApp, deployPayloadOf, deploymentKeys, EMPTY_WIZARD_DATA, listClusters, listDeployments } from '../../infrastructure'
 import { useShellStore } from '../../platform'
 import { errorMessage } from '../../../api/client'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import { useLocalModelSearch, providerKeys, type LocalCandidate } from '../api'
 import { appServing, engineLabel, freeRunName, localRunName, needsVariant, presetForCandidate, unsearchedReads, vendorsOf, type LocalGpuVendor } from '../lib/local-run'
@@ -68,7 +68,7 @@ export function RunModel() {
         <p className="text-[11px] text-slate-400">Pick a machine and a model. Koala picks how to serve it for that machine&apos;s GPU — you only choose the variant when a format needs one.</p>
       </div>
       {clustersUnread && <ReadFailed unread={clustersUnread} />}
-      {clusters.length === 0 && !clustersUnread && (
+      {clusters.length === 0 && !nothingRead(clustersUnread) && (
         <p className="text-[11px] text-amber-300/90">No machine reports a GPU yet. Join a machine under My Machines; once its agent reports a GPU, it appears here.</p>
       )}
       {clusters.length > 0 && (
