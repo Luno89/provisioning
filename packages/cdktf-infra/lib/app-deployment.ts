@@ -2,11 +2,18 @@ import type { Construct } from "constructs";
 import { Deployment, type DeploymentConfig, type DeploymentSpecTemplateSpec } from "../.gen/providers/kubernetes/deployment/index.js";
 import { type VpnConfig, VpnService } from "./vpn-service.js";
 
+const keepsADisk = ({ volume }: DeploymentSpecTemplateSpec): boolean => Array.isArray(volume) && volume.some((one) => one.persistentVolumeClaim !== undefined);
+
 export class AppDeployment extends Deployment {
   constructor(scope: Construct, id: string, config: DeploymentConfig) {
+    const pod = config.spec.template.spec;
     super(scope, id, {
       ...config,
-      spec: { ...config.spec, template: { ...config.spec.template, spec: { ...config.spec.template.spec, automountServiceAccountToken: false } } },
+      spec: {
+        ...(keepsADisk(pod) ? { strategy: { type: "Recreate" } } : {}),
+        ...config.spec,
+        template: { ...config.spec.template, spec: { ...pod, automountServiceAccountToken: false } },
+      },
     });
   }
 }
