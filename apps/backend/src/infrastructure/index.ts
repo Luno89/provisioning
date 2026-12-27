@@ -126,6 +126,6 @@ export {
 } from './lib/sign-in-spec.js';
 export type {
   AccountCommand, AppAccounts, AppApi, AppApiSetUp, BackChannelLogout, AppRoles, AfterReadyApiStep, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
-  LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInKoalaSetsUp,SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
+  LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInKoalaSetsUp, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
 } from './lib/sign-in-spec.js';
 export { SERVING_KINDS, servingOf, type Serving } from './lib/app-serving.js';

@@ -2,6 +2,7 @@ import type { AppApiSetUp } from '../../infrastructure/index.js';
 import type { AppSession } from '../lib/app-session-page.js';
 import { audiobookshelfApi } from './audiobookshelf-api.js';
 import { immichApi } from './immich-api.js';
+import { navidromeApi } from './navidrome-api.js';
 
 export type AppHttp = (path: string, init?: RequestInit) => Promise<Response>;
 
@@ -53,4 +54,5 @@ export const makesAccounts = (adapter: AppAdapter): adapter is AccountAppAdapter
 export const APP_APIS: Readonly<Record<string, AppAdapter>> = {
   audiobookshelf: audiobookshelfApi,
   immich: immichApi,
+  navidrome: navidromeApi,
 };

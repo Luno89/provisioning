@@ -229,8 +229,8 @@ describe('AppSignIn', () => {
 
   it('has every built-in app that reaches its accounts through its own API name one Koala can do each of those things through', () => {
     const reaches = ['endSessions', 'disable', 'admit', 'removeForGood'] as const;
-    const throughApis = Object.entries(BUILT_IN_APP_SIGN_IN).flatMap(([appType, signIn]) => (koalaSetsUp(signIn) && signIn.api ?[{ appType, signIn, api: signIn.api }] : []));
-    expect(throughApis.map((one) => one.appType).sort()).toEqual(['audiobookshelf', 'immich']);
+    const throughApis = Object.entries(BUILT_IN_APP_SIGN_IN).flatMap(([appType, signIn]) => (koalaSetsUp(signIn) && signIn.api ? [{ appType, signIn, api: signIn.api }] : []));
+    expect(throughApis.map((one) => one.appType).sort()).toEqual(['audiobookshelf', 'immich', 'navidrome']);
     for (const { appType, signIn, api } of throughApis) {
       const adapter = APP_APIS[api.adapter];
       expect(adapter, `${appType} names the API "${api.adapter}"`).toBeDefined();

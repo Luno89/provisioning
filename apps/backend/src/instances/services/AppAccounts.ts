@@ -122,7 +122,7 @@ export class AppAccounts {
       const keep = async ({ account, password }: HeldAccount): Promise<void> => {
         await this.change(app, row.personId, (held) => holding(held, { account, password: password && this.deps.passwords.seal(password) }));
       };
-      const session = await adapter.handOver(await at(app.dep, api),this.deps.keyOf(app.dep, adapter), person, role, keep);
+      const session = await adapter.handOver(await at(app.dep, api), this.deps.keyOf(app.dep, adapter), person, role, keep);
       await this.change(app, row.personId, (held) => admitted(held, claimsAt));
       return session;
     } catch (err) {
@@ -240,9 +240,9 @@ export class AppAccounts {
     const { person, known } = await this.personOf(app, row);
     try {
       const { role, api, adapter } = this.inApp(app, as);
-      if (makesAccounts(adapter) ||!adapter.admit) throw new CannotBeDone(`${app.dep.name}'s sign-in says Koala lets people back in through its API, yet Koala has no way to do that there`);
+      if (makesAccounts(adapter) || !adapter.admit) throw new CannotBeDone(`${app.dep.name}'s sign-in says Koala lets people back in through its API, yet Koala has no way to do that there`);
       const apiKey = this.deps.keyOf(app.dep, adapter);
-      return { account: (await adapter.admit(await at(app.dep, api),apiKey, person, known, role)) ?? undefined };
+      return { account: (await adapter.admit(await at(app.dep, api), apiKey, person, known, role)) ?? undefined };
     } catch (err) {
       return { failed: failureOf(err, (why) => `${person.email ?? row.personId} could not be let back into ${app.dep.name}: ${why}`) };
     }

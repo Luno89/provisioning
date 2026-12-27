@@ -214,7 +214,7 @@ export const PLEX_SPEC: AppSpec = {
 
 export const NAVIDROME_SPEC: AppSpec = {
   id: 'navidrome',
-  image: 'deluan/navidrome:latest',
+  image: 'navidrome/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f',
   env: [
     { name: 'ND_DATAFOLDER', value: '/data' },
     { name: 'ND_MUSICFOLDER', value: '/music' },

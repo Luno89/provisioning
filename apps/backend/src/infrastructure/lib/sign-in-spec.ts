@@ -343,6 +343,25 @@ const IMMICH_SIGN_IN: AppSignIn = {
   addressInConfig: false,
 };
 
+const NAVIDROME_SIGN_IN: AppSignIn = {
+  method: 'account',
+  delivery: [
+    {
+      kind: 'env',
+      map: {
+        ND_AUTHREQUESTLIMIT: { value: '100' },
+        ND_UIWELCOMEMESSAGE: { value: `<a href="${EDGE_APP_START_PATH}">Sign in with Koala</a>` },
+      },
+    },
+    { kind: 'api' },
+  ],
+  appRoles: { claim: 'koala_role', normal: 'user', admin: 'admin', values: { user: 'user', admin: 'admin' } },
+  accounts: { endSessions: 'api', disable: 'api', admit: 'at-hand-over', removeForGood: 'api' },
+  api: { adapter: 'navidrome', service: 'navidrome', port: 4533 },
+  note: 'Music apps on a phone cannot sign in to it. Updating a Navidrome older than 0.66 changes its library database for good, and an older version cannot open it afterwards, so copy its data first.',
+  addressInConfig: false,
+};
+
 const NEXTCLOUD_SIGN_IN: AppSignIn = {
   method: 'oidc',
   oidc: {
@@ -400,7 +419,7 @@ export const BUILT_IN_APP_SIGN_IN: Readonly<Record<string, AppSignIn>> = {
   papra: OWN_LOGIN_TODO('Papra'),
   homeassistant: OWN_LOGIN_TODO('Home Assistant'),
   jellyfin: OWN_LOGIN_NO_OIDC('Jellyfin'),
-  navidrome: OWN_LOGIN_NO_OIDC('Navidrome'),
+  navidrome: NAVIDROME_SIGN_IN,
   plex: OWN_LOGIN_NO_OIDC('Plex'),
   hermes: OWN_LOGIN_NO_OIDC('Hermes'),
   vllm: { method: 'edge-only' },

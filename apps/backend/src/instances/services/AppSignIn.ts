@@ -9,7 +9,7 @@ import { deploymentPublicHosts } from '../lib/edge-auth.js';
 import { OIDC_PATH } from '../lib/oidc.js';
 import { AppAccounts, type AppAccountsDeps, type AppApiAt, type AppHeld, type AppRunners, type PersonAdmitted } from './AppAccounts.js';
 import type { AppSession } from '../lib/app-session-page.js';
-import { makesAccounts,type AppAdapter, type AppAdmin, type AppHttp } from './app-apis.js';
+import { makesAccounts, type AppAdapter, type AppAdmin, type AppHttp } from './app-apis.js';
 import type { AppOAuthClients } from './AppOAuthClients.js';
 
 export interface AppSignInDeps {
@@ -87,7 +87,7 @@ export function deploymentSignInHosts(dep: Pick<
   return ordered;
 }
 
-export async function appSignInSpecOf(db: { infrastructure: Pick<Database['infrastructure'], 'getAppSpecs'> },appType: string | undefined): Promise<AppSignInSpec | undefined> {
+export async function appSignInSpecOf(db: { infrastructure: Pick<Database['infrastructure'], 'getAppSpecs'> }, appType: string | undefined): Promise<AppSignInSpec | undefined> {
   if (!appType) return undefined;
   const stored = (await db.infrastructure.getAppSpecs()).find((spec) => spec.id === appType);
   if (stored?.signIn) {
