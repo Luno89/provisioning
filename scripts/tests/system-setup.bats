@@ -13,7 +13,7 @@ setup() {
   printf 'ID=fedora\nVERSION_ID=44\n' > "$OS_RELEASE"
   echo 8192 > "$INOTIFY_LIVE"
   echo "someone wheel docker ${KVM_GROUP}" > "$GROUPS_OF_SOMEONE"
-  printf '%s\n' curl node docker systemctl firewall-cmd qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh > "$HERE_TOOLS"
+  printf '%s\n' curl unzip lsof node docker systemctl firewall-cmd qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh > "$HERE_TOOLS"
   found() { grep -qx "$1" "$HERE_TOOLS"; }
   id() {
     case "$1" in
@@ -42,6 +42,8 @@ without() {
   local tool
   for tool in "$@"; do grep -vx "$tool" "$HERE_TOOLS" > "$HERE_TOOLS.next" || true; mv "$HERE_TOOLS.next" "$HERE_TOOLS"; done
 }
+
+bash_strict() ( set -euo pipefail; "$@" )
 
 planned() { printf '%s\n' "$output" | sed -n 's/^    sudo //p'; }
 
@@ -135,6 +137,52 @@ ran() { sed -n 's/^-- //p' "$SUDO_CALLS" | sed 's/ *$//'; }
   assert_line --index 0 'env DEBIAN_FRONTEND=noninteractive apt-get update -qq'
   assert_line --index 1 'env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates'
   [ "${#lines[@]}" = 2 ]
+}
+
+@test "a fresh Debian or Ubuntu computer gets unzip, which unpacks Terraform and rclone, and lsof, which finds a dev server left running, from apt" {
+  printf 'ID=ubuntu\nID_LIKE=debian\nVERSION_ID=24.04\nVERSION_CODENAME=noble\n' > "$OS_RELEASE"
+  without unzip lsof
+  run system_set_up
+  assert_success
+  assert_output --partial 'unzip and lsof, which setup and the dev stack run'
+  run ran
+  assert_line --index 0 'env DEBIAN_FRONTEND=noninteractive apt-get update -qq'
+  assert_line --index 1 'env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends unzip lsof'
+  [ "${#lines[@]}" = 2 ]
+}
+
+@test "a Fedora or RedHat-family computer missing only lsof gets only lsof, from dnf" {
+  without lsof
+  run system_set_up
+  assert_success
+  [ "$(ran)" = 'dnf -y -q --setopt=install_weak_deps=False install lsof' ]
+}
+
+@test "a computer of another family without unzip is refused, naming it, before anything runs as root" {
+  printf 'ID=arch\n' > "$OS_RELEASE"
+  without unzip
+  run system_set_up
+  assert_failure
+  assert_output --partial 'Install unzip on arch yourself'
+  [ ! -e "$SUDO_CALLS" ]
+}
+
+@test "letting go of sudo goes on when what kept it had already ended" {
+  set -e
+  true &
+  SUDO_KEEPER=$!
+  wait "$SUDO_KEEPER"
+  sudo_kept_no_longer
+  [ -z "$SUDO_KEEPER" ]
+}
+
+@test "a command that fails as root is named with why even when what kept sudo had already ended" {
+  without qemu-img
+  sudo_asked() { true & SUDO_KEEPER=$!; wait "$SUDO_KEEPER"; }
+  sudo() { return 1; }
+  run bash_strict system_set_up
+  assert_failure
+  assert_output --partial 'failed, so this did not finish: QEMU, xorriso and ssh for the VM suites (qemu-img missing)'
 }
 
 @test "a RedHat-family computer without curl gets it from dnf" {
