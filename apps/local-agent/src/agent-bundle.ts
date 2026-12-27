@@ -21,8 +21,9 @@ export const placeOf = (dir: string): BundlePlace => ({ dir, next: `${dir}.next`
 export function ownBundle(dir: string): string | undefined {
   try {
     return bundleIn(readFileSync(path.join(dir, BUNDLE_FILE), 'utf8'));
-  } catch {
-    return undefined;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
   }
 }
 
@@ -30,8 +31,9 @@ export function ownVersion(dir: string): string | undefined {
   try {
     const version = (JSON.parse(readFileSync(path.join(dir, 'package.json'), 'utf8')) as { version?: unknown }).version;
     return typeof version === 'string' ? version : undefined;
-  } catch {
-    return undefined;
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw err;
   }
 }
 
@@ -94,7 +96,7 @@ export async function prepareBundle(options: PrepareOptions): Promise<void> {
     }
     try {
       await run('tar', ['-xzf', tarball, '-C', place.next], place.next);
-      await run(options.npm ?? 'npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], place.next);
+      await run(options.npm ?? 'npm', ['ci', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline', '--loglevel=error'], place.next);
       await writeFile(path.join(place.next, BUNDLE_FILE), `${bundle}\n`);
       const said = await run(options.node, [path.join(place.next, 'agent.mjs'), 'version'], place.next);
       const started = versionSaid(said);
@@ -108,14 +110,15 @@ export async function prepareBundle(options: PrepareOptions): Promise<void> {
 
 export function versionSaid(said: string): { bundle?: string; version?: string } | undefined {
   const line = said.trim().split('\n').pop();
+  if (line === undefined || line === '') return undefined;
   try {
-    const parsed = JSON.parse(line ?? '') as { bundle?: unknown; version?: unknown };
+    const parsed = JSON.parse(line) as { bundle?: unknown; version?: unknown };
     return {
       ...(typeof parsed.bundle === 'string' ? { bundle: parsed.bundle } : {}),
       ...(typeof parsed.version === 'string' ? { version: parsed.version } : {}),
     };
-  } catch {
-    return undefined;
+  } catch (err) {
+    throw new Error(`the agent said something that is not its version (${(err as Error).message}): ${line.slice(0, 200)}`);
   }
 }
 

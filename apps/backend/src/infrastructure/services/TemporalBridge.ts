@@ -14,7 +14,6 @@ import { deployRequestFrom, missingNamespaceReason, namespacesByName, namespaceO
 import { healthFromProbe } from '../lib/service-health.js'
 import { FOLLOWED_DEPLOYMENT_STATUSES, FOLLOWED_RUN_STATUSES, followedAction, followedWhat, namesWorkflow, type FollowedAction, type FollowedRecord } from '../lib/followed-work.js'
 import { tellDeploymentChanged } from './deployment-told.js'
-import { fileURLToPath } from 'url';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common'
 import { isGrpcServiceError, WorkflowNotFoundError, type Client, type WorkflowExecutionInfo } from '@temporalio/client'
 import type { temporal } from '@temporalio/proto'
@@ -22,9 +21,6 @@ import { ignore } from '@koala/engine-core/failures'
 import { at, isOff, listAt, textAt, type MemoryIndexReach, type Off } from '../../platform/index.js'
 import { DeployRequestProblem, deployRequestOf } from '../lib/deploy-request.js'
 import { AdoptPlanWorkflow } from '../../workflows/AdoptPlanWorkflow.js'
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 import { DEFAULT_ENGINE_TASK_QUEUE, type GroveRunResult } from '../../engine-host/temporal/contracts.js'
 
 export type GroveRunStatus =

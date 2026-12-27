@@ -10,7 +10,7 @@ import { machineChoice } from '@koala/agent-engine/procedure';
 import type { ServedWindows } from './served-windows.js';
 import { ignore } from '@koala/engine-core/failures';
 
-export const NO_MODELS = 'No models available. Deploy a vLLM, TabbyAPI or Radiance app, or register an OpenAI-compatible endpoint.';
+export const NO_MODELS = 'No models available. Run a model on one of your machines, or register an OpenAI-compatible endpoint.';
 
 export interface AppRecords {
   getAll(userId: string): Promise<DeploymentMetadata[]>;

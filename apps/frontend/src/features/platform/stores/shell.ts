@@ -64,6 +64,8 @@ interface ShellState {
 export interface AppDeployPreset {
   appType: string
   name?: string
+  /** Wizard fields preset from a "run a model" choice (model, GPU vendor/count, …). */
+  [key: string]: unknown
 }
 
 let lastRoute: Route | undefined = parseHash(window.location.hash)

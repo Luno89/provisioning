@@ -1,7 +1,4 @@
 #!/usr/bin/env node
-import { dirname } from 'path';
-import { fileURLToPath } from 'url';
-
 import { DeployAppActivity, type DeployAppArgs } from './activities/DeployAppActivity.js';
 import { CheckWorkloadActivity, type CheckWorkloadArgs } from './activities/CheckWorkloadActivity.js';
 import { DestroyAppActivity, type DestroyAppArgs } from './activities/DestroyAppActivity.js';
@@ -36,8 +33,6 @@ import { connectedWorker, runAsProgram } from './worker-program.js';
 import { createFrozenWorkActivities, temporalProjectWork } from './activities/DeleteProjectActivities.js';
 import { KoalaPods, WorkerRestart } from './infrastructure/index.js';
 import { getTemporalClient } from './platform/index.js';
-
-const __dirname = dirname(fileURLToPath(import.meta.url));
 
 const logger = createWorkerLogger('cluster-worker');
 
@@ -86,6 +81,7 @@ export async function startClusterWorker(settings: ClusterWorkerSettings) {
     infisical: new InfisicalService(dataKey, settings.infisical, settings.dataDir, dependencies),
     database: { mongo: settings.mongo, dataKey },
     machineMetricsUrl: settings.machineMetricsUrl,
+    edgeFrom: settings.edgeFrom,
   };
 
   reportHuggingFaceTo(dependencies);

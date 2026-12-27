@@ -11,11 +11,20 @@ import { scratch } from '../../testing/scratch.js';
 import { testK3sPlace } from '../../testing/k3s.js';
 import { IMAGE_CACHES, imageCacheContainer } from './image-caches.js';
 import { K3S_OWN_NAMESPACES } from './k3s.js';
-import { k3s, k3sContainerPid, k3sKubeconfig, k3sKubectl, type K3sPlace } from '../../testing/k3s-container.js';
+import { k3s, K3S_IN_RAM, k3sContainerPid, k3sKubeconfig, k3sKubectl, type K3sPlace } from '../../testing/k3s-container.js';
 
 const commands = localCommands(process.env);
 const ctx: WorldContext = { commands };
 const { started, folder } = scratch('koala-k3s-', ctx);
+const quiet = { line: () => undefined };
+
+const mountsIn = async (name: string): Promise<Map<string, { type: string; options: string[] }>> => {
+  const said = (await commands.run({ command: 'docker', args: ['exec', name, 'cat', '/proc/mounts'] }, quiet)).stdout;
+  return new Map(said.split('\n').map((line) => line.split(' ')).flatMap(([, at, type, options]) => (at && type && options ? [[at, { type, options: options.split(',') }] as const] : [])));
+};
+
+const volumesOf = async (name: string): Promise<string[]> =>
+  (await commands.run({ command: 'docker', args: ['inspect', '-f', '{{range .Mounts}}{{if eq .Type "volume"}}{{.Name}} {{end}}{{end}}', name] }, quiet)).stdout.split(' ').map((one) => one.trim()).filter(Boolean);
 
 const kubectl = (place: K3sPlace, args: readonly string[]): Promise<string> => k3sKubectl(place, commands)(args);
 
@@ -82,6 +91,20 @@ describe('k3s run in a container for a test layer, by the step root\'s k3s is ch
     await runSteps([step], ctx, memoryReporter());
     expect((await kubectl(place, ['get', 'deployments', '-n', 'kube-system', '-o', 'jsonpath={range .items[*]}{.metadata.name}={.status.conditions[?(@.type=="Available")].status} {end}'])).trim().split(' ').sort()).toEqual(['coredns=True', 'local-path-provisioner=True']);
     expect((await kubectl(place, ['get', 'serviceaccount', 'default', '-n', 'default', '-o', 'name'])).trim()).toBe('serviceaccount/default');
+  });
+
+  it('keeps everything k3s writes in RAM, each of its folders on tmpfs of the size it names, so Docker makes no volume for it and none is left once it is removed', async () => {
+    const { place, step } = await stepFor();
+    await runSteps([step], ctx, memoryReporter());
+    const mounts = await mountsIn(place.name);
+    expect(K3S_IN_RAM.map(({ path }) => path).sort()).toEqual(['/var/lib/cni', '/var/lib/kubelet', '/var/lib/rancher/k3s', '/var/log']);
+    for (const { path, bytes } of K3S_IN_RAM) {
+      expect(mounts.get(path)?.type, path).toBe('tmpfs');
+      expect(mounts.get(path)?.options, path).toContain(`size=${bytes / 1024}k`);
+    }
+    expect(await volumesOf(place.name)).toEqual([]);
+    await removeSteps([step], ctx, memoryReporter());
+    expect(await stateOf(place.name)).toBeUndefined();
   });
 
   it('pulls through the image caches this computer keeps, and keeps them running when it is removed, for the next run', async () => {

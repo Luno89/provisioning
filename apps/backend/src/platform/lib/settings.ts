@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import { roleRuns } from './work-places.js';
 import type { TelemetryPlace } from './telemetry.js';
 import { pemOf, roleFromEnv, roleNamed, type PlatformRole, type RoleConfig } from './platform-role.js';
@@ -227,6 +228,7 @@ export interface ClusterWorkerSettings extends CommonSettings, WorkerHealth {
   infisical: InfisicalSettings;
   terraform: TerraformStateKind;
   machineMetricsUrl: { url: string; tokenUrl: string; resource: string } | Off;
+  edgeFrom: string | Off;
   podNamespace: string;
   crawl4aiToken: string;
   qdrantApiKey: string;
@@ -668,6 +670,8 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
   const terraform = terraformFrom(read);
   const registryPullHost = hostPortSetting(read, 'REGISTRY_PULL_HOST', 'it is where the cluster pulls the images Koala builds; the instance chart sets it');
   const metricsUrl = settingIn(read.env, 'MACHINE_METRICS_URL');
+  const meshAddress = settingIn(read.env, 'MESH_ADDRESS');
+  if (meshAddress !== undefined && isIP(meshAddress) === 0) read.problems.push(`MESH_ADDRESS is ${meshAddress}, which is no IP address; the instance chart sets it from mesh.address`);
   const podNamespace = platformNamespaceFrom(read);
   const crawl4aiToken = crawl4aiTokenFrom(read);
   const qdrantApiKey = qdrantApiKeyFrom(read);
@@ -695,6 +699,7 @@ export function clusterWorkerSettingsFrom(env: Env): ClusterWorkerSettings {
     machineMetricsUrl: metricsUrl
       ? { url: read.take(() => wholeUrl('MACHINE_METRICS_URL', metricsUrl)) ?? metricsUrl, tokenUrl: rootTokenUrlOf(instance.rootUrl), resource: runResourceOf(instance.id) }
       : { off: 'MACHINE_METRICS_URL is not set (the instance chart sets it from mesh.address and backend.nodePort), so an app on another machine gets no monitoring and is not deployed' },
+    edgeFrom: meshAddress ?? { off: 'MESH_ADDRESS is not set (the instance chart sets it from mesh.address), so another machine\'s Traefik cannot be told this Koala\'s edge reaches it from there, and no app goes on another machine' },
   });
 }
 

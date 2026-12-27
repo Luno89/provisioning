@@ -1,13 +1,13 @@
-import { copyFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { nodeProcesses, nodeStreams } from '../platform/index.js';
 import { emptiedEachTime } from '../platform/lib/test-database.js';
-import { ClusterAccess, InfrastructureService, openedRecord, terraformPlacesFor, type ProvisionPieceInput } from '../infrastructure/index.js';
+import { ClusterAccess, openedRecord, type ProvisionPieceInput } from '../infrastructure/index.js';
 import { privateCluster, type PrivateCluster } from '../infrastructure/testing/private-cluster.js';
 import { KUBE_TOOLS } from '@koala/provision';
-import { testDataDir } from '../platform/testing/data-dir.js';
+import { ownClusterSteps } from './testing/own-cluster-steps.js';
 import { CannotRollOut } from './watched-apply.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { ProvisionPieceActivity, recordedLines, type ProvisionPlace } from './ProvisionPieceActivity.js';
@@ -17,25 +17,12 @@ const ALL_BUT_JOBS = ['', 'apps', 'networking.k8s.io', 'rbac.authorization.k8s.i
 const fresh = await emptiedEachTime();
 
 let k3s: PrivateCluster;
-let steps: Pick<ClusterSteps, 'access' | 'infra' | 'database' | 'machineMetricsUrl'>;
+let steps: Pick<ClusterSteps, 'access' | 'infra' | 'database' | 'machineMetricsUrl' | 'edgeFrom'>;
 let place: ProvisionPlace;
 
 beforeAll(async () => {
   k3s = await privateCluster(import.meta.filename);
-  const access = new ClusterAccess({
-    here: { koalaMachineId: 'desk', root: false },
-    folder: mkdtempSync(join(tmpdir(), 'koala-provision-piece-')),
-    processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: k3s.account,
-  });
-  const dataDir = testDataDir();
-  mkdirSync(dataDir, { recursive: true });
-  place = { koalaNamespace: 'nowrinkles', pool: false, dataDir, crawl4aiToken: 'crawlToken40', qdrantApiKey: 'qdrantKey40' };
-  steps = {
-    access,
-    infra: new InfrastructureService(terraformPlacesFor({ kind: 'local' }, dataDir)),
-    database: { mongo: { uri: 'mongodb://unused', dbName: 'unused' }, dataKey: 'unused' },
-    machineMetricsUrl: { off: 'this test sets up no other machine' },
-  };
+  ({ steps, place } = ownClusterSteps(k3s.account, 'koala-provision-piece-'));
 });
 
 afterAll(async () => { await k3s?.stop(); });

@@ -7,6 +7,8 @@ import { errorMessage } from '../../../api/client'
 import { openRouterNoticeFrom, withoutOpenRouterNotice } from '../lib/openrouter-notice'
 import { connectRequest, shownFields, type ProviderForm } from '../lib/provider-form'
 import { DefaultModelPicker } from './DefaultModelPicker'
+import { DownloadedOnMachines, OnYourMachines } from './LocalModels'
+import { RunModel } from './RunModel'
 import { providerKeys } from '../api'
 import { safeHref } from '../../../shared/lib/safe-href'
 import { unreadOf } from '../../../shared/lib/unread'
@@ -136,12 +138,18 @@ export default function ModelsView() {
   return (
     <div className="max-w-4xl space-y-8">
       <p className="max-w-2xl text-sm text-slate-400">
-        The models your agents can run on: the ones your own servers serve (a TabbyAPI or vLLM app you deploy shows up by itself), and any provider you connect below.
+        The models your agents can run on: what is running on your own machines, and any provider you connect below.
       </p>
 
       <section className="rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)]/40 p-4">
         <DefaultModelPicker />
       </section>
+
+      <RunModel />
+
+      <OnYourMachines />
+
+      <DownloadedOnMachines />
 
       <section className="space-y-2" id="model-providers">
         <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Providers</h3>

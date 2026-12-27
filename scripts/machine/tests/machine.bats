@@ -139,7 +139,7 @@ tarball_of() {
   assert_success
   run cat "$AGENT_DIR/agent.mjs" "$AGENT_DIR/bundle.sha256" "$BATS_TEST_TMPDIR/npm"
   assert_output "the agent${AGENT_SHA256}
-npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error in machine.next"
+npm ci --omit=dev --ignore-scripts --no-audit --no-fund --prefer-offline --loglevel=error in machine.next"
 }
 
 @test "a machine agent whose packages do not install is refused, and the installed one stays" {

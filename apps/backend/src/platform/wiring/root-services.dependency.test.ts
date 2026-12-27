@@ -181,6 +181,25 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
     expect((await fetch(`${services.headscale.url}/health`)).status).toBe(200);
   });
 
+  it('Headscale starts and passes its health check with no internet access', async () => {
+    const { services, override } = await world();
+    const offline = override('headscale-offline', 'services:\n  headscale:\n    network_mode: none\n    ports: !reset []\n');
+    const compose = { program: services.program, files: [...services.headscale.files, offline], project: services.project! };
+    await commands.run(composeCommand(compose, ['up', '-d']), quiet);
+    const id = (await commands.run(composeCommand(compose, ['ps', '-q', 'headscale']), quiet)).stdout.trim();
+    const healthy = await untilFound('offline Headscale to pass its health check', async () => {
+      const check = await commands.run({ command: 'docker', args: ['exec', id, 'headscale', 'health'], accept: [0, 1] }, quiet);
+      return check.code === 0 ? true : waiting(check.stdout.trim() || 'headscale health not ready');
+    }, async () => {
+      const status = (await commands.run({ command: 'docker', args: ['inspect', '-f', '{{.State.Status}}', id] }, quiet)).stdout.trim();
+      if (status !== 'exited' && status !== 'dead') return undefined;
+      const tail: string[] = [];
+      await commands.run({ command: 'docker', args: ['logs', '--tail', '20', id] }, { line: (line) => { tail.push(line); } });
+      return `offline Headscale exited: ${tail.join(' | ')}`;
+    });
+    expect(healthy).toBe(true);
+  });
+
   it('Mailpit starts, and mail root sends to its SMTP port is listed on its API, as dev\'s root sends its mail', async () => {
     const { services } = await world();
     expect(await provisioned(services, ['mailpit'])).toEqual(['mailpit done']);

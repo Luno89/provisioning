@@ -9,6 +9,7 @@ import { ClusterHealth } from '../../monitoring'
 import { Section } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
 import { GpuPanel } from './GpuPanel'
+import { ClusterModels } from './ClusterModels'
 import { QuietButton, WorkloadBadge } from './Parts'
 import { GROUPS, aboutLink, bytes, useClusterContents, useInfrastructure } from '../shared'
 
@@ -176,6 +177,7 @@ export function ClusterPage({ clusterId }: { clusterId: string }) {
       {contents.data && (
         <>
           <Workloads contents={contents.data} />
+          {cluster?.machineId && <ClusterModels machineId={cluster.machineId} />}
           <PlatformServices contents={contents.data} />
           <Nodes contents={contents.data} />
           {can('see-everything', contents.data) && <GpuPanel clusterId={clusterId} />}

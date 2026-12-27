@@ -4,11 +4,6 @@
       "count": 2
     }
   },
-  "src/agent-bundle.ts": {
-    "no-restricted-syntax": {
-      "count": 3
-    }
-  },
   "src/agent-program.integration.test.ts": {
     "polling/no-polling": {
       "count": 5

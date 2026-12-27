@@ -20,4 +20,6 @@ export { SIDEBAR_PAGES, ShellContextInstance, useShellContext } from './hooks/sh
 export type { ShellContext } from './hooks/shell-context'
 export { useRunning } from './hooks/useRunning'
 export { refusedSaid, waitingSaid } from './lib/app-ask'
+export { deployPayloadOf } from './lib/deploy-payload'
+export { EMPTY_WIZARD_DATA } from './lib/wizard-defaults'
 export type { AskRefused, DependencyWait } from './types/deployment'
