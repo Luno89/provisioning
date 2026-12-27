@@ -139,7 +139,6 @@ export class JellyfinNativeApp extends Construct {
       namespace: ns,
       serviceName: "jellyfin",
       servicePort: 8096,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

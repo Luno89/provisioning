@@ -10,7 +10,7 @@ import { readBindingCredentials, sanitiseNamespaceName, syncProjectSecrets } fro
 import { createDatabase, failureOf, type AppSettings } from '../platform/index.js';
 
 import { edgeFromOf, monitoringMissing } from './cluster-monitoring.js';
-import { applyWatched } from './watched-apply.js';
+import { applyApp } from './apply-app.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, placedOnPool } from '../infrastructure/index.js';
@@ -82,7 +82,6 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
 
   const DEFAULT_APP_REPOS: Record<string, { repo: string; tag: string }> = {
     wordpress: { repo: 'library/wordpress', tag: 'latest' },
-    nextcloud: { repo: 'library/nextcloud', tag: 'latest' },
     vllm: { repo: 'vllm/vllm-openai', tag: 'latest' },
     openwebui: { repo: 'ghcr.io/open-webui/open-webui', tag: 'main' },
     hermes: { repo: 'nousresearch/hermes-agent', tag: 'latest' },
@@ -273,7 +272,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
   });
 
   await monitoredFirst(args, reach, steps, logFile);
-  await applyWatched(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespaces: [namespace], signal });
+  await applyApp(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespace, signal });
 
   if (args.appType === 'gitapp') {
     const { gitea } = steps;

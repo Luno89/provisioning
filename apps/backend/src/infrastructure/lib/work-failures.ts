@@ -19,7 +19,8 @@ export const KEPT_FOR_MS = 30 * 86_400_000;
 export const FAILURE_SHOWN_ON_RECORD: readonly string[] = ['executeDeployAppWorkflow'];
 
 export const runFailureId = (runId: string): string => `run:${runId}`;
-export const workflowFailureId = (workflowId: string, temporalRunId: string): string => `workflow:${workflowId}:${temporalRunId}`;
+export const addressFailureId = (deploymentId: string, putOnBy: string): string => `address:${deploymentId}:${putOnBy}`;
+export const workflowFailureId =(workflowId: string, temporalRunId: string): string => `workflow:${workflowId}:${temporalRunId}`;
 
 export function describeFailure(
   workflow: RunningWorkflow,

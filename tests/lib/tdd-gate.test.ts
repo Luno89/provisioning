@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { commitVerdict, editVerdict, importersOf, importsOf, kindOf, reExportsOnly, runnable, runnersOf, runsFrom, siblingTests, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
+import { commitVerdict, editVerdict, importersOf, importsOf, kindOf, reExportsOnly, runnable, runnersOf, runsFrom, siblingTests, startsClusters, vitestOf, type CommitFacts, type GateState } from './tdd-gate.js';
 
 const HEAD = 'abc123';
 
@@ -49,6 +49,24 @@ describe('editing source before a test has been seen failing', () => {
   it('does not count red seen before the last commit', () => {
     const verdict = editVerdict({ head: 'older', red: { tests: ['a.test.ts'], at: 't' } }, HEAD, [], undefined);
     expect(verdict.allow).toBe(false);
+  });
+});
+
+describe('editing source when a changed test needs a cluster', () => {
+  const none = undefined;
+
+  it('knows the tests whose layer starts clusters from those that run in a process', () => {
+    expect(['a.dependency.test.ts', 'a.container.test.ts', 'a.integration.test.ts', 'a.real-minio.test.ts'].filter(startsClusters)).toHaveLength(4);
+    expect(['a.test.ts', 'a.component.test.ts', 'a.contract.test.tsx', 'scripts/tests/a.bats'].filter(startsClusters)).toEqual([]);
+  });
+
+  it('lets the edit through on a cluster test it did not run, and keeps that it was not seen failing', () => {
+    expect(editVerdict(none, 'abc', ['x.integration.test.ts'], undefined, ['x.integration.test.ts'])).toEqual({ allow: true, red: { tests: ['x.integration.test.ts'], unseen: ['x.integration.test.ts'] } });
+    expect(editVerdict(none, 'abc', ['x.test.ts', 'x.container.test.ts'], { passed: true, output: '' }, ['x.container.test.ts'])).toEqual({ allow: true, red: { tests: ['x.test.ts', 'x.container.test.ts'], unseen: ['x.container.test.ts'] } });
+  });
+
+  it('says nothing went unseen once a quick test failed', () => {
+    expect(editVerdict(none, 'abc', ['x.test.ts', 'x.container.test.ts'], { passed: false, output: 'FAIL' }, ['x.container.test.ts'])).toEqual({ allow: true, red: { tests: ['x.test.ts', 'x.container.test.ts'] } });
   });
 });
 

@@ -39,6 +39,7 @@ import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from '.
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
 import { RunTokens } from './engine/index.js';
 import { wireSockets } from './machines/wiring/sockets.js';
+import { ignore } from '@koala/engine-core/failures';
 import { workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
 import { koalaRolloutWaitFor, wireProvisioning, wireSetupAgain } from './infrastructure/wiring/provisioning.js';
 import { wireActions } from './engine/wiring/actions.js';
@@ -54,7 +55,7 @@ import { createToolCallParsers } from './models/wiring/model-wiring.js';
 
 import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
-  AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
+  AppExposureService, PLACED_AT_NEXT_START, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
   reportHuggingFaceTo, execInAppPods, appServiceHttp, namespaceOf, type AppApi,
 } from './infrastructure/index.js';
@@ -208,6 +209,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     authBackend: `127.0.0.1:${port}`,
     signIn: () => appSignIn,
     onSignInChanged: signInFollowing.changed,
+    onNotPlaced: (dep, why) => workFailures.appNotPlaced(dep, why),
   });
   const clusterProxyService = sharedClusterProxy(clusterAccess);
   const telemetrySink = collectorSink({
@@ -283,6 +285,9 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     memoryKeeper, concluded, runningRecords, bench, agentsHolder, workspaceDependencies,
   } = engine;
   temporalBridge.onModelServed = engine.modelsChanged;
+  temporalBridge.onAppApplied = (id) => {
+    void appExposureService.placeAgain(id).catch(ignore(PLACED_AT_NEXT_START));
+  };
   temporalBridge.onRemoveAppModel = appModelRemover({ db, clusters: clusterService, koalaMachineId: settings.clusters.here.koalaMachineId, machines: machineService });
   const workFailures = workFailuresFor({ db, temporalBridge, metrics, records: runningRecords });
 

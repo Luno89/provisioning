@@ -1,11 +1,11 @@
 import { succeeded } from '@koala/engine-core/processes';
 import { hostContainers } from './dead-states.js';
-import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildAppImage } from './app-image.js';
 import { changedNow, codeCommitOf, pushedGates, readRecord, runRounds, writeRecord } from './gate-runs.js';
 import { checkedThrough, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, stillToRun, vmSuiteRefusal, type GateStep, type StepPassed } from './gates.js';
+import { memoryNow } from './memory.js';
 import { here } from './processes.js';
 import { STOPS } from './suite-contract.js';
 import { runs } from './running-logs.js';
@@ -22,12 +22,6 @@ export const VM_SUITES: readonly VmSuite[] = VM_SCRIPTS.map((script) => {
   if (step?.memoryMB === undefined) throw new Error(`${script} is not a release step with its memory`);
   return { script, memoryMB: step.memoryMB };
 });
-
-export function availableMemoryMB(meminfo = readFileSync('/proc/meminfo', 'utf8')): number {
-  const kb = /MemAvailable:\s+(\d+) kB/.exec(meminfo)?.[1];
-  if (!kb) throw new Error('/proc/meminfo has no MemAvailable');
-  return Math.floor(Number(kb) / 1024);
-}
 
 export function vmStepsToRun(selected: readonly GateStep[], already: readonly StepPassed[], fresh: boolean): GateStep[] {
   return fresh ? [...selected] : stillToRun(selected, already);
@@ -64,7 +58,7 @@ async function main(): Promise<void> {
   await hostContainers.tag(image, 'nowrinkles/app:dev');
   console.log(`  ${image} is nowrinkles/app:dev`);
 
-  const available = availableMemoryMB();
+  const available = memoryNow().availableMB;
   const rounds = roundsOf(roundEntriesOf(steps), available);
   console.log(`${available} MB available: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
 

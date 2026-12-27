@@ -118,6 +118,7 @@ describe('AppSignIn', () => {
     expect(first?.bundle.secretData.KOALA_APP_URL).toBe('https://shop.bo.koala.app');
     expect(first?.bundle.secretData.KOALA_OIDC_REDIRECT_URI).toBe('https://shop.bo.koala.app/auth_oauth/signin');
     expect(first?.bundle.afterReady).toHaveLength(1);
+    expect(first?.bundle.secretData).not.toHaveProperty('KOALA_APP_HOSTS');
 
     const second = made(await service.ensure('dep-1'));
     expect(second?.created).toBe(false);
@@ -161,6 +162,16 @@ describe('AppSignIn', () => {
     expect(moved).toMatchObject({ synced: true, needsConfigSync: true, ensured: { created: false } });
     expect(clients.updateHosts).toHaveBeenCalledWith('app-sso-1', ['https://shop.bo.koala.app', 'https://shop-bo.koala.app', 'http://shop.localhost:8080'], {});
     expect(await service.syncHosts('minio')).toEqual({ synced: false, needsConfigSync: false });
+  });
+
+  it('hands a Nextcloud every address it is reached at now, the main one first, and no longer one it lost', async () => {
+    const { db, service } = await setupSignIn([dep({ appType: 'nextcloud' })]);
+    expect(made(await service.ensure('dep-1')).bundle.secretData).toMatchObject({
+      KOALA_APP_URL: 'https://shop.bo.koala.app',
+      KOALA_APP_HOSTS: 'https://shop.bo.koala.app https://shop-bo.koala.app http://shop.localhost:8080',
+    });
+    await db.infrastructure.saveDeploymentInfo({ id: 'dep-1', isExposedPublicly: false });
+    expect(made(await service.ensure('dep-1')).bundle.secretData).toMatchObject({ KOALA_APP_URL: 'http://shop.localhost:8080', KOALA_APP_HOSTS: 'http://shop.localhost:8080' });
   });
 
   it('shows on the app\'s page that sign-in waits for an address when the app lost its last one', async () => {

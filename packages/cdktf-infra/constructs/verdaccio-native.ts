@@ -140,7 +140,6 @@ export class VerdaccioNativeApp extends Construct {
       namespace: ns,
       serviceName: "verdaccio",
       servicePort: 4873,
-      hostname: `${namespaceName}.apps.local`,
       path: "/-/ping",
     });
   }

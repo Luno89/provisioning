@@ -7,7 +7,7 @@ import type { PipelineRun } from '../PipelineRunRow'
 import type { EngineTask } from '../../../engine/api/engine'
 
 const leaf = (id: string, over: Partial<Leaf> = {}): Leaf => ({ id, branchId: 'b1', title: `story ${id}`, status: 'pending', updatedAt: 't', ...over })
-const release = (over: Partial<OdooRelease>): OdooRelease => ({ id: 'r', projectId: 'p', pipelineRunId: 'run', commit: 'c0ffee1234', image: 'i', state: 'live', host: 'h', startedAt: '2026-10-09T10:00:00Z', updatedAt: '2026-10-09T10:05:00Z', ...over })
+const release = (over: Partial<OdooRelease>): OdooRelease => ({ id: 'r', projectId: 'p', pipelineRunId: 'run', commit: 'c0ffee1234', image: 'i', state: 'live', startedAt: '2026-10-09T10:00:00Z', updatedAt: '2026-10-09T10:05:00Z', ...over })
 const run = (over: Partial<PipelineRun>): PipelineRun => ({ id: 'run', projectId: 'p', commitSha: 'abc12345', ref: 'main', status: 'succeeded', startedAt: '2026-10-09T09:00:00Z', ...over })
 const task = (id: string, status: EngineTask['status']): EngineTask => ({ id, title: id, doneMeans: '', status, dependsOn: [], ready: true, waitingOn: [] })
 

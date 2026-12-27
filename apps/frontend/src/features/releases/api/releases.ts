@@ -50,8 +50,6 @@ export interface OdooRelease {
   image: string
   slot?: 'a' | 'b'
   state: ReleaseState
-  host: string
-  previewHost?: string
   reason?: string
   e2e?: ReleaseE2E
   testsFrom?: string

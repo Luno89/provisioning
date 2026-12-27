@@ -6,8 +6,7 @@ import { AppDeployment } from "../lib/app-deployment.js";
 import { Service } from "../.gen/providers/kubernetes/service/index.js";
 import { Secret } from "../.gen/providers/kubernetes/secret/index.js";
 import { type VpnConfig, VpnService } from "../lib/vpn-service.js";
-import { createAppIngress } from "../lib/app-ingress.js";
-import { createAppProbe } from "../lib/app-probe.js";
+import { exposeApp } from "../lib/app-web.js";
 import { defaultServiceType } from "../lib/service-type.js";
 
 export interface Crawl4aiNativeConfig extends VpnConfig {
@@ -98,18 +97,6 @@ export class Crawl4aiNativeApp extends Construct {
       },
     });
 
-    createAppIngress(this, "ingress", {
-      namespace: ns,
-      serviceName: "crawl4ai",
-      servicePort: 11235,
-      hostname: `${namespaceName}.apps.local`,
-    });
-
-    createAppProbe(this, "probe", {
-      namespace: ns,
-      serviceName: "crawl4ai",
-      servicePort: 11235,
-      path: "/health",
-    });
+    exposeApp(this, { namespace: ns, serviceName: "crawl4ai", servicePort: 11235, path: "/health" });
   }
 }

@@ -128,7 +128,6 @@ export class OpenWebUiApp extends Construct {
       namespace: ns,
       serviceName: "open-webui",
       servicePort: 8080,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

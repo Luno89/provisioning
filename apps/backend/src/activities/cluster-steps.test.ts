@@ -360,6 +360,21 @@ describe('an app handed no stack id', () => {
   });
 });
 
+describe('a Nextcloud deployed before Koala signed people in to it through root', () => {
+  it('is neither resized nor synced nor restarted, the reason final, so its files are never put through an upgrade Nextcloud refuses', async () => {
+    access.kubectl.mockImplementation(async (target, args) => {
+      said.push({ reach: target as Reach, args });
+      return JSON.stringify({ items: [{ spec: { template: { spec: { containers: [{ name: 'nextcloud', image: 'library/nextcloud:30.0-apache' }] } } } }] });
+    });
+    const old = { name: 'cloud', namespace: 'cloud-1a2b3c', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'nextcloud', logFile: LOG, deploymentId: 'd3' };
+    for (const asked of [SyncConfigActivity({ ...old, storage: { web: '20Gi' }, growing: { web: '20Gi' } }, steps()), SyncConfigActivity(old, steps())]) {
+      await expect(asked).rejects.toMatchObject({ nonRetryable: true, message: expect.stringContaining('Koala leaves it and its files as they are') as unknown });
+    }
+    expect(infra.deploy).not.toHaveBeenCalled();
+    expect(new Set(said.map((call) => call.args.join(' ')))).toEqual(new Set(['get deployments -n cloud-1a2b3c -o json']));
+  });
+});
+
 describe('syncing an app\'s settings', () => {
   it('applies its stack and restarts its deployments on the cluster it was handed, and leaves Open WebUI\'s search settings to their own step', async () => {
     access.kubectl.mockImplementation(async (target, args) => {
@@ -370,7 +385,7 @@ describe('syncing an app\'s settings', () => {
     expect(synced).toMatchObject({ status: 'synced', namespace: 'chat-1' });
     expect(infra.deploy.mock.calls[0]![1]?.env).toMatchObject({ KUBECONFIG: '/clusters/kubeconfig-machine', APP_SERVICE_TYPE: 'NodePort' });
     expect(said.every((call) => call.reach === DESK)).toBe(true);
-    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['rollout restart deployment']);
+    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['delete configmap -n', 'rollout restart deployment']);
   });
 });
 

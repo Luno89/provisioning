@@ -1,5 +1,5 @@
 import { Construct } from "constructs";
-import { exposeApp } from "../lib/app-ingress.js";
+import { exposeApp } from "../lib/app-web.js";
 import { bitnamiApp, type BitnamiAppConfig } from "../lib/bitnami-app.js";
 
 export type WordPressConfig = BitnamiAppConfig;
@@ -13,6 +13,6 @@ export class WordPressApp extends Construct {
       chart: "oci://registry-1.docker.io/bitnamicharts/wordpress",
       version: "34.2.6",
     }, config);
-    exposeApp(this, { namespace: ns, serviceName: "wordpress", servicePort: 80, hostname: `${config.namespace || "wordpress"}.apps.local` });
+    exposeApp(this, { namespace: ns, serviceName: "wordpress", servicePort: 80 });
   }
 }

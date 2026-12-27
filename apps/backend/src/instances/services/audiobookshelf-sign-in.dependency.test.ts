@@ -4,14 +4,14 @@ import { decryptValue, looksEncrypted, type Claim } from '../../platform/index.j
 import { AUDIOBOOKSHELF_SPEC } from '../../infrastructure/lib/app-spec.js';
 import { BUILT_IN_APP_SIGN_IN } from '../../infrastructure/index.js';
 import { appBehindRoot, appContainers, type AppRootedOnLoopback } from '../testing/app-through-root.js';
-import { cookieOf, remember, type Jar } from '../testing/through-root.js';
+import { walkedThroughRoot } from '../testing/through-root.js';
 
 const INSTANCE = 'inst-books';
 const OWNER = { id: 'owner-books', email: 'owner@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: '2026-12-20T00:00:00.000Z' };
 const LISTENER = { ...OWNER, id: 'listener-books', email: 'lee@example.com' };
 const STRANGER = { ...OWNER, id: 'stranger-books', email: 'sam@example.com' };
 const DEPLOYMENT = 'dep-books';
-const REDIRECTS = (BUILT_IN_APP_SIGN_IN.audiobookshelf as { oidc: { redirectPaths: readonly string[] } }).oidc.redirectPaths;
+const { redirectPaths: REDIRECTS, tokenAuth: TOKEN_AUTH } = (BUILT_IN_APP_SIGN_IN.audiobookshelf as Extract<(typeof BUILT_IN_APP_SIGN_IN)[string], { method: 'oidc' }>).oidc;
 
 let signingIn = OWNER.id;
 const books = appContainers('books');
@@ -29,21 +29,11 @@ interface Landed { accessToken: string; refresh: string }
 
 async function signInToBooks(who: string): Promise<Landed | { refused: string }> {
   signingIn = who;
-  const booksJar: Jar = new Map();
-  const rootJar: Jar = new Map();
-  const follow = async (at: string): Promise<string> => {
-    const onBooks = at.startsWith(booksAt);
-    const jar = onBooks ? booksJar : rootJar;
-    const res = await fetch(at, { redirect: 'manual', headers: jar.size ? { cookie: cookieOf(jar) } : {} });
-    remember(jar, res);
-    const location = res.headers.get('location');
-    if (!location || ![302, 303].includes(res.status)) throw new Error(`${at} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
-    const next = new URL(location, at).toString();
-    return onBooks && new URL(at).pathname === '/auth/openid/callback' ? next : follow(next);
-  };
-  const landed = new URL(await follow(`${booksAt}/auth/openid?callback=${encodeURIComponent(`${booksAt}/audiobookshelf/login`)}`));
+  const walked = await walkedThroughRoot(booksAt, `${booksAt}/auth/openid?callback=${encodeURIComponent(`${booksAt}/audiobookshelf/login`)}`,
+    (at) => at.startsWith(booksAt) && new URL(at).pathname === '/auth/openid/callback');
+  const landed = new URL(walked.at);
   const accessToken = landed.searchParams.get('accessToken');
-  const refresh = booksJar.get('refresh_token');
+  const refresh = walked.appJar.get('refresh_token');
   return accessToken && refresh ? { accessToken, refresh } : { refused: landed.toString() };
 }
 
@@ -80,7 +70,7 @@ beforeAll(async () => {
   const booksPort = await portToHandOn();
   booksAt = `http://books.localhost:${booksPort}`;
   shelf = await appBehindRoot({
-    instanceId: INSTANCE, ownerId: OWNER.id, app: 'Audiobookshelf', redirectPaths: REDIRECTS,
+    instanceId: INSTANCE, ownerId: OWNER.id, app: 'Audiobookshelf', redirectPaths: REDIRECTS, tokenAuth: TOKEN_AUTH,
     cookieKey: 'audiobookshelf-dependency-proof-cookie-key', people: [OWNER, LISTENER, STRANGER], signingIn: () => signingIn,
     deployment: {
       id: DEPLOYMENT, name: 'books', clusterId: 'c1', ownerId: OWNER.id, strategy: 'native', appType: 'audiobookshelf', status: 'running',

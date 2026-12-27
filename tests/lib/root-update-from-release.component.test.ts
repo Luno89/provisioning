@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { excerptEnv } from '../coupling/shell-trace.js';
 import { executable, scratchFolders } from './script-folders.js';
 
 const REPO = resolve(import.meta.dirname, '..', '..');
@@ -86,7 +87,7 @@ describe('a root this release\'s bootstrap installs', () => {
     git(root.repo, 'checkout', '-q', '--force', '--detach', root.next);
     writeFileSync(join(root.repo, '.env'), '');
     const ran = spawnSync('bash', ['-c', `. "${REPO}/scripts/root-node/bootstrap.sh"; set -euo pipefail; COMPOSE_ENV="$REPO_DIR/.env"; ENV_FILE="$REPO_DIR/apps/backend/.env"; platform_keys; compose_settings; headscale_settings`], {
-      cwd: root.repo, encoding: 'utf8', env: { ...process.env, REPO_DIR: root.repo, DOMAIN: 'root.example', MESH_DOMAIN: MESH, INGRESS_DOMAIN: 'people.example' },
+      cwd: root.repo, encoding: 'utf8', env: { ...process.env, REPO_DIR: root.repo, DOMAIN: 'root.example', MESH_DOMAIN: MESH, INGRESS_DOMAIN: 'people.example', ...excerptEnv() },
     });
     expect(ran.status, `${ran.stdout}${ran.stderr}`).toBe(0);
     expect(git(root.repo, 'status', '--porcelain')).toBe('');
