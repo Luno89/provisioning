@@ -1,8 +1,9 @@
-import { access, lstat, readdir, rm } from 'node:fs/promises';
+import { lstat, readdir, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';
 import type { CacheOwner } from '@koala/engine-core';
 import {
   DEFAULT_MODEL_CACHES,
+  modelSourceIn,
   validateCacheName,
   validateModelFolder,
   type DownloadedModel,
@@ -35,12 +36,11 @@ async function fileSizeIfPresent(filePath: string): Promise<number> {
   }
 }
 
-async function filePresent(filePath: string): Promise<boolean> {
+async function markerText(filePath: string): Promise<string | undefined> {
   try {
-    await access(filePath);
-    return true;
+    return await readFile(filePath, 'utf8');
   } catch (err) {
-    if (isMissing(err)) return false;
+    if (isMissing(err)) return undefined;
     throw err;
   }
 }
@@ -108,18 +108,20 @@ export async function listCachedModels(cacheRoot: string, extraCaches: readonly 
       const modelDir = containedTarget(cacheDir, entry.name);
       if (!modelDir) continue;
       try {
-        const [stat, dirBytes, listingBytes, complete] = await Promise.all([
+        const [stat, dirBytes, listingBytes, marker] = await Promise.all([
           lstat(modelDir),
           dirSizeBytes(modelDir),
           fileSizeIfPresent(`${modelDir}.listing`),
-          filePresent(`${modelDir}.complete`),
+          markerText(`${modelDir}.complete`),
         ]);
+        const source = marker === undefined ? undefined : modelSourceIn(marker);
         models.push({
           cache,
           folder: entry.name,
           sizeBytes: dirBytes + listingBytes,
-          complete,
+          complete: marker !== undefined,
           modifiedAt: stat.mtime.toISOString(),
+          ...(source ? { source } : {}),
         });
       } catch (err) {
         if (isMissing(err)) continue;
