@@ -6,17 +6,18 @@ export const IMMICH_ML_CPU_IMAGE = "ghcr.io/immich-app/immich-machine-learning:v
 export const IMMICH_ML_CUDA_IMAGE = "ghcr.io/immich-app/immich-machine-learning:v3.4.2-cuda@sha256:0a8aeaeb6771da78c4f54bc00b429b113267db50aa121aa6e30f78ef86a31e33";
 export const IMMICH_ML_ROCM_IMAGE = "ghcr.io/immich-app/immich-machine-learning:v3.4.2-rocm@sha256:d6910817cb774b1211b2475eb5844af783386eaed00106dea1f0fee9d6184042";
 
-export type ImmichMlDevice = "cpu" | "cuda" | "rocm";
+export type ImmichGpu = "none" | "nvidia" | "amd";
 
-export const IMMICH_ML_IMAGES: Readonly<Record<ImmichMlDevice, string>> = {
-  cpu: IMMICH_ML_CPU_IMAGE,
-  cuda: IMMICH_ML_CUDA_IMAGE,
-  rocm: IMMICH_ML_ROCM_IMAGE,
+export const IMMICH_ML_IMAGES: Readonly<Record<ImmichGpu, string>> = {
+  none: IMMICH_ML_CPU_IMAGE,
+  nvidia: IMMICH_ML_CUDA_IMAGE,
+  amd: IMMICH_ML_ROCM_IMAGE,
 };
 
-export const IMMICH_ML_DEVICES: readonly ImmichMlDevice[] = ["cpu", "cuda", "rocm"];
+export const IMMICH_GPUS: readonly ImmichGpu[] = ["none", "nvidia", "amd"];
 
 export const IMMICH_DATABASE_PORT = 5432;
+export const IMMICH_ML_NAME = "immich-machine-learning";
 export const IMMICH_ML_PORT = 3003;
 export const IMMICH_ML_CACHE_PATH = "/cache";
 export const IMMICH_VIDEO_GROUP = 44;
@@ -42,19 +43,19 @@ export const immichDatabaseCommand = (port: number = IMMICH_DATABASE_PORT): stri
 export const immichCacheCommand = (port: number = IMMICH_CACHE_PORT): string[] =>
   ["valkey-server", "--bind", "127.0.0.1", "--port", String(port)];
 
-export const immichServerEnv = (databasePort: number = IMMICH_DATABASE_PORT, cachePort: number = IMMICH_CACHE_PORT, mlPort: number = IMMICH_ML_PORT): Readonly<Record<string, string>> => ({
+export const immichServerEnv = (databasePort: number = IMMICH_DATABASE_PORT, cachePort: number = IMMICH_CACHE_PORT, mlUrl = `http://${IMMICH_ML_NAME}:${IMMICH_ML_PORT}`): Readonly<Record<string, string>> => ({
   DB_HOSTNAME: "127.0.0.1",
   DB_PORT: String(databasePort),
   DB_USERNAME: "postgres",
   DB_DATABASE_NAME: "immich",
   REDIS_HOSTNAME: "127.0.0.1",
   REDIS_PORT: String(cachePort),
-  IMMICH_MACHINE_LEARNING_URL: `http://127.0.0.1:${mlPort}`,
+  IMMICH_MACHINE_LEARNING_URL: mlUrl,
 });
 
-export const immichMlEnv = (port: number = IMMICH_ML_PORT, cache: string = IMMICH_ML_CACHE_PATH): Readonly<Record<string, string>> => ({
-  IMMICH_HOST: "127.0.0.1",
+export const immichMlEnv = (port: number = IMMICH_ML_PORT, host = "0.0.0.0"): Readonly<Record<string, string>> => ({
+  IMMICH_HOST: host,
   IMMICH_PORT: String(port),
-  MACHINE_LEARNING_CACHE_FOLDER: cache,
+  MACHINE_LEARNING_CACHE_FOLDER: IMMICH_ML_CACHE_PATH,
   MACHINE_LEARNING_MODEL_REVISION: "v2",
 });

@@ -511,6 +511,16 @@ describe('a machine pressed for room, and the pods evicted for it', () => {
   });
 });
 
+describe('a running app with a part that does not run', () => {
+  it('needs attention, never as down, with why', async () => {
+    const why = 'photo recognition is not running: recognition-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.';
+    await db.infrastructure.saveDeploymentInfo(dep({ id: 'photos', name: 'Photos', namespace: 'photos', appType: 'immich', healthReason: why }));
+    healthyApp(prom, { namespace: 'photos', services: ['immich'] });
+    const { attention } = await monitoring.overview(ME);
+    expect(attention).toEqual([{ subject: { kind: 'app', id: 'photos', name: 'Photos' }, state: 'warning', reasons: [why] }]);
+  });
+});
+
 describe('an app Koala knows is unhealthy on a cluster that does not answer', () => {
   it('keeps what Koala knows of it beside its cluster not answering, never in place of it', async () => {
     await db.infrastructure.saveCluster(remote);

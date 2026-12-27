@@ -92,9 +92,9 @@ export const isUp = (n: AppNumbers): boolean | undefined => {
   return (n.podsRunning ?? 0) > 0 && (n.podsBroken ?? 0) === 0;
 };
 
-export function appVerdict(n: AppNumbers, firing: readonly string[]): Verdict {
-  const reasons: string[] = [];
-  const up = isUp(n);
+export function appVerdict(n: AppNumbers, firing: readonly string[], partWhy = ''): Verdict {
+  const reasons: string[] = partWhy ? [partWhy] : [];
+  const up = isUp(partWhy ? { ...n, podsBroken: 0 } : n);
   if (up === false) reasons.push((n.probed ?? 0) > 0 ? 'it does not answer' : 'nothing of it is running');
   if ((n.podsBroken ?? 0) > 0) reasons.push('a container keeps failing to start');
   const memory = share(n.memoryBytes, n.memoryLimitBytes);
@@ -105,7 +105,7 @@ export function appVerdict(n: AppNumbers, firing: readonly string[]): Verdict {
   if (n.errorShare !== undefined && n.errorShare >= MANY_ERRORS) reasons.push(`${percent(n.errorShare)} of requests fail`);
   if ((n.restartsDay ?? 0) >= 1) reasons.push(`it restarted ${Math.round(n.restartsDay!)} time${Math.round(n.restartsDay!) === 1 ? '' : 's'} in the last day`);
   reasons.push(...firing.filter((summary) => !reasons.includes(summary)));
-  const down = up === false || (n.podsBroken ?? 0) > 0;
+  const down = up === false || (!partWhy && (n.podsBroken ?? 0) > 0);
   return { state: down ? 'down' : reasons.length > 0 ? 'warning' : 'ok', reasons };
 }
 

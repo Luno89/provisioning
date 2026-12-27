@@ -48,6 +48,7 @@ export const EMPTY_WIZARD_DATA = {
   radianceMaxModelLen: '',
   radianceKvCacheDtype: 'bf16' as 'bf16' | 'i8',
   radianceMaxNumSeqs: '',
+  immichGpu: 'none',
   openWebuiTargetId: '',
   hermesTargetId: '',
   webuiEnableWebSearch: true,

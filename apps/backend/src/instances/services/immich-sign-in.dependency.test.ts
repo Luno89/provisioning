@@ -102,9 +102,9 @@ beforeAll(async () => {
   });
   await containers.started('db', IMMICH_DATABASE_IMAGE, envArgs(immichDatabaseEnv), immichDatabaseCommand(dbPort));
   await containers.started('cache', IMMICH_CACHE_IMAGE, [], immichCacheCommand(cachePort));
-  await containers.started('ml', IMMICH_ML_IMAGES.cpu, envArgs(immichMlEnv(mlPort)));
+  await containers.started('ml', IMMICH_ML_IMAGES.none, envArgs(immichMlEnv(mlPort, '127.0.0.1')));
   await untilFound('Immich\'s database, cache and machine learning listening', async () => (await listening(dbPort)) && (await listening(cachePort)) && (await listening(mlPort)) ? true : waiting('its database, cache or machine learning is not listening yet'), containers.ended);
-  await containers.started('server', IMMICH_SERVER_IMAGE, envArgs({ ...immichServerEnv(dbPort, cachePort, mlPort), IMMICH_PORT: String(photosPort), IMMICH_HOST: '127.0.0.1' }));
+  await containers.started('server', IMMICH_SERVER_IMAGE, envArgs({ ...immichServerEnv(dbPort, cachePort, mlAt), IMMICH_PORT: String(photosPort), IMMICH_HOST: '127.0.0.1' }));
   await containers.untilAnswering('Immich', `${photosAt}/api/server/ping`);
   await photos.setUp();
 });

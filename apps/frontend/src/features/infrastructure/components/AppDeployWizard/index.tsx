@@ -18,6 +18,7 @@ import { errorMessage } from '../../../../api/client';
 import { nothingRead, unreadOf, type Unread } from '../../../../shared/lib/unread';
 import ReadFailed from '../../../../shared/components/ReadFailed';
 import { chosenGpus, gpuChoicesOf, type GpuChoices, type GpuVendor } from '../../lib/gpu-choices';
+import { recognitionPicks, recognitionPlace } from '../../lib/photo-recognition';
 import { nextStep, prevStep, isModelApp, unnamedModel } from './steps';
 import type { Cluster } from '../../types/cluster';
 import type { Deployment } from '../../types/deployment';
@@ -57,6 +58,7 @@ export default function AppDeployWizard({
   const radianceChoices = useMemo<GpuChoices>(() => (targetCluster ? gpuChoicesOf(targetCluster, { runsOn: ['amd'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }, { label: 'TabbyAPI', runsOn: ['nvidia'] }] }) : { vendors: [], problem: 'Pick the machine it runs on first.' }), [targetCluster]);
   const vllmGpus = chosenGpus(vllmChoices, { vendor: wizardData.vllmGpuVendor, count: wizardData.vllmGpuCount });
   const tabbyGpus = chosenGpus(tabbyChoices, { vendor: 'nvidia', count: wizardData.tabbyGpuCount });
+  const recognition = wizardData.appType === 'immich' && targetCluster ? recognitionPicks(targetCluster, wizardData.immichGpu) : undefined;
   const radianceGpus = chosenGpus(radianceChoices, { vendor: 'amd', count: wizardData.radianceGpuCount });
   const vllmParserScope = useMemo(() => ({ appType: 'vllm' as const, ...(vllmGpus.vendor ? { vendor: vllmGpus.vendor } : {}) }), [vllmGpus.vendor]);
   const radFilesRead = useRadFiles(wizardData.radianceModel, (wizardStep === 3 || wizardStep === 4) && wizardData.appType === 'radiance');
@@ -692,6 +694,16 @@ export default function AppDeployWizard({
                   />
                 </>
               )}
+              {recognition && (
+                <div>
+                  <label htmlFor="wizard-immich-gpu" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Photo recognition runs on</label>
+                  <select id="wizard-immich-gpu" value={wizardData.immichGpu} onChange={e => setWizardData({ ...wizardData, immichGpu: e.target.value })} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
+                    {recognition.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                  {recognition.problem && <p className="text-[11px] text-amber-400/90 mt-2">{recognition.problem}</p>}
+                  <p className="text-[11px] text-slate-500 mt-1">Smart search and face recognition. A GPU is faster, and other apps cannot use that one while Immich has it. You can change this later in its settings.</p>
+                </div>
+              )}
               {wizardData.appType === 'openwebui' && renderBackendPicker('wizard-llm-backend-vllm-tabbyapi-deployment', wizardData.openWebuiTargetId, (openWebuiTargetId) => setWizardData({ ...wizardData, openWebuiTargetId }), 'Open WebUI')}
               {wizardData.appType === 'hermes' && renderBackendPicker('wizard-llm-backend-vllm-tabbyapi-deployment-2', wizardData.hermesTargetId, (hermesTargetId) => setWizardData({ ...wizardData, hermesTargetId }), 'Hermes Agent')}
               {wizardData.appType === 'openwebui' && (
@@ -757,6 +769,9 @@ export default function AppDeployWizard({
                   <>
                     <div className="flex justify-between border-b border-slate-800 pb-3"><span>Strategy</span><span className="font-bold text-blue-400 uppercase tracking-widest text-[10px]">{wizardData.strategy}</span></div>
                     <div className="flex justify-between border-b border-slate-800 pb-3"><span>{wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</span><span className="font-mono text-xs text-slate-300">{wizardData.appType === 'tabbyapi' ? `${wizardData.tabbyModel}${wizardData.tabbyRevision ? '@' + wizardData.tabbyRevision : ''} (${chosen.tabbyGpuCount} GPU)` : wizardData.appType === 'vllm' ? `${wizardData.vllmModel} (${chosen.vllmGpuCount} GPU)` : wizardData.appType === 'radiance' ? `${wizardData.radianceModel}, ${chosen.radianceFile} (${chosen.radianceGpuCount} GPU)` : currentUiDefaults.pinned ?? `${wizardData.odooRepo}:${wizardData.odooTag}`}</span></div>
+                    {recognition && (
+                      <div className="flex justify-between"><span>Photo recognition runs on</span><span className="font-bold text-slate-300">{recognitionPlace(wizardData, targetCluster)}</span></div>
+                    )}
                     {currentUiDefaults.hasDatabase && (
                       <div className="flex justify-between"><span>Database</span><span className="font-mono text-xs text-slate-300">{wizardData.pgRepo}:{wizardData.pgTag}</span></div>
                     )}
@@ -767,7 +782,7 @@ export default function AppDeployWizard({
           )}
         </div>
         {wizardStep === 4 && modelUnnamed && <p className="mt-6 text-[11px] text-amber-400/90" role="alert">Name the model {modelUnnamed} serves to go on.</p>}
-        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && (!wizardData.clusterId || catalogueUnread !== undefined)) || (wizardStep === 4 && (modelUnnamed !== undefined || contextRefused(plan) || (wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '') || (wizardData.appType === 'radiance' && chosen.radianceGpuCount === '')))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
+        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && (!wizardData.clusterId || catalogueUnread !== undefined)) || (wizardStep === 4 && (modelUnnamed !== undefined || contextRefused(plan) || (wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '') || (wizardData.appType === 'radiance' && chosen.radianceGpuCount === '') || recognition?.gone === true))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
       </div>
     </div>
   );

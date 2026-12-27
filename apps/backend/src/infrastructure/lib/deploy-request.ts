@@ -35,6 +35,7 @@ const CACHE_MODES = ['FP16', 'Q8', 'Q6', 'Q4'] as const satisfies readonly Field
 const TOOL_FORMATS = ['mistral', 'mistral_old', 'qwen3_coder', 'gemma4', 'glm4_5', 'minimax_m2', 'harmony'] as const satisfies readonly Field<'tabbyToolFormat'>[];
 const SEARCH_ENGINES = ['duckduckgo', 'tavily', 'brave', 'serper', 'bing'] as const satisfies readonly Field<'webuiWebSearchEngine'>[];
 const RADIANCE_KV_DTYPES = ['bf16', 'i8'] as const satisfies readonly Field<'radianceKvCacheDtype'>[];
+const IMMICH_GPUS = ['none', 'nvidia', 'amd'] as const satisfies readonly Field<'immichGpu'>[];
 
 const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } = {
   vllmModel: 'text', vllmGpuCount: 'number', vllmGpuVendor: GPU_VENDORS, vllmCachePvc: 'text', vllmHfToken: 'text',
@@ -47,6 +48,7 @@ const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } 
   tabbyMemoryLimit: 'text', tabbyShmSize: 'text', tabbyCpuLimit: 'text', tabbyExtraEnv: 'text',
   radianceModel: 'text', radianceFile: 'text', radianceGpuCount: 'number', radianceHfToken: 'text', radianceCachePvc: 'text', radianceMaxModelLen: 'number',
   radianceKvCacheDtype: RADIANCE_KV_DTYPES, radianceMaxNumSeqs: 'number',
+  immichGpu: IMMICH_GPUS,
   searxngSecretKey: 'text', searxngEngines: 'text', crawl4aiApiToken: 'text', crawl4aiMemoryLimit: 'text', crawl4aiShmSize: 'text',
   gitappEnv: 'text', webuiEnableWebSearch: 'flag', webuiWebSearchEngine: SEARCH_ENGINES, webuiWebSearchApiKey: 'text', appSettings: 'textRecord',
 };

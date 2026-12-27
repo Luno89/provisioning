@@ -43,11 +43,14 @@ describe('appJobArgs', () => {
     }
   });
 
-  it('hands deploy and sync-config jobs the machine-learning device and GPU an Immich deploy decided, so applying it again keeps them', () => {
-    const photos = dep({ id: 'photos', deploymentId: 's-photos', appType: 'immich', gpuResource: 'amd.com/gpu-ai-pro-r9700', immichMl: { device: 'rocm', resource: 'amd.com/gpu-ai-pro-r9700', says: 'on a GPU' } });
+  it('hands deploy and sync-config jobs the GPU picked for Immich, so applying it again keeps it, and no GPU once the pick is the CPU', () => {
+    const photos = dep({ id: 'photos', deploymentId: 's-photos', appType: 'immich', gpuResource: 'amd.com/gpu-ai-pro-r9700', immichGpu: 'amd' });
+    const onCpu = dep({ ...photos, gpuResource: '', immichGpu: 'none' });
     for (const action of ['app-deploy', 'app-sync-config'] as const) {
-      const args = appJobArgs(photos, askOf(photos, action, { at: '2026-12-20T00:00:00Z', logPath: '/logs/p.log' }), { handed, cluster, all: [photos] });
-      expect(args).toMatchObject({ immichMlDevice: 'rocm', gpuResource: 'amd.com/gpu-ai-pro-r9700' });
+      const args = (app: DeploymentMetadata) => appJobArgs(app, askOf(app, action, { at: '2026-12-20T00:00:00Z', logPath: '/logs/p.log' }), { handed, cluster, all: [app] });
+      expect(args(photos)).toMatchObject({ immichGpu: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' });
+      expect(args(onCpu)).toMatchObject({ immichGpu: 'none' });
+      expect(args(onCpu)).not.toHaveProperty('gpuResource');
     }
   });
 });

@@ -29,6 +29,10 @@ describe('the GPU vendors a model server runs on', () => {
     expect(gpuVendorsOf('radiance')).toEqual(['amd']);
     expect(gpuVendorsOf('odoo')).toEqual([]);
   });
+
+  it('is either for Immich, whose photo recognition has an image for each', () => {
+    expect(gpuVendorsOf('immich')).toEqual(['nvidia', 'amd']);
+  });
 });
 
 describe('the GPUs an app asks for', () => {
@@ -41,6 +45,14 @@ describe('the GPUs an app asks for', () => {
     expect(gpuAskOf('odoo', {})).toBeUndefined();
     expect(gpuAskOf('vllm', {})).toEqual({ problem: 'Say how many GPUs vLLM uses: 1 or more. Koala runs no model on CPU.' });
     expect(gpuAskOf('tabbyapi', { tabbyGpuCount: 'many' })).toEqual({ problem: 'Say how many GPUs TabbyAPI uses: 1 or more. Koala runs no model on CPU.' });
+  });
+
+  it('is one of the vendor picked for Immich, none when it is left on the CPU, and a pick Koala does not know is refused rather than read as the CPU', () => {
+    expect(gpuAskOf('immich', { immichGpu: 'amd' })).toEqual({ count: 1, vendor: 'amd', appType: 'immich' });
+    expect(gpuAskOf('immich', { immichGpu: 'none' })).toBeUndefined();
+    expect(gpuAskOf('immich', {})).toBeUndefined();
+    expect(gpuAskOf('immich', { immichGpu: 'intel' })).toEqual({ problem: 'Say where Immich runs its photo recognition: none for the CPU, or nvidia or amd for one of the machine\'s GPUs.' });
+    expect(gpuAskOf('immich', { immichGpu: '' })).toEqual({ problem: 'Say where Immich runs its photo recognition: none for the CPU, or nvidia or amd for one of the machine\'s GPUs.' });
   });
 });
 
@@ -70,6 +82,14 @@ describe('a deploy that asks for GPUs, against what the machine says it has', ()
     expect(gpuDeployRefusal(desk(), ask as { count: number; vendor: 'amd'; appType: string }))
       .toEqual({ refused: 'This app asks for 1 AMD GPU, and desk has no AMD GPU (it has 2 × NVIDIA GeForce RTX 3090). vLLM runs on its NVIDIA GPUs: deploy it instead; TabbyAPI runs on its NVIDIA GPUs: deploy it instead, or pick another machine that has an AMD GPU.' });
     expect(gpuDeployRefusal(desk({ gpus: [R9700] }), ask as { count: number; vendor: 'amd'; appType: string })).toEqual({ vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700' });
+  });
+
+  it('never offers a model server in place of Immich, nor Immich in place of a model server', () => {
+    expect(gpuDeployRefusal(desk(), { count: 1, vendor: 'amd', appType: 'immich' }))
+      .toEqual({ refused: 'This app asks for 1 AMD GPU, and desk has no AMD GPU (it has 2 × NVIDIA GeForce RTX 3090). Pick another machine that has one.' });
+    const model = gpuDeployRefusal(desk(), { count: 1, vendor: 'amd', appType: 'radiance' });
+    expect(model).toHaveProperty('refused');
+    expect(JSON.stringify(model)).not.toContain('Immich');
   });
 
   it('is refused until a machine whose agent is from before GPUs carried their resource says it', () => {
@@ -115,6 +135,16 @@ describe('an app\'s settings that change the GPUs it runs on', () => {
     expect(gpuChangeRefusal({ appType: 'tabbyapi', tabbyGpuCount: 1 }, { tabbyGpuCount: 0 }, desk)).toEqual({ refused: 'Say how many GPUs TabbyAPI uses: 1 or more. Koala runs no model on CPU.' });
     expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1, gpuResource: 'nvidia.com/gpu' }, { vllmModel: 'Qwen/Qwen3-8B' }, desk)).toBeUndefined();
     expect(gpuChangeRefusal({ appType: 'vllm', vllmGpuCount: 1 }, { vllmGpuCount: 2 }, undefined)).toEqual({ refused: 'This app asks for GPUs, and its cluster is not known here.' });
+  });
+
+  it('give Immich the GPU picked, refuse one the machine cannot give, and give its GPU back when the CPU is picked', () => {
+    const onCpu = { appType: 'immich', immichGpu: 'none' };
+    const onGpu = { appType: 'immich', immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu' };
+    expect(gpuChangeRefusal(onCpu, { immichGpu: 'nvidia' }, desk)).toEqual({ vendor: 'nvidia', resource: 'nvidia.com/gpu' });
+    expect(gpuChangeRefusal(onCpu, { immichGpu: 'amd' }, desk)).toEqual({ refused: 'This app asks for 1 AMD GPU, and desk has no AMD GPU (it has 2 × RTX 3090). Pick another machine that has one.' });
+    expect(gpuChangeRefusal(onGpu, { immichGpu: 'none' }, desk)).toBe('none');
+    expect(gpuChangeRefusal(onGpu, { webTag: 'x' }, desk)).toBeUndefined();
+    expect(gpuChangeRefusal(onCpu, { webTag: 'x' }, undefined)).toBeUndefined();
   });
 
   it('decide the resource of an app deployed before deploys recorded one, whatever else changes, so its stack is applied again asking for it', () => {

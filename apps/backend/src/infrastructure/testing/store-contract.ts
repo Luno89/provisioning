@@ -231,6 +231,14 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       expect(await store.getDeployments()).toEqual([merged]);
     });
 
+    it('keeps the GPU picked for an app, and lets it go when the pick becomes the CPU', async () => {
+      const store = await make();
+      await store.saveDeployment(deployment('a', { appType: 'immich', immichGpu: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' }));
+      expect((await store.getDeployments())[0]).toMatchObject({ immichGpu: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' });
+      await store.saveDeploymentInfo({ id: 'a', immichGpu: 'none', gpuResource: '' });
+      expect((await store.getDeployments())[0]).toMatchObject({ immichGpu: 'none', gpuResource: '' });
+    });
+
     it('removes every deployment of a cluster and says how many', async () => {
       const store = await make();
       await store.saveDeployment(deployment('a', { clusterId: 'c1' }));

@@ -22,7 +22,7 @@ import { JellyfinNativeApp } from "./constructs/jellyfin-native.js";
 import { PlexNativeApp } from "./constructs/plex-native.js";
 import { KavitaNativeApp } from "./constructs/kavita-native.js";
 import { ImmichNativeApp } from "./constructs/immich-native.js";
-import { IMMICH_ML_DEVICES, type ImmichMlDevice } from "./lib/immich-images.js";
+import { IMMICH_GPUS, type ImmichGpu } from "./lib/immich-images.js";
 import { PapraNativeApp } from "./constructs/papra-native.js";
 import { HomeassistantNativeApp } from "./constructs/homeassistant-native.js";
 import { SearxngNativeApp } from "./constructs/searxng-native.js";
@@ -56,10 +56,10 @@ function gpuVendorFrom(name: string): 'nvidia' | 'amd' | undefined {
   return vendor;
 }
 
-function immichMlDeviceFrom(name: string): ImmichMlDevice {
-  const device = process.env[name];
-  const known = IMMICH_ML_DEVICES.find((one) => one === device);
-  if (!known) throw new Error(`${name} must be ${IMMICH_ML_DEVICES.slice(0, -1).join(", ")} or ${IMMICH_ML_DEVICES[IMMICH_ML_DEVICES.length - 1]}; it is ${JSON.stringify(device)}`);
+function immichGpuFrom(name: string): ImmichGpu {
+  const picked = process.env[name];
+  const known = IMMICH_GPUS.find((one) => one === picked);
+  if (!known) throw new Error(`${name} must be ${IMMICH_GPUS.slice(0, -1).join(", ")} or ${IMMICH_GPUS[IMMICH_GPUS.length - 1]}; it is ${JSON.stringify(picked)}`);
   return known;
 }
 
@@ -255,8 +255,8 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'immich') {
         new ImmichNativeApp(this, "immich-native", {
           namespace: deploymentName,
-          mlDevice: immichMlDeviceFrom('IMMICH_ML_DEVICE'),
-          mlGpuResource: process.env.IMMICH_ML_GPU_RESOURCE || undefined,
+          gpu: immichGpuFrom('IMMICH_GPU'),
+          gpuResource: process.env.IMMICH_GPU_RESOURCE || undefined,
           ...(storageLibrary ? { libraryStorage: storageLibrary } : {}),
           ...(storageDb ? { databaseStorage: storageDb } : {}),
           ...vpnProps,

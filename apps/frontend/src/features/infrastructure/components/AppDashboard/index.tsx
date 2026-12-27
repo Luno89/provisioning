@@ -26,6 +26,8 @@ import { safeHref } from '../../../../shared/lib/safe-href';
 import { nothingRead, unreadOf } from '../../../../shared/lib/unread';
 import ReadFailed from '../../../../shared/components/ReadFailed';
 import { configInputsOf } from '../../lib/app-config-inputs';
+import { recognitionPicks, recognitionSaid } from '../../lib/photo-recognition';
+import { errorMessage } from '../../../../api/client';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
 import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
 import { VllmToolCalling } from '../VllmToolCalling';
@@ -159,6 +161,8 @@ export default function AppDashboard({
     setConfigSeededFor(currentDeployment?.id);
     setConfigInputs(configInputsOf(currentDeployment));
   }
+  const itsCluster = clusters.find((c) => c.id === currentDeployment?.clusterId);
+  const recognition = currentDeployment?.appType === 'immich' && itsCluster ? recognitionPicks(itsCluster, configInputs.immichGpu) : undefined;
   const vllmVendor: 'amd' | 'nvidia' | undefined = currentDeployment?.vllmGpuVendor === 'amd' || currentDeployment?.vllmGpuVendor === 'nvidia' ? currentDeployment.vllmGpuVendor : undefined;
   const vllmParserScope = {
     appType: 'vllm' as const,
@@ -319,6 +323,7 @@ export default function AppDashboard({
                            for (const [k, v] of Object.entries(gameSettings)) if (stored[k] !== v) dirty[k] = v;
                            if (Object.keys(dirty).length > 0) patch.appSettings = dirty;
                          }
+                         if (appType === 'immich') patch.immichGpu = configInputs.immichGpu;
                          if (appType === 'vllm') {
                            patch.vllmModel = configInputs.vllmModel;
                            patch.vllmGpuCount = parseInt(configInputs.vllmGpuCount) || 0;
@@ -380,6 +385,9 @@ export default function AppDashboard({
                        {updateAppConfig.isPending ? <Loader2 size={16} className="animate-spin" /> : <><RefreshCw size={16} /> Save &amp; Restart</>}
                      </button>
                  </div>
+                 {updateAppConfig.isError && (
+                   <p role="alert" className="p-4 rounded-xl border border-red-500/30 bg-red-500/10 text-xs text-red-200 leading-relaxed">Nothing was changed: {errorMessage(updateAppConfig.error)}</p>
+                 )}
 
                  {currentDeployment.appType === 'vllm' && (
                    <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
@@ -605,6 +613,19 @@ export default function AppDashboard({
                    </div>
                  )}
 
+                 {recognition && (
+                   <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
+                     <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2"><Cpu size={16} className="text-blue-400" /> Immich Settings</h5>
+                     <div>
+                       <label htmlFor="cfg-immich-gpu" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Photo recognition runs on</label>
+                       <select id="cfg-immich-gpu" value={configInputs.immichGpu} onChange={e => setConfigInputs(prev => ({ ...prev, immichGpu: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all">
+                         {recognition.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                       </select>
+                       {recognition.problem && <p className="text-[11px] text-amber-400/90 mt-2">{recognition.problem}</p>}
+                     </div>
+                   </div>
+                 )}
+
                  {currentDeployment.appType === 'openwebui' && (
                    <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
                      <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2"><Cpu size={16} className="text-blue-400" /> Open WebUI Settings</h5>
@@ -781,10 +802,15 @@ export default function AppDashboard({
                     ))}
                   </ul>
                 )}
-                {currentDeployment.appType === 'immich' && currentDeployment.immichMl && (
+                {currentDeployment.status === 'running' && currentDeployment.healthReason && (
+                  <div role="status" aria-label="What of it does not run" className="bg-amber-950/20 border border-amber-500/30 rounded-2xl p-4 flex gap-2 text-[12px] text-amber-200/90 whitespace-pre-wrap">
+                    <AlertTriangle size={14} className="shrink-0 text-amber-400" aria-hidden />{currentDeployment.healthReason}
+                  </div>
+                )}
+                {currentDeployment.appType === 'immich' && (
                   <div className="bg-slate-900/50 border border-slate-700/60 rounded-2xl p-5 flex items-start gap-3 text-xs text-slate-300">
                     <Cpu size={16} className="text-sky-400 shrink-0 mt-0.5" aria-hidden />
-                    <p data-testid="immich-ml">{currentDeployment.immichMl.says}</p>
+                    <p data-testid="photo-recognition">{recognitionSaid(currentDeployment, itsCluster)}</p>
                   </div>
                 )}
                 {currentDeployment.status === 'deploying' && currentDeployment.startup && (

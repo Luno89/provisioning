@@ -98,6 +98,15 @@ describe('checking a workload', () => {
     expect(access.kubectl).toHaveBeenCalledWith(DESK, ['get', 'services,endpointslices.discovery.k8s.io', '-n', 'shop-1a2b3c', '-o', 'json']);
   });
 
+  it('is healthy while a part it runs without waits for a GPU, saying which part and why, though that part\'s service has no endpoint', async () => {
+    const labels = { app: 'recognition', 'koala.app/runs-without': 'photo-recognition' };
+    const part = { kind: 'Deployment', metadata: { name: 'recognition', generation: 1, labels }, spec: { replicas: 1, template: { metadata: { labels } } }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1 } };
+    const waiting = { kind: 'Pod', metadata: { name: 'recognition-a', labels }, status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', message: '0/1 nodes are available: 1 Insufficient nvidia.com/gpu.' }] } };
+    const own = { ...service('recognition', { app: 'recognition' }), metadata: { name: 'recognition', labels } };
+    const read = await checked([shop, set('shop-2', '2'), pod('shop-2-a', 'shop-2', true), part, waiting], [service('shop', { app: 'shop' }), slice('shop', true), own]);
+    expect(read).toEqual({ health: 'healthy', reason: 'photo recognition is not running: recognition-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.' });
+  });
+
   it('is still starting while a service of the app, rolled out, has no ready endpoint yet', async () => {
     const read = await checked([shop, set('shop-2', '2'), pod('shop-2-a', 'shop-2', true)], [service('shop', { app: 'shop' }), slice('shop', false)]);
     expect(read).toEqual({ health: 'starting', reason: 'service/shop has no ready endpoint yet', tries: {} });

@@ -48,6 +48,7 @@ const catalogueFixture: CatalogueEntry[] = [
   modelServerEntry('vllm', { native: { webRepo: 'vllm/vllm-openai', webTag: 'v0.32.0', dbRepo: '', dbTag: '' } }),
   modelServerEntry('tabbyapi'),
   modelServerEntry('radiance', { pinned: 'Radiance 2.10.0' }),
+  modelServerEntry('immich', { gpuOnly: false, pinned: 'Immich 3.4.2' }),
   {
     id: 'openwebui',
     deploysFromSpec: false,
@@ -290,6 +291,52 @@ describe('the GPUs a model server is offered', () => {
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'tabbyapi', tabbyModel: 'me/private-exl3', tabbyHfToken: 'hf_tabby_tok', tabbyToolFormat: 'mistral' });
+  });
+
+  const RIG: Cluster = { id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] };
+  async function walkToRecognition(user: ReturnType<typeof userEvent.setup>, cluster: string) {
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'immich');
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), cluster);
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+  }
+
+  it('puts Immich\'s photo recognition on the CPU of a machine with a free GPU unless the person picks the GPU, and says which before it deploys', async () => {
+    const { user, onDeploy } = setup([RIG]);
+    await walkToRecognition(user, 'rig');
+    expect(options(/^Photo recognition runs on/i)).toEqual(['none', 'nvidia']);
+    expect(screen.getByLabelText(/^Photo recognition runs on/i)).toHaveValue('none');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText('the CPU')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'immich', clusterId: 'rig', immichGpu: 'none' });
+    await user.click(screen.getByRole('button', { name: /Back/ }));
+    await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'nvidia');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText('one of rig\'s NVIDIA GeForce RTX 3090 GPUs')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[1]![0]).toMatchObject({ appType: 'immich', immichGpu: 'nvidia' });
+  });
+
+  it('goes on with Immich on a machine that has no GPU to give, saying why there is only the CPU', async () => {
+    const { user } = setup([{ ...RIG, gpus: [] }]);
+    await walkToRecognition(user, 'rig');
+    expect(options(/^Photo recognition runs on/i)).toEqual(['none']);
+    expect(screen.getByText(/^rig shows no GPU: .* Photo recognition runs on the CPU there until then\.$/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled();
+  });
+
+  it('goes no further with a GPU picked for another machine until the person picks again, never putting Immich on the CPU by itself', async () => {
+    const { user } = setup([RIG, { id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', gpus: [] }]);
+    await walkToRecognition(user, 'rig');
+    await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'nvidia');
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /Back/ }));
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/^Photo recognition runs on/i)).toHaveValue('nvidia');
+    expect(screen.getByRole('option', { name: 'One NVIDIA GPU, which dev cannot give now' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'none');
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled();
   });
 
   it('offers no count and goes no further, saying why, when the machine cannot pass its GPUs to a pod', async () => {

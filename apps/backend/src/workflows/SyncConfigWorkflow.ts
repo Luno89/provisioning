@@ -6,6 +6,7 @@ import { runWorkloadWithSignIn } from './app-sign-in.js';
 import { awaitWorkload } from './await-workload.js';
 import { handedOver } from './handed-over.js';
 import { onItsMachine, startMachineCluster } from './machine-cluster.js';
+import { readyGpus } from './ready-gpus.js';
 import { readyModel } from './ready-model.js';
 import { LIVE_ACTIVITY } from '../platform/lib/activity-liveness.js';
 import { ACTIVITY_RETRY } from '../platform/lib/activity-retry.js';
@@ -19,6 +20,7 @@ const { SyncConfigActivity, PushOpenWebUiSettingsActivity, ResizeDiskActivity } 
 export const RESIZE_THROUGH_SYNC_PATCH = 'resize-through-sync';
 
 export const MODELS_READY_ON_SYNC_PATCH = 'models-ready-on-sync';
+export const GPUS_READIED_ON_SYNC_PATCH = 'gpus-readied-on-sync';
 export const APP_SIGN_IN_SYNC_PATCH = 'app-sign-in-sync';
 export const OPEN_WEBUI_PUSH_ON_ITS_OWN_PATCH = 'open-webui-push-on-its-own';
 
@@ -45,7 +47,10 @@ async function synced(given: SyncConfigArgs) {
   return runWorkloadWithSignIn(
     patched(APP_SIGN_IN_SYNC_PATCH),
     args,
-    () => (patched(MODELS_READY_ON_SYNC_PATCH) ? readyModel(args) : Promise.resolve(false)),
+    async () => {
+      if (args.appType === 'immich' && patched(GPUS_READIED_ON_SYNC_PATCH)) await readyGpus(args);
+      return patched(MODELS_READY_ON_SYNC_PATCH) ? readyModel(args) : false;
+    },
     async (next) => {
       const result = await SyncConfigActivity(next);
       if (pushesWebSearch(args) && patched(OPEN_WEBUI_PUSH_ON_ITS_OWN_PATCH)) {

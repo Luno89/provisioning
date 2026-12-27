@@ -10,7 +10,6 @@ import {
 } from '../../platform/index.js';
 import { CapacityError, checkCapacity } from '../lib/cluster-capacity.js';
 import { gpuAskOf, gpuDeployRefusal } from '../lib/cluster-gpus.js';
-import { immichMlOf } from '../lib/immich-ml.js';
 import { contextFitOf, planContext } from './context-plan.js';
 import type { ContextFit } from '../lib/context-fit.js';
 import type { HandOver } from '../lib/cluster-places.js';
@@ -109,6 +108,7 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
       }
     }
     if (config.gitappEnv) dep.gitappEnv = config.gitappEnv
+    if (dep.appType === 'immich' && config.immichGpu) dep.immichGpu = config.immichGpu
 
     await giveSavedToken(deps, dep, userId, servesModel(dep.appType) || servesModel(config.appType))
 
@@ -123,13 +123,8 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
     if (dep.appType === 'vllm') dep.vllmGpuVendor = decided.vendor
     dep.gpuResource = decided.resource
     await planContext(dep as DeploymentMetadata, targetCluster, decided.resource)
-  }
-  if (dep.appType === 'immich') {
-    if (!targetCluster) throw new CapacityError(`Immich decides from its machine's report where its machine learning runs, and the cluster ${dep.clusterId} is not known here.`)
-    const ml = immichMlOf(targetCluster)
-    dep.immichMl = ml
-    if (ml.resource) dep.gpuResource = ml.resource
-    else delete dep.gpuResource
+  } else {
+    delete dep.gpuResource
   }
   if (dep.appType === 'vllm') {
     const tools = await deps.toolCalling.decide(dep, { newApp, ownerId: userId ?? dep.ownerId })

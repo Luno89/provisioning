@@ -42,6 +42,7 @@ const EVERY_SETTING = {
   wordpressDbPassword: 'wp-db', wordpressDbRootPassword: 'wp-root',
   verdaccioUpstream: 'https://registry.npmjs.org/', verdaccioStorage: '9Gi',
   gitappEnv: 'GITHUB_TOKEN=abc', webuiEnableWebSearch: false, webuiWebSearchEngine: 'brave', webuiWebSearchApiKey: 'brave-key',
+  immichGpu: 'amd',
   appSettings: { theme: 'dark' },
 } satisfies Required<AppSettings>;
 
@@ -151,26 +152,33 @@ describe('a config sync of an app', () => {
     expect(onSync).toEqual(onDeploy);
   });
 
-  it('keeps Immich\'s machine learning on the GPU its deploy decided from the machine\'s report, on deploy and sync alike', async () => {
+  it('keeps Immich\'s photo recognition on the GPU its owner picked, on deploy and sync alike', async () => {
     const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 2, runtime: true };
-    const photos: DeploymentMetadata = { id: 'photos', name: 'photos', namespace: 'photos-1a2b3c', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'immich', status: 'running', deploymentId: 'photos1a', storage: {} };
+    const photos: DeploymentMetadata = { id: 'photos', name: 'photos', namespace: 'photos-1a2b3c', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'immich', immichGpu: 'amd', status: 'running', deploymentId: 'photos1a', storage: {} };
     const { onDeploy, onSync } = await deployThenSync(await placed(photos, { ...CLUSTER, gpus: [r9700], gpuProblems: [] }));
-    for (const env of [onDeploy, onSync]) expect(env).toMatchObject({ IMMICH_ML_DEVICE: 'rocm', IMMICH_ML_GPU_RESOURCE: 'amd.com/gpu-ai-pro-r9700' });
+    for (const env of [onDeploy, onSync]) expect(env).toMatchObject({ IMMICH_GPU: 'amd', IMMICH_GPU_RESOURCE: 'amd.com/gpu-ai-pro-r9700' });
+  });
+
+  it('gives Immich\'s GPU back once its owner picks the CPU in its settings, on that sync and on every one after', async () => {
+    const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 2, runtime: true };
+    const photos: DeploymentMetadata = { id: 'photos', name: 'photos', namespace: 'photos-1a2b3c', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'immich', immichGpu: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700', status: 'running', deploymentId: 'photos1a', storage: {} };
+    const at = await placed(photos, { ...CLUSTER, gpus: [r9700], gpuProblems: [] });
+    const args = await askedOfTheBridge(at, (bridge) => bridge.updateConfigAndSync('photos', { immichGpu: 'none', gpuResource: '' }));
+    await SyncConfigActivity(args as unknown as SyncConfigArgs, steps());
+    expect(stackInputs()).toMatchObject({ IMMICH_GPU: 'none', IMMICH_GPU_RESOURCE: '' });
+    expect((await at.db.infrastructure.getDeployments()).find((one) => one.id === 'photos')).toMatchObject({ immichGpu: 'none', gpuResource: '' });
   });
 
   it.each([
     ['given its new settings', (at: Placed) => synced(at)],
     ['grown a disk', (at: Placed) => resized(at.app, { library: '200Gi' })],
-  ])('runs the machine learning of an Immich installed before Koala ran any on the CPU when it is %s, taking no GPU nobody asked for, and its page says so', async (_how, ask) => {
+  ])('keeps the photo recognition of an Immich nobody picked a GPU for on the CPU when it is %s, taking none of the machine\'s free ones', async (_how, ask) => {
     const r9700 = { vendor: 'amd' as const, model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, resource: 'amd.com/gpu-ai-pro-r9700', count: 2, runtime: true };
     const photos: DeploymentMetadata = { id: 'photos', name: 'photos', namespace: 'photos-1a2b3c', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'immich', status: 'running', deploymentId: 'photos1a', storage: {} };
     const at = await placed(photos, { ...CLUSTER, gpus: [r9700], gpuProblems: [] });
     await SyncConfigActivity(await ask(at) as unknown as SyncConfigArgs, steps());
-    expect(stackInputs()).toMatchObject({ IMMICH_ML_DEVICE: 'cpu', IMMICH_ML_GPU_RESOURCE: '' });
-    expect((await at.db.infrastructure.getDeployments()).find((one) => one.id === 'photos')?.immichMl).toEqual({
-      device: 'cpu',
-      says: "Smart search and face recognition run on the CPU, through Immich's CPU image: this Immich was installed before Koala ran them. Deploy it again and Koala puts them on one of the machine's GPUs if it can.",
-    });
+    expect(stackInputs()).toMatchObject({ IMMICH_GPU: 'none', IMMICH_GPU_RESOURCE: '' });
+    expect((await at.db.infrastructure.getDeployments()).find((one) => one.id === 'photos')?.immichGpu).toBe('none');
   });
 });
 

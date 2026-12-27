@@ -18,15 +18,16 @@ export class AppDeployment extends Deployment {
   }
 }
 
-export function appDeployment(scope: Construct, id: string, app: { name: string; namespace: string; label: string; pod: DeploymentSpecTemplateSpec; vpn: VpnConfig }): AppDeployment {
+export function appDeployment(scope: Construct, id: string, app: { name: string; namespace: string; label: string; pod: DeploymentSpecTemplateSpec; vpn: VpnConfig; marks?: Readonly<Record<string, string>> }): AppDeployment {
   VpnService.apply(scope, app.namespace, app.pod, app.vpn);
+  const labels = { ...app.marks, app: app.label };
   return new AppDeployment(scope, id, {
     waitForRollout: false,
-    metadata: { name: app.name, namespace: app.namespace, labels: { app: app.label } },
+    metadata: { name: app.name, namespace: app.namespace, labels },
     spec: {
       replicas: "1",
       selector: { matchLabels: { app: app.label } },
-      template: { metadata: { labels: { app: app.label } }, spec: app.pod },
+      template: { metadata: { labels }, spec: app.pod },
     },
   });
 }

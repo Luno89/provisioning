@@ -73,6 +73,7 @@ export interface RequestedAppSettings {
   radianceMaxModelLen?: number;
   radianceKvCacheDtype?: 'bf16' | 'i8';
   radianceMaxNumSeqs?: number;
+  immichGpu?: 'none' | 'nvidia' | 'amd';
   searxngSecretKey?: string;
   searxngEngines?: string;
   crawl4aiApiToken?: string;
@@ -147,12 +148,6 @@ export interface ModelStartup {
   load?: LoadProgressShown | undefined;
 }
 
-export interface ImmichMl {
-  device: 'cpu' | 'cuda' | 'rocm';
-  resource?: string;
-  says: string;
-}
-
 export interface ResizeRefused {
   asked: Record<string, string>;
   why: string;
@@ -161,7 +156,6 @@ export interface ResizeRefused {
 
 export interface DeploymentMetadata extends AppSettings {
   id: string;
-  immichMl?: ImmichMl | undefined;
   minioRootUser?: string;
   minioRootPassword?: string;
   radiancePipeline?: string;
