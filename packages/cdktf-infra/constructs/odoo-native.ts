@@ -60,7 +60,6 @@ export class OdooNativeApp extends Construct {
       waitUntilBound: false,
     });
 
-    // PostgreSQL Deployment
     new AppDeployment(this, "pg-deployment", {
       waitForRollout: false,
       metadata: {

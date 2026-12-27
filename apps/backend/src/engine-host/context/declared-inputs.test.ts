@@ -5,10 +5,6 @@ import { seededAgents, seededProcedures } from '../../extensions/seeds.js';
 
 const TEMPLATE = /\{\{\s*([\w.]+)\s*\}\}/g;
 
-/** The nodes whose {{values.…}} really do mean the run's inputs: their values socket is fed by the run-input node.
- *  A node fed from somewhere else — a tool's result, a child's outcome — is naming that value's shape, not asking the
- *  caller for one, so what it reads is not an input the persona owes. Group instances keep their inner references: a
- *  group's values arrive through the group's own socket, which the caller feeds. */
 const fedByRunInputs = (procedure: Procedure): Set<string> => {
   const runInputs = new Set(procedure.nodes.filter((node) => node.kind === 'run-input').map((node) => node.id));
   return new Set(procedure.wires

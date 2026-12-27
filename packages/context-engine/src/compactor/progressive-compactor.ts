@@ -13,16 +13,11 @@ export interface CompactionOptions {
   config?: Partial<ExtendedCompactionConfig> | undefined;
 }
 
-/**
- * Applies smart observation masking to intermediate tool turns while keeping
- * head and recent tail whole.
- */
 function applyObservationMasking<T extends ContextMessage>(
   messages: readonly T[],
   cfg: ExtendedCompactionConfig,
 ): T[] {
   const headCount = Math.min(cfg.preserveHeadTurns, Math.max(0, messages.length - 2));
-  // Leave room for middle messages if possible; the active tail is at least the latest 2 messages
   const maxTail = Math.max(1, messages.length - headCount - 2);
   const tailCount = Math.min(cfg.liveTailTurns, Math.max(1, maxTail > 0 ? 2 : 1));
 
@@ -30,7 +25,6 @@ function applyObservationMasking<T extends ContextMessage>(
   const middle = messages.slice(headCount, messages.length - tailCount);
   const tail = messages.slice(messages.length - tailCount);
 
-  // Build index of tool calls across messages to link arguments to tool results
   const toolCallMap = new Map<string, { name: string; arguments?: string | Record<string, unknown> | undefined }>();
   const recentToolCalls: { name: string; arguments?: string | Record<string, unknown> | undefined }[] = [];
 
@@ -54,7 +48,6 @@ function applyObservationMasking<T extends ContextMessage>(
   const maskedMiddle: T[] = middle.map((m) => {
     const role = (m.role || '').toLowerCase();
 
-    // Mask tool results
     if (role === 'tool') {
       const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content ?? '');
       const callId = String(m.tool_call_id || m.toolCallId || '');
@@ -70,7 +63,6 @@ function applyObservationMasking<T extends ContextMessage>(
       return { ...m, content: masked.content };
     }
 
-    // Elide write payloads in tool_calls for assistant
     if (m.tool_calls && Array.isArray(m.tool_calls)) {
       let changed = false;
       const nextCalls = m.tool_calls.map((c) => {
@@ -98,7 +90,6 @@ function applyObservationMasking<T extends ContextMessage>(
       }
     }
 
-    // Drop historical reasoning traces older than reasoningKeptTurns
     if (m.reasoning) {
       const { reasoning: _dropped, ...rest } = m;
       return rest as unknown as T;
@@ -110,10 +101,6 @@ function applyObservationMasking<T extends ContextMessage>(
   return [...head, ...maskedMiddle, ...tail];
 }
 
-/**
- * Collapses historical conversation turns into a structured Continuity State Frame,
- * preserving cumulative user directives and negative knowledge.
- */
 function applyStateCompaction<T extends ContextMessage>(
   messages: readonly T[],
   cfg: ExtendedCompactionConfig,
@@ -126,12 +113,10 @@ function applyStateCompaction<T extends ContextMessage>(
   const head = messages.slice(0, headCount);
   let tail = messages.slice(-tailCount);
 
-  // If tail begins with an orphaned tool result, adjust so it doesn't break chat invariants
   while (tail.length > 1 && tail[0]?.role === 'tool') {
     tail = tail.slice(1);
   }
 
-  // Extract 5-part state vector from the entire history
   const state = extractContinuityState(messages, cfg);
   const noticeContent = renderContinuityNotice(state);
 
@@ -149,14 +134,6 @@ function applyStateCompaction<T extends ContextMessage>(
   };
 }
 
-/**
- * 4-Tier Progressive Compaction Pipeline.
- *
- * Tier 0: Normal (< softThreshold) - Passed through verbatim.
- * Tier 1: Soft Mask (softThreshold - hardThreshold) - Applies smart observation masking to historical tool outputs.
- * Tier 2: Hard Compact (hardThreshold - criticalThreshold) - Compiles Continuity State Frame and appends live working tail.
- * Tier 3: Critical Reset (>= criticalThreshold) - Compiles Continuity State Frame, flags for checkpoint commit.
- */
 export function progressiveCompact<T extends ContextMessage>(
   messages: readonly T[],
   options: CompactionOptions,
@@ -169,7 +146,6 @@ export function progressiveCompact<T extends ContextMessage>(
     marginTokens: options.marginTokens,
   });
 
-  // If well within budget, return untouched
   if (initialPressure < cfg.softThreshold) {
     return {
       messages: [...messages],
@@ -180,7 +156,6 @@ export function progressiveCompact<T extends ContextMessage>(
     };
   }
 
-  // Tier 1: Try smart observation masking first (zero loss of user/assistant turns)
   const masked = applyObservationMasking(messages, cfg);
   const maskedTokens = estimateMessageTokens(masked);
   const maskedPressure = calculatePressure(maskedTokens, {
@@ -188,7 +163,6 @@ export function progressiveCompact<T extends ContextMessage>(
     marginTokens: options.marginTokens,
   });
 
-  // If observation masking successfully brought pressure under hardThreshold, return masked!
   if (maskedPressure < cfg.hardThreshold) {
     return {
       messages: masked,
@@ -199,7 +173,6 @@ export function progressiveCompact<T extends ContextMessage>(
     };
   }
 
-  // Tier 2: Observation masking was not enough; perform Structured State Compaction
   const { messages: compacted, state } = applyStateCompaction(messages, cfg, now);
   const compactedTokens = estimateMessageTokens(compacted);
   const compactedPressure = calculatePressure(compactedTokens, {

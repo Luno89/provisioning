@@ -91,7 +91,6 @@ describe('groupModels', () => {
     ])
     expect(group!.vendors[0]).toMatchObject({ label: 'Free', free: true })
     expect(group!.vendors[0]!.models).toHaveLength(2)
-    // and they are not also left under their vendor
     expect(group!.vendors.find((v) => v.label === 'anthropic')!.models).toHaveLength(1)
     expect(group!.vendors.find((v) => v.label === 'google')).toBeUndefined()
   })

@@ -12,7 +12,6 @@ export interface ModelProvider {
   source: ModelSource;
   kind?: ModelKind;
   model: string;
-  /** Human label for where the model came from — vLLM, TabbyAPI, OpenRouter, etc. */
   sourceLabel?: string;
 
   clusterId?: string;
@@ -25,9 +24,7 @@ export interface ModelProvider {
   baseUrl?: string;
   isMesh?: boolean;
   hasApiKey?: boolean;
-  /** Dollars per million tokens. Absent for a deployment — you pay for the box, not the token. */
   pricing?: { promptPerMTok: number; completionPerMTok: number };
-  /** Artificial Analysis Intelligence Index, when their catalogue matched this model. */
   intelligence?: number;
   chatProblem?: string;
 }
@@ -116,13 +113,6 @@ export function listProviders(
   ];
 }
 
-/**
- * Which layer named the endpoint a run reached. Recorded on the run; see `AgentRequest.ranAs`.
- *
- * `sole` is not a named layer and is not decided here — it is `ModelService`'s "an account with one
- * endpoint has nothing to choose between" exception, which is the only place a provider is reached
- * without something naming it.
- */
 export type EndpointSource = 'request' | 'pack' | 'global' | 'sole';
 
 export interface RoutedProvider {
@@ -130,24 +120,7 @@ export interface RoutedProvider {
   source: EndpointSource;
 }
 
-/**
- * The endpoint a run reaches: what the caller asked for, else what its pack names, else the
- * account's default.
- *
- * It used to return `providers[0]` when neither of the first two did, so a run silently took
- * whichever endpoint happened to be listed first and nothing recorded which. Naming nothing is
- * still an error the caller reports, not a quiet pick — the account default added here is a named
- * setting, not a fallback to whatever was listed first, and `source` says which layer won so the
- * run can record it.
- */
 export interface RouteOptions {
-  /**
-   * Make the account default beat what a pack names, instead of the other way round.
-   *
-   * A flag rather than writing the default into every pack: a pack's own engine is left intact, so
-   * turning this back off returns each one to what it named. Overwriting the packs would make the
-   * change one-way.
-   */
   overrideGlobal?: boolean | undefined;
 }
 
@@ -168,7 +141,6 @@ export function routeProvider(
     ? [[globalEndpointId, 'global'], [packEndpointId, 'pack']]
     : [[packEndpointId, 'pack'], [globalEndpointId, 'global']];
 
-  // An explicit ask always wins: it is a per-turn choice, not a standing setting.
   const layers: [string | null | undefined, EndpointSource][] = [
     [requestedId, 'request'],
     ...preference,

@@ -225,9 +225,7 @@ export interface ModelEndpointMetadata {
   apiKeyEnc?: string;
   isMesh?: boolean;
   contextTokens?: number;
-  /** Dollars per million tokens, as the gateway quoted them when the row was written. */
   pricing?: { promptPerMTok: number; completionPerMTok: number };
-  /** Artificial Analysis Intelligence Index, when their catalogue has a match for this model. */
   intelligence?: number;
   createdAt: string;
   lastCheckedAt?: string;
@@ -255,10 +253,10 @@ export interface ProjectMetadata {
   targetClusterId?: string;
   language?: string;
   appType: string;
-  autoDeployOnBuild?: boolean; // default false — see RunPipelineActivity's promote step
+  autoDeployOnBuild?: boolean;
   deployEnv?: string;
   needs?: { service: string; as?: string }[];
-  webhookSecretEnc?: string; // AES-256-GCM encrypted (crypto.ts) — HMAC key for verifying Gitea's push webhook signature
+  webhookSecretEnc?: string;
   lastBuildStatus?: 'queued' | 'running' | 'succeeded' | 'failed';
   requiredSecrets?: { key: string; source: string }[];
   infisicalReaderEnc?: string;
@@ -268,19 +266,7 @@ export interface ProjectMetadata {
   channelId?: string | undefined;
   roles: ProjectRole[];
   createdAt: string;
-  /**
-   * Where this project's leaves execute. Absent means the K8s sandbox (today's only behaviour).
-   * A local device's `egress` is enforced when the device is running its leaves in a Docker
-   * container (a local allowlist proxy — see `apps/local-agent/src/egress-proxy.ts`) and advisory
-   * only when it's falling back to raw host execution (no proxy exists to enforce it there). Which
-   * applies for a given run is decided by what the agent reports at connect time, not by this field.
-   */
   executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string; egress?: LocalEgressRule[] };
-  /**
-   * Whether a local-device command needs a human's sign-off before it runs. Only meaningful
-   * alongside `executionTarget.kind === 'local-device'` — the K8s sandbox has no plan mode.
-   * Absent means 'plan' for a local device (the safer default) and 'auto' otherwise.
-   */
   executionApproval?: 'plan' | 'auto';
   [key: string]: unknown;
 }
@@ -320,11 +306,6 @@ export interface LocalAgentDeviceMetadata {
   [key: string]: unknown;
 }
 
-/**
- * A hostname allowlist entry for a local execution target's egress proxy. Exact match, no
- * wildcards — a CIDR wouldn't usefully name most real destinations (they sit behind rotating IPs
- * on a CDN), so this names the thing the CONNECT proxy actually sees: a hostname.
- */
 export interface LocalEgressRule {
   host: string;
   ports?: number[];
@@ -378,7 +359,6 @@ export interface HuggingFaceCredentials {
   defaultModel?: string;
 }
 
-/** artificialanalysis.ai — the Intelligence Index shown beside a model. */
 export interface ArtificialAnalysisCredentials {
   apiKey: string;
 }
@@ -432,15 +412,7 @@ export interface UserMetadata {
   roles?: PlatformGrant[] | undefined;
   inviteAccounts?: number | undefined;
   extractionModelId?: string;
-  /** The account's default engine: what a pack naming no endpoint of its own runs on. */
   defaultModelId?: string;
-  /**
-   * Make `defaultModelId` beat a pack's own engine rather than only filling in for one.
-   *
-   * Off, a pack that names an engine keeps it. On, everything runs on the default — and because
-   * this is a flag rather than an edit to each pack, turning it off puts every pack back on what
-   * it named.
-   */
   globalModelOverride?: boolean;
   removal?: { startedAt: string; requestedBy: string } | undefined;
   space?: {

@@ -14,7 +14,7 @@ export interface RunPipelineArgs {
   giteaOwner: string;
   giteaRepo: string;
   commitSha: string;
-  ref: string; // e.g. "main"
+  ref: string;
   logFile: string;
   runId?: string;
 }
@@ -23,7 +23,6 @@ export interface RunPipelineResult {
   status: string;
   imageTag: string;
 }
-
 
 const BUILD_NAMESPACE = 'pipeline-builds';
 

@@ -48,11 +48,6 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     }
   }));
 
-  /**
-   * The account's default engine. A pack that names no `model.endpointId` of its own runs on this,
-   * so switching every pack from one provider to another is this one setting rather than an edit
-   * per pack. A pack that does name one still wins — see `routeProvider`.
-   */
   router.put('/default', asyncRoute(async (req, res) => {
     const user = userOf(req);
     const modelId = at(req.body, 'modelId');
@@ -77,12 +72,6 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     res.json({ success: true, defaultModelId: modelId || null });
   }));
 
-  /**
-   * Whether the account default beats a pack's own engine, or only fills in for a pack without one.
-   *
-   * A flag, deliberately: turning it off returns every pack to the engine it names, which writing
-   * the default into each pack could not do.
-   */
   router.put('/default/override', asyncRoute(async (req, res) => {
     const override = at(req.body, 'override');
     if (typeof override !== 'boolean') {
@@ -155,16 +144,6 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     }
   }));
 
-  /**
-   * One search for "run a model on this machine": what the machine already keeps, then the
-   * weight formats its GPU can run from the catalogue, each already named with the engine
-   * that serves it. The person never picks an engine; the variant (a TabbyAPI branch, a
-   * Radiance .rad file) is picked after, in the wizard.
-   *
-   * What the machine keeps is read from the machine, so the search answers with no internet:
-   * when the catalogue side cannot be read, it reports the failure in `catalogue` instead of
-   * failing the search, and what is already on the machine still shows.
-   */
   router.get('/local-search', asyncRoute(async (req, res) => {
     const vendor = queryText(req, 'vendor');
     if (vendor !== 'nvidia' && vendor !== 'amd') {

@@ -2,7 +2,6 @@ import type { TaskChecks } from '@koala/harness-types';
 
 export type TaskStatus = 'proposed' | 'accepted' | 'running' | 'waiting' | 'done' | 'failed' | 'dropped';
 
-/** The shape lives with the other shared records, so a plan can carry the same checks a task does. */
 export type { TaskChecks };
 
 export interface Task {
@@ -12,9 +11,7 @@ export interface Task {
   leafId?: string | undefined;
   title: string;
   intent?: string | undefined;
-  /** the full description of the task: what will actually be done, end to end */
   description?: string | undefined;
-  /** the part the task plays in the overall project */
   role?: string | undefined;
   doneMeans: string;
   checks?: TaskChecks | undefined;
@@ -82,10 +79,6 @@ export function readyTasks(all: readonly Task[]): Task[] {
   return all.filter((task) => isReady(task, all));
 }
 
-/**
- * What a finishing task unblocked. Only tasks that depend on it directly and have nothing else
- * outstanding — so a completing run can start exactly what it made possible and nothing else.
- */
 export function unblockedBy(completedId: string, all: readonly Task[]): Task[] {
   return all.filter((task) =>
     task.dependsOn.includes(completedId)

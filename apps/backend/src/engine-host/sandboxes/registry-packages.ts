@@ -3,7 +3,6 @@ import { apiPath } from '@koala/engine-core/url-path';
 
 export const WORKSPACE_REPOSITORY = 'workspace';
 
-/** How many pages of the registry's package list to read before assuming that is plenty. */
 const MAX_PAGES = 20;
 
 export interface RegistryAccount {
@@ -13,7 +12,6 @@ export interface RegistryAccount {
 }
 
 export interface RegistryPackagesOptions {
-  /** The address the registry is reached at, which is also the address Gitea's API is served on. */
   registry(): Promise<string>;
   account(): Promise<RegistryAccount>;
   repository?: string;
@@ -26,13 +24,6 @@ export interface RegistryPackages {
   remove(fingerprint: string): Promise<void>;
 }
 
-/**
- * The workspace images the registry holds, through Gitea's package API.
- *
- * Every owner's images land in one repository, under the registry account rather than under them, so
- * a fingerprint two people end up needing is built once and kept once — and a sweep has to ask what
- * everyone wants, not what one person does.
- */
 export function createRegistryPackages(options: RegistryPackagesOptions): RegistryPackages {
   const repository = options.repository ?? WORKSPACE_REPOSITORY;
   const pageSize = options.pageSize ?? 50;
@@ -86,7 +77,6 @@ export function createRegistryPackages(options: RegistryPackagesOptions): Regist
         { method: 'DELETE', headers },
       );
 
-      // Already gone is what a delete was for.
       if (response.ok || response.status === 404) return;
 
       throw new Error(`Could not delete the workspace image ${fingerprint.slice(0, 12)}: ${response.status} ${response.statusText}`);

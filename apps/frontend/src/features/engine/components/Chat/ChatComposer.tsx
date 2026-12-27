@@ -24,16 +24,9 @@ export interface ChatComposerProps {
   onStop: () => void;
   isStreaming: boolean;
   activePack?: PersonaPackOption | undefined;
-  /**
-   * One control, not three. The pack menu, the tool count and the drawer button were separate
-   * entries that all led to the same editor, so which one you pressed changed nothing.
-   * Omitted entirely (not just unclicked) when there is no pack config surface to open —
-   * a scope with no pack picker shows no button rather than a permanent "Loading…".
-   */
   onOpenPersonaDrawer?: (() => void) | undefined;
   toolCount?: number;
   mcpCount?: number | undefined;
-  /** What this conversation runs on; the label reads as inherited when nothing is pinned. */
   modelLabel?: string | undefined;
   onOpenModelDrawer?: (() => void) | undefined;
   placeholder?: string;

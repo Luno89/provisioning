@@ -33,7 +33,6 @@ export function RunModel() {
   const searchUnread = unreadOf({ 'model search': search })
   const candidates = search.data?.candidates ?? []
   const catalogueProblem = search.data && search.data.catalogue !== 'ok' ? search.data.catalogue : null
-  // When the catalogue fails and the machine keeps nothing, the failure is the whole answer.
   const catalogueUnread = catalogueProblem && candidates.length === 0
     ? { what: 'model search', error: new Error(catalogueProblem), retry: () => { void search.refetch() } }
     : undefined

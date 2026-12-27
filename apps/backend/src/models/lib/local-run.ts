@@ -11,12 +11,10 @@ export interface LocalCandidate {
   downloads?: number | undefined;
   likes?: number | undefined;
   pipeline?: string | undefined;
-  /** Weights already on the picked machine: the run starts without a download. */
   onMachine?: boolean | undefined;
   sizeBytes?: number | undefined;
 }
 
-/** A folder of weights a machine keeps, as its agent reports it. */
 export interface LocalMachineModel {
   cache: string;
   folder: string;
@@ -36,15 +34,9 @@ export interface LocalSource {
   format: WeightsFormat;
   engine: LocalEngine;
   results: readonly SourceResult[];
-  /** Every result is already on a machine, so none of them needs a download. */
   onMachine?: boolean | undefined;
 }
 
-/**
- * The engine is a fact about the weights and the GPU, never a choice the person makes first.
- * Radiance serves only .rad weights and only on AMD; TabbyAPI serves only EXL3 and only on
- * NVIDIA; vLLM serves plain weights on either. Anything else is refused with what would run.
- */
 export function chooseEngine(vendor: LocalGpuVendor, format: WeightsFormat): { engine: LocalEngine } | { problem: string } {
   if (format === 'rad') {
     return vendor === 'amd'
@@ -65,18 +57,12 @@ export function localSearchSources(vendor: LocalGpuVendor): readonly { format: W
     : [{ format: 'rad', engine: 'radiance' }, { format: 'safetensors', engine: 'vllm' }];
 }
 
-/** The caches a machine keeps its weights in, and the engine each one feeds. */
 const CACHE_OF_ENGINE: Record<string, { engine: LocalEngine; format: WeightsFormat }> = {
   'vllm-model-cache': { engine: 'vllm', format: 'safetensors' },
   'tabbyapi-model-cache': { engine: 'tabbyapi', format: 'exl3' },
   'radiance-model-cache': { engine: 'radiance', format: 'rad' },
 };
 
-/**
- * What the machine already keeps, as search sources: complete weights in a cache
- * this GPU can run, one source per engine. They are read from the machine itself,
- * so they answer when Hugging Face does not, and they run without a download.
- */
 export function localModelsSource(models: readonly LocalMachineModel[], vendor: LocalGpuVendor, query: string): LocalSource[] {
   const wanted = query.trim().toLowerCase();
   const byEngine = new Map<LocalEngine, { format: WeightsFormat; results: { id: string; sizeBytes: number }[] }>();
@@ -97,8 +83,6 @@ export function mergeLocalCandidates(sources: readonly LocalSource[]): LocalCand
   const merged: LocalCandidate[] = [];
   for (const source of sources) {
     for (const result of source.results) {
-      // The same weights under their catalog name and their on-disk folder are one candidate:
-      // what is already on the machine wins, so it lists first and the download is never implied.
       const key = computeModelFolderName(result.id);
       if (seen.has(key)) continue;
       seen.add(key);

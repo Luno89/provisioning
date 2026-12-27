@@ -99,9 +99,6 @@ export class AppStack extends TerraformStack {
     const storageMusic = process.env.STORAGE_MUSIC;
     const storageManga = process.env.STORAGE_MANGA;
 
-    // Schema-driven settings for app types with too many options for individual env vars (game
-    // servers: ~120 each). Built by lib/app-settings-schema.ts on the backend and passed as one
-    // JSON blob, so adding a setting needs no change here at all.
     const appSettings = process.env.APP_SETTINGS_JSON ? settingsFrom("APP_SETTINGS_JSON", jsonFrom("APP_SETTINGS_JSON", process.env.APP_SETTINGS_JSON)) : {};
 
     const vpnEnabled = process.env.VPN_ENABLED === 'true';
@@ -111,14 +108,6 @@ export class AppStack extends TerraformStack {
     const vpnProps: VpnConfig = vpnEnabled ? { vpnEnabled, vpnProtocol: vpnProtocol || 'wireguard', vpnConfig, vpnDedicatedIp } : {};
     const signIn = process.env.APP_SIGN_IN_JSON ? signInBundleFrom(jsonFrom("APP_SIGN_IN_JSON", process.env.APP_SIGN_IN_JSON)) : undefined;
 
-    /**
-     * A spec deploys before any construct is consulted.
-     *
-     * This is the migration: `APP_SPEC_JSON` present means the backend rendered this app from a
-     * stored spec, and the fifteen hand-written constructs stay exactly where they are as the
-     * fallback. Nothing breaks while types move over one at a time, and apps with real logic keep
-     * their constructs permanently.
-     */
     if (process.env.APP_SPEC_JSON) {
       const rendered = renderedAppFrom(jsonFrom("APP_SPEC_JSON", process.env.APP_SPEC_JSON));
       new SpecApp(this, "spec-app", { rendered, ...(signIn ? { signIn } : {}), ...vpnProps });
@@ -227,9 +216,6 @@ export class AppStack extends TerraformStack {
           ...(storageData ? { storage: storageData } : {}),
         });
       } else if (appType === 'gitapp') {
-        // Image comes from a CI pipeline run (see RunPipelineActivity/GiteaService), always
-        // resolved before this stack applies — webRepo/webTag are required, not optional
-        // fallbacks like every other app type here.
         if (!webRepo || !webTag) {
           throw new Error('gitapp requires WEB_IMAGE_REPO and WEB_IMAGE_TAG (set from the promoted pipeline run\'s image tag)');
         }

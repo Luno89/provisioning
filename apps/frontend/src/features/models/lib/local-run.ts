@@ -19,7 +19,6 @@ export function engineLabel(engine: LocalCandidate['engine']): string {
   return engine === 'vllm' ? 'vLLM' : engine === 'tabbyapi' ? 'TabbyAPI' : 'Radiance'
 }
 
-/** TabbyAPI needs a quantization branch and Radiance a .rad file: the wizard picks those. */
 export function needsVariant(engine: LocalCandidate['engine']): boolean {
   return engine !== 'vllm'
 }

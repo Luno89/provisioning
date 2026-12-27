@@ -93,16 +93,10 @@ export interface LocalCandidate {
   downloads?: number
   likes?: number
   pipeline?: string
-  /** The weights are already on the picked machine: the run starts without a download. */
   onMachine?: boolean
   sizeBytes?: number
 }
 
-/**
- * One "run a model" search. `catalogue` is the state of the Hugging Face side — 'ok' or its
- * failure — because what is already on the machine still shows in `candidates` when it does
- * not answer.
- */
 export interface LocalSearchResult {
   candidates: LocalCandidate[]
   catalogue: 'ok' | string
@@ -319,7 +313,6 @@ export interface ModelProvider {
    * `ModelEndpointMetadata.pricing`. Dollars per million tokens, as the gateway quoted them.
    */
   pricing?: { promptPerMTok: number; completionPerMTok: number }
-  /** Artificial Analysis Intelligence Index, when their catalogue matched this model. */
   intelligence?: number
   /**
    * ── DUPLICATED, KNOWINGLY ──
@@ -336,17 +329,12 @@ export const providerKeys = {
 export const listModels = (): Promise<ModelProvider[]> =>
   api.get<ModelProvider[]>('/models').then((r) => r.data)
 
-/**
- * The account's default engine. A pack that names no endpoint of its own runs on this, so moving
- * every pack from one provider to another is this one setting rather than an edit per pack.
- */
 export const defaultModelKeys = {
   current: () => ['default-model'] as const,
 }
 
 export interface DefaultModelSetting {
   defaultModelId: string | null
-  /** When true the default beats a pack's own engine instead of only filling in for one. */
   globalModelOverride: boolean
 }
 

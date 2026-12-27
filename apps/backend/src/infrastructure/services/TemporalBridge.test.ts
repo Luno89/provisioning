@@ -127,7 +127,7 @@ describe('reading workflows for the Temporal page', () => {
 
   it('lists fifty at a time with no query unless told otherwise', async () => {
     const { workflow, ready } = bridge();
-    workflow.list.mockImplementation((() => (async function* () { /* none */ })()) as never);
+    workflow.list.mockImplementation((() => (async function* () { })()) as never);
     await ready().listWorkflows();
     expect(workflow.list).toHaveBeenCalledWith({ pageSize: 50 });
   });

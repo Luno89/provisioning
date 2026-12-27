@@ -1,5 +1,3 @@
-
-
 function ipv4ToInt(host: string): number | undefined {
   const parts = host.split('.');
   if (parts.length !== 4) return undefined;
@@ -27,7 +25,7 @@ export const MESH_CIDR = '100.64.0.0/10';
 const BLOCKED_V4 = [
   '0.0.0.0/8',
   '10.0.0.0/8',
-  '127.0.0.0/8', // the root node's own control plane
+  '127.0.0.0/8',
   '169.254.0.0/16',
   '172.16.0.0/12',
   '192.168.0.0/16',

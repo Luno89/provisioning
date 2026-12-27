@@ -11,11 +11,6 @@ import ReadFailed from '../../../shared/components/ReadFailed'
 
 const quiet = 'rounded-md border border-[var(--bark-600)] px-2 py-0.5 text-[11px] text-slate-300 hover:bg-[var(--bark-700)] disabled:opacity-50'
 
-/**
- * The one list of models running on hardware the person controls: a deployment Koala
- * started, or an endpoint on a machine on their mesh. The engine is a secondary fact
- * here, not the heading — what matters is the model and the machine.
- */
 export function OnYourMachines() {
   const qc = useQueryClient()
   const setView = useShellStore((s) => s.setView)
@@ -76,7 +71,6 @@ function MachineDownloads({ deviceId, name }: { deviceId: string; name: string }
   )
 }
 
-/** Weights already downloaded onto each machine, engine-agnostic: one folder list per machine. Removal lives in My Machines; this is the mirror. */
 export function DownloadedOnMachines() {
   const setView = useShellStore((s) => s.setView)
   const devices = useLocalAgentDevices()

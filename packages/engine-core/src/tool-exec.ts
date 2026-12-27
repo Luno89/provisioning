@@ -12,7 +12,6 @@ export interface ToolOutcome {
   digest: string;
   content?: string | undefined;
   artifacts?: ToolArtifact[] | undefined;
-  /** The call ran, but the peer answered no (a site that blocks fetches replying 401/403). The tool worked as designed, so failure monitors do not count it. */
   declined?: boolean;
 }
 

@@ -98,12 +98,6 @@ export function asStoredToolCalls(
   return asStoredToolCallsMany([reply], results);
 }
 
-// The reply alone is the latest round of a multi-round turn, so a turn the model took in at least two
-// passes would save without the calls it made in the middle. Runs through every round the
-// Conversation node accumulated (plus the latest reply, which that node has not seen yet when the
-// turn ends in words) and keeps each call once, in the order the model asked, matched against every
-// result. A refusal is a result, so it keeps its reason; a call with no result at all keeps its
-// place with NOT_RUN_CALL.
 export function asStoredToolCallsMany(
   replies: readonly ModelReply[],
   results: readonly ToolResult[],
@@ -136,8 +130,6 @@ export function asStoredToolCallsMany(
   return calls;
 }
 
-// The Conversation node hands back one record per model round it has seen: the reply and the
-// results its calls drew back. Everything is still a plain value at this point, so check it.
 function readRoundRecords(request: NodeRequest): { reply: ModelReply; results: ToolResult[] }[] {
   const raw = request.inputs.rounds;
   if (!Array.isArray(raw)) return [];
@@ -186,7 +178,6 @@ export function createConversationNodes(store: ConversationStore): NodeImplement
 
       const existing = await store.get(ownerId, id);
 
-      // The host may retry this very step after a crash — written, but the result never recorded.
       const written = existing?.messages ?? [];
       const last = written[written.length - 1];
       const beforeLast = written[written.length - 2];

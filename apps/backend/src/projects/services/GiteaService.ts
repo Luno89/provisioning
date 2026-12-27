@@ -38,7 +38,6 @@ export interface RepoFileContent {
   sha: string;
 }
 
-
 export class GiteaService {
   private tokenCache: string | null = null;
   private pullLogin: Promise<RegistryLogin> | null = null;
@@ -584,7 +583,6 @@ export class GiteaService {
     return this.mintUserToken(username, password, 'koala-run', ['write:repository']);
   }
 
-  /** A long-lived, read-only token for a user's own account — e.g. so the Gitea MCP server can call the API as them. read:user covers /user/repos; the rest is /repos/{owner}/{name}/* under read:repository. */
   async createReadToken(username: string, password: string): Promise<{ name: string; token: string }> {
     return this.mintUserToken(username, password, 'koala-mcp', ['read:repository', 'read:user']);
   }
@@ -691,12 +689,7 @@ export class GiteaService {
         content: Buffer.from(content).toString('base64'), message, sha, ...(branch ? { branch } : {}),
       }),
     });
-    if (res.status === 409 || res.status === 422) {
-      throw new GiteaConflictError(`"${filePath}" changed since it was loaded — reload and try again.`);
-    }
-    if (!res.ok) {
-      throw this.answered(`Failed to update "${filePath}" in "${owner}/${name}": HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, res.status);
-    }
+    await this.changedOnBranch(res, filePath, `update "${filePath}" in "${owner}/${name}"`);
     const body = await res.json() as { content: { sha: string } };
     return { sha: body.content.sha };
   }
@@ -763,12 +756,12 @@ export class GiteaService {
       method: 'DELETE',
       body: JSON.stringify({ message, sha, ...(branch ? { branch } : {}) }),
     });
-    if (res.status === 409 || res.status === 422) {
-      throw new GiteaConflictError(`"${filePath}" changed since it was loaded — reload and try again.`);
-    }
-    if (!res.ok) {
-      throw this.answered(`Failed to delete "${filePath}" from "${owner}/${name}": HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, res.status);
-    }
+    await this.changedOnBranch(res, filePath, `delete "${filePath}" from "${owner}/${name}"`);
+  }
+
+  private async changedOnBranch(res: Response, filePath: string, what: string): Promise<void> {
+    if (res.status === 409 || res.status === 422) throw new GiteaConflictError(`"${filePath}" changed since it was loaded — reload and try again.`);
+    if (!res.ok) throw this.answered(`Failed to ${what}: HTTP ${res.status} ${(await res.text()).slice(0, 200)}`, res.status);
   }
 
   verifyWebhookSignature(rawBody: Buffer, signatureHeader: string | undefined, secret: string): boolean {

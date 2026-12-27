@@ -114,7 +114,6 @@ function world(start: PlanProposal[], options: { saved?: string[]; homes?: boole
           backend: {
             exec: async ({ command }) => {
               commands.push(command);
-              // `test -d <repo>/.git` is how the adoption asks whether it is the one creating the repo.
               if (command.includes('test -d') && command.includes('/.git')) {
                 return { stdout: '', stderr: '', exitCode: repoExists ? 0 : 1 };
               }
@@ -160,7 +159,6 @@ function world(start: PlanProposal[], options: { saved?: string[]; homes?: boole
     return { stdout: '', stderr: '', exitCode: 0 };
   };
 
-  // The type the proposal's tree is of, with the scaffold it ships.
   const treeTypes = [{
     id: 'api-service',
     label: 'API / service',
@@ -300,7 +298,6 @@ describe('AdoptPlanWorkflow', () => {
       'repo/README.md', 'repo/scripts/build.sh',
       'repo/PLAN.md', 'repo/leaves/plan-p1-b0-l0.md', 'repo/leaves/plan-p1-b0-l1.md',
     ]);
-    // The scaffold is rendered for this project, and a script ships runnable.
     expect(w.files.get('repo/README.md')).toBe('# Widget API\n\nPush to registry.test.');
     expect(w.files.get('repo/scripts/build.sh')).toContain('echo Widget API');
     expect(w.commands.some((command) => command.startsWith('chmod +x') && command.includes('repo/scripts/build.sh'))).toBe(true);

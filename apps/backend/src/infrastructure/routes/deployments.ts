@@ -45,8 +45,6 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
 
   router.get('/', asyncRoute(async (req, res) => res.json((await appService.getAll(signedInUser(req).id)).map((app) => ({ ...app, can: mayRun(req, app).allowed ? ['run'] : [] })))));
 
-  // The one place both koala (list_infrastructure's deployable field) and the deploy wizard read
-  // "what's deployable" from — see lib/app-spec.ts's visibleAppSpecs (built-ins + this user's own).
   router.get('/catalogue', asyncRoute(async (req, res) => {
     const specs = visibleAppSpecs(await db.infrastructure.getAppSpecs(), signedInUser(req).id);
     res.json(specs.map((s) => ({ ...s, deploysFromSpec: Boolean(s.spec) })));

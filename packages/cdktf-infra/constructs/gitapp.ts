@@ -7,17 +7,13 @@ import { PersistentVolumeClaim } from "../.gen/providers/kubernetes/persistent-v
 import { defaultServiceType } from "../lib/service-type.js";
 import { bindingsFrom, jsonFrom } from "../lib/env-json.js";
 
-// A sibling project's image comes from a CI pipeline run (RunPipelineActivity), not a
-// hand-picked public registry tag — so unlike every other app construct here, there's no
-// upstream Helm chart to defer to. Plain K8s objects, closest in shape to open-webui.ts.
 export interface GitappConfig {
   readonly namespace?: string;
-  readonly webRepo: string; // e.g. gitea-http.gitea.svc.cluster.local:3000/<owner>/<repo>
-  readonly webTag: string; // commit SHA
+  readonly webRepo: string;
+  readonly webTag: string;
   readonly containerPort?: number;
-  readonly storage?: string; // omit entirely for a stateless app — most sibling projects
+  readonly storage?: string;
   readonly serviceType?: string;
-  /** Configuration for the deployed project, one "KEY=VALUE" per line. See below for why. */
   readonly env?: string;
 }
 
@@ -26,38 +22,11 @@ export class GitappApp extends Construct {
     super(scope, id);
 
     const namespaceName = config.namespace || "gitapp";
-    /**
-     * Service-binding projection, computed by the backend and passed as JSON.
-     *
-     * Same pattern as APP_SPEC_JSON: cdktf-infra is a separate workspace, so a shared type would be
-     * a build-order dependency for no gain — and the decision of WHAT to mount belongs where it can
-     * be unit-tested. Absent means no bindings, which is every app that declares no dependencies.
-     */
     const binding = process.env.BINDINGS_JSON ? bindingsFrom(jsonFrom("BINDINGS_JSON", process.env.BINDINGS_JSON)) : { volumes: [], volumeMounts: [], env: [] };
 
     const containerPort = config.containerPort || 8080;
     const serviceType = config.serviceType || defaultServiceType();
 
-    /**
-     * Configuration for the deployed project, one "KEY=VALUE" per line.
-     *
-     * Same escape hatch as tabbyapi.ts's extraEnv, and here it is not optional in practice: a built
-     * project had NO way to be given an environment at all, so anything needing a token or a URL
-     * deployed and then exited. Measured end to end — the MCP server this platform built pushed,
-     * built, deployed, and crash-looped on "GITHUB_TOKEN environment variable is required", which
-     * is the app behaving correctly and the platform having nowhere to put the answer.
-     */
-    /**
-     * PORT, first, so the app knows where to listen.
-     *
-     * The Service and the readiness probe both target `containerPort`, and nothing told the
-     * application what that was — so a server written to read `process.env.PORT` bound to its own
-     * default or, in the case measured here, decided it was not being run as a service at all and
-     * fell back to stdio, read EOF and exited 0 forever. The convention every platform uses, and
-     * its absence looks exactly like a broken app.
-     *
-     * Before the project's own env, so an explicit PORT in that wins.
-     */
     const envVars: { name: string; value: string }[] = [
       { name: "PORT", value: String(containerPort) },
     ];
@@ -95,14 +64,6 @@ export class GitappApp extends Construct {
     }
 
     new AppDeployment(this, "gitapp-deployment", {
-      // Confirmed live: the default (true) blocks `terraform apply` until the Deployment's
-      // pods report Ready — but the imagePullSecret this Deployment needs doesn't exist until
-      // *after* DeployAppActivity's `infra.deploy()` call returns (see DeployAppActivity.ts),
-      // since it has to be created inside the namespace this same apply creates. That's a
-      // genuine deadlock: apply waits for pods that can't pull their image until apply
-      // finishes. Disabling the wait breaks the cycle — kubelet's own pull-retry picks the
-      // secret up within its normal backoff once it lands, no different from any other
-      // eventually-consistent K8s rollout this platform already tolerates elsewhere.
       waitForRollout: false,
       metadata: {
         name: "gitapp",
@@ -120,9 +81,6 @@ export class GitappApp extends Construct {
             labels: { app: `gitapp-${id}` },
           },
           spec: {
-            // Registry pushed to by RunPipelineActivity is authenticated (see GiteaService) —
-            // the Deployment needs its own pull credentials, created just before this stack is
-            // applied (see DeployAppActivity's gitapp-gated imagePullSecret step).
             imagePullSecrets: [{ name: "gitea-registry" }],
             container: [
               {
@@ -142,19 +100,12 @@ export class GitappApp extends Construct {
                   limits: { cpu: "1", memory: "1G" },
                   requests: { cpu: "100m", memory: "128M" },
                 },
-                /**
-                 * Service bindings are mounted as files — see lib/service-binding.ts. The backend
-                 * computes the fragments so the decision is unit-tested; this only spreads them.
-                 */
                 ...((dataPvc || binding.volumeMounts.length) ? {
                   volumeMount: [
                     ...(dataPvc ? [{ name: "data", mountPath: "/data" }] : []),
                     ...binding.volumeMounts,
                   ],
                 } : {}),
-                // No fixed health-check path — unlike this platform's known app types, an
-                // arbitrary sibling project has no guaranteed /health endpoint. TCP-socket
-                // checks against the declared port are the only universal signal available.
                 readinessProbe: {
                   tcpSocket: [{ port: String(containerPort) }],
                   periodSeconds: 10,

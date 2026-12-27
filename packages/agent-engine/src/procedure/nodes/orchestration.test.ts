@@ -9,7 +9,6 @@ import { createRunState } from '../../runtime/run.js';
 import type { AgentDefinition } from '../../agent/agent.js';
 import type { ModelReply, ToolResult } from '../values.js';
 
-
 type Outcome = { exit?: string; outputs: Record<string, unknown>; usage?: Record<string, number> };
 
 const persona = (over: Partial<AgentDefinition> = {}): AgentDefinition => ({
@@ -105,7 +104,6 @@ describe('approve tool calls', () => {
     expect(outcome.exit).toBe('refused');
     expect(p.approve).toHaveBeenCalledTimes(2);
   });
-
 
   it('asks about a call to a destructive tool wherever it runs, and lets the rest of the reply through unasked', async () => {
     const p = ports({ approve: vi.fn(async () => false) });
@@ -437,7 +435,6 @@ describe('call tool, delegate, fan out and wait', () => {
     expect((p.runChild as ReturnType<typeof vi.fn>).mock.calls.length).toBe(3);
     expect((outcome.outputs.children as { outputs: { item: unknown } }[]).map((child) => child.outputs.item)).toEqual(leaves);
 
-    // A reference that comes back as something other than a list fans out over nothing.
     const scalar = await invoke(createOrchestrationNodes(ports({ runChild: vi.fn(async () => ({ runId: 'c', agentId: 'e', outcome: 'ok', outputs: {} })) })), fanOut, {
       settings: { agent: 'executor', items: '{{values.ready}}' },
       inputs: { values: { ready: 'not a list' } },
@@ -762,7 +759,6 @@ describe('an agent on a machine working on a workspace', () => {
     expect(await invoke(createOrchestrationNodes(died), askMachineAgent, { inputs: { text: 'x' }, run: onMachine })).toMatchObject({ exit: 'failed', outputs: { reason: 'the laptop is off' } });
     expect(await invoke(createOrchestrationNodes(died), askMachineAgent, { inputs: { text: 'x' } })).toMatchObject({ exit: 'failed', outputs: { reason: 'no machine was picked for this run, so there is no agent there to ask' } });
   });
-
 
   it('hands it the opening a model would get when it is given inputs but no message', async () => {
     const runExternal = vi.fn(async () => ({ outcome: 'finished' as const, stopReason: 'end_turn', text: 'Met.', identity, sessionId: 's' }));

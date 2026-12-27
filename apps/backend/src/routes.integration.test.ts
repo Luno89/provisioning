@@ -39,8 +39,6 @@ describe('Auth Endpoints & Route Protection Integration', () => {
     const { bootstrap } = await import('./index.js');
     const res = await bootstrap();
 
-    // Setup seeds the catalogues; the server no longer does it on start. This is the same call
-    // scripts/setup.sh makes, against the database the server actually opened.
     const { seedAll } = await import('./scripts/seed-all.js');
     await seedAll(res.db);
 
