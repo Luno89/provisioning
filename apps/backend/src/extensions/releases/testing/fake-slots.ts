@@ -1,7 +1,15 @@
 import { helmSets, slotStateFrom, type OdooRelease, type SlotState } from '../../../releases/lib/odoo-release.js';
-import type { ReleaseTarget } from '../../../releases/lib/release-run.js';
+import type { ReleaseRunInput, ReleaseTarget } from '../../../releases/lib/release-run.js';
 import type { SlotAdapter } from '../adapter.js';
 import type { SlotCluster } from '../slot-cluster.js';
+
+export const SHOP_RUN: ReleaseRunInput = {
+  ownerId: 'bo', projectId: 'p1', adapter: 'fake',
+  target: { clusterId: 'machine-dev', clusterName: 'dev', namespace: 'shop', release: 'shop' },
+  build: { releaseId: 'r2', image: 'reg/shop:two', source: { owner: 'bo', repo: 'shop', commit: 'two' } },
+};
+
+export const shopRelease = (id: string, extra: Partial<OdooRelease> = {}): OdooRelease => ({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: id === 'r1' ? 'one' : 'two', image: `reg/shop:${id === 'r1' ? 'one' : 'two'}`, state: 'preparing', startedAt: id, updatedAt: id, ...extra });
 
 export interface Acting {
   actions: string[];

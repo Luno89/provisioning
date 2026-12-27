@@ -51,6 +51,18 @@ const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => rende
   </QueryClientProvider>,
 )
 
+const stripAsking = async (): Promise<HTMLElement> => {
+  vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
+  vi.mocked(groveApi.getTreeRun).mockResolvedValue(asking)
+  renderStrip()
+  return screen.findByTestId('project-strip')
+}
+
+const stopTheRun = (strip: HTMLElement): void => {
+  vi.mocked(groveApi.getTreeRun).mockResolvedValue({ state: 'finished', startedAt: 'x', result: { outcome: 'stopped', awaitingReview: [] } } as never)
+  fireEvent.click(within(strip).getByRole('button', { name: 'Stop' }))
+}
+
 beforeEach(() => {
   cardsUnreads.length = 0
   machines.read = { data: [], isError: false, error: null, refetch: async () => undefined }
@@ -135,15 +147,11 @@ describe('the strip across the top of a project', () => {
   })
 
   it('stops the run when asked, and then neither shows it working nor waits on what it was asking', async () => {
-    vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
-    vi.mocked(groveApi.getTreeRun).mockResolvedValue(asking)
-    renderStrip()
-    const strip = await screen.findByTestId('project-strip')
+    const strip = await stripAsking()
     expect(await within(strip).findByTestId('tree-asks')).toHaveTextContent('May I delete the old labels?')
     expect(strip.querySelector('[data-waiting]')).not.toBeNull()
 
-    vi.mocked(groveApi.getTreeRun).mockResolvedValue({ state: 'finished', startedAt: 'x', result: { outcome: 'stopped', awaitingReview: [] } } as never)
-    fireEvent.click(within(strip).getByRole('button', { name: 'Stop' }))
+    stopTheRun(strip)
 
     expect(await within(strip).findByText('You stopped the last run · 1 story is ready')).toBeInTheDocument()
     expect(vi.mocked(groveApi.stopTreeRun).mock.calls).toEqual([['t1']])
@@ -152,17 +160,13 @@ describe('the strip across the top of a project', () => {
   })
 
   it('still says something waits while it is folded away, until the run that asked is stopped', async () => {
-    vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
-    vi.mocked(groveApi.getTreeRun).mockResolvedValue(asking)
-    renderStrip()
-    const strip = await screen.findByTestId('project-strip')
+    const strip = await stripAsking()
     await within(strip).findByTestId('tree-asks')
     fireEvent.click(within(strip).getByRole('button', { name: 'Waiting on you' }))
     expect(screen.queryByTestId('tree-asks')).toBeNull()
     expect(strip.querySelector('[data-waiting]')).not.toBeNull()
 
-    vi.mocked(groveApi.getTreeRun).mockResolvedValue({ state: 'finished', startedAt: 'x', result: { outcome: 'stopped', awaitingReview: [] } } as never)
-    fireEvent.click(within(strip).getByRole('button', { name: 'Stop' }))
+    stopTheRun(strip)
     await waitFor(() => expect(strip.querySelector('[data-waiting]')).toBeNull())
   })
 })
