@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import type { DeploymentMetadata, LocalAgentDeviceMetadata } from '../../platform/index.js';
-import { machineTokensCheckedBy, rootTokenOf, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
+import { describe, expect, it, vi } from 'vitest';
+import { AccessRevocations, generateKey, type DeploymentMetadata, type LocalAgentDeviceMetadata } from '../../platform/index.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { DEPLOYMENT_UPDATED } from '../../infrastructure/index.js';
+import type { PersonAdmitted } from '../services/AppAccounts.js';
+import { appAccountsKept, instanceAppSignIn, machineTokensCheckedBy, rootTokenOf, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
 
 const desk = { id: 'dev-1', name: 'desk' } as LocalAgentDeviceMetadata;
 
@@ -33,6 +36,44 @@ describe('the token a process shows root', () => {
 
   it('is none for a process that signs in to no root', () => {
     expect(rootTokenOf(undefined)).toBeUndefined();
+  });
+});
+
+describe('a Koala keeping people\'s accounts in its apps', () => {
+  it('carries out a revocation and a sign-in in the app itself, through its own API on the machine it runs on, and tells its owner what could not be done', async () => {
+    const db = memoryDatabase();
+    const books = { id: 'dep-books', name: 'My Books', namespace: 'my-books-1a2b3c', appType: 'audiobookshelf', clusterId: 'machine-desk', ownerId: 'u1', strategy: 'native', status: 'running', appApiKey: 'held-key' } as DeploymentMetadata;
+    await db.infrastructure.saveDeployment(books);
+    await db.accounts.saveUser({ id: 'cy', email: 'cy@example.com' } as never);
+    const cys = { id: 'a1', username: 'cy@example.com', email: 'cy@example.com', hasOpenIDLink: true, isActive: true };
+    const asked: string[] = [];
+    let answers = true;
+    const revocations = new AccessRevocations();
+    let signedIn!: (person: PersonAdmitted) => Promise<void>;
+    const told: unknown[] = [];
+    const { signIn } = instanceAppSignIn({ rootUrl: 'https://root.example', instanceId: 'inst-1', token: async () => 't', db, dataKey: generateKey(), dependency: {} as never, io: { to: (room) => ({ emit: (event) => { told.push([room, event]); } }) } });
+    const keeper = await appAccountsKept({
+      signIn, db, revocations,
+      sessions: { onAdmitted: (listener) => { signedIn = listener as typeof signedIn; } },
+      exec: async () => undefined,
+      apiAt: async (clusterId, namespace, api) => async (path, init) => {
+        if (!answers) throw new Error('its machine is off');
+        asked.push(`${clusterId} ${namespace} ${api.service}:${api.port} ${init?.method ?? 'GET'} ${path}`);
+        if (init?.method === 'PATCH') Object.assign(cys, JSON.parse(init.body as string));
+        return new Response(JSON.stringify({ users: [cys] }));
+      },
+    });
+    expect(await revocations.revoked({ personId: 'cy', because: 'removed-from-app', appId: 'dep-books', at: '2026-12-20T09:00:00.000Z' })).toEqual([]);
+    await vi.waitFor(() => { expect(asked).toHaveLength(4); });
+    expect(asked.slice(0, 2)).toEqual(['machine-desk my-books-1a2b3c audiobookshelf:80 GET /api/users', 'machine-desk my-books-1a2b3c audiobookshelf:80 PATCH /api/users/a1']);
+    expect(cys.isActive).toBe(false);
+    await signedIn({ sub: 'cy', claims: [{ role: 'app', app: 'dep-books', as: 'user' }] });
+    expect(cys.isActive).toBe(true);
+    expect(told).toEqual([]);
+    answers = false;
+    await signedIn({ sub: 'cy', claims: [{ role: 'app', app: 'dep-books', as: 'user' }] });
+    expect(told).toEqual([['user:u1', DEPLOYMENT_UPDATED]]);
+    await keeper.stop();
   });
 });
 

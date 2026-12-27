@@ -1,6 +1,6 @@
 import { asStored } from '../../platform/testing/as-stored.js';
 import type { InviteMetadata, ProjectShare, Share, SharedThing, ShareKey, UserMetadata } from '../../platform/index.js';
-import { sharedInviteOf } from '../lib/project-people.js';
+import { sharedInviteOf } from '../../platform/lib/shared-invites.js';
 import { shareFromMember, shareId, shareOf, type ProjectMemberBefore } from '../lib/shares.js';
 import { SHARE_FIELDS, shareKept } from '../../platform/lib/permissions.js';
 import { collectionIn, copied, keysWhere, MemoryRecords, ownedKeys, removeKeys, removeWhere, type Collections } from '../../platform/testing/memory-records.js';

@@ -43,6 +43,20 @@ describe('a sign-up that spends a project invite', () => {
   });
 });
 
+describe('a sign-up that spends an invite to one app', () => {
+  it('tells the app\'s Koala, so its owner sees the invite taken, and tells it nothing when the invite is refused', async () => {
+    const db = memoryDatabase();
+    const changes: unknown[] = [];
+    const { auth } = rootAuthOver(db, { open: openRoutesOf('root'), peopleChanged: (change) => changes.push(change) });
+    await db.accounts.saveInvite({ id: 'i1', codeHash: inviteCodeHash('code-1'), createdBy: 'ann', createdAt: '2026-12-18T10:00:00.000Z', expiresAt: '2030-01-01T00:00:00.000Z', email: 'cy@example.com', app: { instanceId: 'inst-ann', app: 'dep-books', name: 'Books', as: 'user' } });
+    expect(await auth.claimHeldInvite(inviteCodeHash('code-1'), 'eve', 'eve@example.com')).toBe('This invite is for cy@example.com; sign up with that address');
+    expect(changes).toEqual([]);
+    expect(await auth.claimHeldInvite(inviteCodeHash('code-1'), 'cy', 'cy@example.com')).toBeNull();
+    expect(await db.accounts.shares({ personId: 'cy' })).toMatchObject([{ to: { kind: 'app', id: 'dep-books' }, as: 'user' }]);
+    expect(changes).toEqual([{ instanceId: 'inst-ann', app: 'dep-books', people: ['cy'] }]);
+  });
+});
+
 describe('requireAdmin', () => {
   const { auth } = rootAuthOver(memoryDatabase(), { open: openRoutesOf('root') });
 

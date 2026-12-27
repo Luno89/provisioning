@@ -1,5 +1,5 @@
-import { render, screen, fireEvent, within } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProjectStrip from './ProjectStrip'
 import { ProjectWork } from '../ProjectWork'
@@ -41,6 +41,7 @@ vi.mock('../../../releases/components/SignInReveal', () => ({ SignInReveal: () =
 
 const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['see-builds', 'build', 'promote'] }
 const tree = { id: 't1', name: 'Delivery Labels', projectIds: ['p1'], autoMode: true }
+const asking: groveApi.TreeRunStatus = { state: 'running', startedAt: '2026-10-19T15:00:00Z', asking: [{ runId: 'r9', callId: 'c1', tool: 'delete_file', message: 'May I delete the old labels?' }] }
 
 const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -49,6 +50,18 @@ const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => rende
     </ProjectWork>
   </QueryClientProvider>,
 )
+
+const stripAsking = async (): Promise<HTMLElement> => {
+  vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
+  vi.mocked(groveApi.getTreeRun).mockResolvedValue(asking)
+  renderStrip()
+  return screen.findByTestId('project-strip')
+}
+
+const stopTheRun = (strip: HTMLElement): void => {
+  vi.mocked(groveApi.getTreeRun).mockResolvedValue({ state: 'finished', startedAt: 'x', result: { outcome: 'stopped', awaitingReview: [] } } as never)
+  fireEvent.click(within(strip).getByRole('button', { name: 'Stop' }))
+}
 
 beforeEach(() => {
   cardsUnreads.length = 0
@@ -73,6 +86,11 @@ beforeEach(() => {
     ],
     addresses: {},
   } as never)
+})
+
+afterEach(() => {
+  localStorage.clear()
+  vi.mocked(groveApi.stopTreeRun).mockClear()
 })
 
 describe('the strip across the top of a project', () => {
@@ -127,6 +145,30 @@ describe('the strip across the top of a project', () => {
     fireEvent.click(screen.getByRole('button', { name: /Hide the channel/ }))
     expect(onToggle).toHaveBeenCalled()
   })
+
+  it('stops the run when asked, and then neither shows it working nor waits on what it was asking', async () => {
+    const strip = await stripAsking()
+    expect(await within(strip).findByTestId('tree-asks')).toHaveTextContent('May I delete the old labels?')
+    expect(strip.querySelector('[data-waiting]')).not.toBeNull()
+
+    stopTheRun(strip)
+
+    expect(await within(strip).findByText('You stopped the last run · 1 story is ready')).toBeInTheDocument()
+    expect(vi.mocked(groveApi.stopTreeRun).mock.calls).toEqual([['t1']])
+    expect(screen.queryByTestId('tree-asks')).toBeNull()
+    expect(strip.querySelector('[data-waiting]')).toBeNull()
+  })
+
+  it('still says something waits while it is folded away, until the run that asked is stopped', async () => {
+    const strip = await stripAsking()
+    await within(strip).findByTestId('tree-asks')
+    fireEvent.click(within(strip).getByRole('button', { name: 'Waiting on you' }))
+    expect(screen.queryByTestId('tree-asks')).toBeNull()
+    expect(strip.querySelector('[data-waiting]')).not.toBeNull()
+
+    stopTheRun(strip)
+    await waitFor(() => expect(strip.querySelector('[data-waiting]')).toBeNull())
+  })
 })
 
 describe('the strip when the Koala cannot read what it shows', () => {
@@ -180,6 +222,17 @@ describe('the strip when the Koala cannot read what it shows', () => {
     const waiting = await within(strip).findByTestId('strip-waiting-tree')
     expect(within(waiting).getByRole('alert')).toHaveTextContent('Koala could not read its run of Delivery Labels: Request failed with status code 500')
     expect(strip.querySelector('[data-waiting]')).not.toBeNull()
+  })
+
+  it('shows what the run is asking once Try again beside what waits reads it', async () => {
+    vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
+    vi.mocked(groveApi.getTreeRun).mockRejectedValue(failure)
+    renderStrip()
+    const waiting = await screen.findByTestId('strip-waiting-tree')
+    vi.mocked(groveApi.getTreeRun).mockResolvedValue(asking)
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Try again' }))
+    expect(await within(await screen.findByTestId('tree-asks')).findByText(/May I delete the old labels\?/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('opens what waits on the person when what waits could not be read', async () => {

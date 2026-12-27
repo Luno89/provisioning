@@ -28,6 +28,20 @@ function aRepo(): { dir: string; git: (...args: string[]) => string; write: (pat
   return { dir, git, write };
 }
 
+function aMergeBringing(path: string, text: string): { dir: string } {
+  const { dir, git, write } = aRepo();
+  git('checkout', '-q', '-b', 'side');
+  write(path, text);
+  git('add', '-A');
+  git('commit', '-q', '--no-verify', '-m', 'side work');
+  git('checkout', '-q', '-');
+  write('scripts/third.ts', 'export const third = 1;\n');
+  git('add', '-A');
+  git('commit', '-q', '--no-verify', '-m', 'main work');
+  git('merge', '--no-commit', '--no-ff', 'side');
+  return { dir };
+}
+
 const edit = (dir: string, path: string) => hookAnswer({ tool_name: 'Edit', tool_input: { file_path: join(dir, path) }, cwd: dir });
 const commit = (dir: string) => hookAnswer({ tool_name: 'Bash', tool_input: { command: 'git commit -m change' }, cwd: dir });
 const denied = (answer: Awaited<ReturnType<typeof hookAnswer>>) => answer?.hookSpecificOutput.permissionDecision === 'deny' ? answer.hookSpecificOutput.permissionDecisionReason : undefined;
@@ -171,30 +185,12 @@ describe('the red-green gate on a real repository', () => {
   });
 
   it('lets a merge commit through, since each side was held to red-green where it was made', async () => {
-    const { dir, git, write } = aRepo();
-    git('checkout', '-q', '-b', 'side');
-    write('scripts/other.ts', 'export const other = 1;\n');
-    git('add', '-A');
-    git('commit', '-q', '--no-verify', '-m', 'side work');
-    git('checkout', '-q', '-');
-    write('scripts/third.ts', 'export const third = 1;\n');
-    git('add', '-A');
-    git('commit', '-q', '--no-verify', '-m', 'main work');
-    git('merge', '--no-commit', '--no-ff', 'side');
+    const { dir } = aMergeBringing('scripts/other.ts', 'export const other = 1;\n');
     expect(await commit(dir)).toBeUndefined();
   });
 
   it('lets source be edited while a merge is being resolved and runs none of the tests the merge brings', async () => {
-    const { dir, git, write } = aRepo();
-    git('checkout', '-q', '-b', 'side');
-    write('scripts/sum.test.ts', "import { writeFileSync } from 'node:fs';\nimport { it } from 'vitest';\nit('ran', () => { writeFileSync('ran', ''); });\n");
-    git('add', '-A');
-    git('commit', '-q', '--no-verify', '-m', 'side work');
-    git('checkout', '-q', '-');
-    write('scripts/third.ts', 'export const third = 1;\n');
-    git('add', '-A');
-    git('commit', '-q', '--no-verify', '-m', 'main work');
-    git('merge', '--no-commit', '--no-ff', 'side');
+    const { dir } = aMergeBringing('scripts/sum.test.ts', "import { writeFileSync } from 'node:fs';\nimport { it } from 'vitest';\nit('ran', () => { writeFileSync('ran', ''); });\n");
     expect(await edit(dir, 'scripts/sum.ts')).toBeUndefined();
     expect(existsSync(join(dir, 'ran'))).toBe(false);
   });

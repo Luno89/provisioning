@@ -1,6 +1,6 @@
 import type { InviteMetadata, ProjectShare, Share, SharedThing, ShareKey } from '../../platform/index.js';
 import { shareKept } from '../../platform/lib/permissions.js';
-import { sharedInviteOf } from './project-people.js';
+import { sharedInviteOf } from '../../platform/lib/shared-invites.js';
 
 export interface ProjectMemberBefore extends ProjectShare {
   id: string;

@@ -272,7 +272,6 @@
  "tests apps/backend/src/extensions/grove/tools/grove-tools.test.ts <-> apps/backend/src/extensions/grove/tools/grove-tools.test.ts #a01920b741a8": 1,
  "tests apps/backend/src/extensions/grove/tools/grove-tools.test.ts <-> apps/backend/src/extensions/grove/tools/grove-tools.test.ts #d5fc4557ba21": 1,
  "tests apps/backend/src/extensions/grove/tools/grove-tools.test.ts <-> apps/backend/src/extensions/grove/tools/grove-tools.test.ts #e3a83fd39dcc": 1,
- "tests apps/backend/src/extensions/releases/operations/handlers.test.ts <-> apps/backend/src/extensions/releases/slots.test.ts #73803e7f8550": 1,
  "tests apps/backend/src/extensions/seeded-agents.test.ts <-> packages/agent-engine/src/agent/seeds.test.ts #4ab619227fc7": 1,
  "tests apps/backend/src/files/lib/stored-files.test.ts <-> apps/backend/src/files/services/StoredFiles.test.ts #915588932707": 1,
  "tests apps/backend/src/files/routes/artifacts.integration.test.ts <-> apps/backend/src/files/routes/artifacts.test.ts #2b111546cac5": 1,

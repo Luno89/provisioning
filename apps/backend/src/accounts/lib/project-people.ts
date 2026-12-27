@@ -1,28 +1,9 @@
 import { inviteExpired } from '../../platform/lib/invite-codes.js';
+import { appInviteOf, collaboratorInviteOf, sharedInviteOf } from '../../platform/lib/shared-invites.js';
 import type { AppInvite, CollaboratorInvite, InviteMetadata, MailMessage, ProjectShare, Share, SharedThing } from '../../platform/index.js';
 import { appRoleOf, shareKept } from '../../platform/lib/permissions.js';
 
 export type InvitationState = 'open' | 'used' | 'expired' | 'withdrawn' | 'hub';
-
-export const collaboratorInviteOf = (invite: InviteMetadata): CollaboratorInvite | undefined => {
-  const project = invite.project;
-  return project && 'instanceId' in project && 'projectId' in project && project.role === 'collaborator' ? project : undefined;
-};
-
-export const appInviteOf = (invite: InviteMetadata): AppInvite | undefined => invite.app;
-
-export interface SharedInvite {
-  instanceId: string;
-  to: SharedThing & { name: string };
-  as?: string | undefined;
-}
-
-export function sharedInviteOf(invite: InviteMetadata): SharedInvite | undefined {
-  const project = collaboratorInviteOf(invite);
-  if (project) return { instanceId: project.instanceId, to: { kind: 'project', id: project.projectId, name: project.name } };
-  const app = appInviteOf(invite);
-  return app ? { instanceId: app.instanceId, to: { kind: 'app', id: app.app, name: app.name }, as: app.as } : undefined;
-}
 
 export function invitationState(invite: InviteMetadata, now: Date): InvitationState {
   if (!sharedInviteOf(invite)) return 'hub';

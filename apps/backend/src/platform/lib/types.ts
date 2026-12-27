@@ -205,6 +205,7 @@ export interface DeploymentMetadata extends AppSettings {
   signInStatus?: 'running' | 'applied' | 'failed' | 'waiting';
   signInReason?: string;
   signInAppliedAt?: string;
+  accountsUndone?: string;
   lastLogPath?: string;
   modules?: string[];
   storage?: Record<string, string>;
@@ -406,6 +407,8 @@ export interface SignInLink {
 export interface UserMetadata {
   id: string;
   email: string;
+  formerEmails?: string[] | undefined;
+  everyEmailKept?: true | undefined;
   passwordHash?: string;
   signInLinks?: SignInLink[] | undefined;
   twoFactorEnabled: boolean;

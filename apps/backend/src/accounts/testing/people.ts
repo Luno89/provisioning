@@ -1,6 +1,6 @@
-import type { Database, MailMessage, Share } from '../../platform/index.js';
+import type { Database, MailMessage, PeopleChange, Share } from '../../platform/index.js';
 import { principalOf } from '../../platform/lib/permissions.js';
-import { People, type AppOnKoala, type PeopleChange } from '../services/People.js';
+import { People, type AppOnKoala } from '../services/People.js';
 
 export const ROOT_URL = 'https://koala.example.com';
 

@@ -12,15 +12,41 @@ export interface AudiobookshelfAccount {
   username: string;
   email?: string | null | undefined;
   hasOpenIDLink: boolean;
+  isActive: boolean;
 }
 
-export type AudiobookshelfMatch<A> = { account: A } | { none: true } | { unsure: string[] };
+export interface AudiobookshelfPerson {
+  emails: readonly string[];
+  account?: string | undefined;
+  everyEmailKept?: true | undefined;
+  sharedEmails?: readonly string[] | undefined;
+  othersAccounts?: readonly string[] | undefined;
+}
 
-const isUnder = (account: AudiobookshelfAccount, email: string): boolean => account.username === email || account.email === email;
+export type AudiobookshelfDoing = 'close' | 'admit' | 'remove';
 
-export function audiobookshelfAccountOf<A extends AudiobookshelfAccount>(accounts: readonly A[], email: string, known: readonly string[]): AudiobookshelfMatch<A> {
-  const account = accounts.find((entry) => isUnder(entry, email));
-  if (account) return { account };
-  const strangers = accounts.filter((entry) => entry.hasOpenIDLink && !known.some((knownEmail) => isUnder(entry, knownEmail)));
-  return strangers.length === 0 ? { none: true } : { unsure: strangers.map((entry) => entry.email ?? entry.username) };
+export type AudiobookshelfMatch<A> = { account: A } | { none: true } | { unsure: string[] } | { undecided: string[] };
+
+const isUnder = (account: AudiobookshelfAccount, emails: readonly string[]): boolean => {
+  const names = [account.username, account.email ?? account.username].map((name) => name.toLowerCase());
+  return emails.some((email) => names.includes(email.toLowerCase()));
+};
+
+const nameOf = (account: AudiobookshelfAccount): string => account.email ?? account.username;
+
+const mayBeTheirs = (stranger: AudiobookshelfAccount, person: AudiobookshelfPerson, doing: AudiobookshelfDoing): boolean => {
+  if (stranger.isActive && doing !== 'admit') return true;
+  return doing !== 'close' && !person.everyEmailKept;
+};
+
+export function audiobookshelfAccountOf<A extends AudiobookshelfAccount>(accounts: readonly A[], person: AudiobookshelfPerson, known: readonly string[], doing: AudiobookshelfDoing): AudiobookshelfMatch<A> {
+  const recorded = accounts.find((entry) => entry.id === person.account);
+  if (recorded) return { account: recorded };
+  const throughRoot = accounts.filter((entry) => entry.hasOpenIDLink && !person.othersAccounts?.includes(entry.id));
+  const [account, ...others] = throughRoot.filter((entry) => isUnder(entry, person.emails));
+  if (account) {
+    return others.length === 0 && !isUnder(account, person.sharedEmails ?? []) ? { account } : { undecided: [account, ...others].map(nameOf) };
+  }
+  const strangers = throughRoot.filter((entry) => !isUnder(entry, known) && mayBeTheirs(entry, person, doing));
+  return strangers.length === 0 ? { none: true } : { unsure: strangers.map(nameOf) };
 }

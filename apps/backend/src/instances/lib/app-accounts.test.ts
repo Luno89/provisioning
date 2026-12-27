@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AppAccounts } from '../../infrastructure/index.js';
 import type { AccessRevoked } from '../../platform/index.js';
-import { accountWorkFor, admissionsFor, type AccountWork, type AppWithAccounts } from './app-accounts.js';
+import { admissionsFor, reachesApp, stepsFor, workOf, type AccountWork, type AppWithAccounts } from './app-accounts.js';
+
+const accountWorkFor = (event: AccessRevoked, all: readonly AppWithAccounts[]): AccountWork[] =>
+  all.flatMap((app) => stepsFor(event, app).map((step) => workOf(app, step, event.personId)));
 
 const ODOO: AppAccounts = {
   endSessions: { container: 'odoo', command: ['koala-account', 'end-sessions'] },
@@ -47,6 +50,17 @@ describe('what a narrowing of someone\'s access does to their accounts in the ap
     ]);
     expect(accountWorkFor(event({ personId: 'owner-1', because: 'account-removed' }), apps).map(commandOf)).toEqual(['shop end-sessions', 'books end-sessions']);
     expect(accountWorkFor(event({ personId: 'owner-1', because: 'removed-from-project', projectId: 'p1' }), apps)).toEqual([]);
+  });
+
+  it('disables their account in every app once they have left the Koala, whichever share\'s removal says so first, but never the app owner\'s own', () => {
+    const everywhere = ['shop disable', 'shop end-sessions', 'books disable', 'books end-sessions'];
+    expect(accountWorkFor(event({ because: 'removed-from-app', appId: 'books', left: true }), apps).map(commandOf)).toEqual(everywhere);
+    expect(accountWorkFor(event({ because: 'removed-from-project', projectId: 'elsewhere', left: true }), apps).map(commandOf)).toEqual(everywhere);
+    expect(accountWorkFor(event({ personId: 'owner-1', because: 'removed-from-app', appId: 'books', left: true }), apps)).toEqual([]);
+  });
+
+  it('asks nothing of an app Koala has no way into', () => {
+    expect(stepsFor(event({ because: 'account-removed' }), apps[2]!)).toEqual([]);
   });
 
   it('leaves the apps alone when only what their project role lets them do on the Koala narrowed', () => {
@@ -151,5 +165,14 @@ describe('who an app lets back in, and as what, when someone signs in to the Koa
       { deploymentId: 'films', as: 'user' },
     ]);
     expect(admissionsFor({ sub: 'cy', claims: [{ role: 'person' }] }, [library, shop, films], () => 'admin')).toEqual([]);
+  });
+
+  it('counts someone as let into an app they own, one shared with them and one of a project they are on, however that app lets people in', () => {
+    const onProject: AppWithAccounts = { ...shop, gitappProjectId: 'p1' };
+    expect(reachesApp({ sub: 'owner-1', claims: [] }, shop)).toBe(true);
+    expect(reachesApp({ sub: 'cy', claims: [{ role: 'app', app: 'shop', as: 'user' }] }, shop)).toBe(true);
+    expect(reachesApp({ sub: 'cy', claims: [{ role: 'collaborator', project: 'p1' }] }, onProject)).toBe(true);
+    expect(reachesApp({ sub: 'cy', claims: [{ role: 'collaborator', project: 'p2' }, { role: 'app', app: 'films', as: 'user' }] }, onProject)).toBe(false);
+    expect(reachesApp({ sub: 'cy', claims: [{ role: 'collaborator', project: 'p1' }] }, shop)).toBe(false);
   });
 });

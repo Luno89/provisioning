@@ -101,8 +101,11 @@ export default function LeafDetail({ leaf, all = [], treeId, tasks }: { leaf: Le
             onConfirm={() => remove.mutate()}
             onCancel={() => setConfirmingDelete(false)}
           />
+          {remove.error && <p role="alert" className="mt-1 text-[11px] text-red-400">{errorMessage(remove.error)}</p>}
         </div>
       )}
+
+      {cancel.error && <p role="alert" className="mt-3 text-[11px] text-red-400">{errorMessage(cancel.error)}</p>}
 
       {runs && leaf.status === 'claimed' && <ClaimReview leaf={leaf} />}
 
