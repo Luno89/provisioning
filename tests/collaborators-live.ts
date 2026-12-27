@@ -439,8 +439,18 @@ async function main(): Promise<void> {
       const koala = await seen(watching, 'the owner\'s Koala on the launcher', page.getByRole('group', { name: `${devOwnerSignIn().email}'s Koala` }), settled(watching));
       for (const name of [NAME, SECOND]) await seen(watching, `the way into ${name}`, koala.getByRole('link', { name: `Open ${name}` }), settled(watching));
       const hrefs = (await Promise.all((await koala.getByRole('link').all()).map((link) => link.getAttribute('href')))).filter((href): href is string => href !== null);
-      assert.equal(hrefs.filter((href) => new URL(href).origin === at).length, 1, `the launcher offers no single way into the project's Odoo at ${at}: ${hrefs.join(', ')}`);
-      assert.equal(hrefs.filter((href) => new URL(href).origin === KOALA).length, 2, `the launcher does not open both projects on the owner's Koala: ${hrefs.join(', ')}`);
+      const leads = await Promise.all(hrefs.map(async (href) => {
+        const link = new URL(href, page.url());
+        if (link.origin !== ROOT) return link;
+        const sent = await page.request.get(link.href, { maxRedirects: 0 });
+        assert.equal(sent.status(), 302, `root does not send them on from ${href}: ${sent.status()} ${await sent.text()}`);
+        return new URL(sent.headers().location!, link);
+      }));
+      const said = leads.map((lead) => lead.href).join(', ');
+      assert.equal(leads.filter((lead) => lead.origin === at).length, 1, `the launcher offers no single way into the project's Odoo at ${at}: ${said}`);
+      const opened = leads.filter((lead) => lead.origin === KOALA).map((lead) => lead.searchParams.get('next') ?? '');
+      assert.equal(opened.length, 2, `the launcher does not open both projects on the owner's Koala: ${said}`);
+      for (const id of [got(projectId, 'the project'), got(secondId, 'the second project')]) assert.ok(opened.some((next) => next.includes(id)), `no way on the launcher leads to project ${id}: ${said}`);
       assert.equal(new URL(page.url()).origin, ROOT, 'root sent them on though more than one thing is shared with them');
       nothingWentWrong(watching, 'the launcher');
       console.log(`  root lists ${NAME}, ${SECOND} and the Odoo at ${at} under the owner's Koala`);
