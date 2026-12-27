@@ -1632,5 +1632,11 @@
    "at": "2026-12-21T03:22:21.053Z",
    "why": "they open the project's Odoo and land in it as themselves, its admin by default, with no second sign-in: Error: their page inside the project's Odoo: the page reported 400 GET /oidc/auth (the page is at http://koala.localhost:5175/oidc/auth?response_type=code&client_id=app-sso-f5a5422eccd4d0553bb7137f&redirect_uri=http%3A%2F%2Fcollaborators-check-mxwpflf9-fqdomw.apps.local%2Fauth_oauth); its logs are in /home/luno/Code/provisioning/tests/.vm-logs/collaborators-live-2026-12-21T03-17-41-041Z/run.log"
   }
+ ],
+ "apps/local-agent/scripts/machine-lock.integration.test.mjs": [
+  {
+   "at": "2026-12-27T09:08:29.932Z",
+   "why": "the machine agent's bundle > is refused when built, saying why, if npm ci would refuse its package.json against its lockfile: expected [Function] to throw error matching /^the machine agent's bundle would no…/s but got 'the machine agent\\'s bundle would not…'\n    at apps/local-agent/scripts/machine-lock.integration.test.mjs:148:44\n    148| await expect(provenInstallable(work)).rejects.toThrow(/^the machine agent's bundle would not install with npm ci from its own lockfile: .*long/s);"
+  }
  ]
 }

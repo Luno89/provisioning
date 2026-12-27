@@ -1,0 +1,43 @@
+{
+  "lockfile": "f6feaa3d388665968a63e1f8d4af78e70851c68a1069d939b744769fd054b5b6",
+  "commit": "9582daebb02cfdeb5713f60f777e5388f53e0b9e",
+  "at": "2026-12-27T08:25:23.901Z",
+  "due": [
+    {
+      "vulnerability": {
+        "id": "GHSA-26pv-57r2-4g6r",
+        "name": "axios",
+        "version": "1.20.0",
+        "fixed": [
+          "0.36.0",
+          "1.22.0"
+        ]
+      },
+      "fix": "1.22.0",
+      "publishedAt": "2026-12-02T19:09:08.591Z",
+      "takeOn": "2026-12-16"
+    },
+    {
+      "vulnerability": {
+        "id": "GHSA-6746-99mh-37fc",
+        "name": "axios",
+        "version": "1.20.0",
+        "fixed": [
+          "1.21.0"
+        ]
+      },
+      "fix": "1.21.0",
+      "publishedAt": "2026-10-27T07:18:54.313Z",
+      "takeOn": "2026-11-10"
+    },
+    {
+      "vulnerability": {
+        "id": "GHSA-hmmp-q352-cg4j",
+        "name": "koa",
+        "version": "3.2.1",
+        "fixed": []
+      }
+    }
+  ],
+  "waiting": []
+}
