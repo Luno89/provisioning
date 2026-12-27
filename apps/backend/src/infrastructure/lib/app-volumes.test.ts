@@ -35,7 +35,7 @@ describe('the volumes an app keeps', () => {
 
   it('are, until the person sets one, at the size the app\'s own construct makes them, and with no size where a chart picks it', () => {
     expect(appVolumesOf({ appType: 'odoo', strategy: 'native' }, undefined)).toEqual([{ key: 'db', size: '2Gi' }]);
-    expect(appVolumesOf({ appType: 'wordpress', strategy: 'native' }, undefined)).toEqual([{ key: 'db', size: '2Gi' }]);
+    expect(appVolumesOf({ appType: 'wordpress', strategy: 'native' }, undefined)).toEqual([{ key: 'db', size: '2Gi' }, { key: 'web', size: '10Gi' }]);
     expect(appVolumesOf({ appType: 'nextcloud', strategy: 'native' }, undefined)).toEqual([{ key: 'db', size: '2Gi' }, { key: 'web', size: '10Gi' }]);
     expect(appVolumesOf({ appType: 'palworld', strategy: 'native' }, undefined)).toEqual([{ key: 'data', size: '20Gi' }]);
     expect(appVolumesOf({ appType: 'nextcloud', strategy: 'helm' }, undefined)).toEqual([{ key: 'db' }, { key: 'web' }]);

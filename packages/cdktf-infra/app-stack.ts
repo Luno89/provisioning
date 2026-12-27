@@ -119,6 +119,7 @@ export class AppStack extends TerraformStack {
           namespace: deploymentName,
           ...webImage,
           ...dbImage,
+          ...(storageWeb ? { webStorage: storageWeb } : {}),
           ...vpnProps,
         });
       } else if (appType === 'nextcloud') {
