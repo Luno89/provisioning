@@ -157,6 +157,47 @@ describe('what an instance does when the sign-in does not go through', () => {
     expect(await world.signIn.backchannel(await world.provider.logoutToken(delivery('d3')))).toEqual({ ok: true });
   });
 
+  describe('told of one revocation more than once', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    const later = (ms: number): void => { vi.setSystemTime(Date.now() + ms); };
+    const toldAgain = async (id: string, revokedAt: string) =>
+      world.signIn.backchannel(await world.provider.logoutToken({ id, clientId: 'inst-u1', url: 'x', subject: 'u1', revokedAt, why: 'signed-out-everywhere', attempts: 0 } as never));
+
+    it('ends every session that began before the revocation, by root\'s clock, and none the person began since', async () => {
+      await world.signIn.register();
+      const before = (await world.signInAs('u1')).instanceJar;
+      later(5_000);
+      const revokedAt = new Date().toISOString();
+      world.breakRevocations('the run grants could not be read');
+      expect(await toldAgain('d1', revokedAt)).toMatchObject({ ok: false });
+      expect(await world.heldPerson(before)).toBeUndefined();
+
+      later(5_000);
+      const since = (await world.signInAs('u1')).instanceJar;
+      expect(await toldAgain('d2', revokedAt)).toMatchObject({ ok: false });
+      world.breakRevocations(undefined);
+      expect(await toldAgain('d3', revokedAt)).toEqual({ ok: true });
+      expect(await world.heldPerson(since)).toMatchObject({ sub: 'u1' });
+      expect((await world.whoami(since)).status).toBe(200);
+    });
+
+    it('ends a session that began before the revocation though it was renewed since, and one that began on a Koala whose own clock runs ahead of root\'s', async () => {
+      await world.signIn.register();
+      world.offset = 60 * 60_000;
+      const { instanceJar } = await world.signInAs('u1');
+      const person = (await world.heldPerson(instanceJar))!;
+      later(5_000);
+      const revokedAt = new Date().toISOString();
+      later(5_000);
+      expect(await world.sessions.renewOf('u1', world.signIn)).toMatchObject({ renewed: [sessionIdOf(instanceJar)] });
+      expect((await world.heldPerson(instanceJar))!.tokens.refresh).not.toBe(person.tokens.refresh);
+      expect(await toldAgain('d1', revokedAt)).toEqual({ ok: true });
+      expect(await world.heldPerson(instanceJar)).toBeUndefined();
+    });
+  });
+
   it('says root has not registered it yet, and tries again until it has', async () => {
     world.instance.up = true;
     world.root.up = false;

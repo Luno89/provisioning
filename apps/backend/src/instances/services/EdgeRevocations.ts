@@ -9,7 +9,7 @@ export class EdgeRevocations {
 
   async recordUserRevocation(event: AccessRevoked): Promise<void> {
     const at = Date.parse(event.at) || this.now();
-    await this.db.instances.oidcUpsert('EdgeRevokedUser', event.personId, { at }, EDGE_REVOCATION_TTL_SECONDS);
+    await this.db.instances.oidcUpsert('EdgeRevokedUser', event.personId, { at: Math.max(at, await this.userRevokedAt(event.personId)) }, EDGE_REVOCATION_TTL_SECONDS);
   }
 
   async recordClientRevocation(clientId: string): Promise<void> {

@@ -117,7 +117,7 @@ export { routeId, signedInUser } from './middleware/request-user.js';
 export { createAuth, parseCookie, principalFrom, principalThroughRoot, requireAllowed } from './middleware/auth.js';
 export type { Auth, OpenMount, OpenRoute } from './middleware/auth.js';
 export { BrowserSessions, browserSessionsFor } from './services/BrowserSessions.js';
-export { BROWSER_SESSION_COOKIE } from './lib/browser-session.js';
+export { BROWSER_SESSION_COOKIE, sessionsRevokedBy } from './lib/browser-session.js';
 export { deviceLabel } from './lib/device-label.js';
 export { signInRefusedPage } from './lib/sign-in-pages.js';
 export type { BrowserPerson, Freshened, HeldConfirmation, PersonThroughRoot, SessionsRenewed, SignInStarted } from './lib/browser-session.js';

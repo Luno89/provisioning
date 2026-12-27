@@ -1,7 +1,7 @@
 import * as client from 'openid-client';
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import {
-  decryptValue, encryptValue, refusedByServer, revocationShaped, type Reopening,
+  decryptValue, encryptValue, refusedByServer, revocationShaped, sessionsRevokedBy, type Reopening,
   type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type Freshened, type PersonThroughRoot, type SecretKey, type SignInStarted,
 } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
@@ -145,6 +145,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
   private personOf(tokens: GrantedTokens, sessionAt: number, kept?: BrowserPerson): BrowserPerson | string {
     const payload = tokens.claims();
     if (!payload) return 'root sent no identity';
+    const begunAt = kept ? kept.begunAt : payload.iat * 1000;
     const claims = payload[KOALA_CLAIMS];
     if (typeof payload.sub !== 'string' || typeof payload.email !== 'string' || !claimsShaped(claims)) return 'root sent an identity this server cannot read';
     const refused = this.settings.kind === 'instance' ? admittedTo(this.settings.owner, payload.sub, claims) : undefined;
@@ -159,7 +160,8 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       email: payload.email,
       claims,
       sessionAt,
-      accessExp: this.now() + (tokens.expires_in ?? 0) * 1000,
+      ...(begunAt === undefined ? {} : { begunAt }),
+      accessExp:this.now() + (tokens.expires_in ?? 0) * 1000,
       ...(rootSid ? { rootSid } : {}),
       tokens: { access: encryptValue(tokens.access_token, this.settings.dataKey), refresh, id },
     };
@@ -258,7 +260,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       await this.deps.sessions.endOf(typeof payload.sid === 'string' ? { rootSid: payload.sid } : { sub: payload.sub });
       return { ok: true };
     }
-    await this.deps.sessions.endOf({ sub: event.personId });
+    await this.deps.sessions.endOf(sessionsRevokedBy(event));
     const failed = await this.revocations.revoked(event);
     if (failed.length) return { ok: false, error: `not everything ${event.personId} held here could be revoked yet: ${failed.join('; ')}` };
     if (this.settings.kind === 'instance' && event.personId !== this.settings.owner && (payload.koala_left === true || event.because === 'account-removed')) await this.store.accounts.deleteUser(event.personId);
