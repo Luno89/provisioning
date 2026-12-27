@@ -1,6 +1,6 @@
 import { GPU_VENDOR_LABELS, GPU_VENDORS, gpuCountOf, type GpuVendor } from '@koala/engine-core';
 import type { ImmichMlDevice } from 'cdktf-infra/immich-images';
-import type { ClusterMetadata, ImmichMl } from '../../platform/index.js';
+import type { ClusterMetadata, DeploymentMetadata, ImmichMl } from '../../platform/index.js';
 import { gpuDeployRefusal } from './cluster-gpus.js';
 
 type Reported = Pick<ClusterMetadata, 'name' | 'machineId' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'>;
@@ -19,6 +19,11 @@ function whyNone(cluster: Reported): string {
   if (bare.length) return `${cluster.name} has ${bare.map((gpu) => `${gpu.count} × ${GPU_VENDOR_LABELS[gpu.vendor]} ${gpu.device}`).join(', ')} whose driver is not installed`;
   const problems = cluster.gpuProblems?.length ? `: ${cluster.gpuProblems.join('; ')}` : '';
   return `${cluster.name} reports no NVIDIA or AMD GPU${problems}`;
+}
+
+export function resolveImmichDefaults(dep: DeploymentMetadata): DeploymentMetadata {
+  if (dep.appType !== 'immich' || dep.immichMl) return dep;
+  return { ...dep, immichMl: onCpu("this Immich was installed before Koala ran them. Deploy it again and Koala puts them on one of the machine's GPUs if it can") };
 }
 
 export function immichMlOf(cluster: Reported): ImmichMl {
