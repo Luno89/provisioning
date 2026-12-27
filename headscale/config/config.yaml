@@ -25,17 +25,11 @@ prefixes:
 
 derp:
   server:
-    enabled: true
-    region_id: 999
-    region_code: "headscale"
-    region_name: "Headscale Embedded DERP"
-    stun_listen_addr: "0.0.0.0:3478"
-    private_key_path: /var/lib/headscale/derp_server_private.key
-    automatically_add_embedded_derp_region: true
-    ipv4: 127.0.0.1
-  urls: []
+    enabled: false
+  urls:
+    - https://controlplane.tailscale.com/derpmap/default
   paths: []
-  auto_update_enabled: false
+  auto_update_enabled: true
   update_frequency: 24h
 
 disable_check_updates: true
