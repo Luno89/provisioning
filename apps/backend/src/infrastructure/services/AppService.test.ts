@@ -124,11 +124,17 @@ describe('updating an Odoo app\'s modules', () => {
   const odoo = app({ id: 'd1', name: 'shop', appType: 'odoo', deploymentId: 'shop1a2b', namespace: 'shop-1a2b3c', webRepo: 'library/odoo', webTag: '18.0', dbRepo: 'library/postgres', dbTag: '16' });
 
   it('builds the modules on the image the app records and applies them to the app\'s own stack', async () => {
-    const { db, infra, apps } = setup();
+    const { db, infra, apps, access } = setup();
     const builder = mock<BuilderService>();
     builder.buildCustomImage.mockResolvedValue('registry/shop:mods');
     const updating = new AppService(db, infra, (apps as unknown as { clusters: ClusterService }).clusters, builder);
-    const applied = new Promise<unknown[]>((settle) => { infra.deploy.mockImplementation(async (...args: unknown[]) => { settle(args); return { stdout: '', logFile: '' }; }); });
+    const applied = new Promise<unknown[]>((settle) => {
+      infra.deploy.mockImplementation(async (...args: unknown[]) => {
+        expect(access.kubectl).toHaveBeenLastCalledWith('c1', ['delete', 'configmap', '-n', 'shop-1a2b3c', '-l', 'koala.dev/web-named-from=route-before', '--ignore-not-found']);
+        settle(args);
+        return { stdout: '', logFile: '' };
+      });
+    });
     await db.infrastructure.saveDeploymentInfo(odoo);
     const told: string[] = [];
     await updating.updateModules('d1', ['sale'], 'bo', toldTo(told));

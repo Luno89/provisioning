@@ -570,6 +570,41 @@ vouched for by the Koala's client authentication and the person's live sign-in),
 ### expose-app (`deployments.ts#exposeDeployment`)
 - Unchanged ends; `AppSignIn.syncHosts` already updates the client's hosts. Sharing reads the exposure only through the edge.
 
+### Apps are exposed through an instance's edge (expose-app, the address an app is told)
+Found by collaborators-live: Odoo sent a collaborator to `http://<ns>.apps.local/auth_oauth/signin`, which root refused, because
+the edge rewrote the request's host to a made-up name every app is routed by.
+- Before: each app construct makes an Ingress `app` on `<namespace>.apps.local` to its web Service
+  (`packages/cdktf-infra/lib/app-ingress.ts` `createAppIngress`, through `exposeApp`); the Odoo release chart makes its own on
+  `host` and `previewHost` (`releases/lib/odoo-chart-template.ts`, set by `releasePlace` and `helmSets`). The edge's site for an
+  exposed app proxies to the machine's Traefik with `header_up Host <namespace>.apps.local` (`instances/lib/edge-addresses.ts`
+  `edgeSite`, called from `AppExposureService.placeLocal`/`placePublic`), so an app that builds links from the request sends the
+  person to an address nothing answers. Nextcloud trusts `<namespace>.apps.local` (`nextcloud-native.ts`). Ends: Apps shows the
+  address; the app answers there; its own links and sign-in point elsewhere.
+- After: the edge passes the person's host unchanged. Exposure owns one Ingress per exposed app, `exposed`, and one for an Odoo
+  project's preview, `exposed-preview`, in the app's namespace, on exactly the addresses the person was given (on this computer and
+  public, flat and nested), applied through `ClusterAccess` when an app is exposed, re-placed, or its access changes, and removed
+  when it is taken away. A construct names its web Service and port in a ConfigMap `koala-web` (`exposeApp`) and makes no Ingress;
+  the Odoo chart names its `-live` Service, and a `-preview` Service on the idle slot while a preview waits, the same way, and takes
+  `preview` in place of `host` and `previewHost`. Nextcloud trusts the addresses it is exposed at, re-synced as sign-in hosts are.
+  `.apps.local` is gone. Ends: Apps shows the address; the app answers there and is told it, so its links and sign-in return there.
+- Changes: `AppExposureService.upstream`, `placeLocal`, `placePublic`, `unexposeLocal`, `unexposePublic`, `syncExposedApps`;
+  `edgeSite`; `createAppIngress` and `exposeApp` with each construct that calls them; `ODOO_CHART_FILES`, `releasePlace`, `helmSets`,
+  `slotStateFrom`, `SlotAdapter.sets`, the release handlers' `apply`, `ReleaseRunInput` and its persona schemas, `OdooRelease.host`
+  and `previewHost` with `OdooReleaseService` and the frontend's `Release`; `nextcloud-native.ts`; `tests/mesh-live.ts` and
+  `tests/odoo-release-live.ts`.
+- An app deployed before this keeps answering through an upgrade. The first time it is placed (every exposed app is, when the
+  upgraded Koala starts, and a machine that was off when it is next placed), Koala makes its `exposed` route, tells the app its new
+  address, writes the `koala-web` it lacks from the Ingress `app` it was deployed with, and only then changes the edge's site. If
+  any of that fails, the edge keeps the site it had and the old route still answers. The app's next deploy, settings change or
+  resize replaces that `koala-web` with the stack's own and removes the Ingress `app`.
+- Nextcloud and WordPress remember their address: a Nextcloud from before this is told each address it is given, and a WordPress
+  whose stored address is `<namespace>.apps.local` is moved to the one it is exposed at. What a WordPress post links to in its own
+  text is left as the person wrote it.
+- A project made before this keeps the old chart in its own repository. A release lays Koala's `web.yaml` over it when its
+  `ingress.yaml` is as Koala wrote it, and refuses, before touching the cluster, when the project changed that file.
+- An app applied again, or a release that goes to preview, goes live or ends, is placed again, so a web Service that changed is
+  followed at once.
+
 ### post-in-channel (the run token)
 - Today: ends "Everyone on the project sees Koala's run live, and the one who asked answers what it asks"; the run's token is the
   owner's (audit 9).

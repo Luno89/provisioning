@@ -6,6 +6,7 @@ import { StorageAdapter } from './StorageAdapter.js';
 import { tellDeploymentChanged } from './deployment-told.js';
 import { appServiceType, placedOnPool } from '../lib/cluster-places.js';
 import { AppStackUnknown, appStackName, appStackOf } from '../lib/deployment-id.js';
+import { standInGone } from '../lib/exposed-ingress.js';
 import { listingOf, namespaceOf, namespacesByName, type AppListing, type ClusterRead } from '../lib/app-namespace.js';
 
 import { appWaitsFor, machinesOffline, type MachineWait } from '../lib/machine-waits.js';
@@ -99,6 +100,7 @@ export class AppService extends BaseService {
             ...storageEnv
           };
   
+          await this.clusters.access.kubectl(cluster.id, standInGone(sanitizedName));
           await this.infra.deploy(appStackName(physicalName, stack.deploymentId), { logFile, io, resourceId: id, env });
           await this.db.infrastructure.saveDeployment({ ...updatedMetadata, status: 'running' });
           tellDeploymentChanged(io, dep.ownerId);

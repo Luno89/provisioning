@@ -94,7 +94,7 @@ export class HermesAgentApp extends Construct {
                 startupProbe: {
                   httpGet: { path: "/api/health", port: "9119" },
                   periodSeconds: 5,
-                  failureThreshold: 60, // ~5 min
+                  failureThreshold: 60,
                 },
                 livenessProbe: {
                   httpGet: { path: "/api/health", port: "9119" },
@@ -137,7 +137,6 @@ export class HermesAgentApp extends Construct {
       namespace: ns,
       serviceName: "hermes",
       servicePort: 9119,
-      hostname: `${namespaceName}.apps.local`,
       path: "/api/health",
     });
   }

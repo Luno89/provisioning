@@ -366,7 +366,7 @@ describe('syncing an app\'s settings', () => {
     expect(synced).toMatchObject({ status: 'synced', namespace: 'chat-1' });
     expect(infra.deploy.mock.calls[0]![1]?.env).toMatchObject({ KUBECONFIG: '/clusters/kubeconfig-machine', APP_SERVICE_TYPE: 'NodePort' });
     expect(said.every((call) => call.reach === DESK)).toBe(true);
-    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['rollout restart deployment']);
+    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['delete configmap -n', 'rollout restart deployment']);
   });
 });
 

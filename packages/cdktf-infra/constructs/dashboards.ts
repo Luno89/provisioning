@@ -24,7 +24,7 @@ const DATASOURCE_LABEL = { grafana_datasource: "1" };
 // with the label the ServiceMonitor itself injects to identify the scrape target (Traefik's own
 // Service/pod, not the app being routed to). Confirmed live via Grafana's datasource proxy — the
 // dashboard queries below use `exported_service`, the raw scrape used plain `service`. Every
-// app's Ingress lives in a namespace unique to that deployment (see lib/app-ingress.ts), so
+// app's Ingress lives in a namespace unique to that deployment (see AppExposureService), so
 // `exported_service=~"$namespace-.*"` isolates one app's traffic without needing to know its
 // exact Service name/port.
 function appOverviewDashboard(): object {

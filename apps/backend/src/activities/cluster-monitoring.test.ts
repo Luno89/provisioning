@@ -133,12 +133,12 @@ describe('a machine whose Traefik was set up before Koala named the proxies it b
     ]]);
   });
 
-  it('is left as it is when it is k3s\'s own Traefik, saying its apps are not told the address a person reached them at', async () => {
+  it('is left as it is when it is k3s\'s own Traefik, saying its apps are not told when a person reached them over https', async () => {
     const steps = cluster({ operator: true, blackbox: true, traefik: 'k3s' });
     const said: string[] = [];
     await installClusterMonitoring(steps, { physicalName: 'machine-desk', reach: DESK, machine: SENDING, edgeFrom: '100.64.0.7' }, { report: (line) => said.push(line) });
     expect(steps.access.helm.mock.calls.filter(([, args]) => args[0] === 'upgrade')).toEqual([]);
-    expect(said).toEqual(['machine-desk routes through k3s\'s own Traefik, which Koala leaves as it is, so its apps are not told the address a person reached them at']);
+    expect(said).toEqual(['machine-desk routes through k3s\'s own Traefik, which Koala leaves as it is, so its apps are not told when a person reached them over https']);
   });
 
   it('gives any other cluster its whole stack, with no token', async () => {

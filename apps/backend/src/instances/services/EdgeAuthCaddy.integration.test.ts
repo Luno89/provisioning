@@ -181,15 +181,15 @@ beforeAll(async () => {
   writeFileSync(join(folder, 'Caddyfile'), await chartEdgeCaddyfile(edgePort, adminPort, localPort));
   writeFileSync(
     join(sites, 'erp.public.caddy'),
-    edgeSite([`erp-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'erp.apps.local', 'https', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
+    edgeSite([`erp-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'https', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
   );
   writeFileSync(
     join(sites, 'site.public.caddy'),
-    edgeSite([`site-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'site.apps.local', 'https', { auth: 'public' }),
+    edgeSite([`site-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'https', { auth: 'public' }),
   );
   writeFileSync(
     join(sites, 'chat.local.caddy'),
-    edgeSite([localHost('chat', localPort)], `127.0.0.1:${upstreamPort}`, 'chat.apps.local', 'http', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
+    edgeSite([localHost('chat', localPort)], `127.0.0.1:${upstreamPort}`, 'http', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
   );
 
   const container = containerProvider({
@@ -255,7 +255,7 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     const seenBrowser = JSON.parse(authedBrowser.body) as { headers: Record<string, string> };
     expect(seenBrowser.headers['x-koala-email']).toBe('alice@example.com');
     expect(seenBrowser.headers['x-koala-edge-token']).toBeUndefined();
-    expect(seenBrowser.headers.host).toBe('erp.apps.local');
+    expect(seenBrowser.headers.host).toBe('erp-luno.koala.dev');
 
     const authedBearer = await askEdge('erp-luno.koala.dev', '/jsonrpc', {
       Accept: 'application/json',
@@ -282,7 +282,7 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     expect(seen.headers['x-koala-edge-token']).toBeUndefined();
     expect(seen.headers['x-koala-user']).toBeUndefined();
     expect(seen.headers['x-forwarded-user']).toBeUndefined();
-    expect(seen.headers.host).toBe('site.apps.local');
+    expect(seen.headers.host).toBe('site-luno.koala.dev');
   });
 
   const forged = {
@@ -314,7 +314,7 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     const denied = await askEdge(localHost('chat', localPort), '/hello', { Accept: 'application/json', ...forged }, localPort);
     expect(denied.status).toBe(401);
     const seen = await seenOn(localHost('chat', localPort), { Authorization: 'Bearer valid-local-jwt' }, localPort);
-    expect(seen.host).toBe('chat.apps.local');
+    expect(seen.host).toBe(localHost('chat', localPort));
     expect(seen['x-koala-email']).toBe('alice@example.com');
     expect(seen['x-koala-admin']).toBeUndefined();
     expect(seen['x-koala-anything']).toBeUndefined();

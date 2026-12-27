@@ -439,6 +439,23 @@ describe('following work to its end', () => {
     expect(io.emit).not.toHaveBeenCalledWith('deployment-updated');
   });
 
+  it('says an app was put on its cluster once its deploy, resize or settings change completed, so its address is placed again, and never when one failed', async () => {
+    for (const action of ['app-deploy', 'app-resize', 'app-sync-config'] as const) {
+      for (const [ends, closed, heard] of [[async () => ({}), 'COMPLETED', ['d1 running']], [async () => { throw new Error('the disk is full'); }, 'FAILED', []]] as const) {
+        const { db, workflow, ready } = bridge();
+        await db.infrastructure.saveDeployment(deploying);
+        workflow.getHandle.mockReturnValue(closing(ends, closed) as never);
+        const following = ready();
+        const applied: string[] = [];
+        const read: Promise<void>[] = [];
+        following.onAppApplied = (id) => { read.push(statusOf(db, id).then((status) => { applied.push(`${id} ${status}`); })); };
+        await following.follow('wf-1', action, 'd1', 'shop', deploying);
+        await Promise.all(read);
+        expect(applied, `${action} ${closed}`).toEqual(heard);
+      }
+    }
+  });
+
   it('keeps why an app failed on it, and clears it when a later deploy of it succeeds', async () => {
     const { db, workflow, ready } = bridge();
     await db.infrastructure.saveDeployment({ ...deploying, failure: 'the GPUs could not be readied' });

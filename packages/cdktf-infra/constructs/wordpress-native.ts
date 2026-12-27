@@ -83,7 +83,6 @@ export class WordPressNativeApp extends Construct {
       namespace: ns,
       serviceName: "wordpress",
       servicePort: 80,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

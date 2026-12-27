@@ -8,12 +8,6 @@ import { buildGameContainerPorts, createGameServerService, type GamePort } from 
 /**
  * Palworld dedicated server — the platform's first game server.
  *
- * Deliberately does NOT call createAppIngress: this is a UDP game server with no HTTP surface
- * worth routing. Players connect straight to the node on the game port via hostPort (see
- * lib/game-server-ports.ts for why hostPort rather than NodePort or LoadBalancer). The
- * consequence is that AppExposureService — Traefik + localtunnel, entirely HTTP — has nothing
- * meaningful to do for this app type, so the UI must not offer to expose it.
- *
  * The ~120 PalWorldSettings.ini options arrive pre-resolved as one map (APP_SETTINGS_JSON, built
  * from lib/palworld-settings.ts on the backend) rather than as individual construct props.
  */

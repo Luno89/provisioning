@@ -4,39 +4,12 @@ import { PersistentVolumeClaim } from "../.gen/providers/kubernetes/persistent-v
 import { type VpnConfig, VpnService } from "../lib/vpn-service.js";
 import { defaultServiceType } from "../lib/service-type.js";
 
-/**
- * Verdaccio — an npm registry inside the cluster, so a sandbox can install without the internet.
- *
- * ── THE PROBLEM THIS SOLVES ──
- * A leaf's sandbox denies all egress except DNS and whatever its persona names. That is the whole
- * isolation model, and it is why `npm install` fails there: `registry.npmjs.org` answers
- * "connection refused". Measured — an agent spent three attempts and 62,947 tokens discovering it.
- *
- * The obvious fix is to let sandboxes reach the internet on 443. That is model-authored code, with
- * a deploy pipeline downstream of it, given general outbound access — the prompt-injection risk
- * named in the plan as the defining security property of the system.
- *
- * ── WHY A MIRROR IS DIFFERENT ──
- * This moves the internet access to ONE pod that runs no model output. Sandboxes reach it by
- * NAMESPACE, which is a rule the egress model already expresses exactly — no CIDR guesswork, which
- * would not work anyway since a public registry is a CDN behind rotating addresses.
- *
- * What a sandbox can reach becomes: DNS, its Gitea, and a registry that only ever serves packages.
- * It cannot POST anywhere, cannot reach an arbitrary host, and cannot exfiltrate to one.
- *
- * ── UPLINK IS THE ONE THING THAT MUST WORK ──
- * Verdaccio is a caching proxy: it needs to reach npmjs itself. It runs in a normal app namespace
- * with no NetworkPolicy, so it does — and that asymmetry is the entire point. One auditable hop out,
- * rather than one per agent.
- */
 export interface VerdaccioNativeConfig extends VpnConfig {
   readonly namespace?: string;
   readonly webRepo?: string;
   readonly webTag?: string;
   readonly serviceType?: string;
-  /** Where packages are proxied from. Changed for an internal registry or a different mirror. */
   readonly upstream?: string;
-  /** Cache size. Every package a build pulls is stored here, so it grows with what gets built. */
   readonly storage?: string;
   readonly memoryLimit?: string;
 }
@@ -54,22 +27,12 @@ export class VerdaccioNativeApp extends Construct {
 
     const ns = new Namespace(this, "ns", { metadata: { name: namespaceName } });
 
-    /**
-     * Written out rather than relying on the image's defaults.
-     *
-     * The defaults differ between major versions, and the two settings that matter here are exactly
-     * the ones that would be silently wrong: anonymous READ must be allowed, because a sandbox has
-     * no credentials and never will; and PUBLISH must be denied, because nothing in a sandbox
-     * should be able to put a package where the next build will find it. A mirror that accepted
-     * publishes from model-authored code would be a supply-chain hole with extra steps.
-     */
     const configYaml = [
       "storage: /verdaccio/storage",
       "",
       "uplinks:",
       "  npmjs:",
       `    url: ${upstream}`,
-      // A slow uplink must not hang a build forever; the agent has a step budget.
       "    timeout: 30s",
       "    maxage: 2m",
       "    cache: true",
@@ -84,8 +47,6 @@ export class VerdaccioNativeApp extends Construct {
       "    publish: $authenticated",
       "    proxy: npmjs",
       "",
-      // No htpasswd file and no users, so `$authenticated` is a set nobody is in — publish is
-      // refused for everyone rather than merely inconvenient.
       "auth:",
       "  htpasswd:",
       "    file: /verdaccio/storage/htpasswd",
@@ -95,7 +56,6 @@ export class VerdaccioNativeApp extends Construct {
       "",
       "listen: 0.0.0.0:4873",
       "",
-      // Sandboxes are inside the cluster; a browser is not the client here.
       "web:",
       "  enable: true",
       "  title: Koala package mirror",
@@ -114,20 +74,11 @@ export class VerdaccioNativeApp extends Construct {
     });
 
     const podSpec: DeploymentSpecTemplateSpec = {
-      /**
-       * The image runs as uid 10001 and writes to its storage directory.
-       *
-       * `fsGroup` is what makes the mounted volume writable by that user — without it the pod comes
-       * up and every package write fails, which presents as an empty cache and installs that go to
-       * the uplink every single time.
-       */
       securityContext: { runAsUser: "10001", runAsGroup: "65533", fsGroup: "65533" },
       container: [
         {
           name: "verdaccio",
           image,
-          // A ConfigMap mount is read-only and Verdaccio rewrites its config on start. Copying to a
-          // writable path first sidesteps that — the same trick searxng-native.ts uses.
           command: ["/bin/sh", "-c"],
           args: [[
             "mkdir -p /verdaccio/conf",
@@ -138,7 +89,6 @@ export class VerdaccioNativeApp extends Construct {
           volumeMount: [
             { name: "storage", mountPath: "/verdaccio/storage" },
             { name: "config-src", mountPath: "/config-src", readOnly: true },
-            // /verdaccio itself must be writable for the conf copy above; the image's root is not.
             { name: "conf", mountPath: "/verdaccio/conf" },
           ],
           resources: {
@@ -171,7 +121,6 @@ export class VerdaccioNativeApp extends Construct {
       metadata: { name: "verdaccio", namespace: ns.metadata.name, labels: { app: `verdaccio-${id}` } },
       spec: {
         replicas: "1",
-        // ReadWriteOnce cache volume: a rolling update would deadlock on it.
         strategy: { type: "Recreate" },
         selector: { matchLabels: { app: `verdaccio-${id}` } },
         template: { metadata: { labels: { app: `verdaccio-${id}` } }, spec: podSpec },
@@ -191,7 +140,6 @@ export class VerdaccioNativeApp extends Construct {
       namespace: ns,
       serviceName: "verdaccio",
       servicePort: 4873,
-      hostname: `${namespaceName}.apps.local`,
       path: "/-/ping",
     });
   }

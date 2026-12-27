@@ -7,7 +7,7 @@ import type { OdooRelease } from '../api/releases'
 const outline = 'URL: http://shop-odoo-b:8069/odoo/sales/new\nButtons: "Save manually" .o_form_button_save'
 
 const release: OdooRelease = {
-  id: 'r1', projectId: 'p1', pipelineRunId: 'run-1', commit: 'abcdef12', image: 'img', slot: 'b', state: 'preview', host: 'shop', startedAt: 't', updatedAt: 't',
+  id: 'r1', projectId: 'p1', pipelineRunId: 'run-1', commit: 'abcdef12', image: 'img', slot: 'b', state: 'preview', startedAt: 't', updatedAt: 't',
   e2e: {
     state: 'failed',
     summary: '1 passed, 1 failed',

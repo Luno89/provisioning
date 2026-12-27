@@ -118,17 +118,24 @@ describe("an app's pods run as nothing of Koala's", () => {
 });
 
 interface NamespacedResources {
-  kubernetes_ingress_v1?: Record<string, { metadata: { namespace: string } }>;
+  kubernetes_ingress_v1?: Record<string, unknown>;
+  kubernetes_service?: Record<string, { metadata: { name: string }; spec: { port: { port: number }[] } }>;
+  kubernetes_config_map?: Record<string, { metadata: { name: string; namespace: string }; data?: Record<string, string> }>;
   kubernetes_manifest?: Record<string, { manifest: { kind: string; metadata: { namespace: string } } }>;
 }
 
 const NAMESPACE_MADE_HERE = /^\$\{kubernetes_namespace\.[^.]+\.metadata\[0\]\.name\}$/;
 
+const resourcesOf = (build: (scope: Construct) => unknown): NamespacedResources =>
+  (JSON.parse(Testing.synthScope((scope) => { build(scope); })) as { resource: NamespacedResources }).resource;
+
+const webNamesOf = (resources: NamespacedResources) => Object.values(resources.kubernetes_config_map ?? {}).filter((map) => map.metadata.name === "koala-web");
+
 function madeBeforeItsNamespace(build: (scope: Construct) => unknown): string[] {
-  const resources = (JSON.parse(Testing.synthScope((scope) => { build(scope); })) as { resource: NamespacedResources }).resource;
-  const ingresses = Object.values(resources.kubernetes_ingress_v1 ?? {}).map((ingress) => ["its Ingress", ingress.metadata.namespace] as const);
+  const resources = resourcesOf(build);
+  const names = webNamesOf(resources).map((map) => ["the name of its web Service", map.metadata.namespace] as const);
   const probes = Object.values(resources.kubernetes_manifest ?? {}).filter((m) => m.manifest.kind === "Probe").map((probe) => ["its probe", probe.manifest.metadata.namespace] as const);
-  return [...ingresses, ...probes].filter(([, namespace]) => !NAMESPACE_MADE_HERE.test(namespace)).map(([what, namespace]) => `${what} names the namespace ${namespace}, not the one it makes, so Terraform may make it first`);
+  return [...names, ...probes].filter(([, namespace]) => !NAMESPACE_MADE_HERE.test(namespace)).map(([what, namespace]) => `${what} names the namespace ${namespace}, not the one it makes, so Terraform may make it first`);
 }
 
 function undeclaredMemory(build: (scope: Construct) => unknown): string[] {
@@ -155,10 +162,30 @@ describe("an app's pods say how much memory and CPU they need, so its machine pl
   });
 });
 
-describe("an app's Ingress and probe wait for the namespace they live in", () => {
-  it("an app from a spec a person opens makes an Ingress and a probe at all", () => {
-    const resources = (JSON.parse(Testing.synthScope((scope) => { apps.find(([name]) => name === "an app from a spec a person opens")![1](scope); })) as { resource: NamespacedResources }).resource;
-    expect(Object.keys(resources.kubernetes_ingress_v1 ?? {})).toHaveLength(1);
+const NO_WEB_PAGE = ["Palworld", "an app from a spec"];
+
+describe("an app names the Service people open it at, for Koala to give addresses to, and makes no route of its own", () => {
+  for (const [name, build] of apps) {
+    it(`${name}: ${NO_WEB_PAGE.includes(name) ? "has no web page, and names none" : "one of its own Services, at a port that Service has"}`, () => {
+      const resources = resourcesOf(build);
+      expect(resources.kubernetes_ingress_v1).toBeUndefined();
+      const services = Object.values(resources.kubernetes_service ?? {});
+      const named = webNamesOf(resources).map((map) => services.some((service) => service.metadata.name === map.data?.service && service.spec.port.some((port) => String(port.port) === map.data?.port)));
+      expect(named).toEqual(NO_WEB_PAGE.includes(name) ? [] : [true]);
+    });
+  }
+
+  for (const [name, build] of helmApps) {
+    it(`${name}: the Service its chart makes`, () => {
+      expect(webNamesOf(resourcesOf(build)).map((map) => map.data)).toEqual([{ service: name.startsWith("Nextcloud") ? "nextcloud" : "wordpress", port: "80" }]);
+    });
+  }
+});
+
+describe("the name of an app's web Service and its probe wait for the namespace they live in", () => {
+  it("an app from a spec a person opens names its web Service and makes a probe at all", () => {
+    const resources = resourcesOf(apps.find(([name]) => name === "an app from a spec a person opens")![1]);
+    expect(webNamesOf(resources)).toHaveLength(1);
     expect(Object.values(resources.kubernetes_manifest ?? {}).filter((m) => m.manifest.kind === "Probe")).toHaveLength(1);
   });
 

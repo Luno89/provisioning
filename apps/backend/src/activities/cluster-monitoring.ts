@@ -105,7 +105,7 @@ export async function installClusterMonitoring(steps: Pick<ClusterSteps, 'access
   if (plan.keepIngress) {
     const trust = await edgeTrusted(steps, cluster);
     if (trust === 'applied') report?.(`${cluster.physicalName}'s Traefik now believes the address a person reached an app at only from this Koala's edge`);
-    if (trust === 'k3s\'s own Traefik') report?.(`${cluster.physicalName} routes through k3s's own Traefik, which Koala leaves as it is, so its apps are not told the address a person reached them at`);
+    if (trust === 'k3s\'s own Traefik') report?.(`${cluster.physicalName} routes through k3s's own Traefik, which Koala leaves as it is, so its apps are not told when a person reached them over https`);
   }
   if (plan.stacks.length === 0) return;
   const kubectl = (args: string[]) => steps.access.kubectl(cluster.reach, args);

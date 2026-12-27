@@ -120,7 +120,7 @@ export function createReleaseOperations(deps: ReleaseOperationDeps): Record<stri
   const checksumOf = (ready: ReleaseSignInReady): string => ('checksum' in ready ? ready.checksum : '');
 
   const apply = (adapter: SlotAdapter, release: ReleaseRunInput, state: SlotState, ready: ReleaseSignInReady, preview = false, build: ReleaseRunInput['build'] = release.build) =>
-    cluster.apply(release.target, build.source, adapter.sets({ image: build.image, state, host: release.host, signIn: checksumOf(ready), ...(preview ? { previewHost: release.previewHost } : {}) }));
+    cluster.apply(release.target, build.source, adapter.sets({ image: build.image, state, signIn: checksumOf(ready), preview }), adapter.chart);
 
   const vault = async (release: ReleaseRunInput) => {
     if (release.build.vault) await cluster.vault(release.target, release.build.vault);

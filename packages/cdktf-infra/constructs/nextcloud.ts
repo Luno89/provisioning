@@ -1,5 +1,5 @@
 import { Construct } from "constructs";
-import { exposeApp } from "../lib/app-ingress.js";
+import { exposeApp } from "../lib/app-web.js";
 import { Release, type ReleaseSet } from "../.gen/providers/helm/release/index.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { defaultServiceType } from "../lib/service-type.js";
@@ -52,13 +52,9 @@ export class NextcloudApp extends Construct {
     const helmValues: ReleaseSet[] = [
       { name: "service.type", value: serviceType },
       { name: "global.security.allowInsecureImages", value: "true" },
-      
-      // Nextcloud Web Image
       { name: "image.registry", value: web.registry },
       { name: "image.repository", value: web.repository },
       { name: "image.tag", value: config.webTag || "30.0.5-debian-12-r1" },
-
-      // MariaDB DB Image
       { name: "mariadb.image.registry", value: db.registry },
       { name: "mariadb.image.repository", value: db.repository },
       { name: "mariadb.image.tag", value: config.dbTag || "11.4.5-debian-12-r1" }
@@ -87,18 +83,10 @@ export class NextcloudApp extends Construct {
       set: helmValues,
     });
 
-    // Service name/port inferred from the identical convention confirmed live on this chart's
-    // siblings (odoo, wordpress — both name their web Service after the release, port 80) —
-    // NOT independently verified against this specific chart: `helm template` against
-    // bitnamicharts/nextcloud currently 401s ("authentication required"), a separate
-    // pre-existing issue (Bitnami has been moving some charts behind auth) unrelated to this
-    // change. Re-verify with `helm template nextcloud oci://registry-1.docker.io/bitnamicharts/nextcloud`
-    // once that's resolved.
     exposeApp(this, {
       namespace: ns,
       serviceName: "nextcloud",
       servicePort: 80,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

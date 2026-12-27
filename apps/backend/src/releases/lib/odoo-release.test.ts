@@ -9,26 +9,25 @@ describe('the two slots of an Odoo project', () => {
   });
 
   it('reads which slot is live and what each runs from the release\'s values, and nothing from no release', () => {
-    expect(slotStateFrom({ live: 'b', slots: { a: { tag: 'one' }, b: { tag: 'two' } }, previewHost: 'p.local' }))
-      .toEqual({ installed: true, live: 'b', tags: { a: 'one', b: 'two' }, previewHost: 'p.local' });
+    expect(slotStateFrom({ live: 'b', slots: { a: { tag: 'one' }, b: { tag: 'two' } }, preview: 'true' }))
+      .toEqual({ installed: true, live: 'b', tags: { a: 'one', b: 'two' }, preview: true });
     expect(slotStateFrom({ live: 'a', slots: { a: { tag: '' }, b: {} } })).toEqual({ installed: true, live: 'a', tags: { a: undefined, b: undefined } });
     expect(slotStateFrom(null)).toBe(NOTHING_INSTALLED);
   });
 
   it('sets every value the platform owns, as strings, so a tag that looks like a number stays a tag', () => {
-    expect(helmSets({ repository: 'reg/o/shop', state: { installed: true, live: 'b', tags: { a: '1234', b: undefined } }, host: 'shop.apps.local', signIn: 'c1' })).toEqual([
+    expect(helmSets({ repository: 'reg/o/shop', state: { installed: true, live: 'b', tags: { a: '1234', b: undefined } }, signIn: 'c1' })).toEqual([
       '--set-string', 'image.repository=reg/o/shop',
       '--set-string', 'live=b',
-      '--set-string', 'host=shop.apps.local',
-      '--set-string', 'previewHost=',
+      '--set-string', 'preview=',
       '--set-string', 'signIn.checksum=c1',
       '--set-string', 'slots.a.tag=1234',
       '--set-string', 'slots.b.tag=',
     ]);
   });
 
-  it('puts a release, its namespace and its hosts under one name', () => {
-    expect(releasePlace('my-shop-1a2b3c')).toEqual({ namespace: 'my-shop-1a2b3c', release: 'my-shop-1a2b3c', host: 'my-shop-1a2b3c.apps.local', previewHost: 'my-shop-1a2b3c-preview.apps.local' });
+  it('puts a release and its namespace under one name, and no address: where it answers is decided when it is exposed', () => {
+    expect(releasePlace('my-shop-1a2b3c')).toEqual({ namespace: 'my-shop-1a2b3c', release: 'my-shop-1a2b3c' });
   });
 
   it('gives two projects with the same name different release names, each the same every time', () => {
@@ -97,7 +96,7 @@ describe('the jobs a release runs', () => {
 describe('going back to the release before a cutover', () => {
   const release = (id: string, extra: Partial<OdooRelease>): OdooRelease => ({
     id, ownerId: 'u1', projectId: 'p1', pipelineRunId: `run-${id}`, commit: `${id}0000000`, image: `reg/shop:${id}`,
-    state: 'live', host: 'shop.apps.local', startedAt: `2026-10-09T10:0${id.length}:00Z`, updatedAt: 'x', ...extra,
+    state: 'live', startedAt: `2026-10-09T10:0${id.length}:00Z`, updatedAt: 'x', ...extra,
   });
   const before = release('a', { state: 'superseded', slot: 'a', replacedBy: 'bb' });
   const live = release('bb', { slot: 'b' });

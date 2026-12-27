@@ -1,5 +1,5 @@
 import { Construct } from "constructs";
-import { exposeApp } from "../lib/app-ingress.js";
+import { exposeApp } from "../lib/app-web.js";
 import { Release, type ReleaseSet } from "../.gen/providers/helm/release/index.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { defaultServiceType } from "../lib/service-type.js";
@@ -49,13 +49,9 @@ export class WordPressApp extends Construct {
     const helmValues: ReleaseSet[] = [
       { name: "service.type", value: serviceType },
       { name: "global.security.allowInsecureImages", value: "true" },
-      
-      // WordPress Web Image
       { name: "image.registry", value: web.registry },
       { name: "image.repository", value: web.repository },
       { name: "image.tag", value: config.webTag || "6.7.1-debian-12-r0" },
-
-      // MariaDB DB Image
       { name: "mariadb.image.registry", value: db.registry },
       { name: "mariadb.image.repository", value: db.repository },
       { name: "mariadb.image.tag", value: config.dbTag || "11.4.5-debian-12-r1" }
@@ -78,13 +74,10 @@ export class WordPressApp extends Construct {
       set: helmValues,
     });
 
-    // Chart's web Service is named after the release ("wordpress"), port 80 — confirmed via
-    // `helm template` against the real chart.
     exposeApp(this, {
       namespace: ns,
       serviceName: "wordpress",
       servicePort: 80,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

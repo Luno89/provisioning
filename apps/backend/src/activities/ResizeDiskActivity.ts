@@ -5,7 +5,7 @@ import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
 import { ApplicationFailure } from '@temporalio/common';
-import { applyWatched } from './watched-apply.js';
+import { applyApp } from './apply-app.js';
 
 export interface ResizeDiskArgs {
   name: string;
@@ -44,7 +44,7 @@ export async function ResizeDiskActivity(args: ResizeDiskArgs, steps: ClusterSte
     ...StorageAdapter.getStorageEnv(args.appType, args.strategy, args.storage),
   };
 
-  await applyWatched(steps, appStackName(physicalName, deploymentId), { logFile: args.logFile, env }, { what: args.name, reach, namespaces: [namespaceOf(args)], signal });
+  await applyApp(steps, appStackName(physicalName, deploymentId), { logFile: args.logFile, env }, { what: args.name, reach, namespace: namespaceOf(args), signal });
 
   return { status: 'resize_complete', msg: `Disk resize requested for ${args.name}` };
 }
