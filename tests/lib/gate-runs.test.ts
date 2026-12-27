@@ -1,0 +1,44 @@
+import { describe, expect, it } from 'vitest';
+import { carriedLine, noNetworkOf } from './gate-runs.js';
+
+const scan = (why: string): Error =>
+  new Error(`osv-scanner could not scan package-lock.json: Error during extraction: (extracting as vulnmatch/osvdev) max retries exceeded: attempt 4: ${why}`);
+const asking = 'request failed: Post "https://api.osv.dev/v1/querybatch":';
+
+describe('a scan of the packages that failed', () => {
+  it('had no network when the connection to OSV was never opened', () => {
+    for (const why of [
+      'dial tcp: lookup api.osv.dev on 192.0.2.53:53: no such host',
+      'dial tcp: lookup api.osv.dev on 192.0.2.53:53: server misbehaving',
+      'dial tcp 192.0.2.1:443: connect: network is unreachable',
+      'dial tcp 192.0.2.1:443: connect: no route to host',
+      'dial tcp 192.0.2.1:443: i/o timeout',
+    ]) expect(noNetworkOf(scan(`${asking} ${why}`)), why).toBe(true);
+  });
+
+  it('had a network when OSV answered with an error, or its certificate was refused, so the last read is never carried for it', () => {
+    for (const why of [
+      'server error: 503 Service Unavailable from https://api.osv.dev/v1/querybatch',
+      'client error: status="400 Bad Request" body={"code":3,"message":"Invalid query"} from https://api.osv.dev/v1/querybatch',
+      `${asking} tls: failed to verify certificate: x509: certificate signed by unknown authority`,
+      `${asking} remote error: tls: handshake failure`,
+      `${asking} EOF`,
+    ]) expect(noNetworkOf(scan(why)), why).toBe(false);
+  });
+});
+
+describe('what ship says of advisories carried from an earlier read', () => {
+  const carried = { commit: '9582daebb02cfdeb5713f60f777e5388f53e0b9e', at: '2026-12-24T08:00:00.000Z' };
+
+  it('says how old they are and that newer ones are not among them, never that they still stand', () => {
+    const line = carriedLine(carried, new Date('2026-12-27T09:30:00.000Z'));
+    expect(line).toBe('OSV could not be reached, so these are the advisories it named 3 days ago (2026-12-24T08:00:00.000Z, on 9582daebb02c): any published since are not here');
+    expect(line).not.toContain('stand');
+  });
+
+  it('counts hours within two days, and says less than an hour when it is', () => {
+    expect(carriedLine(carried, new Date('2026-12-25T09:30:00.000Z'))).toContain('25 hours ago');
+    expect(carriedLine(carried, new Date('2026-12-24T09:05:00.000Z'))).toContain('1 hour ago');
+    expect(carriedLine(carried, new Date('2026-12-24T08:20:00.000Z'))).toContain('less than an hour ago');
+  });
+});

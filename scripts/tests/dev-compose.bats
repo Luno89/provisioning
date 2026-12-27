@@ -23,6 +23,20 @@ setup() {
   assert_output kept
 }
 
+@test "dev's compose settings tell Headscale to relay by itself, so dev needs no internet, once, also where dev ran before they did" {
+  printf 'MONGO_ROOT_PASSWORD=kept\n' > "$DEV_ROOT/.env"
+  run dev_compose_env "$DEV_ROOT"
+  assert_success
+  run dev_compose_env "$DEV_ROOT"
+  assert_success
+  run grep -c '^HEADSCALE_DERP_SERVER_ENABLED=true$' "$DEV_ROOT/.env"
+  assert_output 1
+  run grep -c '^HEADSCALE_DERP_URLS=" "$' "$DEV_ROOT/.env"
+  assert_output 1
+  run grep '^HEADSCALE_DERP_SERVER_IPV4=' "$DEV_ROOT/.env"
+  assert_output 'HEADSCALE_DERP_SERVER_IPV4=127.0.0.1'
+}
+
 @test "dev's compose services are removed through Koala's one container removal, from the checkout, each file named" {
   npx() { echo "$PWD npx $*" >> "$BATS_TEST_TMPDIR/calls"; }
   run dev_compose_remove "$DEV_ROOT" "$DEV_ROOT/docker-compose.temporal.yml" "$DEV_ROOT/docker-compose.headscale.yml"

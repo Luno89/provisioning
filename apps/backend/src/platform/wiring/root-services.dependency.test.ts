@@ -181,6 +181,14 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
     expect((await fetch(`${services.headscale.url}/health`)).status).toBe(200);
   });
 
+  it('Headscale sends the machines that join to the mesh address root\'s compose settings name, whatever its own settings file says', async () => {
+    const { services, override } = await world();
+    const named = override('root-env', '');
+    await writeFile(named, 'MESH_DOMAIN=mesh.root.example\n');
+    expect(await provisioned({ ...services, program: [...services.program, '--env-file', named] }, ['headscale'])).toEqual(['headscale done']);
+    expect(await (await fetch(`${services.headscale.url}/windows`)).text()).toContain('https://mesh.root.example');
+  });
+
   it('Headscale starts and passes its health check with no internet access', async () => {
     const { services, override } = await world();
     const offline = override('headscale-offline', 'services:\n  headscale:\n    network_mode: none\n    ports: !reset []\n');
