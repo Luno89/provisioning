@@ -1,7 +1,7 @@
 import { NEXTCLOUD_IMAGE } from 'cdktf-infra/nextcloud-images';
 import { listAt, textAt } from '../../platform/lib/json-shapes.js';
 
-const KOALAS_NEXTCLOUD = NEXTCLOUD_IMAGE.slice(0, NEXTCLOUD_IMAGE.lastIndexOf(':') + 1);
+const KOALAS_NEXTCLOUD = NEXTCLOUD_IMAGE.slice(0, NEXTCLOUD_IMAGE.indexOf(':') + 1);
 const VERSION = /:(\d+)\./.exec(NEXTCLOUD_IMAGE)?.[1];
 
 export async function nextcloudBeforeRoot(
