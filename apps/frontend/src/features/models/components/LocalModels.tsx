@@ -4,7 +4,8 @@ import { listModels, providerKeys, setDefaultModel, type ModelProvider } from '.
 import { formatContext, isLocal } from '../lib/model-groups'
 import { deployedModelName } from '../lib/model-label'
 import { useShellStore } from '../../platform'
-import { localAgentKeys, listMachineModels, useLocalAgentDevices } from '../../machines'
+import { Loader2 } from 'lucide-react'
+import { localAgentKeys, listMachineModels, useLocalAgentDevices, useMachineModelsLive, type LocalAgentDevice } from '../../machines'
 import { errorMessage } from '../../../api/client'
 import { unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
@@ -49,20 +50,23 @@ export function OnYourMachines() {
   )
 }
 
-function MachineDownloads({ deviceId, name }: { deviceId: string; name: string }) {
-  const read = useQuery({ queryKey: localAgentKeys.models(deviceId), queryFn: () => listMachineModels(deviceId) })
-  if (read.isPending || !read.data) return null
-  if (read.data.models.length === 0) return null
+function MachineDownloads({ device: { id: deviceId, name, online } }: { device: Pick<LocalAgentDevice, 'id' | 'name' | 'online'> }) {
+  const read = useQuery({ queryKey: localAgentKeys.models(deviceId), queryFn: () => listMachineModels(deviceId), enabled: online })
+  const unread = unreadOf({ [`downloaded models on ${name}`]: read })
+  const models = online ? read.data?.models ?? [] : []
   return (
     <div className="space-y-1">
-      <p className="text-[11px] font-semibold text-slate-300">{name} <span className="font-normal text-slate-500">— {(read.data.totalBytes / 1e9).toFixed(1)} GB</span></p>
+      <p className="text-[11px] font-semibold text-slate-300">{name}{read.data && models.length > 0 && <span className="font-normal text-slate-500"> — {(read.data.totalBytes / 1e9).toFixed(1)} GB</span>}</p>
+      {!online && <p className="text-[11px] text-slate-500">The machine&rsquo;s agent is offline — connect it to see the models it keeps.</p>}
+      {online && read.isPending && <p className="flex items-center gap-2 text-[11px] text-slate-400"><Loader2 size={11} className="animate-spin" /> Reading its model cache…</p>}
+      {online && unread && <ReadFailed unread={unread} />}
+      {online && read.data && models.length === 0 && <p className="text-[11px] text-slate-500">No downloaded models on this machine.</p>}
       <ul className="space-y-1">
-        {read.data.models.map((model) => (
+        {models.map((model) => (
           <li key={`${model.cache}/${model.folder}`} className="flex items-center gap-2 rounded-md border border-[var(--bark-700)] px-2.5 py-1">
             <span className="min-w-0 flex-1 truncate font-mono text-[11px] text-slate-300">{model.folder}</span>
             <span className="text-[10px] text-slate-500">
-              {(model.sizeBytes / 1e9).toFixed(1)} GB{model.complete ? '' : ' · still downloading'}
-              {model.usedBy.length ? ` · used by ${model.usedBy.map((u) => u.name).join(', ')}` : ''}
+              {[`${(model.sizeBytes / 1e9).toFixed(1)} GB`, ...(model.complete ? [] : ['partial']), ...(model.usedBy.length ? [`used by ${model.usedBy.map((u) => u.name).join(', ')}`] : [])].join(' · ')}
             </span>
           </li>
         ))}
@@ -72,10 +76,12 @@ function MachineDownloads({ deviceId, name }: { deviceId: string; name: string }
 }
 
 export function DownloadedOnMachines() {
+  useMachineModelsLive()
   const setView = useShellStore((s) => s.setView)
   const devices = useLocalAgentDevices()
-  const online = (devices.data ?? []).filter((d) => d.online)
-  if (devices.isPending || online.length === 0) return null
+  const unread = unreadOf({ machines: devices })
+  const machines = devices.data ?? []
+  if (!unread && machines.length === 0) return null
   return (
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
@@ -83,7 +89,8 @@ export function DownloadedOnMachines() {
         <button type="button" className={quiet} onClick={() => setView('mesh')}>Remove in My Machines</button>
       </div>
       <p className="text-[11px] text-slate-500">Weights kept on each machine, ready to run again without downloading. A run using one keeps it.</p>
-      {online.map((d) => <MachineDownloads key={d.id} deviceId={d.id} name={d.name} />)}
+      {unread && <ReadFailed unread={unread} />}
+      {machines.map((device) => <MachineDownloads key={device.id} device={device} />)}
     </section>
   )
 }

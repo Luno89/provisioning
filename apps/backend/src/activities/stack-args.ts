@@ -15,4 +15,6 @@ export interface AppStackArgs {
   modelPreDownloaded?: boolean | undefined;
   openaiApiBaseUrl?: string | undefined;
   signInBundle?: SignInBundle | undefined;
+  storage?: Record<string, string> | undefined;
+  growing?: Record<string, string> | undefined;
 }

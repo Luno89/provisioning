@@ -2,6 +2,8 @@ import { Testing } from "cdktf";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppStack } from "./app-stack.js";
 import { ODOO_DB_IMAGE, ODOO_IMAGE } from "./constructs/odoo-native.js";
+import { IMMICH_VOLUMES } from "./lib/immich-images.js";
+import { NATIVE_VOLUMES } from "./lib/volume-sizes.js";
 
 interface Synthesised {
   provider: Record<string, Array<{ config_path?: string; kubernetes?: { config_path?: string } }>>;
@@ -41,6 +43,29 @@ describe("an app's stack", () => {
     expect(text).toContain(ODOO_IMAGE);
     expect(text).toContain(ODOO_DB_IMAGE);
     expect(odoo.resource?.helm_release).toBeUndefined();
+  });
+
+  it("gives Immich's photos and database volumes the sizes it is told", () => {
+    const immich = stackFor({ APP_TYPE: "immich", DEPLOYMENT_NAME: "photos", STORAGE_LIBRARY: "40Gi", STORAGE_DB: "7Gi", IMMICH_ML_DEVICE: "cpu" }) as Synthesised & { resource: { kubernetes_persistent_volume_claim: Record<string, { metadata: { name: string }; spec: { resources: { requests: { storage: string } } } }> } };
+    const sizes = Object.fromEntries(Object.values(immich.resource.kubernetes_persistent_volume_claim).map((claim) => [claim.metadata.name, claim.spec.resources.requests.storage]));
+    expect(sizes).toEqual({ "immich-library-pvc": "40Gi", "immich-database-pvc": "7Gi", "immich-ml-cache-pvc": "10Gi" });
+  });
+
+  it("makes each volume the table of native volumes names, by the claim it names, at the size it gives or the one it is told, and no volume the table leaves out but the two Koala never resizes", () => {
+    const tables: Record<string, Record<string, { claim: string; size: string }>> = { ...NATIVE_VOLUMES, immich: IMMICH_VOLUMES };
+    const claimsOf = (appType: string, sizes: Record<string, string>) => {
+      vi.unstubAllEnvs();
+      const claims = stackFor({ APP_TYPE: appType, DEPLOYMENT_STRATEGY: "native", DEPLOYMENT_NAME: "app", IMMICH_ML_DEVICE: "cpu", ...ODOO_PASSWORDS, ...sizes }).resource?.kubernetes_persistent_volume_claim ?? {};
+      return Object.fromEntries((Object.values(claims) as { metadata: { name: string }; spec: { resources: { requests: { storage: string } } } }[]).map((claim) => [claim.metadata.name, claim.spec.resources.requests.storage]));
+    };
+    const neverResized: Record<string, Record<string, string>> = { odoo: { "odoo-filestore": "2Gi" }, immich: { "immich-ml-cache-pvc": "10Gi" } };
+    expect(Object.keys(tables).sort()).toEqual(["immich", "nextcloud", "odoo", "palworld", "wordpress"]);
+    for (const [appType, volumes] of Object.entries(tables)) {
+      const asked = Object.keys(volumes).map((key, at) => ({ key, size: `${70 + at}Gi` }));
+      expect(claimsOf(appType, {}), appType).toEqual({ ...neverResized[appType], ...Object.fromEntries(Object.values(volumes).map(({ claim, size }) => [claim, size])) });
+      expect(claimsOf(appType, Object.fromEntries(asked.map(({ key, size }) => [`STORAGE_${key.toUpperCase()}`, size]))), appType)
+        .toEqual({ ...neverResized[appType], ...Object.fromEntries(asked.map(({ key, size }) => [volumes[key]!.claim, size])) });
+    }
   });
 
   it("refuses an app type it knows no chart for, naming it", () => {

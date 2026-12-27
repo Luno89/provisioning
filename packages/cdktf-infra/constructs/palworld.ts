@@ -4,12 +4,14 @@ import { AppDeployment } from "../lib/app-deployment.js";
 import { PersistentVolumeClaim } from "../.gen/providers/kubernetes/persistent-volume-claim/index.js";
 import { createAppProbe } from "../lib/app-probe.js";
 import { buildGameContainerPorts, createGameServerService, type GamePort } from "../lib/game-server-ports.js";
+import { NATIVE_VOLUMES } from "../lib/volume-sizes.js";
 
 const GAME_PORT = 8211;
 const QUERY_PORT = 27015;
 const REST_PORT = 8212;
 const RCON_PORT = 25575;
 
+// ── DUPLICATED, KNOWINGLY ── apps/backend/src/infrastructure/lib/palworld-settings.ts wins (PALWORLD_SECRET_ENVS).
 const SECRET_ENVS = ["ADMIN_PASSWORD", "SERVER_PASSWORD", "RCON_PASSWORD"] as const;
 const SECRET_NAME = "palworld-secrets";
 
@@ -33,7 +35,7 @@ export class PalworldApp extends Construct {
 
     const namespaceName = config.namespace || "palworld";
     const image = `${config.webRepo || "thijsvanloef/palworld-server-docker"}:${config.webTag || "latest"}`;
-    const storageSize = config.storage || "20Gi";
+    const storageSize = config.storage || NATIVE_VOLUMES.palworld.data.size;
     const settings = config.settings ?? {};
 
     const puid = Number(settings.PUID ?? "1000");
@@ -45,7 +47,7 @@ export class PalworldApp extends Construct {
 
     const dataPvc = new PersistentVolumeClaim(this, "data-pvc", {
       metadata: {
-        name: "palworld-data",
+        name: NATIVE_VOLUMES.palworld.data.claim,
         namespace: ns.metadata.name,
       },
       spec: {

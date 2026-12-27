@@ -1,7 +1,7 @@
 export { DependencyWatchWorkflow } from './DependencyWatchWorkflow.js';
 export { executeDeployAppWorkflow } from './AppDeployWorkflow.js';
 export { executeDestroyAppWorkflow } from './DestroyAppWorkflow.js';
-export { executeResizeDiskWorkflow } from './ResizeDiskWorkflow.js';
+export { executeResizeDiskWorkflow } from './SyncConfigWorkflow.js';
 export { executeSyncConfigWorkflow } from './SyncConfigWorkflow.js';
 export { executePipelineRunWorkflow } from './PipelineRunWorkflow.js';
 export { AdoptPlanWorkflow } from './AdoptPlanWorkflow.js';

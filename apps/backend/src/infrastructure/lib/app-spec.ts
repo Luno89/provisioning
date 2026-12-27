@@ -81,6 +81,9 @@ const volumeName = (index: number) => (index === 0 ? 'data' : `data-${index}`);
 const isEphemeral = (v: SpecVolume) => (v.type ?? 'persistent') === 'ephemeral';
 const configMapName = (id: string) => `${id}-config`;
 
+export const specClaimsOf = (spec: Pick<AppSpec, 'id' | 'volumes'>): { key: string; claim: string; size?: string | undefined }[] =>
+  (spec.volumes ?? []).flatMap((v, i) => (isEphemeral(v) ? [] : [{ key: v.path, claim: pvcName(spec.id, i), size: v.size }]));
+
 export function renderApp(spec: AppSpec, ctx: RenderContext): RenderedApp {
   const label = `${spec.id}-${ctx.id}`;
   const volumes = spec.volumes ?? [];
@@ -151,17 +154,14 @@ export function renderApp(spec: AppSpec, ctx: RenderContext): RenderedApp {
           },
         }
       : {}),
-    pvcs: volumes
-      .map((v, i) => ({ v, i }))
-      .filter(({ v }) => !isEphemeral(v))
-      .map(({ v, i }) => ({
-        metadata: { name: pvcName(spec.id, i), namespace: ctx.namespace },
-        spec: {
-          accessModes: ['ReadWriteOnce'],
-          resources: { requests: { storage: ctx.storage?.[v.path] ?? v.size } },
-        },
-        waitUntilBound: false,
-      })),
+    pvcs: specClaimsOf(spec).map(({ key, claim, size }) => ({
+      metadata: { name: claim, namespace: ctx.namespace },
+      spec: {
+        accessModes: ['ReadWriteOnce'],
+        resources: { requests: { storage: ctx.storage?.[key] ?? size } },
+      },
+      waitUntilBound: false,
+    })),
     deployment: {
       metadata: { name: spec.id, namespace: ctx.namespace, labels: { app: label } },
       spec: {
@@ -577,6 +577,10 @@ export function visibleAppSpecs(specs: readonly StoredAppSpec[], userId: string)
   return withBuiltIns(specs, userId, (s) => s.id);
 }
 
+export function deployedSpecOf(specs: readonly StoredAppSpec[], dep: { appType?: string | undefined; ownerId?: string | undefined }): AppSpec | undefined {
+  return visibleAppSpecs(specs, dep.ownerId ?? '').find((s) => s.id === dep.appType)?.spec;
+}
+
 export interface AppSpecSeedStore {
   getAppSpecs(): Promise<StoredAppSpec[]>;
   saveAppSpec(spec: StoredAppSpec): Promise<void>;
@@ -673,13 +677,14 @@ export function specSecrets(
   appType: string,
   spec: Pick<AppSpec, 'env'>,
   known: KnownAppSecrets,
+  kept: Record<string, string>,
   generate: (kind: 'password' | 'username') => string,
 ): Record<string, string> {
   const secrets: Record<string, string> = {};
   for (const entry of spec.env ?? []) {
     if (!entry.generate || !entry.fromSecret) continue;
     const field = RECORDED_SECRETS[appType]?.[entry.fromSecret];
-    secrets[entry.fromSecret] = (field ? known[field] : undefined) || generate(entry.generate);
+    secrets[entry.fromSecret] = (field ? known[field] : undefined) || kept[entry.fromSecret] || generate(entry.generate);
   }
   return secrets;
 }

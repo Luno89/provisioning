@@ -37,11 +37,14 @@ export const slugOf = (file: string): string => basename(file).replace(/\.((inte
 const ENFORCES_NETWORK_POLICIES = new Set(['loki-store']);
 const SEES_REAL_NODES = new Set(['appexposureservice']);
 
-const valuesOn = (nodeAddress: string, name: string): Record<string, unknown> => ({
+export const CONTROL_PLANE_COPY_MIB = 450;
+
+export const privateClusterValues = (nodeAddress: string, name: string) => ({
   controlPlane: {
+    distro: { k8s: { resources: { limits: { memory: `${CONTROL_PLANE_COPY_MIB + 256}Mi` } } } },
     service: { spec: { type: 'NodePort' } },
     proxy: { extraSANs: [nodeAddress] },
-    statefulSet: { persistence: { volumeClaim: { enabled: false } } },
+    statefulSet: { persistence: { volumeClaim: { enabled: false } }, resources: { requests: { 'ephemeral-storage': `${CONTROL_PLANE_COPY_MIB + 50}Mi` } } },
   },
   rbac: { enableVolumeSnapshotRules: { enabled: false } },
   sync: {
@@ -96,6 +99,7 @@ export const PRIVATE_CLUSTERS: Readonly<Record<string, readonly string[]>> = {
   'own-rules': ['own-rules'],
   'model-ready': ['model-ready'],
   'hermes-sign-in': ['hermes-sign-in'],
+  'spec-volumes': ['spec-volumes'],
   'root-backend-account': ['root-backend-account'],
 };
 
@@ -127,6 +131,12 @@ async function releaseClusterWide(access: ClusterAccess, name: string, namespace
 const accessOn = (folder: string, account: ServiceAccount): ClusterAccess =>
   new ClusterAccess({ here: { koalaMachineId: 'test-run', root: false }, folder, processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: account });
 
+async function podRangeOf(access: ClusterAccess, host: ReturnType<ClusterAccess['own']>): Promise<string> {
+  const range = (await access.kubectl(host, ['get', 'nodes', '-o', 'jsonpath={.items[0].spec.podCIDR}'])).trim();
+  if (!range) throw new Error('the run\'s k3s names no pod range for its node, so its private clusters cannot be given the one their pods have');
+  return range;
+}
+
 export async function makePrivateCluster(name: string, shared: SharedK3sOf & { account: ServiceAccount }): Promise<PrivateCluster> {
   const folder = mkdtempSync(join(tmpdir(), 'koala-private-cluster-'));
   const access = accessOn(folder, shared.account);
@@ -136,7 +146,7 @@ export async function makePrivateCluster(name: string, shared: SharedK3sOf & { a
   try {
     await access.kubectl(host, ['create', 'namespace', namespace]);
     const nodeAddress = (await access.kubectl(host, ['get', 'nodes', '-o', 'jsonpath={.items[0].status.addresses[?(@.type=="InternalIP")].address}'])).trim();
-    await installVcluster(access, host, TEST_CHARTS, { name: RELEASE, namespace, values: valuesOn(nodeAddress, name) }, (ms) => new Promise((done) => { setTimeout(done, ms); }));
+    await installVcluster(access, host, TEST_CHARTS, { name: RELEASE, namespace, values: privateClusterValues(nodeAddress, name) }, (ms) => new Promise((done) => { setTimeout(done, ms); }));
     const nodePort = (await access.kubectl(host, ['get', 'service', RELEASE, '-n', namespace, '-o', 'jsonpath={.spec.ports[?(@.name=="https")].nodePort}'])).trim();
     const signIn = Buffer.from(await access.kubectl(host, ['get', 'secret', vclusterSecret(RELEASE), '-n', namespace, '-o', 'jsonpath={.data.config}']), 'base64').toString('utf8');
     const admin = signIn.replace(/server: \S+/, `server: https://${nodeAddress}:${nodePort}`);
@@ -148,6 +158,10 @@ export async function makePrivateCluster(name: string, shared: SharedK3sOf & { a
     await until(`the private cluster in ${namespace} to make its default account`, endedBy(informer(cluster, { kind: 'ServiceAccount', path: '/api/v1/namespaces/default/serviceaccounts' }), [ending]),
       (listed) => (listed.items.some((item) => item.metadata?.name === 'default') ? { done: true } : { waiting: 'no default service account yet' }));
     await untilMadeAndRolledOut(cluster, 'kube-system', 'deployment/coredns', ending);
+    const range = await podRangeOf(access, host);
+    for (const node of (await access.kubectl(inside, ['get', 'nodes', '-o', 'name'])).split('\n').filter(Boolean)) {
+      if (!SEES_REAL_NODES.has(name)) await access.kubectl(inside, ['patch', node, '--type=merge', '-p', JSON.stringify({ spec: { podCIDR: range, podCIDRs: [range] } })]);
+    }
     const k3sOwn = JSON.parse(await access.kubectl(host, ['get', ...K3S_OWN, '-o', 'json'])) as { items: { apiVersion: string; kind: string; metadata: { name: string; labels?: Record<string, string> }; status?: unknown }[] };
     await access.apply(inside, k3sOwn.items.map(({ apiVersion, kind, metadata, status: _status, ...rest }) => JSON.stringify({ apiVersion, kind, metadata: { name: metadata.name, labels: metadata.labels ?? {} }, ...rest })).join('\n---\n'));
     const crds = K3S_OWN.filter((name) => name.startsWith('crd/'));

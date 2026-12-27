@@ -266,6 +266,7 @@ export class AppStack extends TerraformStack {
           mlDevice: immichMlDeviceFrom('IMMICH_ML_DEVICE'),
           mlGpuResource: process.env.IMMICH_ML_GPU_RESOURCE || undefined,
           ...(storageLibrary ? { libraryStorage: storageLibrary } : {}),
+          ...(storageDb ? { databaseStorage: storageDb } : {}),
           ...vpnProps,
         });
       } else if (appType === 'papra') {

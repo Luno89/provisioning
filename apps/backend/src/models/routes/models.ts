@@ -8,7 +8,7 @@ import {
   getExl3ModelCollection, getHfModelBranches, getRadFiles, searchRadianceModels, searchVllmModels,
 } from '../../infrastructure/lib/huggingface.js';
 import { cannotChat, type ModelProvider } from '../lib/model-registry.js';
-import { localModelsSource, localSearchSources, mergeLocalCandidates, type LocalSource, type WeightsFormat } from '../lib/local-run.js';
+import { localModelsSource, localSearchSources, mergeLocalCandidates, type LocalSearchAnswer, type LocalSource,type WeightsFormat } from '../lib/local-run.js';
 
 const userOf = (req: Request): { id: string; email: string } =>
   (req as unknown as { user: { id: string; email: string } }).user;
@@ -21,7 +21,9 @@ export interface ModelsRouterDeps {
   rateLimits: (ownerId: string) => unknown;
 }
 
-const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+const NO_MACHINES_HERE = 'this server cannot reach people\'s machines';
+
+const messageOf =(err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 const failedWith = (err: unknown): number => (err instanceof DependencyDownError ? err.status : 500);
 
@@ -56,7 +58,7 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     }
     const onMachine = machineChoice(modelId);
     if (onMachine) {
-      if (!deps.machines) return res.status(400).json({ error: 'this server cannot reach people\'s machines' });
+      if (!deps.machines) return res.status(400).json({ error: NO_MACHINES_HERE });
       const problem = await deps.machines.choiceProblem(user.id, onMachine);
       if (problem) return res.status(400).json({ error: problem });
     } else if (modelId) {
@@ -151,28 +153,31 @@ export function modelsRouter(deps: ModelsRouterDeps): Router {
     }
     const q = queryText(req, 'q') || '';
     const machineId = queryText(req, 'machineId');
-    let onMachine: LocalSource[] = [];
-    if (machineId && deps.machines) {
-      const answer = await deps.machines.listDownloadedModels(principalFrom(req), machineId);
-      if (answer.ok) onMachine = localModelsSource(answer.value.models, vendor, q);
-    }
+    if (!machineId) return res.status(400).json({ error: 'machineId is required' });
     const byFormat = async (format: WeightsFormat) => {
       if (format === 'exl3') return (await getExl3ModelCollection(q)).map((m) => ({ id: m.id, downloads: m.downloads }));
       if (format === 'rad') return (await searchRadianceModels(q)).map((m) => ({ id: m.id, likes: m.likes, ...(m.pipeline ? { pipeline: m.pipeline } : {}) }));
       return (await searchVllmModels(q)).map((m) => ({ id: m.id, downloads: m.downloads, likes: m.likes }));
     };
-    let catalogue: 'ok' | string = 'ok';
-    const fromCatalogue: LocalSource[] = await Promise.all(
-      localSearchSources(vendor).map(async (source) => {
-        try {
-          return { ...source, results: await byFormat(source.format) };
-        } catch (err) {
-          catalogue = messageOf(err);
-          return { ...source, results: [] };
-        }
-      }),
-    );
-    res.json({ candidates: mergeLocalCandidates([...onMachine, ...fromCatalogue]), catalogue });
+    const readMachine = deps.machines
+      ? deps.machines.listDownloadedModels(principalFrom(req), machineId)
+      : Promise.resolve({ ok: false as const, error: NO_MACHINES_HERE });
+    const [machine, ...searched] = await Promise.all([
+      readMachine,
+      ...localSearchSources(vendor).map((source) => byFormat(source.format).then(
+        (results) => ({ source: { ...source, results } }),
+        (err: unknown) => ({ unsearched: { engine: source.engine, problem: messageOf(err) } }),
+      )),
+    ]);
+    const catalogue: LocalSource[] = searched.flatMap((search) => ('source' in search ? [search.source] : []));
+    const kept = localModelsSource(machine.ok ? machine.value.models : [], vendor, q, catalogue);
+    const answer: LocalSearchAnswer = {
+      candidates: mergeLocalCandidates([...kept.sources, ...catalogue]),
+      unnamed: kept.unnamed,
+      ...(machine.ok ? {} : { machineUnread: machine.error }),
+      unsearched: searched.flatMap((search) => ('unsearched' in search ? [search.unsearched] : [])),
+    };
+    res.json(answer);
   }));
 
   const ofModelRepo = (read: (repo: string, token: string | undefined) => Promise<unknown>) => asyncRoute(async (req, res) => {

@@ -21,7 +21,7 @@ import GameServerSettings from '../GameServerSettings';
 import { AppHealth } from '../../../monitoring';
 import { ClusterHealth } from '../../../monitoring';
 import { NO_WEB_UI_APP_TYPES } from '../../lib/app-ui';
-import { getSupportedVolumes, getFallbackSize, getVolumeDescription } from '../../lib/app-volumes';
+import { getVolumeDescription, refusedResizeText, sizesTyped } from '../../lib/app-volumes';
 import { safeHref } from '../../../../shared/lib/safe-href';
 import { unreadOf } from '../../../../shared/lib/unread';
 import ReadFailed from '../../../../shared/components/ReadFailed';
@@ -310,7 +310,7 @@ export default function AppDashboard({
                        disabled={updateAppConfig.isPending || (currentDeployment.status !== 'running' && currentDeployment.status !== 'failed') || (currentDeployment.appType === 'vllm' && toolCallingBlocks(vllmToolCalling))}
                        onClick={() => {
                          const appType = currentDeployment.appType || 'odoo';
-                         const patch: Record<string, unknown> = { storage: storageInputs };
+                         const patch: Record<string, unknown> = { storage: sizesTyped(storageInputs) };
                          if (NO_WEB_UI_APP_TYPES.has(appType)) {
                            const stored = currentDeployment.appSettings || {};
                            const dirty: Record<string, string> = {};
@@ -693,22 +693,25 @@ export default function AppDashboard({
 
                  <div>
                    <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2 mb-4"><HardDrive size={16} className="text-purple-400" /> Storage Volumes</h5>
-                 {getSupportedVolumes(currentDeployment.appType || '', currentDeployment.strategy || '').length === 0 ? (
+                 {currentDeployment.resizeRefused && (
+                   <div role="status" aria-label="Resize refused" className="mb-4 p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 leading-relaxed">
+                     {refusedResizeText(currentDeployment.resizeRefused)}
+                   </div>
+                 )}
+                 {(currentDeployment.volumes ?? []).length === 0 ? (
                    <div className="flex-1 flex items-center justify-center border border-slate-700/50 rounded-2xl bg-slate-900/20 p-8">
                      <div className="text-center max-w-sm space-y-4">
                        <div className="inline-flex p-4 bg-slate-800 rounded-full border border-slate-700 text-slate-500">
                          <HardDrive size={32} />
                        </div>
                        <h5 className="text-base font-bold text-slate-300">No Volumes to Resize</h5>
-                       <p className="text-xs text-slate-500 leading-relaxed">
-                         Koala does not resize this app&apos;s volumes.
-                       </p>
+                       <p className="text-xs text-slate-500 leading-relaxed">Koala does not resize this app's volumes.</p>
                      </div>
                    </div>
                  ) : (
                    <div className="grid grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar">
-                      {getSupportedVolumes(currentDeployment.appType || '', currentDeployment.strategy || '').map((vol: string) => {
-                        const currentVal = currentDeployment.storage?.[vol] || getFallbackSize(vol);
+                      {(currentDeployment.volumes ?? []).map(({ key: vol, size, growingTo }) => {
+                        const currentVal = size ?? 'the size its chart picks';
                         const iconMap: Record<string, React.ReactNode> = {
                           db: <Database className="text-blue-400" size={24} />,
                           web: <Layers className="text-indigo-400" size={24} />,
@@ -735,8 +738,13 @@ export default function AppDashboard({
                                     <div className="text-[10px] text-slate-400 mt-0.5 uppercase font-mono tracking-wider">Key: {vol}</div>
                                  </div>
                               </div>
-                              <div className="text-[10px] font-black uppercase px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700">
-                                 Current: {String(currentVal)}
+                              <div className="flex flex-col items-end gap-1">
+                                <div className="text-[10px] font-black uppercase px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700">
+                                   Current: {String(currentVal)}
+                                </div>
+                                {growingTo && (
+                                  <div className="text-[10px] font-bold px-2 py-1 rounded bg-blue-500/10 text-blue-300 border border-blue-500/30">Growing to {growingTo}</div>
+                                )}
                               </div>
                            </div>
                            <div className="text-xs text-slate-400 leading-relaxed min-h-[32px]">{getVolumeDescription(vol)}</div>

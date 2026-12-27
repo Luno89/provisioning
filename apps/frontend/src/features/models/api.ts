@@ -75,20 +75,25 @@ export function useImageTags(repo: string, enabled: boolean, query: TagQuery = {
   })
 }
 
-export function useLocalModelSearch(vendor: 'nvidia' | 'amd' | undefined, query: string, machineId: string | undefined, enabled: boolean) {
+export function useLocalModelSearch(vendor: 'nvidia' | 'amd' | undefined, query: string, machineId: string | undefined) {
   const debounced = useDebounce(query, 400)
   return useQuery({
     queryKey: ['local-model-search', vendor, debounced, machineId ?? ''] as const,
     queryFn: () => api.get<LocalSearchResult>('/models/local-search', {
-      params: { q: debounced, vendor, ...(machineId ? { machineId } : {}) },
+      params: { q: debounced, vendor, machineId },
     }).then((r) => r.data),
-    enabled: enabled && vendor !== undefined,
+    enabled: vendor !== undefined && machineId !== undefined,
   })
 }
 
+/** ── DUPLICATED, KNOWINGLY ── `LocalSearchAnswer` and the types it names in apps/backend/src/models/lib/local-run.ts are the authority. */
+export type LocalEngine = 'vllm' | 'tabbyapi' | 'radiance'
+
 export interface LocalCandidate {
   repo: string
-  engine: 'vllm' | 'tabbyapi' | 'radiance'
+  revision?: string
+  file?: string
+  engine: LocalEngine
   format: 'safetensors' | 'exl3' | 'rad'
   downloads?: number
   likes?: number
@@ -97,9 +102,22 @@ export interface LocalCandidate {
   sizeBytes?: number
 }
 
+export interface UnnamedWeights {
+  folder: string
+  engine: LocalEngine
+  sizeBytes: number
+}
+
+export interface UnsearchedEngine {
+  engine: LocalEngine
+  problem: string
+}
+
 export interface LocalSearchResult {
   candidates: LocalCandidate[]
-  catalogue: 'ok' | string
+  unnamed: UnnamedWeights[]
+  machineUnread?: string
+  unsearched: UnsearchedEngine[]
 }
 
 export function useHfModelSize(

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { execFile, execFileSync } from 'node:child_process';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -140,14 +140,16 @@ describe('the machine agent\'s bundle', () => {
     }
   });
 
-  it('is refused when built, saying why, if npm ci would refuse its package.json against its lockfile', async () => {
+  it('is refused when built, saying why, if npm ci would refuse its package.json against its lockfile, even when built by a silent npm run', async () => {
     const work = mkdtempSync(path.join(os.tmpdir(), 'machine-bundle-'));
+    vi.stubEnv('npm_config_loglevel', 'silent');
     try {
       writeFileSync(path.join(work, 'package.json'), `${JSON.stringify({ name: 'koala-machine', version: '1.0.0', dependencies: { long: '5.3.2' } })}\n`);
       writeFileSync(path.join(work, 'package-lock.json'), `${JSON.stringify({ name: 'koala-machine', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'koala-machine', version: '1.0.0' } } })}\n`);
       await expect(provenInstallable(work)).rejects.toThrow(/^the machine agent's bundle would not install with npm ci from its own lockfile: .*long/s);
       expect(readdirSync(work).sort()).toEqual(['package-lock.json', 'package.json']);
     } finally {
+      vi.unstubAllEnvs();
       rmSync(work, { recursive: true, force: true });
     }
   });

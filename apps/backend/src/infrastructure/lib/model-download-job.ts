@@ -82,7 +82,10 @@ def kept_whole():
         return all(whole(folder / path, size) for path, size, _ in json.loads(listing.read_text()))
     except (OSError, ValueError):
         return False
+holds = json.dumps({'repo': repo, **({'revision': os.environ['REVISION']} if os.environ.get('REVISION') else {}), **({'file': wanted_file} if wanted_file else {})})
 if done.exists() and (folder / needed).exists() and kept_whole():
+    if done.stat().st_size == 0:
+        on_disk(done, lambda: done.write_text(holds), '')
     own_tree()
     print('${ALREADY_HERE}', flush=True)
     sys.exit(0)
@@ -170,7 +173,7 @@ for entry in files:
     print(f"fetched {entry['path']}", flush=True)
 if not (folder / needed).exists():
     sys.exit(f'{needed} is missing after downloading {repo}@{revision}: the repository does not have the layout a model server reads')
-on_disk(done, done.touch, '')
+on_disk(done, lambda: done.write_text(holds), '')
 own_tree()
 progress['file'] = ''
 tell()

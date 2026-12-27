@@ -126,8 +126,10 @@ export default function AppDeployWizard({
   const loadingTabbyModelBranches = tabbyBranchesRead.isFetching;
   const tabbyBranchesUnread = unreadOf({ 'quantization branches': tabbyBranchesRead });
 
+  const presetNamesRevision = preset?.tabbyRevision !== undefined && preset.tabbyModel === wizardData.tabbyModel;
+
   useEffect(() => {
-    if (tabbyModelBranches.length > 0 && !wizardData.tabbyRevision) {
+    if (tabbyModelBranches.length > 0 && !wizardData.tabbyRevision && !presetNamesRevision) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- see the note below
       setWizardData((prev) => ({ ...prev, tabbyRevision: tabbyModelBranches[0]! }));
     }

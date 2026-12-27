@@ -1,5 +1,6 @@
 import { withWorkFor } from '@koala/engine-core/work-for'
 import path from 'path';
+import { isDeepStrictEqual } from 'node:util';
 import { isCommitSha, type BuildPlan } from '../../releases/index.js'
 import {
   cancelIfRunning, getTemporalClient, closedWith, thrownFor, failureOf, followThrough, type ClosedAs, type Watching, type SecretKey, type Database, type DependencyWaits,
@@ -94,6 +95,8 @@ const ASKS_WAIT_ON: readonly DependencyId[] = ['temporal', 'mongo', 'cluster']
 
 type BuildStart = { started: string } | { waiting: AskWaiting } | { failed: string }
 
+const RESIZE_REFUSALS = new Set(['VolumeCannotChange', 'DiskWouldBeLost', 'ResizeAskedOfEarlierKoala'])
+
 const EVENTS: Record<AppJobAction, string> = { 'app-deploy': 'app-deploy', 'app-resize': 'disk-resize', 'app-sync-config': 'config-sync', 'app-destroy': 'app-destroy' }
 
 export interface ResourceDeal extends WorkflowDeal {
@@ -168,6 +171,13 @@ async function updateDeploymentStatus(
   const saved = (await db.infrastructure.getDeployments()).find((d) => d.id === deploymentId)
   if (saved?.failure === undefined) return
   const { failure: _cleared, ...rest } = saved
+  await db.infrastructure.saveDeployment(rest)
+}
+
+async function forgetRefusedResize(db: Database, deploymentId: string): Promise<void> {
+  const saved = (await db.infrastructure.getDeployments()).find((d) => d.id === deploymentId)
+  if (saved?.resizeRefused === undefined) return
+  const { resizeRefused: _grown, ...rest } = saved
   await db.infrastructure.saveDeployment(rest)
 }
 
@@ -367,14 +377,15 @@ export class TemporalBridge {
   ): Promise<void> {
     let closed: ClosedAs
     let why: string | undefined
+    let whyType: string | undefined
     try {
-      ({ as: closed, why } = await closedWith(this.client.workflow.getHandle(wfId), this.stopping.signal))
+      ({ as: closed, why, whyType } = await closedWith(this.client.workflow.getHandle(wfId), this.stopping.signal))
     } catch (err) {
       throw thrownFor(this.seams.dependencies, 'temporal', err)
     }
     if (closed === 'RUNNING') return this.followUntilClosed(wfId, action, resourceId, resourceName, meta)
     if (closed === 'NOT_FOUND') console.warn(`[TemporalBridge] ${action} ${wfId} of ${resourceId} is not in Temporal, so it is taken as failed`)
-    await this.settle(wfId, action, resourceId, resourceName, meta, closed === 'COMPLETED' || closed === 'TERMINATED' || closed === 'CANCELLED' ? closed : 'FAILED', why)
+    await this.settle(wfId, action, resourceId, resourceName, meta, closed === 'COMPLETED' || closed === 'TERMINATED' || closed === 'CANCELLED' ? closed : 'FAILED', why, whyType)
   }
 
   private async failedRecording(wfId: string, action: FollowedAction, resourceId: string, why: string): Promise<void> {
@@ -399,6 +410,7 @@ export class TemporalBridge {
     meta: DeploymentMetadata | undefined,
     name: 'COMPLETED' | 'FAILED' | 'TERMINATED' | 'CANCELLED',
     why?: string,
+    whyType?: string,
   ): Promise<void> {
     const failure = name === 'FAILED' ? (why ?? 'its workflow failed without saying why') : name === 'COMPLETED' ? undefined : `its workflow was ${name.toLowerCase()}`
     const deployment = (): DeploymentMetadata => {
@@ -413,10 +425,15 @@ export class TemporalBridge {
     }
 
     if (action === 'app-deploy' || action === 'app-resize' || action === 'app-sync-config') {
-      if (name === 'COMPLETED') {
+      const statusBefore = meta?.followedFor?.statusBefore
+      if (action === 'app-resize' && name === 'FAILED' && why && whyType && RESIZE_REFUSALS.has(whyType) && statusBefore) {
+        await updateDeploymentStatus(this.db, resourceId, { ...deployment(), resizeRefused: { asked: meta?.followedFor?.newStorage ?? {}, why, at: new Date().toISOString() } }, statusBefore, meta?.storage)
+        if (meta?.followedFor?.withSettings) await this.syncConfig(resourceId)
+      } else if (name === 'COMPLETED') {
         const done = await applied()
         const storage = action === 'app-resize' ? { ...meta?.storage, ...meta?.followedFor?.newStorage } : meta?.storage
         await updateDeploymentStatus(this.db, resourceId, done.meta, done.status, storage)
+        if (action === 'app-resize') await forgetRefusedResize(this.db, resourceId)
         if (action === 'app-deploy' && done.status === 'running') {
           await maybeSetDefaultModel(this.db, resourceId, done.meta.ownerId, done.meta.appType)
           if (done.meta.ownerId && isModelKind(done.meta.appType)) this.onModelServed?.(done.meta.ownerId)
@@ -674,7 +691,7 @@ export class TemporalBridge {
     for (const dependency of ASKS_WAIT_ON) states.whenAnswering(dependency, () => this.startAsked().catch((err: Error) => console.warn(`[TemporalBridge] ${err.message}`)))
   }
 
-  private async appJob(deploymentId: string, action: AppJobAction, given: { newStorage?: Record<string, string>; removeModel?: boolean } = {}): Promise<WorkflowDeal> {
+  private async appJob(deploymentId: string, action: AppJobAction, given: { newStorage?: Record<string, string>; withSettings?: boolean; removeModel?: boolean } = {}): Promise<WorkflowDeal> {
     const dep = (await this.db.infrastructure.getDeployments()).find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!dep) throw new Error(`DeploymentMetadata not found (${action})`)
     const { workflowId, waiting } = startedDeployOf(await this.appJobs.ask(dep, action, given))
@@ -714,7 +731,7 @@ export class TemporalBridge {
   }
 
   async resizeDisk(deploymentId: string, storage: Record<string, string>): Promise<WorkflowDeal> {
-    return this.appJob(deploymentId, 'app-resize', { newStorage: storage })
+    return this.updateConfigAndSync(deploymentId, { storage })
   }
 
   async syncConfig(deploymentId: string): Promise<WorkflowDeal> {
@@ -725,19 +742,21 @@ export class TemporalBridge {
     const deployments = await this.db.infrastructure.getDeployments()
     const dep = deployments.find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!dep) throw new Error('DeploymentMetadata not found (updateConfigAndSync)')
+    const { storage: newStorage, ...settings } = patch
+    const resizing = newStorage !== undefined && Object.keys(newStorage).length > 0
     const underway = jobUnderway(dep)
-    if (underway && dep.asked?.action !== 'app-sync-config') throw new AppBusy(dep.name, underway)
+    if (underway && (resizing || dep.asked?.action !== 'app-sync-config')) throw new AppBusy(dep.name, underway)
 
-    const merged: DeploymentMetadata = { ...dep, ...patch }
+    const merged: DeploymentMetadata = { ...dep, ...settings }
     for (const field of DEEP_MERGE_FIELDS) {
-      const incoming = patch[field]
+      const incoming = settings[field]
       if (incoming) {
         merged[field] = { ...(dep[field] ?? {}), ...incoming }
       }
     }
     await this.db.infrastructure.saveDeploymentInfo(merged)
 
-    return this.syncConfig(deploymentId)
+    return resizing ? this.appJob(deploymentId, 'app-resize', { newStorage, withSettings: !isDeepStrictEqual(merged, dep) }) : this.syncConfig(deploymentId)
   }
 
   private reachable(): Client {

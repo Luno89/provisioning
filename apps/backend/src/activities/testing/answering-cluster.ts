@@ -29,6 +29,7 @@ export function answerAsACluster(access: MockProxy<ClusterAccess>, cluster: Answ
     if (args[0] === 'get' && args[1] === 'service') return `service/${args[2]}`;
     if (args[0] === 'get' && args[1] === 'nodes') return cluster.nodes ? cluster.nodes() : '64Gi';
     if (args[0] === 'create' && args.includes('--dry-run=client')) return 'apiVersion: v1\nkind: Secret\n';
+    if (args[0] === 'get' && args[1] === 'pvc') return JSON.stringify({ items: [] });
     if (args[1] === 'deployments,statefulsets,daemonsets,replicasets,jobs,pods') return JSON.stringify({ items: [] });
     return '';
   });

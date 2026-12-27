@@ -291,7 +291,6 @@
  "tests apps/backend/src/infrastructure/services/CredentialService.integration.test.ts <-> apps/backend/src/infrastructure/services/CredentialService.test.ts #f31f0121a3ec": 1,
  "tests apps/backend/src/infrastructure/services/PodLogTails.test.ts <-> apps/backend/src/infrastructure/services/PodLogTails.test.ts #a2eedabbd95c": 1,
  "tests apps/backend/src/infrastructure/services/PodLogTails.test.ts <-> apps/backend/src/infrastructure/services/PodLogTails.test.ts #e373629c3f8d": 1,
- "tests apps/backend/src/infrastructure/services/TemporalBridge.memory.integration.test.ts <-> apps/backend/src/infrastructure/services/TemporalBridge.test.ts #5ee105e5d1e5": 1,
  "tests apps/backend/src/infrastructure/services/WorkFailureService.integration.test.ts <-> apps/backend/src/infrastructure/services/WorkFailureService.test.ts #105eb978b836": 1,
  "tests apps/backend/src/infrastructure/services/WorkFailureService.integration.test.ts <-> apps/backend/src/infrastructure/services/WorkFailureService.test.ts #b5a80c237b80": 1,
  "tests apps/backend/src/infrastructure/services/WorkFailureService.integration.test.ts <-> apps/backend/src/infrastructure/services/WorkFailureService.test.ts #f858d81c9328": 1,
