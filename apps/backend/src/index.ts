@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, principalThroughRoot, projectsOnly, QUEUES, reportingFetch } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, principalThroughRoot, projectsOnly, QUEUES, reportingFetch, type PeopleChange } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -14,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 import { Server as SocketServer } from 'socket.io';
 
-import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, OwnerRemoval, passwordRouter, PasswordService, SignInProviders, temporalRemovalWorkflows, wireOwnerRemoval, type PeopleChange } from './accounts/index.js';
+import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, OwnerRemoval, passwordRouter, PasswordService, SignInProviders, temporalRemovalWorkflows, wireOwnerRemoval } from './accounts/index.js';
 import helmet from 'helmet';
 import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor, countedAgainst,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,

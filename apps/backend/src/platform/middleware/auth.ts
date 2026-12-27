@@ -7,6 +7,7 @@ import type { BrowserSessions } from '../services/BrowserSessions.js';
 import type { AccessRevocations } from '../services/AccessRevocations.js';
 import type { KeptSession } from '../lib/revocations.js';
 import { inviteCodeHash, inviteExpired } from '../lib/invite-codes.js';
+import { joinedBy, type PeopleChange } from '../lib/shared-invites.js';
 import { setupCodeProblem } from '../lib/first-admin.js';
 import type { Database } from '../lib/db-interface.js';
 import type { InviteMetadata, UserMetadata } from '../lib/types.js';
@@ -31,7 +32,7 @@ export interface AuthDeps {
   throughRoot: ThroughRoot;
   bearer?: ((token: string) => Promise<BearerSignIn>) | undefined;
   revocations?: Pick<AccessRevocations, 'listen'> | undefined;
-  peopleChanged?: ((change: { instanceId: string; projectId: string; people: readonly string[] }) => void) | undefined;
+  peopleChanged?: ((change: PeopleChange) => void) | undefined;
   open: readonly OpenMount[];
 }
 
@@ -261,8 +262,8 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
     const refused = inviteRefusal(invite, email);
     if (refused) return refused;
     if (!(await db.accounts.claimInviteByHash(codeHash, newUserId, new Date().toISOString()))) return 'This invite code has already been used';
-    const project = invite?.project;
-    if (project && 'instanceId' in project && 'projectId' in project) peopleChanged?.({ instanceId: project.instanceId, projectId: project.projectId, people: [newUserId] });
+    const joined = joinedBy(invite!, newUserId);
+    if (joined) peopleChanged?.(joined);
     return null;
   }
 

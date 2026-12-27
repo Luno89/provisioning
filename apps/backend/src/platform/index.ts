@@ -27,6 +27,8 @@ export { ACCOUNT_KEY, afterFailure, attemptsKeyFor, CONFIRM_CODES, confirmCodesK
 export type { LockoutRule, SignInAttempts } from './lib/http-limits.js';
 export { INVITE_DAYS, inviteCodeHash, inviteExpired, inviteExpiry, inviteView, newInviteCode } from './lib/invite-codes.js';
 export type { InviteView } from './lib/invite-codes.js';
+export { appInviteOf, changeOn, collaboratorInviteOf, joinedBy, sharedInviteOf } from './lib/shared-invites.js';
+export type { PeopleChange } from './lib/shared-invites.js';
 export { at, isRecord, listAt, numberAt, recordAt, textAt } from './lib/json-shapes.js';
 export type { JsonRecord } from './lib/json-shapes.js';
 export { ensureReplicaSet } from '@koala/environments/mongo';

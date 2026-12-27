@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { InviteMetadata } from '../../platform/index.js';
-import { appInviteMail, appRoleLowered, collaboratorInviteOf, invitationState, joinRefusal, joinLink, peopleView, projectInviteMail, removedMail, deletedMail, removedEverywhereMail, sharedInviteOf } from './project-people.js';
+import { collaboratorInviteOf, sharedInviteOf, type InviteMetadata } from '../../platform/index.js';
+import { appInviteMail, appRoleLowered, invitationState, joinRefusal, joinLink, peopleView, projectInviteMail, removedMail, deletedMail, removedEverywhereMail } from './project-people.js';
 
 const now = new Date('2026-12-18T12:00:00.000Z');
 const project = { instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', role: 'collaborator' as const };
