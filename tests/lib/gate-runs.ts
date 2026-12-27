@@ -105,10 +105,23 @@ const VULN_LEDGER = 'tests/vulnerabilities.json';
 
 export interface JudgedAdvisories { due: readonly JudgedVulnerability[]; waiting: readonly JudgedVulnerability[] }
 
-export interface VulnCheck { advisories: JudgedAdvisories; carriedFrom?: { commit: string; at: string } | undefined }
+export interface CarriedRead { commit: string; at: string }
 
-export const noNetworkOf = (error: unknown): boolean =>
-  error instanceof Error && /api\.osv\.dev|ENOTFOUND|EAI_AGAIN|server misbehaving|dial tcp/i.test(error.message);
+export interface VulnCheck { advisories: JudgedAdvisories; carriedFrom?: CarriedRead | undefined }
+
+export const noNetworkOf = (error: unknown): boolean => error instanceof Error && /\bdial tcp\b/.test(error.message);
+
+const HOUR_MS = 3_600_000;
+
+function ago(at: string, now: Date): string {
+  const hours = Math.floor((now.getTime() - Date.parse(at)) / HOUR_MS);
+  if (hours < 1) return 'less than an hour ago';
+  if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  return `${Math.floor(hours / 24)} days ago`;
+}
+
+export const carriedLine = (carried: CarriedRead, now: Date): string =>
+  `OSV could not be reached, so these are the advisories it named ${ago(carried.at, now)} (${carried.at}, on ${carried.commit.slice(0, 12)}): any published since are not here`;
 
 export function lockfileFingerprint(repo: string): string {
   const file = join(repo, 'package-lock.json');

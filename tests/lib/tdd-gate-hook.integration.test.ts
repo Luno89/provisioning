@@ -1,14 +1,16 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { thisProcess } from '@koala/environments/run';
+import { TIMED_LOCKS } from '../tiers/timed-lock.js';
 import { hookAnswer, startRefactor } from './tdd-gate-hook.js';
 
 const REPO = resolve(import.meta.dirname, '..', '..');
 const SCRATCH = join(REPO, 'node_modules', '.cache');
 
 const worlds: string[] = [];
-afterEach(() => { for (const dir of worlds.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+afterEach(() => { vi.unstubAllEnvs(); for (const dir of worlds.splice(0)) rmSync(dir, { recursive: true, force: true }); });
 
 function aRepo(): { dir: string; git: (...args: string[]) => string; write: (path: string, text: string) => void } {
   mkdirSync(SCRATCH, { recursive: true });
@@ -180,6 +182,47 @@ describe('the red-green gate on a real repository', () => {
     git('commit', '-q', '--no-verify', '-m', 'main work');
     git('merge', '--no-commit', '--no-ff', 'side');
     expect(await commit(dir)).toBeUndefined();
+  });
+
+  it('lets source be edited while a merge is being resolved and runs none of the tests the merge brings', async () => {
+    const { dir, git, write } = aRepo();
+    git('checkout', '-q', '-b', 'side');
+    write('scripts/sum.test.ts', "import { writeFileSync } from 'node:fs';\nimport { it } from 'vitest';\nit('ran', () => { writeFileSync('ran', ''); });\n");
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', 'side work');
+    git('checkout', '-q', '-');
+    write('scripts/third.ts', 'export const third = 1;\n');
+    git('add', '-A');
+    git('commit', '-q', '--no-verify', '-m', 'main work');
+    git('merge', '--no-commit', '--no-ff', 'side');
+    expect(await edit(dir, 'scripts/sum.ts')).toBeUndefined();
+    expect(existsSync(join(dir, 'ran'))).toBe(false);
+  });
+
+  it('starts no cluster test on an edit, and still runs it before the commit', async () => {
+    const { dir, git, write } = aRepo();
+    write('scripts/sum.integration.test.ts', "import { writeFileSync } from 'node:fs';\nimport { expect, it } from 'vitest';\nimport { sum } from './sum.js';\nit('adds three', () => { writeFileSync('ran', ''); expect((sum as (...all: number[]) => number)(1, 2, 3)).toBe(6); });\n");
+    expect(await edit(dir, 'scripts/sum.ts')).toBeUndefined();
+    expect(existsSync(join(dir, 'ran'))).toBe(false);
+    git('add', '-A', '--', 'scripts/sum.integration.test.ts');
+    write('scripts/sum.ts', 'export const sum = (a: number, b: number): number => a + b;\n');
+    git('add', '-A');
+    vi.stubEnv(TIMED_LOCKS, join(dir, '.git', 'locks'));
+    expect(denied(await commit(dir))).toMatch(/do not pass yet/);
+    expect(existsSync(join(dir, 'ran'))).toBe(true);
+  });
+
+  it('refuses a commit whose tests start clusters while another run holds the turn, naming that run, rather than waiting past its own limit', async () => {
+    const { dir, git, write } = aRepo();
+    const locks = join(dir, '.git', 'locks');
+    write('scripts/sum.integration.test.ts', "import { expect, it } from 'vitest';\nimport { sum } from './sum.js';\nit('adds', () => { expect(sum(2, 2)).toBe(4); });\n");
+    expect(await edit(dir, 'scripts/sum.ts')).toBeUndefined();
+    write('scripts/sum.ts', 'export const sum = (a: number, b: number): number => b + a;\n');
+    git('add', '-A');
+    vi.stubEnv(TIMED_LOCKS, locks);
+    mkdirSync(join(locks, 'timed-run'), { recursive: true });
+    writeFileSync(join(locks, 'timed-run', 'timed-run.holder.json'), JSON.stringify({ worktree: '/other', command: 'gather', since: 'noon', ...thisProcess() }));
+    expect(denied(await commit(dir))).toMatch(new RegExp(`gather \\(pid ${process.pid}, in /other\\) is running since noon: commit again once it has ended`));
   });
 
   it('runs as the hook Claude Code calls, reading the tool call on stdin and writing its refusal, so a gate that cannot start never lets a commit through in silence', () => {

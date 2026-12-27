@@ -169,6 +169,8 @@ export function failureOf(error: unknown): Failure {
   if (name === 'TimeoutError') return temporary('it did not answer in time');
   if (streamCutOff(error)) return temporary('the connection to it was cut off while it answered');
   if (error instanceof TypeError && FETCH_NETWORK_FAILED.has(error.message) && code === undefined) return temporary(`the connection to it failed (${error.message})`);
+  const chart = chartHostUnreachable(error);
+  if (chart) return temporary(`a chart could not be downloaded: ${chart}`);
   const cluster = clusterUnreachable(error);
   if (cluster) return temporary(`the cluster cannot be reached: ${cluster}`);
   return final(messagesDown(error));
@@ -189,26 +191,44 @@ const A_CALL_TO_AN_ADDRESS = /\b(?:Get|Post|Put|Patch|Delete|Head) "https?:\/\/|
 
 export type Speaker = 'cluster-command' | 'another-program';
 
-const unanswered = (speaker: Speaker) => (line: string): boolean =>
-  SERVER_UNREACHED.test(line) || (NETWORK_FAILED.test(line) && (speaker === 'cluster-command' || A_CALL_TO_AN_ADDRESS.test(line)));
+const A_CHART_NOT_FETCHED = /could not download chart|is not a valid chart repository or cannot be reached/;
+const HOST_NOT_REACHED = /no such host|server misbehaving|network is unreachable|no route to host/i;
+const REFUSED_ONLY_FOR_NOW = /failed to fetch \S+ : (?:429|5\d\d)\b/;
 
-export const clusterUnanswered = (said: string, speaker: Speaker): string | undefined =>
-  said.split('\n').map((line) => line.trim()).find(unanswered(speaker));
+const linesOf = (said: string): string[] => said.split('\n').map((line) => line.trim());
+
+export const chartHostUnanswered = (said: string): string | undefined =>
+  linesOf(said).find((line) => A_CHART_NOT_FETCHED.test(line) && (NETWORK_FAILED.test(line) || HOST_NOT_REACHED.test(line) || REFUSED_ONLY_FOR_NOW.test(line)));
+
+const unanswered = (speaker: Speaker) => (line: string): boolean =>
+  !A_CHART_NOT_FETCHED.test(line) && (SERVER_UNREACHED.test(line) || (NETWORK_FAILED.test(line) && (speaker === 'cluster-command' || A_CALL_TO_AN_ADDRESS.test(line))));
+
+export const clusterUnanswered = (said: string, speaker: Speaker): string | undefined => linesOf(said).find(unanswered(speaker));
+
+const saidBy = (error: unknown, stream: 'stderr' | 'stdout'): string | undefined =>
+  [field(error, stream), field(field(error, 'result'), stream)].find((one): one is string => typeof one === 'string' && one.trim() !== '');
 
 function clusterUnreachable(error: unknown): string | undefined {
-  const said = [field(error, 'stderr'), field(field(error, 'result'), 'stderr')].find((one): one is string => typeof one === 'string' && one.trim() !== '');
+  const said = saidBy(error, 'stderr');
   return said === undefined ? undefined : clusterUnanswered(said, nameOf(error) === 'ClusterCommandFailed' ? 'cluster-command' : 'another-program');
 }
 
-export function clusterNotAnswered(error: unknown): string | undefined {
+const chartHostUnreachable = (error: unknown): string | undefined =>
+  chartHostUnanswered(`${saidBy(error, 'stderr') ?? ''}\n${saidBy(error, 'stdout') ?? ''}`);
+
+function alongCauses(error: unknown, lineOf: (one: unknown) => string | undefined): string | undefined {
   const seen = new Set<unknown>();
   for (let one = error; one !== undefined && one !== null && !seen.has(one); one = field(one, 'cause')) {
     seen.add(one);
-    const line = clusterUnreachable(one);
+    const line = lineOf(one);
     if (line) return line;
   }
   return undefined;
 }
+
+export const clusterNotAnswered = (error: unknown): string | undefined => alongCauses(error, clusterUnreachable);
+
+export const chartHostNotAnswered = (error: unknown): string | undefined => alongCauses(error, chartHostUnreachable);
 
 const CURL_MET: Readonly<Record<number, string>> = { 6: 'ENOTFOUND', 7: 'ECONNREFUSED', 28: 'ETIMEDOUT', 18: 'ECONNRESET', 35: 'ECONNRESET', 52: 'ECONNRESET', 55: 'ECONNRESET', 56: 'ECONNRESET', 92: 'ECONNRESET' };
 

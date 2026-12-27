@@ -1,7 +1,9 @@
+. "$(dirname "${BASH_SOURCE[0]}")/headscale-relay.sh"
+
 dev_compose_env() {
   local env="$1/.env"
-  grep -qs '^MONGO_ROOT_PASSWORD=' "$env" && return 0
-  ( umask 077; echo "MONGO_ROOT_PASSWORD=admin" >> "$env" )
+  grep -qs '^MONGO_ROOT_PASSWORD=' "$env" || ( umask 077; echo "MONGO_ROOT_PASSWORD=admin" >> "$env" )
+  headscale_own_relay "$env" 127.0.0.1
 }
 
 dev_compose_remove() {
