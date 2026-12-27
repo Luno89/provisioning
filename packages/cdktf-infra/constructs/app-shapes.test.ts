@@ -59,6 +59,9 @@ describe("WordPress", () => {
     const r = resources();
     expect(named(r.kubernetes_service, "wordpress")?.spec).toMatchObject({ type: "NodePort", port: [{ port: 80 }] });
     expect(named(r.kubernetes_persistent_volume_claim, "wordpress-db-pvc")?.spec.resources.requests.storage).toBe("5Gi");
+    const web = named(r.kubernetes_deployment, "wordpress")?.spec.template.spec;
+    expect(nameBehind(r, "kubernetes_persistent_volume_claim", web?.volume?.[0]?.persistent_volume_claim?.claim_name)).toBe("wordpress-web-pvc");
+    expect(JSON.stringify(web?.container[0])).toContain('"mount_path":"/var/www/html"');
     const db = named(r.kubernetes_deployment, "wordpress-db")?.spec.template.spec;
     expect(nameBehind(r, "kubernetes_persistent_volume_claim", db?.volume?.[0]?.persistent_volume_claim?.claim_name)).toBe("wordpress-db-pvc");
     expect(db?.container[0]?.volume_mount?.[0]?.mount_path).toBe("/var/lib/mysql");
