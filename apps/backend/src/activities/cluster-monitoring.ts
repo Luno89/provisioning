@@ -6,7 +6,7 @@ import { existingOnCluster, type Reach } from '../infrastructure/index.js';
 import { ourTraefikTrustArgs, traefikOf, traefikTrusts, trustedProxiesOf, type HelmRelease } from '../platform/index.js';
 import { lokiStoreSecretManifest, METRICS_SECRET_MISSING, MONITORING_CHARTS, monitoringNamespaces, monitoringPlan, monitoringStackEnv, monitoringStackName, TELEMETRY_SERVICES, type MetricsSending } from '../monitoring/index.js';
 import { applyChartCrds } from './chart-crds.js';
-import { ignore } from '@koala/engine-core/failures';
+import { chartHostNotAnswered, ignore, stillDown } from '@koala/engine-core/failures';
 import type { ClusterSteps } from './cluster-steps.js';
 import { applyWatched, untilRolledOut } from './watched-apply.js';
 
@@ -57,19 +57,12 @@ export interface MonitoringSaid {
   logFile?: string | undefined;
   report?: ((line: string) => void) | undefined;
   signal?: AbortSignal | undefined;
-  degradeOffline?: boolean | undefined;
 }
 
-const hasChartBlock = (text: unknown): boolean => typeof text === 'string' && (text.includes('could not download chart') || text.includes('is not a valid chart repository or cannot be reached'));
-
-const chartDownloadBlocked = (err: unknown): boolean => {
-  let e: unknown = err;
-  for (let depth = 0; depth < 6 && e; depth += 1) {
-    if (hasChartBlock((e as { message?: unknown })?.message) || hasChartBlock((e as { stdout?: unknown })?.stdout) || hasChartBlock((e as { stderr?: unknown })?.stderr)) return true;
-    e = (e as { cause?: unknown })?.cause;
-  }
-  return false;
-};
+function observabilityWaiting(err: unknown): unknown {
+  const line = chartHostNotAnswered(err);
+  return line === undefined ? err : Object.assign(stillDown(`Prometheus and Grafana are on; the checks that apps answer, alerts, dashboards, logs and traces are not yet, because a chart could not be downloaded: ${line}`), { cause: err });
+}
 
 async function monitoringPlanOn(steps: Pick<ClusterSteps, 'access'>, cluster: Pick<MonitoredCluster, 'reach' | 'pool'> & { machine?: unknown }) {
   const kubectl = (args: string[]) => steps.access.kubectl(cluster.reach, args);
@@ -99,12 +92,12 @@ export async function monitoringMissing(steps: Pick<ClusterSteps, 'access'>, clu
 }
 
 export async function installClusterMonitoring(steps: Pick<ClusterSteps, 'access' | 'infra'>, cluster: MonitoredCluster, said: MonitoringSaid = {}): Promise<void> {
-  const { logFile, report, signal, degradeOffline } = said;
+  const { logFile, report, signal } = said;
   const plan = await monitoringPlanOn(steps, cluster);
   if (plan.keepIngress) {
     const trust = await edgeTrusted(steps, cluster);
     if (trust === 'applied') report?.(`${cluster.physicalName}'s Traefik now believes the address a person reached an app at only from this Koala's edge`);
-    if (trust === 'k3s\'s own Traefik') report?.(`${cluster.physicalName} routes through k3s's own Traefik, which Koala leaves as it is, so its apps are not told the address a person reached them at`);
+    if (trust === 'k3s\'s own Traefik') report?.(`${cluster.physicalName} routes through k3s's own Traefik, which Koala leaves as it is, so its apps are not told when a person reached them over https`);
   }
   if (plan.stacks.length === 0) return;
   const kubectl = (args: string[]) => steps.access.kubectl(cluster.reach, args);
@@ -127,8 +120,7 @@ export async function installClusterMonitoring(steps: Pick<ClusterSteps, 'access
       await applyWatched(steps, monitoringStackName(cluster.physicalName, part), { env, ...(logFile ? { logFile } : {}) }, watched);
       await untilRolledOut(steps, watched);
     } catch (err) {
-      if (part !== 'observability' || !degradeOffline || !chartDownloadBlocked(err)) throw err;
-      log(`${cluster.physicalName}'s observability — its logs and traces — stays degraded: the charts for it could not be downloaded with no network, so prometheus and grafana keep running as before`);
+      throw part === 'observability' ? observabilityWaiting(err) : err;
     }
   }
 }

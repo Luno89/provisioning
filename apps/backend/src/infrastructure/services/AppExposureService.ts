@@ -11,6 +11,8 @@ import { namespaceOf } from '../lib/app-namespace.js';
 import type { Reach } from '../lib/cluster-places.js';
 import { assertUpstreamTarget } from '../lib/upstream-target.js';
 import { nextcloudBeforeRoot } from '../lib/nextcloud-before-root.js';
+import { EXPOSED, EXPOSED_PREVIEW, ROUTE_BEFORE, WEB_MARKER, exposedIngress, markerFromRouteBefore, webServiceOf, type WebService } from '../lib/exposed-ingress.js';
+import { nextcloudTrusts, wordpressMoved } from '../lib/told-address.js';
 import { builtInSignInOf } from '../lib/sign-in-spec.js';
 import { tellDeploymentChanged } from './deployment-told.js';
 import { ClusterUnreachable, type ClusterAccess } from './ClusterAccess.js';
@@ -30,37 +32,45 @@ export interface AppAddressing {
   authBackend?: string | undefined;
   signIn?: (() => Pick<AppSignIn, 'syncHosts'> | undefined) | undefined;
   onSignInChanged?: ((deploymentId: string) => Promise<void>) | undefined;
+  onNotPlaced?: ((dep: DeploymentMetadata, why: string) => Promise<void>) | undefined;
 }
 
 export const NO_SIGN_IN_HERE = 'this Koala holds no client of root, so it cannot sign anyone in to an app';
 
+export const PLACED_AT_NEXT_START = 'an app that cannot be placed again is said to its owner, so only Koala\'s own database being away ends here, and every exposed app is placed again when Koala starts';
+
 export interface AppExposureDb {
-  infrastructure: Pick<Database['infrastructure'], 'getDeployments' | 'saveDeployment'>;
+  infrastructure: Pick<Database['infrastructure'], 'getDeployments' | 'saveDeployment' | 'saveDeploymentInfo'>;
 }
 
 export interface ExposureClusters {
-  access: Pick<ClusterAccess, 'reach' | 'kubectl'> & Partial<Pick<ClusterAccess, 'apply'>>;
+  access: Pick<ClusterAccess, 'reach' | 'kubectl' | 'apply'>;
   getByIdUnscoped(id: string): Promise<ClusterMetadata | undefined>;
 }
 
-interface Upstream { namespace: string; backendTarget: string; appHostname: string }
+interface Upstream { namespace: string; backendTarget: string; reach: Reach; web: WebService; unnamed?: string | undefined }
 
 type SiteKind = 'local' | 'public';
+interface Site { of: 'app' | 'preview'; kind: SiteKind; hosts: string[] }
+
+const hostsOf = (sites: readonly Site[], of: Site['of']): string[] =>
+  sites.filter((site) => site.of === of).flatMap((site) => site.hosts.map((host) => host.replace(/:\d+$/, '')));
 
 const NO_EDGE = 'Apps are exposed through an instance\'s edge, the Caddy beside its backend, and this Koala has none.';
 const NO_LOCAL_PORT = 'This instance runs on Koala\'s servers, so there is no computer of yours for an app to answer on; expose it publicly instead.';
 const NO_DOMAIN = 'This instance has no domain of its own, so an app cannot have a public address here. It can still be exposed on this computer.';
 const isMissingFile = (err: unknown): boolean => textAt(err, 'code') === 'ENOENT';
-const DATABASE_NAMES = ['db', 'postgres', 'mysql', 'redis', 'mongo', 'memcached', 'mariadb', 'influx', 'cassandra', 'elasticsearch'];
-const DATABASE_PORTS = [5432, 3306, 6379, 27017, 11211, 8086, 9042, 9200];
+const hasPreview = (dep: Pick<DeploymentMetadata, 'appType'>): boolean => dep.appType === ODOO_PROJECT_APP;
 
 export class AppExposureService extends BaseService<AppExposureDb> {
+  private readonly turns = new Map<string, Promise<unknown>>();
   private readonly edge: InstanceEdge | undefined;
   private readonly groupOf: (dep: DeploymentMetadata) => Promise<string | undefined>;
   private readonly ingressDomain: () => string | undefined;
   private readonly authBackend: string | undefined;
   private readonly signIn: () => Pick<AppSignIn, 'syncHosts'> | undefined;
   private readonly onSignInChanged: ((deploymentId: string) => Promise<void>) | undefined;
+  private readonly onNotPlaced: AppAddressing['onNotPlaced'];
 
   constructor(db: AppExposureDb, private readonly clusters: ExposureClusters, private readonly io?: SocketServer, addressing: AppAddressing = {}) {
     super(db);
@@ -70,6 +80,7 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     this.authBackend = addressing.authBackend;
     this.signIn = addressing.signIn ?? (() => undefined);
     this.onSignInChanged = addressing.onSignInChanged;
+    this.onNotPlaced = addressing.onNotPlaced;
   }
 
   private theEdge(): InstanceEdge {
@@ -91,44 +102,59 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     throw new Error(`${reach.clusterId} has no Traefik (looked in the traefik and kube-system namespaces), so its apps cannot be reached.`);
   }
 
+  private async webOf(dep: DeploymentMetadata, reach: Reach): Promise<{ web: WebService; unnamed?: string | undefined }> {
+    const namespace = namespaceOf(dep);
+    const read = (kind: string, name: string) => this.clusters.access.kubectl(reach, ['get', kind, name, '-n', namespace, '--ignore-not-found', '-o', 'json']);
+    const named = webServiceOf(await read('configmap', WEB_MARKER));
+    const unnamed = named ? undefined : markerFromRouteBefore(await read('ingress', ROUTE_BEFORE), namespace, hasPreview(dep));
+    const web = named ?? webServiceOf(unnamed ?? '');
+    if (!web) throw new Error(`${dep.name} has no web page to give an address: nothing in its namespace ${namespace} names a web Service. An app that is still being deployed can be exposed once it runs.`);
+    if (hasPreview(dep) && !web.preview) throw new Error(`${dep.name} names no preview Service in its ${WEB_MARKER}, so its preview could not be given an address`);
+    return { web, unnamed };
+  }
+
+  private async tell(dep: DeploymentMetadata, reach: Reach, args: string[] | undefined, address: string): Promise<void> {
+    if (!args) return;
+    try {
+      await this.clusters.access.kubectl(reach, args);
+    } catch (err) {
+      throw new Error(`${dep.name} could not be told it answers at ${address} now: ${(err as Error).message}`, { cause: err });
+    }
+  }
+
+  private async nameItsWeb(dep: DeploymentMetadata, { namespace, reach, unnamed }: Upstream): Promise<void> {
+    if (!unnamed) return;
+    const address = dep.publicExposureUrl ?? dep.localExposureUrl;
+    if (address) await this.tell(dep, reach, wordpressMoved({ ...dep, namespace }, address), address);
+    await this.clusters.access.apply(reach, unnamed);
+    console.log(`[edge] ${dep.id} was deployed before apps named their web Service, so ${WEB_MARKER} was written from the route it was deployed with`);
+  }
+
   private async upstream(dep: DeploymentMetadata): Promise<Upstream> {
     const namespace = namespaceOf(dep);
     const reach = await this.clusters.access.reach(dep.clusterId);
     if (reach.kind === 'root') throw new Error(`${dep.clusterId} is root's own cluster, which runs no one's apps.`);
-    const services = listAt(JSON.parse(await this.clusters.access.kubectl(reach, ['get', 'svc', '-n', namespace, '-o', 'json'])) as unknown, 'items');
-    const web = services.some((svc) => {
-      const full = textAt(svc, 'metadata', 'name')?.toLowerCase() || '';
-      const owned = [namespace, dep.name.toLowerCase()].find((prefix) => full.startsWith(prefix));
-      const name = owned ? full.slice(owned.length) : full;
-      if (DATABASE_NAMES.some((word) => name.includes(word))) return false;
-      return listAt(svc, 'spec', 'ports').some((p) => !DATABASE_PORTS.includes(numberAt(p, 'port') ?? 0));
-    });
-    if (!web) throw new Error(`No proxyable web services found in namespace "${namespace}".`);
-
+    const named = await this.webOf(dep, reach);
     const traefik = await this.traefikOn(reach);
     const ports = listAt(traefik.spec, 'spec', 'ports');
     const webPort = ports.find((p) => textAt(p, 'name') === 'web') ?? ports[0];
-    const appHostname = `${namespace}.apps.local`;
     if (reach.kind === 'koala') {
       const port = numberAt(webPort, 'port') || 80;
-      return { namespace, appHostname, backendTarget: assertUpstreamTarget(`traefik.${traefik.namespace}.svc.cluster.local:${port}`, namespace) };
+      return { namespace, ...named, reach, backendTarget: assertUpstreamTarget(`traefik.${traefik.namespace}.svc.cluster.local:${port}`, namespace) };
     }
     const cluster = await this.clusters.getByIdUnscoped(dep.clusterId);
     if (!cluster?.meshIp) throw new Error(`${dep.clusterId} has no mesh address, so this instance's edge cannot reach its apps.`);
     const nodePort = numberAt(webPort, 'nodePort');
     if (!nodePort) throw new Error(`Traefik on ${dep.clusterId} has no node port, so this instance's edge cannot reach its apps.`);
-    return { namespace, appHostname, backendTarget: assertUpstreamTarget(`${cluster.meshIp}:${nodePort}`, namespace) };
+    return { namespace, ...named, reach, backendTarget: assertUpstreamTarget(`${cluster.meshIp}:${nodePort}`, namespace) };
   }
 
-  private previewOf(dep: DeploymentMetadata): { key: string; appHostname: string } | undefined {
-    if (dep.appType !== ODOO_PROJECT_APP) return undefined;
-    const key = `${namespaceOf(dep)}-preview`;
-    return { key, appHostname: `${key}.apps.local` };
+  private previewKeyOf(dep: DeploymentMetadata): string {
+    return `${namespaceOf(dep)}-preview`;
   }
 
   private keysOf(dep: DeploymentMetadata): string[] {
-    const preview = this.previewOf(dep);
-    return [namespaceOf(dep), ...(preview ? [preview.key] : [])];
+    return [namespaceOf(dep), ...(hasPreview(dep) ? [this.previewKeyOf(dep)] : [])];
   }
 
   private previewPublicHostname(dep: DeploymentMetadata, domain: string, publicHostname: string, scope: AddressScope): string {
@@ -216,39 +242,52 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     return { hosts: [flat, nested], shown: nested };
   }
 
-  private async placeLocal(dep: DeploymentMetadata, up: Upstream): Promise<void> {
+  private async localSites(dep: DeploymentMetadata): Promise<Site[]> {
     const port = this.localPort();
     const label = await this.localLabelFor(dep, port);
-    const access: 'private' | 'public' = dep.publicAccess === 'public' ? 'public' : 'private';
-    dep.publicAccess = access;
-    const siteOptions = { auth: access, authBackend: this.authBackend };
-    await this.writeSite(up.namespace, 'local', edgeSite([localHost(label, port)], up.backendTarget, up.appHostname, 'http', siteOptions));
     dep.localExposureUrl = `http://${localHost(label, port)}`;
-    const preview = this.previewOf(dep);
-    if (preview) {
-      const previewHost = localHost(`${label}-preview`, port);
-      await this.writeSite(preview.key, 'local', edgeSite([previewHost], up.backendTarget, preview.appHostname, 'http', siteOptions));
-      dep.previewLocalUrl = `http://${previewHost}`;
-    }
+    const app: Site = { of: 'app', kind: 'local', hosts: [localHost(label, port)] };
+    if (!hasPreview(dep)) return [app];
+    const previewHost = localHost(`${label}-preview`, port);
+    dep.previewLocalUrl = `http://${previewHost}`;
+    return [app, { of: 'preview', kind: 'local', hosts: [previewHost] }];
   }
 
-  private async placePublic(dep: DeploymentMetadata, up: Upstream): Promise<void> {
+  private async publicSites(dep: DeploymentMetadata): Promise<Site[]> {
     const domain = this.domain();
     const scope = await this.scopeOf(dep);
     const publicHostname = await this.hostnameFor(dep, domain, scope);
-    const site = this.publicHosts(publicHostname, domain, scope);
+    const { hosts, shown } = this.publicHosts(publicHostname, domain, scope);
+    dep.publicHostname = publicHostname;
+    dep.publicExposureUrl = `https://${shown}`;
+    const app: Site = { of: 'app', kind: 'public', hosts };
+    if (!hasPreview(dep)) return [app];
+    const preview = this.publicHosts(this.previewPublicHostname(dep, domain, publicHostname, scope), domain, scope);
+    dep.previewPublicUrl = `https://${preview.shown}`;
+    return [app, { of: 'preview', kind: 'public', hosts: preview.hosts }];
+  }
+
+  private async sitesOf(dep: DeploymentMetadata): Promise<Site[]> {
+    return [...(dep.isExposedLocally ? await this.localSites(dep) : []), ...(dep.isExposedPublicly ? await this.publicSites(dep) : [])];
+  }
+
+  private async route(up: Pick<Upstream, 'namespace' | 'reach' | 'web'>, sites: readonly Site[]): Promise<void> {
+    await this.clusters.access.apply(up.reach, exposedIngress(up.namespace, EXPOSED, hostsOf(sites, 'app'), up.web.service, up.web.port));
+    const preview = hostsOf(sites, 'preview');
+    if (preview.length && up.web.preview) await this.clusters.access.apply(up.reach, exposedIngress(up.namespace, EXPOSED_PREVIEW, preview, up.web.preview, up.web.port));
+  }
+
+  private async place(dep: DeploymentMetadata, up: Upstream): Promise<void> {
     const access: 'private' | 'public' = dep.publicAccess === 'public' ? 'public' : 'private';
     dep.publicAccess = access;
-    const publicUrl = `https://${site.shown}`;
-    const siteOptions = { auth: access, authBackend: this.authBackend };
-    await this.writeSite(up.namespace, 'public', edgeSite(site.hosts, up.backendTarget, up.appHostname, 'https', siteOptions));
-    dep.publicHostname = publicHostname;
-    dep.publicExposureUrl = publicUrl;
-    const preview = this.previewOf(dep);
-    if (preview) {
-      const previewSite = this.publicHosts(this.previewPublicHostname(dep, domain, publicHostname, scope), domain, scope);
-      await this.writeSite(preview.key, 'public', edgeSite(previewSite.hosts, up.backendTarget, preview.appHostname, 'https', siteOptions));
-      dep.previewPublicUrl = `https://${previewSite.shown}`;
+    const sites = await this.sitesOf(dep);
+    const hosts = hostsOf(sites, 'app');
+    await this.route(up, sites);
+    await this.tell(dep, up.reach, nextcloudTrusts({ ...dep, namespace: up.namespace }, hosts), hosts.join(', '));
+    await this.nameItsWeb(dep, up);
+    for (const site of sites) {
+      const key = site.of === 'app' ? up.namespace : this.previewKeyOf(dep);
+      await this.writeSite(key, site.kind, edgeSite(site.hosts, up.backendTarget, site.kind === 'local' ? 'http' : 'https', { auth: access, authBackend: this.authBackend }));
     }
   }
 
@@ -260,6 +299,32 @@ export class AppExposureService extends BaseService<AppExposureDb> {
       if (err instanceof ClusterUnreachable) return undefined;
       throw err;
     }
+  }
+
+  private async routeOnlyWhatIsLeft(dep: DeploymentMetadata): Promise<void> {
+    try {
+      const reach = await this.clusters.access.reach(dep.clusterId);
+      const namespace = namespaceOf(dep);
+      const sites = await this.sitesOf(dep);
+      if (sites.length) {
+        await this.route({ namespace, reach, ...await this.webOf(dep, reach) }, sites);
+        return;
+      }
+      for (const name of [EXPOSED, ...(hasPreview(dep) ? [EXPOSED_PREVIEW] : [])]) {
+        await this.clusters.access.kubectl(reach, ['delete', 'ingress', name, '-n', namespace, '--ignore-not-found']);
+      }
+    } catch (err) {
+      if (!(err instanceof ClusterUnreachable)) throw err;
+      console.log(`[edge] ${dep.id} no longer answers at the address it had, though the route for it stays on ${dep.clusterId}, which could not be reached: ${err.message}`);
+    }
+  }
+
+  private inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+    const mine = (this.turns.get(id) ?? Promise.resolve()).then(work, work);
+    this.turns.set(id, mine);
+    const done = () => { if (this.turns.get(id) === mine) this.turns.delete(id); };
+    mine.then(done, done);
+    return mine;
   }
 
   private async syncSignIn(dep: DeploymentMetadata): Promise<void> {
@@ -312,68 +377,84 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     return dep;
   }
 
-  async exposeLocal(id: string): Promise<DeploymentMetadata> {
-    const dep = await this.deployment(id);
-    this.localPort();
-    await this.placeLocal(dep, await this.upstream(dep));
-    await this.reload();
-    dep.isExposedLocally = true;
-    const stored = await this.saved(dep);
+  private async expose(id: string, exposed: Pick<DeploymentMetadata, 'isExposedLocally' | 'isExposedPublicly'>): Promise<DeploymentMetadata> {
+    const stored = await this.inTurn(id, async () => {
+      const dep = Object.assign(await this.deployment(id), exposed);
+      await this.place(dep, await this.upstream(dep));
+      await this.reload();
+      return this.saved(dep);
+    });
     await this.syncSignIn(stored);
     return stored;
+  }
+
+  async exposeLocal(id: string): Promise<DeploymentMetadata> {
+    this.localPort();
+    return this.expose(id, { isExposedLocally: true });
   }
 
   async exposePublic(id: string): Promise<DeploymentMetadata> {
-    const dep = await this.deployment(id);
     this.domain();
-    await this.placePublic(dep, await this.upstream(dep));
-    await this.reload();
-    dep.isExposedPublicly = true;
-    const stored = await this.saved(dep);
-    await this.syncSignIn(stored);
-    return stored;
+    return this.expose(id, { isExposedPublicly: true });
   }
 
   async setPublicAccess(id: string, access: 'private' | 'public'): Promise<DeploymentMetadata> {
-    const dep = await this.deployment(id);
-    dep.publicAccess = access;
-    if (dep.isExposedPublicly || dep.isExposedLocally) {
-      const up = await this.upstream(dep);
-      if (dep.isExposedPublicly) {
-        this.domain();
-        await this.placePublic(dep, up);
+    return this.inTurn(id, async () => {
+      const dep = await this.deployment(id);
+      dep.publicAccess = access;
+      if (dep.isExposedPublicly || dep.isExposedLocally) {
+        await this.place(dep, await this.upstream(dep));
+        await this.reload();
       }
-      if (dep.isExposedLocally) {
-        this.localPort();
-        await this.placeLocal(dep, up);
+      return this.saved(dep);
+    });
+  }
+
+  async placeAgain(id: string): Promise<void> {
+    await this.inTurn(id, async () => {
+      const dep = (await this.db.infrastructure.getDeployments()).find((entry) => entry.id === id);
+      if (!dep?.isExposedLocally && !dep?.isExposedPublicly) return;
+      try {
+        await this.place(dep, await this.upstream(dep));
+        await this.reload();
+        this.syncDerivedFields(dep);
+        const { publicAccess, localExposureUrl, previewLocalUrl, publicHostname, publicExposureUrl, previewPublicUrl, exposureUrl } = dep;
+        await this.db.infrastructure.saveDeploymentInfo({ id, publicAccess, localExposureUrl, previewLocalUrl, publicHostname, publicExposureUrl, previewPublicUrl, exposureUrl });
+        tellDeploymentChanged(this.io, dep.ownerId);
+      } catch (err) {
+        if (!this.onNotPlaced) throw err;
+        await this.onNotPlaced(dep, (err as Error).message);
       }
+    });
+  }
+
+  private async unexpose(id: string, kind: SiteKind): Promise<DeploymentMetadata> {
+    const stored = await this.inTurn(id, async () => {
+      const dep = await this.deployment(id);
+      for (const key of this.keysOf(dep)) await this.removeSite(key, kind);
       await this.reload();
-    }
-    return this.saved(dep);
+      if (kind === 'local') {
+        dep.isExposedLocally = false;
+        delete dep.localExposureUrl;
+        delete dep.previewLocalUrl;
+      } else {
+        dep.isExposedPublicly = false;
+        delete dep.publicExposureUrl;
+        delete dep.previewPublicUrl;
+      }
+      return this.saved(dep);
+    });
+    await this.syncSignIn(stored);
+    await this.inTurn(id, async () => this.routeOnlyWhatIsLeft({ ...await this.deployment(id) }));
+    return stored;
   }
 
   async unexposeLocal(id: string): Promise<DeploymentMetadata> {
-    const dep = await this.deployment(id);
-    for (const key of this.keysOf(dep)) await this.removeSite(key, 'local');
-    await this.reload();
-    dep.isExposedLocally = false;
-    delete dep.localExposureUrl;
-    delete dep.previewLocalUrl;
-    const stored = await this.saved(dep);
-    await this.syncSignIn(stored);
-    return stored;
+    return this.unexpose(id, 'local');
   }
 
   async unexposePublic(id: string): Promise<DeploymentMetadata> {
-    const dep = await this.deployment(id);
-    for (const key of this.keysOf(dep)) await this.removeSite(key, 'public');
-    await this.reload();
-    dep.isExposedPublicly = false;
-    delete dep.publicExposureUrl;
-    delete dep.previewPublicUrl;
-    const stored = await this.saved(dep);
-    await this.syncSignIn(stored);
-    return stored;
+    return this.unexpose(id, 'public');
   }
 
   async syncExposedApps(): Promise<void> {
@@ -391,13 +472,14 @@ export class AppExposureService extends BaseService<AppExposureDb> {
         if (dep.isExposedPublicly) wanted.add(`${key}.public.caddy`);
       }
       try {
-        const up = await this.upstream(dep);
-        if (dep.isExposedLocally) await this.placeLocal(dep, up);
-        if (dep.isExposedPublicly) await this.placePublic(dep, up);
-        const stored = await this.saved(dep);
+        const stored = await this.inTurn(dep.id, async () => {
+          await this.place(dep, await this.upstream(dep));
+          return this.saved(dep);
+        });
         await this.syncSignIn(stored);
       } catch (err) {
         failed.push(`${dep.name}: ${(err as Error).message}`);
+        if (!(err instanceof ClusterUnreachable)) await this.onNotPlaced?.(dep, (err as Error).message);
       }
     }
     const present = await fs.readdir(sites).catch((err: unknown) => {

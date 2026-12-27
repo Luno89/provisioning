@@ -25,6 +25,7 @@ const OWN_HOME = here('./home.ts');
 export const OWN_PROCESSES = here('./own-processes.ts');
 export const SETUP_LIMIT_START = here('./setup-limit-start.ts');
 export const SETUP_LIMIT_END = here('./setup-limit-end.ts');
+const CLUSTER_TURN = here('./cluster-turn-setup.ts');
 const COUPLING = here('../coupling/vitest-setup.ts');
 const WORLD = here('../../packages/environments/testing/world-setup.ts');
 const UNIT_WORLD = here('../../packages/environments/testing/unit-world-setup.ts');
@@ -35,7 +36,7 @@ export function projectOfTest(file: string): string {
   return named.startsWith('real-') ? 'integration' : named;
 }
 
-export interface Setup { globalSetup: string; setupFiles?: string[] }
+export interface Setup { globalSetup: string; setupFiles?: string[]; clusters?: boolean }
 
 export const SETUPS_WANTED = 'KOALA_SETUPS';
 
@@ -47,7 +48,7 @@ export function wantedSetups(optional: Readonly<Record<string, Setup>>, wanted: 
   return names.filter((name) => name in optional).map((name) => optional[name]!);
 }
 
-export interface LayerOptions { setupFiles?: string[]; globalSetup?: string[]; optional?: Record<string, Setup>; env?: Record<string, string>; environment?: string; plugins?: PluginOption[] }
+export interface LayerOptions { clusters?: boolean; setupFiles?: string[]; globalSetup?: string[]; optional?: Record<string, Setup>; env?: Record<string, string>; environment?: string; plugins?: PluginOption[] }
 
 export interface Tiers {
   include: string[];
@@ -73,6 +74,7 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
   const workspaceSetups = [...new Set([options.component, options.contract, options.dependency, options.container, options.integration].flatMap((one) => Object.keys(one?.optional ?? {})))];
   const layer = (name: Tier, include: string[], layerOptions: LayerOptions | undefined, guard: string | undefined): TestProjectInlineConfiguration => {
     const optional = layerOptions?.optional ? wantedSetups(layerOptions.optional, process.env[SETUPS_WANTED], workspaceSetups) : [];
+    const clusters = layerOptions?.clusters === true || optional.some((one) => one.clusters);
     return {
       extends: true,
       ...(layerOptions?.plugins ? { plugins: layerOptions.plugins } : {}),
@@ -82,7 +84,7 @@ export function tiers(options: Tiers): TestProjectInlineConfiguration[] {
         include,
         exclude,
         expect: { requireAssertions: true },
-        globalSetup: [SETUP_LIMIT_START, OWN_DEPENDENCIES_SETUP, WORLD, ...(layerOptions?.globalSetup ?? []), ...optional.map((one) => one.globalSetup), SETUP_LIMIT_END],
+        globalSetup: [...(clusters ? [CLUSTER_TURN] : []), SETUP_LIMIT_START, OWN_DEPENDENCIES_SETUP, WORLD, ...(layerOptions?.globalSetup ?? []), ...optional.map((one) => one.globalSetup), SETUP_LIMIT_END],
         ...(layerOptions?.env ? { env: layerOptions.env } : {}),
         ...(layerOptions?.environment ? { environment: layerOptions.environment } : {}),
         setupFiles: [OWN_PROCESSES, OWN_HOME, STATUS_SETUP, OWN_DEPENDENCIES, ...(guard ? [guard] : []), ...setup, ...(layerOptions?.setupFiles ?? []), ...optional.flatMap((one) => one.setupFiles ?? []), COUPLING],

@@ -817,8 +817,9 @@ async function main(): Promise<void> {
   assert.equal(await rootHead(), previous, 'the refused unsigned tag moved root');
   note(`refused: ${unsignedRefusal(UNSIGNED_REF, SIGNERS)}`);
   const toCandidate = Date.now();
-  await sh(root, `sudo bash ${UPDATE_SH} ${CANDIDATE_REF}`, true);
-  note(`update.sh ${CANDIDATE_REF} (${candidateTag}) took ${minutes(toCandidate)}`);
+  await sh(root, `sudo bash ${REPO_DIR}/scripts/root-node/release-watch.sh ${CANDIDATE_REF}`, true);
+  note(`release-watch.sh ${CANDIDATE_REF} (${candidateTag}), with the update.sh ${PREVIOUS_LABEL} brought as a real root runs it, took ${minutes(toCandidate)}`);
+  assert.match(await sh(root, `sudo grep '^server_url:' ${REPO_DIR}/headscale/config/config.yaml; sudo docker exec provisioning-headscale printenv HEADSCALE_SERVER_URL || true`), new RegExp(`https://mesh\\.${DOMAIN.replace('.', '\\.')}`), 'root\'s Headscale lost its mesh address in the update');
   assert.equal(await rootHead(), candidate, 'root is not on the candidate');
   assert.equal(await rootReleaseTag(), candidateTag, 'root does not offer instances the candidate image');
   assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');

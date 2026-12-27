@@ -63,7 +63,7 @@ export class NextcloudNativeApp extends Construct {
     mariadb(this, { name: NEXTCLOUD_DATABASE, id, namespace: ns.metadata.name, image: NEXTCLOUD_DATABASE_IMAGE, claim: NATIVE_VOLUMES.nextcloud.db.claim, storage: dbSize, secretName: dbSecret.metadata.name });
 
     const fromSecret = (key: string) => ({ secretKeyRef: { name: dbSecret.metadata.name, key } });
-    const trusted = [NEXTCLOUD_TRUSTED_HOST, "localhost", `${namespaceName}.apps.local`];
+    const trusted = [NEXTCLOUD_TRUSTED_HOST, "localhost"];
     const podSpec: DeploymentSpecTemplateSpec = {
       container: [
         {
@@ -102,7 +102,6 @@ export class NextcloudNativeApp extends Construct {
       namespace: ns,
       serviceName: "nextcloud",
       servicePort: NEXTCLOUD_PORT,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

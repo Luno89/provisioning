@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { ClusterAccess, InfrastructureService, Reach } from '../infrastructure/index.js';
 import { scriptedRollout, type Snapshot } from '@koala/provision/testing';
+import { chartHostNotAnswered, failureOf } from '@koala/engine-core/failures';
 import { METRICS_CLIENT_SECRET } from '@koala/engine-core/root-client';
+import { terraformFailure } from '../infrastructure/lib/terraform-state.js';
 import { koalaClusterMonitoring, METRICS_SECRET_MISSING, MONITORING_CHARTS } from '../monitoring/lib/cluster-monitoring.js';
 import { LOKI_STORE } from 'cdktf-infra/logging-values';
 import { installClusterMonitoring, monitoringMissing } from './cluster-monitoring.js';
@@ -133,12 +135,12 @@ describe('a machine whose Traefik was set up before Koala named the proxies it b
     ]]);
   });
 
-  it('is left as it is when it is k3s\'s own Traefik, saying its apps are not told the address a person reached them at', async () => {
+  it('is left as it is when it is k3s\'s own Traefik, saying its apps are not told when a person reached them over https', async () => {
     const steps = cluster({ operator: true, blackbox: true, traefik: 'k3s' });
     const said: string[] = [];
     await installClusterMonitoring(steps, { physicalName: 'machine-desk', reach: DESK, machine: SENDING, edgeFrom: '100.64.0.7' }, { report: (line) => said.push(line) });
     expect(steps.access.helm.mock.calls.filter(([, args]) => args[0] === 'upgrade')).toEqual([]);
-    expect(said).toEqual(['machine-desk routes through k3s\'s own Traefik, which Koala leaves as it is, so its apps are not told the address a person reached them at']);
+    expect(said).toEqual(['machine-desk routes through k3s\'s own Traefik, which Koala leaves as it is, so its apps are not told when a person reached them over https']);
   });
 
   it('gives any other cluster its whole stack, with no token', async () => {
@@ -150,28 +152,31 @@ describe('a machine whose Traefik was set up before Koala named the proxies it b
 });
 
 describe('offline, where the observability charts cannot be downloaded', () => {
-  const offlineChart = () => new Error('Command failed: npx (exit 1)\nError: could not download chart: looks like "https://prometheus-community.github.io/helm-charts" is not a valid chart repository or cannot be reached');
-  const coreUp = () => cluster({ operator: true, blackbox: false, charts: { 'kube-prometheus-stack': `kube-prometheus-stack-${MONITORING_CHARTS.stack.version}` } });
+  const LINE = 'Error: could not download chart: looks like "https://prometheus-community.github.io/helm-charts" is not a valid chart repository or cannot be reached: Get "https://prometheus-community.github.io/helm-charts/index.yaml": dial tcp: lookup prometheus-community.github.io: no such host';
+  const offlineChart = () => terraformFailure('shop-box-observability', Object.assign(new Error('Command failed: npx (exit 1)'), { stdout: '', stderr: `${LINE}\n` }));
 
-  it('degrades the observability stack — reporting it, not failing the setup — when degrading is asked for', async () => {
-    const steps = coreUp();
-    steps.infra.deploy.mockRejectedValue(offlineChart());
-    const said: string[] = [];
-    await expect(installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }, { report: (line) => said.push(line), degradeOffline: true })).resolves.toBeUndefined();
-    expect(steps.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['shop-box-observability']);
-    expect(said).toContainEqual(expect.stringMatching(/stays degraded/));
+  it('puts Prometheus and Grafana on, then is not done and is tried again, saying what is not on yet and why', async () => {
+    const steps = cluster({ operator: false, blackbox: false });
+    steps.infra.deploy.mockImplementation(async (name) => { if (name === 'shop-box-observability') throw offlineChart(); return { stdout: '', logFile: '' }; });
+    const failed = await installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }).then(() => undefined, (error: unknown) => error);
+    expect(steps.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['shop-box', 'shop-box-observability']);
+    expect(failureOf(failed)).toEqual({ kind: 'temporary', reason: `Prometheus and Grafana are on; the checks that apps answer, alerts, dashboards, logs and traces are not yet, because a chart could not be downloaded: ${LINE}` });
+    expect(chartHostNotAnswered(failed)).toBe(LINE);
   });
 
-  it('still fails the monitoring when degrading is not asked for', async () => {
-    const steps = coreUp();
-    steps.infra.deploy.mockRejectedValue(offlineChart());
-    await expect(installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK })).rejects.toThrow('could not download chart');
-  });
-
-  it('still fails when the core cluster monitoring stack, not just the observability one, cannot be downloaded', async () => {
+  it('says nothing of Prometheus being on when its own chart is the one that could not be downloaded', async () => {
     const steps = cluster({ operator: false, blackbox: false });
     steps.infra.deploy.mockRejectedValue(offlineChart());
-    await expect(installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }, { degradeOffline: true })).rejects.toThrow('could not download chart');
+    const failed = await installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK }).then(() => undefined, (error: unknown) => error);
+    expect(steps.infra.deploy.mock.calls.map(([name]) => name)).toEqual(['shop-box']);
+    expect(failureOf(failed)).toMatchObject({ kind: 'temporary', reason: expect.not.stringContaining('are on') as unknown });
+  });
+
+  it('fails for good when the observability stack fails for any other reason', async () => {
+    const steps = cluster({ operator: false, blackbox: false });
+    const refused = new Error('Error: Unsupported argument');
+    steps.infra.deploy.mockImplementation(async (name) => { if (name === 'shop-box-observability') throw refused; return { stdout: '', logFile: '' }; });
+    await expect(installClusterMonitoring(steps, { physicalName: 'shop-box', reach: DESK })).rejects.toBe(refused);
   });
 });
 

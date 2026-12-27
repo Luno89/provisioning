@@ -3,7 +3,7 @@ import { join, resolve } from 'node:path';
 import { hostContainers } from './lib/dead-states.js';
 import { argsOfStep, bookingHooks, CHECKS_STEP, checkedThrough, checksToRun, failuresSaid, passedUnchanged, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, scopeSaid, shortName, soakedThrough, soakRun, SOAK_STEPS, stillToRun, type GateStep, type StepBook, type StepPassed } from './lib/gates.js';
 import { soakPlanSince, tierPlannerOf } from './lib/gate-since.js';
-import { availableMemoryMB } from './lib/vm-rounds.js';
+import { memoryNow } from './lib/memory.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
 import { foldStagedIn } from './coupling/judging.js';
 import { e2eEnv, shipChecks } from './lib/e2e-env.js';
@@ -92,7 +92,7 @@ async function main(): Promise<void> {
     const image = await buildAppImage(REPO, commit, (line) => console.log(`  ${line}`));
     await hostContainers.tag(image, 'nowrinkles/app:dev');
     console.log(`  ${image} is nowrinkles/app:dev for the VM suites`);
-    const available = availableMemoryMB();
+    const available = memoryNow().availableMB;
     const rounds = roundsOf(roundEntriesOf(vmLeft), available);
     console.log(`  ${available} MB free: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
     const results = await runRounds(REPO, commit, rounds, { RELEASE_LIVE_PREVIOUS: previous });

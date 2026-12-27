@@ -10,7 +10,7 @@ import { ClusterUnreachable } from './ClusterAccess.js';
 import { AppExposureService, type ExposureClusters, type InstanceEdge } from './AppExposureService.js';
 import type { Server as SocketServer } from 'socket.io';
 
-const WEB = JSON.stringify({ items: [{ metadata: { name: 'shop-live' }, spec: { ports: [{ port: 8069 }] } }] });
+const WEB = JSON.stringify({ data: { service: 'shop-live', port: '8069', 'preview-service': 'shop-preview' } });
 const TRAEFIK = JSON.stringify({ spec: { ports: [{ name: 'web', port: 80, nodePort: 31080 }] } });
 const KOALA = 'machine-dev1';
 const DESK = 'machine-desk';
@@ -30,10 +30,14 @@ async function setUp(
   options: {
     edge?: Partial<InstanceEdge> | 'none';
     traefikIn?: 'traefik' | 'kube-system';
+    web?: string;
+    before?: string;
+    deaf?: string;
     groups?: Map<string, string>;
     told?: string[];
     signIn?: { syncHosts: (id: string) => Promise<{ synced: boolean; needsConfigSync: boolean }> };
     onSignInChanged?: (id: string) => Promise<void>;
+    onNotPlaced?: (dep: DeploymentMetadata, why: string) => Promise<void>;
   } = {},
 ) {
   const store = new MemoryInfrastructureStore();
@@ -45,13 +49,40 @@ async function setUp(
     if (clusterId === DESK) return { clusterId, kind: 'machine', kubeconfig: 'apiVersion: v1' };
     throw new ClusterUnreachable(clusterId, 'stopped', `${clusterId} is stopped until something runs on it`);
   });
+  const ingresses = new Map<string, { hosts: string[]; to: string }>();
+  const order: string[] = [];
+  const cluster = { web: options.web ?? WEB };
   access.kubectl.mockImplementation(async (_target, args) => {
     if (args[1] === 'svc' && args[2] === 'traefik') return args[4] === (options.traefikIn ?? 'kube-system') ? TRAEFIK : '';
-    if (args[1] === 'svc') return WEB;
+    if (args[0] === 'get' && args[1] === 'configmap' && args[2] === 'koala-web') return cluster.web;
+    if (args[0] === 'get' && args[1] === 'ingress' && args[2] === 'app') return options.before ?? '';
+    if (args[0] === 'exec') {
+      if (options.deaf) throw new Error(options.deaf);
+      order.push(`tell ${args[3]} ${args.slice(args[3] === 'deployment/nextcloud' ? -1 : -2).join(' ')}`);
+      return '';
+    }
+    if (args[0] === 'delete' && args[1] === 'ingress') {
+      ingresses.delete(`${args[4]}/${args[2]}`);
+      order.push(`delete ${args[2]}`);
+      return '';
+    }
     throw new Error(`no answer for kubectl ${args.join(' ')}`);
   });
+  access.apply.mockImplementation(async (_target, manifest) => {
+    if ((JSON.parse(manifest) as { kind: string }).kind === 'ConfigMap') {
+      cluster.web = manifest;
+      order.push('name the web Service');
+      return '';
+    }
+    const ingress = JSON.parse(manifest) as { kind: string; metadata: { name: string; namespace: string }; spec: { ingressClassName: string; rules: { host: string; http: { paths: { path: string; backend: { service: { name: string; port: { number: number } } } }[] } }[] } };
+    expect(ingress).toMatchObject({ kind: 'Ingress', spec: { ingressClassName: 'traefik' } });
+    const to = new Set(ingress.spec.rules.flatMap((rule) => rule.http.paths.map((path) => `${path.path} ${path.backend.service.name}:${path.backend.service.port.number}`)));
+    ingresses.set(`${ingress.metadata.namespace}/${ingress.metadata.name}`, { hosts: ingress.spec.rules.map((rule) => rule.host), to: [...to].join(', ') });
+    order.push(`apply ${ingress.metadata.name}`);
+    return '';
+  });
   const sites = mkdtempSync(join(tmpdir(), 'koala-edge-sites-'));
-  const edge = options.edge === 'none' ? undefined : edgeOn(sites, options.edge);
+  const edge = options.edge === 'none' ? undefined : edgeOn(sites, { ...options.edge, ...(options.edge?.reload ? {} : { reload: async () => { order.push('reload'); if (edge) (edge as { reloads: number }).reloads += 1; } }) });
   const groups = options.groups ?? new Map<string, string>();
   const told = options.told;
   const io = told ? { to: (room: string) => ({ emit: (event: string) => { told.push(`${room} ${event}`); return true; } }) } as unknown as SocketServer : undefined;
@@ -62,11 +93,13 @@ async function setUp(
     authBackend: '127.0.0.1:3001',
     ...(options.signIn ? { signIn: () => options.signIn } : {}),
     ...(options.onSignInChanged ? { onSignInChanged: options.onSignInChanged } : {}),
+    ...(options.onNotPlaced ? { onNotPlaced: options.onNotPlaced } : {}),
   });
   const site = (file: string): string => readFileSync(join(sites, file), 'utf8');
   const files = (): string[] => readdirSync(sites).sort();
   const stored = async (id = 'd1abcdef') => (await store.getDeployments()).find((d) => d.id === id)!;
-  return { service, edge, site, files, sites, stored, access };
+  const routes = () => Object.fromEntries(ingresses);
+  return { service, edge, site, files, sites, stored, access, routes, order, store, cluster };
 }
 
 let domain: string | undefined;
@@ -163,15 +196,17 @@ describe('a Nextcloud deployed before Koala signed people in to it through root'
 });
 
 describe('exposing an app on this computer, through the instance\'s edge', () => {
-  it('serves it at <app>.localhost on the edge\'s local port, through Traefik on Koala\'s own cluster by its service name, and reloads the edge', async () => {
-    const { service, edge, site, files } = await setUp([app()]);
+  it('serves it at <app>.localhost on the edge\'s local port, through Traefik on Koala\'s own cluster by its service name, routed there by that address to the Service the app names, and reloads the edge', async () => {
+    const { service, edge, site, files, routes, order } = await setUp([app()]);
     const exposed = await service.exposeLocal('d1abcdef');
     expect(exposed).toMatchObject({ isExposedLocally: true, isExposed: true, localExposureUrl: 'http://shop.localhost:8000', exposureUrl: 'http://shop.localhost:8000' });
     expect(files()).toEqual(['shop-d1abcd.local.caddy']);
     expect(site('shop-d1abcd.local.caddy')).toMatch(/^http:\/\/shop\.localhost:8000 \{/);
     expect(site('shop-d1abcd.local.caddy')).toContain('reverse_proxy traefik.kube-system.svc.cluster.local:80');
-    expect(site('shop-d1abcd.local.caddy')).toContain('header_up Host shop-d1abcd.apps.local');
+    expect(site('shop-d1abcd.local.caddy')).not.toContain('header_up Host');
     expect(site('shop-d1abcd.local.caddy')).toContain('header_up X-Forwarded-Proto http\n');
+    expect(routes()).toEqual({ 'shop-d1abcd/exposed': { hosts: ['shop.localhost'], to: '/ shop-live:8069' } });
+    expect(order).toEqual(['apply exposed', 'reload']);
     expect(edge?.reloads).toBe(1);
   });
 
@@ -198,11 +233,12 @@ describe('exposing an app on this computer, through the instance\'s edge', () =>
     await expect(stopped.service.exposeLocal('d1abcdef')).rejects.toThrow('machine-off is stopped until something runs on it');
     expect(stopped.files()).toEqual([]);
 
-    const databaseOnly = await setUp([app()]);
-    databaseOnly.access.kubectl.mockImplementation(async (_t, args) => (args[2] === 'traefik' ? TRAEFIK : JSON.stringify({ items: [{ metadata: { name: 'shop-d1abcd-postgres' }, spec: { ports: [{ port: 5432 }] } }] })));
-    await expect(databaseOnly.service.exposeLocal('d1abcdef')).rejects.toThrow('No proxyable web services found in namespace "shop-d1abcd"');
+    const unnamed = await setUp([app()], { web: '' });
+    await expect(unnamed.service.exposeLocal('d1abcdef')).rejects.toThrow('Shop has no web page to give an address: nothing in its namespace shop-d1abcd names a web Service. An app that is still being deployed can be exposed once it runs.');
+    expect(unnamed.files()).toEqual([]);
+    expect(unnamed.routes()).toEqual({});
 
-    const noTraefik = await setUp([app()]);
+    const noTraefik = await setUp([app()], { traefikIn: 'traefik' });
     noTraefik.access.kubectl.mockImplementation(async (_t, args) => (args[2] === 'traefik' ? '' : WEB));
     await expect(noTraefik.service.exposeLocal('d1abcdef')).rejects.toThrow(`${KOALA} has no Traefik`);
     expect(noTraefik.files()).toEqual([]);
@@ -217,14 +253,129 @@ describe('exposing an app on this computer, through the instance\'s edge', () =>
 
   it('takes the site away again, leaving a public address alone', async () => {
     domain = 'koala.dev';
-    const { service, files, stored } = await setUp([app()]);
+    const { service, files, stored, routes } = await setUp([app()]);
     await service.exposeLocal('d1abcdef');
     await service.exposePublic('d1abcdef');
+    expect(routes()).toEqual({ 'shop-d1abcd/exposed': { hosts: ['shop.localhost', 'shop-luno.koala.dev'], to: '/ shop-live:8069' } });
     const hidden = await service.unexposeLocal('d1abcdef');
+    expect(routes()).toEqual({ 'shop-d1abcd/exposed': { hosts: ['shop-luno.koala.dev'], to: '/ shop-live:8069' } });
     expect(hidden).toMatchObject({ isExposedLocally: false, isExposed: true, exposureUrl: 'https://shop-luno.koala.dev' });
     expect(hidden.localExposureUrl).toBeUndefined();
     expect(files()).toEqual(['shop-d1abcd.public.caddy']);
     expect((await stored()).localExposureUrl).toBeUndefined();
+  });
+
+  it('takes the address away even while the app\'s machine cannot be reached, since the edge is what answers there', async () => {
+    const { service, files, sites, stored } = await setUp([app({ clusterId: 'machine-off', isExposedLocally: true, localExposureUrl: 'http://shop.localhost:8000' })]);
+    writeFileSync(join(sites, 'shop-d1abcd.local.caddy'), 'as it was');
+    expect(await service.unexposeLocal('d1abcdef')).toMatchObject({ isExposed: false });
+    expect(files()).toEqual([]);
+    expect((await stored()).isExposedLocally).toBe(false);
+  });
+});
+
+const ruleTo = (host: string, service: string, port: number) => ({ host, http: { paths: [{ path: '/', pathType: 'Prefix', backend: { service: { name: service, port: { number: port } } } }] } });
+const byTerraform = JSON.stringify({ kind: 'Ingress', metadata: { name: 'app', namespace: 'shop-d1abcd' }, spec: { rules: [ruleTo('shop-d1abcd.apps.local', 'wordpress', 80)] } });
+const byHelm = (...rules: ReturnType<typeof ruleTo>[]) => JSON.stringify({
+  kind: 'Ingress',
+  metadata: { name: 'app', namespace: 'shop-d1abcd', labels: { 'app.kubernetes.io/managed-by': 'Helm', 'app.kubernetes.io/name': 'odoo-project' }, annotations: { 'meta.helm.sh/release-name': 'shop-d1abcd', 'meta.helm.sh/release-namespace': 'shop-d1abcd' } },
+  spec: { rules: [ruleTo('shop-d1abcd.apps.local', 'shop-d1abcd-live', 8069), ...rules] },
+});
+const named = (web: string) => JSON.parse(web) as { metadata: { labels?: Record<string, string>; annotations?: Record<string, string> }; data: Record<string, string> };
+
+describe('an app deployed before apps named their web Service, on a Koala that was upgraded', () => {
+  const exposedBefore = { isExposedLocally: true, localExposureUrl: 'http://shop.localhost:8000' };
+
+  it('keeps answering at its address: its Service is named from the route it was deployed with, and it is routed there before the edge changes', async () => {
+    const { service, routes, order, site, cluster, stored } = await setUp([app(exposedBefore)], { web: '', before: byTerraform });
+    await service.syncExposedApps();
+    expect(named(cluster.web)).toMatchObject({ metadata: { name: 'koala-web', namespace: 'shop-d1abcd' }, data: { service: 'wordpress', port: '80' } });
+    expect(named(cluster.web).data['preview-service']).toBeUndefined();
+    expect(order).toEqual(['apply exposed', 'name the web Service', 'reload']);
+    expect(routes()).toEqual({ 'shop-d1abcd/exposed': { hosts: ['shop.localhost'], to: '/ wordpress:80' } });
+    expect(site('shop-d1abcd.local.caddy')).not.toContain('header_up Host');
+    expect((await stored()).localExposureUrl).toBe('http://shop.localhost:8000');
+    await service.syncExposedApps();
+    expect(order).toEqual(['apply exposed', 'name the web Service', 'reload', 'apply exposed', 'reload']);
+  });
+
+  it('keeps an Odoo project and its waiting preview answering, naming them so the release that applies its chart takes the name over', async () => {
+    const waiting = await setUp([app({ appType: 'odoo-project', ...exposedBefore })], { web: '', before: byHelm(ruleTo('shop-d1abcd-preview.apps.local', 'shop-d1abcd-odoo-b', 8069)) });
+    await waiting.service.syncExposedApps();
+    expect(named(waiting.cluster.web)).toMatchObject({
+      metadata: { labels: { 'app.kubernetes.io/managed-by': 'Helm' }, annotations: { 'meta.helm.sh/release-name': 'shop-d1abcd', 'meta.helm.sh/release-namespace': 'shop-d1abcd' } },
+      data: { service: 'shop-d1abcd-live', port: '8069', 'preview-service': 'shop-d1abcd-odoo-b' },
+    });
+    expect(waiting.routes()).toEqual({
+      'shop-d1abcd/exposed': { hosts: ['shop.localhost'], to: '/ shop-d1abcd-live:8069' },
+      'shop-d1abcd/exposed-preview': { hosts: ['shop-preview.localhost'], to: '/ shop-d1abcd-odoo-b:8069' },
+    });
+    const none = await setUp([app({ appType: 'odoo-project', ...exposedBefore })], { web: '', before: byHelm() });
+    await none.service.syncExposedApps();
+    expect(named(none.cluster.web).data['preview-service']).toBe('shop-d1abcd-preview');
+  });
+});
+
+describe('an app that keeps the addresses it answers at itself', () => {
+  const exposedBefore = { strategy: 'native' as const, isExposedLocally: true, localExposureUrl: 'http://shop.localhost:8000' };
+
+  it('is told its address before the edge sends people there by it: Nextcloud every time, WordPress once, from the address apps had before', async () => {
+    const cloud = await setUp([app({ appType: 'nextcloud', strategy: 'native' })], { web: JSON.stringify({ data: { service: 'nextcloud', port: '80' } }) });
+    await cloud.service.exposeLocal('d1abcdef');
+    expect(cloud.order).toEqual(['apply exposed', 'tell deployment/nextcloud shop.localhost', 'reload']);
+
+    const blog = await setUp([app({ appType: 'wordpress', ...exposedBefore })], { web: '', before: byTerraform });
+    await blog.service.syncExposedApps();
+    await blog.service.syncExposedApps();
+    expect(blog.order).toEqual(['apply exposed', 'tell deployment/wordpress shop-d1abcd.apps.local http://shop.localhost:8000', 'name the web Service', 'reload','apply exposed', 'reload']);
+  });
+
+  it('keeps answering as it did, saying why, when an upgraded Koala cannot tell it', async () => {
+    const said: string[] = [];
+    const { service, sites, site, routes, cluster } = await setUp([app({ appType: 'wordpress', ...exposedBefore })], { web: '', before: byTerraform, deaf: 'Error establishing a database connection', onNotPlaced: async (dep, why) => { said.push(`${dep.name}: ${why}`); } });
+    writeFileSync(join(sites, 'shop-d1abcd.local.caddy'), 'as it was');
+    const why = 'Shop: Shop could not be told it answers at http://shop.localhost:8000 now: Error establishing a database connection';
+    await expect(service.syncExposedApps()).rejects.toThrow(why);
+    expect(said).toEqual([why]);
+    expect(site('shop-d1abcd.local.caddy')).toBe('as it was');
+    expect(routes()).toEqual({ 'shop-d1abcd/exposed': { hosts: ['shop.localhost'], to: '/ wordpress:80' } });
+    expect(cluster.web).toBe('');
+  });
+});
+
+describe('an app applied again while it has an address', () => {
+  it('is routed to the Service it names now, touching nothing else recorded about it', async () => {
+    const { service, routes, cluster, store, stored, access, edge } = await setUp([app({ ownerId: 'bo' })]);
+    await service.exposeLocal('d1abcdef');
+    cluster.web = JSON.stringify({ data: { service: 'shop-next', port: '8080' } });
+    const kubectl = access.kubectl.getMockImplementation()!;
+    access.kubectl.mockImplementation(async (target, args) => {
+      await store.saveDeploymentInfo({ id: 'd1abcdef', gitappImageTag: 'reg/shop:two' });
+      return kubectl(target, args);
+    });
+    await service.placeAgain('d1abcdef');
+    expect(routes()).toEqual({ 'shop-d1abcd/exposed': { hosts: ['shop.localhost'], to: '/ shop-next:8080' } });
+    expect(edge?.reloads).toBe(2);
+    expect(await stored()).toMatchObject({ gitappImageTag: 'reg/shop:two', localExposureUrl: 'http://shop.localhost:8000' });
+  });
+
+  it('is said to its owner, with why, when it cannot be placed again, and keeps answering as it did', async () => {
+    const said: string[] = [];
+    const { service, site, cluster } = await setUp([app({ ownerId: 'bo' })], { onNotPlaced: async (dep, why) => { said.push(`${dep.name}: ${why}`); } });
+    await service.exposeLocal('d1abcdef');
+    const before = site('shop-d1abcd.local.caddy');
+    cluster.web = '';
+    await service.placeAgain('d1abcdef');
+    expect(said).toEqual([expect.stringMatching(/^Shop: Shop has no web page to give an address/)]);
+    expect(site('shop-d1abcd.local.caddy')).toBe(before);
+  });
+
+  it('is left alone when it has no address, or was removed meanwhile', async () => {
+    const { service, order, access } = await setUp([app()]);
+    await service.placeAgain('d1abcdef');
+    await service.placeAgain('gone');
+    expect(order).toEqual([]);
+    expect(access.reach).not.toHaveBeenCalled();
   });
 });
 
@@ -247,9 +398,10 @@ describe('exposing an app publicly, at an address root routes to the edge', () =
 
   it('shows the nested address once root says it is ready, the flat one still answering', async () => {
     domain = 'koala.dev';
-    const { service, site } = await setUp([app({ publicHostname: 'shop-luno.koala.dev' })], { edge: { nestedReady: () => true } });
+    const { service, site, routes } = await setUp([app({ publicHostname: 'shop-luno.koala.dev' })], { edge: { nestedReady: () => true } });
     expect(await service.exposePublic('d1abcdef')).toMatchObject({ publicHostname: 'shop-luno.koala.dev', publicExposureUrl: 'https://shop.luno.koala.dev' });
     expect(site('shop-d1abcd.public.caddy')).toMatch(/^http:\/\/shop-luno\.koala\.dev, http:\/\/shop\.luno\.koala\.dev \{/);
+    expect(routes()['shop-d1abcd/exposed']?.hosts).toEqual(['shop-luno.koala.dev', 'shop.luno.koala.dev']);
   });
 
   it('addresses a shared project\'s app under its group, never nested, and moves it back once the project is taken back', async () => {
@@ -321,30 +473,44 @@ describe('an Odoo project\'s preview', () => {
 
   it('is served beside the app, on this computer and publicly, and taken away with it', async () => {
     domain = 'koala.dev';
-    const { service, files, site } = await setUp([odoo()]);
+    const { service, files, site, routes } = await setUp([odoo()]);
     expect(await service.exposeLocal('d1abcdef')).toMatchObject({ localExposureUrl: 'http://shop.localhost:8000', previewLocalUrl: 'http://shop-preview.localhost:8000' });
-    expect(site('shop-d1abcd-preview.local.caddy')).toContain('header_up Host shop-d1abcd-preview.apps.local');
+    expect(site('shop-d1abcd-preview.local.caddy')).not.toContain('header_up Host');
     expect(await service.exposePublic('d1abcdef')).toMatchObject({ previewPublicUrl: 'https://shop-preview-luno.koala.dev' });
     expect(files()).toEqual(['shop-d1abcd-preview.local.caddy', 'shop-d1abcd-preview.public.caddy', 'shop-d1abcd.local.caddy', 'shop-d1abcd.public.caddy']);
+    expect(routes()).toEqual({
+      'shop-d1abcd/exposed': { hosts: ['shop.localhost', 'shop-luno.koala.dev'], to: '/ shop-live:8069' },
+      'shop-d1abcd/exposed-preview': { hosts: ['shop-preview.localhost', 'shop-preview-luno.koala.dev'], to: '/ shop-preview:8069' },
+    });
     await service.unexposeLocal('d1abcdef');
     expect((await service.unexposePublic('d1abcdef')).previewPublicUrl).toBeUndefined();
     expect(files()).toEqual([]);
+    expect(routes()).toEqual({});
+  });
+
+  it('refuses an Odoo project whose chart names no preview Service, writing nothing', async () => {
+    const { service, files, routes } = await setUp([odoo()], { web: JSON.stringify({ data: { service: 'shop-live', port: '8069' } }) });
+    await expect(service.exposeLocal('d1abcdef')).rejects.toThrow('Shop names no preview Service in its koala-web, so its preview could not be given an address');
+    expect(files()).toEqual([]);
+    expect(routes()).toEqual({});
   });
 
   it('is nothing for an app that is not an Odoo project', async () => {
-    const { service, files } = await setUp([app()]);
+    const { service, files, routes } = await setUp([app()]);
     expect((await service.exposeLocal('d1abcdef')).previewLocalUrl).toBeUndefined();
     expect(files()).toEqual(['shop-d1abcd.local.caddy']);
+    expect(Object.keys(routes())).toEqual(['shop-d1abcd/exposed']);
   });
 });
 
 describe('publishing every exposed app again, as the backend starts', () => {
   it('writes each exposed app\'s sites, removes every other site, and reloads the edge once', async () => {
-    const { service, files, sites, edge } = await setUp([app({ isExposedLocally: true, localExposureUrl: 'http://tabbyapi-production.localhost:8000' }), app({ id: 'quiet', name: 'quiet', namespace: 'quiet-0' })]);
+    const { service, files, sites, edge, routes } = await setUp([app({ isExposedLocally: true, localExposureUrl: 'http://tabbyapi-production.localhost:8000' }), app({ id: 'quiet', name: 'quiet', namespace: 'quiet-0' })]);
     writeFileSync(join(sites, 'gone-123456.local.caddy'), 'old');
     writeFileSync(join(sites, 'shop-d1abcd.caddy'), 'from before local and public had files of their own');
     await service.syncExposedApps();
     expect(files()).toEqual(['shop-d1abcd.local.caddy']);
+    expect(routes()).toEqual({ 'shop-d1abcd/exposed': { hosts: ['tabbyapi-production.localhost'], to: '/ shop-live:8069' } });
     expect(edge?.reloads).toBe(1);
   });
 

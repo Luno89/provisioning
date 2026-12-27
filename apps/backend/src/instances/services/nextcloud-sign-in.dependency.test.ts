@@ -15,7 +15,7 @@ const SHARED = { ...OWNER, id: 'shared-cloud', email: 'pat@example.com' };
 const STRANGER = { ...OWNER, id: 'stranger-cloud', email: 'sam@example.com' };
 const NEVER_CAME = { ...OWNER, id: 'never-came-cloud', email: 'kim@example.com' };
 const DEPLOYMENT = 'dep-cloud';
-const INSIDE = 'cloud-1a2b3c.apps.local';
+const INSIDE = 'nextcloud';
 const PUBLIC = 'https://cloud-bo.koala.example';
 const NESTED = 'https://cloud.bo.koala.example';
 const SIGN_IN = BUILT_IN_APP_SIGN_IN.nextcloud as Extract<(typeof BUILT_IN_APP_SIGN_IN)[string], { method: 'oidc' }>;
@@ -151,7 +151,7 @@ beforeAll(async () => {
   await containers.run(database, [...throwawayLabel(), '--network', network,
     '-e', `MYSQL_DATABASE=${NEXTCLOUD_DATABASE}`, '-e', `MYSQL_USER=${NEXTCLOUD_DATABASE}`, '-e', `MYSQL_PASSWORD=${dbPassword}`, '-e', `MYSQL_ROOT_PASSWORD=${randomBytes(18).toString('hex')}`,
     NEXTCLOUD_DATABASE_IMAGE]);
-  const env = { ...nextcloudEnv(database, ['nextcloud', 'localhost', INSIDE]), MYSQL_PASSWORD: dbPassword, NEXTCLOUD_ADMIN_PASSWORD: randomBytes(18).toString('hex') };
+  const env = { ...nextcloudEnv(database, [INSIDE, 'localhost']), MYSQL_PASSWORD: dbPassword, NEXTCLOUD_ADMIN_PASSWORD: randomBytes(18).toString('hex') };
   const alsoPort = await portToHandOn();
   await containers.run(cloud, [...throwawayLabel(), '--network', network, '-p', `127.0.0.1:${alsoPort}:${NEXTCLOUD_PORT}`, ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]), NEXTCLOUD_IMAGE]);
   cloudAt = `http://${await containers.addressOn(cloud, network)}`;

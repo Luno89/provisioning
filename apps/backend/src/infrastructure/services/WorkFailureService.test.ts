@@ -45,6 +45,21 @@ describe('work that failed', () => {
     expect(await service.shown('space-1')).toEqual([]);
   });
 
+  it('says once an app put on its cluster again could not be placed at its addresses, opening its project, or its deploy when it has none', async () => {
+    const { service } = await setUp();
+    const shop = { id: 'd1', name: 'Shop', ownerId: 'u1', temporalWorkflowId: 'deploy-d1~2' };
+    await service.appNotPlaced({ ...shop, gitappProjectId: 'p1' }, 'the machine has no Traefik');
+    await service.appNotPlaced({ ...shop, gitappProjectId: 'p1' }, 'the machine has no Traefik');
+    await service.appNotPlaced({ ...shop, id: 'd2', name: 'Blog' }, 'it names no Service');
+    await service.appNotPlaced({ ...shop, id: 'd3', ownerId: 'space-1' }, 'it names no Service');
+    const placing = { kind: 'deploy', reason: 'the machine has no Traefik', failedAt: NOW.toISOString() };
+    expect(await service.shown('u1')).toEqual([
+      expect.objectContaining({ ...placing, title: 'Routing Shop\'s addresses to it again', opens: { kind: 'project', id: 'p1' } }),
+      expect.objectContaining({ ...placing, title: 'Routing Blog\'s addresses to it again', reason: 'it names no Service', opens: { kind: 'temporal', id: 'deploy-d1~2' } }),
+    ]);
+    expect(await service.shown('space-1')).toEqual([]);
+  });
+
   it('records a workflow that reports it failed, once, with its cause, but not deploys, children or platform work', async () => {
     const { service } = await setUp();
     for (const failed of [

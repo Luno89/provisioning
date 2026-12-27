@@ -1,8 +1,8 @@
 export type Kind = 'source' | 'test' | 'other';
 
-export interface GateState { head: string; red?: { tests: string[]; at: string }; refactor?: { files: string[]; at: string } }
+export interface GateState { head: string; red?: { tests: string[]; unseen?: string[]; at: string }; refactor?: { files: string[]; at: string } }
 export interface TestRun { passed: boolean; output: string }
-export type Verdict = { allow: true; red?: { tests: string[] } } | { allow: false; why: string };
+export type Verdict = { allow: true; red?: { tests: string[]; unseen?: string[] } } | { allow: false; why: string };
 
 const CODE = /\.(ts|tsx|js|mjs|cjs|sh)$/;
 const SCRIPT_UNITS = /^scripts\/(.+\/)?tests\/[^/]+\.bats$/;
@@ -10,7 +10,10 @@ const RUNNABLE = /\.(test|integration\.test|real-[a-z-]+\.test)\.(ts|tsx)$/;
 const TEST_FILE = /\.(test|integration\.test|real-[a-z-]+\.test)\.(ts|tsx)$|^tests\/[^/]+-live\.ts$/;
 const SCRIPT_UNITS_RUNNER = 'tests/lib/scripts-bats.test.ts';
 
+const CLUSTER_LAYER = /\.(dependency|container|integration|real-[^/.]+)\.test\.(ts|tsx|mjs)$/;
+
 export const runnable = (path: string): boolean => RUNNABLE.test(path) || SCRIPT_UNITS.test(path);
+export const startsClusters = (path: string): boolean => CLUSTER_LAYER.test(path);
 const TEST_HELPER = /(^|\/)(testing|test|fixture[^/]*)\//;
 const SOURCE_ROOTS = /^(apps\/[^/]+\/src|packages\/[^/]+|scripts|tests)\//;
 const NOT_HELD = new Set(['tests/alignment/decisions.ts', 'tests/alignment/answers.ts', 'tests/alignment/v1-flows.ts']);
@@ -104,12 +107,13 @@ export function runnersOf(changed: readonly string[], imports: ReadonlyMap<strin
 const WRITE_FIRST ='write the failing test first: this change has no new or changed test since the last commit, so there is nothing that shows the change is missing (red, then green, then refactor)';
 const FAIL_FIRST = (tests: string[]) => `make it fail first: the new or changed tests (${tests.join(', ')}) already pass, so they cannot show the change is missing`;
 
-export function editVerdict(state: GateState | undefined, head: string, changedTests: string[], run: TestRun | undefined): Verdict {
+export function editVerdict(state: GateState | undefined, head: string, changedTests: string[], run: TestRun | undefined, unseen: string[] = []): Verdict {
   if (state?.head === head && state.red) return { allow: true };
   if (changedTests.length === 0) return { allow: false, why: WRITE_FIRST };
+  if (run && !run.passed) return { allow: true, red: { tests: changedTests } };
+  if (unseen.length > 0) return { allow: true, red: { tests: changedTests, unseen } };
   if (!run) return { allow: false, why: 'the new or changed tests could not be run, so red is not shown' };
-  if (run.passed) return { allow: false, why: FAIL_FIRST(changedTests) };
-  return { allow: true, red: { tests: changedTests } };
+  return { allow: false, why: FAIL_FIRST(changedTests) };
 }
 
 export interface CommitFacts {

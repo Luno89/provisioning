@@ -3,6 +3,7 @@ import { restoringApp } from '../../releases/lib/release-run.js';
 import { ODOO_RELEASE_ADAPTER } from './release-adapter.js';
 import type { SlotCluster } from '../releases/slot-cluster.js';
 import type { ReleaseTarget } from '../../releases/lib/release-run.js';
+import { CHART_BEFORE_WEB } from '../../releases/testing/chart-before-web.js';
 
 const target: ReleaseTarget = { clusterId: 'machine-dev', clusterName: 'dev', namespace: 'shop', release: 'shop' };
 const vault = { projectId: 'p1', secret: 'shop-vault', keys: ['POSTGRES_PASSWORD', 'ODOO_ADMIN_PASSWORD'], database: { secret: 'shop-vault', key: 'POSTGRES_PASSWORD' }, adminKey: 'ODOO_ADMIN_PASSWORD' };
@@ -100,16 +101,21 @@ describe('what the Odoo app holds that is not in its repository', () => {
     expect(removed).toEqual(['job shop-restore-a']);
   });
 
-  it('sets the chart from the build: the image repository without its tag, the live slot, each slot\'s tag, the hosts and the sign-in checksum', () => {
+  it('sets the chart from the build: the image repository without its tag, the live slot, each slot\'s tag, whether a preview waits and the sign-in checksum', () => {
     const state = { installed: true, live: 'b' as const, tags: { a: 'one', b: 'two' } };
     const pairs = (sets: string[]): Record<string, string> => Object.fromEntries(sets.filter((_, at) => at % 2 === 1).map((pair) => [pair.slice(0, pair.indexOf('=')), pair.slice(pair.indexOf('=') + 1)] as const));
-    const given = ODOO_RELEASE_ADAPTER.sets({ image: 'reg:5000/shop:two', state, host: 'shop.example', signIn: 'sum-1', previewHost: 'preview.shop.example' });
+    const given = ODOO_RELEASE_ADAPTER.sets({ image: 'reg:5000/shop:two', state, signIn: 'sum-1', preview: true });
     expect(given.filter((_, at) => at % 2 === 0).every((flag) => flag === '--set-string')).toBe(true);
     expect(pairs(given)).toEqual({
-      'image.repository': 'reg:5000/shop', live: 'b', host: 'shop.example', previewHost: 'preview.shop.example', 'signIn.checksum': 'sum-1', 'slots.a.tag': 'one', 'slots.b.tag': 'two',
+      'image.repository': 'reg:5000/shop', live: 'b', preview: 'true', 'signIn.checksum': 'sum-1', 'slots.a.tag': 'one', 'slots.b.tag': 'two',
     });
-    expect(pairs(ODOO_RELEASE_ADAPTER.sets({ image: 'reg/shop:two', state, host: 'shop.example', signIn: 'sum-1' }))['previewHost']).toBe('');
-    expect(() => ODOO_RELEASE_ADAPTER.sets({ image: 'reg/shop', state, host: 'h', signIn: 's' })).toThrow(/no tag/);
+    expect(pairs(ODOO_RELEASE_ADAPTER.sets({ image: 'reg/shop:two', state, signIn: 'sum-1' }))['preview']).toBe('');
+    expect(() => ODOO_RELEASE_ADAPTER.sets({ image: 'reg/shop', state, signIn: 's' })).toThrow(/no tag/);
+  });
+
+  it('releases a chart made before projects named their web Service with Koala\'s own naming in it', () => {
+    const given = ODOO_RELEASE_ADAPTER.chart({ 'deploy/chart/Chart.yaml': 'name: shop\n', 'deploy/chart/templates/ingress.yaml': CHART_BEFORE_WEB });
+    expect(Object.keys(given)).toEqual(['deploy/chart/Chart.yaml', 'deploy/chart/templates/web.yaml']);
   });
 
   it('restores a client\'s database, as the list of release apps says it does', () => {

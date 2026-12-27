@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { clusterOfTarget, marked, releaseHowOf, releaseHowProblem } from './release-run.js';
+import { changesWhatAnswers, clusterOfTarget,marked, releaseHowOf, releaseHowProblem } from './release-run.js';
 import type { OdooRelease } from './odoo-release.js';
 
 describe('how a project is released', () => {
@@ -20,7 +20,7 @@ describe('how a project is released', () => {
 });
 
 describe('marking a release', () => {
-  const release = (id: string, extra: Partial<OdooRelease>): OdooRelease => ({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: `${id}-commit`, image: 'i', state: 'preview', host: 'h', startedAt: id, updatedAt: id, ...extra });
+  const release = (id: string, extra: Partial<OdooRelease>): OdooRelease => ({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: `${id}-commit`, image: 'i', state: 'preview',startedAt: id, updatedAt: id, ...extra });
 
   it('brings a restored release back without the reason it was set aside', () => {
     const changes = marked([release('r1', { state: 'superseded', replacedBy: 'r2', reason: 'replaced' }), release('r2', { state: 'live' })], 'r1', { state: 'live', restoredAt: 'later' }, 'now');
@@ -32,6 +32,13 @@ describe('marking a release', () => {
 
   it('marks nothing for a release it does not know', () => {
     expect(marked([], 'nope', { state: 'live' }, 'now')).toEqual([]);
+  });
+});
+
+describe('a release changing what answers at the project\'s addresses', () => {
+  it('does once its preview is up, it is live, or it ended, and never while it is still being put on or cut over', () => {
+    const states = ['queued', 'preparing', 'preview', 'cutting-over', 'live', 'rolling-back', 'superseded', 'rolled-back', 'discarded', 'failed'] as const;
+    expect(states.filter(changesWhatAnswers)).toEqual(['preview', 'live', 'superseded', 'rolled-back', 'discarded', 'failed']);
   });
 });
 

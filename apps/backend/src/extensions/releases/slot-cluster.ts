@@ -5,7 +5,7 @@ import { ApplicationFailure } from '@temporalio/common';
 import type { ClusterAccess } from '../../infrastructure/index.js';
 import { CHART_DIR, NOTHING_INSTALLED, slotStateFrom, type ReleaseVault, type SlotState } from '../../releases/lib/odoo-release.js';
 import { clusterOfTarget } from '../../releases/lib/release-run.js';
-import type { ReleaseSource, ReleaseTarget, VaultReach } from '../../releases/index.js';
+import type { ChartFiles, ReleaseSource, ReleaseTarget, VaultReach } from '../../releases/index.js';
 import type { SecretSyncInfra } from '../../projects/index.js';
 import { inNamespace, namespacedOn, runClusterJob, type NamespacedCluster } from '../../activities/cluster-jobs.js';
 import { finalWhenCannotRollOut, untilRolledOut } from '../../activities/watched-apply.js';
@@ -33,7 +33,7 @@ export interface SlotCluster {
   state(target: ReleaseTarget): Promise<SlotState>;
   files(source: ReleaseSource): Promise<string[]>;
   file(source: ReleaseSource, path: string): Promise<string | null>;
-  apply(target: ReleaseTarget, source: ReleaseSource, sets: string[]): Promise<void>;
+  apply(target: ReleaseTarget, source: ReleaseSource, sets: string[], chart?: (files: ChartFiles) => ChartFiles): Promise<void>;
   vault(target: ReleaseTarget, vault: ReleaseVault): Promise<void>;
   waitReady(target: ReleaseTarget, workload: string): Promise<void>;
   exec(target: ReleaseTarget, pod: string, command: string[]): Promise<string>;
@@ -44,6 +44,14 @@ export interface SlotCluster {
   running(target: ReleaseTarget, pod: string): Promise<void>;
   pipe(target: ReleaseTarget, pod: string, command: string[], input: NodeJS.ReadableStream): Promise<string>;
   pullAccess(target: ReleaseTarget): Promise<void>;
+}
+
+function acceptedChart(chart: (files: ChartFiles) => ChartFiles, held: ChartFiles): ChartFiles {
+  try {
+    return chart(held);
+  } catch (err) {
+    throw ApplicationFailure.nonRetryable((err as Error).message, 'ChartRefused');
+  }
 }
 
 const POLL_MS = 5_000;
@@ -111,26 +119,31 @@ export function createSlotCluster(deps: { access: SlotClusterAccess; repo: () =>
       return (await deps.repo()).getRawFile(source.owner, source.repo, path, source.commit);
     },
 
-    async apply(target, source, sets) {
+    async apply(target, source, sets, chart) {
       const repo = await deps.repo();
       const paths = (await repo.listPaths(source.owner, source.repo, source.commit)).filter((file) => file.startsWith(`${CHART_DIR}/`));
       if (!paths.includes(`${CHART_DIR}/Chart.yaml`)) throw ApplicationFailure.nonRetryable(`${source.owner}/${source.repo} has no ${CHART_DIR}/Chart.yaml at ${source.commit}`);
-      const entries = paths.map((file) => {
+      const insideChart = (file: string): string => {
         const inside = chartEntry(file);
         if (inside === null) throw ApplicationFailure.nonRetryable(`${source.owner}/${source.repo} at ${source.commit} has "${file}", which leads outside ${CHART_DIR}, so the release is refused`);
-        return { file, inside };
-      });
+        return inside;
+      };
+      paths.forEach(insideChart);
+      const held: ChartFiles = {};
+      for (const file of paths) {
+        const content = await repo.getRawFile(source.owner, source.repo, file, source.commit);
+        if (content !== null) held[file] = content;
+      }
+      const files = chart ? acceptedChart(chart, held) : held;
       await withScratch(`${target.release}-chart`, async (dir) => {
-        const chart = path.join(dir, target.release);
-        for (const { file, inside } of entries) {
-          const content = await repo.getRawFile(source.owner, source.repo, file, source.commit);
-          if (content === null) continue;
-          const local = path.join(chart, inside);
+        const folder = path.join(dir, target.release);
+        for (const [file, content] of Object.entries(files)) {
+          const local = path.join(folder, insideChart(file));
           await fs.mkdir(path.dirname(local), { recursive: true });
           await fs.writeFile(local, content, { flag: 'wx' });
         }
         await prepare(target);
-        await access.helm(releaseCluster(target), ['upgrade', '--install', target.release, chart, '-n', target.namespace, '--create-namespace', ...sets]);
+        await access.helm(releaseCluster(target), ['upgrade', '--install', target.release, folder,'-n', target.namespace, '--create-namespace', ...sets]);
       });
     },
 

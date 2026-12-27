@@ -103,7 +103,6 @@ export class ImmichNativeApp extends Construct {
       namespace: ns,
       serviceName: "immich",
       servicePort: 2283,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

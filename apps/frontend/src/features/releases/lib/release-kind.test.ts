@@ -3,7 +3,7 @@ import { releaseKind } from './release-kind'
 import type { OdooRelease } from '../api/releases'
 
 const release = (id: string, image: string, startedAt: string, extra: Partial<OdooRelease> = {}): OdooRelease =>
-  ({ id, projectId: 'p1', pipelineRunId: id, commit: `${image}-commit`, image, state: 'superseded', host: 'h', startedAt, updatedAt: startedAt, ...extra })
+  ({ id, projectId: 'p1', pipelineRunId: id, commit: `${image}-commit`, image, state: 'superseded', startedAt, updatedAt: startedAt, ...extra })
 
 describe('releaseKind', () => {
   const first = release('r1', 'img:a', '2026-10-01')

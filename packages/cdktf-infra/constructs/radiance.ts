@@ -3,7 +3,7 @@ import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { ConfigMap } from "../.gen/providers/kubernetes/config-map/index.js";
 import { Service } from "../.gen/providers/kubernetes/service/index.js";
 import { AppDeployment } from "../lib/app-deployment.js";
-import { exposeApp } from "../lib/app-ingress.js";
+import { exposeApp } from "../lib/app-web.js";
 import { secretEnv } from "../lib/app-secret.js";
 import { modelFolderOf, workloadNameOf } from "../lib/model-server-pod.js";
 import { defaultServiceType } from "../lib/service-type.js";
@@ -109,6 +109,6 @@ export class RadianceApp extends Construct {
       waitForLoadBalancer: false,
     });
 
-    exposeApp(this, { namespace: ns, serviceName: name, servicePort: RADIANCE_PORT, hostname: `${config.namespace}.apps.local`, path: "/health" });
+    exposeApp(this, { namespace: ns, serviceName: name, servicePort: RADIANCE_PORT, path: "/health" });
   }
 }

@@ -6,8 +6,6 @@ const RELEASE_PLACE = {
   projectId: { type: 'string', description: 'The project being released.' },
   adapter: { type: 'string', description: 'Which app the release adapter knows it as (odoo).' },
   target: { type: 'object', description: 'The cluster, namespace and release name it goes into.' },
-  host: { type: 'string', description: 'The address the live app answers on.' },
-  previewHost: { type: 'string', description: 'The address a preview answers on.' },
 } as const;
 
 const BUILD = { type: 'object', description: 'A build: its release id, image, source commit and vault.' } as const;
@@ -15,19 +13,19 @@ const BUILD = { type: 'object', description: 'A build: its release id, image, so
 const RELEASE_INPUTS = {
   type: 'object',
   properties: { ...RELEASE_PLACE, build: BUILD },
-  required: ['ownerId', 'projectId', 'adapter', 'target', 'host', 'previewHost', 'build'],
+  required: ['ownerId', 'projectId', 'adapter', 'target','build'],
 } as const;
 
 const ROLL_BACK_INPUTS = {
   type: 'object',
   properties: { ...RELEASE_PLACE, from: { type: 'string', description: 'The live release to go back from.' }, to: BUILD },
-  required: ['ownerId', 'projectId', 'adapter', 'target', 'host', 'previewHost', 'from', 'to'],
+  required: ['ownerId', 'projectId', 'adapter', 'target','from', 'to'],
 } as const;
 
 const SIGN_IN_INPUTS = {
   type: 'object',
   properties: { ...RELEASE_PLACE, live: BUILD },
-  required: ['ownerId', 'projectId', 'adapter', 'target', 'host', 'previewHost', 'live'],
+  required: ['ownerId', 'projectId', 'adapter', 'target','live'],
 } as const;
 
 export const RELEASE_PERSONAS: PersonaRecord[] = [
