@@ -1,61 +1,79 @@
-import { CliClient } from '@koala/engine-core/cli-client';
-import { ignore } from '@koala/engine-core/failures';
-import { configFromTokens, loadCliConfig, saveCliConfig, type CliConfig } from './cli-config.js';
+import { actedOn, koalaLine, type ReachedKoala } from './koalas.js';
+import type { Answer } from './run.js';
+import { clientOf, fromKoala, type CliIo } from './signed-in.js';
 
-// The CLI talks to a Koala. It keeps the sign-in with root fresh (taking a new root
-// token when the one it holds runs out), trades the person's id token for a fresh
-// five-minute token to the named Koala, and asks that Koala who it is there. Reaching
-// a Koala from the terminal is the whole of it: root admitted the person, and the Koala
-// takes the token the way it takes any of the person's own.
-
-export interface KoalaStatus {
-  koalaId: string;
-  address: string;
-  person: string;
-  claims: string[];
+interface App {
+  id: string;
+  name: string;
+  appType?: string;
+  status: string;
+  failure?: string;
+  healthReason?: string;
+  url?: string;
+  localExposureUrl?: string;
+  publicExposureUrl?: string;
 }
 
-const text = (value: unknown): string | undefined => (typeof value === 'string' && value ? value : undefined);
+interface Model {
+  id: string;
+  name: string;
+  model: string;
+  chatProblem?: string;
+}
 
-// The id token's own expiry, in seconds since the epoch. It is the token the CLI trades
-// for a Koala token, so it has to be fresh even when the access token still holds.
-const idTokenExpiry = (idToken: string): number | undefined => {
-  const payload = idToken.split('.')[1];
-  if (!payload) return undefined;
-  let claims: Record<string, unknown> = {};
-  try {
-    claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>;
-  } catch (err) {
-    ignore('an id token that will not decode is treated as stale, so the sign-in is refreshed')(err);
-  }
-  return typeof claims.exp === 'number' ? claims.exp : undefined;
+type Asks = <T>(route: string) => Promise<T>;
+
+async function koalaAsked(io: CliIo, address: string | undefined): Promise<{ koala: ReachedKoala; ask: Asks }> {
+  const { config, koala } = await actedOn(io, address);
+  const token = await clientOf(io, config.rootUrl).koalaToken(config.accessToken, koala.id);
+  return { koala, ask: (route) => fromKoala(io, koala.address, token, route) };
+}
+
+const appsOf = async (ask: Asks): Promise<App[]> => ask<App[]>('/deployments');
+const opensAt = (app: App): string | undefined => app.publicExposureUrl ?? app.localExposureUrl ?? app.url;
+
+const appLine = (app: App): string => {
+  const why = app.failure ?? app.healthReason;
+  const address = opensAt(app);
+  return `${app.name}  ${app.appType ?? 'an app'}  ${app.status}${why ? `: ${why}` : ''}${address ? `  ${address}` : ''}`;
 };
 
-// Keep the root sign-in fresh: if the access token or the id token is close to running
-// out, take a new one with the refresh token, keeping the Koala the CLI is pointed at.
-async function fresh(config: CliConfig): Promise<CliConfig> {
-  const idExpiry = (idTokenExpiry(config.idToken) ?? 0) * 1000;
-  if (config.expiresAtMs - 60_000 > Date.now() && idExpiry - 60_000 > Date.now()) return config;
-  const tokens = await new CliClient({ rootUrl: config.rootUrl }).refresh(config.refreshToken);
-  const renewed = configFromTokens(config.rootUrl, tokens, { koalaId: config.koalaId, koala: config.koala });
-  await saveCliConfig(renewed);
-  return renewed;
+export async function apps(io: CliIo, address?: string | undefined): Promise<Answer> {
+  const held = await appsOf((await koalaAsked(io, address)).ask);
+  return {
+    record: held.map((app) => ({ id: app.id, name: app.name, app: app.appType, status: app.status, failure: app.failure ?? app.healthReason, address: opensAt(app) })),
+    lines: held.length ? held.map(appLine) : ['No apps are deployed there.'],
+  };
 }
 
-export async function status(opts: { koalaId: string; address: string }, env: NodeJS.ProcessEnv = process.env): Promise<KoalaStatus> {
-  const config = await fresh(await loadCliConfig(env) ?? (() => { throw new Error('you are not signed in; run koala login'); })());
-  const client = new CliClient({ rootUrl: config.rootUrl });
-  const { accessToken } = await client.koalaToken(config.idToken, opts.koalaId);
-  const address = opts.address.replace(/\/+$/, '');
-  const answer = await fetch(`${address}/api/auth/me`, { headers: { authorization: `Bearer ${accessToken}` } });
-  let body: Record<string, unknown> = {};
-  try {
-    body = (await answer.json()) as Record<string, unknown>;
-  } catch (err) {
-    ignore('a refusal may come with no body this can parse; the status still names it')(err);
-  }
-  if (!answer.ok) throw new Error(`the Koala at ${address} refused the CLI (${answer.status}): ${text(body.error) ?? 'no reason given'}`);
-  const person = text(body.email) ?? text(body.id) ?? 'a person';
-  const claims = Array.isArray(body.claims) ? (body.claims as Array<Record<string, unknown>>).map((claim) => text(claim.role) ?? JSON.stringify(claim)) : [];
-  return { koalaId: opts.koalaId, address, person, claims };
+const modelsOf = async (ask: Asks): Promise<{ held: Model[]; byDefault: string | null }> => {
+  const [held, { defaultModelId }] = await Promise.all([ask<Model[]>('/models'), ask<{ defaultModelId: string | null }>('/models/default')]);
+  return { held, byDefault: defaultModelId };
+};
+
+export async function models(io: CliIo, address?: string | undefined): Promise<Answer> {
+  const { held, byDefault } = await modelsOf((await koalaAsked(io, address)).ask);
+  return {
+    record: held.map(({ id, name, model, chatProblem }) => ({ id, name, model, byDefault: id === byDefault, chatProblem })),
+    lines: held.length ? held.map(({ id, name, model, chatProblem }) => `${id === byDefault ? '*' : ' '} ${name}  ${model}${chatProblem ? `  cannot chat: ${chatProblem}` : ''}`) : ['It has no models yet.'],
+  };
+}
+
+const counted = (held: readonly App[]): string => {
+  const by = Map.groupBy(held, (app) => app.status);
+  return held.length ? ` (${[...by].map(([status, some]) => `${some.length} ${status}`).join(', ')})` : '';
+};
+
+export async function status(io: CliIo, address?: string | undefined): Promise<Answer> {
+  const { koala, ask } = await koalaAsked(io, address);
+  const person = await ask<{ id: string; email: string }>('/auth/me');
+  const lines = [koalaLine(koala), `signed in there as ${person.email}`];
+  const who = { id: person.id, email: person.email };
+  if (!koala.yours) return { record: { koala, person: who }, lines };
+  const [held, { held: known, byDefault }] = await Promise.all([appsOf(ask), modelsOf(ask)]);
+  const preferred = known.find((model) => model.id === byDefault);
+  return {
+    record: { koala, person: who, apps: held.length, models: known.length, defaultModel: preferred?.id },
+    lines: [...lines, `apps: ${held.length}${counted(held)}`, `models: ${known.length}${preferred ? `, ${preferred.name} by default` : ', none by default'}`],
+  };
 }

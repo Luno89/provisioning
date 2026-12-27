@@ -1,18 +1,22 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { rmSync } from 'node:fs';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import express from 'express';
 import http from 'http';
 import type { AddressInfo } from 'net';
+import { run } from '@koala/cli/run';
+import { loadCliConfig, saveCliConfig } from '@koala/cli/cli-config';
+import { scratchFolder } from '@koala/engine-core/files';
+import { oneAtATime } from '@koala/engine-core/one-at-a-time';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
+import { sessionView, type Principal } from '../../platform/lib/permissions.js';
 import { InstanceReach } from './InstanceReach.js';
 import { instancesRouter } from '../routes/instances.js';
 import { rootTokenOf } from '../wiring/sign-in.js';
 import { InstanceWatchSetting } from './InstanceWatchSetting.js';
 import { InstanceUpdates } from './InstanceUpdates.js';
-import { appSignInThroughRoot, cookieOf, machinesThroughRoot, remember, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
-import { CliClient } from '@koala/engine-core/cli-client';
-import { login } from '@koala/cli/login';
-import { claimsFor, runResourceOf } from '../lib/oidc.js';
-import { decodeJwt } from 'jose';
+import { appSignInThroughRoot, joinedProject, machinesThroughRoot, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
+import { allowedOnTheDevicePage, browserOf, rootServesTheCli, theCliThroughRoot, visit } from '../testing/cli-through-root.js';
 
 const freshInstanceDb = await emptiedEachTime();
 const freshRootDb = await emptiedEachTime();
@@ -78,138 +82,119 @@ describe('what an instance asks root for with what root signed', () => {
 
 });
 
-describe('the Koala CLI as a public client of root', () => {
-  it('signs a person in through a loopback redirect with PKCE, and the tokens are theirs', async () => {
-    const { rootJar } = await world.signInAs('u1');
-    const client = new CliClient({ rootUrl: world.root.url });
-    const loopback = await serve();
-    // The loopback redirect uri is the server's origin, with no trailing path: root
-    // matches it to the registered http://127.0.0.1 by host once the port is dropped.
-    const redirectUri = loopback.url;
-    const session = await client.startLoopback(redirectUri);
-    // The browser: follow the authorize url with the person's root session until the
-    // redirect reaches the loopback server the CLI bound.
-    let next = new URL(session.authorizeUrl);
-    while (next.origin !== new URL(redirectUri).origin) {
-      const answer = await fetch(next, { redirect: 'manual', headers: { cookie: cookieOf(rootJar) } });
-      remember(rootJar, answer);
-      const location = answer.headers.get('location');
-      if (!location) throw new Error(`root answered ${answer.status} with no way on: ${await answer.text()}`);
-      next = new URL(location, next);
-    }
-    const code = next.searchParams.get('code');
-    expect(next.searchParams.get('state')).toBe(session.state);
-    expect(code).toBeTruthy();
-    const tokens = await client.exchangeCode(code as string, session);
-    expect(tokens.accessToken).toBeTruthy();
-    expect(tokens.idToken).toBeTruthy();
-    expect(tokens.refreshToken).toBeTruthy();
-    const claims = decodeJwt(tokens.idToken) as Record<string, unknown>;
-    expect(claims.sub).toBe('u1');
-    expect(claims.email).toBe('u1@example.com');
-    // The refresh token keeps the CLI signed in without the person again.
-    const renewed = await client.refresh(tokens.refreshToken);
-    expect(renewed.accessToken).toBeTruthy();
-    expect(renewed.idToken).toBeTruthy();
-    await new Promise((resolve) => loopback.server.close(resolve));
-  });
+theCliThroughRoot(world);
 
-  it('offers a device sign-in to a machine with no browser: a code, a page, and a grant root will honour', async () => {
-    await world.signInAs('u1');
-    const client = new CliClient({ rootUrl: world.root.url });
-    const request = await client.startDevice();
-    // Root handed the CLI a code to poll and a code for the person to type.
-    expect(request.deviceCode).toBeTruthy();
-    expect(request.userCode).toMatch(/^[A-Z0-9]+-[A-Z0-9]+$/);
-    expect(request.expiresIn).toBeGreaterThan(0);
-    expect(request.interval).toBeGreaterThan(0);
-    // The page the person opens lives on root, and names the code for them.
-    const page = new URL(request.verificationUriComplete ?? request.verificationUri);
-    expect(page.origin).toBe(new URL(world.root.url).origin);
-    expect(page.pathname).toContain('/oidc/device');
-    const offered = new URL(request.verificationUriComplete ?? request.verificationUri);
-    expect(offered.searchParams.get('user_code')).toBe(request.userCode);
-    // Polling before the person confirms is a clean "not yet", not an error.
-    await expect(client.pollDevice(request.deviceCode, { deadlineMs: Date.now() + 1_000, intervalMs: 100 }))
-      .rejects.toMatchObject({ name: 'CliClientError' });
-  });
+describe('the koala command against a real root and a real Koala', () => {
+  let folder: string;
+  let said: string[];
+  let warned: string[];
+  beforeEach(() => { [folder, said, warned] = [path.join(scratchFolder('koala-cli'), 'koala'), [], []]; });
+  afterEach(() => { rmSync(path.dirname(folder), { recursive: true, force: true }); });
 
-  it('lets the login command sign a person in: it opens the browser, the loopback catches the code, and the tokens belong to the person', async () => {
-    const { rootJar } = await world.signInAs('u1');
-    // The browser the login command opens: follow root's redirects with the
-    // person's session until the redirect carries the code to the loopback the CLI
-    // bound, then load it so the CLI's server catches the code.
-    const openBrowser = async (url: string): Promise<void> => {
-      let next = new URL(url);
-      while (!next.searchParams.has('code')) {
-        const answer = await fetch(next, { redirect: 'manual', headers: { cookie: cookieOf(rootJar) } });
-        remember(rootJar, answer);
-        const location = answer.headers.get('location');
-        if (!location) return;
-        next = new URL(location, next);
-      }
-      await fetch(next, { redirect: 'manual' });
-    };
-    const tokens = await login({ rootUrl: world.root.url, openBrowser });
-    expect(tokens.accessToken).toBeTruthy();
-    expect(tokens.refreshToken).toBeTruthy();
-    const claims = decodeJwt(tokens.idToken) as Record<string, unknown>;
-    expect(claims.sub).toBe('u1');
-    expect(claims.email).toBe('u1@example.com');
-  });
-});
-
-describe('the Koala token the CLI takes from root for the person it acts for', () => {
-  // Sign the CLI in as the person and hand back its root tokens; the id token is
-  // what the CLI trades for a five-minute token to one of the person's Koalas.
-  const cliTokensAs = async (person: string) => {
-    const { rootJar } = await world.signInAs(person);
-    const openBrowser = async (page: string): Promise<void> => {
-      let next = new URL(page);
-      while (!next.searchParams.has('code')) {
-        const answer = await fetch(next, { redirect: 'manual', headers: { cookie: cookieOf(rootJar) } });
-        remember(rootJar, answer);
-        const location = answer.headers.get('location');
-        if (!location) return;
-        next = new URL(location, next);
-      }
-      await fetch(next, { redirect: 'manual' });
-    };
-    return login({ rootUrl: world.root.url, openBrowser });
+  const pollsQuickly: typeof fetch = async (input, init) => {
+    const answer = await fetch(input, init);
+    return String(input).endsWith('/device/auth') ? Response.json({ ...await answer.json() as object, interval: 0.02 }) : answer;
   };
-  const asBearer = (token: string) => fetch(`${world.instance.url}/api/whoami`, { headers: { authorization: `Bearer ${token}` } });
-  const joined = async (person: string, project: string) => {
-    await world.rootDb.accounts.saveInvite({ id: `i-${person}-${project}`, codeHash: `h-${person}-${project}`, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: `${person}@example.com`, project: { instanceId: 'inst-u1', projectId: project, name: project, role: 'collaborator' } });
-    expect(await world.rootDb.accounts.joinByInvite(`h-${person}-${project}`, person, '2026-12-18T01:00:00.000Z')).toBe(true);
+  const koala = (argv: string[], over: { openBrowser?: (url: string) => Promise<void>; say?: (line: string) => void } = {}): Promise<number> => run(argv, {
+    folder, reach: pollsQuickly, alone: oneAtATime, now: () => Date.now(),
+    say: over.say ?? ((line) => said.push(line)), warn: (line) => warned.push(line),
+    openBrowser: over.openBrowser ?? (async () => { throw new Error('there is no browser here'); }),
+  });
+  const browserOpens = (person: string) => async (url: string): Promise<void> => {
+    const back = await visit(await browserOf(world, person), url);
+    void fetch(back.url).then((answer) => answer.text()).then((shown) => said.push(`browser: ${shown}`));
+  };
+  const allowing = (person: string) => {
+    let allowed: Promise<unknown> = Promise.resolve();
+    return {
+      say: (line: string): void => {
+        said.push(line);
+        const page = /open (http\S+user_code=\S+)/.exec(line)?.[1];
+        if (page) allowed = browserOf(world, person).then((jar) => allowedOnTheDevicePage(jar, page));
+      },
+      done: () => allowed,
+    };
+  };
+  const signedInAs = async (person: string): Promise<void> => {
+    expect(await koala(['login', '--root', world.root.url], { openBrowser: browserOpens(person) })).toBe(0);
+    said = [];
   };
 
-  it('lets the owner take a five-minute token to their own Koala and talk to it as themselves', async () => {
-    await world.signIn.register();
-    const tokens = await cliTokensAs('u1');
-    const { accessToken } = await new CliClient({ rootUrl: world.root.url }).koalaToken(tokens.idToken, 'inst-u1');
-    const payload = decodeJwt(accessToken) as Record<string, unknown>;
-    expect(payload.sub).toBe('u1');
-    expect(payload.aud).toContain(runResourceOf('inst-u1'));
-    expect(String(payload.scope).split(/\s+/)).toContain('koala:cli');
-    const me = await asBearer(accessToken);
-    expect(me.status).toBe(200);
-    expect(await me.json()).toMatchObject({ id: 'u1', claims: claimsFor({ id: 'u1' }, { kind: 'instance', owner: 'u1' }) });
+  it('signs a person in through their browser, and both the browser and the terminal say who', async () => {
+    rootServesTheCli(world);
+    expect([await koala(['login', '--root', `${world.root.url}/`], { openBrowser: browserOpens('u1') }), warned]).toEqual([0, []]);
+    expect(said).toContain(`Signed in to ${world.root.url} as u1@example.com.`);
+    await expect.poll(() => said).toContain('browser: You are signed in as u1@example.com. You can close this tab and go back to your terminal.');
+    said = [];
+    expect(await koala(['whoami'])).toBe(0);
+    expect(said).toEqual([`u1@example.com, signed in at ${world.root.url}`, `* ${world.instance.url}  yours`]);
   });
 
-  it('lets a collaborator take a token to a Koala shared with them, with their own claims and none of the owner\'s', async () => {
-    await world.signIn.register();
-    await joined('u2', 'p1');
-    const tokens = await cliTokensAs('u2');
-    const { accessToken } = await new CliClient({ rootUrl: world.root.url }).koalaToken(tokens.idToken, 'inst-u1');
-    const me = await asBearer(accessToken);
-    expect(me.status).toBe(200);
-    expect(await me.json()).toMatchObject({ id: 'u2', claims: claimsFor({ id: 'u2' }, { kind: 'instance', owner: 'u1' }, { projects: [{ project: 'p1' }], apps: [] }) });
+  it.each([['when asked to', ['--device']], ['when no browser opens', []]])('signs a person in with a code on another device, %s', async (_when, flags) => {
+    const person = allowing('u1');
+    expect(await koala(['login', '--root', world.root.url, ...flags], { say: person.say })).toBe(0);
+    await person.done();
+    expect(said.at(-1)).toBe(`Signed in to ${world.root.url} as u1@example.com.`);
+    expect(warned).toEqual(flags.length ? [] : ['No browser opened here (there is no browser here), so sign in with a code instead.']);
   });
 
-  it('refuses a Koala nobody shared, saying whose it is, and issues no token to it', async () => {
+  it('acts on a Koala shared with the person as themselves, and stops at once when they are taken off it', async () => {
+    rootServesTheCli(world);
+    world.instance.app.get('/api/auth/me', (req, res) => {
+      const signed = req as unknown as { user: { id: string; email: string }; principal: Principal };
+      res.json(sessionView(signed.user, signed.principal, { holdsAccounts: false, instanceOwnerId: 'u1' }));
+    });
     await world.signIn.register();
-    const tokens = await cliTokensAs('u2');
-    await expect(new CliClient({ rootUrl: world.root.url }).koalaToken(tokens.idToken, 'inst-u1'))
-      .rejects.toThrow(/is not shared with the person the CLI acts for/);
+    await joinedProject(world, 'u2', 'p1');
+    await signedInAs('u2');
+    expect(await koala(['use', world.instance.url])).toBe(0);
+    expect(await koala(['status'])).toBe(0);
+    expect(said.slice(-2)).toEqual([`${world.instance.url}  shared by u1@example.com: p1`, 'signed in there as u2@example.com']);
+    const [share] = await world.rootDb.accounts.shares({ personId: 'u2' });
+    await world.rootDb.accounts.removeShare(share!);
+    expect(await koala(['status'])).toBe(1);
+    expect(warned).toEqual(['the Koala you chose is no longer yours or shared with you; choose another with koala use']);
+  });
+
+  it('renews a sign-in once for two commands at once, and both go on', async () => {
+    rootServesTheCli(world);
+    await signedInAs('u1');
+    await saveCliConfig(folder, { ...(await loadCliConfig(folder))!, expiresAtMs: 0 });
+    expect(await Promise.all([koala(['use']), koala(['use']), koala(['use'])])).toEqual([0, 0, 0]);
+    await saveCliConfig(folder, { ...(await loadCliConfig(folder))!, expiresAtMs: 0 });
+    expect(await koala(['use'])).toBe(0);
+  });
+
+  it('signs out at root, and says so truthfully when root cannot be reached, so it can be tried again', async () => {
+    rootServesTheCli(world);
+    await signedInAs('u1');
+    const held = (await loadCliConfig(folder))!;
+    await world.goDown(world.root);
+    expect(await koala(['logout'])).toBe(1);
+    expect(warned.join()).toContain('you are still signed in');
+    await world.comeBack(world.root);
+    expect(await koala(['logout'])).toBe(0);
+    expect(said).toEqual([`Signed out u1@example.com: ${world.root.url} has ended this sign-in.`]);
+    await saveCliConfig(folder, held);
+    warned = [];
+    expect(await koala(['whoami'])).toBe(1);
+    expect(warned.join()).toContain('this sign-in of the CLI has ended at root; run koala login again');
+  });
+
+  it('ends the sign-in it replaces when a person signs in again', async () => {
+    await signedInAs('u1');
+    const before = (await loadCliConfig(folder))!;
+    await signedInAs('u2');
+    expect((await world.rootDb.instances.oidcGrantsOf('u1')).filter((grant) => grant.clientId === 'koala-cli')).toEqual([]);
+    expect(before.person.id).toBe('u1');
+    expect((await loadCliConfig(folder))?.person.id).toBe('u2');
+  });
+
+  it('is signed out by signing out everywhere in the browser, and says so at its next command', async () => {
+    rootServesTheCli(world);
+    await signedInAs('u1');
+    await world.provider.revoke({ personId: 'u1', at: world.revokedAt(), because: 'signed-out-everywhere' });
+    expect(await koala(['use'])).toBe(1);
+    expect(warned.join()).toContain('has ended at root; run koala login again');
   });
 });

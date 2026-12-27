@@ -2,7 +2,7 @@ import { Router, type Request } from 'express';
 import { asyncRoute, type OpenRoute, type UserMetadata } from '../../platform/index.js';
 import type { People } from '../services/People.js';
 
-export type KoalaStanding = { open: true } | { open: false; offlineSince?: string | undefined };
+export type KoalaStanding = ({ open: true } | { open: false; offlineSince?: string | undefined }) & { koalaAddress?: string | undefined };
 
 export interface PeopleRouterDeps {
   people: Pick<People, 'invitation' | 'join' | 'sharedWith' | 'leave'>;

@@ -8,8 +8,9 @@ import { serveInProcess } from '../testing/serve-in-process.js';
 import { InstanceReach, type ReachFetchers } from './InstanceReach.js';
 import { RootClient } from './RootClient.js';
 import { appSignInThroughRoot, appTokensThroughRoot, machinesThroughRoot, rootSignInWorld, signingInThroughRoot, sessionsThroughRoot,logoutKeptFromAPrivateAddress, having, sessionIdOf, signedByRoot, type Served } from '../testing/root-sign-in-behaviour.js';
+import { theCliThroughRoot } from '../testing/cli-through-root.js';
 
-const containing = (text: string): unknown => expect.stringContaining(text);
+const containing =(text: string): unknown => expect.stringContaining(text);
 const anyText = (): unknown => expect.any(String);
 
 interface Answering extends Served { up: boolean }
@@ -80,6 +81,8 @@ describe('an app\'s API tokens checked at the instance', () => {
 describe('signing in to an app through root, by who it is shared with', () => {
   appSignInThroughRoot(world);
 });
+
+theCliThroughRoot(world);
 
 describe('what an instance does when the sign-in does not go through', () => {
   it('refuses a return from root that did not start in this browser', async () => {

@@ -7,10 +7,8 @@
   "bin": { "koala": "./dist/koala.mjs" },
   "files": ["dist/koala.mjs"],
   "exports": {
-    "./login": { "types": "./src/login.ts", "default": "./src/login.ts" },
-    "./cli-config": { "types": "./src/cli-config.ts", "default": "./src/cli-config.ts" },
-    "./logout": { "types": "./src/logout.ts", "default": "./src/logout.ts" },
-    "./whoami": { "types": "./src/whoami.ts", "default": "./src/whoami.ts" }
+    "./run": { "types": "./src/run.ts", "default": "./src/run.ts" },
+    "./cli-config": { "types": "./src/cli-config.ts", "default": "./src/cli-config.ts" }
   },
   "scripts": {
     "start": "tsx src/index.ts",

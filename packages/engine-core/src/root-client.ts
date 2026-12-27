@@ -8,7 +8,13 @@ export const rootIssuerOf = (rootUrl: string): string => `${rootUrl.replace(/\/+
 export const CLIENT_SIGNING_ALG = 'Ed25519';
 export const MACHINE_SCOPE = 'koala:machine';
 export const METRICS_SCOPE = 'koala:metrics';
-export const rootTokenUrlOf = (rootUrl: string): string => `${rootIssuerOf(rootUrl)}/token`;
+export const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
+export const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
+export const koalaResourceOf = (koalaId: string): string => `urn:koala:instance:${koalaId}`;
+export const CLI_CLIENT_ID = 'koala-cli';
+export const CLI_REDIRECT_HOST = 'http://127.0.0.1';
+export const CLI_REDIRECT_PATH = '/signed-in';
+export const rootTokenUrlOf =(rootUrl: string): string => `${rootIssuerOf(rootUrl)}/token`;
 
 const METRICS_CLIENT_PREFIX = 'metrics.';
 export const metricsClientIdOf = (deviceId: string): string => `${METRICS_CLIENT_PREFIX}${deviceId}`;
@@ -121,7 +127,7 @@ export const withAnswerUnlimited = (doFetch: typeof fetch = fetchNow) => ({ [cli
 
 const hostOf = (input: Parameters<typeof fetch>[0]): string => new URL(input instanceof Request ? input.url : input).hostname;
 
-const rootNameStillComing = (doFetch: typeof fetch): typeof fetch => async (input, init) => {
+export const rootNameStillComing = (doFetch: typeof fetch): typeof fetch => async (input, init) => {
   try {
     return await doFetch(input, init);
   } catch (err) {

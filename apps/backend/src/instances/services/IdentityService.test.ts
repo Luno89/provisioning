@@ -39,9 +39,9 @@ describe('what root and an instance say about each other', () => {
     await db.accounts.joinByInvite('h2', 'bo', '2026-12-18T00:00:00.000Z');
     const landing = await identity.goUrl({ id: 'bo', email: 'bo@example.com' }, 'a/b?c#d e%f');
     expect(landing && 'url' in landing ? new URL(landing.url).searchParams.get('next') : landing).toBe('/projects/project/a%2Fb%3Fc%23d%20e%25f');
-    expect(await identity.standingOf('inst-ann')).toEqual({ open: true });
+    expect(await identity.standingOf('inst-ann')).toEqual({ open: true, koalaAddress: 'https://ann.example.com' });
     await db.instances.saveReach({ id: 'inst-ann', ownerId: 'ann' }, { reachable: false, unreachableSince: '2026-12-18T09:00:00.000Z' });
-    expect(await identity.standingOf('inst-ann')).toEqual({ open: false, offlineSince: '2026-12-18T09:00:00.000Z' });
+    expect(await identity.standingOf('inst-ann')).toEqual({ open: false, koalaAddress: 'https://ann.example.com', offlineSince: '2026-12-18T09:00:00.000Z' });
     expect(await identity.standingOf('inst-gone')).toEqual({ open: false });
   });
 

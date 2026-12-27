@@ -124,7 +124,7 @@ export type { BrowserPerson, Freshened, HeldConfirmation, PersonThroughRoot, Ses
 export { principalOfSocket, renewPrincipalOfSocket, signSocketsIn, type SignedInSockets } from './middleware/socket-sign-in.js';
 export type { SocketSignInDeps } from './middleware/socket-sign-in.js';
 export { inFlightLimit } from './middleware/in-flight.js';
-export { projectsOnly, type Reachable } from './middleware/projects-only.js';
+export { projectsOnly, reaches, type Reachable } from './middleware/projects-only.js';
 export { temporalKeysRouter } from './routes/temporal-keys.js';
 export { readinessRouter } from './routes/readiness.js';
 export { minioHealthUrl, type MinioPlace } from './lib/dependencies.js';

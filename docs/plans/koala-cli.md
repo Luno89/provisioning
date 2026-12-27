@@ -1,6 +1,7 @@
 # The Koala CLI: one download, the person's Koala in the terminal
 
-A plan for the owner's sign-off before code (CLAUDE.md rule 6). Nothing below is built. The register's entry is `koala-cli`
+A plan for the owner's sign-off before code (CLAUDE.md rule 6). What is built, and where it departs from the design below, is
+under "Built so far"; the rest is not built. The register's entry is `koala-cli`
 in `tests/alignment/decisions.ts`, holding the owner's words of 2026-12-23: "Lets plan out a cli for this project, I would like
 users to be able to down load a cli and be able to use their koala".
 
@@ -312,6 +313,28 @@ so it declares it and runs after the suite that provisions the shared model (CLA
   release (section 7).
 - Tests: the pipeline's own checks for the new artifacts; live, `release-live` proves a CLI from a published release signs in to
   a root from that release and completes `cli-live`'s core against it.
+
+## Built so far (2026-12-27)
+
+Steps 1 to 3 are built in part, and none is done: `cli-live` is not written and nothing here has run on the dev stack.
+
+- **Step 1**: `koala login` in a browser and with a code, `logout`, `whoami`. Left: `cli-live`.
+- **Step 2**: root answers the CLI's token, `koala use`, `koala machines`. Left: each machine's GPUs, cores and memory, which the
+  machine reports to its Koala and root does not hold; `cli-live`.
+- **Step 3**: the Koala token, the instance's bearer, `status`, `apps list`, `models list`. Left: sockets (`sessionOf` and
+  `SessionSockets` for a CLI), which no command before step 6 opens; the machines and the CLI's version beside the latest release
+  in `koala status`; `cli-live`.
+
+Where it departs from the design above, for the owner to accept or turn down:
+
+- The flag is `koala login --device`, where section 2 says `--headless`.
+- The CLI asks root for a Koala token with its access token, which ends with its sign-in; an id token outlived a sign-out.
+- A Koala that is not shared and one that does not exist get one answer, where section 1 says whose Koala it is: whose it is was
+  told to anyone who tried its id.
+- Someone who holds only an app's share gets no Koala token, as their browser opens the app and never the Koala.
+- At root the CLI reaches only the routes its commands read, and never as the operator, where section 1 adds no guard.
+- The settings file keeps no Koala token and no Koala address: the token is asked for each command and the address comes from root.
+- `koala logout` with root unreachable keeps the sign-in and says so, so it can be run again.
 
 ## Leftovers to remove (named; removed in the step that replaces them)
 

@@ -5,6 +5,7 @@ describe('which public paths are rate limited', () => {
   it('limits sign-in, joining and share links, and nothing signed-in', () => {
     expect(ruleFor('/interaction/uid-1/login')?.name).toBe('sign-in');
     expect(ruleFor('/auth/handoff')?.name).toBe('sign-in');
+    expect(ruleFor('/device')?.name).toBe('sign-in');
     expect(ruleFor('/machines/join')?.name).toBe('joining');
     expect(ruleFor('/machines/join-progress')?.name).toBe('joining');
     expect(ruleFor('/share/tok')?.name).toBe('share-links');

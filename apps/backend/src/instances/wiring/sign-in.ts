@@ -92,14 +92,10 @@ export function rootSignInFor(deps: { role: RoleConfig; client: InstanceClient |
 export function runBearersFor(signIn: RootSignIn | undefined, db: Database, claims: ClaimSettings): ((token: string) => Promise<BearerSignIn>) | undefined {
   if (!signIn) return undefined;
   const runs = new RunBearers({ tokens: signIn, grantOfRun: (runId) => db.engine.getRunGrantOfRun(runId), accounts: db.accounts, claims });
-  const cli = new CliBearers({ tokens: signIn, accounts: db.accounts, revocations: new EdgeRevocations(db) });
+  const cli = new CliBearers({ tokens: signIn, accounts: db.accounts, revocations: new EdgeRevocations(db), ownerId: claims.instanceOwnerId });
   return (token) => (cliToken(token) ? cli.signIn(token) : runs.signIn(token));
 }
 
-// The bearer hook dispatches on the token itself: a Koala token the CLI took from
-// root carries the koala:cli scope, and everything else goes to the run bearers as
-// before. Reading the scope here is routing, not verification — each branch checks
-// the token against root's keys, its audience and the time for itself.
 const cliToken = (token: string): boolean => {
   let scope: unknown;
   try {

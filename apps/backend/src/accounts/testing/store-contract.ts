@@ -114,6 +114,17 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>, fromBe
       expect((await store.getUsers()).map((user) => user.id)).toEqual(['bob']);
     });
 
+    it('keeps someone root signed in here by who root says they are, changing nothing else that was written about them meanwhile', async () => {
+      const store = await make();
+      const at = '2026-12-27T00:00:00.000Z';
+      await store.savePersonFromRoot({ id: 'alice', email: 'alice@example.com' }, at);
+      expect(await store.getUserById('alice')).toEqual({ id: 'alice', email: 'alice@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: at });
+      const removal = { startedAt: '2026-12-27T01:00:00.000Z', requestedBy: 'alice' };
+      await store.saveUser({ ...person('alice'), defaultModelId: 'm1', removal });
+      await store.savePersonFromRoot({ id: 'alice', email: 'new@example.com' }, at);
+      expect(await store.getUserById('alice')).toEqual({ ...person('alice', 'new@example.com'), defaultModelId: 'm1', removal });
+    });
+
     it('hands back a copy, so changing what it read changes nothing stored', async () => {
       const store = await make();
       const alice = { ...person('alice'), signInLinks: [{ issuer: 'https://one.example', subject: 'a-1' }] };

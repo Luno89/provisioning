@@ -8,9 +8,9 @@ import { checkoutSourceOf } from './checkout-source.js';
 import { kidOf, type IdentityKeyPair } from './identity-token.js';
 import { routeUnproven, type InstanceRecord } from './instances.js';
 import { installUnfinished } from './koala-installs.js';
-import { clientPrivateJwkOf, clientPublicJwkOf, machineRegistration, METRICS_SCOPE, metricsClientIdOf, OIDC_PATH, type ClientPublicJwk } from '@koala/engine-core/root-client';
+import { ACCESS_TOKEN_TYPE, CLI_CLIENT_ID, CLI_REDIRECT_HOST, CLI_REDIRECT_PATH, clientPrivateJwkOf, clientPublicJwkOf, koalaResourceOf, machineRegistration, METRICS_SCOPE, metricsClientIdOf, OIDC_PATH, TOKEN_EXCHANGE, type ClientPublicJwk } from '@koala/engine-core/root-client';
 
-export { OIDC_PATH };
+export { ACCESS_TOKEN_TYPE, OIDC_PATH, TOKEN_EXCHANGE };
 export const INTERACTION_PATH = `${OIDC_PATH}/interaction`;
 export const START_PATH = '/api/auth/oidc/start';
 export const SIGN_IN_PATH = '/api/auth/sign-in';
@@ -32,19 +32,18 @@ export const RSA_SIGNING_ALG = 'RS256';
 export const LOGOUT_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
 export const LOGOUT_TYP = 'logout+jwt';
 export const LOGOUT_TOKEN_SECONDS = 120;
-export const TOKEN_EXCHANGE = 'urn:ietf:params:oauth:grant-type:token-exchange';
 export const DEVICE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 export const OWNER_TOKEN_TYPE = 'urn:koala:params:oauth:token-type:owner';
-export const ACCESS_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:access_token';
 export const RUN_SCOPE = 'koala:run';
 export const RUN_TOKEN_SECONDS = 5 * 60;
 export const MACHINE_TOKEN_SECONDS = 5 * 60;
 export const CLI_TOKEN_SCOPE = 'koala:cli';
 export const CLI_TOKEN_SECONDS = 5 * 60;
-export const ID_TOKEN_TYPE = 'urn:ietf:params:oauth:token-type:id_token';
+export const DEVICE_CODE_SECONDS = 24 * 60 * 60;
+export const CLI_SIGN_IN_ENDED = 'this sign-in of the CLI has ended at root; run koala login again';
 export const ACCESS_JWT_TYP = 'at+jwt';
 export const REGISTRATION_POLICY = 'koala-instance';
-export const runResourceOf = (clientId: string): string => `urn:koala:instance:${clientId}`;
+export const runResourceOf = koalaResourceOf;
 export const appResourceOf = (instanceId: string, deploymentId: string): string => `urn:koala:app:${instanceId}:${deploymentId}`;
 
 export type ClientKind = 'instance' | 'machine' | 'machine-metrics' | 'root-web' | 'app-api' | 'app-sso' | 'cli';
@@ -142,9 +141,9 @@ export const ROOT_WEB_CLIENT = 'root-web';
 
 export const ROOT_WEB_ID_TOKEN_CLAIMS = JSON.stringify({ id_token: { sid: null } });
 
-export const CLI_CLIENT = 'koala-cli';
+export const CLI_CLIENT = CLI_CLIENT_ID;
 
-export const CLI_REDIRECT = 'http://127.0.0.1';
+export const CLI_REDIRECT = `${CLI_REDIRECT_HOST}${CLI_REDIRECT_PATH}`;
 
 export const CLI_NAME = 'The Koala CLI';
 
@@ -469,6 +468,15 @@ export const admittedTo = (owner: string | undefined, subject: string, claims: r
 
 export const holdsOnlyApps = (owner: string | undefined, subject: string, claims: readonly Claim[]): boolean =>
   subject !== owner && claims.some((claim) => claim.role === 'app') && !claims.some((claim) => claim.role === 'collaborator');
+
+export const NO_KOALA_FOR_THE_CLI = 'root knows no Koala by that id that is yours or shared with you';
+
+export const ONLY_APPS_FOR_THE_CLI = 'only apps on that Koala are shared with you, and you use those in your browser: open them from root';
+
+export const cliRefusal = (owner: string | undefined, subject: string, claims: readonly Claim[]): string | undefined => {
+  if (admittedTo(owner, subject, claims)) return NO_KOALA_FOR_THE_CLI;
+  return holdsOnlyApps(owner, subject, claims) ? ONLY_APPS_FOR_THE_CLI : undefined;
+};
 
 export interface LogoutClaims {
   iss: string;

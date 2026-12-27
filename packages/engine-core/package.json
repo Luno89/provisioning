@@ -71,6 +71,10 @@
       "types": "./src/downloaded-models.ts",
       "default": "./src/downloaded-models.ts"
     },
+    "./testing/cli-root": {
+      "types": "./testing/cli-root.ts",
+      "default": "./testing/cli-root.ts"
+    },
     "./testing/ports": {
       "types": "./testing/ports.ts",
       "default": "./testing/ports.ts"
@@ -94,6 +98,10 @@
     "./child-env": {
       "types": "./src/child-env.ts",
       "default": "./src/child-env.ts"
+    },
+    "./one-at-a-time": {
+      "types": "./src/one-at-a-time.ts",
+      "default": "./src/one-at-a-time.ts"
     },
     "./files": {
       "types": "./src/files.ts",

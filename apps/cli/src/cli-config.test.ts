@@ -1,44 +1,46 @@
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
+import { chmodSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { clearCliConfig, cliConfigFile, configFromTokens, loadCliConfig, saveCliConfig } from './cli-config.js';
+import { withScratch } from '@koala/engine-core/files';
+import { clearCliConfig, cliConfigFile, loadCliConfig, saveCliConfig, settingsFolderOf, type CliConfig } from './cli-config.js';
 
-const tokens = { accessToken: 'at', idToken: 'it', refreshToken: 'rt', expiresAtMs: 123 };
+const SIGN_IN: CliConfig = { rootUrl: 'https://root.test', accessToken: 'at', refreshToken: 'rt', expiresAtMs: 123, person: { id: 'ada', email: 'ada@example.com' }, koalaId: 'inst-1' };
+const modeOf = (path: string): number => statSync(path).mode & 0o777;
 
-describe('the CLI sign-in store', () => {
-  it('keeps the tokens where only the person can read them, and forgets them on logout', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'koala-cli-'));
-    const env = { KOALA_CLI_CONFIG: path.join(dir, 'cli.json') } as NodeJS.ProcessEnv;
-    try {
-      expect(await loadCliConfig(env)).toBeUndefined();
-      await saveCliConfig(configFromTokens('https://root', tokens, { koalaId: 'koala-1', koala: 'http://koala-1' }), env);
-      expect(await loadCliConfig(env)).toEqual({
-        rootUrl: 'https://root',
-        accessToken: 'at',
-        idToken: 'it',
-        refreshToken: 'rt',
-        expiresAtMs: 123,
-        koalaId: 'koala-1',
-        koala: 'http://koala-1',
-      });
-      const mode = (await stat(cliConfigFile(env))).mode & 0o777;
-      expect(mode & 0o077).toBe(0);
-      await clearCliConfig(env);
-      expect(await loadCliConfig(env)).toBeUndefined();
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+describe('where the CLI keeps a person\'s sign-in', () => {
+  it('is a file only they read, in a folder only they open, written whole, and gone when forgotten', async () => {
+    await withScratch('koala-cli', async (home) => {
+      const folder = join(home, 'config', 'koala');
+      expect(await loadCliConfig(folder)).toBeUndefined();
+      await saveCliConfig(folder, SIGN_IN);
+      expect(await loadCliConfig(folder)).toEqual(SIGN_IN);
+      expect([modeOf(folder), modeOf(cliConfigFile(folder))]).toEqual([0o700, 0o600]);
+      expect(readdirSync(folder)).toEqual(['cli.json']);
+      await clearCliConfig(folder);
+      expect(await loadCliConfig(folder)).toBeUndefined();
+    });
   });
 
-  it('refuses a store that is not a sign-in', async () => {
-    const dir = await mkdtemp(path.join(tmpdir(), 'koala-cli-'));
-    const env = { KOALA_CLI_CONFIG: path.join(dir, 'cli.json') } as NodeJS.ProcessEnv;
-    try {
-      await writeFile(cliConfigFile(env), '{"not":"a sign-in"}');
-      await expect(loadCliConfig(env)).rejects.toThrow(/not the sign-in it should be/);
-    } finally {
-      await rm(dir, { recursive: true, force: true });
-    }
+  it('is closed to others when the folder and the file were open to them before', async () => {
+    await withScratch('koala-cli', async (home) => {
+      const folder = join(home, 'koala');
+      mkdirSync(folder);
+      chmodSync(folder, 0o755);
+      writeFileSync(cliConfigFile(folder), '{}', { mode: 0o644 });
+      await saveCliConfig(folder, SIGN_IN);
+      expect([modeOf(folder), modeOf(cliConfigFile(folder))]).toEqual([0o700, 0o600]);
+    });
+  });
+
+  it.each(['{"not":"a sign-in"}', '[]', 'null', 'half a fi'])('is refused, saying what to do, when it holds something else (%s)', async (held) => {
+    await withScratch('koala-cli', async (folder) => {
+      writeFileSync(cliConfigFile(folder), held);
+      await expect(loadCliConfig(folder)).rejects.toThrow(`${cliConfigFile(folder)} is not a sign-in the CLI can read: delete it and run koala login`);
+    });
+  });
+
+  it('is beside the machine\'s own settings', () => {
+    expect(settingsFolderOf({ XDG_CONFIG_HOME: '/x' }, '/home/ada')).toBe('/x/koala');
+    expect(settingsFolderOf({}, '/home/ada')).toBe('/home/ada/.config/koala');
   });
 });

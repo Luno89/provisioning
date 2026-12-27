@@ -1,32 +1,35 @@
-import { ignore } from '@koala/engine-core/failures';
-import { loadCliConfig } from './cli-config.js';
+import { koalaLines, koalasOf } from './koalas.js';
+import type { Answer } from './run.js';
+import { fromRoot, signedIn, type CliIo } from './signed-in.js';
 
-// Who is signed in, and which Koala the CLI is pointed at. The identity comes from
-// the id token the sign-in returned (its claims: sub and email).
-
-export interface Whoami {
-  rootUrl: string;
-  email?: string | undefined;
-  sub?: string | undefined;
-  koala?: string | undefined;
+export async function whoami(io: CliIo): Promise<Answer> {
+  const config = await signedIn(io);
+  const koalas = await koalasOf(io, config);
+  return {
+    record: { person: config.person, rootUrl: config.rootUrl, koalas },
+    lines: [`${config.person.email}, signed in at ${config.rootUrl}`, ...koalaLines(koalas, config.koalaId)],
+  };
 }
 
-const idTokenClaims = (idToken: string): Record<string, unknown> => {
-  const payload = idToken.split('.')[1];
-  if (!payload) return {};
-  try {
-    return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as Record<string, unknown>;
-  } catch (err) {
-    ignore('an id token that will not decode still names a sign-in; whoami shows the root and the Koala')(err);
-    return {} as Record<string, unknown>;
-  }
+interface Machine {
+  id: string;
+  name: string;
+  os?: string;
+  online: boolean;
+  holdsKoala: boolean;
+  lastSeenAt?: string;
+}
+
+const machineLine = ({ name, os, online, holdsKoala, lastSeenAt }: Machine): string => {
+  const state = online ? 'online' : lastSeenAt ? `offline since ${lastSeenAt}` : 'offline, never seen';
+  return `${name}  ${os ?? 'has not said what it runs'}  ${state}${holdsKoala ? ', your Koala runs here' : ''}`;
 };
 
-export async function whoami(env: NodeJS.ProcessEnv = process.env): Promise<Whoami> {
-  const config = await loadCliConfig(env);
-  if (!config) throw new Error('you are not signed in; run koala login');
-  const claims = idTokenClaims(config.idToken);
-  const email = typeof claims.email === 'string' ? claims.email : undefined;
-  const sub = typeof claims.sub === 'string' ? claims.sub : undefined;
-  return { rootUrl: config.rootUrl, ...(email ? { email } : {}), ...(sub ? { sub } : {}), ...(config.koala ? { koala: config.koala } : {}) };
+export async function machines(io: CliIo): Promise<Answer> {
+  const config = await signedIn(io);
+  const held = (await fromRoot<{ machines: Machine[] }>(io, config, '/my-machines')).machines;
+  return {
+    record: held.map(({ id, name, os, online, holdsKoala, lastSeenAt }) => ({ id, name, os, online, holdsKoala, lastSeenAt })),
+    lines: held.length ? held.map(machineLine) : [`You have no machines yet; add one at ${config.rootUrl}`],
+  };
 }

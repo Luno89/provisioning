@@ -1,5 +1,48 @@
 [
   {
+    "name": "cli-sign-in",
+    "title": "The person signs the CLI in to root, or signs it out",
+    "entries": [
+      "apps/cli/src/login.ts#login",
+      "apps/cli/src/logout.ts#logout",
+      "apps/backend/src/instances/services/RootProvider.ts#RootProvider.continueInteraction"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "The CLI says who is signed in and the Koalas they reach, or that the sign-in has ended at root",
+        "entries": [
+          "apps/cli/src/whoami.ts#whoami",
+          "apps/backend/src/instances/services/RootProvider.ts#RootProvider.cliBearer"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "cli-koala-token",
+    "title": "The CLI acts on one of the Koalas the person reaches",
+    "entries": [
+      "apps/cli/src/status.ts#status",
+      "apps/cli/src/status.ts#apps",
+      "apps/cli/src/status.ts#models"
+    ],
+    "concepts": [
+      "calls-out",
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The Koala answers the person with their current claims, or refuses what was issued before they were signed out or taken off it",
+        "entries": [
+          "apps/backend/src/instances/services/CliBearers.ts#CliBearers.signIn"
+        ]
+      }
+    ]
+  },
+  {
     "name": "change-project-roles",
     "title": "A project's owner changes what its roles may do",
     "entries": [

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { originalPositionFor, TraceMap, type SourceMapInput } from '@jridgewell/trace-mapping';
 import { generateIdentityKey, identityKeysFrom } from './identity-token.js';
 import {
-  admittedTo, asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, confirmationProblem, instanceClient,
+  admittedTo, cliMetadata, cliRefusal, NO_KOALA_FOR_THE_CLI, asIssuerRequest, BACKCHANNEL_PATH, CALLBACK_PATH, claimsFor, clientAt, claimsShaped, clientMetadata, confirmationProblem, instanceClient,
   appsOnKoala, holdsOnlyApps, withOwnAppShares, logoutClaims, LOGOUT_EVENT, logoutPage, LOGOUT_SCRIPT_PATH, projectAppShares, publicJwkOf, publicJwkShaped, refusedClientOf, resumeAt, ROOT_WEB_CLIENT, rootWebMetadata, safeNextPath, servedScript, signInRefusal, signInWaitingFor, tokenRefusalLine,
   webSessionVouches,
 } from './oidc.js';
@@ -81,6 +81,22 @@ describe('who root signs in where', () => {
     expect(holdsOnlyApps('u1', 'u2', [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }])).toBe(false);
     expect(holdsOnlyApps('u1', 'u1', [{ role: 'person' }, { role: 'instance-owner' }, { role: 'app', app: 'dep-shop', as: 'admin' }])).toBe(false);
     expect(holdsOnlyApps('u1', 'u2', [{ role: 'person' }])).toBe(false);
+  });
+
+  it('gives the CLI a Koala only to its owner and its collaborators: a stranger hears it is not theirs, and someone who holds only apps is sent to their browser', () => {
+    expect(cliRefusal('u1', 'u1', [{ role: 'person' }, { role: 'instance-owner' }])).toBeUndefined();
+    expect(cliRefusal('u1', 'u2', [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }])).toBeUndefined();
+    expect(cliRefusal('u1', 'u2', [{ role: 'person' }, { role: 'app', app: 'dep-shop', as: 'user' }])).toBe('only apps on that Koala are shared with you, and you use those in your browser: open them from root');
+    expect(cliRefusal('u1', 'u2', [{ role: 'person' }])).toBe(NO_KOALA_FOR_THE_CLI);
+  });
+
+  it('registers the CLI as a client with no secret, for the person\'s own computer, that signs in through the browser or with a code', () => {
+    expect(cliMetadata()).toEqual({
+      client_id: 'koala-cli', client_name: 'The Koala CLI', application_type: 'native', koala_kind: 'cli',
+      redirect_uris: ['http://127.0.0.1/signed-in'], response_types: ['code'], scope: 'openid email offline_access koala',
+      grant_types: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:device_code', 'urn:ietf:params:oauth:grant-type:token-exchange'],
+      token_endpoint_auth_method: 'none', id_token_signed_response_alg: 'Ed25519',
+    });
   });
 
   it('lets an instance admit someone root names an app holder there', () => {

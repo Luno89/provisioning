@@ -9,7 +9,7 @@ export interface Reachable {
 
 const segmentsOf = (path: string): string[] => path.split('/').filter(Boolean);
 
-function reaches(entry: Reachable, method: string, path: string): boolean {
+export function reaches(entry: Reachable, method: string, path: string): boolean {
   if (entry.method && entry.method !== method) return false;
   const pattern = segmentsOf(entry.path);
   const asked = segmentsOf(path);

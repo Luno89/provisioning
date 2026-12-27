@@ -44,7 +44,7 @@ export interface Principal {
   claims: readonly Claim[];
 }
 
-export type BearerSignIn = { user: UserMetadata; principal: Principal } | { refused: string };
+export type BearerSignIn = { user: UserMetadata; principal: Principal } | { refused: string } | { forbidden: string };
 
 export interface ClaimSettings {
   role: PlatformRole;

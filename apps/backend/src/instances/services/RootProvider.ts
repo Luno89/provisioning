@@ -2,16 +2,18 @@ import crypto from 'crypto';
 import type { IncomingMessage, ServerResponse } from 'http';
 import Provider, { errors, type Adapter, type AdapterPayload, type ClientMetadata, type Configuration, type InteractionResults, type KoaContextWithOIDC, type ResourceServer } from 'oidc-provider';
 import { machinesKoalaOf } from '../lib/instances.js';
-import { decodeProtectedHeader, SignJWT, jwtVerify, type JWTPayload } from 'jose';
-import { appRoleOf, decryptValue, encryptValue, formActionAlso, reopening, shareKept, type AccessRevoked, type Claim, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
+import { decodeProtectedHeader, SignJWT } from 'jose';
+import { BROWSER_ONLY_AT_ROOT, CLI_REACHES_AT_ROOT } from '../lib/cli-reaches.js';
+import { appRoleOf, asPerson, decryptValue, encryptValue, formActionAlso, reaches, reopening, shareKept, type AccessRevoked, type BearerSignIn, type Claim, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
-  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLI_CLIENT, CLI_TOKEN_SCOPE, CLI_TOKEN_SECONDS, CLAIMS_SECONDS, clientAt, cliMetadata, clientMetadata, claimsFor, ID_TOKEN_TYPE, instanceClient, INTERACTION_PATH, INSTANCE_OF_ANOTHER, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
+  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLI_CLIENT, CLI_SIGN_IN_ENDED, CLI_TOKEN_SCOPE, CLI_TOKEN_SECONDS, CLAIMS_SECONDS, clientAt, cliMetadata, cliRefusal, clientMetadata, claimsFor, DEVICE_CODE_SECONDS, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, NO_KOALA_FOR_THE_CLI, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
   logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppLogoutWaiting, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
   appsOnKoala, machineClientMetadata, metricsClientMetadata, NO_SHARES, projectAppShares, refusedClientOf, tokenRefusalLine, webSessionVouches, withOwnAppShares, type AppShareOn, type AppSignInClientUpdate, type ProjectShareOn, type SharesAt, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
-import type { LocalAgentDeviceMetadata, Share } from '../../platform/index.js';
+import { deviceCodePage, deviceConfirmPage, deviceDonePage } from '../lib/device-pages.js';
+import type { LocalAgentDeviceMetadata, Share, UserMetadata } from '../../platform/index.js';
 import type { AppOnKoala, AppRoleChoice } from '../../accounts/index.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
 import type { InstanceReach } from './InstanceReach.js';
@@ -89,7 +91,13 @@ const ssoClaimNames = (appType: string | undefined): string[] => {
   return ['email', 'email_verified', 'name', 'preferred_username', KOALA_CLAIMS, ...(roles ? [roles.claim] : [])];
 };
 
-const metricsClientIssued = (deviceId: string, waiting?: string): Record<string, string> => ({
+const grantsSignIn = (grant: InstanceType<Provider['Grant']>, client: { kind: ClientKind; appType?: string | undefined }): void => {
+  const scopes: readonly string[] = client.kind === 'app-sso' ? APP_SSO_SCOPES : SIGN_IN_SCOPES;
+  grant.addOIDCScope(scopes.filter((scope) => client.kind === 'cli' || scope !== 'offline_access').join(' '));
+  grant.addOIDCClaims(client.kind === 'app-sso' ? ssoClaimNames(client.appType) : ['email', 'email_verified', KOALA_CLAIMS]);
+};
+
+const metricsClientIssued =(deviceId: string, waiting?: string): Record<string, string> => ({
   [METRICS_CLIENT_FIELDS.id]: metricsClientIdOf(deviceId),
   [METRICS_CLIENT_FIELDS.secret]: waiting ?? crypto.randomBytes(32).toString('base64url'),
 });
@@ -115,6 +123,7 @@ export interface PendingInteraction {
 
 export class RootProvider {
   readonly provider: Provider;
+  private readonly cliTokenClaims = new WeakMap<object, Record<string, unknown>>();
   private delivering: Promise<void> | undefined;
   private again: Reopening | undefined;
   private nextDelivery: ReturnType<typeof setTimeout> | undefined;
@@ -140,19 +149,29 @@ export class RootProvider {
     return new this.provider.ResourceServer(resource, { audience: resource, scope: CLI_TOKEN_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: CLI_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } });
   }
 
-  // The CLI acts for a person (its signed-in subject) toward one of that person's
-  // Koalas. Root admits the person to the named Koala by owner or share, and says
-  // whose Koala it is and what would be needed when it does not.
-  private async cliAdmission(indicator: string, person: string): Promise<{ koalaId: string; claims: Claim[]; email: string } | string> {
-    const koalaId = indicator.startsWith(`urn:koala:instance:`) ? indicator.slice(`urn:koala:instance:`.length) : undefined;
-    if (!koalaId) return 'the CLI asks for a Koala by its address, urn:koala:instance:<the Koala>';
-    const instance = (await this.store.instances.getInstances()).find((candidate) => candidate.id === koalaId);
-    if (!instance) return 'root knows no Koala at that address';
-    const user = await this.store.accounts.getUserById(person);
-    if (!user || user.removal) return 'the person the CLI acts for is not on this root';
-    const shares = await this.sharesAt({ clientId: koalaId, koala_kind: 'instance' } as KoalaClient, person);
-    if (instance.ownerId !== person && shares.projects.length === 0 && shares.apps.length === 0) return `${INSTANCE_OF_ANOTHER}; it is ${instance.ownerId}'s Koala and it is not shared with the person the CLI acts for`;
-    return { koalaId, claims: claimsFor(user, { kind: 'instance', owner: instance.ownerId }, shares), email: user.email };
+  private async cliSignIn(token: string): Promise<{ user: UserMetadata; grantId: string } | undefined> {
+    const held = await this.provider.AccessToken.find(token);
+    if (!held?.grantId || held.isExpired || held.clientId !== CLI_CLIENT) return undefined;
+    const grant = await this.provider.Grant.find(held.grantId);
+    const user = await this.store.accounts.getUserById(held.accountId);
+    return grant && !grant.isExpired && user && !user.removal ? { user, grantId: held.grantId } : undefined;
+  }
+
+  async cliBearer(token: string, asked: { method: string; path: string }): Promise<BearerSignIn> {
+    const signedIn = await this.cliSignIn(token);
+    if (!signedIn) return { refused: CLI_SIGN_IN_ENDED };
+    if (!CLI_REACHES_AT_ROOT.some((entry) => reaches(entry, asked.method, asked.path))) return { forbidden: BROWSER_ONLY_AT_ROOT };
+    return { user: signedIn.user, principal: asPerson(signedIn.user.id) };
+  }
+
+  private async cliClaimsAt(resource: unknown, user: UserMetadata): Promise<Claim[]> {
+    const instance = (await this.store.instances.getInstances()).find((candidate) => runResourceOf(candidate.id) === resource);
+    if (!instance) throw new errors.InvalidTarget(NO_KOALA_FOR_THE_CLI);
+    const at = { kind: 'instance', owner: instance.ownerId } as const;
+    const claims = claimsFor(user, at, await this.sharesAt({ clientId: instance.id, koala_kind: at.kind, koala_owner: at.owner } as KoalaClient, user.id));
+    const refused = cliRefusal(instance.ownerId, user.id, claims);
+    if (refused) throw new errors.InvalidTarget(refused);
+    return claims;
   }
 
   async resourceServerInfo(indicator: string, client: unknown): Promise<ResourceServer> {
@@ -171,13 +190,7 @@ export class RootProvider {
       if (!koala || indicator !== runResourceOf(koala.id)) throw new errors.InvalidTarget('a machine takes tokens only for its owner\'s Koala');
       return { audience: indicator, scope: kind.kind === 'machine' ? MACHINE_SCOPE : METRICS_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: MACHINE_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
     }
-    if (kind.kind === 'cli') {
-      const person = Provider.ctx?.oidc?.account?.accountId;
-      if (typeof person !== 'string' || !person) throw new errors.InvalidTarget('root cannot tell who the CLI acts for on this request');
-      const admitted = await this.cliAdmission(indicator, person);
-      if (typeof admitted === 'string') throw new errors.InvalidTarget(admitted);
-      return { audience: indicator, scope: CLI_TOKEN_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: CLI_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
-    }
+    if (kind.kind === 'cli') throw new errors.InvalidTarget('the CLI signs in to root, and takes a Koala\'s token only in exchange for its own');
     if (indicator !== runResourceOf((client as KoalaClient).clientId)) throw new errors.InvalidTarget('root serves no such resource');
     return { audience: indicator, scope: RUN_SCOPE, accessTokenFormat: 'jwt', accessTokenTTL: RUN_TOKEN_SECONDS, jwt: { sign: { alg: SIGNING_ALG } } };
   }
@@ -246,39 +259,20 @@ export class RootProvider {
     ctx.body = { access_token: accessToken, issued_token_type: ACCESS_TOKEN_TYPE, token_type: 'Bearer', expires_in: at.expiration, refresh_token: refreshToken, scope: RUN_SCOPE };
   }
 
-  // The CLI exchanges its own id token (the person's, signed by root) for a fresh
-  // five-minute token to one of that person's Koalas. Root checks the id token,
-  // admits the person to the named Koala, and stamps the token with the person's
-  // claims for that Koala. The Koala checks it the way it checks a machine's.
   private async cliExchange(ctx: KoaContextWithOIDC, client: NonNullable<KoaContextWithOIDC['oidc']['client']>, params: Record<string, unknown>): Promise<void> {
     const subjectToken = params.subject_token;
-    if (params.subject_token_type !== ID_TOKEN_TYPE || typeof subjectToken !== 'string' || !subjectToken) {
-      throw new errors.CustomOIDCProviderError('invalid_request', 'the CLI exchanges its own id token: name it as subject_token with the id token type');
+    if (params.subject_token_type !== ACCESS_TOKEN_TYPE || typeof subjectToken !== 'string' || !subjectToken) {
+      throw new errors.CustomOIDCProviderError('invalid_request', `the CLI exchanges its own access token: name it as subject_token, as ${ACCESS_TOKEN_TYPE}`);
     }
-    let payload: JWTPayload;
-    try {
-      ({ payload } = await jwtVerify(subjectToken, this.settings.signing.publicKey, {
-        issuer: this.issuer,
-        audience: CLI_CLIENT,
-        algorithms: [SIGNING_ALG],
-        requiredClaims: ['sub'],
-      }));
-    } catch (err) {
-      throw new errors.CustomOIDCProviderError('invalid_grant', `the CLI's identity could not be checked: ${(err as Error).message}`);
-    }
-    const person = payload.sub;
-    if (typeof person !== 'string' || !person) throw new errors.CustomOIDCProviderError('invalid_grant', 'the id token the CLI exchanged names no person');
-    const resource = params.resource;
-    if (typeof resource !== 'string' || !resource) throw new errors.InvalidTarget('the CLI names the Koala it asks for as resource');
-    const admitted = await this.cliAdmission(resource, person);
-    if (typeof admitted === 'string') throw new errors.InvalidTarget(admitted);
-    const grant = new this.provider.Grant({ accountId: person, clientId: client.clientId });
-    grant.addResourceScope(resource, CLI_TOKEN_SCOPE);
-    const grantId = await grant.save();
-    await this.store.instances.oidcUpsert('KoalaCli', grantId, { grantId, accountId: person, clientId: client.clientId, koalaId: admitted.koalaId, claims: admitted.claims, email: admitted.email }, SESSION_SECONDS);
-    const at = new this.provider.AccessToken({ accountId: person, client, grantId, gty: 'token_exchange', scope: CLI_TOKEN_SCOPE });
-    at.resourceServer = this.cliServer(resource);
+    const signedIn = await this.cliSignIn(subjectToken);
+    if (!signedIn) throw new errors.CustomOIDCProviderError('invalid_grant', CLI_SIGN_IN_ENDED);
+    const { user, grantId } = signedIn;
+    const claims = await this.cliClaimsAt(params.resource, user);
+    const at = new this.provider.AccessToken({ accountId: user.id, client, grantId, gty: 'token_exchange', scope: CLI_TOKEN_SCOPE });
+    at.resourceServer = this.cliServer(String(params.resource));
+    this.cliTokenClaims.set(at, { [KOALA_CLAIMS]: claims, koala_email: user.email, act: { sub: client.clientId } });
     const accessToken = await at.save();
+    if (!(await this.cliSignIn(subjectToken))) throw new errors.CustomOIDCProviderError('invalid_grant', CLI_SIGN_IN_ENDED);
     ctx.body = { access_token: accessToken, issued_token_type: ACCESS_TOKEN_TYPE, token_type: 'Bearer', expires_in: at.expiration, scope: CLI_TOKEN_SCOPE };
   }
 
@@ -471,8 +465,6 @@ export class RootProvider {
   }
 
   private configuration(): Configuration {
-    const signInScope = SIGN_IN_SCOPES.filter((scope) => scope !== 'offline_access').join(' ');
-    const appSsoScope = APP_SSO_SCOPES.filter((scope) => scope !== 'offline_access').join(' ');
     const hasRsa = Boolean(this.settings.appSigning);
     const signingKeys: Record<string, unknown>[] = [{ ...privateJwkOf(this.settings.signing), alg: SIGNING_ALG, use: 'sig' }];
     if (this.settings.appSigning) signingKeys.push({ ...rsaPrivateJwkOf(this.settings.appSigning), alg: RSA_SIGNING_ALG, use: 'sig' });
@@ -527,7 +519,23 @@ export class RootProvider {
       cookies: { keys: [this.settings.cookieKey], long: { httpOnly: true, sameSite: 'lax' }, short: { httpOnly: true, sameSite: 'lax' } },
       features: {
         devInteractions: { enabled: false },
-        deviceFlow: { enabled: true },
+        deviceFlow: {
+          enabled: true,
+          userCodeInputSource: async (ctx, form, _out, problem) => {
+            const { status, html } = deviceCodePage(form, problem);
+            ctx.type = 'html';
+            if (status) ctx.status = status;
+            ctx.body = html;
+          },
+          userCodeConfirmSource: async (ctx, form, client, deviceInfo, code) => {
+            ctx.type = 'html';
+            ctx.body = deviceConfirmPage(form, { asking: client.clientName!, code, from: typeof deviceInfo.ip === 'string' && deviceInfo.ip ? deviceInfo.ip : undefined });
+          },
+          successSource: async (ctx) => {
+            ctx.type = 'html';
+            ctx.body = deviceDonePage(ctx.oidc.client!.clientName!);
+          },
+        },
         claimsParameter: { enabled: true },
         clientCredentials: { enabled: true },
         revocation: { enabled: true },
@@ -577,9 +585,7 @@ export class RootProvider {
         if (token.kind !== 'AccessToken' || !token.grantId) return undefined;
         const run = await this.store.instances.oidcFind('KoalaRun', token.grantId);
         if (run) return { koala_run: run.runId, ...(run.space ? { koala_space: run.space } : {}), [KOALA_CLAIMS]: run.claims, act: { sub: run.clientId } };
-        const cli = await this.store.instances.oidcFind('KoalaCli', token.grantId);
-        if (cli) return { [KOALA_CLAIMS]: cli.claims, koala_email: cli.email, act: { sub: cli.clientId } };
-        return undefined;
+        return this.cliTokenClaims.get(token);
       },
       rotateRefreshToken: true,
       loadExistingGrant: async (ctx: KoaContextWithOIDC) => {
@@ -588,10 +594,11 @@ export class RootProvider {
         if (!accountId || !client) return undefined;
         const kind = kindOf(client);
         if (signInRefusal(kind, accountId, await this.sharesAt(client, accountId))) return undefined;
-        const existing = ctx.oidc.result?.consent?.grantId || ctx.oidc.session?.grantIdFor(client.clientId);
+        const confirmed = ctx.oidc.result?.consent?.grantId;
+        if (kind.kind === 'cli' && !confirmed) return undefined;
+        const existing = confirmed || ctx.oidc.session?.grantIdFor(client.clientId);
         const grant = (existing ? await this.provider.Grant.find(existing) : undefined) ?? new this.provider.Grant({ clientId: client.clientId, accountId });
-        grant.addOIDCScope(kind.kind === 'app-sso' ? appSsoScope : signInScope);
-        grant.addOIDCClaims(kind.kind === 'app-sso' ? ssoClaimNames(kind.appType) : ['email', 'email_verified', KOALA_CLAIMS]);
+        grantsSignIn(grant, kind);
         await grant.save();
         return grant;
       },
@@ -599,6 +606,7 @@ export class RootProvider {
         AccessToken: (_ctx, token) => token.resourceServer?.accessTokenTTL ?? CLAIMS_SECONDS,
         AuthorizationCode: 60,
         ClientCredentials: (_ctx, token) => token.resourceServer?.accessTokenTTL ?? SERVICE_TOKEN_SECONDS,
+        DeviceCode: DEVICE_CODE_SECONDS,
         IdToken: CLAIMS_SECONDS,
         Interaction: 60 * 60,
         RegistrationAccessToken: SERVICE_TOKEN_SECONDS,
@@ -618,16 +626,22 @@ export class RootProvider {
     const refusal = client ? signInRefusal(kindOf(client), accountId, await this.sharesAt(client, accountId)) : 'root does not know what is asking you to sign in';
     if (refusal) return { result: { error: 'access_denied', error_description: refusal }, merge: false };
     if (details.prompt.name === 'login') return { result: { login: { accountId, ...(signedInAt === undefined ? {} : { ts: signedInAt }) } }, merge: false };
-    const grant = (details.grantId ? await this.provider.Grant.find(details.grantId) : undefined) ?? new this.provider.Grant({ clientId: client!.clientId, accountId });
     const kind = kindOf(client!);
-    grant.addOIDCScope((kind.kind === 'app-sso' ? APP_SSO_SCOPES : SIGN_IN_SCOPES).filter((scope) => scope !== 'offline_access').join(' '));
-    grant.addOIDCClaims(kind.kind === 'app-sso' ? ssoClaimNames(kind.appType) : ['email', 'email_verified', KOALA_CLAIMS]);
+    const held = kind.kind === 'cli' ? undefined : details.grantId;
+    const grant = (held ? await this.provider.Grant.find(held) : undefined) ?? new this.provider.Grant({ clientId: client!.clientId, accountId });
+    grantsSignIn(grant, kind);
     return { result: { consent: { grantId: await grant.save() } }, merge: true };
   }
 
   async continueInteraction(req: IncomingMessage, res: ServerResponse, signedIn: { accountId: string; sessionAt: number } | undefined): Promise<{ resume: string; again: boolean } | undefined> {
     const details = await this.provider.interactionDetails(req, res);
     const resume = `${INTERACTION_PATH}/${details.uid}`;
+    const provedAlready = details.prompt.name === 'consent' ? details.session?.accountId : undefined;
+    if (provedAlready) {
+      const { result, merge } = await this.resultFor(details, provedAlready);
+      await this.provider.interactionFinished(req, res, result, { mergeWithLastSubmission: merge });
+      return undefined;
+    }
     if (!signedIn) return { resume, again: false };
     const maxAge = details.params.max_age;
     if (!webSessionVouches(maxAge === undefined ? undefined : Number(maxAge), signedIn.sessionAt, this.now())) return { resume, again: true };

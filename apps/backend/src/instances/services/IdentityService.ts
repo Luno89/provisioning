@@ -47,8 +47,9 @@ export class IdentityService {
     const instance = (await this.store.instances.getInstances()).find((held) => held.id === instanceId);
     if (!instance?.url || !inService(instance) || signInWaitingFor(instance)) return { open: false };
     const reach = (await this.store.instances.getWatch(instanceId))?.reach;
-    if (reach && !reach.reachable) return { open: false, ...(reach.unreachableSince ? { offlineSince: reach.unreachableSince } : {}) };
-    return { open: true };
+    const koalaAddress = instance.url;
+    if (reach && !reach.reachable) return { open: false, koalaAddress, ...(reach.unreachableSince ? { offlineSince: reach.unreachableSince } : {}) };
+    return { open: true, koalaAddress };
   }
 
   rootPageUrl(page: RootPage): string | undefined {

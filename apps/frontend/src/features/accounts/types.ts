@@ -145,7 +145,7 @@ export interface SharedThing {
   id: string
 }
 
-export type KoalaStanding = { open: true } | { open: false; offlineSince?: string }
+export type KoalaStanding = ({ open: true } | { open: false; offlineSince?: string }) & { koalaAddress?: string }
 
 export type ProjectOn = { instanceId: string; projectId: string; name: string; ownerEmail: string } & KoalaStanding
 

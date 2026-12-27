@@ -21,6 +21,7 @@ USER node
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node scripts/fix-dnd-kit-hoisting.js ./scripts/
 COPY --chown=node:node apps/backend/package.json apps/backend/
+COPY --chown=node:node apps/cli/package.json apps/cli/
 COPY --chown=node:node apps/frontend/package.json apps/frontend/
 COPY --chown=node:node apps/local-agent/package.json apps/local-agent/
 COPY --chown=node:node packages/agent-engine/package.json packages/agent-engine/

@@ -29,7 +29,7 @@ export interface AuthDeps {
   instanceOwnerId?: string | undefined;
   setupCode?: string | undefined;
   throughRoot: ThroughRoot;
-  bearer?: ((token: string) => Promise<BearerSignIn>) | undefined;
+  bearer?: ((token: string, asked: Pick<express.Request, 'method' | 'path'>) => Promise<BearerSignIn>) | undefined;
   revocations?: Pick<AccessRevocations, 'listen'> | undefined;
   peopleChanged?: ((change: { instanceId: string; projectId: string; people: readonly string[] }) => void) | undefined;
   open: readonly OpenMount[];
@@ -208,8 +208,9 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
     await ran(sessions.handle, req, res);
     const presented = bearer ? /^Bearer\s+(\S+)$/i.exec(req.headers.authorization ?? '')?.[1] : undefined;
     if (bearer && presented) {
-      const signed = await bearer(presented);
+      const signed = await bearer(presented, req);
       if ('refused' in signed) return res.status(401).json({ error: `Unauthorized: ${signed.refused}` });
+      if ('forbidden' in signed) return res.status(403).json({ error: signed.forbidden });
       signedIn(req, { user: signed.user, principal: signed.principal });
       return next();
     }

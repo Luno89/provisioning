@@ -64,6 +64,7 @@ export interface SignInWorld<S extends Served> {
   readonly sessions: BrowserSessions;
   koalaProcess(): { sessions: BrowserSessions; signIn: RootSignIn };
   readonly instanceAuth: Auth;
+  readonly rootAuth: Auth;
   readonly rootService: InstanceService;
   readonly clientKeys: IdentityKeyPair;
   readonly registrationCode: string;
@@ -93,6 +94,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
   let signIn: RootSignIn;
   let sessions: BrowserSessions;
   let instanceAuth: Auth;
+  let rootAuth: Auth;
   let rootService: InstanceService;
   let clientKeys: IdentityKeyPair;
   let registrationCode: string;
@@ -121,7 +123,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     revocations.listen(async () => { if (broken) throw new Error(broken); });
     const runGrants = grantsOver(instanceDb.engine);
     revocations.listen(async (event) => { await runGrants.revokeGrantsOf(event); });
-    ({ provider, rootService, signIn, sessions, instanceAuth, clientKeys, registrationCode, signInAtRoot, koalaProcess } = await servedThroughRoot({
+    ({ provider, rootService, signIn, sessions, instanceAuth, rootAuth, clientKeys, registrationCode, signInAtRoot, koalaProcess } = await servedThroughRoot({
       rootDb, instanceDb, root, instance, reach: options.reach(), instanceId: 'inst-u1', ownerId: 'u1', revocations,
       dependency: { failed: (dependency, err) => { rootDown.push({ dependency, reason: (err as Error).message }); return err; } },
       now: () => Date.now() + offset,
@@ -190,6 +192,7 @@ export function rootSignInWorld<S extends Served>(options: SignInWorldOptions<S>
     get sessions() { return sessions; },
     koalaProcess: () => koalaProcess(),
     get instanceAuth() { return instanceAuth; },
+    get rootAuth() { return rootAuth; },
     get rootService() { return rootService; },
     get clientKeys() { return clientKeys; },
     get registrationCode() { return registrationCode; },
@@ -735,12 +738,12 @@ export async function logoutKeptFromAPrivateAddress<S extends Served>(world: Sig
   expect((await world.whoami(instanceJar)).status).toBe(200);
 }
 
-async function joinedProject<S extends Served>(world: SignInWorld<S>, personId: string, projectId: string): Promise<void> {
+export async function joinedProject<S extends Served>(world: SignInWorld<S>, personId: string, projectId: string): Promise<void> {
   await world.rootDb.accounts.saveInvite({ id: `i-${personId}-${projectId}`, codeHash: `h-${personId}-${projectId}`, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: `${personId}@example.com`, project: { instanceId: 'inst-u1', projectId, name: projectId, role: 'collaborator' } });
   expect(await world.rootDb.accounts.joinByInvite(`h-${personId}-${projectId}`, personId, '2026-12-18T01:00:00.000Z')).toBe(true);
 }
 
-async function sharedApp<S extends Served>(world: SignInWorld<S>, personId: string, app: string, as: string): Promise<void> {
+export async function sharedApp<S extends Served>(world: SignInWorld<S>, personId: string, app: string, as: string): Promise<void> {
   await world.rootDb.accounts.saveInvite({ id: `i-${personId}-${app}`, codeHash: `h-${personId}-${app}`, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: `${personId}@example.com`, app: { instanceId: 'inst-u1', app, name: app, as } });
   expect(await world.rootDb.accounts.joinByInvite(`h-${personId}-${app}`, personId, '2026-12-18T01:00:00.000Z')).toBe(true);
 }

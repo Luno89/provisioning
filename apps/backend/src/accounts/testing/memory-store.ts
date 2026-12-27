@@ -56,6 +56,10 @@ export class MemoryAccountsStore implements AccountsStore {
     this.putUser(user);
   }
 
+  async savePersonFromRoot(person: Pick<UserMetadata, 'id' | 'email'>, at: string): Promise<void> {
+    this.putUser({ ...(this.users.get(person.id) ?? { twoFactorEnabled: false, createdAt: at }), id: person.id, email: person.email, emailVerified: true });
+  }
+
   async saveUserList(users: UserMetadata[]): Promise<void> {
     this.users.clear();
     for (const user of users) this.putUser(user);

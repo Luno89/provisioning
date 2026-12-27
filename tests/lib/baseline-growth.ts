@@ -8,6 +8,7 @@ export type Suppressions = Record<string, Record<string, { count: number }>>;
 
 export const SUPPRESSION_FILES = [
   'apps/backend',
+  'apps/cli',
   'apps/frontend',
   'apps/local-agent',
   'packages/agent-engine',

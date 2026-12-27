@@ -22,7 +22,7 @@ export function jsonLimitFor(path: string, signedIn: boolean): keyof typeof JSON
 export const RATE_LIMITS: readonly RateLimitRule[] = [
   {
     name: 'sign-in',
-    paths: ['/auth/register', '/auth/register/resend', '/auth/handoff', '/auth/sign-in', '/auth/password/reset'],
+    paths: ['/auth/register', '/auth/register/resend', '/auth/handoff', '/auth/sign-in', '/auth/password/reset', '/device'],
     prefixes: ['/auth/provider/', '/interaction/'],
     windowMs: 15 * MINUTES,
     max: 30,

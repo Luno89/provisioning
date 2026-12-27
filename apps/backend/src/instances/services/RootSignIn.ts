@@ -194,13 +194,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       return { ok: true, person, confirming: true, ...(next ? { next } : {}) };
     }
     if (this.settings.kind === 'instance') {
-      const existing = await this.store.accounts.getUserById(person.sub);
-      await this.store.accounts.saveUser({
-        ...(existing ?? { twoFactorEnabled: false, createdAt: new Date(person.sessionAt).toISOString() }),
-        id: person.sub,
-        email: person.email,
-        emailVerified: true,
-      } as never);
+      await this.store.accounts.savePersonFromRoot({ id: person.sub, email: person.email }, new Date(person.sessionAt).toISOString());
     }
     const next = safeNextPath(started.next);
     const onlyApps = this.settings.kind === 'instance' && holdsOnlyApps(this.settings.owner, person.sub, person.claims);

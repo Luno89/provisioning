@@ -13,7 +13,7 @@ const packageSources = (root: string): string[] => readdirSync(join(root, 'packa
 
 export const SCOPES: Record<Scope, ScopeOptions> = {
   src: {
-    paths: (root) => ['apps/backend/src', 'apps/frontend/src', 'apps/local-agent/src', ...packageSources(root), 'packages/cdktf-infra'],
+    paths: (root) => ['apps/backend/src', 'apps/frontend/src', 'apps/local-agent/src', 'apps/cli/src', ...packageSources(root), 'packages/cdktf-infra'],
     format: 'typescript,tsx,javascript',
     ignore: ['**/*.test.ts', '**/*.test.tsx', '**/*.integration.test.ts', '**/*.integration.test.tsx', '**/testing/**', '**/test/**', '**/node_modules/**', '**/dist/**', '**/.gen/**', '**/imports/**', '**/cdktf.out/**', '**/*.d.ts'],
   },

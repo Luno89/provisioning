@@ -20,6 +20,7 @@ export interface AccountsStore extends AreaStore {
   removeAccountRecords(ownerId: string, related: AccountRelated): Promise<Record<string, number>>;
   accountLeftovers(ownerId: string): Promise<Record<string, number>>;
   saveUser(user: UserMetadata): Promise<void>;
+  savePersonFromRoot(person: Pick<UserMetadata, 'id' | 'email'>, at: string): Promise<void>;
   saveUserList(users: UserMetadata[]): Promise<void>;
   getUserByEmail(email: string): Promise<UserMetadata | undefined>;
   getUserBySignInLink(issuer: string, subject: string): Promise<UserMetadata | undefined>;
@@ -418,6 +419,10 @@ export class MongoAccountsStore implements AccountsStore {
   async saveUser(user: UserMetadata): Promise<void> {
     const { _id, ...filter } = toDoc(user);
     await this.users.replaceOne({ _id: user.id }, filter, { upsert: true });
+  }
+
+  async savePersonFromRoot(person: Pick<UserMetadata, 'id' | 'email'>, at: string): Promise<void> {
+    await this.users.updateOne({ _id: person.id }, { $set: { email: person.email, emailVerified: true }, $setOnInsert: { twoFactorEnabled: false, createdAt: at } }, { upsert: true });
   }
 
   async saveUserList(users: UserMetadata[]): Promise<void> {
