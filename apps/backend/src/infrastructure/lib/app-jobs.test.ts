@@ -73,6 +73,11 @@ describe('the record once its job has started', () => {
     expect(started).not.toHaveProperty('resizeRefused');
   });
 
+  it('keeps the state the app was in for a deploy and a settings change too, and none for a removal, which leaves nothing behind', () => {
+    const before = (action: 'app-deploy' | 'app-sync-config' | 'app-destroy') => startedRecord(app({ status: 'running' }), { action, generation: 2, at: 't', logPath: '/l' }).followedFor?.statusBefore;
+    expect([before('app-deploy'), before('app-sync-config'), before('app-destroy')]).toEqual(['running', 'running', undefined]);
+  });
+
   it('marks a removal destroying, carrying removeModel only when requested', () => {
     const asked = app({ asked: { action: 'app-destroy', generation: 3, at: 't', logPath: '/logs/3.log' } });
     expect(startedRecord(asked, asked.asked!)).toMatchObject({ status: 'destroying', temporalWorkflowId: 'app-shop1-3', followedFor: { workflowId: 'app-shop1-3', action: 'app-destroy' } });

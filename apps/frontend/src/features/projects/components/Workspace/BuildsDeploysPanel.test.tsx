@@ -168,7 +168,7 @@ describe('BuildsDeploysPanel — a build Koala refused or that failed', () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
     renderPanel()
     const said = await screen.findByTestId('build-refused')
-    expect(said).toHaveTextContent('This build was refused: the builder is not set up. Withdraw it, or ask again once Koala is fixed.')
+    expect(said).toHaveTextContent('This build was refused: the builder is not set up. Withdraw it, or ask again once that is put right.')
     fireEvent.click(within(said).getByRole('button', { name: 'Ask again' }))
     await waitFor(() => expect(screen.queryByTestId('build-refused')).toBeNull())
     expect(post).toHaveBeenCalledWith('/projects/p1/runs/r1/ask')

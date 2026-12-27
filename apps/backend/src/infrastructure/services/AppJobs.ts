@@ -234,6 +234,12 @@ export class AppJobs {
     return { failed: why, deployment: refused };
   }
 
+  async refusedUntouched(dep: DeploymentMetadata, action: AppJobAction, why: string): Promise<DeploymentMetadata> {
+    if ((await this.current(dep.id))?.asked) return dep;
+    const at = this.now().toISOString();
+    return { ...dep, asked: { ...askOf(dep, action, { at, logPath: this.logPathFor(action) }), refused: { why, at } } };
+  }
+
   private async ended(dep: DeploymentMetadata, why: string): Promise<void> {
     await this.deps.db.infrastructure.saveDeployment({ ...dep, status: 'failed', failure: why });
     this.deps.told(dep.ownerId);
