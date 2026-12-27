@@ -5,7 +5,7 @@ import { keepWrittenDocuments, watchDeletes, watchDocument, watchWrites, type Wa
 import type { AppAccountRow } from './lib/app-account-rows.js';
 import { stampServed, type InstanceRecord } from './lib/instances.js';
 import type { InstanceRelease, Withdrawal } from './lib/instance-updates.js';
-import { extendedPayload, keptRootSession,REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from './lib/oidc.js';
+import { extendedPayload, keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from './lib/oidc.js';
 import type { LogoutDelivery } from './lib/sign-in-state.js';
 import type { InstanceWatchRecord, Reach } from './lib/instance-watch.js';
 import type { DependencyCheck, DependencyFinding } from './lib/dependency-findings.js';

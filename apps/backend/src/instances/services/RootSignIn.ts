@@ -162,7 +162,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       sessionAt,
       ...(begunAt === undefined ? {} : { begunAt }),
       claimsAt: payload.iat * 1000,
-      accessExp:this.now() + (tokens.expires_in ?? 0) * 1000,
+      accessExp: this.now() + (tokens.expires_in ?? 0) * 1000,
       ...(rootSid ? { rootSid } : {}),
       tokens: { access: encryptValue(tokens.access_token, this.settings.dataKey), refresh, id },
     };

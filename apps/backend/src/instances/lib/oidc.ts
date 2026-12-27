@@ -228,7 +228,7 @@ export function extendedPayload(payload: Record<string, unknown> | undefined, se
   return payload.exp === undefined ? payload : { ...payload, exp: now + seconds };
 }
 
-export const instanceClient = (instance:Pick<InstanceRecord, 'id' | 'ownerId' | 'url' | 'signIn'>): ClientRegistration | undefined =>
+export const instanceClient = (instance: Pick<InstanceRecord, 'id' | 'ownerId' | 'url' | 'signIn'>): ClientRegistration | undefined =>
   instance.signIn && instance.url ? { clientId: instance.id, kind: 'instance', url: instance.url, key: instance.signIn.jwk, owner: instance.ownerId } : undefined;
 
 export const machineClientMetadata = (machine: { id: string; ownerId: string; key: PublicJwk; previous?: PublicJwk | undefined }): Record<string, unknown> => ({
