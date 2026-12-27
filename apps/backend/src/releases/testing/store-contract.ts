@@ -21,7 +21,6 @@ const release = (id: string, extra: Partial<OdooRelease> = {}): OdooRelease => (
   commit: 'abc123',
   image: 'registry/app:abc123',
   state: 'preview',
-  host: 'app.example',
   startedAt: '2026-10-01T00:00:00.000Z',
   updatedAt: '2026-10-01T00:00:00.000Z',
   ...extra,
@@ -174,7 +173,6 @@ export function releasesStoreContract(make: () => Promise<ReleasesStore>): void 
       const store = await make();
       const full = release('r1', {
         slot: 'a',
-        previewHost: 'preview.example',
         reason: 'because',
         liveAt: '2026-10-01T01:00:00.000Z',
         replacedBy: 'r2',

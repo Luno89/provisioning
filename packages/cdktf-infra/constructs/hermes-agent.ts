@@ -120,7 +120,6 @@ export class HermesAgentApp extends Construct {
       namespace: ns,
       serviceName: "hermes",
       servicePort: 9119,
-      hostname: `${namespaceName}.apps.local`,
       path: "/api/health",
     });
   }

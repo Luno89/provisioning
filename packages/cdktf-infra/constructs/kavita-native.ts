@@ -111,7 +111,6 @@ export class KavitaNativeApp extends Construct {
       namespace: ns,
       serviceName: "kavita",
       servicePort: 5000,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

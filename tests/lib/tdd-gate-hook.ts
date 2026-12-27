@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { timedRunHolder } from '../tiers/timed-lock.js';
 import { here } from './processes.js';
-import { commitVerdict, editVerdict, importersOf, importsOf, kindOf, reExportsOnly, runnable, runnersOf, runsFrom, siblingTests, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
+import { commitVerdict, editVerdict, importersOf, importsOf, kindOf, reExportsOnly, runnable, runnersOf, runsFrom, siblingTests, startsClusters, vitestOf, type GateState, type TestRun, type Verdict } from './tdd-gate.js';
 
 export interface HookInput { tool_name: string; tool_input: { file_path?: string; command?: string }; cwd: string }
 export interface HookAnswer { hookSpecificOutput: { hookEventName: 'PreToolUse'; permissionDecision: 'deny'; permissionDecisionReason: string } }
@@ -60,10 +61,12 @@ const deny = (why: string): HookAnswer => ({ hookSpecificOutput: { hookEventName
 
 function answerOf(verdict: Verdict, root: string, head: string, file: string | undefined): HookAnswer | undefined {
   if (!verdict.allow) return deny(verdict.why);
-  if (verdict.red && file) writeFileSync(file, JSON.stringify({ head, red: { tests: verdict.red.tests, at: new Date().toISOString() } } satisfies GateState));
+  if (verdict.red && file) writeFileSync(file, JSON.stringify({ head, red: { ...verdict.red, at: new Date().toISOString() } } satisfies GateState));
   void root;
   return undefined;
 }
+
+const merging = async (root: string): Promise<boolean> => (await git(root, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')) !== undefined;
 
 function existingDir(file: string): string {
   let dir = dirname(file);
@@ -79,12 +82,14 @@ async function onEdit(input: HookInput): Promise<HookAnswer | undefined> {
   if (!root) return undefined;
   const path = relative(root, absolute);
   if (path.startsWith('..') || kindOf(path) !== 'source') return undefined;
+  if (await merging(root)) return undefined;
   const head = await git(root, 'rev-parse', 'HEAD') ?? '';
   const file = await stateFile(root);
   const state = readState(file);
   if (state?.head === head && (state.red || state.refactor?.files.includes(path))) return undefined;
   const tests = await changedTests(root);
-  const verdict = editVerdict(state, head, tests, tests.length > 0 ? await runTests(root, tests) : undefined);
+  const quick = tests.filter((path) => !startsClusters(path));
+  const verdict = editVerdict(state, head, tests, quick.length > 0 ? await runTests(root, quick) : undefined, tests.filter(startsClusters));
   return answerOf(verdict, root, head, file);
 }
 
@@ -108,7 +113,7 @@ async function onCommit(input: HookInput): Promise<HookAnswer | undefined> {
   if (!COMMIT.test(command)) return undefined;
   const root = await git(commitDir(command, input.cwd), 'rev-parse', '--show-toplevel');
   if (!root) return undefined;
-  if ((await git(root, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')) !== undefined) return undefined;
+  if (await merging(root)) return undefined;
   const all = /\s(-a|--all|-am|-a\s)/.test(` ${command}`);
   const numstat = [...lines(await git(root, 'diff', '--cached', '--numstat')), ...(all ? lines(await git(root, 'diff', '--numstat')) : [])];
   const changes = numstat.map((line) => { const [added, removed, path] = line.split('\t'); return { added: Number(added), removed: Number(removed), path: path ?? '' }; });
@@ -123,7 +128,10 @@ async function onCommit(input: HookInput): Promise<HookAnswer | undefined> {
   const atHead = await Promise.all(tests.map(async (path) => (await git(root, 'cat-file', '-e', `HEAD:${path}`)) !== undefined));
   const newTests = tests.filter((path, at) => !moved.has(path) && !atHead[at]);
   const toRun = tests.length > 0 ? tests : siblings;
-  const run = source.length > 0 && !removalsOnly && toRun.length > 0 ? await runTests(root, toRun) : undefined;
+  const runsTests = source.length > 0 && !removalsOnly && toRun.length > 0;
+  const holder = runsTests && toRun.some(startsClusters) ? await timedRunHolder(process.env) : undefined;
+  if (holder) return deny(`this commit's tests start clusters, and ${holder.command} (pid ${holder.pid}, in ${holder.worktree}) is running since ${holder.since}: commit again once it has ended`);
+  const run = runsTests ? await runTests(root, toRun) : undefined;
   const verdict = commitVerdict({ state: readState(await stateFile(root)), head, source: source.map((change) => change.path), removalsOnly, shrinks, newTests, changedTests: tests, siblings, run });
   return answerOf(verdict, root, head, undefined);
 }

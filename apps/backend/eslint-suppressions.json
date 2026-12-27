@@ -355,11 +355,6 @@
       "count": 1
     }
   },
-  "src/infrastructure/services/AppExposureService.integration.test.ts": {
-    "polling/no-polling": {
-      "count": 1
-    }
-  },
   "src/infrastructure/services/ClusterContentsService.container.test.ts": {
     "polling/no-polling": {
       "count": 1

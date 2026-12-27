@@ -1121,6 +1121,10 @@
   {
    "at": "2026-12-04T16:08:41.779Z",
    "why": "the apps a person has open follow every change to their status, told by the backend > shows it as 'its project\\'s release goes live': what this waits for can never be shown: the change is made, the page holds what the backend holds and does not show it; the page shows \"NO WRINKLESPlatform OperationsKoalaProjectsStudio Agents Tools Procedures Tree Types Extensions ModelsInfrastructureMy MachinesCloud providersSettingsLog OutSystem OnlineSystem Eventold Destroyed InfrastructureNeeds attentionRequest failed with status code 404Apps · 7 Deploy an appAppStateUp, dayResponseRequestsMemoryCPUActionshermesbooksdesk · nativeunhealthyNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyodooerpdesk · nativefailedNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyhermeshermesdesk · nativefailedits workflow was cancelledNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyodooodoo-p1desk · nativedeployingNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Aborttabbyapiqwendesk · nativerunningNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage Destroyhermesshoprack · nativerunning————— Manage Destroyhermessidedesk · nativedestroyingNot checked just now, so this may be out of date: desk is stopped until something runs on it————— Manage DestroyClusters · 2 Host Koala on a server My MachinesA cluster comes with a machine: add one under My Machines, and its cluster goes when the machine is removed there. Open one to see everything on it.deskmachinestoppedGPUs: 2 × NVIDIA GeForce RTX 3090, 24 GiB eachCPU—Memory—Disk— LogsrackmachinehealthyCPU—Memory—Disk— LogsRunningAll workflowsRequest failed with status code 404Background workThe bench: …Runs your checks on its own when the model is idle, and after an agent changes. Paused, it starts nothing new.Request failed with status code 404PauseThe memory keeper: …Reads conversations once they go quiet, settled stories and runs that failed, and keeps what is worth remembering. Paused, it holds them in order and reads them all w\""
+  },
+  {
+   "at": "2026-12-27T17:17:55.267Z",
+   "why": "the apps a person has open follow every change to their status, told by the backend > shows it as 'a re-apply of its settings starts': Request failed with status code 400\nthe apps a person has open follow every change to their status, told by the backend > shows it as 'a re-apply of its settings ends cance…': hermes names no workflow: [\"app-d5751ba7-6244-4e0b-9238-45fc0166da07-1\"]\n    at workOf (apps/frontend/src/shell/RootLayout.integration.test.tsx:123:21)\n    123| if (!found) throw new Error(`${name} names no workflow: ${JSON.stringify([...temporal.workflows.keys()])}`)\nthe apps a person has open follow every change to their status, told by the backend > shows it as 'a disk resize starts': Request failed with status code 400\nthe apps a person has open follow every change to their status, told by the backend > shows it as 'a disk resize ends with the workload …': books names no workflow: [\"app-d5751ba7-6244-4e0b-9238-45fc0166da07-1\"]\n    at workOf (apps/frontend/src/shell/RootLayout.integration.test.tsx:123:21)\n    123| if (!found) throw new Error(`${name} names no workflow: ${JSON.stringify([...temporal.workflows.keys()])}`)\nthe apps a person has open follow their machines, told by the backend > says an app cannot be checked just now the moment its machine goes offline: expected 'Not checked just now, so this may be …' to be 'Not checked just now, so this may be …' // Object.is equality\n    at apps/frontend/src/shell/RootLayout.integration.test.tsx:220:36\n    220| expect(notChecked.textContent).toBe('Not checked just now, so this may be out of date: rack is offline; what needs it waits for it to come online')"
   }
  ],
  "tests/coupling/shell-trace.integration.test.ts": [
@@ -1131,6 +1135,10 @@
   {
    "at": "2026-12-14T08:53:38.771Z",
    "why": "every test that runs one of Koala's scripts > runs it through shell-trace, so its lines count as covered: expected [ …(3) ] to deeply equal []"
+  },
+  {
+   "at": "2026-12-27T17:15:09.493Z",
+   "why": "every test that runs one of Koala's scripts > runs it through shell-trace, so its lines count as covered: expected [ Array(1) ] to deeply equal []\n    at tests/coupling/shell-trace.integration.test.ts:154:17\n    154| expect(raw).toEqual([]);"
   }
  ],
  "tests/lib/pins.integration.test.ts": [
@@ -1637,6 +1645,30 @@
   {
    "at": "2026-12-27T09:08:29.932Z",
    "why": "the machine agent's bundle > is refused when built, saying why, if npm ci would refuse its package.json against its lockfile: expected [Function] to throw error matching /^the machine agent's bundle would no…/s but got 'the machine agent\\'s bundle would not…'\n    at apps/local-agent/scripts/machine-lock.integration.test.mjs:148:44\n    148| await expect(provenInstallable(work)).rejects.toThrow(/^the machine agent's bundle would not install with npm ci from its own lockfile: .*long/s);"
+  }
+ ],
+ "tests/lib/scripts-bats.test.ts": [
+  {
+   "at": "2026-12-27T11:29:10.144Z",
+   "why": "Hook timed out in 10000ms.\n    If this is a long-running hook, pass a timeout value as the last argument or configure it globally with \"hookTimeout\".\n    at tests/coupling/vitest-setup.ts:32:3\n    32| afterAll(async () => {"
+  }
+ ],
+ "apps/backend/src/instances/sign-in-across.integration.test.ts": [
+  {
+   "at": "2026-12-27T17:15:09.493Z",
+   "why": "signing in across root and an instance, each its own process > the owner puts someone on a project from their Koala; root makes their account with the invite, lists the project for them, and takes it away when the owner removes them: expected [ { …(6) } ] to deeply equal [ { …(5) } ]\n    at apps/backend/src/instances/sign-in-across.integration.test.ts:293:32\n    293| expect(await projectsOn()).toEqual([{ instanceId, projectId: `shop-${STAMP}`, name: 'Shop', ownerEmail: owner.email, open: true }]);"
+  }
+ ],
+ "apps/backend/src/infrastructure/services/AppExposureService.integration.test.ts": [
+  {
+   "at": "2026-12-27T17:15:09.493Z",
+   "why": "an app exposed on this computer through the instance's real edge > tells a Traefik set up before Koala named the proxies it believes which they are, in place, keeping every other setting it has: expected { status: 502, body: '' } to deeply equal { status: 200, …(1) }\n    at apps/backend/src/infrastructure/services/AppExposureService.integration.test.ts:213:66\n    213| expect(await ask('shop.localhost:8000', '/cgi-bin/reached')).toEqual({ status: 200, body: `http://${NAMESPACE}.apps.local` });"
+  }
+ ],
+ "apps/backend/src/platform/services/TemporalBridge.merge.integration.test.ts": [
+  {
+   "at": "2026-12-27T17:15:09.493Z",
+   "why": "TemporalBridge.updateConfigAndSync map merging > still deep-merges storage: clusters are reached through the cluster service, and this bridge was given none\n    at TemporalBridge.clusterAccess (apps/backend/src/infrastructure/services/TemporalBridge.ts:266:37)\n    266| if (!this.clusterService) throw new Error('clusters are reached through the cluster service, and this bridge was given none')"
   }
  ]
 }

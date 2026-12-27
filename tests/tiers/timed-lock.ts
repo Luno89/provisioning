@@ -46,6 +46,8 @@ function holderIn(folder: string, name: LockName): Holder | undefined {
 const holding = async (holder: Holder | undefined): Promise<Holder | undefined> =>
   holder && (await alive(holder.pid, holder.started)) ? holder : undefined;
 
+export const timedRunHolder = (env: NodeJS.ProcessEnv): Promise<Holder | undefined> => holding(holderIn(timedLockFolder(env), 'timed-run'));
+
 export interface TimedRun { folder: string; worktree: string; command: string; env: NodeJS.ProcessEnv; say: (line: string) => void }
 export interface NamedRun extends TimedRun { name: LockName }
 

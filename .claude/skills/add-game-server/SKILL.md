@@ -61,7 +61,7 @@ Use `lib/game-server-ports.ts` for ports and the Service. Non-negotiables:
   downloads several GB via SteamCMD. Model it on `constructs/vllm.ts`'s model-load probe.
 - **Settings injection: inline `env` list, sorted by key.** Not `envFrom` + ConfigMap: a ConfigMap
   change does not alter the pod template, so `cdktf deploy` would report "no changes".
-- **Skip `createAppIngress`.** Call `createAppProbe` with `module: "tcp_connect"` against a TCP
+- **Skip `exposeApp`**, which names a web Service for Koala to give an address. Call `createAppProbe` with `module: "tcp_connect"` against a TCP
   control/API port — the game's UDP socket usually binds before the world finishes loading, so it is
   a worse liveness signal than the control port.
 

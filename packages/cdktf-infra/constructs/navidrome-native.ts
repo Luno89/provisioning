@@ -116,7 +116,6 @@ export class NavidromeNativeApp extends Construct {
       namespace: ns,
       serviceName: "navidrome",
       servicePort: 4533,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

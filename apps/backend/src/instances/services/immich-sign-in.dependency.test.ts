@@ -85,7 +85,7 @@ beforeAll(async () => {
   photosAt = `http://photos.localhost:${photosPort}`;
   mlAt = `http://127.0.0.1:${mlPort}`;
   photos = await appBehindRoot({
-    instanceId: INSTANCE, ownerId: OWNER.id, app: 'Immich', redirectPaths: SIGN_IN.oidc.redirectPaths,
+    instanceId: INSTANCE, ownerId: OWNER.id, app: 'Immich', redirectPaths: SIGN_IN.oidc.redirectPaths, tokenAuth: SIGN_IN.oidc.tokenAuth,
     cookieKey: 'immich-dependency-proof-cookie-key-at-least-32', people: [OWNER, SHARED, STRANGER], signingIn: () => signingIn,
     deployment: {
       id: DEPLOYMENT, name: 'photos', clusterId: 'c1', ownerId: OWNER.id, strategy: 'native', appType: 'immich', status: 'running',
