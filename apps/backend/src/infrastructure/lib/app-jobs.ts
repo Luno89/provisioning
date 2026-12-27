@@ -75,7 +75,7 @@ export function startedRecord(dep: DeploymentMetadata, ask: AppJobAsk): Deployme
       workflowId,
       action: ask.action,
       ...whatWasAsked(ask),
-      ...(resizing ? { statusBefore: dep.status } : {}),
+      ...(ask.action === 'app-destroy' ? {} : { statusBefore: dep.status }),
     },
     generation: ask.generation,
     lastLogPath: ask.logPath,

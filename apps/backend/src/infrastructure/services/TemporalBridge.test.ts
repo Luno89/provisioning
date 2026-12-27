@@ -40,6 +40,16 @@ function bridge(options: { io?: SocketServer; clusterService?: ClusterService; m
   return { db, workflow, client, connect, instance, ready: () => { instance.client = client; return instance; } };
 }
 
+const onShared = async () => {
+  const access = mock<ClusterAccess>();
+  access.handOver.mockResolvedValue({ clusterId: 'c1', reach: { clusterId: 'c1', kind: 'koala' } });
+  const clusterService = mock<ClusterService>();
+  Object.assign(clusterService, { access });
+  const made = bridge({ clusterService });
+  await made.db.infrastructure.saveCluster({ id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy' });
+  return made;
+};
+
 const startedWith = (workflow: ReturnType<typeof mock<WorkflowClient>>) => {
   const [, options] = workflow.start.mock.calls.at(-1) ?? [];
   return options as { workflowId: string; taskQueue: string; args: [Record<string, unknown>]; typedSearchAttributes: unknown } | undefined;
@@ -374,16 +384,6 @@ describe('changing an app\'s config', () => {
     await expect(ready().updateConfigAndSync('nope', {})).rejects.toThrow('DeploymentMetadata not found (updateConfigAndSync)');
   });
 
-  const onShared = async () => {
-    const access = mock<ClusterAccess>();
-    access.handOver.mockResolvedValue({ clusterId: 'c1', reach: { clusterId: 'c1', kind: 'koala' } });
-    const clusterService = mock<ClusterService>();
-    Object.assign(clusterService, { access });
-    const made = bridge({ clusterService });
-    await made.db.infrastructure.saveCluster({ id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy' });
-    return made;
-  };
-
   it('saves the settings merged into what the app had, then starts the sync workflow as its owner', async () => {
     const { ready, db, workflow } = await onShared();
     await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi', cache: '5Gi' }, appSettings: { a: '1', b: '2' }, tabbyMaxSeqLen: 4096 }));
@@ -563,6 +563,57 @@ describe('following work to its end', () => {
       workflow.getHandle.mockReturnValue(closing(ended(ApplicationFailure.nonRetryable('terraform could not reach the cluster', 'TerraformFailed')), 'FAILED') as never);
       await ready().follow('wf-1', 'app-resize', 'd1', 'shop', resizing);
       expect(await stored(db)).toMatchObject({ status: 'failed', failure: 'terraform could not reach the cluster', storage: { '/media': '20Gi' } });
+    });
+  });
+
+  describe('a deploy or a settings change Koala refused before it touched the app', () => {
+    const NAMED_JOBS = [['app-deploy', 'DiskWouldBeLost'], ['app-sync-config', 'DiskWouldBeLost'], ['app-sync-config', 'NextcloudBeforeRoot']] as const;
+    const why = 'shop keeps jellyfin-media-pvc on desk, so nothing was changed';
+    const refusing = async (action: 'app-deploy' | 'app-sync-config', type: string, statusBefore: DeploymentMetadata['status'], over: Partial<DeploymentMetadata> = {}) => {
+      const { db, workflow, ready } = await onShared();
+      const job: DeploymentMetadata = { ...deploying, appType: 'jellyfin', deploymentId: 'd1-stack', generation: 4, temporalWorkflowId: 'app-d1-4', followedFor: { workflowId: 'app-d1-4', action, statusBefore } };
+      await db.infrastructure.saveDeployment({ ...job, ...over });
+      const failure = new ActivityFailure('Activity task failed', action, '1', RetryState.NON_RETRYABLE_FAILURE, 'worker', ApplicationFailure.nonRetryable(why, type));
+      workflow.getHandle.mockReturnValue(closing(async () => { throw new WorkflowFailedError('Workflow execution failed', failure, RetryState.NON_RETRYABLE_FAILURE); }, 'FAILED') as never);
+      const instance = ready();
+      await instance.follow('app-d1-4', action, 'd1', 'shop', job);
+      return { instance, workflow, after: async () => (await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1') };
+    };
+
+    it.each(NAMED_JOBS)('leaves the app running and shows the %s refused with why, for %s', async (action, type) => {
+      const { after } = await refusing(action, type, 'running');
+      expect(await after()).toMatchObject({ status: 'running', asked: { action, refused: { why } } });
+      expect(await after()).not.toHaveProperty('failure');
+    });
+
+    it('starts a new job when it is asked again, not the one that ended', async () => {
+      const { instance, workflow, after } = await refusing('app-sync-config', 'DiskWouldBeLost', 'running');
+      workflow.getHandle.mockReturnValue(mock<WorkflowHandle>({ result: () => new Promise(() => undefined) }) as never);
+      await instance.askAgain('d1');
+      expect(workflow.start.mock.calls.map(([, options]) => options.workflowId)).toEqual(['app-d1-5']);
+      expect(await after()).toMatchObject({ status: 'deploying', temporalWorkflowId: 'app-d1-5', followedFor: { action: 'app-sync-config', statusBefore: 'running' } });
+      expect(await after()).not.toHaveProperty('asked');
+    });
+
+    it('can be withdrawn, which leaves the app running with nothing asked', async () => {
+      const { instance, workflow, after } = await refusing('app-sync-config', 'DiskWouldBeLost', 'running');
+      workflow.getHandle.mockReturnValue({ cancel: async () => { throw new WorkflowNotFoundError('not found', 'app-d1-5', undefined); } } as never);
+      expect(await instance.withdrawAsk('d1')).toBe('withdrawn');
+      expect(await after()).toMatchObject({ status: 'running' });
+      expect(await after()).not.toHaveProperty('asked');
+    });
+
+    it('keeps a removal asked for meanwhile, rather than putting the refusal in its place', async () => {
+      const removal = { action: 'app-destroy', generation: 5, at: 't', logPath: '/l' } as const;
+      const { after } = await refusing('app-sync-config', 'DiskWouldBeLost', 'running', { asked: removal });
+      expect(await after()).toMatchObject({ status: 'running', asked: removal });
+    });
+
+    it('still says an app failed that was never up, or whose work failed on its way', async () => {
+      expect(await (await refusing('app-deploy', 'DiskWouldBeLost', 'deploying')).after()).toMatchObject({ status: 'failed', failure: why });
+      const failed = await (await refusing('app-sync-config', 'TerraformFailed', 'running')).after();
+      expect(failed).toMatchObject({ status: 'failed', failure: why });
+      expect(failed).not.toHaveProperty('asked');
     });
   });
 
