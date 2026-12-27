@@ -1,0 +1,41 @@
+---
+paths:
+  - "apps/**/*.ts"
+  - "apps/**/*.tsx"
+  - "packages/**/*.ts"
+---
+
+## Structure rules
+
+Enforced by lint; each is here because something broke without it.
+
+**Both halves**
+- Laid out by area, the same areas in the backend and the frontend. An area imports another only through its `index.ts`. Find a
+  file by area first.
+- Domain shapes are declared once. A deliberate copy across the wire is marked `── DUPLICATED, KNOWINGLY ──` and names the file
+  that wins.
+- No copied code, in source or tests; the copies there are only shrink, and a deliberate copy is marked `── DUPLICATED, KNOWINGLY
+  ──` naming its other file.
+- Apps import packages; no package imports an app.
+
+**Backend**
+- Inside an area the arrow is one-way: wiring → routes → services → lib. `lib/` is pure.
+- An area's records are its own store; nothing else reaches the driver.
+- A route reads the request, authorizes, calls one service method and shapes the response. Every async handler is wrapped.
+- Something is a service when it holds state, owns a resource or is the only writer of a collection; otherwise it is a `lib`
+  function.
+- Route order in the backend's bootstrap is load-bearing.
+- No value-import cycles; tsc cannot see them.
+- Relative imports need the `.js` extension.
+
+**Frontend**
+- Server state belongs to react-query; client state that crosses components is a zustand slice per domain; UI state stays in its
+  component.
+- No component contains a URL. No `props: any`. Pass a named intent, never a raw `setState`.
+- PascalCase files export a component, kebab-case files none. Logic that needs no React is a pure, tested `lib` function.
+- Imports are extensionless.
+
+**TypeScript**: `verbatimModuleSyntax`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess` are on. Typecheck is necessary
+and not sufficient: run the suite and hit the route.
+
+One-time setup: `git config core.hooksPath .githooks`.
