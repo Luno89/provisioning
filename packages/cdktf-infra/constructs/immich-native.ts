@@ -86,7 +86,7 @@ export class ImmichNativeApp extends Construct {
           name: "machine-learning",
           image: IMMICH_ML_IMAGES[config.gpu],
           env: envOf(immichMlEnv()),
-          resources: { ...(onGpu ? { limits: mlGpu } : {}), requests: { memory: "1Gi", cpu: "100m", ...mlGpu } },
+          resources: { limits: mlGpu, requests: { memory: "1Gi", cpu: "100m", ...mlGpu } },
           port: [{ containerPort: IMMICH_ML_PORT }],
           volumeMount: [{ name: "ml-cache-vol", mountPath: IMMICH_ML_CACHE_PATH }],
         },
