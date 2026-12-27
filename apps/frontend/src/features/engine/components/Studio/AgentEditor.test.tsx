@@ -107,7 +107,10 @@ const edit = async (slug: string, only?: AgentSection) => {
 vi.mock('../../../infrastructure/api/egress', async () => ({
   ...(await vi.importActual<typeof import('../../../infrastructure/api/egress')>('../../../infrastructure/api/egress')),
   listEgressGrants: vi.fn(async () => []),
+  revokeEgress: vi.fn(async () => undefined),
 }))
+
+const { listEgressGrants, revokeEgress } = await import('../../../infrastructure/api/egress')
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -118,6 +121,18 @@ beforeEach(() => {
 })
 
 describe('editing an agent', () => {
+  it('takes back one host it may reach, keeping the others', async () => {
+    const grant = (id: string, host: string) => ({ id, ownerId: 'u1', agentSlug: 'executor', host, approvedBy: 'u1', approvedAt: '2026-12-01T00:00:00.000Z' })
+    vi.mocked(listEgressGrants).mockResolvedValueOnce([grant('g1', 'api.example.com'), grant('g2', 'cdn.example.com')]).mockResolvedValueOnce([grant('g1', 'api.example.com')])
+    await edit('executor', 'workspace')
+
+    const row = (await screen.findByText('cdn.example.com')).closest('li')!
+    await userEvent.click(within(row).getByRole('button', { name: 'Revoke' }))
+
+    await waitFor(() => expect(screen.queryByText('cdn.example.com')).toBeNull())
+    expect(vi.mocked(revokeEgress).mock.calls).toEqual([['g2']])
+    expect(screen.getByText('api.example.com')).toBeInTheDocument()
+  })
 
   it('puts a built-in agent in auto mode at once, without saving a copy of it', async () => {
     await edit('executor', 'settings')
