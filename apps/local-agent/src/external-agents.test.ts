@@ -194,6 +194,20 @@ describe('a session that reaches the machine while its agent is being checked', 
     expect(said(ended)).toBe('checked');
   });
 
+  it('runs the turn when the check opened a session, though the agent offers ways to sign in and none was chosen', async () => {
+    const { sessions, step, untilSettled } = await waiting({ name: 'scripted', version: '1', turns: [{ steps: [{ say: 'signed in already' }] }] });
+    sessions.setLaunches({ scripted: LAUNCH }, [{ ...READY, signIn: [{ id: 'chat-gpt', name: 'ChatGPT' }] }]);
+    const ended = await untilSettled('run-1:node:1', await step('run-1:node:1', { kind: 'continue' }));
+    expect(ended).toMatchObject({ state: 'ended', stopReason: 'end_turn' });
+    expect(said(ended)).toBe('signed in already');
+  });
+
+  it('ends asking the person to choose how the agent signs in when the check opened no session', async () => {
+    const { sessions, step } = await waiting({ name: 'scripted', version: '1', turns: [] });
+    sessions.setLaunches({ scripted: LAUNCH }, [{ ...READY, signIn: [{ id: 'chat-gpt', name: 'ChatGPT' }], noSession: 'Authentication required' }]);
+    expect(failure(await step('run-1:node:1', { kind: 'continue' }))).toBe('choose how Scripted signs in on this machine, on My Machines');
+  });
+
   it('ends with the reason when the check finds the agent cannot run', async () => {
     const { sessions, gate, step } = await waiting({ name: 'scripted', version: '1', turns: [] });
     sessions.setLaunches({}, [{ ...CHECKING, state: 'not-answering', reason: 'it exited before it answered' }]);

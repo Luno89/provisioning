@@ -4,7 +4,7 @@ import {
   type WorkflowScope, type WorkflowSummary,
 } from '../api/temporal';
 import { errorMessage } from '../../../api/client';
-import { unreadOf } from '../../../shared/lib/unread';
+import { nothingRead, unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 import { useCan, useShellStore } from '../../platform';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -140,7 +140,7 @@ export default function TemporalPanel() {
     placeholderData: keepPreviousData,
     refetchInterval: 5000,
   });
-  const { data: workflowsData, isLoading, error: listError } = workflowsRead;
+  const { data: workflowsData, isLoading } = workflowsRead;
   const workflowsUnread = unreadOf({ workflows: workflowsRead });
 
   const detailRead = useQuery({
@@ -212,7 +212,8 @@ export default function TemporalPanel() {
               ))}
             </div>
           )}
-          {statusUnread ? <ReadFailed unread={statusUnread} /> : status && (
+          {statusUnread && <ReadFailed unread={statusUnread} />}
+          {status && (
             <div className={`flex items-center gap-2 px-4 py-2 rounded-xl text-sm font-medium ${status.connected ? 'bg-green-500/10 text-green-500' : 'bg-red-500/10 text-red-500'}`}>
               <div className={`w-2.5 h-2.5 rounded-full ${status.connected ? 'bg-green-500' : 'bg-red-500'}`} />
               {status.connected ? 'Connected' : 'Disconnected'}
@@ -229,7 +230,8 @@ export default function TemporalPanel() {
         </div>
       </header>
 
-      {countsUnread ? <ReadFailed unread={countsUnread} className="mb-8" /> : <div className="grid grid-cols-5 gap-4 mb-8">
+      {countsUnread && <ReadFailed unread={countsUnread} className="mb-8" />}
+      {!nothingRead(countsUnread) && <div className="grid grid-cols-5 gap-4 mb-8">
         {summaryCards.map(card => (
           <div key={card.label} className="bg-slate-800 rounded-2xl border border-slate-700 p-5">
             <div className="flex items-center gap-3 mb-3">
@@ -248,13 +250,11 @@ export default function TemporalPanel() {
           <h3 className="font-bold flex items-center gap-2"><Activity size={16} className="text-blue-500" /> Recent Workflows</h3>
           <span className="text-[10px] text-slate-500 font-mono">{workflows.length} executions</span>
         </div>
-        {listError && workflows.length > 0 && <p className="px-5 py-2 text-xs text-red-400">{errorMessage(listError)}</p>}
+        {workflowsUnread && <ReadFailed unread={workflowsUnread} className={nothingRead(workflowsUnread) ? 'justify-center py-16' : 'px-5 py-2'} />}
 
         {isLoading ? (
           <div className="flex items-center justify-center py-16"><Loader2 className="animate-spin text-slate-600" size={32} /></div>
-        ) : workflowsUnread ? (
-          <ReadFailed unread={workflowsUnread} className="justify-center py-16" />
-        ) : workflows.length === 0 ? (
+        ) : nothingRead(workflowsUnread) ? null : workflows.length === 0 ? (
           <div className="text-center py-16 text-slate-500">
             <Activity size={40} className="mx-auto mb-3 opacity-30" />
             <p className="font-medium mb-1">No workflow executions found</p>
@@ -291,6 +291,7 @@ export default function TemporalPanel() {
 
                   {isExpanded && (
                     <div className="px-5 py-4 bg-slate-900/50 border-t border-slate-700/50 animate-in fade-in slide-in-from-top-2 duration-200">
+                      {!detailLoading && detailUnread && <ReadFailed unread={detailUnread} />}
                       {detailLoading ? (
                         <div className="flex items-center gap-2 text-sm text-slate-500"><Loader2 className="animate-spin" size={16} /> Loading details...</div>
                       ) : wfDetail ? (
@@ -314,8 +315,6 @@ export default function TemporalPanel() {
                             {(canSeeAll || (me !== undefined && wfDetail.owner === me)) && wfDetail.status === 'RUNNING' && <CancelWorkflow key={wfDetail.workflowId} workflowId={wfDetail.workflowId} />}
                           </div>
                         </div>
-                      ) : detailUnread ? (
-                        <ReadFailed unread={detailUnread} />
                       ) : null}
                     </div>
                   )}

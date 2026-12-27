@@ -8,7 +8,7 @@ import {
 } from '../api/credentials';
 import { errorMessage } from '../../../api/client';
 import { driveNoticeFrom } from '../lib/drive-notice';
-import { unreadOf } from '../../../shared/lib/unread';
+import { nothingRead, unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 import type { ValidationResult, BackupResult } from '../types/credentials';
 
@@ -18,7 +18,7 @@ export default function GoogleDriveCard() {
   const driveStatus = driveQuery.data ?? null;
   const driveUnread = unreadOf({ 'Google Drive connection': driveQuery });
   const driveLoading = driveQuery.isPending;
-  const driveUnknown = driveLoading || driveUnread !== undefined;
+  const driveUnknown = driveLoading || nothingRead(driveUnread);
 
   const refresh = () => qc.invalidateQueries({ queryKey: credentialKeys.all });
 
@@ -106,9 +106,8 @@ export default function GoogleDriveCard() {
             <div>
               <h3 className="font-bold text-white text-lg">Google Drive</h3>
               <div className="flex items-center gap-2 mt-0.5">
-                {driveUnread ? (
-                  <ReadFailed unread={driveUnread} />
-                ) : driveLoading ? (
+                {driveUnread && <ReadFailed unread={driveUnread} />}
+                {nothingRead(driveUnread) ? null : driveLoading ? (
                   <span className="text-xs text-slate-500 font-semibold">Checking...</span>
                 ) : driveStatus?.email ? (
                   <>

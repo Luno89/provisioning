@@ -46,7 +46,7 @@ beforeEach(() => { vi.stubEnv("APP_SERVICE_TYPE", "NodePort"); });
 afterEach(() => { vi.unstubAllEnvs(); });
 
 describe("WordPress", () => {
-  const resources = () => synth((scope) => new WordPressNativeApp(scope, "app", { namespace: "blog", webTag: "6.8-apache", dbStorage: "5Gi" }));
+  const resources = () => synth((scope) => new WordPressNativeApp(scope, "app", { namespace: "blog", dbPassword: "db-generated", dbRootPassword: "root-generated", webTag: "6.8-apache", dbStorage: "5Gi" }));
 
   it("deploys its site and its database in the app's namespace, on the images asked for", () => {
     const r = resources();
@@ -72,7 +72,7 @@ describe("WordPress", () => {
     expect(plainPasswords(r)).toEqual([]);
     expect(secretRefs(r, named(r.kubernetes_deployment, "wordpress"))).toEqual({ WORDPRESS_DB_PASSWORD: "wordpress-db-credentials/mysql-password" });
     expect(secretRefs(r, named(r.kubernetes_deployment, "wordpress-db"))).toEqual({ MYSQL_PASSWORD: "wordpress-db-credentials/mysql-password", MYSQL_ROOT_PASSWORD: "wordpress-db-credentials/mysql-root-password" });
-    expect(Object.keys(named(r.kubernetes_secret, "wordpress-db-credentials")?.data ?? {}).sort()).toEqual(["mysql-password", "mysql-root-password"]);
+    expect(named(r.kubernetes_secret, "wordpress-db-credentials")?.data).toEqual({ "mysql-password": "db-generated", "mysql-root-password": "root-generated" });
   });
 });
 

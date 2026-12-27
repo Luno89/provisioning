@@ -34,8 +34,8 @@ export function OpenApp({ projectId, which = 'app' }: { projectId: string; which
 
   const current = app.data
   const unread = unreadOf({ 'project\'s app': app })
-  if (unread) return <ReadFailed unread={unread} />
-  if (!current || current.status !== 'running') return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (!current || current.status !== 'running') return failed
 
   const choose = (mode: ExposureMode) => {
     setMenu(false)
@@ -81,6 +81,7 @@ export function OpenApp({ projectId, which = 'app' }: { projectId: string; which
           {option('public', Globe, 'Publicly', 'Anyone with the address can reach it, from anywhere.')}
         </div>
       )}
+      {failed}
       {open.isError && <p className="mt-1 text-[11px] text-rose-300">{errorMessage(open.error)}</p>}
     </div>
   )

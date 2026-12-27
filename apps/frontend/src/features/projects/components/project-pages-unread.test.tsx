@@ -1,10 +1,14 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import ProjectReleases from './Releases'
 import ProjectFiles from './Files'
+import ProjectList from './ProjectList'
 import * as groveApi from '../api/grove'
 import * as projectsApi from '../api/projects'
+import * as machinesApi from '../../machines/api'
+
+vi.mock('../../machines/api', async (orig) => ({ ...(await orig<typeof machinesApi>()), listLocalAgentDevices: vi.fn(async () => []) }))
 
 vi.mock('../api/grove', async (orig) => ({
   ...(await orig<typeof groveApi>()),
@@ -47,5 +51,27 @@ describe('a project\'s pages when the Koala cannot read its projects', () => {
     expect(screen.queryByTestId('no-files')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByTestId('project-files')).toBeInTheDocument()
+  })
+})
+
+describe('a project\'s pages when what they last read could not be refreshed', () => {
+  const heldBefore = (page: React.ReactNode) => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    for (const [key, held] of [[groveApi.groveKeys.trees(), []], [groveApi.groveKeys.branches(), []], [groveApi.groveKeys.leaves(), []], [projectsApi.projectKeys.list(), [shop]]] as const) client.setQueryData(key, held, { updatedAt: new Date(2026, 0, 5, 9, 30).getTime() })
+    return render(<QueryClientProvider client={client}>{page}</QueryClientProvider>)
+  }
+  const since = new Date(2026, 0, 5, 9, 30).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+
+  it.each([
+    ['its builds', <ProjectReleases projectId="p1" />, () => screen.getByTestId('builds')],
+    ['its files', <ProjectFiles projectId="p1" />, () => screen.getByTestId('project-files')],
+    ['the project in the list', <ProjectList onOpenTree={() => undefined} onOpenProject={() => undefined} />, () => screen.getByRole('button', { name: /Shop/ })],
+  ] as const)('keep showing %s and say since when, until it answers again', async (_what, page, shown) => {
+    heldBefore(page)
+    const notice = await screen.findByText(`Koala has not been able to refresh its projects since ${since}, so what is shown may be out of date: Request failed with status code 500`)
+    expect(shown()).toBeInTheDocument()
+    fireEvent.click(within(notice.closest('[role="alert"]') as HTMLElement).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByText(/refresh its projects/)).toBeNull())
+    expect(shown()).toBeInTheDocument()
   })
 })

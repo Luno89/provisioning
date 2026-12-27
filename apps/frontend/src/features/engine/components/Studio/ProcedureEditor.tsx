@@ -53,7 +53,7 @@ import {
 } from './shared'
 import { CheckList } from '../../../checks'
 import { useChecksStore } from '../../../checks'
-import { unreadOf } from '../../../../shared/lib/unread'
+import { unreadOf, type Unread } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 import { isMissing } from '../../../../api/client'
 
@@ -86,12 +86,12 @@ export default function ProcedureEditor({ procedureId }: { procedureId: string }
 
   return (
     <ReactFlowProvider>
-      <EditorBody key={procedureId} saved={loaded.data.procedure} mine={loaded.data.mine} />
+      <EditorBody key={procedureId} saved={loaded.data.procedure} mine={loaded.data.mine} savedUnread={unread} />
     </ReactFlowProvider>
   )
 }
 
-function EditorBody({ saved, mine }: { saved: Procedure; mine: boolean }) {
+function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: boolean; savedUnread: Unread | undefined }) {
   const readOnly = !mine
   const context = useStudioContext()
   const navigate = useNavigate()
@@ -379,7 +379,7 @@ function EditorBody({ saved, mine }: { saved: Procedure; mine: boolean }) {
         {view === 'canvas' && showPalette && !readOnly && <Palette procedure={draft} path={path} editable={editable} onAdd={addFromPalette} />}
 
         <div className="relative flex min-w-0 flex-1 flex-col">
-          {unread && <ReadFailed unread={unread} className="border-b border-[var(--bark-700)] px-3 py-1.5" />}
+          {[savedUnread, unread].map((one) => one && <ReadFailed key={one.what} unread={one} className="border-b border-[var(--bark-700)] px-3 py-1.5" />)}
           {view === 'canvas' && (
             <nav className="flex items-center gap-1 border-b border-[var(--bark-700)] px-2 py-1.5 text-xs" aria-label="Where you are">
               <button type="button" onClick={() => setShowPalette(!showPalette)} aria-label={showPalette ? 'Hide the node list' : 'Show the node list'} title={showPalette ? 'Hide the node list' : 'Show the node list'} className="mr-1 text-slate-500 hover:text-slate-200">

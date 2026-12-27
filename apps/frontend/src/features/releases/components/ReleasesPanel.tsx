@@ -165,12 +165,13 @@ export function ReleasesPanel({ projectId }: { projectId: string }) {
   const listed = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId) })
   const { data } = listed
   const unread = unreadOf({ releases: listed })
-  if (unread) return <ReadFailed unread={unread} />
   const releases = data?.releases ?? []
-  if (releases.length === 0) return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (releases.length === 0) return failed
 
   return (
     <div className="space-y-2">
+      {failed}
       <h4 className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">
         <Layers size={11} /> Releases
         {data?.addresses.live && <a href={safeHref(data.addresses.live)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 normal-case tracking-normal text-emerald-300 hover:underline"><ExternalLink size={10} /> Open live</a>}

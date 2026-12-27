@@ -34,7 +34,7 @@ const desk = [{
   agents: [{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' }],
 }] as unknown as localAgentsApi.LocalAgentDevice[]
 
-const machines = vi.hoisted(() => ({ read: undefined as unknown as { data: unknown; isError: boolean; error: unknown; refetch: () => Promise<unknown> } }))
+const machines = vi.hoisted(() => ({ read: undefined as unknown as { data: unknown; isError: boolean; error: unknown; dataUpdatedAt: number; refetch: () => Promise<unknown> } }))
 
 vi.mock('../../../machines/api', async (orig) => ({
   ...(await orig<typeof localAgentsApi>()),
@@ -59,12 +59,20 @@ describe('the models a tree works with', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(modelsApi.listModels).mockResolvedValue([tabby, vllm])
-    machines.read = { data: desk, isError: false, error: null, refetch: vi.fn(async () => undefined) }
+    machines.read = { data: desk, isError: false, error: null, dataUpdatedAt: 1, refetch: vi.fn(async () => undefined) }
+  })
+
+  it('keeps naming the machine an agent was put on when the machines could not be refreshed, and says since when', async () => {
+    machines.read = { data: desk, isError: true, error: new Error('Request failed with status code 500'), dataUpdatedAt: Date.now(), refetch: vi.fn(async () => undefined) }
+    vi.mocked(groveApi.getTreeModels).mockResolvedValue([{ ...executor, chosen: { modelId: 'machine:d1:antigravity' } }])
+    renderIt()
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Koala has not been able to refresh its machines since .+: Request failed with status code 500/)
+    expect(screen.getByText('chosen for this tree')).toBeInTheDocument()
   })
 
   it('says it could not read the machines rather than that the machine an agent was put on is gone', async () => {
     const refetch = vi.fn(async () => undefined)
-    machines.read = { data: undefined, isError: true, error: new Error('Request failed with status code 500'), refetch }
+    machines.read = { data: undefined, isError: true, error: new Error('Request failed with status code 500'), dataUpdatedAt: 0, refetch }
     vi.mocked(groveApi.getTreeModels).mockResolvedValue([{ ...executor, chosen: { modelId: 'machine:d1:antigravity' } }, { ...judge, chosen: { modelId: 'machine:gone:antigravity', gone: true } }])
     renderIt()
     const notices = await screen.findAllByRole('alert')

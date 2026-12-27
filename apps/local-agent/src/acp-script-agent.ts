@@ -34,7 +34,7 @@ export interface AgentScript {
   modes?: { current: string; available: { id: string; name: string }[] };
   models?: { current: string; available: { id: string; name: string }[] };
   noSession?: { code?: number; message?: string; data?: unknown; stderr?: string; exit?: number };
-  signIn?: { methods: { id: string; name: string }[]; link?: string; waitFor?: string };
+  signIn?: { methods: { id: string; name: string }[]; link?: string; waitFor?: string; saved?: string; saysStatus?: boolean; refuses?: string };
   turns: { steps: ScriptStep[]; stop?: StopReason; when?: string | string[] }[];
 }
 
@@ -107,7 +107,7 @@ export const processHost: ScriptHost = {
 
 export function scriptedAgent(script: AgentScript, connection: AgentSideConnection, host: ScriptHost): Agent {
   const sessions = new Map<string, { cwd: string; turn: number; abort?: AbortController; mode?: string; model?: string; servers?: { name: string; url: string }[] }>();
-  let signedIn = false;
+  let signedIn = script.signIn?.saved !== undefined;
   const configOptions = (model: string | undefined) => (script.models
     ? [{ id: 'model', name: 'Model', category: 'model' as const, type: 'select' as const, currentValue: model ?? script.models.current, options: script.models.available.map((entry) => ({ value: entry.id, name: entry.name })) }]
     : undefined);
@@ -123,7 +123,12 @@ export function scriptedAgent(script: AgentScript, connection: AgentSideConnecti
       if (!script.signIn?.methods.some((method) => method.id === methodId)) throw RequestError.invalidParams({ methodId }, `${methodId} is not a sign-in method of ${script.name}`);
       if (script.signIn.link) host.printErr(`Open the following link to authenticate the ACP server: ${script.signIn.link}\n`);
       if (script.signIn.waitFor) await fileAppears(script.signIn.waitFor);
+      if (script.signIn.refuses) throw RequestError.internalError(script.signIn.refuses);
       signedIn = true;
+    },
+    extMethod: (method) => {
+      if (method !== 'authentication/status' || !script.signIn?.saysStatus) throw RequestError.methodNotFound(method);
+      return { type: script.signIn.saved ?? 'unauthenticated' };
     },
     newSession: ({ cwd, mcpServers }) => {
       if (script.signIn && !signedIn) throw RequestError.authRequired(undefined, 'No authentication method selected. Either call the `authenticate` method first');

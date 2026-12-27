@@ -20,15 +20,16 @@ export function AppPeople({ app, name }: { app: string; name: string }) {
   const invite = useMutation({ mutationFn: (address: string) => shareApp(app, address, as), onSuccess: reread })
 
   const unread = unreadOf({ people: everyone })
-  if (unread) return <ReadFailed unread={unread} />
-  if (!everyone.data) return null
-  if (!shareable) return <p className="text-sm text-slate-400">{name} does not sign people in through root, so it cannot be shared.</p>
+  const failed = unread && <ReadFailed unread={unread} />
+  if (!everyone.data) return failed
+  if (!shareable) return <>{failed}<p className="text-sm text-slate-400">{name} does not sign people in through root, so it cannot be shared.</p></>
   const reaching = everyone.data.people.flatMap((person) => person.apps.filter((held) => held.app === app).map((held) => ({ person, held })))
   const waiting = everyone.data.invites.filter((one): one is Extract<KoalaInvite, { app: string }> => 'app' in one && one.app === app)
 
   return (
     <div className="space-y-3" data-testid="app-people">
       <h4 className="text-sm font-semibold text-white">People</h4>
+      {failed}
       {reaching.length === 0 && waiting.length === 0 && <p className="text-sm text-slate-400">{name} is not shared with anyone yet.</p>}
       {reaching.map(({ person, held }) => (
         <div key={person.personId} role="group" aria-label={person.email} className="space-y-1 rounded-md border border-[var(--bark-700)] p-2 text-[12px]">

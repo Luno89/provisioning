@@ -17,6 +17,7 @@ const stackFor = (env: Record<string, string>): Synthesised => {
 
 afterEach(() => { vi.unstubAllEnvs(); });
 
+const WORDPRESS_PASSWORDS = { WORDPRESS_DB_PASSWORD: "db-generated", WORDPRESS_DB_ROOT_PASSWORD: "root-generated" };
 const ODOO_PASSWORDS = { ODOO_DB_PASSWORD: "pg-generated", ODOO_ADMIN_PASSWORD: "admin-generated" };
 
 describe("an app's stack", () => {
@@ -34,6 +35,16 @@ describe("an app's stack", () => {
     expect(() => stackFor({ APP_TYPE: "odoo", DEPLOYMENT_NAME: "shop", ODOO_ADMIN_PASSWORD: "admin-generated" })).toThrow("ODOO_DB_PASSWORD");
     vi.unstubAllEnvs();
     expect(() => stackFor({ APP_TYPE: "odoo", DEPLOYMENT_NAME: "shop", ODOO_DB_PASSWORD: "pg-generated" })).toThrow("ODOO_ADMIN_PASSWORD");
+  });
+
+  it("gives WordPress's database the passwords its deploy generated, and stops naming the one it was not given", () => {
+    const blog = { APP_TYPE: "wordpress", DEPLOYMENT_STRATEGY: "native", DEPLOYMENT_NAME: "blog" };
+    const wordpress = stackFor({ ...blog, ...WORDPRESS_PASSWORDS }) as Synthesised & { resource: { kubernetes_secret: Record<string, { metadata: { name: string }; data: Record<string, string> }> } };
+    expect(Object.values(wordpress.resource.kubernetes_secret).find((secret) => secret.metadata.name === "wordpress-db-credentials")?.data).toEqual({ "mysql-password": "db-generated", "mysql-root-password": "root-generated" });
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ ...blog, WORDPRESS_DB_ROOT_PASSWORD: "root-generated" })).toThrow("WORDPRESS_DB_PASSWORD");
+    vi.unstubAllEnvs();
+    expect(() => stackFor({ ...blog, WORDPRESS_DB_PASSWORD: "db-generated" })).toThrow("WORDPRESS_DB_ROOT_PASSWORD");
   });
 
   it("puts Odoo, on its pinned images, in the namespace named for its deployment", () => {
@@ -55,7 +66,7 @@ describe("an app's stack", () => {
     const tables: Record<string, Record<string, { claim: string; size: string }>> = { ...NATIVE_VOLUMES, immich: IMMICH_VOLUMES };
     const claimsOf = (appType: string, sizes: Record<string, string>) => {
       vi.unstubAllEnvs();
-      const claims = stackFor({ APP_TYPE: appType, DEPLOYMENT_STRATEGY: "native", DEPLOYMENT_NAME: "app", IMMICH_ML_DEVICE: "cpu", ...ODOO_PASSWORDS, ...sizes }).resource?.kubernetes_persistent_volume_claim ?? {};
+      const claims = stackFor({ APP_TYPE: appType, DEPLOYMENT_STRATEGY: "native", DEPLOYMENT_NAME: "app", IMMICH_ML_DEVICE: "cpu", ...ODOO_PASSWORDS, ...WORDPRESS_PASSWORDS, ...sizes }).resource?.kubernetes_persistent_volume_claim ?? {};
       return Object.fromEntries((Object.values(claims) as { metadata: { name: string }; spec: { resources: { requests: { storage: string } } } }[]).map((claim) => [claim.metadata.name, claim.spec.resources.requests.storage]));
     };
     const neverResized: Record<string, Record<string, string>> = { odoo: { "odoo-filestore": "2Gi" }, immich: { "immich-ml-cache-pvc": "10Gi" } };

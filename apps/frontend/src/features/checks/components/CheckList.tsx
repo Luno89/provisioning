@@ -7,7 +7,7 @@ import { useChecksStore } from '../stores/checks'
 import { LEVEL_LABELS, MODEL_LABELS, checkKind, matchesFilter, type CheckLevel, type CheckModel } from '../lib/check-kind'
 import { scenarioSubjects, scopeLabel, within, type Scope } from '../lib/check-subjects'
 import { historyOf } from '../lib/check-history'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import { scopedDraft } from '../lib/scenario-draft'
 import {
@@ -129,10 +129,10 @@ export default function CheckList({ scope, agents, procedures }: CheckListProps)
 
       {scenarios.isLoading && <p className="text-sm text-slate-500">Loading checks…</p>}
       {unread && <ReadFailed unread={unread} />}
-      {scenarios.data && !unread && inScope.length === 0 && <p className="text-sm text-slate-500">No check covers {scopeLabel(scope)} yet.</p>}
+      {scenarios.data && !nothingRead(unread) && inScope.length === 0 && <p className="text-sm text-slate-500">No check covers {scopeLabel(scope)} yet.</p>}
 
       <ul className="divide-y divide-[var(--bark-800)] rounded border border-[var(--bark-700)]">
-        {(unread ? [] : shown).map((scenario) => {
+        {(nothingRead(unread) ? [] : shown).map((scenario) => {
           const history = historyOf(allRuns, scenario.id)
           const latest = history[0]
           const kind = checkKind(scenario)

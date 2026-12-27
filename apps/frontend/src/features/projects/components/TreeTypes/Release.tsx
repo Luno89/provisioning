@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { getReleaseOptions, releaseSettingKeys } from '../../../releases';
 import { field, label, type TreeType } from './shared.js';
-import { unreadOf } from '../../../../shared/lib/unread.js';
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread.js';
 import ReadFailed from '../../../../shared/components/ReadFailed.js';
 
 export function Release({ value, onChange }: {
@@ -27,7 +27,8 @@ export function Release({ value, onChange }: {
     <div className="space-y-3">
       <div>
         <label className={label} htmlFor="release-agent">Released by</label>
-        {unread ? <ReadFailed unread={unread} /> : <div className="flex flex-wrap items-center gap-2">
+        {unread && <ReadFailed unread={unread} />}
+        {!nothingRead(unread) && <div className="flex flex-wrap items-center gap-2">
           <select id="release-agent" aria-label="Agent that releases builds" className={`${field} sm:max-w-sm`} value={chosen ?? ''} onChange={(event) => pickAgent(event.target.value)}>
             <option value="">what the repository holds — beside the live app with a chart, otherwise replacing it</option>
             {agents.map((entry) => (

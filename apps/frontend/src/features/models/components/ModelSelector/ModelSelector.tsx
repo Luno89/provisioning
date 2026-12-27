@@ -6,7 +6,7 @@ import { isLocal, sourceOf } from '../../lib/model-groups'
 import { useMachineChoiceLabel, useLocalAgentDevices, machineRows } from '../../../machines'
 import { MachineChoices } from '../../../machines'
 import ReadFailed from '../../../../shared/components/ReadFailed'
-import { unreadOf } from '../../../../shared/lib/unread'
+import { firstUnread, nothingRead, unreadOf } from '../../../../shared/lib/unread'
 
 export interface ModelSelectorProps {
   value: string | null | undefined
@@ -50,7 +50,7 @@ export default function ModelSelector({
   const defaultOnMachine = useMachineChoiceLabel(defaultModelId)
   const machineLabel = valueOnMachine.label
   const defaultMachine = defaultOnMachine.label
-  const unread = unreadOf({ models: modelsRead, 'default model': defaultRead }) ?? valueOnMachine.unread ?? defaultOnMachine.unread
+  const unread = firstUnread(unreadOf({ models: modelsRead, 'default model': defaultRead }), valueOnMachine.unread, defaultOnMachine.unread)
 
   const close = () => {
     setOpen(false)
@@ -322,7 +322,7 @@ export default function ModelSelector({
               </div>
             )}
 
-            {models.length === 0 && machineOffered === 0 && modelsRead.data && !unread && !devicesUnread && (
+            {models.length === 0 && machineOffered === 0 && modelsRead.data && !nothingRead(unread) && !nothingRead(devicesUnread) && (
               <p className="p-4 text-center text-xs text-amber-400">
                 No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
               </p>

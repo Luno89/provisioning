@@ -53,7 +53,7 @@ const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } 
 
 export const APP_SETTINGS: { [K in keyof Required<AppSettings>]: Kind } = {
   ...REQUESTED_SETTINGS,
-  nextcloudAdminPassword: 'text', nextcloudDbPassword: 'text', nextcloudDbRootPassword: 'text', odooDbPassword: 'text', odooAdminPassword: 'text', hermesDashboardPassword: 'text', radianceApiKey: 'text',
+  nextcloudAdminPassword: 'text', nextcloudDbPassword: 'text', nextcloudDbRootPassword: 'text', odooDbPassword: 'text', odooAdminPassword: 'text', wordpressDbPassword: 'text', wordpressDbRootPassword: 'text', hermesDashboardPassword: 'text', radianceApiKey: 'text',
   verdaccioUpstream: 'text', verdaccioStorage: 'text',
 };
 

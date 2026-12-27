@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { CheckCircle2, ExternalLink, KeyRound, Loader2, Server, XCircle } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { safeHref } from '../../../shared/lib/safe-href'
-import { unreadOf } from '../../../shared/lib/unread'
+import { firstUnread, nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import { useCan } from '../../platform'
 import { Section } from '../../monitoring'
@@ -118,12 +118,13 @@ export function OrderDetail({ id }: { id: string }) {
   const cancel = useCancelServerOrder()
   if (order.isPending) return <div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading the order…</div>
   const unread = unreadOf({ 'server order': order })
-  if (unread) return <ReadFailed unread={unread} />
+  const failed = unread && <ReadFailed unread={unread} />
   const current = order.data
-  if (!current) return null
+  if (!current) return failed
   const following = FOLLOWED.includes(current.state)
   return (
     <div className="space-y-3 rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)]/40 p-4" data-testid="server-order">
+      {failed}
       <div className="flex flex-wrap items-center gap-2 text-[13px]">
         {current.state === 'ready' ? <CheckCircle2 size={14} className="text-emerald-300" /> : current.state === 'failed' ? <XCircle size={14} className="text-rose-300" /> : following ? <Loader2 size={14} className="animate-spin text-blue-300" /> : <Server size={14} className="text-slate-400" />}
         <span className="font-semibold text-slate-100">{serverName(current)} · {current.domain}</span>
@@ -243,7 +244,7 @@ export function HostKoala() {
   const ordersUnread = unreadOf({ 'server orders': orders })
   const plansUnread = unreadOf({ 'OVHcloud plans': plans })
   const signInUnread = unreadOf({ 'sign-in providers': signInProviders })
-  const zonesUnread = unreadOf({ 'domains\' DNS': zones }) ?? ((zones.data ?? []).length > 0 ? unreadOf({ 'DNS providers': dnsProviders }) : undefined)
+  const zonesUnread = firstUnread(unreadOf({ 'domains\' DNS': zones }), (zones.data ?? []).length > 0 ? unreadOf({ 'DNS providers': dnsProviders }) : undefined)
   const [signIn, setSignIn] = useState<SignInValues>({})
   const chosenSignIn = signInAsks(signIn)
 
@@ -314,7 +315,7 @@ export function HostKoala() {
                 <input id="host-koala-ingress" className={field} value={ingressDomain} onChange={(event) => setIngressDomain(event.target.value)} placeholder="nowrinkles.app" />
               </label>
               {zonesUnread && <ReadFailed unread={zonesUnread} className="sm:col-span-2" />}
-              {!zonesUnread && (zones.data ?? []).length > 0 && (
+              {!nothingRead(zonesUnread) &&(zones.data ?? []).length > 0 && (
                 <div className="space-y-1 sm:col-span-2">
                   {(zones.data ?? []).map((zone) => (
                     <ZoneLine key={zone.zone} zone={zone} providers={dnsProviders.data ?? []}
@@ -331,9 +332,8 @@ export function HostKoala() {
                 <p className="text-[11px] text-slate-400">
                   People can always sign in with a password. To also offer a provider, register root with it and give its keys here; they are sealed on the order, shown nowhere again, and written into root's .env when it is installed.
                 </p>
-                {signInUnread
-                  ? <ReadFailed unread={signInUnread} />
-                  : <SignInChoices providers={signInProviders.data ?? []} values={signIn} onValue={(id, key, value) => setSignIn((values) => withValue(values, id, key, value))} />}
+                {signInUnread && <ReadFailed unread={signInUnread} />}
+                {!nothingRead(signInUnread) && <SignInChoices providers={signInProviders.data ?? []} values={signIn} onValue={(id, key, value) => setSignIn((values) => withValue(values, id, key, value))} />}
               </div>
               <div className="flex items-center gap-3 sm:col-span-2">
                 {start === 'take-over' ? (
@@ -353,8 +353,9 @@ export function HostKoala() {
         )}
 
         <Section title="Root's servers">
+          {ordersUnread && <ReadFailed unread={ordersUnread} />}
           {orders.isPending ? <p className="text-[12px] text-slate-400">Reading…</p>
-            : ordersUnread ? <ReadFailed unread={ordersUnread} />
+            : nothingRead(ordersUnread) ? null
             : (orders.data ?? []).filter((order) => order.state !== 'quoted').length === 0 ? <p className="text-[12px] text-slate-500">None yet.</p>
             : (
               <ul className="space-y-1.5">

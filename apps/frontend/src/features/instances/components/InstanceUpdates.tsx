@@ -2,7 +2,7 @@ import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { useChangeInstanceUpdates, useInstanceUpdates, useReleaseFindings, type ReleaseRow, type UpdatesView } from '../api/instance-updates'
 import { findingPlace, releaseSummary, sortedFindings, STATE_LABEL } from '../lib/dependency-view'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 const versionOf = (view: UpdatesView, imageTag: string | undefined): string | undefined =>
@@ -41,12 +41,15 @@ function Release({ row, view, moving, onMove }: { row: ReleaseRow; view: Updates
 function ReleaseAdvisories() {
   const read = useReleaseFindings()
   const unread = unreadOf({ 'advisories for the release it runs': read })
-  if (unread) return <ReadFailed unread={unread} className="mt-3" />
+  if (nothingRead(unread)) return <ReadFailed unread={unread} className="mt-3" />
   const answer = read.data
   const findings = sortedFindings(answer?.findings ?? [])
   const summary = releaseSummary(answer?.release, findings)
-  if (!summary) return null
+  const stale = unread && <ReadFailed unread={unread} className="mt-3" />
+  if (!summary) return stale
   return (
+    <>
+    {stale}
     <details className="mt-3 rounded-xl border border-amber-500/20 bg-amber-500/5 px-3 py-2" data-testid="release-advisories">
       <summary className="cursor-pointer text-xs text-amber-200">{summary}</summary>
       <ul className="mt-2 space-y-1 text-xs text-slate-300">
@@ -59,6 +62,7 @@ function ReleaseAdvisories() {
         ))}
       </ul>
     </details>
+    </>
   )
 }
 
@@ -67,7 +71,7 @@ export function InstanceUpdates() {
   const change = useChangeInstanceUpdates()
   const unread = unreadOf({ updates })
   const view = updates.data
-  if (unread) return <div className="pt-6 border-t border-slate-700"><h4 className="text-lg font-bold text-white mb-1">Updates</h4><ReadFailed unread={unread} /></div>
+  if (nothingRead(unread)) return <div className="pt-6 border-t border-slate-700"><h4 className="text-lg font-bold text-white mb-1">Updates</h4><ReadFailed unread={unread} /></div>
   if (!view) return null
 
   const running = versionOf(view, view.running)
@@ -77,6 +81,7 @@ export function InstanceUpdates() {
   return (
     <div className="pt-6 border-t border-slate-700" data-testid="instance-updates">
       <h4 className="text-lg font-bold text-white mb-1">Updates</h4>
+      {unread && <ReadFailed unread={unread} className="mb-2" />}
       <p className="text-xs text-slate-400">
         {running ? <>This instance runs <span className="font-mono text-slate-200">{running}</span>.</> : 'This instance has not said which release it runs yet.'}
       </p>

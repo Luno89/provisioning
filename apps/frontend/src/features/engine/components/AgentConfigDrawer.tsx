@@ -6,7 +6,7 @@ import { listModels, providerKeys, type ModelProvider } from '../../models';
 import { modelOptionLabel } from '../../models';
 import { useMachineChoiceLabel } from '../../machines';
 import { useShellStore } from '../../platform';
-import { unreadOf } from '../../../shared/lib/unread';
+import { nothingRead, unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 
 export function AgentConfigDrawer({
@@ -183,13 +183,14 @@ export function AgentConfigDrawer({
                     <span className="text-slate-400">Model</span>{' '}
                     {agentMachine
                       ? <span className="font-mono text-amber-200">{agentMachine}</span>
-                      : machinesUnread
+                      : nothingRead(machinesUnread)
                       ? <ReadFailed unread={machinesUnread} className="inline-flex" />
-                      : modelsUnread && currentAgent.model?.endpointId
+                      : nothingRead(modelsUnread) && currentAgent.model?.endpointId
                       ? <ReadFailed unread={modelsUnread} className="inline-flex" />
                       : agentModel
                       ? <span className="font-mono text-slate-200">{modelOptionLabel(agentModel)}</span>
                       : <span className="text-slate-400">follows this conversation's model pick</span>}
+                    {[machinesUnread, modelsUnread].map((unread) => unread?.since && <ReadFailed key={unread.what} unread={unread} />)}
                     {currentAgent.model?.reasoningEffort && (
                       <span className="ml-2 text-[10px] text-slate-500 font-mono">effort: {currentAgent.model.reasoningEffort}</span>
                     )}

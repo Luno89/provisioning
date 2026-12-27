@@ -9,7 +9,7 @@ import { useMachineChoiceLabel } from '../../machines';
 import { ModelPicker } from './ModelPicker';
 import type { ModelReach } from '@koala/harness-types';
 import ReadFailed from '../../../shared/components/ReadFailed';
-import { unreadOf } from '../../../shared/lib/unread';
+import { firstUnread, nothingRead, unreadOf } from '../../../shared/lib/unread';
 
 const REACHES: { reach: ModelReach; label: string; detail: string }[] = [
   { reach: 'handoffs', label: 'This chat and the agents it hands work to', detail: 'Research, planning and the rest run on it too. An agent that cannot work on a machine, or one set to run somewhere of its own, keeps its own.' },
@@ -50,7 +50,7 @@ export function ModelConfigDrawer({
   const defaultOnMachine = useMachineChoiceLabel(defaultModelId);
   const machineLabel = runsOnMachine.label;
   const defaultMachine = defaultOnMachine.label;
-  const unread = unreadOf({ models: modelsRead, 'default model': settingRead }) ?? runsOnMachine.unread ?? defaultOnMachine.unread;
+  const unread = firstUnread(unreadOf({ models: modelsRead, 'default model': settingRead }), runsOnMachine.unread, defaultOnMachine.unread);
 
   if (!isOpen) return null;
 
@@ -88,7 +88,7 @@ export function ModelConfigDrawer({
             Using:{' '}
             {cannotRun
               ? <span className="text-amber-400">{cannotRun} Pick one below.</span>
-              : unread
+              : nothingRead(unread)
               ? <ReadFailed unread={unread} className="inline-flex" />
               : runsOnId && (
                 <span className={`font-mono ${machineLabel ? 'text-amber-200' : 'text-emerald-300'}`}>
@@ -97,6 +97,7 @@ export function ModelConfigDrawer({
                   {whence && <span className="text-slate-500 font-sans"> {whence}</span>}
                 </span>
               )}
+            {unread?.since && <ReadFailed unread={unread} />}
           </div>
 
           {selectedModelId && (

@@ -23,7 +23,7 @@ import { StoryDrops } from './StoryDrops'
 import { storyFolder } from '../../../files'
 import Reading from '../Reading'
 import ReadFailed from '../../../../shared/components/ReadFailed'
-import { unreadOf, unreadOfEach } from '../../../../shared/lib/unread'
+import { firstUnread, nothingRead, unreadOf, unreadOfEach } from '../../../../shared/lib/unread'
 import { useRouteSync } from '../../hooks/useRouteSync'
 import { buildBoard, byRank, featureOnly, storyRunIds, type Epic } from './board'
 import { StoryTasks } from './StoryTasks'
@@ -64,7 +64,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
   const qc = useQueryClient()
   const source = useWorkSource()
   const { branches, leaves, tree, project, projectTrees, reading, unread } = useProjectWork({ treeId, projectId })
-  const settled = !reading && !unread
+  const settled = !reading && !nothingRead(unread)
   const every = source.pushed ? 10_000 : 3_000
 
   const [main, setMain] = useState<Main>(() => mainFrom(initialBranchId, initialLeafId))
@@ -107,7 +107,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
   const endings = storyEndings.endings
 
   const treeTypes = useQuery({ queryKey: groveKeys.treeTypes(), queryFn: listTreeTypes, staleTime: Infinity, enabled: source.pushed && source.can('see-owners-records') })
-  const marksUnread = unreadOf({ tasks, releases, builds: runs, 'tree types': treeTypes }) ?? treeRuns.unread ?? storyEndings.unread
+  const marksUnread = firstUnread(unreadOf({ tasks, releases, builds: runs, 'tree types': treeTypes }), treeRuns.unread, storyEndings.unread)
   const epics = useMemo(() => buildBoard({
     trees: projectTrees,
     types: treeTypes.data,
@@ -193,8 +193,8 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
         {main.kind === 'board' && (
           <>
             {unread && <ReadFailed unread={unread} className="px-1 py-2" />}
-            {!unread && marksUnread && <ReadFailed unread={marksUnread} className="px-1 py-2" />}
-            {!unread && reading && <Reading label="Reading its features and stories…" className="px-1 py-2" />}
+            {!nothingRead(unread) && marksUnread && <ReadFailed unread={marksUnread} className="px-1 py-2" />}
+            {!nothingRead(unread) && reading &&<Reading label="Reading its features and stories…" className="px-1 py-2" />}
 
             {settled && epics.length === 0 && project && !binding && (
               <p className="rounded-lg border border-dashed border-[var(--bark-600)] p-6 text-center text-[13px] text-slate-400">No work is planned on this project yet.</p>
@@ -242,6 +242,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
             <Breadcrumbs crumbs={crumbs} />
           </div>
         )}
+        {main.kind !== 'board' && unread && <ReadFailed unread={unread} className="p-3" />}
 
         {main.kind === 'story' && openLeaf && (
           <article className="rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-4" aria-label={openLeaf.title} data-testid="story-page">
@@ -273,8 +274,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
             )}
           </article>
         )}
-        {main.kind === 'story' && !openLeaf && unread && <ReadFailed unread={unread} className="p-3" />}
-        {main.kind === 'story' && !openLeaf && !unread && reading && <Reading label="Opening the story…" className="p-3" />}
+        {main.kind === 'story' && !openLeaf && !nothingRead(unread) && reading && <Reading label="Opening the story…" className="p-3" />}
         {main.kind === 'story' && !openLeaf && settled &&<p className="p-3 text-[12px] text-slate-500">This story is no longer on the board.</p>}
 
         {main.kind === 'feature' && openFeature && openEpic && (
@@ -294,8 +294,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
             {source.can('delete-work') && <FeatureDelete key={openFeature.id} branchId={openFeature.id} title={openFeature.title} onDeleted={() => go({ kind: 'board' })} />}
           </article>
         )}
-        {main.kind === 'feature' && !openFeature && unread && <ReadFailed unread={unread} className="p-3" />}
-        {main.kind === 'feature' && !openFeature && !unread && reading && <Reading label="Opening the feature…" className="p-3" />}
+        {main.kind === 'feature' && !openFeature && !nothingRead(unread) && reading && <Reading label="Opening the feature…" className="p-3" />}
         {main.kind === 'feature' && !openFeature && settled &&<p className="p-3 text-[12px] text-slate-500">This feature is no longer on the board.</p>}
       </div>
 

@@ -8,7 +8,7 @@ import { movePrompt, replacePrompt, roomText } from '../lib/file-upload'
 import type { FileScope, StoredFile } from '../types'
 import DropTarget from './DropTarget'
 import StoredFilePreview from './StoredFilePreview'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import { useStoredChanges, useStoredFiles, useStoredSearch, useStoredUpload, type Move, type UploadProgress } from '../shared'
 
@@ -143,19 +143,21 @@ function FolderList({ dir, depth, browsing }: { dir: string; depth: number; brow
   const listed = useStoredFiles(browsing.scope, dir)
   const pad = { paddingLeft: depth * 12 + 14 }
   const unread = unreadOf({ [dir ? `files in ${dir}` : 'files']: listed })
-  if (unread) return <div style={pad}><ReadFailed unread={unread} /></div>
+  const failed = unread && <div style={pad}><ReadFailed unread={unread} /></div>
+  if (nothingRead(unread)) return failed
   if (!listed.data) return <p className="text-[11px] text-slate-500" style={pad}><Loader2 size={11} className="inline animate-spin" /> Loading…</p>
-  if (!listed.data.length) return <p className="text-[11px] italic text-slate-600" style={pad}>{depth > 0 ? 'Empty' : 'Nothing here yet. Drop files here, or upload them.'}</p>
-  return <>{sortEntries(listed.data, browsing.sort.by, browsing.sort.descending).map((entry) => <Entry key={entry.path} entry={entry} depth={depth} browsing={browsing} />)}</>
+  if (!listed.data.length) return <>{failed}<p className="text-[11px] italic text-slate-600" style={pad}>{depth > 0 ? 'Empty' : 'Nothing here yet. Drop files here, or upload them.'}</p></>
+  return <>{failed}{sortEntries(listed.data, browsing.sort.by, browsing.sort.descending).map((entry) => <Entry key={entry.path} entry={entry} depth={depth} browsing={browsing} />)}</>
 }
 
 function Found({ query, browsing }: { query: string; browsing: Browsing }) {
   const found = useStoredSearch(browsing.scope, query)
   const unread = unreadOf({ [`files called anything like “${query}”`]: found })
-  if (unread) return <ReadFailed unread={unread} />
+  const failed = unread && <ReadFailed unread={unread} />
+  if (nothingRead(unread)) return failed
   if (!found.data) return <p className="text-[11px] text-slate-500"><Loader2 size={11} className="inline animate-spin" /> Looking…</p>
-  if (!found.data.length) return <p className="text-[11px] italic text-slate-600">No file is called anything like “{query}”.</p>
-  return <>{sortEntries(found.data, browsing.sort.by, browsing.sort.descending).map((entry) => <Entry key={entry.path} entry={entry} depth={0} browsing={browsing} flat />)}</>
+  if (!found.data.length) return <>{failed}<p className="text-[11px] italic text-slate-600">No file is called anything like “{query}”.</p></>
+  return <>{failed}{sortEntries(found.data, browsing.sort.by, browsing.sort.descending).map((entry) => <Entry key={entry.path} entry={entry} depth={0} browsing={browsing} flat />)}</>
 }
 
 export default function StoredFiles({ scope, dir = '', title = 'Files', onOpen, rearranges = true }: {

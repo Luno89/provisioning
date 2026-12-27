@@ -47,11 +47,12 @@ function ScheduleForm({ schedule }: { schedule: Schedule }) {
 export default function BenchSchedule() {
   const bench = useBench()
   const unread = unreadOf({ 'bench schedule': bench })
-  if (unread) return <ReadFailed unread={unread} />
-  if (!bench.data) return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (!bench.data) return failed
   const { idleMinutes, fullEveryHours } = bench.data.settings
   return (
     <div className="space-y-1">
+      {failed}
       <ScheduleForm key={`${idleMinutes}/${fullEveryHours}`} schedule={{ idleMinutes, fullEveryHours }} />
       {bench.data.state.lastFullAt && <p className="text-[11px] text-slate-500">Every check last ran {new Date(bench.data.state.lastFullAt).toLocaleString()}.</p>}
     </div>

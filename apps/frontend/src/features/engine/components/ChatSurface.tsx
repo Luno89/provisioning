@@ -29,7 +29,7 @@ import { useCardsLayout } from '../hooks/useCardsLayout.js';
 import { useChatCards } from '../hooks/useChatCards.js';
 import { useChatComposer } from '../hooks/useChatComposer.js';
 import { channelPlaceholder } from '../lib/chat-composer';
-import { unreadOf } from '../../../shared/lib/unread.js';
+import { nothingRead, unreadOf } from '../../../shared/lib/unread.js';
 import ReadFailed from '../../../shared/components/ReadFailed.js';
 
 export type { ChatMessageRecord };
@@ -214,7 +214,8 @@ export default function ChatSurface({
               <FolderOpen size={13} className={filesOpen ? 'text-emerald-400' : 'text-slate-400'} />
               <span className="hidden sm:inline">Files</span>
             </button>
-            {mcpServersUnread ? <ReadFailed unread={mcpServersUnread} /> : (
+            {mcpServersUnread && <ReadFailed unread={mcpServersUnread} />}
+            {!nothingRead(mcpServersUnread) && (
               <McpServersMenu
                 servers={mcpServers}
                 enabled={conv.activeConversation?.mcpServers ?? []}
