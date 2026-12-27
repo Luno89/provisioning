@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAppEnv, resolveNextcloudDefaults, resolveOdooDefaults, type AppEnvArgs } from './app-env.js';
+import { buildAppEnv, resolveNextcloudDefaults, resolveOdooDefaults, resolveWordPressDefaults, type AppEnvArgs } from './app-env.js';
 import { appTypeFromName } from './app-spec.js';
 import type { DeploymentMetadata } from '../../platform/lib/types.js';
 
@@ -46,6 +46,19 @@ describe('the environment a deploy hands its stack', () => {
     expect(resolveOdooDefaults(first)).toEqual(first);
     expect(resolveOdooDefaults(dep({ appType: 'wordpress' })).odooDbPassword).toBeUndefined();
     expect(buildAppEnv({ ...base, odooDbPassword: 'pg', odooAdminPassword: 'admin' })).toMatchObject({ ODOO_DB_PASSWORD: 'pg', ODOO_ADMIN_PASSWORD: 'admin' });
+  });
+
+  it('gives a new WordPress its own database passwords, never a fixed one, keeps them once set, and hands them to its stack', () => {
+    const first = resolveWordPressDefaults(dep({ appType: 'wordpress', strategy: 'native' }));
+    const second = resolveWordPressDefaults(dep({ appType: 'wordpress', strategy: 'native' }));
+    expect(first.wordpressDbPassword).toMatch(/^[0-9a-f]{48}$/);
+    expect(first.wordpressDbRootPassword).toMatch(/^[0-9a-f]{48}$/);
+    expect(first.wordpressDbPassword).not.toBe(second.wordpressDbPassword);
+    expect(first.wordpressDbPassword).not.toBe(first.wordpressDbRootPassword);
+    expect(resolveWordPressDefaults(first)).toEqual(first);
+    expect(resolveWordPressDefaults(dep({ appType: 'odoo', strategy: 'native' })).wordpressDbPassword).toBeUndefined();
+    expect(resolveWordPressDefaults(dep({ appType: 'wordpress', strategy: 'helm' })), 'the chart makes its own').not.toHaveProperty('wordpressDbPassword');
+    expect(buildAppEnv({ ...base, appType: 'wordpress', wordpressDbPassword: 'db', wordpressDbRootPassword: 'root' })).toMatchObject({ WORDPRESS_DB_PASSWORD: 'db', WORDPRESS_DB_ROOT_PASSWORD: 'root' });
   });
 
   it('names the app, where it goes and how, under the names the stack reads', () => {
@@ -127,6 +140,7 @@ describe('the defaults a deploy fills in, held to their exact values', () => {
       'VERDACCIO_STORAGE', 'VERDACCIO_UPSTREAM', 'VLLM_CACHE_PVC', 'VLLM_DTYPE', 'VLLM_EXTRA_ARGS', 'VLLM_GPU_MEM_UTIL', 'VLLM_GPU_RESOURCE', 'VLLM_GPU_VENDOR', 'VLLM_MAX_MODEL_LEN',
       'VLLM_MAX_NUM_SEQS', 'VLLM_MODEL', 'VLLM_SERVED_MODEL_NAME', 'VLLM_TOOL_CALL_PARSER', 'VPN_CONFIG', 'VPN_DEDICATED_IP', 'WEBUI_ENABLE_WEB_SEARCH',
       'WEBUI_WEB_SEARCH_API_KEY', 'WEBUI_WEB_SEARCH_ENGINE', 'WEB_IMAGE_REPO', 'WEB_IMAGE_TAG',
+      'WORDPRESS_DB_PASSWORD', 'WORDPRESS_DB_ROOT_PASSWORD',
     ]);
     expect(left.filter(([, value]) => value !== '')).toEqual([]);
   });

@@ -77,7 +77,7 @@ const apps: [string, (scope: Construct) => unknown][] = [
     ["Plex", (scope) => new PlexNativeApp(scope, "app", {})],
     ["SearXNG", (scope) => new SearxngNativeApp(scope, "app", {})],
     ["Verdaccio", (scope) => new VerdaccioNativeApp(scope, "app", {})],
-    ["WordPress", (scope) => new WordPressNativeApp(scope, "app", {})],
+    ["WordPress", (scope) => new WordPressNativeApp(scope, "app", { dbPassword: "db", dbRootPassword: "root" })],
     ["an app from a spec", (scope) => new SpecApp(scope, "app", { rendered: {
       namespace: { metadata: { name: "tei" } },
       pvcs: [],
@@ -204,7 +204,7 @@ describe("a pod that keeps a disk", () => {
   it("is looked for in the databases as well as the apps", () => {
     const keeping = (build: (scope: Construct) => unknown) => deploymentsOf(build).filter(keepsADisk).map((made) => made.metadata.name).sort();
     expect(keeping((scope) => new NextcloudNativeApp(scope, "app", {}))).toEqual(["nextcloud", "nextcloud-db"]);
-    expect(keeping((scope) => new WordPressNativeApp(scope, "app", {}))).toEqual(["wordpress", "wordpress-db"]);
+    expect(keeping((scope) => new WordPressNativeApp(scope, "app", { dbPassword: "db", dbRootPassword: "root" }))).toEqual(["wordpress", "wordpress-db"]);
     expect(keeping((scope) => new ImmichNativeApp(scope, "app", { mlDevice: "cpu" }))).toEqual(["immich"]);
   });
 

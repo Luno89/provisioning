@@ -91,6 +91,8 @@ export interface AppSettings extends RequestedAppSettings {
   nextcloudDbRootPassword?: string;
   odooDbPassword?: string;
   odooAdminPassword?: string;
+  wordpressDbPassword?: string;
+  wordpressDbRootPassword?: string;
   hermesDashboardPassword?: string;
   radianceApiKey?: string;
   verdaccioUpstream?: string;
