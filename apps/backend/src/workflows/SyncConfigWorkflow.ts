@@ -30,7 +30,7 @@ export function executeSyncConfigWorkflow(given: SyncConfigArgs) {
 }
 
 export function executeResizeDiskWorkflow(given: SyncConfigArgs) {
-  return onItsMachine(given, () => (patched(RESIZE_THROUGH_SYNC_PATCH) ? synced(given) : resizedAsBegun(given)));
+  return onItsMachine(given, () => (given.growing && patched(RESIZE_THROUGH_SYNC_PATCH) ? synced(given) : resizedAsBegun(given)));
 }
 
 async function resizedAsBegun(given: SyncConfigArgs) {

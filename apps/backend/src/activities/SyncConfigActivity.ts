@@ -2,7 +2,7 @@ import {
   StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, type MachineOfCluster, type Reach,
 } from '../infrastructure/index.js';
 import { applyWatched } from './watched-apply.js';
-import { specAppOf } from './spec-app.js';
+import { appToApply } from './spec-app.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
@@ -43,10 +43,10 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
   const physicalName = args.clusterName;
   const kubeconfigPath = await steps.access.kubeconfigOf(reach);
 
-  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, args.storage || {});
   if (!args.deploymentId) throw ApplicationFailure.nonRetryable(`${args.name} ${NO_STACK_ID}`);
   const deploymentId = args.deploymentId;
-  const renderedSpec = await specAppOf(steps, args, { deploymentId, namespace, reach });
+  const { renderedSpec, storage } = await appToApply(steps, args, { deploymentId, namespace, reach });
+  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, storage);
 
   const env = buildAppEnv({
     ...envSettingsOf(args),

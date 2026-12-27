@@ -110,8 +110,7 @@ function machineHolds(claims: Record<string, { size: string; storageClass: strin
   const answered = access.kubectl.getMockImplementation()!;
   access.kubectl.mockImplementation(async (target, args) => {
     if (args[0] === 'get' && args[1] === 'pvc') {
-      const held = claims[args[2]!];
-      return held ? JSON.stringify({ spec: { storageClassName: held.storageClass, resources: { requests: { storage: held.size } } } }) : '';
+      return JSON.stringify({ items: Object.entries(claims).map(([name, held]) => ({ kind: 'PersistentVolumeClaim', metadata: { name, namespace: args[3] }, spec: { storageClassName: held.storageClass, resources: { requests: { storage: held.size } } } })) });
     }
     if (args[0] === 'get' && args[1] === 'storageclass') return JSON.stringify({ metadata: { name: args[2] }, ...(classesThatGrow.includes(args[2]!) ? { allowVolumeExpansion: true } : {}) });
     return answered(target, args);
@@ -191,6 +190,30 @@ describe('the disks of an app deployed from its spec', () => {
     expect(infra.deploy).not.toHaveBeenCalled();
   });
 
+  it('stay at the sizes the machine holds when anything else about the app changes, whatever its record says', async () => {
+    machineHolds({ 'jellyfin-data-pvc': { size: '7Gi', storageClass: 'local-path' }, 'jellyfin-data-2-pvc': { size: '5Gi', storageClass: 'local-path' } }, []);
+    await SyncConfigActivity(await synced(await placed(FILMS)) as unknown as SyncConfigArgs, steps());
+    expect(claimSizes(stackInputs())).toEqual(['7Gi', '2Gi', '5Gi']);
+    infra.deploy.mockClear();
+    await DeployAppActivity(await deployed(await placed(FILMS)) as unknown as DeployAppArgs, steps());
+    expect(claimSizes(stackInputs())).toEqual(['7Gi', '2Gi', '5Gi']);
+  });
+
+  it('grow one at a time: a disk not asked for stays as the machine holds it, even on a class that lets it grow', async () => {
+    machineHolds({ 'jellyfin-data-pvc': { size: '7Gi', storageClass: 'longhorn' }, 'jellyfin-data-2-pvc': { size: '20Gi', storageClass: 'longhorn' } }, ['longhorn']);
+    await SyncConfigActivity(await resized(FILMS, { '/media': '50Gi' }) as unknown as SyncConfigArgs, steps());
+    expect(claimSizes(stackInputs())).toEqual(['7Gi', '2Gi', '50Gi']);
+  });
+
+  it('are never deleted: an app holding a disk its spec no longer makes is refused, naming the disk, and nothing is applied', async () => {
+    machineHolds({ 'jellyfin-media-pvc': { size: '40Gi', storageClass: 'local-path' }, 'jellyfin-config-pvc': { size: '2Gi', storageClass: 'local-path' } }, []);
+    await expect(SyncConfigActivity(await synced(await placed(FILMS)) as unknown as SyncConfigArgs, steps())).rejects.toMatchObject({
+      type: 'DiskWouldBeLost',
+      message: 'films keeps jellyfin-media-pvc, jellyfin-config-pvc on desk, which its spec no longer makes, and applying it would delete what is on them, so nothing was changed: copy what you need off them, then remove films and deploy it anew',
+    });
+    expect(infra.deploy).not.toHaveBeenCalled();
+  });
+
   it('keep the passwords the app already has on its machine when it is applied again', async () => {
     await records.db!.infrastructure.saveAppSpec({ ...JELLYFIN, spec: { ...JELLYFIN_SPEC, env: [{ name: 'DB_PASSWORD', fromSecret: 'db_password', generate: 'password' }] } });
     const answered = access.kubectl.getMockImplementation()!;
@@ -199,6 +222,49 @@ describe('the disks of an app deployed from its spec', () => {
       : answered(target, args)));
     await SyncConfigActivity(await synced(await placed(FILMS)) as unknown as SyncConfigArgs, steps());
     expect((JSON.parse(stackInputs().APP_SPEC_JSON!) as RenderedApp).secret?.data).toEqual({ db_password: 'held-by-its-clients' });
+  });
+});
+
+describe('the disks of an app Koala deploys natively with its own construct', () => {
+  const app = (id: string, appType: string, storage: Record<string, string>): DeploymentMetadata => ({
+    id, name: id, namespace: `${id}-1a2b3c`, clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType, status: 'running', deploymentId: `${id}1a2b`, storage,
+  });
+
+  it('are refused, saying why and applying nothing, when Odoo\'s database is asked to grow on a storage class that does not let a volume grow', async () => {
+    const shop = app('shop', 'odoo', { db: '2Gi' });
+    await records.db!.infrastructure.saveDeploymentInfo(shop);
+    machineHolds({ 'odoo-pg-pvc': { size: '2Gi', storageClass: 'local-path' } }, []);
+    await expect(SyncConfigActivity(await resized(shop, { db: '10Gi' }) as unknown as SyncConfigArgs, steps()))
+      .rejects.toMatchObject({ type: 'VolumeCannotChange', message: 'db of shop stays 2Gi: desk keeps it on the storage class local-path, which does not let a volume grow' });
+    expect(infra.deploy).not.toHaveBeenCalled();
+  });
+
+  it('stay at the sizes the machine holds when anything else about the app changes, whatever its record says', async () => {
+    const cloud = app('cloud', 'nextcloud', { db: '20Gi' });
+    machineHolds({ 'nextcloud-db-pvc': { size: '2Gi', storageClass: 'local-path' }, 'nextcloud-web-pvc': { size: '40Gi', storageClass: 'local-path' } }, []);
+    await SyncConfigActivity(await synced(await placed(cloud)) as unknown as SyncConfigArgs, steps());
+    expect(stackInputs()).toMatchObject({ STORAGE_DB: '2Gi', STORAGE_WEB: '40Gi' });
+  });
+
+  it('are checked for an app only its construct deploys, even when its record names a chart', async () => {
+    const shop: DeploymentMetadata = { ...app('shop', 'odoo', {}), strategy: 'helm' };
+    machineHolds({ 'odoo-pg-pvc': { size: '2Gi', storageClass: 'local-path' } }, []);
+    await expect(SyncConfigActivity(await resized(shop, { db: '10Gi' }) as unknown as SyncConfigArgs, steps())).rejects.toMatchObject({ type: 'VolumeCannotChange' });
+    expect(infra.deploy).not.toHaveBeenCalled();
+  });
+
+  it('are checked by the claim each construct makes:WordPress\'s and Nextcloud\'s databases and Nextcloud\'s files, and Palworld\'s world', async () => {
+    const cases = [
+      { dep: app('blog', 'wordpress', {}), asked: { db: '1Gi' }, refusal: 'db of blog holds 2Gi on desk, and a volume can only grow: give 2Gi or more', claims: { 'wordpress-db-pvc': '2Gi' } },
+      { dep: app('cloud', 'nextcloud', {}), asked: { web: '5Gi' }, refusal: 'web of cloud holds 10Gi on desk, and a volume can only grow: give 10Gi or more', claims: { 'nextcloud-db-pvc': '2Gi', 'nextcloud-web-pvc': '10Gi' } },
+      { dep: app('world', 'palworld', {}), asked: { data: '30Gi' }, refusal: 'data of world stays 20Gi: desk keeps it on the storage class local-path, which does not let a volume grow', claims: { 'palworld-data': '20Gi' } },
+    ];
+    for (const { dep, asked, refusal, claims } of cases) {
+      await records.db!.infrastructure.saveDeploymentInfo(dep);
+      machineHolds(Object.fromEntries(Object.entries(claims).map(([claim, size]) => [claim, { size, storageClass: 'local-path' }])), []);
+      await expect(SyncConfigActivity(await resized(dep, asked) as unknown as SyncConfigArgs, steps()), dep.appType).rejects.toThrow(refusal);
+    }
+    expect(infra.deploy).not.toHaveBeenCalled();
   });
 });
 

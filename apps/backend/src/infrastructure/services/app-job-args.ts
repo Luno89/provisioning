@@ -79,10 +79,10 @@ export function appJobArgs(given: DeploymentMetadata, ask: AppJobAsk, place: Job
   const openaiApiBaseUrl = resolveOpenaiApiBaseUrl(dep, place.all);
   const immichMl = dep.immichMl ? { immichMlDevice: dep.immichMl.device } : {};
   if (action === 'app-sync-config' || action === 'app-resize') {
-    const storage = action === 'app-resize' ? { ...dep.storage, ...ask.newStorage } : dep.storage || {};
+    const sizes = action === 'app-resize' ? { storage: { ...dep.storage, ...ask.newStorage }, growing: ask.newStorage ?? {} } : { storage: dep.storage || {} };
     return {
       name: dep.name, namespace: dep.namespace, ...place.handed, ...appStackOf(dep, place.cluster), ...servingArgsOf(dep, place.cluster), appType: appTypeOf(dep),
-      webRepo: dep.webRepo, webTag: dep.webTag, dbRepo: dep.dbRepo, dbTag: dep.dbTag, storage, logFile: ask.logPath,
+      webRepo: dep.webRepo, webTag: dep.webTag, dbRepo: dep.dbRepo, dbTag: dep.dbTag, ...sizes, logFile: ask.logPath,
       ...appSettingsOf(dep), deploymentRecordId: dep.id, ...(openaiApiBaseUrl ? { openaiApiBaseUrl } : {}), ...immichMl,
     };
   }

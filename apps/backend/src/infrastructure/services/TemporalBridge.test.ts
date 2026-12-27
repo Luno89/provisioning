@@ -411,7 +411,41 @@ describe('changing an app\'s config', () => {
     const deal = await ready().resizeDisk('d1', { data: '20Gi' });
     expect(deal.event).toBe('disk-resize');
     expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ storage: { data: '10Gi' }, followedFor: { action: 'app-resize', newStorage: { data: '20Gi' } } });
-    expect(startedWith(workflow)).toMatchObject({ args: [{ storage: { data: '20Gi' } }] });
+    expect(startedWith(workflow)).toMatchObject({ args: [{ storage: { data: '20Gi' }, growing: { data: '20Gi' } }] });
+  });
+
+  it('tells the apply which disk was asked to grow only when one was, so a change of settings grows none', async () => {
+    const { ready, db, workflow } = await onShared();
+    await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi' } }));
+    await ready().updateConfigAndSync('d1', { tabbyMaxSeqLen: 8192 });
+    expect(startedWith(workflow)?.args[0]).not.toHaveProperty('growing');
+  });
+
+  it('applies the settings asked with a resize even when the resize is refused, and starts nothing after a refused resize that changed no setting', async () => {
+    const why = 'data of model stays 10Gi: shared keeps it on the storage class local-path, which does not let a volume grow';
+    const refused = () => {
+      const run = mock<WorkflowHandle>();
+      run.result.mockImplementation(async () => { throw new WorkflowFailedError('Workflow execution failed', new ActivityFailure('Activity task failed', 'SyncConfigActivity', '1', RetryState.NON_RETRYABLE_FAILURE, 'worker', ApplicationFailure.nonRetryable(why, 'VolumeCannotChange')), RetryState.NON_RETRYABLE_FAILURE); });
+      run.describe.mockResolvedValue({ status: { name: 'FAILED' } } as WorkflowExecutionDescription);
+      return run;
+    };
+    const underway = () => mock<WorkflowHandle>({ result: () => new Promise(() => undefined) });
+    for (const [patch, started] of [
+      [{ storage: { data: '20Gi' }, tabbyMaxSeqLen: 8192 }, ['app-d1-1', 'app-d1-2']],
+      [{ storage: { data: '20Gi' }, tabbyMaxSeqLen: 4096 }, ['app-d1-1']],
+    ] as const) {
+      const { ready, db, workflow } = await onShared();
+      await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi' }, tabbyMaxSeqLen: 4096 }));
+      workflow.getHandle.mockImplementation((id) => (id === 'app-d1-1' ? refused() : underway()) as never);
+      const instance = ready();
+      await instance.updateConfigAndSync('d1', patch);
+      const resizing = (await db.infrastructure.getDeployments())[0]!;
+      await instance.follow('app-d1-1', 'app-resize', 'd1', 'model', resizing);
+      expect(workflow.start.mock.calls.map(([, options]) => options.workflowId)).toEqual(started);
+      const [after] = await db.infrastructure.getDeployments();
+      expect(after).toMatchObject({ status: started.length === 2 ? 'deploying' : 'running', storage: { data: '10Gi' }, resizeRefused: { asked: { data: '20Gi' }, why } });
+      if (started.length === 2) expect(startedWith(workflow)?.args[0]).toMatchObject({ tabbyMaxSeqLen: 8192, storage: { data: '10Gi' } });
+    }
   });
 });
 
@@ -477,6 +511,14 @@ describe('following work to its end', () => {
       const after = await stored(db);
       expect(after).toMatchObject({ status: 'running', storage: { '/media': '20Gi' }, resizeRefused: { asked: { '/media': '50Gi' }, why } });
       expect(after).not.toHaveProperty('failure');
+    });
+
+    it('refused because applying it would delete a disk leaves the app running too', async () => {
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment(resizing);
+      workflow.getHandle.mockReturnValue(closing(ended(ApplicationFailure.nonRetryable('shop keeps jellyfin-media-pvc on desk', 'DiskWouldBeLost')), 'FAILED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', resizing);
+      expect(await stored(db)).toMatchObject({ status: 'running', resizeRefused: { why: 'shop keeps jellyfin-media-pvc on desk' } });
     });
 
     it('that grows the disk drops a refusal from before', async () => {

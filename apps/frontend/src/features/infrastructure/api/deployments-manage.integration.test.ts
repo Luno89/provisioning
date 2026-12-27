@@ -52,7 +52,7 @@ describe('an app\'s page, as it asks the backend', () => {
   })
 
   it('saves the TabbyAPI settings the page sends and starts re-applying the app', async () => {
-    await expect(patchDeploymentConfig('qwen', { storage: { models: '200Gi' }, tabbyGpuCount: 2 })).rejects.toMatchObject({ response: { status: 400, data: { error: 'qwen keeps no volume models; it keeps no volumes' } } })
+    await expect(patchDeploymentConfig('qwen', { storage: { models: '200Gi' }, tabbyGpuCount: 2 })).rejects.toMatchObject({ response: { status: 400, data: { error: 'qwen keeps no volume models; Koala resizes none of its volumes' } } })
     await patchDeploymentConfig('qwen', { storage: {}, tabbyModel: 'turboderp/Qwen3-exl3', tabbyRevision: '4.0bpw', tabbyGpuCount: 2, tabbyImageTag: 'latest', tabbyCacheMode: 'Q8', tabbyMaxSeqLen: 65536, tabbyReasoning: true, tabbyToolFormat: 'qwen3_coder', tabbyInlineModelLoading: false, tabbyDisableAuth: true, tabbyMemoryLimit: '', tabbyShmSize: '', tabbyCpuLimit: '10', tabbyExtraEnv: '' })
     expect(infra!.temporal.started.at(-1)?.options.args?.[0]).toMatchObject({ name: 'qwen', appType: 'tabbyapi', tabbyRevision: '4.0bpw', tabbyGpuCount: 2, tabbyMaxSeqLen: 65536, storage: {} })
   })

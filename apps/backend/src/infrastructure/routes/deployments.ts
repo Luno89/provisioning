@@ -7,7 +7,7 @@ import { withoutDeploymentSecrets } from '../lib/deployment-secrets.js';
 import { validateAppSettings } from '../lib/app-settings-schema.js';
 import { resourcePlanOf } from '../services/resource-plan.js';
 import { deployedSpecOf, visibleAppSpecs } from '../lib/app-spec.js';
-import { appVolumesOf, storageChangeRefusal } from '../lib/app-volumes.js';
+import { appVolumesOf, storageChangeRefusal, volumesMade, type AppVolume } from '../lib/app-volumes.js';
 import { resizeAskedOf } from '../lib/app-jobs.js';
 import { deploymentConfigPatch, isTexts } from '../lib/deployment-config.js';
 import { pinnedBuildRefusal, unnamedModelRefusal } from '../lib/deploy-request.js';
@@ -48,14 +48,20 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
   router.get('/', asyncRoute(async (req, res) => {
     const apps = await appService.getAll(signedInUser(req).id);
     const specs = await db.infrastructure.getAppSpecs();
-    res.json(apps.map((app) => ({ ...app, volumes: appVolumesOf(app, deployedSpecOf(specs, app), resizeAskedOf(app)), can: mayRun(req, app).allowed ? ['run'] : [] })));
+    res.json(apps.map(({ held, ...app }) => ({ ...app, volumes: appVolumesOf(app, deployedSpecOf(specs, app), resizeAskedOf(app), held), can: mayRun(req, app).allowed ? ['run'] : [] })));
   }));
 
-  const storageRefusal = async (dep: DeploymentMetadata, asked: Record<string, string>): Promise<string | undefined> =>
-    storageChangeRefusal(dep.name, appVolumesOf(dep, deployedSpecOf(await db.infrastructure.getAppSpecs(), dep)), asked);
+  const storageRefusal = async (dep: DeploymentMetadata, asked: Record<string, string>): Promise<string | undefined> => {
+    const spec = deployedSpecOf(await db.infrastructure.getAppSpecs(), dep);
+    let volumes: AppVolume[];
+    try {
+      volumes = appVolumesOf(dep, spec, {}, await appService.disksOf(dep));
+    } catch {
+      volumes = volumesMade(dep, spec).map(({ key }) => ({ key }));
+    }
+    return storageChangeRefusal(dep.name, volumes, asked);
+  };
 
-  // The one place both koala (list_infrastructure's deployable field) and the deploy wizard read
-  // "what's deployable" from — see lib/app-spec.ts's visibleAppSpecs (built-ins + this user's own).
   router.get('/catalogue', asyncRoute(async (req, res) => {
     const specs = visibleAppSpecs(await db.infrastructure.getAppSpecs(), signedInUser(req).id);
     res.json(specs.map((s) => ({ ...s, deploysFromSpec: Boolean(s.spec) })));

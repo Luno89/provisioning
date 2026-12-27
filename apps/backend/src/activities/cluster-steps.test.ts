@@ -53,7 +53,7 @@ beforeEach(async () => {
   access.kubectl.mockImplementation(async (target, args) => {
     said.push({ reach: target as Reach, args });
     if (args.includes('deployments,statefulsets,daemonsets,replicasets,jobs,pods,events')) return JSON.stringify({ items: [{ kind: 'Deployment', metadata: { name: 'open-webui', generation: 1 }, spec: { replicas: 0 }, status: { observedGeneration: 1 } }] });
-    return args.includes('services,endpointslices.discovery.k8s.io') ? JSON.stringify({ items: [] }) : '';
+    return args.includes('services,endpointslices.discovery.k8s.io') || args[1] === 'pvc' ? JSON.stringify({ items: [] }) : '';
   });
   access.helm.mockResolvedValue('');
   access.chartCluster.mockImplementation(() => ({ ...scriptedRollout([[{ items: [] }]]), helm: async () => '' }));

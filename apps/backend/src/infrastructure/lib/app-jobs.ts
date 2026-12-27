@@ -32,19 +32,16 @@ export class AppBusy extends Error {
   }
 }
 
-export function askOf(
-  dep: Pick<DeploymentMetadata, 'generation'>,
-  action: AppJobAction,
-  given: { at: string; logPath: string; newStorage?: Record<string, string> | undefined; removeModel?: boolean | undefined },
-): AppJobAsk {
-  return {
-    action,
-    generation: (dep.generation ?? 0) + 1,
-    at: given.at,
-    logPath: given.logPath,
-    ...(given.newStorage ? { newStorage: given.newStorage } : {}),
-    ...(given.removeModel ? { removeModel: true } : {}),
-  };
+export type Asked = Pick<AppJobAsk, 'newStorage' | 'withSettings' | 'removeModel'>;
+
+export const whatWasAsked = (given: Asked): Asked => ({
+  ...(given.newStorage ? { newStorage: given.newStorage } : {}),
+  ...(given.withSettings ? { withSettings: true } : {}),
+  ...(given.removeModel ? { removeModel: true } : {}),
+});
+
+export function askOf(dep: Pick<DeploymentMetadata, 'generation'>, action: AppJobAction, given: Asked & { at: string; logPath: string }): AppJobAsk {
+  return { action, generation: (dep.generation ?? 0) + 1, at: given.at, logPath: given.logPath, ...whatWasAsked(given) };
 }
 
 export function jobUnderway(dep: DeploymentMetadata): AppJobAction | undefined {
@@ -77,8 +74,7 @@ export function startedRecord(dep: DeploymentMetadata, ask: AppJobAsk): Deployme
     followedFor: {
       workflowId,
       action: ask.action,
-      ...(ask.newStorage ? { newStorage: ask.newStorage } : {}),
-      ...(ask.removeModel ? { removeModel: true } : {}),
+      ...whatWasAsked(ask),
       ...(resizing ? { statusBefore: dep.status } : {}),
     },
     generation: ask.generation,

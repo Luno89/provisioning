@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DependencyDownError, type DeploymentMetadata } from '../../platform/index.js';
-import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, pipelineRunIdOf, pipelineWorkflowIdOf, resizeAskedOf, startedRecord, waitingOn } from './app-jobs.js';
+import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, pipelineRunIdOf, pipelineWorkflowIdOf, resizeAskedOf, startedRecord, waitingOn, whatWasAsked } from './app-jobs.js';
 
 const app = (extra: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id: 'shop1', name: 'shop', clusterId: 'c1', strategy: 'helm', status: 'running', ...extra });
 
@@ -39,6 +39,13 @@ describe('whether a job for an app is already under way', () => {
     const busy = new AppBusy('shop', 'app-resize');
     expect(busy.status).toBe(409);
     expect(busy.message).toBe('shop is already being resized; wait for it or stop it');
+  });
+});
+
+describe('what an ask carries from being asked to its job\'s record', () => {
+  it('is the sizes asked, that settings came with them, and that the model goes too, and nothing that was not asked', () => {
+    expect(whatWasAsked({ newStorage: { db: '20Gi' }, withSettings: true, removeModel: true })).toEqual({ newStorage: { db: '20Gi' }, withSettings: true, removeModel: true });
+    expect(whatWasAsked({ withSettings: false, removeModel: undefined })).toEqual({});
   });
 });
 

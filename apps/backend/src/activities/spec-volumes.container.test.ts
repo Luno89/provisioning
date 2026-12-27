@@ -24,6 +24,7 @@ const RECORD: DeploymentMetadata = {
 const LOG = path.join(mkdtempSync(path.join(tmpdir(), 'koala-spec-volumes-log-')), 'music.log');
 const app = { name: 'music', namespace: NAMESPACE, deploymentId: RECORD.deploymentId!, deploymentRecordId: RECORD.id, clusterId: DESK.clusterId, clusterName: 'desk', strategy: 'native', appType: 'navidrome', logFile: LOG, reach: DESK };
 const applied = (storage: Record<string, string>) => SyncConfigActivity({ ...app, storage } as SyncConfigArgs, steps);
+const grown = (asked: Record<string, string>) => SyncConfigActivity({ ...app, storage: asked, growing: asked } as SyncConfigArgs, steps);
 const watched = { what: 'Navidrome', reach: DESK, namespaces: [NAMESPACE] };
 const held = async () => (await access.kubectl(DESK, ['get', 'pvc', 'navidrome-data-pvc', '-n', NAMESPACE, '-o', 'jsonpath={.spec.resources.requests.storage}'])).trim();
 const kept = async () => (await access.kubectl(DESK, ['exec', '-n', NAMESPACE, 'deployment/navidrome', '--', 'cat', '/data/koala-kept'])).trim();
@@ -53,21 +54,27 @@ describe('a Navidrome deployed from its spec on a real k3s, resized', () => {
     expect(await held()).toBe('2Gi');
   });
 
-  it('is applied again at the same size without touching its disk or what the app wrote there', async () => {
-    await applied({ '/data': '2Gi' });
+  it('is applied again for a change that asks for no size, on a machine holding another size than its record says, without touching its disk or what the app wrote there', async () => {
+    await applied({ '/data': '5Gi' });
     await untilRolledOut(steps, watched);
     expect(await held()).toBe('2Gi');
     expect(await kept()).toBe('made-before-the-resize');
   });
 
   it('is refused, saying why, when the machine keeps its disk on no storage class that lets a volume grow, and its disk and data are left as they were', async () => {
-    await expect(applied({ '/data': '3Gi' })).rejects.toThrow('/data of music stays 2Gi: desk keeps it on no storage class, and only a storage class that lets a volume grow can grow it');
+    await expect(grown({ '/data': '3Gi' })).rejects.toThrow('/data of music stays 2Gi: desk keeps it on no storage class, and only a storage class that lets a volume grow can grow it');
     expect(await held()).toBe('2Gi');
     expect(await kept()).toBe('made-before-the-resize');
   });
 
   it('is refused when asked to shrink what the machine holds', async () => {
-    await expect(applied({ '/data': '1Gi' })).rejects.toThrow('/data of music holds 2Gi on desk, and a volume can only grow: give 2Gi or more');
+    await expect(grown({ '/data': '1Gi' })).rejects.toThrow('/data of music holds 2Gi on desk, and a volume can only grow: give 2Gi or more');
     expect(await held()).toBe('2Gi');
+  });
+
+  it('is refused while the machine holds a disk an earlier Koala made for it, which applying it would delete', async () => {
+    await access.apply(DESK, JSON.stringify({ apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name: 'navidrome-music-pvc', namespace: NAMESPACE }, spec: { accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '1Gi' } } } }));
+    await expect(applied({})).rejects.toThrow('music keeps navidrome-music-pvc on desk, which its spec no longer makes');
+    expect(await kept()).toBe('made-before-the-resize');
   });
 });

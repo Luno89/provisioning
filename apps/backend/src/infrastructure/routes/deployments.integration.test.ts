@@ -36,6 +36,7 @@ const services = () => ({
   appService: {
     getAll: vi.fn(async () => [deployment()]),
     getById: vi.fn(async () => deployment()),
+    disksOf: vi.fn(async () => new Map()),
     getHelmStatus: vi.fn(async () => 'deployed'),
     getDiagnostics: vi.fn(async () => 'all good'),
     listPods: vi.fn(async () => [{ metadata: { name: 'p1' } }]),

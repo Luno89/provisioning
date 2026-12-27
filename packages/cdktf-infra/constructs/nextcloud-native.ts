@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Construct, Namespace, appDeployment, mariadb, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
-import { NATIVE_VOLUME_SIZES } from "../lib/volume-sizes.js";
+import { NATIVE_VOLUMES } from "../lib/volume-sizes.js";
 
 export interface NextcloudNativeConfig extends VpnConfig {
   readonly namespace?: string;
@@ -26,8 +26,8 @@ export class NextcloudNativeApp extends Construct {
     const namespaceName = config.namespace || "nextcloud-native";
     const webImage = `${config.webRepo || "library/nextcloud"}:${config.webTag || "30.0-apache"}`;
     const dbImage = `${config.dbRepo || "library/mariadb"}:${config.dbTag || "11.4"}`;
-    const dbSize = config.dbStorage || NATIVE_VOLUME_SIZES.nextcloud.db;
-    const webSize = config.webStorage || NATIVE_VOLUME_SIZES.nextcloud.web;
+    const dbSize = config.dbStorage || NATIVE_VOLUMES.nextcloud.db.size;
+    const webSize = config.webStorage || NATIVE_VOLUMES.nextcloud.web.size;
     const adminPassword = config.adminPassword || randomBytes(24).toString("hex");
     const dbPassword = config.dbPassword || randomBytes(24).toString("hex");
     const dbRootPassword = config.dbRootPassword || randomBytes(24).toString("hex");
@@ -54,7 +54,7 @@ export class NextcloudNativeApp extends Construct {
 
     const webPvc = new PersistentVolumeClaim(this, "web-pvc", {
       metadata: {
-        name: "nextcloud-web-pvc",
+        name: NATIVE_VOLUMES.nextcloud.web.claim,
         namespace: ns.metadata.name,
       },
       waitUntilBound: false,
@@ -64,7 +64,7 @@ export class NextcloudNativeApp extends Construct {
       },
     });
 
-    mariadb(this, { name: "nextcloud", id, namespace: ns.metadata.name, image: dbImage, storage: dbSize, secretName: dbSecret.metadata.name });
+    mariadb(this, { name: "nextcloud", id, namespace: ns.metadata.name, image: dbImage, claim: NATIVE_VOLUMES.nextcloud.db.claim, storage: dbSize, secretName: dbSecret.metadata.name });
 
     const podSpec: DeploymentSpecTemplateSpec = {
       container: [

@@ -1,6 +1,6 @@
 import fs from 'node:fs/promises';
 import { ApplicationFailure } from '@temporalio/common';
-import { specAppOf } from './spec-app.js';
+import { appToApply } from './spec-app.js';
 import {
   visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
   type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, planHostMemory,
@@ -131,7 +131,6 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     }
   }
 
-  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, args.storage ?? {});
   const displayUrl = args.appType === 'palworld'
     ? ''
     : args.appType === 'odoo'
@@ -198,7 +197,8 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     }
   }
 
-  const renderedSpec = await specAppOf(steps, args, { deploymentId, namespace, reach });
+  const { renderedSpec, storage } = await appToApply(steps, args, { deploymentId, namespace, reach });
+  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, storage);
 
   let bindingsJson = '';
   {

@@ -82,7 +82,7 @@ describe('setting up a piece of Koala\'s platform', () => {
 });
 
 describe('resizing an app\'s disk', () => {
-  const RESIZE: SyncConfigArgs = { name: 'shop', namespace: 'shop-1a2b3c', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'jellyfin', storage: { '/media': '20Gi' }, logFile: '/logs/shop.log', deploymentId: 'shop1a2b', deploymentRecordId: 'shop', machine: DESK };
+  const RESIZE: SyncConfigArgs = { name: 'shop', namespace: 'shop-1a2b3c', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'jellyfin', storage: { '/media': '20Gi' }, growing: { '/media': '20Gi' }, logFile: '/logs/shop.log', deploymentId: 'shop1a2b', deploymentRecordId: 'shop', machine: DESK };
 
   beforeEach(() => {
     temporal.answers.EnsureAppSignInActivity = () => ({ bundle: { env: [], afterReady: [] } });
@@ -101,6 +101,13 @@ describe('resizing an app\'s disk', () => {
     const { machine: _machine, ...reached } = RESIZE;
     await executeResizeDiskWorkflow({ ...reached, reach: { clusterId: 'machine-dev1', kind: 'koala' } });
     expect(ran()).toEqual(['EnsureAppSignInActivity', 'SyncConfigActivity', 'CheckWorkloadActivity']);
+  });
+
+  it('hands a resize asked of an earlier Koala, which never said which disk grows, to the step that says to ask again, never applying the app as if it had grown', async () => {
+    temporal.answers.ResizeDiskActivity = () => { throw activityFailed('shop was not resized: ask for it again'); };
+    const { machine: _machine, growing: _growing, ...reached } = RESIZE;
+    await expect(executeResizeDiskWorkflow({ ...reached, reach: { clusterId: 'machine-dev1', kind: 'koala' } })).rejects.toThrow();
+    expect(ran()).toEqual(['ResizeDiskActivity']);
   });
 
   it('replays a resize begun before it went through the settings change as it ran, on the step it scheduled then', async () => {

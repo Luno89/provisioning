@@ -1,6 +1,8 @@
+import { strategyOf } from 'cdktf-infra/app-stack-plan';
 import { IMMICH_VOLUMES } from 'cdktf-infra/immich-images';
-import { NATIVE_VOLUME_SIZES } from 'cdktf-infra/volume-sizes';
-import type { AppSpec } from './app-spec.js';
+import { NATIVE_VOLUMES } from 'cdktf-infra/volume-sizes';
+import { listAt, textAt } from '../../platform/lib/json-shapes.js';
+import { specClaimsOf, type AppSpec } from './app-spec.js';
 import { parseQuantity } from './host-memory-plan.js';
 
 export interface AppVolume {
@@ -9,65 +11,75 @@ export interface AppVolume {
   growingTo?: string | undefined;
 }
 
-export function constructVolumeKeys(appType: string, strategy: string): string[] {
-  switch (appType) {
-    case 'odoo':
-      return strategy === 'helm' ? ['db', 'web'] : ['db'];
-    case 'wordpress':
-      return strategy === 'helm' ? ['db', 'web'] : ['db'];
-    case 'nextcloud':
-      return ['db', 'web'];
-    case 'prometheus':
-      return strategy === 'helm' ? ['server'] : [];
-    case 'palworld':
-      return ['data'];
-    case 'immich':
-      return Object.keys(IMMICH_VOLUMES);
-    default:
-      return [];
-  }
+export interface MadeVolume {
+  key: string;
+  claim?: string | undefined;
+  size?: string | undefined;
 }
 
-const CONSTRUCT_CLAIMS: Readonly<Record<string, Readonly<Record<string, { claim: string; size: string }>>>> = {
+export interface HeldClaim {
+  size: string;
+  storageClass: string;
+}
+
+export type HeldClaims = ReadonlyMap<string, HeldClaim>;
+
+type VolumesOf = Pick<AppSpec, 'id' | 'volumes'>;
+
+const NATIVE_CLAIMS: Readonly<Record<string, Readonly<Record<string, { claim: string; size: string }>>>> = {
+  ...NATIVE_VOLUMES,
   immich: IMMICH_VOLUMES,
 };
 
-function constructDefaultSizes(appType: string, strategy: string): Readonly<Record<string, string>> {
-  const claims = CONSTRUCT_CLAIMS[appType];
-  if (claims) return Object.fromEntries(Object.entries(claims).map(([key, made]) => [key, made.size]));
-  if (strategy !== 'native') return {};
-  return (NATIVE_VOLUME_SIZES as Readonly<Record<string, Readonly<Record<string, string>>>>)[appType] ?? {};
+const CHART_VOLUMES: Readonly<Record<string, readonly string[]>> = {
+  wordpress: ['db', 'web'],
+  nextcloud: ['db', 'web'],
+  prometheus: ['server'],
+};
+
+export function volumesMade(dep: { appType?: string | undefined; strategy: string }, spec: VolumesOf | undefined): MadeVolume[] {
+  if (spec) return specClaimsOf(spec);
+  const appType = dep.appType ?? '';
+  if (strategyOf(appType, dep.strategy) !== 'native') return (CHART_VOLUMES[appType] ?? []).map((key) => ({ key }));
+  return Object.entries(NATIVE_CLAIMS[appType] ?? {}).map(([key, made]) => ({ key, ...made }));
 }
 
-export interface ConstructClaim {
-  key: string;
-  claim: string;
-  size: string;
+export function claimsByNamespace(listJson: string): Map<string, Map<string, HeldClaim>> {
+  const byNamespace = new Map<string, Map<string, HeldClaim>>();
+  for (const item of listAt(JSON.parse(listJson) as unknown, 'items')) {
+    const name = textAt(item, 'metadata', 'name');
+    const namespace = textAt(item, 'metadata', 'namespace');
+    if (textAt(item, 'kind') !== 'PersistentVolumeClaim' || !name || !namespace) continue;
+    const claims = byNamespace.get(namespace) ?? new Map<string, HeldClaim>();
+    claims.set(name, { size: textAt(item, 'spec', 'resources', 'requests', 'storage') ?? '', storageClass: textAt(item, 'spec', 'storageClassName') ?? '' });
+    byNamespace.set(namespace, claims);
+  }
+  return byNamespace;
 }
 
-export function constructClaimsOf(appType: string, storage: Record<string, string> = {}): ConstructClaim[] {
-  return Object.entries(CONSTRUCT_CLAIMS[appType] ?? {}).map(([key, made]) => ({ key, claim: made.claim, size: storage[key] ?? made.size }));
+const heldOf = (volume: MadeVolume, held: HeldClaims): string | undefined => (volume.claim ? held.get(volume.claim)?.size : undefined);
+
+export function sizesToApply(made: readonly MadeVolume[], held: HeldClaims, chosen: Record<string, string>, growing: Record<string, string> = {}): Record<string, string> {
+  return Object.fromEntries(made.flatMap((volume) => {
+    const size = growing[volume.key] ?? heldOf(volume, held) ?? chosen[volume.key] ?? volume.size;
+    return size ? [[volume.key, size]] : [];
+  }));
 }
 
-export function specVolumesOf(spec: Pick<AppSpec, 'volumes'>, storage: Record<string, string> = {}): AppVolume[] {
-  return (spec.volumes ?? [])
-    .filter((v) => (v.type ?? 'persistent') === 'persistent')
-    .map((v) => ({ key: v.path, size: storage[v.path] ?? v.size }));
+export function disksLeftOut(spec: VolumesOf, held: HeldClaims): string[] {
+  const made = new Set(specClaimsOf(spec).map((volume) => volume.claim));
+  return [...held.keys()].filter((claim) => claim.startsWith(`${spec.id}-`) && claim.endsWith('-pvc') && !made.has(claim));
 }
 
 export function appVolumesOf(
   dep: { appType?: string | undefined; strategy: string; storage?: Record<string, string> | undefined },
-  spec: Pick<AppSpec, 'volumes'> | undefined,
+  spec: VolumesOf | undefined,
   growing: Record<string, string> = {},
+  held: HeldClaims = new Map(),
 ): AppVolume[] {
-  const made = constructDefaultSizes(dep.appType ?? '', dep.strategy);
-  const volumes = spec
-    ? specVolumesOf(spec, dep.storage)
-    : constructVolumeKeys(dep.appType ?? '', dep.strategy).map((key): AppVolume => {
-      const size = dep.storage?.[key] ?? made[key];
-      return size ? { key, size } : { key };
-    });
-  return volumes.map((volume) => (growing[volume.key] ? { ...volume, growingTo: growing[volume.key] } : volume));
+  const made = volumesMade(dep, spec);
+  const sizes = sizesToApply(made, held, dep.storage ?? {});
+  return made.map(({ key }) => ({ key, ...(sizes[key] ? { size: sizes[key] } : {}), ...(growing[key] ? { growingTo: growing[key] } : {}) }));
 }
 
 const notASize = (size: string) => `${size} is not a size: give one such as 20Gi`;
@@ -81,7 +93,7 @@ export function storageChangeRefusal(name: string, volumes: readonly AppVolume[]
   for (const [key, size] of Object.entries(asked)) {
     const volume = volumes.find((v) => v.key === key);
     if (!volume) {
-      const kept = volumes.length ? `its volumes are ${volumes.map((v) => v.key).join(', ')}` : 'it keeps no volumes';
+      const kept = volumes.length ? `its volumes are ${volumes.map((v) => v.key).join(', ')}` : 'Koala resizes none of its volumes';
       return `${name} keeps no volume ${key}; ${kept}`;
     }
     if (parseQuantity(size) === undefined) return notASize(size);
@@ -90,9 +102,7 @@ export function storageChangeRefusal(name: string, volumes: readonly AppVolume[]
   return undefined;
 }
 
-export interface LiveClaim {
-  size: string;
-  storageClass: string;
+export interface LiveClaim extends HeldClaim {
   classGrows: boolean;
 }
 

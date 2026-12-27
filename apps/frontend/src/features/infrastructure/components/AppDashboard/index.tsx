@@ -704,10 +704,8 @@ export default function AppDashboard({
                        <div className="inline-flex p-4 bg-slate-800 rounded-full border border-slate-700 text-slate-500">
                          <HardDrive size={32} />
                        </div>
-                       <h5 className="text-base font-bold text-slate-300">No Volumes Configured</h5>
-                       <p className="text-xs text-slate-500 leading-relaxed">
-                         This application strategy does not use or support dynamic persistent volume claims.
-                       </p>
+                       <h5 className="text-base font-bold text-slate-300">No Volumes to Resize</h5>
+                       <p className="text-xs text-slate-500 leading-relaxed">Koala does not resize this app's volumes.</p>
                      </div>
                    </div>
                  ) : (

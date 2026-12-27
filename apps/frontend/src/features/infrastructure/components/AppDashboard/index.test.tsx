@@ -393,7 +393,7 @@ describe('an app\'s volumes in its settings', () => {
     expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
     expect(screen.getByText('Current: 1Gi')).toBeInTheDocument();
     expect(screen.queryByText('Library Volume')).toBeNull();
-    expect(screen.queryByText('No Volumes Configured')).toBeNull();
+    expect(screen.queryByText('No Volumes to Resize')).toBeNull();
     await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/audiobooks' }), '50Gi');
     await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }), '3Gi');
     await user.clear(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }));
@@ -401,9 +401,10 @@ describe('an app\'s volumes in its settings', () => {
     expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { '/audiobooks': '50Gi' } }));
   });
 
-  it('says an app keeps no volumes when the server lists none for it, as for a spec of the person\'s own that keeps no disk', () => {
-    setup(deployment({ name: 'home', appType: 'homeassistant', volumes: [] } as Partial<Deployment>), 'storage');
-    expect(screen.getByText('No Volumes Configured')).toBeInTheDocument();
+  it('says Koala resizes none of an app\'s volumes when the server lists none for it, never that the app keeps none, as for Open WebUI, whose disk Koala makes at one size', () => {
+    setup(deployment({ name: 'chat', appType: 'openwebui', volumes: [] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('No Volumes to Resize')).toBeInTheDocument();
+    expect(screen.getByText('Koala does not resize this app\'s volumes.')).toBeInTheDocument();
   });
 
   it('says the size a running resize is growing a volume to, beside the size it has', () => {

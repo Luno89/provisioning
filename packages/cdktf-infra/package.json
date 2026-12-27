@@ -21,6 +21,10 @@
       "types": "./lib/logging-values.ts",
       "default": "./lib/logging-values.ts"
     },
+    "./app-stack-plan": {
+      "types": "./lib/app-stack-plan.ts",
+      "default": "./lib/app-stack-plan.ts"
+    },
     "./volume-sizes": {
       "types": "./lib/volume-sizes.ts",
       "default": "./lib/volume-sizes.ts"

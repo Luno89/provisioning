@@ -52,8 +52,8 @@ describe('listing deployments', () => {
     const { appService, call } = setup();
     appService.getAll.calledWith(PERSON.id).mockResolvedValue([{ ...deployment(), listing: { checked: true, onCluster: true } }, { ...deployment({ id: 'd3', ownerId: 'someone-else' }), listing: { checked: true, onCluster: true } }]);
     expect((await call('')).data).toEqual([
-      { ...deployment(), listing: { checked: true, onCluster: true }, volumes: [{ key: 'db' }, { key: 'web' }], can: ['run'] },
-      { ...deployment({ id: 'd3', ownerId: 'someone-else' }), listing: { checked: true, onCluster: true }, volumes: [{ key: 'db' }, { key: 'web' }], can: [] },
+      { ...deployment(), listing: { checked: true, onCluster: true }, volumes: [{ key: 'db', size: '2Gi' }], can: ['run'] },
+      { ...deployment({ id: 'd3', ownerId: 'someone-else' }), listing: { checked: true, onCluster: true }, volumes: [{ key: 'db', size: '2Gi' }], can: [] },
     ]);
   });
 
@@ -73,11 +73,19 @@ describe('listing deployments', () => {
     await db.infrastructure.saveAppSpec({ id: 'jellyfin', spec: JELLYFIN_SPEC, builtIn: true, createdAt: '2026-12-20T00:00:00.000Z', updatedAt: '2026-12-20T00:00:00.000Z' });
     appService.getAll.mockResolvedValue([
       { ...deployment({ id: 'd4', appType: 'jellyfin', strategy: 'native', storage: { '/media': '20Gi' } }), listing: { checked: true, onCluster: true } },
-      { ...deployment({ storage: { db: '8Gi' } }), listing: { checked: true, onCluster: true } },
+      { ...deployment({ appType: 'wordpress', storage: { db: '8Gi' } }), listing: { checked: true, onCluster: true } },
     ]);
     const listed = (await call('')).data as { id: string; volumes: unknown }[];
     expect(listed.find((app) => app.id === 'd4')?.volumes).toEqual([{ key: '/config', size: '2Gi' }, { key: '/cache', size: '2Gi' }, { key: '/media', size: '20Gi' }]);
     expect(listed.find((app) => app.id === 'd1')?.volumes).toEqual([{ key: 'db', size: '8Gi' }, { key: 'web' }]);
+  });
+
+  it('says each volume at the size its machine holds when the machine was read, over what the record says', async () => {
+    const { appService, call } = setup();
+    appService.getAll.mockResolvedValue([{ ...deployment({ storage: { db: '10Gi' } }), listing: { checked: true, onCluster: true }, held: new Map([['odoo-pg-pvc', { size: '30Gi', storageClass: 'local-path' }]]) }]);
+    const [listed] = (await call('')).data as { volumes: unknown }[];
+    expect(listed?.volumes).toEqual([{ key: 'db', size: '30Gi' }]);
+    expect(listed).not.toHaveProperty('held');
   });
 
   it('says the size a running resize is growing a volume to, and no longer once the resize ended', async () => {
@@ -88,8 +96,8 @@ describe('listing deployments', () => {
       { ...deployment({ id: 'd2', storage: { db: '8Gi' }, status: 'running', temporalWorkflowId: 'app-d1-2', followedFor: growing }), listing: { checked: true, onCluster: true } },
     ]);
     const listed = (await call('')).data as { id: string; volumes: unknown }[];
-    expect(listed.find((app) => app.id === 'd1')?.volumes).toEqual([{ key: 'db', size: '8Gi', growingTo: '12Gi' }, { key: 'web' }]);
-    expect(listed.find((app) => app.id === 'd2')?.volumes).toEqual([{ key: 'db', size: '8Gi' }, { key: 'web' }]);
+    expect(listed.find((app) => app.id === 'd1')?.volumes).toEqual([{ key: 'db', size: '8Gi', growingTo: '12Gi' }]);
+    expect(listed.find((app) => app.id === 'd2')?.volumes).toEqual([{ key: 'db', size: '8Gi' }]);
   });
 
   it('lists what is deployable, built-ins and the person\'s own', async () => {
@@ -389,6 +397,27 @@ describe('changing a deployment', () => {
     temporalBridge.resizeDisk.mockResolvedValue(deal('w7'));
     expect((await call('/d1/storage', 'PATCH', { storage: { '/media': '50Gi' } })).status).toBe(202);
     expect(temporalBridge.resizeDisk).toHaveBeenCalledWith('d1', { '/media': '50Gi' });
+  });
+
+  it('judges a resize against what the machine holds: a record that says more is not in the way of growing the disk, and one that says less lets no shrink through', async () => {
+    const { appService, temporalBridge, call } = setup();
+    temporalBridge.resizeDisk.mockResolvedValue(deal('w8'));
+    appService.getById.mockResolvedValue(deployment({ name: 'shop', storage: { db: '50Gi' } }));
+    appService.disksOf.mockResolvedValue(new Map([['odoo-pg-pvc', { size: '2Gi', storageClass: 'longhorn' }]]));
+    expect((await call('/d1/storage', 'PATCH', { storage: { db: '10Gi' } })).status).toBe(202);
+    appService.getById.mockResolvedValue(deployment({ name: 'shop', storage: { db: '2Gi' } }));
+    appService.disksOf.mockResolvedValue(new Map([['odoo-pg-pvc', { size: '30Gi', storageClass: 'longhorn' }]]));
+    expect(await call('/d1/storage', 'PATCH', { storage: { db: '10Gi' } })).toMatchObject({ status: 400, data: { error: 'db of shop holds 30Gi, and a volume can only grow: give 30Gi or more' } });
+  });
+
+  it('takes a resize for a machine that cannot be read now, leaving its size to the resize itself, which reads the machine before it changes anything', async () => {
+    const { appService, temporalBridge, call } = setup();
+    temporalBridge.resizeDisk.mockResolvedValue({ ...deal('w9'), waiting: WAITING });
+    appService.getById.mockResolvedValue(deployment({ name: 'shop', storage: { db: '50Gi' } }));
+    appService.disksOf.mockRejectedValue(new Error('desk is stopped until something runs on it'));
+    expect((await call('/d1/storage', 'PATCH', { storage: { db: '10Gi' } })).status).toBe(202);
+    expect((await call('/d1/storage', 'PATCH', { storage: { web: '10Gi' } })).status).toBe(400);
+    expect((await call('/d1/storage', 'PATCH', { storage: { db: 'lots' } })).status).toBe(400);
   });
 
   it('syncs a config change, merging settings the app\'s schema accepts', async () => {
