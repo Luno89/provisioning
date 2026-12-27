@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Temp debug bundle
 import path from 'path';
 import { bundleWorkflowCode } from '@temporalio/worker';
 
@@ -20,7 +19,6 @@ async function main() {
 
     console.log('SUCCESS bundle size:', workflowCode?.code?.length || '?');
     
-    // Check what is exported
     const code = workflowCode.code;
     const hasCluster = code.includes('ClusterProvisionWorkflow');
     console.log('Has ClusterProvisionWorkflow:', hasCluster);

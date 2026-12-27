@@ -17,11 +17,6 @@ export type TreeSandbox = Extract<RunEnvironment, { kind: 'sandbox' }>;
 export type TreeWorkspaceState = 'none' | 'parked' | 'running';
 
 export interface TreeWorkspaces {
-  /**
-   * The workspace every leaf of a tree works in. `agents` adds to the defaults: a tree type may name
-   * its own agent for a stage, and that agent's binaries have to be in this image too, or the type
-   * asks for a tool its own workspace does not have.
-   */
   describe(request: { treeId: string; ownerId: string; agents?: readonly string[] | undefined }): Promise<TreeSandbox>;
   compose(request: { treeId: string; ownerId: string; agents?: readonly string[] | undefined; file?: WorkspaceFile | undefined }): Promise<ComposedWorkspace>;
   state(treeId: string): Promise<TreeWorkspaceState>;

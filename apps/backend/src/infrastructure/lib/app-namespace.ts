@@ -2,6 +2,7 @@ import { sanitizeNamespace } from '../../models/lib/model-registry.js';
 import { cacheFolderProblem } from '../../models/lib/tabby-cache-path.js';
 import { listAt, textAt } from '../../platform/lib/json-shapes.js';
 import { CLI_CEILING } from '../../platform/lib/activity-liveness.js';
+import type { HeldClaims } from './app-volumes.js';
 import { unnamedModelRefusal } from './deploy-request.js';
 
 const NAMESPACE_MAX = 63;
@@ -16,11 +17,11 @@ export function newAppNamespace(name: string, id: string): string {
 }
 
 export const namespacesByName = (listJson: string): Map<string, unknown> =>
-  new Map(listAt(JSON.parse(listJson) as unknown, 'items').map((item) => [textAt(item, 'metadata', 'name') ?? '', item]));
+  new Map(listAt(JSON.parse(listJson) as unknown, 'items').filter((item) => !textAt(item, 'metadata', 'namespace')).map((item) => [textAt(item, 'metadata', 'name') ?? '', item]));
 
 export type AppListing = { checked: true; onCluster: boolean } | { checked: false; why: string };
 
-export type ClusterRead = { namespaces: ReadonlySet<string> } | { unread: string };
+export type ClusterRead = { namespaces: ReadonlySet<string>; claims: ReadonlyMap<string, HeldClaims> } | { unread: string };
 
 export const listingOf = (dep: { name: string; namespace?: string | undefined }, read: ClusterRead): AppListing =>
   'unread' in read ? { checked: false, why: read.unread } : { checked: true, onCluster: read.namespaces.has(namespaceOf(dep)) };

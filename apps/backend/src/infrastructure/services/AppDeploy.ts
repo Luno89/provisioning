@@ -15,7 +15,7 @@ import { contextFitOf, planContext } from './context-plan.js';
 import type { ContextFit } from '../lib/context-fit.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { withSettingDefaults } from './app-job-args.js';
-import { definedFields, DeployRequestProblem, requestedSettingsOf, type DeployRequest } from '../lib/deploy-request.js';
+import { definedFields, DeployRequestProblem, otherAppRefusal, requestedSettingsOf, type DeployRequest } from '../lib/deploy-request.js';
 import { withdrawnAppRefusal } from '../lib/withdrawn-apps.js';
 import type { ParserPick, ToolCallParsers } from '../../models/index.js';
 
@@ -50,6 +50,10 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
     const withdrawn = withdrawnAppRefusal(dep?.appType ?? config.appType)
     if (withdrawn) throw new DeployRequestProblem(withdrawn)
     const newApp = !dep
+    if (dep && dep.id !== config.id) {
+      const other = otherAppRefusal(dep, config, (await deps.clusterById(dep.clusterId))?.name ?? dep.clusterId)
+      if (other) throw new DeployRequestProblem(other)
+    }
     const joined = dep && joinedDeployOf(dep, config)
     if (joined) return joined
     if (!dep) {

@@ -407,7 +407,6 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
       },
       treeWorkspaces: host.treeWorkspaces,
       environments: host.environments,
-      // So a tree this adoption creates starts from its type's scaffold rather than an empty repo.
       treeTypes: (ownerId: string) => db.projects.getTreeTypes(ownerId),
       registryHost: imageRegistry.pull,
       homeTree: (tree) => treeHome.home(tree, { starter: false }),
@@ -423,8 +422,6 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
       branches: { list: () => db.projects.getBranches() },
       leaves: { list: () => db.projects.getLeaves(), save: (leaf) => db.projects.saveLeaf(leaf) },
       tasks: { list: () => db.projects.getTasks() },
-      // Where a run reads the stages its tree type names. Without this the worker sees no types at
-      // all, and every stage quietly falls back to its default whatever the person chose.
       treeTypes: async (ownerId: string) => treeTypeChoices(await db.projects.getTreeTypes(ownerId), ownerId),
     },
     effort: createEffortTracker({

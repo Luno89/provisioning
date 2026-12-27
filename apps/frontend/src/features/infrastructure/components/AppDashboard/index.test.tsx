@@ -385,25 +385,46 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
 });
 
 describe('an app\'s volumes in its settings', () => {
-  it('shows each volume the app keeps with its current size, and saves a new size typed for one', async () => {
+  it('shows each volume the server says the app keeps, with its size, and saves only the new size typed for one', async () => {
     const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
-    const { user } = setup(deployment({ name: 'blog', appType: 'wordpress', strategy: 'helm', storage: { db: '20Gi' } } as Partial<Deployment>), 'storage');
-    expect(screen.getByText('Database Volume')).toBeInTheDocument();
-    expect(screen.getByText('Web Assets Volume')).toBeInTheDocument();
+    const volumes = [{ key: '/metadata', size: '2Gi' }, { key: '/config', size: '1Gi' }, { key: '/audiobooks', size: '20Gi' }];
+    const { user } = setup(deployment({ name: 'books', appType: 'audiobookshelf', volumes } as Partial<Deployment>), 'storage');
+    for (const path of ['/metadata', '/config', '/audiobooks']) expect(screen.getByText(`Mounted at ${path}`)).toBeInTheDocument();
     expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
-    expect(screen.getByText('Current: 5Gi')).toBeInTheDocument();
+    expect(screen.getByText('Current: 1Gi')).toBeInTheDocument();
+    expect(screen.queryByText('Library Volume')).toBeNull();
     expect(screen.queryByText('No Volumes to Resize')).toBeNull();
-    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-db' }), '50Gi');
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/audiobooks' }), '50Gi');
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }), '3Gi');
+    await user.clear(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }));
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
-    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { db: '50Gi' } }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { '/audiobooks': '50Gi' } }));
   });
 
-  it('offers no volume of Audiobookshelf to resize, and says Koala does not resize them, rather than that it keeps none', () => {
-    setup(deployment({ name: 'books', appType: 'audiobookshelf', storage: { library: '20Gi' } } as Partial<Deployment>), 'storage');
+  it('says Koala resizes none of an app\'s volumes when the server lists none for it, never that the app keeps none, as for Open WebUI, whose disk Koala makes at one size', () => {
+    setup(deployment({ name: 'chat', appType: 'openwebui', volumes: [] } as Partial<Deployment>), 'storage');
     expect(screen.getByText('No Volumes to Resize')).toBeInTheDocument();
     expect(screen.getByText('Koala does not resize this app\'s volumes.')).toBeInTheDocument();
-    expect(screen.queryByText('Library Volume')).toBeNull();
-    expect(screen.queryByLabelText('Target Size:')).toBeNull();
+  });
+
+  it('says the size a running resize is growing a volume to, beside the size it has', () => {
+    setup(deployment({ name: 'films', appType: 'jellyfin', status: 'deploying', volumes: [{ key: '/media', size: '20Gi', growingTo: '50Gi' }] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+    expect(screen.getByText('Growing to 50Gi')).toBeInTheDocument();
+  });
+
+  it('says why a resize was refused as that resize\'s own outcome, the app still running at the size it had', () => {
+    const why = '/media of films stays 20Gi: desk keeps it on the storage class local-path, which does not let a volume grow';
+    setup(deployment({ name: 'films', appType: 'jellyfin', status: 'running', volumes: [{ key: '/media', size: '20Gi' }], resizeRefused: { asked: { '/media': '50Gi' }, why, at: '2026-12-20T10:00:00.000Z' } } as Partial<Deployment>), 'storage');
+    expect(screen.getByRole('status', { name: 'Resize refused' })).toHaveTextContent(`Growing /media to 50Gi was refused: ${why}`);
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+  });
+
+  it('says a volume whose size its chart picks has no size Koala knows, never a guessed one', () => {
+    setup(deployment({ name: 'blog', appType: 'wordpress', strategy: 'helm', volumes: [{ key: 'db', size: '8Gi' }, { key: 'web' }] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Current: 8Gi')).toBeInTheDocument();
+    expect(screen.getByText('Current: the size its chart picks')).toBeInTheDocument();
+    expect(screen.queryByText('Current: 5Gi')).toBeNull();
   });
 });
 

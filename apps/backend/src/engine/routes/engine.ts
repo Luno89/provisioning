@@ -27,15 +27,12 @@ import type { RunEnding } from '../store.js';
 
 export type { TaskAccess } from '../services/TaskDecisions.js';
 
-
 export interface TraceAccess {
   list(ownerId: string, runId: string): Promise<StoredNodeTrace[]>;
 }
 
-/** What the workspace images are, and the sweep that lets go of the ones nothing would run. */
 export interface WorkspaceImageAccess {
   standing(ownerId?: string): Promise<WorkspaceImage[]>;
-  /** Nothing to sweep with, where there is no registry account to delete through. */
   prune(): Promise<PruneReport | undefined>;
 }
 
@@ -51,7 +48,6 @@ export interface EngineRouterDeps {
   tasks?: TaskAccess | undefined;
   accepted?: ((ownerId: string, task: Task) => Promise<{ waiting: string[] } | undefined>) | undefined;
   images?: WorkspaceImageAccess | undefined;
-  /** Deleting images is everybody's business, so only an administrator starts a sweep by hand. */
   admin?: RequestHandler | undefined;
   extensions?: Pick<ExtensionService, 'list' | 'setEnabled' | 'create' | 'update' | 'remove' | 'publish' | 'removeOperation'> | undefined;
 }

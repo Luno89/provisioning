@@ -185,13 +185,6 @@ export class ProjectRepoService {
     return { repointed };
   }
 
-  /**
-   * Commit a document into the project repository over the Gitea contents API.
-   *
-   * No checkout and no sandbox: this is the same path `seedTemplate` uses to scaffold a tree
-   * type's starter files. A planner needs to leave a document behind, and giving it a container
-   * to do that in would also give it a shell it has no business having.
-   */
   async writeDocument(
     project: Pick<ProjectMetadata, 'giteaOwner' | 'giteaRepo'>,
     path: string,
@@ -234,7 +227,6 @@ export class ProjectRepoService {
     return { path, type: 'dir', entries };
   }
 
-  /** A scoped, read-only Gitea token for the owner's own account — for auto-provisioning GITEA_TOKEN. */
   async mintReadToken(ownerId: string): Promise<{ token: string; tokenName: string; username: string }> {
     const { username, password } = await this.ensureAccount(ownerId);
     const { name: tokenName, token } = await this.gitea.createReadToken(username, password);

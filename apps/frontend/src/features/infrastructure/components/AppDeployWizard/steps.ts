@@ -19,12 +19,6 @@ export const hasDatabase = (appType: string, catalogue: readonly CatalogueEntry[
 const picksDatabase = (appType: string, catalogue: readonly CatalogueEntry[]): boolean =>
   hasDatabase(appType, catalogue) && !catalogue.find((c) => c.id === appType)?.uiDefaults?.pinned;
 
-/**
- * A catalogue app (built-in or a user's own custom spec) deploys entirely from its stored AppSpec
- * — image, ports, env, volumes are never read from the wizard, so steps 2-5 (strategy, model
- * search, image/tag, database) would show fields that are silently ignored if submitted. Skip
- * straight to the confirm step.
- */
 export function nextStep(
   step: number, appType: string, isCatalogueApp = false, catalogue: readonly CatalogueEntry[] = [],
 ): number {

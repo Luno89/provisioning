@@ -146,7 +146,6 @@ describe('conversation chat-owned picks', () => {
     expect(got.modelId).toBe('heron-70b');
     expect(got.agentSlug).toBe('heron');
 
-    // null strips both picks (back to defaults)
     const clearRes = await fetch(harness.url(`/api/conversations/${created.id}`), {
       method: 'PATCH',
       headers: { 'content-type': 'application/json' },

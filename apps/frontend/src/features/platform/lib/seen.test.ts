@@ -43,7 +43,7 @@ describe('surviving StrictMode', () => {
     storage.setItem('k', '2026-08-01T00:00:00Z');
 
     const cancelFirst = markSeenAfterDwell('k', { storage, now: () => 'NOW' });
-    cancelFirst();                       // StrictMode's immediate teardown
+    cancelFirst();
     const cancelSecond = markSeenAfterDwell('k', { storage, now: () => 'NOW' });
 
     vi.advanceTimersByTime(100);

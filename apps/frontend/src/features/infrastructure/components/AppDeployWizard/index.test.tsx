@@ -3,7 +3,7 @@ import { DEBOUNCE_MS } from '../../../../shared/lib/use-debounce';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import AppDeployWizard from './index';
+import AppDeployWizard, { type AppDeployWizardProps } from './index';
 import * as modelsApi from '../../../models/api';
 import * as deploymentsApi from '../../api/deployments';
 import * as credentialsApi from '../../api/credentials';
@@ -90,13 +90,13 @@ const clusters: Cluster[] = [
   { id: 'gpu1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] },
 ];
 
-const setup = (given: Cluster[] = clusters, existing: Deployment[] = []) => {
+const setup = (given: Cluster[] = clusters, existing: Deployment[] = [], preset?: AppDeployWizardProps['preset']) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   const onDeploy = vi.fn();
   render(
     <QueryClientProvider client={qc}>
-      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} />
+      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} preset={preset} />
     </QueryClientProvider>,
   );
   return { onClose, onDeploy, user: userEvent.setup() };
@@ -731,6 +731,20 @@ describe('what the wizard offers when Koala cannot read it', () => {
     expect(screen.queryByText(/No matches/)).toBeNull();
     await user.click(within(notice).getByRole('button', { name: 'Try again' }));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it('keeps a TabbyAPI model a machine holds from no named branch on none, so it is not downloaded again as another variant, and picks the first branch for any other', async () => {
+    const branches: Record<string, string[]> = { 'turboderp/qwen': ['6.0bpw', 'main'], 'turboderp/other': ['4.0bpw'] };
+    vi.mocked(modelsApi.useHfBranches).mockImplementation((repo) => ({ data: branches[repo], isFetching: false }) as unknown as ReturnType<typeof modelsApi.useHfBranches>);
+    vi.mocked(modelsApi.useModelSearch).mockReturnValue({ data: [{ id: 'turboderp/other', downloads: 1 }], isFetching: false } as unknown as ReturnType<typeof modelsApi.useModelSearch>);
+    const { user } = setup(clusters, [], { appType: 'tabbyapi', clusterId: 'gpu1', tabbyModel: 'turboderp/qwen', tabbyRevision: '' });
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/revision/i)).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: /^Back/ }));
+    await user.click(screen.getByRole('button', { name: /turboderp\/other/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/revision/i)).toHaveValue('4.0bpw');
   });
 
   it('says it could not read a TabbyAPI model\'s quantization branches rather than that it has none', async () => {

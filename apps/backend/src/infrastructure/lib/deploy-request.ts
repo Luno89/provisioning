@@ -124,7 +124,29 @@ export function pinnedBuildRefusal(appType: unknown, fields: Record<string, unkn
   return undefined;
 }
 
-const SERVED_MODEL: Record<string, { field: string; label: string; file?: string }> = { vllm: { field: 'vllmModel', label: 'vLLM' }, tabbyapi: { field: 'tabbyModel', label: 'TabbyAPI' }, radiance: { field: 'radianceModel', label: 'Radiance', file: 'radianceFile' } };
+const SERVED_MODEL: Record<string, { field: keyof AppSettings; label: string; file?: keyof AppSettings; revision?: keyof AppSettings }> = { vllm: { field: 'vllmModel', label: 'vLLM' }, tabbyapi: { field: 'tabbyModel', label: 'TabbyAPI', revision: 'tabbyRevision' }, radiance: { field: 'radianceModel', label: 'Radiance', file: 'radianceFile' } };
+
+function weightsNamedBy(appType: string, app: AppSettings): string | undefined {
+  const served = SERVED_MODEL[appType];
+  if (!served) return undefined;
+  const named = (field: keyof AppSettings | undefined): string => {
+    const value = field === undefined ? undefined : app[field];
+    return typeof value === 'string' ? value.trim() : '';
+  };
+  const model = named(served.field);
+  const variant = named(served.revision) || named(served.file);
+  return model ? `${model}${variant ? ` (${variant})` : ''}` : undefined;
+}
+
+export function otherAppRefusal(has: Pick<DeploymentMetadata, 'name' | 'appType'> & AppSettings, asked: DeployRequest, machine: string): string | undefined {
+  if (!has.appType || !asked.appType) return undefined;
+  const another = 'give the new app another name. Nothing was deployed.';
+  if (has.appType !== asked.appType) return `${has.name} on ${machine} is a ${has.appType} app, and this asks for ${asked.appType}: ${another}`;
+  const wanted = weightsNamedBy(asked.appType, asked);
+  const runs = weightsNamedBy(has.appType, has);
+  if (wanted === undefined || wanted === runs) return undefined;
+  return `${has.name} on ${machine} already runs ${runs ?? 'a model its record does not name'}, and this asks for ${wanted}: ${another}`;
+}
 
 export function unnamedModelRefusal(appType: unknown, fields: Record<string, unknown>): string | undefined {
   const served = typeof appType === 'string' ? SERVED_MODEL[appType] : undefined;

@@ -84,6 +84,37 @@ describe('two people can each have an app called shop', () => {
   });
 });
 
+describe('a new app under a name the person already gave another', () => {
+  const llama = { name: 'Qwen3-8B', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct' };
+  const running = async () => {
+    const made = await deps();
+    const first = await startAppDeploy(made.deps, llama, 'ann');
+    await made.settle(first.deployment.id);
+    return { ...made, first };
+  };
+
+  it('is refused when it names another model, saying which one has the name, and deploys neither', async () => {
+    const { deps: d, db, workflow } = await running();
+    await expect(startAppDeploy(d, { ...llama, vllmModel: 'someone/their-own-model' }, 'ann'))
+      .rejects.toThrow('Qwen3-8B on shared already runs Qwen/Qwen2.5-0.5B-Instruct, and this asks for someone/their-own-model: give the new app another name. Nothing was deployed.');
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+    expect((await db.infrastructure.getDeployments()).map((saved) => saved.vllmModel)).toEqual(['Qwen/Qwen2.5-0.5B-Instruct']);
+  });
+
+  it('is refused when it is another kind of app', async () => {
+    const { deps: d, workflow } = await running();
+    await expect(startAppDeploy(d, { name: 'Qwen3-8B', clusterId: 'c1', appType: 'wordpress' }, 'ann'))
+      .rejects.toThrow('Qwen3-8B on shared is a vllm app, and this asks for wordpress: give the new app another name. Nothing was deployed.');
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('is that app deployed again when it names the same model', async () => {
+    const { deps: d, first, workflow } = await running();
+    expect((await startAppDeploy(d, llama, 'ann')).deployment.id).toBe(first.deployment.id);
+    expect(workflow.start).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('starting a deploy', () => {
   it('records the app as deploying with its workflow and log, and starts the workflow on the cluster queue as its owner', async () => {
     const { deps: d, db, workflow, started } = await deps();

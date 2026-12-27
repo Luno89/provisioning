@@ -25,7 +25,6 @@ const gitOut = (repo: string, args: string[]): string =>
 
 export const git = (repo: string, args: string[]): string => gitOut(repo, args).trim();
 
-
 export function timingsFileOf(repo: string): string {
   mkdirSync(gatesDir(repo), { recursive: true });
   return join(gatesDir(repo), TIMINGS_FILE);
@@ -293,7 +292,6 @@ export function checkoutProblem(repo: string, commit: string): string | undefine
   if (changed.length > 0) return `the checkout has changes the commit does not: ${changed.slice(0, 8).join(', ')}${changed.length > 8 ? ', …' : ''}`;
   return undefined;
 }
-
 
 const LIVE_SCRIPT = resolve(import.meta.dirname, '..', 'coupling', 'live.ts');
 function failuresIn(repo: string): Failures {

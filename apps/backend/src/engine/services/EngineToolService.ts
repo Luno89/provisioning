@@ -165,8 +165,6 @@ export class EngineToolService {
       }
       if (!plan) continue;
 
-      // Taken the same way AgentService.save takes it: a workspace that cannot start building is
-      // the person's business. Shrugging here leaves them to find out at the next run instead.
       const standing = await this.options.images.start(plan)
         .catch((err: Error) => ({ state: 'failed' as const, reference: '', detail: err.message }));
 

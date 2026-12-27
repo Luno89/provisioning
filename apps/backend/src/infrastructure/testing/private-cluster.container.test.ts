@@ -36,7 +36,7 @@ describe('a cluster of a test file\'s own', () => {
     }
   });
 
-  it('gives a file a cluster of its own inside the run\'s k3s that no other file sees, with the runtime and Helm kinds a machine\'s k3s has, and takes it away after', async () => {
+  it('gives a file a cluster of its own inside the run\'s k3s that no other file sees, with the runtime and Helm kinds and the pod range a machine\'s k3s has, and takes it away after', async () => {
     const before = await clusterWide(shared);
     const cluster = await privateCluster(import.meta.filename);
     const access = new ClusterAccess({ here: { koalaMachineId: 'desk', root: false }, folder: mkdtempSync(join(tmpdir(), 'koala-private-cluster-access-')), processes: nodeProcesses, streams: nodeStreams, tools: KUBE_TOOLS, serviceAccount: cluster.account });
@@ -59,6 +59,7 @@ describe('a cluster of a test file\'s own', () => {
     expect(await access.kubectl(own, ['get', 'clusterrole', 'only-in-here', '-o', 'name'])).toBe('clusterrole.rbac.authorization.k8s.io/only-in-here\n');
     expect(await access.kubectl(own, ['get', 'runtimeclass', 'nvidia', '-o', 'jsonpath={.handler}'])).toBe('nvidia');
     expect(await access.kubectl(own, ['get', 'helmchartconfigs', '-n', 'kube-system', '-o', 'name'])).toBe('');
+    expect(await access.kubectl(own, ['get', 'nodes', '-o', 'jsonpath={.items[*].spec.podCIDR}'])).toBe(await onShared('get', 'nodes', '-o', 'jsonpath={.items[0].spec.podCIDR}'));
     expect((await clusterWide(shared)).filter((entry) => !before.includes(entry))).toEqual([]);
     expect(await namespacesOf(shared)).not.toContain('shop');
     expect(await onShared('get', 'pods', '-n', cluster.namespace, '-l', 'vcluster.loft.sh/namespace=shop', '-o', 'name')).not.toBe('');

@@ -33,19 +33,20 @@ const steps = () => ({ ...stepsOn(access, infra, 'cluster-steps-test-key'), prov
 const noMonitoring = () => access.kubectl.mockImplementation(async (target, args) => {
   reached.push(target as Reach);
   if (args[0] === 'get' && args[1] === 'nodes') return nodes;
-  if (args[1] === 'deployments,statefulsets,daemonsets,replicasets,jobs,pods') return JSON.stringify({ items: [] });
+  if (args[1] === 'pvc' || args[1] === 'deployments,statefulsets,daemonsets,replicasets,jobs,pods') return JSON.stringify({ items: [] });
   return '';
 });
 
 const deploy = (over: Partial<DeployAppArgs> = {}): DeployAppArgs => ({
   name: 'blog', namespace: 'blog-1a2b3c', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk',
   machine: { deviceId: 'desk' }, strategy: 'native', appType: 'wordpress', odooRepo: '', odooTag: '', dbRepo: '', dbTag: '',
-  logFile: LOG, deploymentId: 'd1', ...over,
+  logFile: LOG, deploymentId: 'd1', deploymentRecordId: 'blog', ...over,
 });
 
 beforeEach(async () => {
   records.db = memoryDatabase();
   await records.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', machineId: 'desk', status: 'healthy' } as never);
+  await records.db.infrastructure.saveDeploymentInfo({ id: 'blog', name: 'blog', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'wordpress', status: 'deploying' });
   access = mock<ClusterAccess>();
   infra = mock<InfrastructureService>();
   reached = [];
@@ -127,7 +128,7 @@ describe('deploying an app on the cluster it was handed', () => {
   it('on Koala\'s servers, asks Koala to set its pool place up when it lacks the operator\'s resources, then keeps the app behind a ClusterIP', async () => {
     const POOL: Reach = { clusterId: 'pool-bob', kind: 'koala' };
     Object.defineProperty(access, 'here', { value: { root: false, poolName: 'bob' }, configurable: true });
-    access.kubectl.mockImplementation(async (_target, args) => (args[1] === 'deployments,statefulsets,daemonsets,replicasets,jobs,pods' ? JSON.stringify({ items: [] }) : ''));
+    access.kubectl.mockImplementation(async (_target, args) => (args[1] === 'pvc' || args[1] === 'deployments,statefulsets,daemonsets,replicasets,jobs,pods' ? JSON.stringify({ items: [] }) : ''));
     await DeployAppActivity(deploy({ clusterId: 'pool-bob', reach: POOL, clusterName: 'pool-bob', machine: undefined }), steps());
     expect(provisioner.ensure).toHaveBeenCalledWith({ kind: 'koala', clusterId: 'pool-bob' }, 'missing');
     const [app, ...more] = infra.deploy.mock.calls;

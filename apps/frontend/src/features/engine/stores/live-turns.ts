@@ -18,18 +18,6 @@ interface LiveTurnsState {
   finish: (key: string, status: 'done' | 'error') => void;
 }
 
-/**
- * Ephemeral SSE-stream accumulation, keyed by conversation/branch id, decoupled from any
- * component's lifecycle — a view swap in App.tsx fully unmounts the chat subtree, but the
- * `readSseFrames` loop that's already reading the stream keeps running as an orphaned promise
- * regardless. Writing into this store instead of component state means that loop's progress
- * survives the unmount, and whichever component remounts for that id picks up where it left off.
- *
- * A turn is left in place (status 'done'/'error') rather than removed on completion — a remounted
- * view has no other way to see the finished reply until its own persisted-messages query happens
- * to refetch, so clearing here would make it flash and vanish. The next `start` for that key fully
- * replaces the entry anyway.
- */
 export const useLiveTurnsStore = create<LiveTurnsState>((set, get) => ({
   turns: {},
 

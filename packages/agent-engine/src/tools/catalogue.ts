@@ -134,12 +134,6 @@ export function asContract(tool: ToolDefinition): ToolContract {
   };
 }
 
-/**
- * One catalogue. A tool runs when a persona is granted it, and that grant is the whole gate: there
- * is no second, quieter one behind an approval flag. Nothing ever enforced the flag — every seeded
- * tool shipped `draft` and every host asked for drafts and approvals alike — so a gate only a
- * reader believed in was worse than none.
- */
 export function contractsFor(tools: readonly ToolDefinition[]): ToolContract[] {
   return tools.map(asContract);
 }

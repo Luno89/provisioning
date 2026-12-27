@@ -17,7 +17,6 @@ export interface GroveStores {
   trees: { list(): Promise<Tree[]>; save(tree: Tree): Promise<void> };
   branches: { list(): Promise<Branch[]>; save(branch: Branch): Promise<void> };
   leaves: { list(): Promise<Leaf[]>; save(leaf: Leaf): Promise<void> };
-  /** optional here so the P0 planner world (no tasks yet) stays valid; when absent, no leaf has tasks */
   tasks?: { list(): Promise<Task[]> };
   plans?: {
     save(proposal: PlanProposal): Promise<void>;

@@ -76,12 +76,6 @@ export interface EnvironmentRequirement {
   egress?: boolean | undefined;
   git?: boolean | undefined;
   languages?: string[] | undefined;
-  /**
-   * Wants a working directory to stand in. Spec selection treats this as a request
-   * for a machine-capable environment; unmetRequirements deliberately does not
-   * check it — whether a runtime has a workspace is a property of its scope,
-   * not of the spec's capabilities.
-   */
   workspace?: boolean | undefined;
 }
 
