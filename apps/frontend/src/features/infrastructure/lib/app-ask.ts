@@ -12,7 +12,7 @@ export const waitingSaid = (job: string, waiting: DependencyWait): string =>
   `${job} waits for ${waiting.name}, which isn't answering since ${shownTime(waiting.since)}: ${waiting.reason}. It starts when ${waiting.name} answers.`
 
 export const refusedSaid = (job: string, refused: { why: string }): string =>
-  `${job} was refused: ${refused.why}. Withdraw it, or ask again once Koala is fixed.`
+  `${job} was refused: ${refused.why}. Withdraw it, or ask again once that is put right.`
 
 export function askSaid(ask: AppAsk): string {
   if (ask.refused) return refusedSaid(JOBS[ask.action], ask.refused)

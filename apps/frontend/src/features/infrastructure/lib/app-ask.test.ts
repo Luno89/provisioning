@@ -11,7 +11,7 @@ describe('what an app shows of a job asked for that has not started', () => {
 
   it('says a job Temporal refused for good was refused, and why', () => {
     expect(askSaid({ action: 'app-resize', generation: 3, at: 't', refused: { why: 'the disk resize could not be started: namespace gone', at: 't' } }))
-      .toBe('The disk resize was refused: the disk resize could not be started: namespace gone. Withdraw it, or ask again once Koala is fixed.')
+      .toBe('The disk resize was refused: the disk resize could not be started: namespace gone. Withdraw it, or ask again once that is put right.')
   })
 
   it('says a job asked a moment ago is starting', () => {

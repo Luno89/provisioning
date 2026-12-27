@@ -95,7 +95,7 @@ const ASKS_WAIT_ON: readonly DependencyId[] = ['temporal', 'mongo', 'cluster']
 
 type BuildStart = { started: string } | { waiting: AskWaiting } | { failed: string }
 
-const RESIZE_REFUSALS = new Set(['VolumeCannotChange', 'DiskWouldBeLost', 'NextcloudBeforeRoot', 'ResizeAskedOfEarlierKoala'])
+const REFUSED_UNTOUCHED = new Set(['VolumeCannotChange', 'DiskWouldBeLost', 'NextcloudBeforeRoot', 'ResizeAskedOfEarlierKoala'])
 
 const EVENTS: Record<AppJobAction, string> = { 'app-deploy': 'app-deploy', 'app-resize': 'disk-resize', 'app-sync-config': 'config-sync', 'app-destroy': 'app-destroy' }
 
@@ -427,9 +427,12 @@ export class TemporalBridge {
 
     if (action === 'app-deploy' || action === 'app-resize' || action === 'app-sync-config') {
       const statusBefore = meta?.followedFor?.statusBefore
-      if (action === 'app-resize' && name === 'FAILED' && why && whyType && RESIZE_REFUSALS.has(whyType) && statusBefore) {
-        await updateDeploymentStatus(this.db, resourceId, { ...deployment(), resizeRefused: { asked: meta?.followedFor?.newStorage ?? {}, why, at: new Date().toISOString() } }, statusBefore, meta?.storage)
+      const refused = name === 'FAILED' && why && whyType && REFUSED_UNTOUCHED.has(whyType) && statusBefore && statusBefore !== 'deploying' ? { why, statusBefore } : undefined
+      if (refused && action === 'app-resize') {
+        await updateDeploymentStatus(this.db, resourceId, { ...deployment(), resizeRefused: { asked: meta?.followedFor?.newStorage ?? {}, why: refused.why, at: new Date().toISOString() } }, refused.statusBefore, meta?.storage)
         if (meta?.followedFor?.withSettings) await this.syncConfig(resourceId)
+      } else if (refused) {
+        await updateDeploymentStatus(this.db, resourceId, await this.appJobs.refusedUntouched(deployment(), action, refused.why), refused.statusBefore, meta?.storage)
       } else if (name === 'COMPLETED') {
         const done = await applied()
         const storage = action === 'app-resize' ? { ...meta?.storage, ...meta?.followedFor?.newStorage } : meta?.storage
