@@ -68,14 +68,18 @@ const podAt = async (at: Seat): Promise<void> => {
   await untilRolledOut(access.chartCluster(reach), at.namespace, `pod/${at.name}`, k3s.ending);
 };
 
-const pushAndFlush = async (line: string): Promise<void> => {
-  const at = `${Date.now()}000000`;
-  await probe(`curl -sf -XPOST ${LOKI}/loki/api/v1/push -H 'Content-Type: application/json' --data-binary '{"streams":[{"stream":{"job":"loki-store"},"values":[["${at}","${line}"]]}]}' && curl -sf -XPOST ${LOKI}/flush`);
-};
-
 const storeRefusedLoki = async (): Promise<string | undefined> => {
   const logs = await access.kubectl(reach, ['logs', '-n', MONITORING, 'statefulset/loki', '-c', 'loki', '--since=10m']);
   return logs.split('\n').find((line) => REFUSED_BY_STORE.test(line));
+};
+
+const pushAndFlush = async (line: string): Promise<void> => {
+  await untilFound('Loki to answer at its Service', async () => {
+    const said = (await probe(`curl -s --connect-timeout 5 -o /dev/null ${LOKI}/ready && echo answered || echo "curl ended with $?"`)).trim();
+    return said === 'answered' ? said : waiting(said);
+  }, storeRefusedLoki);
+  const at = `${Date.now()}000000`;
+  await probe(`curl -sf -XPOST ${LOKI}/loki/api/v1/push -H 'Content-Type: application/json' --data-binary '{"streams":[{"stream":{"job":"loki-store"},"values":[["${at}","${line}"]]}]}' && curl -sf -XPOST ${LOKI}/flush`);
 };
 
 const untilChunks = (what: string, user: string, password: string, more: number) =>
