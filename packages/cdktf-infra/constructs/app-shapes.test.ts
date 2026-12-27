@@ -225,8 +225,9 @@ describe("Immich", () => {
     expect(plainPasswords(r)).toEqual([]);
   });
 
-  it("asks for no GPU on the CPU image", () => {
+  it("asks for no GPU on the CPU image, saying its limits are none, since limits left out keep the GPU it had before", () => {
     const r = resources();
+    expect(ml(r)?.resources?.limits).toEqual({});
     expect(ml(r)?.image).toBe(IMMICH_ML_IMAGES.none);
     expect(JSON.stringify(r)).not.toMatch(/nvidia\.com|amd\.com/);
     expect(mlPod(r)?.security_context).toBeUndefined();
