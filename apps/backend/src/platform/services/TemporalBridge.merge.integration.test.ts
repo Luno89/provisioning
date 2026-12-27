@@ -1,10 +1,13 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { mock } from 'vitest-mock-extended';
 import { testDatabase } from '../lib/test-database.js';
 import type { MongoDB } from '../lib/mongo-db.js';
 import { TemporalBridge } from '../../infrastructure/services/TemporalBridge.js';
 import { PALWORLD_SCHEMA } from '../../infrastructure/lib/palworld-settings.js';
 import { resolveAppSettings } from '../../infrastructure/lib/app-settings-schema.js';
 import type { DeploymentMetadata } from '../lib/types.js';
+import type { ClusterAccess } from '../../infrastructure/services/ClusterAccess.js';
+import type { ClusterService } from '../../infrastructure/services/ClusterService.js';
 import { testDataDir } from '../testing/data-dir.js';
 
 describe('TemporalBridge.updateConfigAndSync map merging', () => {
@@ -15,8 +18,10 @@ describe('TemporalBridge.updateConfigAndSync map merging', () => {
 
   beforeEach(async () => {
     db = await testDatabase();
+    await db.infrastructure.saveCluster({ id: 'cluster-1', name: 'desk', status: 'healthy', ownerId: 'user-1' });
     await db.infrastructure.saveDeployment({
       id: 'dep-1',
+      deploymentId: 'dep-1-stack',
       name: 'my-server',
       clusterId: 'cluster-1',
       strategy: 'native',
@@ -27,7 +32,7 @@ describe('TemporalBridge.updateConfigAndSync map merging', () => {
       ownerId: 'user-1',
     } as DeploymentMetadata);
 
-    bridge = new TemporalBridge(db, testDataDir());
+    bridge = new TemporalBridge(db, testDataDir(), undefined, undefined, Object.assign(mock<ClusterService>(), { access: mock<ClusterAccess>() }));
     vi.spyOn(bridge, 'syncConfig').mockResolvedValue({ id: 'wf', event: 'app-sync-config' });
   });
 
@@ -45,10 +50,11 @@ describe('TemporalBridge.updateConfigAndSync map merging', () => {
     expect(saved!.appSettings!.PAL_CAPTURE_RATE).toBe('1.000000');
   });
 
-  it('still deep-merges storage', async () => {
+  it('asks for a changed size as a resize, leaving every size the app has on its record until the resize succeeds', async () => {
     await bridge.updateConfigAndSync('dep-1', { storage: { extra: '5Gi' } });
     const [saved] = await db.infrastructure.getDeployments();
-    expect(saved!.storage).toEqual({ data: '20Gi', extra: '5Gi' });
+    expect(saved!.storage).toEqual({ data: '20Gi' });
+    expect(saved!.asked).toMatchObject({ action: 'app-resize', newStorage: { extra: '5Gi' } });
   });
 
   it('leaves appSettings untouched when the patch does not mention it', async () => {
