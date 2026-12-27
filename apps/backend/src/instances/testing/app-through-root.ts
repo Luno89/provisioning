@@ -34,6 +34,7 @@ export interface AppRootedOnLoopback {
   appSignIn: AppSignIn;
   reach: AppRunners;
   setUp(): Promise<void>;
+  readdressed(addresses: Partial<DeploymentMetadata>): Promise<void>;
   shared(personId: string, email: string, as: string): Promise<void>;
   roleGiven(personId: string, as: string): Promise<void>;
   lowered(personId: string, as: string): Promise<void>;
@@ -73,13 +74,17 @@ export async function appBehindRoot(behind: AppBehindRoot): Promise<AppRootedOnL
     await logoutsTaken(root.rp.revoke({ personId, because, at }));
     await instanceHears({ personId, because }, at);
   };
+  const setUp = async (): Promise<void> => {
+    const ensured = await appSignIn.ensure(appId);
+    if (!ensured || 'waiting' in ensured) throw new Error(`the exposed ${behind.app} got no sign-in: ${JSON.stringify(ensured)}`);
+    pod = behind.inPod?.(ensured.bundle);
+    await appSignIn.applyAfterReady(appId, ensured.bundle, { exec: commands, at: async () => http });
+  };
   return {
-    db, root, appSignIn, reach,
-    async setUp() {
-      const ensured = await appSignIn.ensure(appId);
-      if (!ensured || 'waiting' in ensured) throw new Error(`the exposed ${behind.app} got no sign-in: ${JSON.stringify(ensured)}`);
-      pod = behind.inPod?.(ensured.bundle);
-      await appSignIn.applyAfterReady(appId, ensured.bundle, { exec: commands, at: async () => http });
+    db, root, appSignIn, reach, setUp,
+    async readdressed(addresses) {
+      await db.infrastructure.saveDeploymentInfo({ ...addresses, id: appId });
+      await setUp();
     },
     async shared(personId, email, as) {
       const code = `h-${personId}-${randomUUID()}`;

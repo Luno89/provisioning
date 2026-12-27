@@ -916,7 +916,14 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
     `docker/nextcloud` by the dependency image workflow: the pinned Nextcloud 35.0.3 (2026-11-12) with `user_oidc` v8.13.0
     (2026-11-05) unpacked into `/usr/src/koala`, its tarball checked by its sha256 when the image is built. Its MariaDB 11.4.13
     is pinned by digest. The chart path is gone.
-  - Nextcloud 35 only (owner, 2026-12-20: "ship 35 only, nobody runs 30"): there is no way up from 30.
+  - Nextcloud 35 only (owner, 2026-12-20: "ship 35 only, nobody runs 30"): there is no way up from 30. Nextcloud moves its files up
+    only one major version at a time, so Koala leaves any Nextcloud not on its own image, and its files, as they are: a deploy,
+    a settings change, a resize or a new sign-in set-up of one is refused saying why and how to move to a new one, and Koala's
+    own start leaves it running and says so on its page.
+  - It answers at each address the app has now as that address, with its own scheme, and at a name only the cluster knows as
+    the app's main one. The set-up writes the whole list of trusted addresses each time, so an address the app lost is refused
+    at the next set-up. While the edge rewrites every request to the app's cluster name, someone at a second address is
+    answered as the main one; once it passes the real address on, each address keeps its own.
   - Koala's set-up, run with occ in the app's container after it is ready, copies `user_oidc` from the image into
     `custom_apps` when the image holds another build of it than the one placed, and fetches nothing.
   - Departure from section 6c, accepted: every Nextcloud operation is occ in its container, one path, in place of the typed OCS

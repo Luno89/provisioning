@@ -5,6 +5,7 @@ export type { AppSsoDescriptor, AppSsoMode } from './lib/app-sso.js';
 export { buildAppEnv, envSettingsOf, modelHfToken } from './lib/app-env.js';
 export { IMAGE_CACHES, imageMirrorsOnThisComputer } from './lib/image-caches.js';
 export { deployRequestFrom, namespaceOf, platformNamespaceProblem, podLogTarget, removeNamespace } from './lib/app-namespace.js';
+export { nextcloudBeforeRoot } from './lib/nextcloud-before-root.js';
 export type { DeployRequest } from './lib/deploy-request.js';
 export { explainSpecProblems, validateSpec } from './lib/app-spec-validate.js';
 export { renderApp, seedAppSpecs, seedConstructBackedTypes, specSecrets, visibleAppSpecs } from './lib/app-spec.js';

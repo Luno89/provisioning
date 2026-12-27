@@ -4,13 +4,13 @@ import { ApplicationFailure } from '@temporalio/common';
 import {
   renderApp, specSecrets, visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
   type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, planHostMemory,
-  parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, unsizedModel } from '../infrastructure/index.js';
+  parseQuantity, type HostMemoryPlan, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, unsizedModel } from '../infrastructure/index.js';
 import { setupTarget } from './setup-target.js';
 import { readBindingCredentials, sanitiseNamespaceName, syncProjectSecrets } from '../projects/index.js';
 import { createDatabase, failureOf, type AppSettings } from '../platform/index.js';
 
 import { monitoringMissing } from './cluster-monitoring.js';
-import { applyWatched } from './watched-apply.js';
+import { applyApp } from './apply-app.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, placedOnPool } from '../infrastructure/index.js';
@@ -299,7 +299,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
   });
 
   await monitoredFirst(args, reach, steps, logFile);
-  await applyWatched(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespaces: [namespace], signal });
+  await applyApp(steps, { name: args.name, namespace, appType: args.appType, clusterName: physicalName, deploymentId, reach }, { logFile, env }, signal);
 
   if (args.appType === 'gitapp') {
     const { gitea } = steps;

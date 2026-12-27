@@ -1,8 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
+import http from 'node:http';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { localCommands, untilFound, waiting } from '@koala/provision';
 import { containersOn, throwawayLabel } from '@koala/provision/testing';
-import { NEXTCLOUD_DATABASE, NEXTCLOUD_DATABASE_IMAGE, NEXTCLOUD_IMAGE, nextcloudEnv } from 'cdktf-infra/nextcloud-images';
+import { portToHandOn } from '@koala/engine-core/testing/ports';
+import { NEXTCLOUD_DATABASE, NEXTCLOUD_DATABASE_IMAGE, NEXTCLOUD_IMAGE, NEXTCLOUD_PORT, nextcloudEnv } from 'cdktf-infra/nextcloud-images';
 import { BUILT_IN_APP_SIGN_IN, type SignInBundle } from '../../infrastructure/index.js';
 import { appBehindRoot, type AppRootedOnLoopback, type PodCommands } from '../testing/app-through-root.js';
 import { cookieOf, remember, walkedThroughRoot, type Jar } from '../testing/through-root.js';
@@ -13,6 +15,9 @@ const SHARED = { ...OWNER, id: 'shared-cloud', email: 'pat@example.com' };
 const STRANGER = { ...OWNER, id: 'stranger-cloud', email: 'sam@example.com' };
 const NEVER_CAME = { ...OWNER, id: 'never-came-cloud', email: 'kim@example.com' };
 const DEPLOYMENT = 'dep-cloud';
+const INSIDE = 'cloud-1a2b3c.apps.local';
+const PUBLIC = 'https://cloud-bo.koala.example';
+const NESTED = 'https://cloud.bo.koala.example';
 const SIGN_IN = BUILT_IN_APP_SIGN_IN.nextcloud as Extract<(typeof BUILT_IN_APP_SIGN_IN)[string], { method: 'oidc' }>;
 
 const containers = containersOn(localCommands(process.env));
@@ -22,6 +27,7 @@ const database = `koala-cloud-${run}-db`;
 const cloud = `koala-cloud-${run}-app`;
 let signingIn = OWNER.id;
 let cloudAt = '';
+let alsoAt = '';
 let behindRoot: AppRootedOnLoopback | undefined;
 const app = (): AppRootedOnLoopback => {
   if (!behindRoot) throw new Error('the Nextcloud behind root was not started');
@@ -45,32 +51,51 @@ function inThePod(bundle: SignInBundle): PodCommands {
 
 const NAVIGATING = { accept: 'text/html', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
 
-async function signInToCloud(who: string): Promise<{ jar: Jar } | { refused: string }> {
+async function signInToCloud(who: string, through = cloudAt): Promise<{ jar: Jar } | { refused: string }> {
   signingIn = who;
-  const { appJar: cloudJar, at: back } = await walkedThroughRoot(cloudAt, `${cloudAt}/index.php/login`,
-    (at, next) => !at.startsWith(cloudAt) && next.startsWith(cloudAt), NAVIGATING);
+  const { appJar: cloudJar, at: back } = await walkedThroughRoot(through, `${through}/index.php/login`,
+    (at, next) => at.startsWith(app().root.rootUrl) && !next.startsWith(app().root.rootUrl), NAVIGATING);
   if (new URL(back).searchParams.has('error')) return { refused: back };
+  if (!back.startsWith(through)) return { refused: `root sent them back to ${back}, not to ${through} where they opened it` };
   const landed = await fetch(back, { redirect: 'manual', headers: { ...NAVIGATING, cookie: cookieOf(cloudJar) } });
   remember(cloudJar, landed);
   if (landed.status !== 303 && landed.status !== 302) return { refused: `${landed.status} ${(await landed.text()).slice(0, 300)}` };
   return { jar: cloudJar };
 }
 
+async function openedAt(host: string): Promise<{ status: number; sentBackTo?: string | undefined }> {
+  const jar: Jar = new Map();
+  const { hostname, port } = new URL(cloudAt);
+  const step = async (path: string): Promise<{ status: number; sentBackTo?: string | undefined }> => {
+    const answer = await new Promise<http.IncomingMessage>((done, failed) => {
+      http.get({ hostname, port, path, headers: { ...NAVIGATING, host, cookie: cookieOf(jar) } }, done).on('error', failed);
+    });
+    answer.resume();
+    remember(jar, new Response(null, { headers: (answer.headers['set-cookie'] ?? []).map((line): [string, string] => ['set-cookie', line]) }));
+    const status = answer.statusCode ?? 0;
+    if (!answer.headers.location) return { status };
+    const next = new URL(answer.headers.location, cloudAt);
+    if (next.origin === app().root.rootUrl) return { status, sentBackTo: next.searchParams.get('redirect_uri') ?? 'nowhere' };
+    return step(`${next.pathname}${next.search}`);
+  };
+  return step('/index.php/login');
+}
+
 interface CloudPerson { id: string; email: string | null; groups: string[] }
 
-async function me(by: { jar: Jar } | { appPassword: { user: string; password: string } }): Promise<CloudPerson | number> {
+async function me(by: { jar: Jar } | { appPassword: { user: string; password: string } }, through = cloudAt): Promise<CloudPerson | number> {
   const auth = 'jar' in by
     ? { cookie: cookieOf(by.jar) }
     : { authorization: `Basic ${Buffer.from(`${by.appPassword.user}:${by.appPassword.password}`).toString('base64')}` };
-  const res = await fetch(`${cloudAt}/ocs/v2.php/cloud/user?format=json`, { headers: { 'ocs-apirequest': 'true', accept: 'application/json', ...auth } });
+  const res = await fetch(`${through}/ocs/v2.php/cloud/user?format=json`, { headers: { 'ocs-apirequest': 'true', accept: 'application/json', ...auth } });
   if (!res.ok) return res.status;
   return ((await res.json()) as { ocs: { data: CloudPerson } }).ocs.data;
 }
 
-async function landedAs(who: string): Promise<{ jar: Jar; person: CloudPerson }> {
-  const landed = await signInToCloud(who);
+async function landedAs(who: string, through = cloudAt): Promise<{ jar: Jar; person: CloudPerson }> {
+  const landed = await signInToCloud(who, through);
   if (!('jar' in landed)) throw new Error(`${who} could not sign in to Nextcloud: ${landed.refused}`);
-  const person = await me(landed);
+  const person = await me(landed, through);
   if (typeof person === 'number') throw new Error(`Nextcloud did not know ${who} right after they signed in: ${person}`);
   return { jar: landed.jar, person };
 }
@@ -126,9 +151,11 @@ beforeAll(async () => {
   await containers.run(database, [...throwawayLabel(), '--network', network,
     '-e', `MYSQL_DATABASE=${NEXTCLOUD_DATABASE}`, '-e', `MYSQL_USER=${NEXTCLOUD_DATABASE}`, '-e', `MYSQL_PASSWORD=${dbPassword}`, '-e', `MYSQL_ROOT_PASSWORD=${randomBytes(18).toString('hex')}`,
     NEXTCLOUD_DATABASE_IMAGE]);
-  const env = { ...nextcloudEnv(database, ['localhost']), MYSQL_PASSWORD: dbPassword, NEXTCLOUD_ADMIN_PASSWORD: randomBytes(18).toString('hex') };
-  await containers.run(cloud, [...throwawayLabel(), '--network', network, ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]), NEXTCLOUD_IMAGE]);
+  const env = { ...nextcloudEnv(database, ['nextcloud', 'localhost', INSIDE]), MYSQL_PASSWORD: dbPassword, NEXTCLOUD_ADMIN_PASSWORD: randomBytes(18).toString('hex') };
+  const alsoPort = await portToHandOn();
+  await containers.run(cloud, [...throwawayLabel(), '--network', network, '-p', `127.0.0.1:${alsoPort}:${NEXTCLOUD_PORT}`, ...Object.entries(env).flatMap(([name, value]) => ['-e', `${name}=${value}`]), NEXTCLOUD_IMAGE]);
   cloudAt = `http://${await containers.addressOn(cloud, network)}`;
+  alsoAt = `http://127.0.0.1:${alsoPort}`;
   await untilFound('Nextcloud installed and serving', async () => {
     const said = await containers.logs(cloud, 400);
     return said.includes('resuming normal operations') ? true : waiting(`its last line: ${said.split('\n').at(-1) ?? 'none'}`);
@@ -138,7 +165,7 @@ beforeAll(async () => {
     instanceId: INSTANCE, ownerId: OWNER.id, app: 'Nextcloud', redirectPaths: SIGN_IN.oidc.redirectPaths, tokenAuth: SIGN_IN.oidc.tokenAuth,
     cookieKey: 'nextcloud-dependency-proof-cookie-key-at-least-32', people: [OWNER, SHARED, STRANGER, NEVER_CAME], signingIn: () => signingIn,
     rootHost: gateway, inPod: inThePod,
-    deployment: { id: DEPLOYMENT, name: 'cloud', clusterId: 'c1', ownerId: OWNER.id, strategy: 'native', appType: 'nextcloud', status: 'running', isExposedLocally: true, localExposureUrl: cloudAt },
+    deployment: { id: DEPLOYMENT, name: 'cloud', clusterId: 'c1', ownerId: OWNER.id, strategy: 'native', appType: 'nextcloud', status: 'running', isExposedLocally: true, localExposureUrl: cloudAt, previewLocalUrl: alsoAt },
   });
   await app().setUp();
 });
@@ -159,6 +186,11 @@ describe('the pinned Nextcloud, signed in to through a real root by its pinned u
     expect(opened.status).toBe(302);
     const atUserOidc = await fetch(new URL(opened.headers.get('location')!, cloudAt), { redirect: 'manual', headers: { ...NAVIGATING, cookie: cookieOf(jar) } });
     expect(atUserOidc.headers.get('location')).toMatch(new RegExp(`^${app().root.issuer}/auth\\?`));
+  });
+
+  it('trusts every address it is signed in to at, and keeps someone who opened it at another of them there through root and back', async () => {
+    const { person } = await landedAs(OWNER.id, alsoAt);
+    expect(person).toMatchObject({ id: OWNER.id, email: OWNER.email });
   });
 
   it('lands the owner in it as themselves, an admin, the first time they sign in through root', async () => {
@@ -241,5 +273,25 @@ describe('the pinned Nextcloud, signed in to through a real root by its pinned u
   it('never deletes the owner\'s own account when the owner\'s account goes', async () => {
     await app().removedForGood(OWNER.id);
     expect(await account(OWNER.id)).toMatchObject({ enabled: true });
+  });
+
+  it('answers each of its addresses as itself, https on the internet and http on this computer, and one only Koala\'s cluster knows as its main one; an address it lost is trusted no more', async () => {
+    const back = (origin: string) => ({ status: 303, sentBackTo: `${origin}/apps/user_oidc/code` });
+    const hostOf = (origin: string) => new URL(origin).host;
+    await app().readdressed({ isExposedPublicly: true, publicExposureUrl: PUBLIC, previewPublicUrl: NESTED });
+    expect(await openedAt(hostOf(PUBLIC))).toEqual(back(PUBLIC));
+    expect(await openedAt(hostOf(NESTED))).toEqual(back(NESTED));
+    expect(await openedAt(hostOf(cloudAt))).toEqual(back(cloudAt));
+    expect(await openedAt(INSIDE)).toEqual(back(PUBLIC));
+    expect(await openedAt('someone-elses.example')).toEqual({ status: 400 });
+
+    await app().readdressed({ previewPublicUrl: '' });
+    expect(await openedAt(hostOf(NESTED))).toEqual({ status: 400 });
+    expect(await openedAt(hostOf(PUBLIC))).toEqual(back(PUBLIC));
+
+    await app().readdressed({ isExposedPublicly: false, publicExposureUrl: '' });
+    expect(await openedAt(hostOf(PUBLIC))).toEqual({ status: 400 });
+    expect(await openedAt(INSIDE)).toEqual(back(cloudAt));
+    expect(await openedAt(hostOf(cloudAt))).toEqual(back(cloudAt));
   });
 });

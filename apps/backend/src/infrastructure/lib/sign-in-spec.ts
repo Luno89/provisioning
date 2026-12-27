@@ -1,4 +1,4 @@
-import { NEXTCLOUD_ROOT, USER_OIDC_IN_IMAGE, USER_OIDC_MARKER_IN_IMAGE } from 'cdktf-infra/nextcloud-images';
+import { NEXTCLOUD_OCC, NEXTCLOUD_PROVIDER, NEXTCLOUD_SIGN_IN_SET_UP } from './nextcloud-set-up.js';
 
 export type SignInValueKey =
   | 'KOALA_OIDC_ISSUER'
@@ -8,6 +8,7 @@ export type SignInValueKey =
   | 'KOALA_OIDC_SCOPES'
   | 'KOALA_OIDC_REDIRECT_URI'
   | 'KOALA_APP_URL'
+  | 'KOALA_APP_HOSTS'
   | 'KOALA_OWNER_SUB'
   | 'KOALA_OWNER_EMAIL'
   | 'KOALA_OWNER_NAME';
@@ -136,6 +137,7 @@ const SECRET_KEYS: ReadonlySet<SignInValueKey> = new Set([
   'KOALA_OIDC_SCOPES',
   'KOALA_OIDC_REDIRECT_URI',
   'KOALA_APP_URL',
+  'KOALA_APP_HOSTS',
   'KOALA_OWNER_SUB',
   'KOALA_OWNER_EMAIL',
   'KOALA_OWNER_NAME',
@@ -328,36 +330,6 @@ const IMMICH_SIGN_IN: AppSignIn = {
   addressInConfig: false,
 };
 
-export const NEXTCLOUD_PROVIDER = 'koala';
-
-const NEXTCLOUD_OCC = ['runuser', '-u', 'www-data', '--', 'php', `${NEXTCLOUD_ROOT}/occ`] as const;
-
-const NEXTCLOUD_SIGN_IN_SET_UP = [
-  'set -eu',
-  `apps=${NEXTCLOUD_ROOT}/custom_apps`,
-  'placed="$apps/.koala-user_oidc.sha256"',
-  `if ! cmp -s "${USER_OIDC_MARKER_IN_IMAGE}" "$placed"; then`,
-  '  rm -rf "$apps/user_oidc"',
-  `  cp -a "${USER_OIDC_IN_IMAGE}" "$apps/user_oidc"`,
-  '  chown -R www-data:www-data "$apps/user_oidc"',
-  `  cp "${USER_OIDC_MARKER_IN_IMAGE}" "$placed"`,
-  'fi',
-  `occ() { ${NEXTCLOUD_OCC.join(' ')} "$@"; }`,
-  'occ app:enable user_oidc',
-  `occ user_oidc:provider ${NEXTCLOUD_PROVIDER} --clientid="$KOALA_OIDC_CLIENT_ID" --clientsecret-env=KOALA_OIDC_CLIENT_SECRET --discoveryuri="$KOALA_OIDC_DISCOVERY_URL" --scope="openid email profile" --unique-uid=0 --group-provisioning=1 --mapping-groups=groups --group-whitelist-regex='/^admin$/'`,
-  'occ config:app:set user_oidc allow_multiple_user_backends --type=string --lazy --value=0',
-  'host=${KOALA_APP_URL#*://}',
-  'scheme=${KOALA_APP_URL%%://*}',
-  'if ! occ config:system:get trusted_domains | grep -qxF "$host"; then occ config:system:set trusted_domains "$(occ config:system:get trusted_domains | wc -l)" --value="$host"; fi',
-  'occ config:system:set overwritehost --value="$host"',
-  'occ config:system:set overwriteprotocol --value="$scheme"',
-  'occ config:system:set overwrite.cli.url --value="$KOALA_APP_URL"',
-  'if [ "$scheme" = http ]; then insecure=true; else insecure=false; fi',
-  'occ config:app:set user_oidc allow_insecure_http --type=boolean --lazy --value="$insecure"',
-  'case "$KOALA_OIDC_ISSUER" in http://*) lab=true ;; *) lab=false ;; esac',
-  'occ config:system:set allow_local_remote_servers --type=boolean --value="$lab"',
-].join('\n');
-
 const NEXTCLOUD_SIGN_IN: AppSignIn = {
   method: 'oidc',
   oidc: {
@@ -375,6 +347,7 @@ const NEXTCLOUD_SIGN_IN: AppSignIn = {
         KOALA_OIDC_CLIENT_ID: 'KOALA_OIDC_CLIENT_ID',
         KOALA_OIDC_CLIENT_SECRET: 'KOALA_OIDC_CLIENT_SECRET',
         KOALA_APP_URL: 'KOALA_APP_URL',
+        KOALA_APP_HOSTS: 'KOALA_APP_HOSTS',
       },
     },
     { kind: 'exec', container: 'nextcloud', command: ['sh', '-c', NEXTCLOUD_SIGN_IN_SET_UP] },

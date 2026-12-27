@@ -1,10 +1,10 @@
 import {
   StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, type MachineOfCluster, type Reach,
 } from '../infrastructure/index.js';
-import { applyWatched } from './watched-apply.js';
+import { applyApp } from './apply-app.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
-import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
+import { appServiceType, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
 import { ApplicationFailure } from '@temporalio/common';
 import type { AppSettings } from '../platform/index.js';
 import type { AppStackArgs } from './stack-args.js';
@@ -70,7 +70,7 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     storageEnv,
   });
 
-  await applyWatched(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespaces: [namespace], signal });
+  await applyApp(steps, { name: args.name, namespace, appType: args.appType, clusterName: physicalName, deploymentId, reach }, { logFile, env }, signal);
   await kubectl(['rollout', 'restart', 'deployment', '-n', namespace]);
 
   return { status: 'synced', msg: `Config synced and restart triggered for ${args.name}`, namespace };

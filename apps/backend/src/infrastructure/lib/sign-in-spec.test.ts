@@ -14,6 +14,7 @@ const VALUES: SignInValues = {
   KOALA_OIDC_SCOPES: 'openid profile email',
   KOALA_OIDC_REDIRECT_URI: 'https://shop.me.example/auth_oauth/signin',
   KOALA_APP_URL: 'https://shop.me.example',
+  KOALA_APP_HOSTS: 'https://shop.me.example http://shop.localhost:8000',
   KOALA_OWNER_SUB: 'owner-1',
   KOALA_OWNER_EMAIL: 'owner@example.com',
   KOALA_OWNER_NAME: 'Owner',
@@ -128,6 +129,8 @@ describe('built-in app sign-in descriptions', () => {
     const bundle = renderSignInBundle('nextcloud', cloud, VALUES);
     expect(JSON.stringify(bundle.afterReady)).not.toContain(VALUES.KOALA_OIDC_CLIENT_SECRET);
     expect(bundle.env).toContainEqual({ name: 'KOALA_OIDC_CLIENT_SECRET', secretKey: 'KOALA_OIDC_CLIENT_SECRET' });
+    expect(bundle.env).toContainEqual({ name: 'KOALA_APP_HOSTS', secretKey: 'KOALA_APP_HOSTS' });
+    expect(bundle.secretData.KOALA_APP_HOSTS).toBe(VALUES.KOALA_APP_HOSTS);
   });
 
   it('makes a Nextcloud admin of whoever holds its admin role, by the groups claim user_oidc reads at every sign-in, and an ordinary user of the rest', () => {
