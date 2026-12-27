@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, principalThroughRoot, projectsOnly, QUEUES, reportingFetch, type DeploymentMetadata } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, projectsOnly, QUEUES, reportingFetch, type DeploymentMetadata } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -32,7 +32,7 @@ import { appModelRemover, machineBundle as newMachineBundle, machineGatewayTls, 
 import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
-import { heldOnProjectThrough, InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
+import { hearPeopleChanged, heldOnProjectThrough, InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
 import { instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
@@ -45,7 +45,7 @@ import { wireActions } from './engine/wiring/actions.js';
 import { PRUNE_FIRST_DELAY_MS, PRUNE_INTERVAL_MS } from './engine-host/sandboxes/prune-images.js';
 import { onKoalasCluster } from './engine-host/sandboxes/kube.js';
 import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellation.js';
-import { notifyConversationMessage, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED } from './engine-host/temporal/stream-worker.js';
+import { notifyConversationMessage } from './engine-host/temporal/stream-worker.js';
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
 import { type AppOAuthClients, type AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, OwnerApiClients, START_PATH } from './instances/index.js';
@@ -67,6 +67,7 @@ import { collectorEndpoint, collectorSink, freeCpuThrough, NotificationService, 
 import { stopBackend } from './platform/wiring/shutdown.js';
 import { openRoutesOf } from './open-routes.js';
 import { appsToName } from './projects/index.js';
+import { socketsFollowRenewals } from './platform/wiring/renewal-sockets.js';
 import { socketsEndAfterSessions } from './platform/wiring/revocation-sockets.js';
 import { socketsHearDependencies } from './platform/wiring/dependency-sockets.js';
 
@@ -191,10 +192,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   instanceSide.watchRoot((ownerId, message) => push.toPerson(ownerId, message), dependencies);
   const koalaOwner = role.instance?.ownerId;
   const peopleRenewed = koalaOwner ? renewedWhenRootSays(browserSessions, rootSignIn, dependencies) : undefined;
-  if (koalaOwner && peopleRenewed) {
-    instanceSide.hear(PROJECT_PEOPLE_CHANGED, () => notifyPeopleChanged(io)(koalaOwner));
-    instanceSide.hear(PROJECT_PEOPLE_CHANGED, peopleRenewed);
-  }
+  if (koalaOwner && peopleRenewed) hearPeopleChanged(instanceSide, io, koalaOwner, peopleRenewed);
   const instanceReporter = role.role === 'instance' && role.instance && rootToken
     ? new InstanceReporter({ root: { url: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken } })
     : undefined;
@@ -294,7 +292,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations });
   const sessionSockets = new SessionSockets();
   browserSessions.onEnd((sessionId) => sessionSockets.end({ kind: 'session', sessionId }));
-  browserSessions.onRenewed((sessionId, person) => sessionSockets.renewed(sessionId, principalThroughRoot(person)));
+  socketsFollowRenewals(browserSessions, sessionSockets);
   socketsEndAfterSessions(revocations, browserSessions, sessionSockets);
   app.set('trust proxy', settings.trustProxy);
   app.use(inFlightLimit());

@@ -26,7 +26,7 @@ import { InstancePresence } from '../services/InstancePresence.js';
 import { InstanceWatchSetting } from '../services/InstanceWatchSetting.js';
 import { RootPresence } from '../services/RootPresence.js';
 import { instanceWatchRouter } from '../routes/instance-watch.js';
-import { hearAlso, peopleNamed, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOKEN, presenceAuth, type Heard } from '../lib/instance-watch.js';
+import { hearAlso, peopleNamed, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOKEN, presenceAuth, PROJECT_PEOPLE_CHANGED, type Heard } from '../lib/instance-watch.js';
 
 export type TellInstance = (instanceId: string, event: string, said?: unknown) => void;
 
@@ -37,6 +37,11 @@ export function heldOnProjectThrough(renewed: Heard, grants: Pick<RunGrantServic
     },
     changed: (people) => { renewed({ people }); },
   };
+}
+
+export function hearPeopleChanged(side: Pick<InstanceSide, 'hear'>, io: SocketLike, ownerId: string, renewed: Heard): void {
+  side.hear(PROJECT_PEOPLE_CHANGED, () => notifyPeopleChanged(io)(ownerId));
+  side.hear(PROJECT_PEOPLE_CHANGED, renewed);
 }
 
 export function renewedWhenRootSays(sessions: Pick<BrowserSessions, 'renewOf'>, root: Pick<PersonThroughRoot, 'renew'>, dependency: Pick<DependencyStates, 'refused' | 'failed' | 'whenAnswering'>): Heard {
@@ -74,8 +79,8 @@ import { instanceAddressesRouter } from '../routes/instance-addresses.js';
 import { instanceUpdatesRouter } from '../routes/instance-updates.js';
 import type { Routes } from '../../machines/index.js';
 import { DependencyWatchWorkflow } from '../../workflows/DependencyWatchWorkflow.js';
-import { QUEUES, principalOf } from '../../platform/index.js';
-import { peopleChangedAtRoot, userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { QUEUES } from '../../platform/index.js';
+import { notifyPeopleChanged, peopleChangedAtRoot, userRoom, type SocketLike } from '../../engine-host/temporal/stream-worker.js';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
 import { peopleRouter, People, type PeopleChange } from '../../accounts/index.js';
 
@@ -148,7 +153,7 @@ export interface InstancesWiringDeps {
   db: Database;
   mail: MailService;
   identity: IdentityService;
-  auth: Pick<ReturnType<typeof createAuth>, 'requireOperator' | 'userOf' | 'sessionHandle' | 'sessionOf' | 'endSession' | 'clearSession'>;
+  auth: Pick<ReturnType<typeof createAuth>, 'requireOperator' | 'principalFor' | 'userOf' | 'sessionHandle' | 'sessionOf' | 'endSession' | 'clearSession'>;
   confirmations: NonNullable<RootClientRouterDeps['confirmations']>;
   sessionKey: SecretKey;
   publicUrl: string;
@@ -292,34 +297,23 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     tell: (instanceId, event) => tellInstance?.(instanceId, event),
   }, undefined, instanceRoutes?.changed.bind(instanceRoutes));
   instanceRoutes?.start();
-  if (role.role === 'root') {
-    const presence = new InstancePresence({
-      store: db.instances,
-      tellOwner: (ownerId, message) => deps.mail.toOwner(ownerId, message),
-      reachChanged: (instance) => { deps.io.to(userRoom(instance.ownerId)).emit(KOALA_INSTALL_CHANGED, {}); },
-      afterMs: settings.tests.unreachableAfterMs,
-    });
-    presenceOf = (instanceId) => presence.connected(instanceId);
-    tellInstance = wireInstancePresence(deps.io, presence, {
-      caller: (instanceId, token) => instanceService.presenceCaller(instanceId, token),
-      removals: (on) => db.instances.watchInstanceRemovals(on),
-      arrived: deps.instanceArrived,
-    });
-    presence.start().catch((err: Error) => console.warn(`[instance-presence] ${err.message}`));
-  }
-
-  const peopleChanged = peopleChangedAtRoot(deps.io, (instanceId, event, said) => tellInstance?.(instanceId, event, said));
-  const people = new People({
-    store: db.accounts,
-    principalFor: (user) => principalOf(user, claimSettingsFrom(role)),
-    mail: deps.mail,
-    removed: (share, at) => provider.removedFrom(share, at),
-    narrowed: (share, at) => provider.narrowed(share, at),
-    changed: peopleChanged,
-    appsOn: (instanceId) => provider.appsOn(instanceId),
-    rootUrl: publicUrl,
+  const presence = new InstancePresence({
+    store: db.instances,
+    tellOwner: (ownerId, message) => deps.mail.toOwner(ownerId, message),
+    reachChanged: (instance) => { deps.io.to(userRoom(instance.ownerId)).emit(KOALA_INSTALL_CHANGED, {}); },
+    afterMs: settings.tests.unreachableAfterMs,
   });
-  app.use('/api/people', peopleRouter({ people, standingOf: (instanceId) => identity.standingOf(instanceId) }));
+  presenceOf = (instanceId) => presence.connected(instanceId);
+  tellInstance = wireInstancePresence(deps.io, presence, {
+    caller: (instanceId, token) => instanceService.presenceCaller(instanceId, token),
+    removals: (on) => db.instances.watchInstanceRemovals(on),
+    arrived: deps.instanceArrived,
+  });
+  presence.start().catch((err: Error) => console.warn(`[instance-presence] ${err.message}`));
+
+  const peopleChanged = peopleChangedAtRoot(deps.io, tellInstance);
+  const people = new People({ store: db.accounts, principalFor: deps.auth.principalFor, mail: deps.mail, provider, changed: peopleChanged, rootUrl: publicUrl });
+  app.use('/api/people', peopleRouter({ people, standingOf: identity.standingOf.bind(identity) }));
 
   const mailReputation = isOff(root.mailReputation) ? undefined : new MailReputation(root.mailReputation);
   if (mailReputation && role.role === 'root') void mailReputation.check().catch((err: Error) => console.warn(`[mail] the check of root's mail could not finish: ${err.message}`));
