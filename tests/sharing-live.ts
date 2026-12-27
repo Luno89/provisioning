@@ -5,7 +5,7 @@ import { devKoalaApi, devKoalaEnv, devKoalaPage, devMailpitApi, devOwner, devOwn
 import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
-import { nothingWentWrong, pressed, reached, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
@@ -34,8 +34,7 @@ const rootDown = answering('root', devRootApi);
 const settled = (watching: Watched): Ended => async () => {
   const down = (await koalaDown()) ?? (await rootDown());
   if (down) return down;
-  const refusal = watching.page.getByRole('alert').first();
-  return (await refusal.isVisible()) ? `the page says no: ${await refusal.innerText()}` : undefined;
+  return refusedBy(watching);
 };
 
 const either = (...ends: Ended[]): Ended => async () => {
