@@ -1,11 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import type { NodeRequest } from '@koala/agent-engine/procedure';
 import { createReleaseOperations, type BrowserTestsRequest, type ReleaseSignIn, type ReleaseSignInReady, type ReleaseSignInState } from './handlers.js';
-import { acting, fakeSlotAdapter, memorySlotCluster, recordedReleases } from '../testing/fake-slots.js';
+import { acting, fakeSlotAdapter, memorySlotCluster, recordedReleases, shopRelease as release, SHOP_RUN as input } from '../testing/fake-slots.js';
 import type { SlotAdapter } from '../adapter.js';
 import type { OdooRelease } from '../../../releases/lib/odoo-release.js';
 import type { ReleaseE2E } from '../../../releases/lib/release-e2e.js';
-import type { ReleaseRunInput, RollBackRunInput, SignInRunInput } from '../../../releases/lib/release-run.js';
+import type { RollBackRunInput, SignInRunInput } from '../../../releases/lib/release-run.js';
 
 let records: OdooRelease[];
 let breakOn: string | undefined;
@@ -22,14 +22,6 @@ const cluster = memorySlotCluster(act, {
 });
 
 const adapter = fakeSlotAdapter(act);
-
-const input: ReleaseRunInput = {
-  ownerId: 'bo', projectId: 'p1', adapter: 'fake',
-  target: { clusterId: 'machine-dev', clusterName: 'dev', namespace: 'shop', release: 'shop' },
-  build: { releaseId: 'r2', image: 'reg/shop:two', source: { owner: 'bo', repo: 'shop', commit: 'two' } },
-};
-
-const release = (id: string, extra: Partial<OdooRelease> = {}): OdooRelease => ({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: id === 'r1' ? 'one' : 'two', image: `reg/shop:${id === 'r1' ? 'one' : 'two'}`, state: 'preparing',startedAt: id, updatedAt: id, ...extra });
 
 const signIn: ReleaseSignIn = {
   ready: async () => signInReady,
