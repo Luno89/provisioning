@@ -7,6 +7,7 @@ describe('a deployment config change as it arrives', () => {
       .toEqual({ patch: { tabbyGpuCount: 2, tabbyCacheMode: '', tabbyReasoning: true, storage: { web: '10Gi' } } });
     expect(deploymentConfigPatch({ radianceModel: 'org/m', radianceFile: 'm-iq8r.rad', radianceGpuCount: 1, radianceMaxModelLen: 32768, radianceKvCacheDtype: 'i8', radianceMaxNumSeqs: 4, radianceApiKey: 'stolen', radiancePipeline: 'text-generation' }))
       .toEqual({ patch: { radianceModel: 'org/m', radianceFile: 'm-iq8r.rad', radianceGpuCount: 1, radianceMaxModelLen: 32768, radianceKvCacheDtype: 'i8', radianceMaxNumSeqs: 4 } });
+    expect(deploymentConfigPatch({ immichGpu: 'amd', gpuResource: 'amd.com/gpu' })).toEqual({ patch: { immichGpu: 'amd' } });
   });
 
   it('refuses a field of the wrong kind by name rather than storing it', () => {

@@ -458,6 +458,21 @@ describe('changing a deployment', () => {
     expect(temporalBridge.updateConfigAndSync).toHaveBeenCalledWith('d1', { vllmGpuCount: 2, vllmGpuVendor: 'nvidia', gpuResource: 'nvidia.com/gpu' });
   });
 
+  it('gives Immich the GPU its owner picks in its settings, refuses one the machine cannot give with why, and gives it back when they pick the CPU', async () => {
+    const { appService, clusterService, temporalBridge, call } = setup();
+    appService.getById.mockResolvedValue(deployment({ appType: 'immich', immichGpu: 'none', clusterId: 'machine-desk' }));
+    clusterService.getById.mockResolvedValue({ id: 'machine-desk', name: 'desk', machineId: 'desk', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, resource: 'nvidia.com/gpu', count: 1, runtime: true }] } as never);
+    temporalBridge.updateConfigAndSync.mockResolvedValue(deal('w5'));
+    expect(await call('/d1/config', 'PATCH', { immichGpu: 'amd' })).toMatchObject({ status: 400, data: { error: 'This app asks for 1 AMD GPU, and desk has no AMD GPU (it has 1 × RTX 3090). Pick another machine that has one.' } });
+    expect((await call('/d1/config', 'PATCH', { immichGpu: 'cuda' })).status).toBe(400);
+    expect(temporalBridge.updateConfigAndSync).not.toHaveBeenCalled();
+    expect((await call('/d1/config', 'PATCH', { immichGpu: 'nvidia' })).status).toBe(202);
+    expect(temporalBridge.updateConfigAndSync).toHaveBeenLastCalledWith('d1', { immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu' });
+    appService.getById.mockResolvedValue(deployment({ appType: 'immich', immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu', clusterId: 'machine-desk' }));
+    expect((await call('/d1/config', 'PATCH', { immichGpu: 'none' })).status).toBe(202);
+    expect(temporalBridge.updateConfigAndSync).toHaveBeenLastCalledWith('d1', { immichGpu: 'none', gpuResource: '' });
+  });
+
   it('decides a change to vLLM\'s tool calling by the rules a deploy follows, as the app\'s owner, refusing with why', async () => {
     const { appService, temporalBridge, toolCalling, call } = setup();
     const app = deployment({ appType: 'vllm', vllmGpuCount: 1, vllmModel: 'Qwen/Qwen3-8B', gpuResource: 'nvidia.com/gpu' });

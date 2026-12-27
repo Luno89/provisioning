@@ -29,6 +29,10 @@ describe('the GPUs a model server can be given on a machine', () => {
     expect(gpuChoicesOf(amd, { runsOn: ['nvidia'] })).toEqual({ vendors: [], problem: 'rig has no NVIDIA GPU (it has 1 × RX 7900 XTX). It cannot run there until then.' })
   })
 
+  it('says what an app that runs without a GPU does until there is one, in that app\'s own words', () => {
+    expect(gpuChoicesOf({ ...rig, gpus: [] }, { until: 'It runs on the CPU.' }).problem).toBe('rig shows no GPU: no NVIDIA or AMD GPU answers there, so apps there cannot be given one. It runs on the CPU.')
+  })
+
   it('names the model server that runs on the GPUs the machine has, when the app runs on none of them', () => {
     const amd = { ...rig, gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 1, runtime: true }] }
     expect(gpuChoicesOf(amd, { runsOn: ['nvidia'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }] }))

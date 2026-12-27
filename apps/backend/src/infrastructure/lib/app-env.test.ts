@@ -81,9 +81,9 @@ describe('the environment a deploy hands its stack', () => {
     });
   });
 
-  it('hands over the machine-learning device and GPU an Immich deploy decided, as the stack reads them', () => {
-    expect(buildAppEnv({ ...base, appType: 'immich', immichMlDevice: 'rocm', gpuResource: 'amd.com/gpu-ai-pro-r9700' })).toMatchObject({ IMMICH_ML_DEVICE: 'rocm', IMMICH_ML_GPU_RESOURCE: 'amd.com/gpu-ai-pro-r9700' });
-    expect(buildAppEnv({ ...base, appType: 'immich', immichMlDevice: 'cpu' })).toMatchObject({ IMMICH_ML_DEVICE: 'cpu', IMMICH_ML_GPU_RESOURCE: '' });
+  it('hands over the GPU picked for Immich and the resource it is offered under, or that none was, as the stack reads them', () => {
+    expect(buildAppEnv({ ...base, appType: 'immich', immichGpu: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' })).toMatchObject({ IMMICH_GPU: 'amd', IMMICH_GPU_RESOURCE: 'amd.com/gpu-ai-pro-r9700' });
+    expect(buildAppEnv({ ...base, appType: 'immich', immichGpu: 'none' })).toMatchObject({ IMMICH_GPU: 'none', IMMICH_GPU_RESOURCE: '' });
   });
 
   it('hands over every TabbyAPI setting a deploy asked for, as the stack reads it', () => {
@@ -131,7 +131,7 @@ describe('the defaults a deploy fills in, held to their exact values', () => {
     const left = Object.entries(buildAppEnv({ serviceType: 'ClusterIP', physicalName: 'desk', strategy: 'helm', namespace: 'shop-1a2b', deploymentId: 'd1', kubeconfigPath: '/k/config', appType: 'odoo', storageEnv: {} })).filter(([name]) => !asked.has(name));
     expect(left.map(([name]) => name).sort()).toEqual([
       'APP_SIGN_IN_JSON', 'APP_SPEC_JSON', 'BINDINGS_JSON', 'CRAWL4AI_API_TOKEN', 'CRAWL4AI_MEMORY_LIMIT', 'CRAWL4AI_SHM_SIZE', 'DB_IMAGE_REPO', 'DB_IMAGE_TAG', 'GITAPP_ENV',
-      'HERMES_DASHBOARD_PASSWORD', 'HF_TOKEN', 'IMMICH_ML_DEVICE', 'IMMICH_ML_GPU_RESOURCE', 'MODEL_IMAGE', 'NEXTCLOUD_ADMIN_PASSWORD',
+      'HERMES_DASHBOARD_PASSWORD', 'HF_TOKEN', 'IMMICH_GPU', 'IMMICH_GPU_RESOURCE', 'MODEL_IMAGE', 'NEXTCLOUD_ADMIN_PASSWORD',
       'NEXTCLOUD_DB_PASSWORD', 'NEXTCLOUD_DB_ROOT_PASSWORD', 'ODOO_ADMIN_PASSWORD', 'ODOO_DB_PASSWORD', 'ODOO_IMAGE_REPO', 'ODOO_IMAGE_TAG', 'OPENAI_API_BASE_URL', 'POSTGRES_IMAGE_REPO', 'POSTGRES_IMAGE_TAG',
       'RADIANCE_API_KEY', 'RADIANCE_CACHE_PVC', 'RADIANCE_FILE', 'RADIANCE_GPU_RESOURCE', 'RADIANCE_KV_CACHE_DTYPE', 'RADIANCE_MAX_MODEL_LEN', 'RADIANCE_MAX_NUM_SEQS', 'RADIANCE_MODEL',
       'SEARXNG_ENGINES', 'SEARXNG_SECRET_KEY',

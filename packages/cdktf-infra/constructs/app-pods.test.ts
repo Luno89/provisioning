@@ -64,7 +64,7 @@ const apps: [string, (scope: Construct) => unknown][] = [
     ["a project's own app", (scope) => new GitappApp(scope, "app", { webRepo: "gitea-http.gitea.svc.cluster.local:3000/u/shop", webTag: "a".repeat(40) })],
     ["Hermes", (scope) => new HermesAgentApp(scope, "app", { dashboardAuthPassword: "p" })],
     ["Home Assistant", (scope) => new HomeassistantNativeApp(scope, "app", {})],
-    ["Immich", (scope) => new ImmichNativeApp(scope, "app", { mlDevice: "cpu" })],
+    ["Immich", (scope) => new ImmichNativeApp(scope, "app", { gpu: "none" })],
     ["Jellyfin", (scope) => new JellyfinNativeApp(scope, "app", {})],
     ["Kavita", (scope) => new KavitaNativeApp(scope, "app", {})],
     ["Nextcloud", (scope) => new NextcloudNativeApp(scope, "app", {})],
@@ -203,7 +203,7 @@ describe("a pod that keeps a disk", () => {
     const keeping = (build: (scope: Construct) => unknown) => deploymentsOf(build).filter(keepsADisk).map((made) => made.metadata.name).sort();
     expect(keeping((scope) => new NextcloudNativeApp(scope, "app", {}))).toEqual(["nextcloud", "nextcloud-db"]);
     expect(keeping((scope) => new WordPressNativeApp(scope, "app", { dbPassword: "db", dbRootPassword: "root" }))).toEqual(["wordpress", "wordpress-db"]);
-    expect(keeping((scope) => new ImmichNativeApp(scope, "app", { mlDevice: "cpu" }))).toEqual(["immich"]);
+    expect(keeping((scope) => new ImmichNativeApp(scope, "app", { gpu: "none" }))).toEqual(["immich", "immich-machine-learning"]);
   });
 
   it("leaves an app that keeps none to start its next pod first, so it never stops answering", () => {

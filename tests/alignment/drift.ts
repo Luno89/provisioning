@@ -28,7 +28,7 @@ export const MODEL_WORDS: ModelWord[] = [
   { word: 'the system cluster', pattern: /\bisSystem\b|\bgpuEnabled\b|provisioning-lunorica|SYSTEM_CLUSTER/, decidedBy: ['one-cluster-per-machine'], goes: 'There is one kind of cluster, a machine\'s; the system cluster as a kind of its own goes, including gpuEnabled, which doubles as "this is the management cluster".' },
   { word: 'the combined role', pattern: /['"]combined['"]/, decidedBy: ['dev-runs-like-prod'], goes: 'Dev runs production\'s shape, root and an instance apart, so the combined role goes.' },
   { word: 'mock mode', pattern: /\bisMock\w*|\bmock(Cloud|Mode)\b/, decidedBy: ['providers'], goes: 'Mock cloud mode goes.' },
-  { word: 'a GPU', pattern: /\bgpus?(\.length)?\s*(===|!==|>|<)/i, decidedBy: ['gpu-is-core', 'gpu-unusable'] },
+  { word: 'a GPU', pattern: /\bgpus?(\.length)?\s*(===|!==|>|<)/i, decidedBy: ['gpu-is-core', 'gpu-unusable', 'immich-cpu-unless-picked'] },
 ];
 
 const BRANCHING = /\bif\s*\(|\belse if\b|===|!==|\?\s|\bcase\s|\bswitch\s*\(/;

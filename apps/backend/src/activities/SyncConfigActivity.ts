@@ -53,7 +53,6 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     modelPreDownloaded: args.modelPreDownloaded === true,
     modelImage: args.modelImage,
     gpuResource: args.gpuResource,
-    immichMlDevice: args.immichMlDevice,
     hfToken: modelHfToken(args),
     physicalName,
     strategy: args.strategy,

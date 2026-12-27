@@ -643,6 +643,14 @@ describe('following work to its end', () => {
     expect((await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1')).toMatchObject({ status: 'running', serverStopped: false });
   });
 
+  it('keeps an app running, with why a part of it does not run yet, once its deploy ended so', async () => {
+    const { db, workflow, ready } = bridge();
+    await db.infrastructure.saveDeployment(deploying);
+    workflow.getHandle.mockReturnValue(closing(async () => ({ workload: 'healthy', workloadReason: 'photo recognition is still starting: containers not ready yet' }), 'COMPLETED') as never);
+    await ready().follow('wf-1', 'app-deploy', 'd1', 'shop', deploying);
+    expect((await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1')).toMatchObject({ status: 'running', healthReason: 'photo recognition is still starting: containers not ready yet' });
+  });
+
   it('shows no more of a model server\'s start once its deploy ended, running or failed', async () => {
     const startup = { phase: 'compiling' as const };
     for (const [ends, closed, status] of [[async () => ({}), 'COMPLETED', 'running'], [async () => { throw new Error('ran out of GPU memory while starting'); }, 'FAILED', 'failed']] as const) {
@@ -845,6 +853,22 @@ describe('checking each app on its cluster', () => {
     expect(access.kubectl.mock.calls.filter(([, args]) => args[1] === 'namespaces')).toHaveLength(1);
     expect(io.to).toHaveBeenCalledWith('user:u1');
     expect(told.emit).toHaveBeenCalledWith('deployment-updated');
+  });
+
+  it('keeps an app running while a part it runs without waits for a GPU, says why once, and clears it when the part runs', async () => {
+    const { db, instance, access, told } = checking([]);
+    const part = (status: object) => ({ kind: 'Pod', metadata: { name: 'recognition-a', labels: { 'koala.app/runs-without': 'photo-recognition' } }, status });
+    let recognition = part({ phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', message: '0/1 nodes are available: 1 Insufficient nvidia.com/gpu.' }] });
+    access.kubectl.mockImplementation(async (_reach, args) => (args[1] === 'namespaces' ? listOf([{ metadata: { name: 'photos-1a2b3c' } }]) : listOf([readyPod, recognition])));
+    await db.infrastructure.saveDeploymentInfo(running({ id: 'photos', name: 'Photos', appType: 'immich', namespace: 'photos-1a2b3c' }));
+    await instance.checkApps();
+    await instance.checkApps();
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'running', healthReason: 'photo recognition is not running: recognition-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.' });
+    expect(told.emit).toHaveBeenCalledTimes(1);
+    recognition = part(readyPod.status);
+    await instance.checkApps();
+    expect((await db.infrastructure.getDeployments())[0]?.healthReason ?? '').toBe('');
+    expect(told.emit).toHaveBeenCalledTimes(2);
   });
 
   it('says nothing again for an app already marked missing, and judges it by its pods once its namespace is back', async () => {

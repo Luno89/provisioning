@@ -35,6 +35,8 @@ paths:
 - Koala readies the GPUs itself, when it sets up a machine whose report names GPUs: it applies the vendor's pinned device plugin
   and waits until the node advertises them. A deploy only checks that they are advertised.
 - GPU passthrough needs native k3s; k3d never gets a GPU.
+- An app that runs without a GPU, as Immich does, uses the CPU unless the person picks one. The part of it that takes the GPU is a
+  Deployment of its own, labelled `koala.app/runs-without`: it never holds the app up, and the app's page says why it does not run.
 - vLLM and TabbyAPI run the build Koala pins unless the person picks another, and the page says which they run.
 - A model's Hugging Face token has one path: typed in the wizard, else the person's saved credential, else none. No process takes
   one from its environment.

@@ -15,6 +15,10 @@
       "types": "./src/chart-sources.ts",
       "default": "./src/chart-sources.ts"
     },
+    "./optional-parts": {
+      "types": "./src/optional-parts.ts",
+      "default": "./src/optional-parts.ts"
+    },
     "./testing": {
       "types": "./testing/index.ts",
       "default": "./testing/index.ts"

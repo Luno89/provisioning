@@ -29,7 +29,7 @@ export async function awaitWorkload(args: CheckWorkloadArgs): Promise<WorkloadVe
 
     if (health === 'healthy') {
       log.info(`Workload for ${name} is running`);
-      return { workload: 'healthy', workloadReason: '' };
+      return { workload: 'healthy', workloadReason: reason };
     }
     if (health === 'unhealthy') {
       log.warn(`Workload for ${name} is not running: ${reason}`);

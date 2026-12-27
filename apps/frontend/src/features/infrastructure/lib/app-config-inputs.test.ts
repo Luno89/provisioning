@@ -20,6 +20,12 @@ describe('the settings form of an app', () => {
     expect(configInputsOf({ ...vllm, vllmToolCallingEnabled: undefined, vllmToolCallParser: undefined })).toMatchObject({ vllmToolCallingEnabled: false, vllmToolCallParser: '' })
   })
 
+  it('shows the GPU picked for Immich, and the CPU when none was', () => {
+    const immich = { id: 'd2', name: 'photos', appType: 'immich', clusterId: 'c1', status: 'running' }
+    expect(configInputsOf({ ...immich, immichGpu: 'amd' }).immichGpu).toBe('amd')
+    expect(configInputsOf(immich).immichGpu).toBe('none')
+  })
+
   it('never fills in a token, which the app\'s listing never carries', () => {
     expect(configInputsOf({ ...vllm, vllmHfToken: 'hf_x', tabbyHfToken: 'hf_y', webuiWebSearchApiKey: 'k' })).toMatchObject({ vllmHfToken: '', tabbyHfToken: '', webuiWebSearchApiKey: '' })
   })

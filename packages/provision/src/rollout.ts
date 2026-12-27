@@ -72,7 +72,7 @@ function refused(items: readonly Item[], workloads: readonly Item[]): string | u
   return undefined;
 }
 
-function waitsForRoom(pod: Item): string | undefined {
+export function waitsForRoom(pod: Item): string | undefined {
   const unplaced = pod.status?.conditions?.find((condition) => condition.type === 'PodScheduled' && condition.status === 'False');
   return unplaced ? `${pod.metadata?.name} waits for room: ${unplaced.message ?? unplaced.reason ?? 'the scheduler has not placed it'}` : undefined;
 }

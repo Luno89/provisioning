@@ -55,6 +55,13 @@ describe('a model server\'s request', () => {
   });
 });
 
+describe('Immich\'s request', () => {
+  it('takes the GPU picked for its photo recognition, or none for the CPU, and refuses any other by name', () => {
+    for (const immichGpu of ['none', 'nvidia', 'amd']) expect(deployRequestOf({ appType: 'immich', immichGpu })).toEqual({ appType: 'immich', immichGpu });
+    expect(() => deployRequestOf({ appType: 'immich', immichGpu: 'cuda' })).toThrow('immichGpu should be one of none, nvidia, amd, not "cuda"');
+  });
+});
+
 describe('Odoo\'s request', () => {
   it('takes no image or chart of the person\'s, since Odoo runs the build Koala pins, and says where Odoo of their own goes', () => {
     for (const field of ['webRepo', 'webTag', 'odooRepo', 'odooTag', 'dbRepo', 'dbTag', 'pgRepo', 'pgTag']) {

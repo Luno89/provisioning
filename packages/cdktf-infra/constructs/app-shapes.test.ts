@@ -20,6 +20,7 @@ interface Resources {
   kubernetes_service?: Record<string, Service>;
   kubernetes_persistent_volume_claim?: Record<string, Claim>;
   kubernetes_secret?: Record<string, { metadata: { name: string }; data: Record<string, string> }>;
+  kubernetes_network_policy_v1?: Record<string, { spec: unknown }>;
   helm_release?: Record<string, Release>;
 }
 
@@ -146,25 +147,67 @@ describe("Prometheus", () => {
 describe("Immich", () => {
   interface Full extends Container { args?: string[]; command?: string[]; resources?: { limits?: Record<string, string>; requests?: Record<string, string> }; security_context?: { supplemental_groups?: number[] } }
   type Config = ConstructorParameters<typeof ImmichNativeApp>[2];
-  const resources = (config: Partial<NonNullable<Config>> = {}) => synth((scope) => new ImmichNativeApp(scope, "app", { namespace: "photos", libraryStorage: "50Gi", databaseStorage: "8Gi", mlDevice: "cpu", ...config }));
-  type Pod = { container: Full[]; security_context?: { supplemental_groups?: number[] }; volume?: { name: string; persistent_volume_claim?: { claim_name: string }; empty_dir?: { medium?: string } }[] };
-  const podOf = (r: Resources) => named(r.kubernetes_deployment, "immich")?.spec.template.spec as Pod | undefined;
+  const resources = (config: Partial<NonNullable<Config>> = {}) => synth((scope) => new ImmichNativeApp(scope, "app", { namespace: "photos", libraryStorage: "50Gi", databaseStorage: "8Gi", gpu: "none", ...config }));
+  type Pod = { container: Full[]; enable_service_links?: boolean; security_context?: { supplemental_groups?: number[] }; volume?: { name: string; persistent_volume_claim?: { claim_name: string }; empty_dir?: { medium?: string } }[] };
+  type Labelled = { metadata: { labels?: Record<string, string> }; spec: { selector: { match_labels: Record<string, string> }; template: { metadata: { labels: Record<string, string> } } } };
+  const podOf = (r: Resources, name = "immich") => named(r.kubernetes_deployment, name)?.spec.template.spec as Pod | undefined;
   const pod = () => podOf(resources());
   const env = (container: Full | undefined) => Object.fromEntries((container?.env ?? []).map((one) => [one.name, one.value]));
-  const ml = (r: Resources) => podOf(r)?.container.find((one) => one.name === "machine-learning");
+  const mlPod = (r: Resources) => podOf(r, "immich-machine-learning");
+  const ml = (r: Resources) => mlPod(r)?.container[0];
+  const labelled = (r: Resources, name: string) => named(r.kubernetes_deployment, name) as unknown as Labelled;
+  const PART = { "koala.app/runs-without": "photo-recognition" };
 
-  it("runs the pinned Immich server with its own database, cache and machine learning beside it in one pod, each answering only that pod", () => {
-    const containers = pod()?.container ?? [];
+  it("runs the pinned Immich server with its own database and cache beside it in one pod, each answering only that pod, and its machine learning in a pod of its own", () => {
+    const r = resources();
+    const containers = podOf(r)?.container ?? [];
     expect(containers.map((one) => [one.name, one.image])).toEqual([
       ["immich", IMMICH_SERVER_IMAGE],
       ["database", IMMICH_DATABASE_IMAGE],
       ["cache", IMMICH_CACHE_IMAGE],
-      ["machine-learning", IMMICH_ML_IMAGES.cpu],
     ]);
-    expect(env(containers[0])).toMatchObject({ DB_HOSTNAME: "127.0.0.1", DB_PORT: "5432", DB_DATABASE_NAME: "immich", REDIS_HOSTNAME: "127.0.0.1", REDIS_PORT: "6379", IMMICH_MACHINE_LEARNING_URL: "http://127.0.0.1:3003" });
+    expect(mlPod(r)?.container.map((one) => [one.name, one.image])).toEqual([["machine-learning", IMMICH_ML_IMAGES.none]]);
+    expect(env(containers[0])).toMatchObject({ DB_HOSTNAME: "127.0.0.1", DB_PORT: "5432", DB_DATABASE_NAME: "immich", REDIS_HOSTNAME: "127.0.0.1", REDIS_PORT: "6379", IMMICH_MACHINE_LEARNING_URL: "http://immich-machine-learning:3003" });
     expect(containers[1]?.args).toEqual(expect.arrayContaining(["listen_addresses=127.0.0.1"]));
     expect(containers[2]?.args).toEqual(["valkey-server", "--bind", "127.0.0.1", "--port", "6379"]);
-    expect(env(containers[3])).toMatchObject({ IMMICH_HOST: "127.0.0.1", IMMICH_PORT: "3003", MACHINE_LEARNING_CACHE_FOLDER: "/cache" });
+    expect(env(ml(r))).toMatchObject({ IMMICH_HOST: "0.0.0.0", IMMICH_PORT: "3003", MACHINE_LEARNING_CACHE_FOLDER: "/cache" });
+  });
+
+  it("answers its machine learning's Service, inside the cluster only, to its own server's pod and no other", () => {
+    const r = resources();
+    const server = labelled(r, "immich").spec.selector.match_labels;
+    const recognition = labelled(r, "immich-machine-learning").spec.selector.match_labels;
+    expect(recognition).not.toEqual(server);
+    expect(named(r.kubernetes_service, "immich-machine-learning")?.spec).toMatchObject({ type: "ClusterIP", selector: recognition, port: [{ port: 3003, target_port: "3003" }] });
+    expect(named(r.kubernetes_service, "immich")?.spec).toMatchObject({ selector: server });
+    const policy = Object.values(r.kubernetes_network_policy_v1 ?? {});
+    expect(policy).toHaveLength(1);
+    expect(policy[0]?.spec).toEqual({
+      pod_selector: { match_labels: recognition },
+      policy_types: ["Ingress"],
+      ingress: [{ from: [{ pod_selector: { match_labels: server } }], ports: [{ port: "3003", protocol: "TCP" }] }],
+    });
+  });
+
+  it("marks its machine learning, and nothing else, as what it runs without, on what is judged by it: its deployment, pod and Service", () => {
+    const r = resources();
+    const recognition = labelled(r, "immich-machine-learning");
+    expect(recognition.metadata.labels).toMatchObject(PART);
+    expect(recognition.spec.template.metadata.labels).toMatchObject(PART);
+    expect(recognition.spec.selector.match_labels).not.toHaveProperty("koala.app/runs-without");
+    expect((named(r.kubernetes_service, "immich-machine-learning") as { metadata: { labels?: object } } | undefined)?.metadata.labels).toEqual(PART);
+    expect(JSON.stringify([labelled(r, "immich"), named(r.kubernetes_service, "immich")])).not.toContain("runs-without");
+  });
+
+  it("is told no address by the cluster in its environment, since its Service's would be read as the port it listens on", () => {
+    const r = resources();
+    expect([podOf(r)?.enable_service_links, mlPod(r)?.enable_service_links]).toEqual([false, false]);
+  });
+
+  it("keeps its machine learning off the VPN its server is on", () => {
+    const r = resources({ vpnEnabled: true, vpnProtocol: "openvpn", vpnConfig: "client" });
+    expect(podOf(r)?.container.map((one) => one.name)).toContain("vpn-sidecar");
+    expect(mlPod(r)?.container.map((one) => one.name)).toEqual(["machine-learning"]);
   });
 
   it("keeps the photos, the database and machine learning's models on volumes of their own, the photos and the database each of the size asked, and is reached through its Service", () => {
@@ -173,35 +216,39 @@ describe("Immich", () => {
     expect(named(r.kubernetes_persistent_volume_claim, "immich-database-pvc")?.spec.resources.requests.storage).toBe("8Gi");
     expect(named(r.kubernetes_persistent_volume_claim, "immich-ml-cache-pvc")?.spec.resources.requests.storage).toBe("10Gi");
     const mounts = Object.fromEntries((pod()?.container ?? []).map((one) => [one.name, (one.volume_mount ?? []).map((mount) => mount.mount_path)]));
-    expect(mounts).toMatchObject({ immich: ["/data"], database: expect.arrayContaining(["/var/lib/postgresql/data", "/dev/shm"]) as unknown, "machine-learning": ["/cache"] });
-    const claims = (pod()?.volume ?? []).flatMap((volume) => (volume.persistent_volume_claim ? [nameBehind(r, "kubernetes_persistent_volume_claim", volume.persistent_volume_claim.claim_name)] : []));
-    expect(claims.sort()).toEqual(["immich-database-pvc", "immich-library-pvc", "immich-ml-cache-pvc"]);
+    expect(mounts).toMatchObject({ immich: ["/data"], database: expect.arrayContaining(["/var/lib/postgresql/data", "/dev/shm"]) as unknown });
+    expect(ml(r)?.volume_mount?.map((mount) => mount.mount_path)).toEqual(["/cache"]);
+    const claimsOf = (one: Pod | undefined) => (one?.volume ?? []).flatMap((volume) => (volume.persistent_volume_claim ? [nameBehind(r, "kubernetes_persistent_volume_claim", volume.persistent_volume_claim.claim_name)] : [])).sort();
+    expect(claimsOf(podOf(r))).toEqual(["immich-database-pvc", "immich-library-pvc"]);
+    expect(claimsOf(mlPod(r))).toEqual(["immich-ml-cache-pvc"]);
     expect(named(r.kubernetes_service, "immich")?.spec).toMatchObject({ type: "NodePort", port: [{ port: 2283 }] });
     expect(plainPasswords(r)).toEqual([]);
   });
 
   it("asks for no GPU on the CPU image", () => {
     const r = resources();
-    expect(ml(r)?.image).toBe(IMMICH_ML_IMAGES.cpu);
-    expect(JSON.stringify(ml(r)?.resources ?? {})).not.toMatch(/nvidia\.com|amd\.com/);
-    expect(podOf(r)?.security_context).toBeUndefined();
+    expect(ml(r)?.image).toBe(IMMICH_ML_IMAGES.none);
+    expect(JSON.stringify(r)).not.toMatch(/nvidia\.com|amd\.com/);
+    expect(mlPod(r)?.security_context).toBeUndefined();
   });
 
-  it("runs the CUDA image on one GPU of the resource the machine offers its NVIDIA cards under", () => {
-    const container = ml(resources({ mlDevice: "cuda", mlGpuResource: "nvidia.com/gpu" }));
-    expect(container?.image).toBe(IMMICH_ML_IMAGES.cuda);
-    expect(container?.resources?.limits).toMatchObject({ "nvidia.com/gpu": "1" });
+  it("runs the CUDA image on one GPU of the resource the machine offers its NVIDIA cards under, which its server's pod never asks for", () => {
+    const r = resources({ gpu: "nvidia", gpuResource: "nvidia.com/gpu" });
+    expect(ml(r)?.image).toBe(IMMICH_ML_IMAGES.nvidia);
+    expect(ml(r)?.resources?.limits).toMatchObject({ "nvidia.com/gpu": "1" });
+    expect(JSON.stringify(podOf(r))).not.toContain("nvidia.com");
   });
 
   it("runs the ROCm image on one card of the AMD product resource asked, in the video group that opens /dev/kfd and /dev/dri", () => {
-    const r = resources({ mlDevice: "rocm", mlGpuResource: "amd.com/gpu-ai-pro-r9700" });
-    expect(ml(r)?.image).toBe(IMMICH_ML_IMAGES.rocm);
+    const r = resources({ gpu: "amd", gpuResource: "amd.com/gpu-ai-pro-r9700" });
+    expect(ml(r)?.image).toBe(IMMICH_ML_IMAGES.amd);
     expect(ml(r)?.resources?.limits).toMatchObject({ "amd.com/gpu-ai-pro-r9700": "1" });
-    expect(podOf(r)?.security_context?.supplemental_groups).toEqual([44]);
+    expect(mlPod(r)?.security_context?.supplemental_groups).toEqual([44]);
+    expect(podOf(r)?.security_context).toBeUndefined();
   });
 
   it("is refused when told to run on a GPU without the resource its device plugin offers it under", () => {
-    expect(() => resources({ mlDevice: "rocm" })).toThrow("Immich's machine learning on a GPU needs to be told the resource its device plugin offers it under");
+    expect(() => resources({ gpu: "amd" })).toThrow("Immich's machine learning on a GPU needs to be told the resource its device plugin offers it under");
   });
 });
 

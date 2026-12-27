@@ -21,7 +21,12 @@ const GPU_APPS: Record<string, { countField: string; vendorField?: string; vendo
   radiance: { countField: 'radianceGpuCount', vendor: 'amd', label: 'Radiance' },
 };
 
+const PICKED_BY = { immich: 'immichGpu' } as const;
+const picks = (appType: string): appType is keyof typeof PICKED_BY => appType in PICKED_BY;
+const PICK_PROBLEM = 'Say where Immich runs its photo recognition: none for the CPU, or nvidia or amd for one of the machine\'s GPUs.';
+
 export function gpuVendorsOf(appType: string): GpuVendor[] {
+  if (picks(appType)) return [...GPU_VENDORS];
   const app = GPU_APPS[appType];
   if (!app) return [];
   return app.vendor ? [app.vendor] : [...GPU_VENDORS];
@@ -34,6 +39,12 @@ export interface GpuAsk {
 }
 
 export function gpuAskOf(appType: string, config: Record<string, unknown>): GpuAsk | { problem: string } | undefined {
+  if (picks(appType)) {
+    const pick = config[PICKED_BY[appType]];
+    if (pick === undefined || pick === 'none') return undefined;
+    const vendor = GPU_VENDORS.find((one) => one === pick);
+    return vendor ? { count: 1, vendor, appType } : { problem: PICK_PROBLEM };
+  }
   const app = GPU_APPS[appType];
   if (!app) return undefined;
   const raw = config[app.countField];
@@ -45,7 +56,7 @@ export function gpuAskOf(appType: string, config: Record<string, unknown>): GpuA
 }
 
 const insteadOf = (appType: string | undefined, gpus: Parameters<typeof gpuCountOf>[0]): string | undefined => {
-  if (!appType) return undefined;
+  if (!appType || picks(appType)) return undefined;
   const sentences = Object.entries(GPU_APPS).filter(([type]) => type !== appType).flatMap(([type, app]) => {
     const on = gpuVendorsOf(type).filter((vendor) => gpuCountOf(gpus, vendor) > 0);
     if (!on.length) return [];
@@ -108,12 +119,13 @@ export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'machin
   return { vendor, resource };
 }
 
-export function gpuChangeRefusal(existing: Record<string, unknown>, patch: Record<string, unknown>, cluster: Pick<ClusterMetadata, 'name' | 'machineId' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'> | undefined): GpuDecision | undefined {
-  const app = GPU_APPS[String(existing.appType ?? '')];
-  if (!app) return undefined;
-  if (existing.gpuResource && ![app.countField, app.vendorField].some((field) => field !== undefined && field in patch)) return undefined;
-  const ask = gpuAskOf(String(existing.appType), { ...existing, ...patch });
-  if (!ask) return undefined;
+export function gpuChangeRefusal(existing: Record<string, unknown>, patch: Record<string, unknown>, cluster: Pick<ClusterMetadata, 'name' | 'machineId' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'> | undefined): GpuDecision | 'none' | undefined {
+  const appType = String(existing.appType ?? '');
+  const app = GPU_APPS[appType];
+  const fields = picks(appType) ? [PICKED_BY[appType]] : app ? [app.countField, app.vendorField] : [];
+  if (existing.gpuResource && !fields.some((field) => field !== undefined && field in patch)) return undefined;
+  const ask = gpuAskOf(appType, { ...existing, ...patch });
+  if (!ask) return picks(appType) && existing.gpuResource ? 'none' : undefined;
   if ('problem' in ask) return { refused: ask.problem };
   if (!cluster) return { refused: 'This app asks for GPUs, and its cluster is not known here.' };
   return gpuDeployRefusal(cluster, ask);

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppDashboard from './index';
 import * as deploymentsApi from '../../api/deployments';
 import * as modelsApi from '../../../models/api';
+import type { Cluster } from '../../types/cluster';
 import type { Deployment } from '../../types/deployment';
 import { TOOL_CALL_PARSERS } from '../../../../test/tool-call-parsers';
 import { useShellStore } from '../../../platform';
@@ -41,7 +42,7 @@ const deployment = (over: Partial<Deployment> = {}): Deployment => ({
   strategy: 'native', ...over,
 });
 
-const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDashboard>[0]['initialTab'] = 'general') => {
+const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDashboard>[0]['initialTab'] = 'general', clusters: Cluster[] = [{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   render(
@@ -50,7 +51,7 @@ const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDa
         target={{ type: 'app', id: d.id }}
         deployment={d}
         deployments={[d]}
-        clusters={[{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]}
+        clusters={clusters}
         cluster={null}
         initialTab={initialTab}
         onClose={onClose}
@@ -183,10 +184,22 @@ describe('a failed deployment', () => {
     expect(screen.getByTestId('deploy-notes').textContent).toContain('Memory is sized for an assumed 20 GB model');
   });
 
-  it('says where Immich\'s smart search and face recognition run, and why, as its deploy decided', () => {
-    const says = 'Smart search and face recognition run on the CPU, through Immich\'s CPU image: dev reports no NVIDIA or AMD GPU.';
-    setup(deployment({ appType: 'immich', status: 'running', immichMl: { device: 'cpu', says } }), 'general');
-    expect(screen.getByTestId('immich-ml').textContent).toBe(says);
+  it('says where Immich\'s smart search and face recognition run, as its owner picked', () => {
+    setup(deployment({ appType: 'immich', status: 'running' }), 'general');
+    expect(screen.getByTestId('photo-recognition').textContent).toBe('Smart search and face recognition run on the CPU.');
+  });
+
+  it('says why a part of a running app does not run, without calling the app broken', () => {
+    const why = 'photo recognition is not running: immich-machine-learning-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.';
+    setup(deployment({ appType: 'immich', status: 'running', immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu', healthReason: why }), 'general');
+    expect(screen.getByRole('status', { name: 'What of it does not run' })).toHaveTextContent(why);
+    expect(screen.getByTestId('photo-recognition')).toHaveTextContent('are set to run on one NVIDIA GPU');
+    expect(screen.queryByText('Deployed, but not running')).toBeNull();
+  });
+
+  it('says nothing of the kind for a running app whose every part runs', () => {
+    setup(deployment({ status: 'running', healthReason: '' }), 'general');
+    expect(screen.queryByRole('status', { name: 'What of it does not run' })).toBeNull();
   });
 
   it('does not fetch it for a healthy one on the same tab', () => {
@@ -381,6 +394,30 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
     await user.selectOptions(screen.getByLabelText(/^Tool Call Parser/), 'mistral');
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
     expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ vllmToolCallingEnabled: true, vllmToolCallParser: 'mistral' }));
+  });
+});
+
+describe('where Immich\'s photo recognition runs, in its settings', () => {
+  const photos = (over: Partial<Deployment> = {}) => deployment({ name: 'photos', appType: 'immich', ...over });
+  const rig: Cluster = { id: 'c1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] };
+
+  it('starts on what was picked and saves the pick', async () => {
+    const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
+    const { user } = setup(photos(), 'storage', [rig]);
+    const pick = screen.getByLabelText('Photo recognition runs on');
+    expect(pick).toHaveValue('none');
+    await user.selectOptions(pick, 'nvidia');
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ immichGpu: 'nvidia' }));
+  });
+
+  it('says why a change was refused, and stays on the settings', async () => {
+    vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockRejectedValue(new Error('This app asks for 1 NVIDIA GPU, and rig shows none: nvidia-smi does not answer.'));
+    const { user } = setup(photos({ immichGpu: 'nvidia' }), 'storage', [{ ...rig, gpus: [] }]);
+    expect(screen.getByRole('option', { name: 'One NVIDIA GPU, which rig cannot give now' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was changed: This app asks for 1 NVIDIA GPU, and rig shows none: nvidia-smi does not answer.');
+    expect(screen.getByLabelText('Photo recognition runs on')).toBeInTheDocument();
   });
 });
 

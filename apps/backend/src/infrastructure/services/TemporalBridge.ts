@@ -31,7 +31,7 @@ export type GroveRunStatus =
   | { state: 'failed'; startedAt: string; closedAt?: string; reason: string; turnId?: string | undefined }
 import { deploymentForProject, projectOfWork } from '../../projects/index.js'
 import { keepEveryOwner, type ConsolidationReport } from '../../memory/index.js'
-import { assessWorkload, reconciledStatus } from '@koala/provision'
+import { assessWorkload, partsWhy, reconciledStatus, withoutParts } from '@koala/provision'
 import type { Reach } from '../lib/cluster-places.js'
 import { isModelKind } from '../../models/index.js'
 import type { ToolCallParsers } from '../../models/index.js'
@@ -335,7 +335,7 @@ export class TemporalBridge {
     const unhealthy = textAt(verdict, 'workload') === 'unhealthy'
     return {
       status: unhealthy ? 'unhealthy' : 'running',
-      meta: { ...meta, healthReason: unhealthy ? (textAt(verdict, 'workloadReason') ?? '') : '', serverStopped: unhealthy && at(verdict, 'serverStopped') === true, ...(Array.isArray(at(verdict, 'notes')) ? { deployNotes: listAt(verdict, 'notes').filter((line): line is string => typeof line === 'string') } : {}) },
+      meta: { ...meta, healthReason: textAt(verdict, 'workloadReason') ?? '', serverStopped: unhealthy && at(verdict, 'serverStopped') === true, ...(Array.isArray(at(verdict, 'notes')) ? { deployNotes: listAt(verdict, 'notes').filter((line): line is string => typeof line === 'string') } : {}) },
     }
   }
 
@@ -572,7 +572,9 @@ export class TemporalBridge {
           continue
         }
         const raw = await access.kubectl(reach, ['get', 'pods', '-n', namespaceOf(dep), '-o', 'json'])
-        const { health, reason } = assessWorkload(JSON.parse(raw) as unknown)
+        const pods = JSON.parse(raw) as unknown
+        const { health, reason } = assessWorkload(withoutParts(pods))
+        const partReason = health === 'healthy' ? partsWhy(pods) : ''
 
         let serviceReason = ''
         if (health === 'healthy' && looksLikeMcp(dep) && dep.ownerId) {
@@ -588,7 +590,9 @@ export class TemporalBridge {
         const next = reconciledStatus(dep.status, effective)
         if (next) {
           console.warn(`[Reconcile] ${dep.name} is ${dep.status} but the workload is ${effective}${(serviceReason || reason) ? ` (${serviceReason || reason})` : ''} — marking ${next}`)
-          await tell(dep, { status: next, healthReason: serviceReason || reason })
+          await tell(dep, { status: next, healthReason: serviceReason || reason || partReason })
+        } else if (dep.status === 'running' && effective === 'healthy' && partReason !== (dep.healthReason ?? '')) {
+          await tell(dep, { healthReason: partReason })
         }
       } catch (err) {
         console.warn(`[Reconcile] ${dep.name} is not checked this pass: ${(err as Error).message}`)
