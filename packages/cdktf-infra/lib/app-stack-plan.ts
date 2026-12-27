@@ -1,6 +1,6 @@
 export const NATIVE_ONLY_APPS: readonly string[] = [
   "odoo", "vllm", "tabbyapi", "radiance", "palworld", "verdaccio", "homeassistant", "searxng", "crawl4ai", "openwebui",
-  "hermes", "jellyfin", "plex", "navidrome", "kavita", "immich", "papra", "gitapp",
+  "hermes", "jellyfin", "plex", "kavita", "immich", "papra", "gitapp",
 ];
 
 export const strategyOf = (appType: string, asked: string | undefined): string => (NATIVE_ONLY_APPS.includes(appType) ? "native" : asked || "helm");

@@ -90,6 +90,13 @@ describe("an app's stack", () => {
     vi.unstubAllEnvs();
     expect(stackFor({ APP_TYPE: "minio", APP_STACK_PURPOSE: "destroy" }).resource ?? {}).toEqual({});
   });
+
+  it("deploys Navidrome only from the spec Koala keeps for it, never a second copy of its own, and still destroys one someone already runs", () => {
+    expect(() => stackFor({ APP_TYPE: "navidrome", DEPLOYMENT_STRATEGY: "native", DEPLOYMENT_NAME: "music" })).toThrow("the app stack knows no app type navidrome to deploy natively");
+    vi.unstubAllEnvs();
+    expect(stackFor({ APP_TYPE: "navidrome", APP_STACK_PURPOSE: "destroy" }).resource ?? {}).toEqual({});
+  });
+
   it("gives vLLM the GPUs it is told, of the vendor and under the resource it is told, on the image it is told", () => {
     const vllm = JSON.stringify(stackFor({ APP_TYPE: "vllm", VLLM_MODEL: "org/model", VLLM_GPU_COUNT: "2", VLLM_GPU_VENDOR: "amd", VLLM_GPU_RESOURCE: "amd.com/gpu-rx-7900-xtx", MODEL_IMAGE: "vllm/vllm-openai@sha256:abc" }));
     expect(vllm).toContain('"amd.com/gpu-rx-7900-xtx":"2"');

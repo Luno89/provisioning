@@ -14,6 +14,7 @@ import { caddyStep } from '@koala/environments/caddy';
 import { EDGE_TEST_IMAGE } from '../../platform/testing/edge-caddy.js';
 import { generateKey, principalOf, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { ACCOUNT_APP, saveAccountApp } from '../../infrastructure/testing/account-app.js';
 import { edgeSite, localHost } from '../lib/edge-addresses.js';
 import { edgeOwner, edgeClaims, signInOwnerSession } from '../testing/edge-people.js';
 import { EdgeAuthService } from './EdgeAuthService.js';
@@ -117,6 +118,8 @@ beforeAll(async () => {
     publicAccess: 'private',
     localExposureUrl: `http://chat.localhost:${localPort}`,
   };
+  await saveAccountApp(db);
+  await db.infrastructure.saveDeployment({ ...publicDep, id: 'dep-music', name: 'Music', appType: ACCOUNT_APP, namespace: 'music-444444', publicHostname: 'music-luno.koala.dev', publicExposureUrl: 'https://music-luno.koala.dev' });
   await db.accounts.saveUser(owner);
   await db.infrastructure.saveDeployment(privateDep);
   await db.infrastructure.saveDeployment(publicDep);
@@ -131,6 +134,7 @@ beforeAll(async () => {
     dataKey,
     publicUrl: 'https://luno.koala.dev',
     claims,
+    handOver: async (deploymentId, person) => ({ set: { token: `session of ${person.email} in ${deploymentId}` }, clear: [] }),
     appTokens: { checkAppToken: async (token, deploymentId) => {
       if ((token === 'valid-app-jwt' && deploymentId === privateDep.id) || (token === 'valid-local-jwt' && deploymentId === localDep.id)) {
         return {
@@ -188,6 +192,10 @@ beforeAll(async () => {
     edgeSite([`site-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'https', { auth: 'public' }),
   );
   writeFileSync(
+    join(sites, 'music.public.caddy'),
+    edgeSite([`music-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'https', { auth: 'public', authBackend: `127.0.0.1:${authPort}`, signsIn: true }),
+  );
+  writeFileSync(
     join(sites, 'chat.local.caddy'),
     edgeSite([localHost('chat', localPort)], `127.0.0.1:${upstreamPort}`, 'http', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
   );
@@ -215,6 +223,23 @@ afterAll(async () => {
 }, 60_000);
 
 describe('real instance edge Caddy enforcing Edge Identity', () => {
+  it('lets anyone open a public app Koala makes accounts in, and hands a session to whoever asks to sign in with Koala there', async () => {
+    upstreamCalls.length = 0;
+    expect((await askEdge('music-luno.koala.dev', '/app/', { Accept: 'text/html' })).status).toBe(200);
+    expect(upstreamCalls.map((call) => call.url)).toEqual(['/app/']);
+
+    const again = await askEdge('music-luno.koala.dev', '/.koala/auth/start?path=%2Fapp%2F');
+    expect([again.status, again.headers.location]).toEqual([302, 'https://luno.koala.dev/api/edge/start?host=music-luno.koala.dev&path=%2Fapp%2F']);
+    const start = new URL(String(again.headers.location));
+    const handoff = await fetch(`http://127.0.0.1:${authPort}${start.pathname}${start.search}`, { redirect: 'manual' });
+    const callback = new URL(handoff.headers.get('location') ?? '');
+    const page = await askEdge('music-luno.koala.dev', `${callback.pathname}${callback.search}`);
+    expect(page.status).toBe(200);
+    expect(page.headers['content-security-policy']).toMatch(/script-src 'nonce-/);
+    expect(page.body).toContain('session of alice@example.com in dep-music');
+    expect(upstreamCalls.map((call) => call.url)).toEqual(['/app/']);
+  });
+
   it('blocks unauthenticated API and browser requests, completes /.koala/auth/callback, strips spoofed headers, and forwards verified identity', async () => {
     upstreamCalls.length = 0;
 

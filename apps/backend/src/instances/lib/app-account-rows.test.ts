@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { accountRow, admitted, admitting, failing, freed, leftToDo, owing, settled, stepsOwed, withEmails, type AppAccountRow } from './app-account-rows.js';
+import { accountRow, admitted, admitting, failing, freed, holding, leftToDo, owing, settled, stepsOwed, withEmails, type AppAccountRow } from './app-account-rows.js';
 
 const fresh = (): AppAccountRow => accountRow({ id: 'books', ownerId: 'owner-1' }, 'cy');
 
@@ -51,6 +51,18 @@ describe('what is left to do to a person\'s account in an app', () => {
     expect(leftToDo(freed(stuck))).toBe(true);
     expect(owing(stuck, ['end-sessions'], 200).failed).toBeUndefined();
     expect(settled(stuck, 'disable', 100).failed).toBeUndefined();
+  });
+
+  it('holds the account Koala made and its password together, a new one in place of the old, and no password once their sessions there ended', () => {
+    const made = holding(fresh(), { account: 'a7', password: 'sealed-1' });
+    expect(made).toMatchObject({ account: 'a7', password: 'sealed-1' });
+    expect(holding(made, { password: 'sealed-2' })).toEqual({ ...fresh(), password: 'sealed-2' });
+    const ended = settled(owing(made, ['end-sessions'], 100), 'end-sessions', 100);
+    expect(ended.account).toBe('a7');
+    expect(ended).not.toHaveProperty('password');
+    const gone = settled(owing(made, ['remove-for-good'], 100), 'remove-for-good', 100);
+    expect(gone).not.toHaveProperty('account');
+    expect(gone).not.toHaveProperty('password');
   });
 
   it('knows a person by every email they had, the latest first, each once', () => {

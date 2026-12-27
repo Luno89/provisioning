@@ -3,7 +3,7 @@ import { AccessRevocations, generateKey, type DeploymentMetadata, type LocalAgen
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { DEPLOYMENT_UPDATED } from '../../infrastructure/index.js';
 import type { PersonAdmitted } from '../services/AppAccounts.js';
-import { appAccountsKept, instanceAppSignIn, machineTokensCheckedBy, rootTokenOf, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
+import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootTokenOf, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
 
 const desk = { id: 'dev-1', name: 'desk' } as LocalAgentDeviceMetadata;
 
@@ -55,13 +55,15 @@ describe('a Koala keeping people\'s accounts in its apps', () => {
     const keeper = await appAccountsKept({
       signIn, db, revocations,
       sessions: { onAdmitted: (listener) => { signedIn = listener as typeof signedIn; } },
-      exec: async () => undefined,
-      apiAt: async (clusterId, namespace, api) => async (path, init) => {
-        if (!answers) throw new Error('its machine is off');
-        asked.push(`${clusterId} ${namespace} ${api.service}:${api.port} ${init?.method ?? 'GET'} ${path}`);
-        if (init?.method === 'PATCH') Object.assign(cys, JSON.parse(init.body as string));
-        return new Response(JSON.stringify({ users: [cys] }));
-      },
+      reach: appReach({
+        exec: async () => undefined,
+        apiAt: async (clusterId, namespace, api) => async (path, init) => {
+          if (!answers) throw new Error('its machine is off');
+          asked.push(`${clusterId} ${namespace} ${api.service}:${api.port} ${init?.method ?? 'GET'} ${path}`);
+          if (init?.method === 'PATCH') Object.assign(cys, JSON.parse(init.body as string));
+          return new Response(JSON.stringify({ users: [cys] }));
+        },
+      }),
     });
     expect(await revocations.revoked({ personId: 'cy', because: 'removed-from-app', appId: 'dep-books', at: '2026-12-20T09:00:00.000Z' })).toEqual([]);
     await vi.waitFor(() => { expect(asked).toHaveLength(4); });
@@ -74,6 +76,24 @@ describe('a Koala keeping people\'s accounts in its apps', () => {
     await signedIn({ sub: 'cy', claims: [{ role: 'app', app: 'dep-books', as: 'user' }] });
     expect(told).toEqual([['user:u1', DEPLOYMENT_UPDATED]]);
     await keeper.stop();
+  });
+});
+
+describe('a Koala signing someone in to an app as they open it', () => {
+  it('asks its sign-in for the session with a way to reach the app on the machine it runs on, and has none to ask without a client of root', async () => {
+    const asked: unknown[] = [];
+    const session = { set: { token: 't' }, clear: [] };
+    const exec = async () => undefined;
+    const handOver = handsOver({
+      handOver: async (deploymentId, person, run) => {
+        await (await run.at({ id: deploymentId, name: 'Music', namespace: 'music-1a2b3c', clusterId: 'machine-desk' } as DeploymentMetadata, { adapter: 'music', service: 'music', port: 4533 }))('/ping');
+        asked.push(deploymentId, person.sub, run.exec === exec);
+        return session;
+      },
+    }, appReach({ exec, apiAt: async (clusterId, namespace, api) => async (path) => { asked.push(`${clusterId} ${namespace} ${api.service} ${path}`); return new Response(); } }));
+    expect(await handOver!('dep-music', { sub: 'cy', email: 'cy@example.com', claims: [], claimsAt: 1 })).toBe(session);
+    expect(asked).toEqual(['machine-desk music-1a2b3c music /ping', 'dep-music', 'cy', true]);
+    expect(handsOver(undefined, appReach({ exec, apiAt: async () => async () => new Response() }))).toBeUndefined();
   });
 });
 

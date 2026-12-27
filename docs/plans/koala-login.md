@@ -322,7 +322,7 @@ Sources are each app's documentation or source, read on 2026-12-19. "Adapter" is
 | Home Assistant | HACS `hass-oidc-auth` only ([repo](https://github.com/christiaangoossens/hass-oidc-auth)) | YAML → file adapter | roles only when the user is made | not found | 8 (low) |
 | MinIO (as an app) | native, but the community repository is archived since 2026-04-25 and its console lost administration ([repo](https://github.com/minio/minio)) | — | — | — | dropped as an app (step 10) |
 | Jellyfin | none in core; the SSO plugin `9p4/jellyfin-plugin-sso` is archived ([repo](https://github.com/9p4/jellyfin-plugin-sso)) | admin API → account adapter (6b) | the account's administrator flag | — | step 9 |
-| Navidrome | none; header auth only ([docs](https://www.navidrome.org/docs/usage/integration/authentication/)), which `apps-sign-in-through-root` rules out | admin API → account adapter (6b) | the account's admin flag (`role` admin or regular) | — | step 9 |
+| Navidrome | since 0.66.0 only through a plugin whose README asks for a new maintainer ([repo](https://github.com/navidrome/oidc-plugin)), not used; header auth ([docs](https://www.navidrome.org/docs/usage/integration/authentication/)) is ruled out by `apps-sign-in-through-root` | admin API → account adapter (6b) | the account's admin flag (`role` admin or regular) | — | step 9 |
 | Plex | none; every user is a plex.tv account | — | — | — | edge only |
 
 Each app's slice is: its image pinned and one deploy path (removing the chart or the native construct, item 21), its sign-in
@@ -334,25 +334,38 @@ shared person in with the normal role, and a project member in with the admin ro
 The owner, 2026-12-20: "koala should make the accounts and we should log them in if they passed the login on root, for jellyfin and navidrome we should be able to log them in if we have the passwords right".
 
 For Jellyfin, Navidrome and Hermes, sharing the app makes the person's account in it:
-- **The account.** Koala makes it through the app's own admin API, with the role the share names. The password is generated, sealed
-  in the app's Secret, and shown to nobody. A role change changes the account. A removal deletes it, and the edge refuses the
-  person at once.
-- **Signing in.** After root's sign-in, the edge sends the person to a small sign-in page Koala serves on the app's own address.
-  The page logs in to the app with the stored password and hands the app its session where the app's web client keeps it, so the
-  person lands signed in. Nothing is injected into the app's own pages.
+- **The account.** Koala makes it through the app's own admin API as the person first opens the app, with the role the share names.
+  The password is generated, sealed with the data key on the person's account row (the one `AppAccounts` keeps and retries), and
+  shown to nobody. A role change changes the account at the next opening. A removal ends the sessions, drops the password and leaves
+  the account; removal for good deletes it. The edge refuses the person at once either way.
+- **Signing in.** After root's sign-in, the edge's callback on the app's own address signs the person in to the app from Koala's
+  server and answers with a small page. The page puts the session where the app's web client keeps it, so the person lands signed
+  in. Nothing is injected into the app's own pages. When it cannot, the page says why and offers to try again, and they are let no
+  further, since an earlier person's session may be in that browser.
+- **An app that already has accounts** keeps them and its own login. Koala signs nobody in to it, and its page says so.
 - **Where each app keeps its session.**
   - Navidrome: the UI posts `{ username, password }` to `/auth/login` and keeps `token`, `userId`, `username`, `role`,
     `subsonic-salt`, `subsonic-token` and `is-authenticated` in `localStorage`
     ([authProvider.js](https://raw.githubusercontent.com/navidrome/navidrome/master/ui/src/authProvider.js)).
+    Seen on the real 0.66.0, 2026-12-27:
+    - Koala's server signs in with the stored password and the page carries only the session, so the password never reaches the
+      browser. A page that signed in from the browser would have to hold it.
+    - Each person's account is kept by its id, never matched by email: the email changes at root, and an account of that name may
+      be someone else's.
+    - The session ends 48 hours after its last use. Navidrome then shows its own password form, which `ND_HIDEPASSWORDLOGIN` does
+      not hide without a sign-in plugin. `ND_UIWELCOMEMESSAGE` puts a "Sign in with Koala" link on it, and one click signs them in.
+    - Five sign-ins in 20 seconds are taken from one address, and behind the edge everyone is one address, so
+      `ND_AUTHREQUESTLIMIT` has to be raised.
+    - Phone music apps cannot pass Koala's sign-in, so they do not work; the app's page says so.
   - Jellyfin: the client keeps its servers, each with `AccessToken` and `UserId`, under `jellyfin_credentials` in the app's
     storage ([credentials.js](https://raw.githubusercontent.com/jellyfin/jellyfin-apiclient-javascript/master/src/credentials.js);
     the key was agreed in [jellyfin-web#361](https://github.com/jellyfin/jellyfin-web/pull/361)). The token comes from
     `POST /Users/AuthenticateByName`. That the web client's storage is the browser's `localStorage` is read from the client
     library, not seen in jellyfin-web's own source. Jellyfin's contract test proves it before the step is called done.
   - Hermes: read from its own source when its slice starts.
-- **In the engine** this is a new kind of sign-in description, `method: 'account'`. Its data names the admin API calls (make,
-  set role, delete), the login call, and where the session goes. It is carried out by two new pieces of the engine: an account
-  adapter and the session sign-in page. Adding another such app is a description.
+- **In the engine** this is a new kind of sign-in description, `method: 'account'`, whose `accounts.admit` is `at-hand-over`. Its
+  data names the app's API and adapter, its roles, its settings and the note its page shows. Adding another such app is a
+  description and an adapter with `takeOver`, `handOver`, `endSessions`, `disable` and `removeForGood`.
 - **Rejected:** Navidrome's reverse-proxy header login (`ExtAuth.UserHeader`, default `Remote-User`,
   [docs](https://www.navidrome.org/docs/usage/integration/authentication/)). The register's `apps-sign-in-through-root` ("yes turn
   it off, use oidc where apps support it") means no app signs a person in from a trusted header.
@@ -459,7 +472,7 @@ Each app has one contract test against its real pinned image, at the dependency 
 | Audiobookshelf (8a) | typed: deactivate, re-activate, or `PATCH /api/users/:id`. Every request reloads the user and refuses an inactive one. Whether its one-hour tokens can be cut sooner is checked in its contract test | at sign-in: the group claim picks admin, user or guest each time; plus typed `DELETE /api/users/:id` on removal | yes | [OidcAuthStrategy.js](https://github.com/advplyr/audiobookshelf/blob/master/server/auth/OidcAuthStrategy.js), [ApiRouter.js](https://github.com/advplyr/audiobookshelf/blob/master/server/routers/ApiRouter.js) |
 | Immich (8b) | back-channel logout, `/api/oauth/backchannel-logout` | at sign-in (`immich_role`); typed `DELETE /api/admin/users/{id}` on removal | yes, synchronised at later sign-ins | [docs](https://docs.immich.app/administration/oauth) |
 | Nextcloud (8c) | back-channel logout, `/index.php/apps/user_oidc/backchannel-logout/{provider}`; typed `occ user:auth-tokens:delete` for app passwords | at sign-in (groups); typed OCS provisioning API `/ocs/v1.php/cloud/users` for role and removal, since refreshing groups at each sign-in is not documented | not stated: pushed | [user_oidc README](https://github.com/nextcloud/user_oidc/blob/main/README.md), [occ users](https://docs.nextcloud.com/server/stable/admin_manual/occ_users.html) |
-| Navidrome (8d) | typed: change the account's password (its tokens stop on a password change), then the Koala sign-in page logs in again | typed: `navidrome user create/edit/delete` command, or its admin REST API, whichever its contract test proves | n/a: Koala owns the account | [authentication](https://navidrome.org/docs/usage/integration/authentication/), [jellyfin-api](https://www.navidrome.org/docs/developers/jellyfin-api/) |
+| Navidrome (8d) | typed: change the account's password, which ends its browser sessions, and take back its app keys, which a password change leaves working; the Koala sign-in page gives a new password at the next sign-in | typed: its admin REST API, `/api/user`; the command asks for passwords on a terminal | n/a: Koala owns the account | [authentication](https://navidrome.org/docs/usage/integration/authentication/), [jellyfin-api](https://www.navidrome.org/docs/developers/jellyfin-api/) |
 | Plex (8e) | `edge` only | none: plex.tv accounts | n/a | — |
 
 Later apps take the same table: Open WebUI has back-channel logout and SCIM
@@ -471,7 +484,6 @@ its user endpoints are confirmed against its pinned image's OpenAPI when its sli
 Some claims above were not confirmed from a primary source:
 - that an Immich admin may delete another person's session;
 - what Audiobookshelf's `invalidateJwtSessionsForUser` is called by;
-- Navidrome's admin REST API;
 - Jellyfin's user endpoints.
 Each is a line of that app's contract test, not an assumption of the design.
 
@@ -494,7 +506,7 @@ The owner, 2026-12-20: "don't need an email, yeah kept until remove for good".
 | Audiobookshelf | `PATCH /api/users/:id` `isActive` false | `DELETE /api/users/:id` | [UserController.js](https://github.com/advplyr/audiobookshelf/blob/master/server/controllers/UserController.js) |
 | Immich | no disable flag found | `DELETE /api/admin/users/:id`, which can be undone by `POST /api/admin/users/:id/restore` | [user-admin.controller.ts](https://github.com/immich-app/immich/blob/main/server/src/controllers/user-admin.controller.ts) |
 | Nextcloud | `PUT /ocs/v1.php/cloud/users/{userid}/disable` | `DELETE /ocs/v1.php/cloud/users/{userid}` | [user provisioning API](https://docs.nextcloud.com/server/stable/admin_manual/configuration_user/instruction_set_for_users.html) |
-| Navidrome | no disable flag found | delete the user | [jellyfin-api](https://www.navidrome.org/docs/developers/jellyfin-api/) |
+| Navidrome | no disable flag: a password nobody holds, and its app keys taken back | `DELETE /api/user/:id` | seen on the real 0.66.0 |
 | Plex | none: Koala makes no Plex account | none | — |
 
 - **Where an app has no disable**, the plan does not guess. It names the substitute per app, and People shows it beside the
@@ -502,7 +514,8 @@ The owner, 2026-12-20: "don't need an email, yeah kept until remove for good".
   - **Immich:** removal is Immich's own soft delete, undone by its restore route. How long Immich keeps a soft-deleted user
     before purging it is Immich's setting; the contract test reads it, and People says it.
   - **Navidrome:** Koala holds the account's password, so disabling is setting a new password that nobody holds. Navidrome
-    stops its tokens on a password change, so this also ends the sessions. The account and its data stay.
+    stops its tokens on a password change, so this also ends the sessions; its app keys go on working, so Koala takes those back
+    too. The account and its data stay.
 - Audiobookshelf's `isActive` false does not end its tokens by itself (`UserController.js`: sessions are invalidated only on a
   username or password change). Its `endSessions` therefore runs alongside disabling, as section 6c says.
 
@@ -987,7 +1000,7 @@ one of each kind, each a description on an adapter that by then exists, in an or
 
 **9. The account adapter and the session sign-in page** (section 6b), built inside 8d for Navidrome; this lists its parts.
 - Changes: `sign-in-spec.ts` gains `method: 'account'`, the account adapter, the sign-in page served at the edge on the app's
-  address (`instances/routes/edge-auth.ts`), and the account's password sealed in the app's Secret; Navidrome's description in 8d,
+  address (`instances/routes/edge-auth.ts`), and the account's password sealed on its account row; Navidrome's description in 8d,
   Jellyfin's and Hermes's later.
 - Tests:
   - unit: the description's validation and the page's handing-on;

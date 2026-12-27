@@ -20,7 +20,6 @@ import { GitappApp } from "./constructs/gitapp.js";
 import { PalworldApp } from "./constructs/palworld.js";
 import { JellyfinNativeApp } from "./constructs/jellyfin-native.js";
 import { PlexNativeApp } from "./constructs/plex-native.js";
-import { NavidromeNativeApp } from "./constructs/navidrome-native.js";
 import { KavitaNativeApp } from "./constructs/kavita-native.js";
 import { ImmichNativeApp } from "./constructs/immich-native.js";
 import { IMMICH_ML_DEVICES, type ImmichMlDevice } from "./lib/immich-images.js";
@@ -95,7 +94,6 @@ export class AppStack extends TerraformStack {
     const storageData = process.env.STORAGE_DATA;
     const storageCache = process.env.STORAGE_CACHE;
     const storageMedia = process.env.STORAGE_MEDIA;
-    const storageMusic = process.env.STORAGE_MUSIC;
     const storageManga = process.env.STORAGE_MANGA;
 
     const appSettings = process.env.APP_SETTINGS_JSON ? settingsFrom("APP_SETTINGS_JSON", jsonFrom("APP_SETTINGS_JSON", process.env.APP_SETTINGS_JSON)) : {};
@@ -244,14 +242,6 @@ export class AppStack extends TerraformStack {
           ...webImage,
           ...(storageConfig ? { configStorage: storageConfig } : {}),
           ...(storageMedia ? { mediaStorage: storageMedia } : {}),
-          ...vpnProps,
-        });
-      } else if (appType === 'navidrome') {
-        new NavidromeNativeApp(this, "navidrome-native", {
-          namespace: deploymentName,
-          ...webImage,
-          ...(storageData ? { dataStorage: storageData } : {}),
-          ...(storageMusic ? { musicStorage: storageMusic } : {}),
           ...vpnProps,
         });
       } else if (appType === 'kavita') {

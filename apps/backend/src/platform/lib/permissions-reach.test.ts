@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const SRC = fileURLToPath(new URL('../..', import.meta.url));
 const DECIDES = new Set(['platform/lib/permissions.ts']);
+const SPEAKS_NAVIDROME = 'instances/services/navidrome-api.ts';
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((name) => {
@@ -22,8 +23,8 @@ describe('who may do what is decided in one place', () => {
     expect(readers).toEqual([]);
   });
 
-  it('keeps no isAdmin anywhere, now that being the operator is a role', () => {
-    expect(files.filter(({ path, text }) => !path.endsWith('/store.ts') && /\bisAdmin\b/.test(text)).map(({ path }) => path)).toEqual([]);
+  it('keeps no isAdmin anywhere, now that being the operator is a role, but in the one file that speaks Navidrome\'s API, whose accounts have a field of that name', () => {
+    expect(files.filter(({ path, text }) => path !== SPEAKS_NAVIDROME && !path.endsWith('/store.ts') && /\bisAdmin\b/.test(text)).map(({ path }) => path)).toEqual([]);
   });
 
   it('leaves no route deciding on its own', () => {

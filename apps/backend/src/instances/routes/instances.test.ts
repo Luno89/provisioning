@@ -383,6 +383,14 @@ describe('app OAuth clients on root', () => {
     expect(unsupported.status).toBe(400);
   });
 
+  it('registers an app Koala makes accounts in under the edge\'s own callback, so it is shared and its roles are kept as any other', async () => {
+    const { appClients, router } = withClients();
+    appClients.createAppClient.mockResolvedValue({ clientId: 'app-1', clientSecret: 'sec', kind: 'app-sso', appType: 'navidrome' });
+    const created = await (await on(router)).post(`${prefix}/app-clients`, { deploymentId: 'dep-1', kind: 'app-sso', name: 'Music', appType: 'navidrome', hosts: ['https://music-bo.koala.app'] }, { headers: asInstance });
+    expect(created.status).toBe(201);
+    expect(appClients.createAppClient).toHaveBeenCalledWith(expect.objectContaining({ appType: 'navidrome', redirectUris: ['https://music-bo.koala.app/.koala/auth/callback'] }));
+  });
+
   it('tells the Koala that everyone on a project holds its app once the app\'s sign-in names the project, and names no one for an app on no project', async () => {
     const db = memoryDatabase();
     const atRoot = peopleAtRoot(db);

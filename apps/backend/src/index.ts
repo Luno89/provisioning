@@ -33,7 +33,7 @@ import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
 import { hearPeopleChanged, heldOnProjectThrough, InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
-import { appAccountsKept, instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
+import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
@@ -419,6 +419,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     instanceArrived, installs: koalaInstalls, stopsNaming,
     ownerRemoval: { removing: (ownerId) => accountRemoval().ownerRemoving(ownerId), told: (ownerId, progress) => accountRemoval().koalaTold(ownerId, progress) },
   });
+  const appSignInOfInstance = role.instance && rootToken
+    ? instanceAppSignIn({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, db, dataKey: keys.data, dependency: dependencies, io })
+    : undefined;
+  appOAuthClients = appSignInOfInstance?.clients;
+  appSignIn = appSignInOfInstance?.signIn;
+  const reachesApps = appReach({ exec: execInAppPods(clusterService.access), apiAt: appServiceHttp(clusterProxyService, dependencyFetch) });
   const edgeAuth = signsInThroughRoot(role.role)
     ? new EdgeAuthService({
       db,
@@ -427,19 +433,15 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       publicUrl: PUBLIC_URL,
       claims: claimSettings,
       appTokens: rootSignIn,
+      handOver: handsOver(appSignInOfInstance?.signIn, reachesApps),
     })
     : undefined;
   if (edgeAuth) {
     revocations.listen((event) => edgeAuth.recordUserRevocation(event));
     app.use('/api/edge', edgeAuthRouter({ edgeAuth, auth, sessions: browserSessions }));
   }
-  const appSignInOfInstance = role.instance && rootToken
-    ? instanceAppSignIn({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, db, dataKey: keys.data, dependency: dependencies, io })
-    : undefined;
-  appOAuthClients = appSignInOfInstance?.clients;
-  appSignIn = appSignInOfInstance?.signIn;
   const appAccounts = appSignInOfInstance
-    ? await appAccountsKept({ signIn: appSignInOfInstance.signIn, db, revocations, sessions: browserSessions, exec: execInAppPods(clusterService.access), apiAt: appServiceHttp(clusterProxyService, dependencyFetch) })
+    ? await appAccountsKept({ signIn: appSignInOfInstance.signIn, db, revocations, sessions: browserSessions, reach: reachesApps })
     : undefined;
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));

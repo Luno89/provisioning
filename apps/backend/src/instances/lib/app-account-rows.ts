@@ -17,6 +17,7 @@ export interface AppAccountRow {
   version: number;
   emails: string[];
   account?: string | undefined;
+  password?: string | undefined;
   owed: Moments;
   done: Moments;
   admission?: { as: string; claimsAt: number } | undefined;
@@ -41,7 +42,7 @@ const goneForGood = (row: AppAccountRow): boolean => row.done['remove-for-good']
 
 const closedAt = (row: AppAccountRow): number => Math.max(...CLOSES.flatMap((step) => [row.owed[step] ?? -Infinity, row.done[step] ?? -Infinity]));
 
-const less = (row: AppAccountRow, ...fields: ('account' | 'admission' | 'admitting' | 'failed')[]): AppAccountRow => {
+const less = (row: AppAccountRow, ...fields: ('account' | 'password' | 'admission' | 'admitting' | 'failed')[]): AppAccountRow => {
   const kept = { ...row };
   for (const field of fields) delete kept[field];
   return kept;
@@ -79,10 +80,13 @@ export function settled(row: AppAccountRow, step: AppApiWork, at: number, accoun
     ...(account ? { account } : {}),
     owed: owedAt !== undefined && owedAt > at ? row.owed : others,
     done: { ...row.done, [step]: Math.max(at, row.done[step] ?? at) },
-  }, 'failed');
+  }, 'failed', 'password');
   if (step === 'remove-for-good') return less({ ...next, emails: [], owed: {} }, 'account', 'admission', 'admitting');
   return step === 'end-sessions' && next.admission?.as ? { ...next, admitting: true } : next;
 }
+
+export const holding = (row: AppAccountRow, held: Pick<AppAccountRow, 'account' | 'password'>): AppAccountRow =>
+  ({ ...less(row, 'account', 'password'), ...(held.account ? { account: held.account } : {}), ...(held.password ? { password: held.password } : {}) });
 
 export function admitted(row: AppAccountRow, claimsAt: number, account?: string): AppAccountRow {
   const next = less({ ...row, ...(account ? { account } : {}) }, 'failed');

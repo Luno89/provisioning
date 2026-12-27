@@ -25,7 +25,7 @@
     "dns:check": "tsx src/scripts/dns-check.ts",
     "dns:issue-check": "tsx src/scripts/dns-issue-check.ts",
     "ovh:quote": "tsx src/scripts/ovh-quote.ts",
-    "lint": "eslint ."
+    "lint": "eslint src/infrastructure src/instances src/engine-host src/projects && eslint . --ignore-pattern 'src/{infrastructure,instances,engine-host,projects}/**'"
   },
   "keywords": [],
   "author": "",

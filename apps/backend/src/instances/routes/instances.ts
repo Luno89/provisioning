@@ -7,7 +7,7 @@ import type { InstanceMailLimit } from '../services/InstanceMailLimit.js';
 import { heldBackMail } from '../lib/instance-mail-limit.js';
 import { appClientAboutOf, redirectUrisForHosts } from '../lib/app-client-hosts.js';
 import { backchannelLogoutUriOf } from '../lib/oidc.js';
-import { builtInSignInOf } from '../../infrastructure/index.js';
+import { builtInSignInOf, signInClientOf } from '../../infrastructure/index.js';
 import { isDeletionProgress, type DeletionProgress } from '../../projects/index.js';
 import type { People } from '../../accounts/index.js';
 
@@ -294,13 +294,11 @@ export function instancesRouter(deps: {
         return res.status(400).json({ error: 'send "appType" for app-sso clients' });
       }
       appType = body.appType.trim();
-      const row = builtInSignInOf(appType);
-      if (!row || row.method !== 'oidc') {
-        return res.status(400).json({ error: `app type "${appType}" does not use OIDC sign-in` });
-      }
-      redirectUris = checkedAppRedirects(body.hosts, row.oidc.redirectPaths, caller, res);
+      const client = signInClientOf(builtInSignInOf(appType));
+      if (!client) return res.status(400).json({ error: `Koala sets no sign-in up in app type "${appType}"` });
+      redirectUris = checkedAppRedirects(body.hosts, client.redirectPaths, caller, res);
       if (!redirectUris) return undefined;
-      authMethod = row.oidc.tokenAuth;
+      authMethod = client.tokenAuth;
     }
     const created = await appClients.createAppClient({
       instanceId,
@@ -331,12 +329,12 @@ export function instancesRouter(deps: {
     const clientId = String(req.params.clientId ?? '').trim();
     const existing = await appClients.getAppClientForInstance(instanceId, clientId);
     if (!existing || existing.kind !== 'app-sso') return res.status(404).json({ error: 'no such app-sso OAuth client' });
-    const row = builtInSignInOf(existing.appType);
-    if (!row || row.method !== 'oidc') return res.status(400).json({ error: `app type "${existing.appType ?? ''}" does not use OIDC sign-in` });
+    const client = signInClientOf(builtInSignInOf(existing.appType));
+    if (!client) return res.status(400).json({ error: `Koala sets no sign-in up in app type "${existing.appType ?? ''}"` });
     const body = (req.body ?? {}) as { hosts?: unknown; projectId?: unknown; backChannelPath?: unknown };
     const about = appClientAboutOf(body);
     if (!about.ok) return res.status(400).json({ error: about.error });
-    const redirectUris = checkedAppRedirects(body.hosts, row.oidc.redirectPaths, caller, res);
+    const redirectUris = checkedAppRedirects(body.hosts, client.redirectPaths, caller, res);
     if (!redirectUris) return undefined;
     const updated = await appClients.updateAppSignInClient(instanceId, clientId, { redirectUris, projectId: about.projectId, backchannelLogoutUri: backchannelLogoutUriOf(redirectUris, about.backChannelPath) });
     if (!updated) return res.status(404).json({ error: 'no such app-sso OAuth client' });

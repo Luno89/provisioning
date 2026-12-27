@@ -1542,7 +1542,22 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-27T17:17', text: 'yeah we can skip plex, whats navidrome?' },
       { at: '2026-12-27T17:17', text: 'we can keep navidrome, that sounds cool' },
       { at: '2026-12-27T17:30', text: 'yeah have koala make the accounts and log them in' },
+      { at: '2026-12-27T20:21', text: 'yeah, those are all minor questions' },
     ],
-    reading: 'Plex is left out of this release. Navidrome is in it: Koala makes each person\'s Navidrome account and signs them in once they have signed in at root, without the plugin.',
+    reading: 'Plex is left out of this release. Navidrome is in it: Koala makes each person\'s Navidrome account and signs them in once they have signed in at root, without the plugin. Asked on 2026-12-27 and agreed: it is pinned at 0.66.0 before its 14 days are over, a warning on its page is enough for its one-way database upgrade, and the one file that speaks its API may use its field name isAdmin.',
+  },
+  {
+    id: 'immich-cpu-unless-picked',
+    subject: 'Where Immich runs its photo recognition',
+    terms: ['Immich', 'GPU', 'photo recognition'],
+    words: [{ at: '2026-12-27T20:21', text: 'yeah, those are all minor questions' }],
+    reading: 'Asked whether Immich should run on the CPU unless the person picks a GPU, with photo recognition in its own pod, and agreed: it never takes a GPU nobody picked for it.',
+  },
+  {
+    id: 'removed-persons-email-kept-until-account-gone',
+    subject: 'The email of someone removed from an app whose machine is off',
+    terms: ['email', 'removed', 'app account'],
+    words: [{ at: '2026-12-27T20:21', text: 'yeah, those are all minor questions' }],
+    reading: 'Asked whether Koala may keep the email of someone who was removed until their account in the app, or the app itself, is gone, and agreed: it is kept only to finish closing that account, and deleted then.',
   },
 ];

@@ -26,6 +26,7 @@ export interface AppBehindRoot extends AppThroughRoot {
   deployment: DeploymentMetadata;
   signingIn: () => string;
   rootHost?: string | undefined;
+  reachedAt?: string | undefined;
   inPod?: ((bundle: SignInBundle) => PodCommands) | undefined;
 }
 
@@ -52,7 +53,7 @@ export async function appBehindRoot(behind: AppBehindRoot): Promise<AppRootedOnL
   const root = await rootOnLoopback(db, behind.cookieKey, behind.signingIn, behind.rootHost);
   await db.infrastructure.saveDeployment(behind.deployment);
   const appSignIn = appSignInThroughRoot(root, db, behind);
-  const http: AppHttp = (path, init) => fetch(`${appAt}${path}`, init);
+  const http: AppHttp = (path, init) => fetch(`${behind.reachedAt ?? appAt}${path}`, init);
   const noCommands = async (): Promise<void> => { throw new Error(`${behind.app} is reached through its API, never a command`); };
   let pod: PodCommands | undefined;
   const commands: PodCommands = async (container, command) => {
