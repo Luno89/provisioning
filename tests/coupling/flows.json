@@ -5,7 +5,8 @@
     "entries": [
       "apps/cli/src/login.ts#login",
       "apps/cli/src/logout.ts#logout",
-      "apps/backend/src/instances/services/RootProvider.ts#RootProvider.continueInteraction"
+      "apps/backend/src/instances/services/RootProvider.ts#RootProvider.continueInteraction",
+      "apps/backend/src/instances/services/RootProvider.ts#RootProvider.adapterFor"
     ],
     "concepts": [
       "store",
@@ -16,7 +17,8 @@
         "title": "The CLI says who is signed in and the Koalas they reach, or that the sign-in has ended at root",
         "entries": [
           "apps/cli/src/whoami.ts#whoami",
-          "apps/backend/src/instances/services/RootProvider.ts#RootProvider.cliBearer"
+          "apps/backend/src/instances/services/RootProvider.ts#RootProvider.cliBearer",
+          "apps/backend/src/instances/services/RootProvider.ts#RootProvider.adapterFor"
         ]
       }
     ]
