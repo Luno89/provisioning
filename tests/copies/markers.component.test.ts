@@ -1,4 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { MARKER, markerProblems } from './rules.js';
@@ -7,14 +8,9 @@ const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SOURCES = ['apps', 'packages', 'tests'];
 const SKIPPED = /(^|\/)(node_modules|dist|build|\.generated|fixture[\w-]*)(\/|$)/;
 
-const under = (folder: string): string[] =>
-  readdirSync(`${ROOT}${folder}`, { withFileTypes: true }).flatMap((entry) => {
-    const path = `${folder}/${entry.name}`;
-    if (SKIPPED.test(path)) return [];
-    return entry.isDirectory() ? under(path) : [path];
-  });
-
-const sources = (): string[] => SOURCES.flatMap(under).filter((path) => /\.tsx?$/.test(path));
+const sources = (): string[] =>
+  execFileSync('git', ['ls-files', '-z', '--cached', '--others', '--exclude-standard', '--', ...SOURCES], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 })
+    .split('\0').filter((path) => /\.tsx?$/.test(path) && !SKIPPED.test(path));
 
 const read = (path: string): string | undefined => (existsSync(`${ROOT}${path}`) ? readFileSync(`${ROOT}${path}`, 'utf8') : undefined);
 

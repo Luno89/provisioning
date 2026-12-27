@@ -28,10 +28,12 @@ export function peopleAtRoot(db: Pick<Database, 'accounts'>, how: { mail?: 'send
         sent.push({ to, message });
       },
     },
-    removed: async (share, at) => { removed.push({ share, at }); },
-    narrowed: async (share, at) => { narrowed.push({ share, at }); },
+    provider: {
+      removedFrom: async (share, at) => { removed.push({ share, at }); },
+      narrowed: async (share, at) => { narrowed.push({ share, at }); },
+      appsOn: async (instanceId) => [...(how.apps?.[instanceId] ?? [])],
+    },
     changed: (change) => { changes.push(change); },
-    appsOn: async (instanceId) => [...(how.apps?.[instanceId] ?? [])],
     rootUrl: ROOT_URL,
     ...(how.now ? { now: () => how.now! } : {}),
   });

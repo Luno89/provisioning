@@ -31,12 +31,12 @@ interface Pod {
   automount_service_account_token?: boolean;
   container?: Container[];
   init_container?: Container[];
-  volume?: { name: string; host_path?: { path: string } }[];
+  volume?: { name: string; host_path?: { path: string }; persistent_volume_claim?: { claim_name?: string } }[];
 }
 
 const MODEL_CACHE = "/var/lib/rancher/model-cache";
 
-type Synthed = { metadata: { name: string }; spec: { template: { spec: Pod } } };
+type Synthed = { metadata: { name: string }; spec: { strategy?: { type?: string }; template: { spec: Pod } } };
 
 function deploymentsOf(build: (scope: Construct) => unknown): Synthed[] {
   const synthed = JSON.parse(Testing.synthScope((scope) => { build(scope); })) as { resource: { kubernetes_deployment?: Record<string, Synthed> } };
@@ -190,4 +190,23 @@ describe("the name of an app's web Service and its probe wait for the namespace 
       expect(madeBeforeItsNamespace(build)).toEqual([]);
     });
   }
+});
+
+const keepsADisk = ({ spec }: Synthed): boolean => (spec.template.spec.volume ?? []).some((volume) => volume.persistent_volume_claim);
+
+describe("a pod that keeps a disk", () => {
+  it.each(apps)("%s stops before its next one starts, so two never open the same files", (_app, build) => {
+    expect(deploymentsOf(build).filter((made) => keepsADisk(made) && made.spec.strategy?.type !== "Recreate").map((made) => made.metadata.name)).toEqual([]);
+  });
+
+  it("is looked for in the databases as well as the apps", () => {
+    const keeping = (build: (scope: Construct) => unknown) => deploymentsOf(build).filter(keepsADisk).map((made) => made.metadata.name).sort();
+    expect(keeping((scope) => new NextcloudNativeApp(scope, "app", {}))).toEqual(["nextcloud", "nextcloud-db"]);
+    expect(keeping((scope) => new WordPressNativeApp(scope, "app", {}))).toEqual(["wordpress", "wordpress-db"]);
+    expect(keeping((scope) => new ImmichNativeApp(scope, "app", { mlDevice: "cpu" }))).toEqual(["immich"]);
+  });
+
+  it("leaves an app that keeps none to start its next pod first, so it never stops answering", () => {
+    expect(deploymentsOf((scope) => new SearxngNativeApp(scope, "app", {})).map((made) => made.spec.strategy?.type)).toEqual([undefined]);
+  });
 });

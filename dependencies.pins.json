@@ -3055,12 +3055,13 @@
       "kind": "image",
       "name": "ghcr.io/luno89/nowrinkles/nextcloud",
       "version": "35.0.3-fa2867d2750c",
+      "sha256": "f1e7b36376ecf5cfc15b6eaed8b2f84c9cf47e33f31ff9bc4d10cc38a32ce954",
       "where": "the Nextcloud app",
       "source": "ghcr.io/luno89/nowrinkles/nextcloud:35.0.3-fa2867d2750c, published by the dependency image workflow from docker/nextcloud (Nextcloud 35.0.3 with user_oidc 8.13.0 in /usr/src/koala)",
       "uses": [
         {
           "file": "packages/cdktf-infra/lib/nextcloud-images.ts",
-          "pattern": "NEXTCLOUD_IMAGE = \"ghcr\\.io/luno89/nowrinkles/nextcloud:([\\w.-]+)\""
+          "pattern": "NEXTCLOUD_IMAGE = \"ghcr\\.io/luno89/nowrinkles/nextcloud:([\\w.-]+)@sha256"
         }
       ]
     },

@@ -35,7 +35,7 @@ describe('the volumes an app keeps', () => {
 
   it('are, until the person sets one, at the size the app\'s own construct makes them, and with no size where a chart picks it', () => {
     expect(appVolumesOf({ appType: 'odoo', strategy: 'native' }, undefined)).toEqual([{ key: 'db', size: '2Gi' }]);
-    expect(appVolumesOf({ appType: 'wordpress', strategy: 'native' }, undefined)).toEqual([{ key: 'db', size: '2Gi' }]);
+    expect(appVolumesOf({ appType: 'wordpress', strategy: 'native' }, undefined)).toEqual([{ key: 'db', size: '2Gi' }, { key: 'web', size: '10Gi' }]);
     expect(appVolumesOf({ appType: 'nextcloud', strategy: 'native' }, undefined)).toEqual([{ key: 'db', size: '2Gi' }, { key: 'web', size: '10Gi' }]);
     expect(appVolumesOf({ appType: 'palworld', strategy: 'native' }, undefined)).toEqual([{ key: 'data', size: '20Gi' }]);
     expect(appVolumesOf({ appType: 'nextcloud', strategy: 'helm' }, undefined)).toEqual([{ key: 'db' }, { key: 'web' }]);
@@ -54,6 +54,13 @@ describe('the volumes an app keeps', () => {
       { key: '/cache', size: '2Gi' },
       { key: '/media', size: '10Gi', growingTo: '60Gi' },
     ]);
+  });
+
+  it('are, for an app from a chart, at the size the machine holds, whatever its record says', () => {
+    const held = heldClaims({ wordpress: '10Gi', 'data-wordpress-mariadb-0': '8Gi' });
+    expect(appVolumesOf({ appType: 'wordpress', strategy: 'helm', storage: { db: '50Gi' } }, undefined, {}, held)).toEqual([{ key: 'db', size: '8Gi' }, { key: 'web', size: '10Gi' }]);
+    const metrics = heldClaims({ 'prometheus-prometheus-kube-prometheus-prometheus-db-prometheus-prometheus-kube-prometheus-prometheus-0': '30Gi' });
+    expect(appVolumesOf({ appType: 'prometheus', strategy: 'helm' }, undefined, {}, metrics)).toEqual([{ key: 'server', size: '30Gi' }]);
   });
 
   it('are, for an app only its own construct deploys, that construct\'s, even when the record names a chart nothing would run', () => {
@@ -146,6 +153,14 @@ describe('a volume on the machine, asked to change size', () => {
   it('is refused, saying why, when the machine keeps the volume on no storage class at all', () => {
     expect(claimChangeRefusal({ ...claim, size: '20Gi', live: { size: '10Gi', storageClass: '', classGrows: false } }))
       .toBe('/media of films stays 10Gi: desk keeps it on no storage class, and only a storage class that lets a volume grow can grow it');
+  });
+
+  it('is refused, saying why, when the app\'s chart fixes the volume\'s size as it makes it, even on a storage class that lets a volume grow', () => {
+    const live = { size: '8Gi', storageClass: 'longhorn', classGrows: true };
+    expect(claimChangeRefusal({ ...claim, what: 'blog', volume: 'db', fixedByChart: true, size: '20Gi', live }))
+      .toBe('db of blog stays 8Gi: the chart blog was deployed from sets this volume\'s size only when it first makes it');
+    expect(claimChangeRefusal({ ...claim, fixedByChart: true, size: '8Gi', live })).toBeUndefined();
+    expect(claimChangeRefusal({ ...claim, fixedByChart: true, size: '20Gi', live: undefined })).toBeUndefined();
   });
 
   it('is refused when it would shrink what the machine holds, since Kubernetes only grows a volume', () => {

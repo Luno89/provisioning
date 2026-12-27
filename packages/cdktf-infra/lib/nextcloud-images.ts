@@ -1,4 +1,4 @@
-export const NEXTCLOUD_IMAGE = "ghcr.io/luno89/nowrinkles/nextcloud:35.0.3-fa2867d2750c";
+export const NEXTCLOUD_IMAGE = "ghcr.io/luno89/nowrinkles/nextcloud:35.0.3-fa2867d2750c@sha256:f1e7b36376ecf5cfc15b6eaed8b2f84c9cf47e33f31ff9bc4d10cc38a32ce954";
 export const NEXTCLOUD_DATABASE_IMAGE = "docker.io/library/mariadb:11.4.13@sha256:a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b";
 
 export const USER_OIDC_IN_IMAGE = "/usr/src/koala/user_oidc";

@@ -1,4 +1,4 @@
-import { Construct, Namespace, appDeployment, mariadb, type DeploymentSpecTemplateSpec, Service, Secret, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { Construct, Namespace, appDeployment, mariadb, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
 import { NATIVE_VOLUMES } from "../lib/volume-sizes.js";
 
 export interface WordPressNativeConfig extends VpnConfig {
@@ -8,6 +8,7 @@ export interface WordPressNativeConfig extends VpnConfig {
   readonly dbRepo?: string;
   readonly dbTag?: string;
   readonly dbStorage?: string;
+  readonly webStorage?: string;
   readonly serviceType?: string;
 }
 
@@ -41,6 +42,15 @@ export class WordPressNativeApp extends Construct {
 
     mariadb(this, { name: "wordpress", id, namespace: ns.metadata.name, image: dbImage, claim: NATIVE_VOLUMES.wordpress.db.claim, storage: dbSize, secretName: dbSecret.metadata.name });
 
+    const webPvc = new PersistentVolumeClaim(this, "web-pvc", {
+      metadata: { name: NATIVE_VOLUMES.wordpress.web.claim, namespace: ns.metadata.name },
+      waitUntilBound: false,
+      spec: {
+        accessModes: ["ReadWriteOnce"],
+        resources: { requests: { storage: config.webStorage || NATIVE_VOLUMES.wordpress.web.size } },
+      },
+    });
+
     const podSpec: DeploymentSpecTemplateSpec = {
       container: [
         {
@@ -62,8 +72,10 @@ export class WordPressNativeApp extends Construct {
             { name: "WORDPRESS_DB_NAME", value: "wordpress" },
           ],
           port: [{ containerPort: 80 }],
+          volumeMount: [{ name: "web-data", mountPath: "/var/www/html" }],
         },
       ],
+      volume: [{ name: "web-data", persistentVolumeClaim: { claimName: webPvc.metadata.name } }],
     };
 
     appDeployment(this, "web-deployment", { name: "wordpress", namespace: ns.metadata.name, label: `wordpress-web-${id}`, pod: podSpec, vpn: config });

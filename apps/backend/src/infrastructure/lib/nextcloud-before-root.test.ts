@@ -31,6 +31,12 @@ describe('a Nextcloud a person deployed before Koala signed people in to it thro
     expect((await refusedWith(running({ 'nextcloud-db': NEXTCLOUD_DATABASE_IMAGE }))).refused).toBeUndefined();
   });
 
+  it('is told from one on another build of Koala\'s own image, so a later image never leaves it behind', async () => {
+    for (const other of ['35.0.3-fa2867d2750c', `35.0.2-0123456789ab@sha256:${'a'.repeat(64)}`]) {
+      expect((await refusedWith(running({ nextcloud: `ghcr.io/luno89/nowrinkles/nextcloud:${other}` }))).refused, other).toBeUndefined();
+    }
+  });
+
   it('is not looked for in an app of another kind', async () => {
     expect(await refusedWith(running({ nextcloud: 'library/nextcloud:30.0-apache' }), { ...CLOUD, appType: 'wordpress' })).toEqual({ refused: undefined, asked: [] });
   });
