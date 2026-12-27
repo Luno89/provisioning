@@ -5,6 +5,14 @@ import { HELM_CEILING_SECONDS } from "../lib/helm-ceiling.js";
 import { chartRepository } from "../lib/chart-source.js";
 import { ownedNamespace } from "./owned-namespace.js";
 
+function trustedProxiesFrom(raw: string | undefined): string[] {
+  const missing = "the cluster stack is told which proxies Traefik believes about the address a person reached, as a JSON list of ranges in INGRESS_TRUSTED_IPS";
+  if (!raw?.trim()) throw new Error(`${missing}, and it was not`);
+  const parsed: unknown = JSON.parse(raw);
+  if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every((range) => typeof range === "string" && range !== "")) throw new Error(`${missing}, and it was given ${raw}`);
+  return parsed as string[];
+}
+
 export class IngressStack extends Construct {
   /**
    * @param dependsOn - the kube-prometheus-stack release (MonitoringStack.prometheusRelease).
@@ -22,6 +30,7 @@ export class IngressStack extends Construct {
 
     const serviceType = process.env.INGRESS_SERVICE;
     if (!serviceType) throw new Error("the cluster stack is told how Traefik's Service is reached, in INGRESS_SERVICE, and it was not");
+    const trustedIPs = trustedProxiesFrom(process.env.INGRESS_TRUSTED_IPS);
 
     new Release(this, "traefik-release", {
       wait: false,
@@ -42,7 +51,12 @@ export class IngressStack extends Construct {
           service: {
             spec: {
               type: serviceType,
+              externalTrafficPolicy: "Local",
             },
+          },
+          ports: {
+            web: { forwardedHeaders: { trustedIPs } },
+            websecure: { forwardedHeaders: { trustedIPs } },
           },
           api: {
             dashboard: true,

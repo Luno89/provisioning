@@ -251,6 +251,9 @@ describe('the settings each worker reads once, at start', () => {
     expect(clusterWorkerSettingsFrom({ ...env, MACHINE_METRICS_URL: 'http://100.64.0.7:30320/api/machines/metrics' }).machineMetricsUrl).toEqual({
       url: 'http://100.64.0.7:30320/api/machines/metrics', tokenUrl: 'https://app.koala.dev/oidc/token', resource: 'urn:koala:instance:inst-1',
     });
+    expect(clusterWorkerSettingsFrom(env).edgeFrom).toEqual({ off: saying('MESH_ADDRESS') });
+    expect(clusterWorkerSettingsFrom({ ...env, MESH_ADDRESS: '100.64.0.7' }).edgeFrom).toBe('100.64.0.7');
+    expect(problemsOf(() => clusterWorkerSettingsFrom({ ...env, MESH_ADDRESS: 'desk.mesh' }))).toContain('MESH_ADDRESS is desk.mesh, which is no IP address; the instance chart sets it from mesh.address');
     expect(problemsOf(() => clusterWorkerSettingsFrom({ ...env, TERRAFORM_STATE: '' }))).toContain('TERRAFORM_STATE is not set: it says where Terraform keeps each stack\'s state, local (in the data folder) or kubernetes (in this pod\'s namespace)');
     expect(problemsOf(() => clusterWorkerSettingsFrom({ ...env, PUBLIC_URL: '' }))).toContain('PUBLIC_URL is not set: it is the instance\'s own address, which the cluster worker\'s client of root names');
   });

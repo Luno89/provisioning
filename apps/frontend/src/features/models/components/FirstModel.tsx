@@ -103,7 +103,7 @@ export function FirstModel() {
               <a href={openRouterConnectUrl()} className={primary}>Connect OpenRouter</a>
             </Way>
             <Way title="A model on your own machine">
-              <p className="text-xs text-slate-400">Join your machine (a GPU helps) under My Machines with one command, then deploy TabbyAPI or vLLM there with a model. Nothing leaves your machine, and it shows here once it answers.</p>
+              <p className="text-xs text-slate-400">Join your machine (a GPU helps) under My Machines with one command, then run a model on it. Nothing leaves your machine, and it shows here once it answers.</p>
               <a href="#/mesh" className={quiet} onClick={putOff}>Add my machine</a>
             </Way>
             <Way title="A subscription you already have">

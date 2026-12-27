@@ -10,4 +10,5 @@ export interface ClusterSteps {
   infisical: InfisicalService;
   database: DatabaseSettings;
   machineMetricsUrl: MetricsSending | { off: string };
+  edgeFrom: string | { off: string };
 }

@@ -44,6 +44,7 @@ describe('readying the next agent beside the running one', () => {
     const processes = versionSays(SHA);
     await prepareBundle({ place, bundle: SHA, url: URL_OF_AGENT, node: 'node', processes, fetcher: answering(() => new Response(BYTES)) });
     expect(processes.ran.map((run) => run.command)).toEqual(['tar', 'npm', 'node']);
+    expect(processes.ran[1]!.args).toContain('--prefer-offline');
     expect(processes.ran.every((run) => run.cwd === place.next)).toBe(true);
     expect(processes.ran[2]!.args).toEqual([path.join(place.next, 'agent.mjs'), 'version']);
     expect(await readFile(path.join(place.next, BUNDLE_FILE), 'utf8')).toBe(`${SHA}\n`);

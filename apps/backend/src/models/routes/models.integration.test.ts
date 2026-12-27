@@ -24,6 +24,7 @@ describe('the account default', () => {
               asked.push(`${ownerId}:${choice.deviceId}:${choice.agent}`);
               return choice.deviceId === 'gone' ? 'that machine is not one of yours any more' : undefined;
             },
+            listDownloadedModels: async () => ({ ok: true as const, value: { models: [], totalBytes: 0 } }),
           },
         });
       },

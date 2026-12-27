@@ -281,7 +281,7 @@ function Picker({
 
         {offered === 0 && unconfigured.length === 0 && gatewaysRead.data && !unread && !devicesUnread && (
           <p className="text-[11px] text-amber-400/80 px-3 py-4">
-            No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
+            No models yet: run a model on one of your machines, or connect a provider under Studio → Models.
           </p>
         )}
         {offered > 0 && matchCount === 0 && (

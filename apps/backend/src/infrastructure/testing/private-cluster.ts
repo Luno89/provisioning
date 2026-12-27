@@ -35,6 +35,7 @@ export const slugOf = (file: string): string => basename(file).replace(/\.((inte
   .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
 const ENFORCES_NETWORK_POLICIES = new Set(['loki-store']);
+const SEES_REAL_NODES = new Set(['appexposureservice']);
 
 const valuesOn = (nodeAddress: string, name: string): Record<string, unknown> => ({
   controlPlane: {
@@ -43,7 +44,10 @@ const valuesOn = (nodeAddress: string, name: string): Record<string, unknown> =>
     statefulSet: { persistence: { volumeClaim: { enabled: false } } },
   },
   rbac: { enableVolumeSnapshotRules: { enabled: false } },
-  ...(ENFORCES_NETWORK_POLICIES.has(name) ? { sync: { toHost: { networkPolicies: { enabled: true } } } } : {}),
+  sync: {
+    ...(ENFORCES_NETWORK_POLICIES.has(name) ? { toHost: { networkPolicies: { enabled: true } } } : {}),
+    ...(SEES_REAL_NODES.has(name) ? { fromHost: { nodes: { enabled: true, selector: { all: true } } } } : {}),
+  },
 });
 
 interface CrdListed { items?: { metadata?: { name?: string }; status?: { conditions?: { type?: string; status?: string }[] } }[] }
@@ -109,7 +113,16 @@ export async function privateCluster(file: string): Promise<PrivateCluster> {
   const inside = startedMachine(`private-${made.namespace}`, made.admin);
   const ending = controlPlaneEnding(access.chartCluster(access.own()), made.namespace, k3sEnding(shared.place));
   await controlPlaneAnswering(access.chartCluster(access.own()), access.chartCluster(inside), made.namespace, ending);
-  return { ...made, kubectl: (args) => access.kubectl(inside, [...args]), cluster: access.chartCluster(inside), ending, stop: () => wipedOn(shared, made.namespace) };
+  const stop = async (): Promise<void> => {
+    await releaseClusterWide(access, name, made.namespace);
+    await wipedOn(shared, made.namespace);
+  };
+  return { ...made, kubectl: (args) => access.kubectl(inside, [...args]), cluster: access.chartCluster(inside), ending, stop };
+}
+
+async function releaseClusterWide(access: ClusterAccess, name: string, namespace: string): Promise<void> {
+  if (!SEES_REAL_NODES.has(name)) return;
+  await access.helm(access.own(), ['uninstall', RELEASE, '-n', namespace]);
 }
 
 const accessOn = (folder: string, account: ServiceAccount): ClusterAccess =>

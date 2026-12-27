@@ -44,14 +44,8 @@ if systemctl is-active --quiet firewalld && ! firewall-cmd --zone=trusted --list
 fi
 
 mkdir -p "${DEV_DATA}"
-IMAGE_INPUTS="$(cat "${ROOT}/Dockerfile" "${ROOT}/package-lock.json" "${ROOT}/docker/entrypoint.sh" | sha256sum | cut -d' ' -f1)"
-if [ "$(cat "${DEV_DATA}/image.sha" 2>/dev/null || true)" != "${IMAGE_INPUTS}" ] || ! curl -fsS -o /dev/null "http://127.0.0.1:5000/v2/nowrinkles/app/manifests/dev" -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, application/vnd.docker.distribution.manifest.v2+json'; then
-  say "Building the image Koala's pods start from (its tools; they run this checkout)"
-  quietly docker build -t "${IMAGE}" "${ROOT}"
-  quietly docker push "${IMAGE}"
-  echo "  built and pushed to root's registry"
-  printf '%s\n' "${IMAGE_INPUTS}" > "${DEV_DATA}/image.sha"
-fi
+. "${ROOT}/scripts/dev-image.sh"
+ensure_dev_image "${ROOT}" "${DEV_DATA}" "${IMAGE}" "http://127.0.0.1:5000"
 
 say "Root"
 npx tsx "${ROOT}/apps/backend/src/scripts/dev-root.ts"

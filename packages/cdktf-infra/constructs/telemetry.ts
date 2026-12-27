@@ -3,6 +3,7 @@ import { Release } from "../.gen/providers/helm/release/index.js";
 import { Manifest } from "../.gen/providers/kubernetes/manifest/index.js";
 import { COLLECTOR_NAME, COLLECTOR_VALUES, TEMPO_NAME, TEMPO_VALUES, collectorServiceMonitor } from "./telemetry-values.js";
 import { HELM_CEILING_SECONDS } from "../lib/helm-ceiling.js";
+import { helmValues } from "../lib/helm-values.js";
 import { chartRepository } from "../lib/chart-source.js";
 
 export * from "./telemetry-values.js";
@@ -22,7 +23,7 @@ export class TelemetryStack extends Construct {
       chart: "tempo",
       version: TEMPO_CHART_VERSION,
       namespace,
-      values: [JSON.stringify(TEMPO_VALUES)],
+      values: helmValues(TEMPO_VALUES),
     });
 
     new Release(this, "otel-collector-release", {
@@ -33,7 +34,7 @@ export class TelemetryStack extends Construct {
       chart: "opentelemetry-collector",
       version: COLLECTOR_CHART_VERSION,
       namespace,
-      values: [JSON.stringify(COLLECTOR_VALUES)],
+      values: helmValues(COLLECTOR_VALUES),
     });
 
     new Manifest(this, "otel-collector-servicemonitor", { manifest: collectorServiceMonitor(namespace) });

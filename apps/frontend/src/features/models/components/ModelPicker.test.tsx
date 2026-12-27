@@ -238,7 +238,7 @@ describe('filtering and choosing', () => {
   it('says where a model comes from when there is none, by the pages\' own names', async () => {
     listLlmProviders.mockResolvedValue([]);
     setup({ models: [] });
-    expect(await screen.findByText('No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.')).toBeInTheDocument();
+    expect(await screen.findByText('No models yet: run a model on one of your machines, or connect a provider under Studio → Models.')).toBeInTheDocument();
   });
 
   it('says so when nothing matches', async () => {

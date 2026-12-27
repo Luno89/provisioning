@@ -29,6 +29,7 @@ export function realClusterSteps(k3s: Pick<PrivateCluster, 'account'>, app: stri
       infisical: new InfisicalService('integration-key' as never, { none: `${app} keeps no secrets in Infisical` }, testDataDir()),
       database: { mongo: mongoTarget(process.env), dataKey: 'integration-key' },
       machineMetricsUrl: { off: 'this test deploys to no other machine' },
+      edgeFrom: { off: 'this test deploys to no other machine' },
     },
   };
 }
