@@ -37,7 +37,7 @@ const GATHERING_SCRIPT = 'test:integration:coupled';
 
 function planned(repo: string, commit: string, steps: readonly GateStep[], tierPlan: TierPlanner | undefined): Record<string, StepScope> {
   const bases = stepBases(steps, ancestorsOf(repo, codeCommitOf(repo, commit)));
-  const proofs = proofsIn(proofStore(repo));
+  const proofs = proofsIn(proofStore(repo), steps.flatMap((step) => suiteFileOf(step.script) ?? []));
   const changedSince = new Map<string, string[]>();
   const blobsSince = new Map<string, Map<string, string>>();
   const changed = (base: string): string[] => {
