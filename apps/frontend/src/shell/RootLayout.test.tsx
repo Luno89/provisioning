@@ -74,7 +74,7 @@ describe('the frame at the width of a phone', () => {
   it('has a bar across the bottom with More, a slim bar naming Koala at the top, and no sidebar', async () => {
     pageIsWide(PHONE_WIDTH);
     show();
-    expect(await barPlaces()).toEqual(['Projects', 'Chat', 'Infrastructure', 'More']);
+    expect(await barPlaces()).toEqual(['Projects', 'Chat', 'Apps', 'More']);
     expect(screen.getByRole('heading', { level: 1, name: 'Koala' })).toBeInTheDocument();
     for (const inSidebar of ['Cloud providers', 'Studio', 'Sign out']) expect(screen.queryByRole('button', { name: inSidebar }), inSidebar).toBeNull();
     expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
@@ -696,7 +696,7 @@ describe('confirming app destruction', () => {
     expect(await screen.findByText(/blog/)).toBeInTheDocument();
     expect(router.state.location.pathname).toBe('/apps/odoo-1/settings');
     emit('resource-destroyed', { id: 'odoo-1', name: 'shop' });
-    await waitFor(() => expect(router.state.location.pathname).not.toMatch(/^\/apps\/odoo-1/));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/apps'));
     act(() => { router.history.push('/'); });
   });
 });

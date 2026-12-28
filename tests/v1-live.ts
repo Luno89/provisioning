@@ -202,7 +202,10 @@ async function main(): Promise<void> {
       const image = modelImageOf({ appType: app.appType, vllmGpuVendor: vendor });
       assert.ok(image, `Koala pins no build of ${app.app}`);
       console.log(`  ${app.app} serving ${app.model} on this machine, one ${label} GPU`);
-      await page.getByRole('link', { name: 'Deploy an app' }).click();
+      await page.goto(`${devKoalaPage}/#/chat`);
+      await page.getByRole('button', { name: 'Apps', exact: true }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Apps' })).toBeVisible();
+      await page.getByRole('link', { name: 'Add an app' }).click();
       await expect(page.getByRole('heading', { level: 1, name: 'Add an app' })).toBeVisible();
       await page.locator(`a[href="#/apps/new/${app.appType}"]`).click();
       await expect(page.getByRole('heading', { level: 1, name: /^Set up / })).toBeVisible({ timeout: 60_000 });
@@ -218,7 +221,7 @@ async function main(): Promise<void> {
       console.log(`  deploying ${NAME} (${deploymentId})`);
       await expect(page.getByRole('heading', { level: 1, name: NAME }), 'the deploy did not open the new app\'s page').toBeVisible({ timeout: 60_000 });
       await expect(page.getByRole('tab', { name: 'Logs' }), 'the new app\'s page did not open on its logs').toHaveAttribute('aria-selected', 'true');
-      await page.goto(`${devKoalaPage}/#/infrastructure`);
+      await page.goto(`${devKoalaPage}/#/apps`);
       appRow = page.getByTestId('app-row').filter({ hasText: NAME });
       await expect(appRow).toBeVisible({ timeout: 60_000 });
       const running = await until(`${NAME} running`, async () => {
@@ -234,7 +237,7 @@ async function main(): Promise<void> {
       await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
       await page.getByRole('button', { name: 'Back to Apps' }).click();
       await expect(appRow).toBeVisible({ timeout: 60_000 });
-      console.log(`  ${NAME} is running in ${running.namespace ?? NAME}, shown on Infrastructure and its page`);
+      console.log(`  ${NAME} is running in ${running.namespace ?? NAME}, shown on Apps and its page`);
       const images = (await devKubectl(running.namespace ?? NAME, 'get', 'pods', '-o', 'jsonpath={.items[*].spec.containers[*].image}')).split(/\s+/);
       assert.ok(images.includes(image), `${app.app} runs ${images.join(', ')}, not the build Koala pins for ${label}, ${image}`);
       console.log(`  it runs the build Koala pins for ${label}: ${image}`);
@@ -307,12 +310,12 @@ async function main(): Promise<void> {
       nothingWentWrong(seen, 'chatting');
     });
 
-    steps.dependent(`${position}-server-destroyed`, `Infrastructure: the owner destroys the ${position} model server's app, and it is gone`, async () => {
+    steps.dependent(`${position}-server-destroyed`, `Apps: the owner destroys the ${position} model server's app, and it is gone`, async () => {
       const { seen, page, appRow: row } = serving();
       console.log(`  destroying ${NAME}`);
       const before = (await mine(api)).find((entry) => entry.id === deploymentId);
       assert.ok(before, `${NAME} was gone from the owner's list before they destroyed it`);
-      await page.goto(`${devKoalaPage}/#/infrastructure`);
+      await page.goto(`${devKoalaPage}/#/apps`);
       await row.getByRole('button', { name: `Destroy ${NAME}` }).click();
       await page.getByRole('button', { name: 'Confirm Delete' }).click();
       await gone(api, before);

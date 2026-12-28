@@ -62,10 +62,27 @@ describe('TanStack Router configuration and route matching', () => {
     );
     await screen.findByRole('button', { name: /infrastructure/i });
 
-    for (const [from, to] of [['/clusters', '/infrastructure/clusters'], ['/apps', '/infrastructure/apps'], ['/services', '/infrastructure/clusters'], ['/running', '/infrastructure/running'], ['/monitoring', '/infrastructure'], ['/monitoring/cluster/c1', '/infrastructure/cluster/c1'], ['/monitoring/app/books', '/apps/books'], ['/apps/books/modules', '/apps/books']] as const) {
+    for (const [from, to] of [['/clusters', '/infrastructure/clusters'],['/services', '/infrastructure/clusters'], ['/running', '/infrastructure/running'], ['/monitoring', '/infrastructure'], ['/monitoring/cluster/c1', '/infrastructure/cluster/c1'], ['/monitoring/app/books', '/apps/books'], ['/apps/books/modules', '/apps/books']] as const) {
       await act(async () => { await router.navigate({ to: from as never }); });
       await waitFor(() => expect(router.state.location.pathname, from).toBe(to));
     }
+  });
+
+  it('opens Apps from the sidebar, a page of its own with the way to the catalogue and back', async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <App />
+      </QueryClientProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Apps' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Apps' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/apps');
+    await act(async () => { await router.navigate({ to: '/apps/new' }); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to Apps' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/apps'));
+    await act(async () => { await router.navigate({ to: '/apps/$id', params: { id: 'gone' } }); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to Apps' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/apps'));
   });
 
   it('has a page of its own, never a redirect, at every address running work, failures and alerts link to', async () => {

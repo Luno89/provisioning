@@ -1,7 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { api } from '../../../api/client'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import * as monitoringApi from '../../monitoring/api/monitoring'
 import * as infrastructureApi from '../api/infrastructure'
 import * as runningApi from '../api/running'
@@ -166,12 +165,13 @@ describe('the Infrastructure page', () => {
     vi.mocked(monitoringApi.getClusterHealth).mockResolvedValue({ cluster, lines: ['machine-koala needs attention: the disk is 95% full.'], range: '24h', series: [{ chart: 'diskShare', points: [[1, 0.95]] }], firing: [], episodes: [], apps: monitoring.apps })
   })
 
-  it('shows what needs attention, then apps, clusters and what runs, all on the one page', async () => {
+  it('shows what needs attention, then clusters and what runs, all on the one page, and leaves the apps to their own page', async () => {
     show()
     expect(await screen.findByRole('list', { name: 'Needs attention' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Running · 1' })).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Needs attention', 'Apps · 3', 'Clusters · 2', 'Running · 1', 'Model traffic', 'Setting Koala up', 'Koala', 'Alerts set', 'Alert history'])
-    expect(screen.getAllByTestId('app-row')).toHaveLength(3)
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Needs attention', 'Clusters · 2', 'Running · 1', 'Model traffic', 'Setting Koala up', 'Koala', 'Alerts set', 'Alert history'])
+    expect(screen.queryAllByTestId('app-row')).toHaveLength(0)
+    expect(screen.queryByRole('link', { name: /Deploy an app/ })).toBeNull()
     expect(screen.getAllByTestId('cluster-card')).toHaveLength(2)
     expect(await screen.findByRole('link', { name: 'Koala answering' })).toHaveAttribute('href', '#/chat/c1')
     expect(await screen.findByText('Koala\'s services and monitoring are set up (revision 4).')).toBeDefined()
@@ -378,83 +378,6 @@ describe('the Infrastructure page', () => {
     expect(await screen.findByText('Everything is healthy, and nothing waits on you.')).toBeInTheDocument()
   })
 
-  it('lists every app with its health, deploys a new one, opens each app\'s own page to manage it, and destroys each', async () => {
-    show()
-    await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('Shop'))
-    const rows = screen.getAllByTestId('app-row')
-    expect(rows.map((row) => within(row).getAllByRole('link')[0]?.textContent)).toEqual(['Shop', 'Books', 'New'])
-    expect(rows.map((row) => within(row).getAllByRole('link')[0]?.getAttribute('href'))).toEqual(['#/apps/shop', '#/apps/books', '#/apps/new'])
-    expect(rows[1]).toHaveTextContent('200 ms')
-    expect(rows[1]).toHaveTextContent('3.0/s')
-    expect(within(rows[1]!).getByRole('link', { name: /Open/ })).toHaveAttribute('href', 'http://books.local')
-    expect(rows[2]).toHaveTextContent('deploying')
-    expect(within(rows[0]!).getByTestId('app-not-on-cluster')).toHaveTextContent('Not on its cluster: nothing of it runs there. Destroy it or deploy it again.')
-    expect(within(rows[1]!).queryByTestId('app-not-on-cluster')).toBeNull()
-    expect(within(rows[1]!).queryByTestId('app-not-checked')).toBeNull()
-    expect(within(rows[2]!).getByTestId('app-not-checked')).toHaveTextContent('Not checked just now, so this may be out of date: edge is stopped until something runs on it')
-    expect(screen.getByRole('link', { name: /Deploy an app/ })).toHaveAttribute('href', '#/apps/new')
-    expect(within(rows[1]!).getByRole('link', { name: 'Manage Books' })).toHaveAttribute('href', '#/apps/books')
-    fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Destroy New' }))
-    expect(useShellStore.getState().confirmDestroy).toEqual({ type: 'app', id: 'new', name: 'New', isAbort: true })
-  })
-
-  describe('an app whose deploy Koala refused', () => {
-    afterEach(() => { vi.restoreAllMocks() })
-    const refusedDeploy = (can: string[]) => ({
-      ...shell,
-      deployments: [{ id: 'shop', name: 'Shop', appType: 'odoo', clusterId: 'machine-koala', status: 'deploying', can, asked: { action: 'app-deploy', generation: 1, at: 'then', refused: { why: 'the cluster worker is not set up', at: 'then' } } }],
-    } as unknown as ShellContext)
-    const ask = async () => { await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('Shop')); return screen.getByTestId('app-ask') }
-
-    it('says why, and asks for it again when the person who may run it asks', async () => {
-      const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
-      show(refusedDeploy(['run']))
-      const said = await ask()
-      expect(said).toHaveTextContent('The deploy was refused: the cluster worker is not set up. Withdraw it, or ask again once that is put right.')
-      fireEvent.click(within(said).getByRole('button', { name: 'Ask again' }))
-      await waitFor(() => expect(post).toHaveBeenCalledWith('/deployments/shop/ask'))
-    })
-
-    it('withdraws it when the person who may run it asks', async () => {
-      const remove = vi.spyOn(api, 'delete').mockResolvedValue({ data: { withdrawn: true } })
-      show(refusedDeploy(['run']))
-      fireEvent.click(within(await ask()).getByRole('button', { name: 'Withdraw it' }))
-      await waitFor(() => expect(remove).toHaveBeenCalledWith('/deployments/shop/ask'))
-    })
-
-    it('says why when Koala would not withdraw it', async () => {
-      const remove = vi.spyOn(api, 'delete').mockRejectedValue(Object.assign(new Error('Request failed with status code 409'), { response: { status: 409, data: { error: 'Shop has nothing asked that has not started' } } }))
-      show(refusedDeploy(['run']))
-      fireEvent.click(within(await ask()).getByRole('button', { name: 'Withdraw it' }))
-      expect(await within(screen.getByTestId('app-ask')).findByText('Shop has nothing asked that has not started')).toBeInTheDocument()
-      expect(remove).toHaveBeenCalledWith('/deployments/shop/ask')
-    })
-
-    it('says why when Koala would not take it again', async () => {
-      vi.spyOn(api, 'post').mockRejectedValue(Object.assign(new Error('Request failed with status code 409'), { response: { status: 409, data: { error: 'Shop has nothing refused to ask again' } } }))
-      show(refusedDeploy(['run']))
-      fireEvent.click(within(await ask()).getByRole('button', { name: 'Ask again' }))
-      expect(await within(screen.getByTestId('app-ask')).findByText('Shop has nothing refused to ask again')).toBeInTheDocument()
-    })
-
-    it('offers neither to someone who may not run it', async () => {
-      show(refusedDeploy([]))
-      const said = await ask()
-      expect(said).toHaveTextContent('The deploy was refused: the cluster worker is not set up.')
-      expect(within(said).queryByRole('button')).toBeNull()
-    })
-  })
-
-  it('says an app being deployed to a machine that is offline waits for that machine by name', async () => {
-    show({
-      ...shell,
-      clusters: [{ id: 'c2', name: 'edge', machineId: 'edge', status: 'offline' }],
-      deployments: [{ id: 'new', name: 'New', appType: 'vllm', clusterId: 'c2', status: 'deploying', waitsFor: { machine: 'edge' }, listing: { checked: false, why: 'edge is offline; what needs it waits for it to come online' } }],
-    } as unknown as ShellContext)
-    await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('New'))
-    expect(screen.getByTestId('app-waits-for-machine')).toHaveTextContent('The deploy waits for edge to come online. It goes on when edge connects.')
-  })
-
   it('says a cluster nothing measured is not measured, never a dash', async () => {
     show()
     await waitFor(() => expect(within(screen.getAllByTestId('cluster-card')[0]!).getByRole('meter', { name: 'Disk' })).toHaveAttribute('aria-valuenow', '95'))
@@ -612,27 +535,6 @@ describe('the Infrastructure page', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Clear all 2 failures' }))
     expect(await screen.findByText('Koala\'s database is not answering since 10:02: connection refused')).toBeInTheDocument()
     expect(screen.getAllByTestId('attention-failure')).toHaveLength(2)
-  })
-
-  it('shows each app\'s own status and, beside it, what its monitoring says, each under its own heading, never one in place of the other', async () => {
-    show()
-    await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('Shop'))
-    const headings = screen.getAllByRole('columnheader').map((heading) => heading.textContent)
-    expect(headings.slice(0, 3)).toEqual(['App', 'Status', 'Health'])
-    const [shop, books, fresh] = screen.getAllByTestId('app-row')
-    expect(within(shop!).getByTestId('app-status')).toHaveTextContent(/^running$/)
-    expect(within(shop!).getByTestId('app-health')).toHaveTextContent(/^Downit does not answer$/)
-    expect(within(books!).getByTestId('app-status')).toHaveTextContent(/^running$/)
-    expect(within(books!).getByTestId('app-health')).toHaveTextContent(/^Healthy$/)
-    expect(within(fresh!).getByTestId('app-status')).toHaveTextContent(/^deploying$/)
-    expect(within(fresh!).getByTestId('app-health')).toHaveTextContent(/^Not checked yet$/)
-  })
-
-  it('links an app put on the internet to the address it is at', async () => {
-    const exposed = { ...shell, deployments: [{ id: 'books', name: 'Books', appType: 'audiobookshelf', clusterId: 'machine-koala', status: 'running', isExposed: true, exposureUrl: 'https://books.example.com', exposurePath: '/library', listing: { checked: true, onCluster: true } }] } as unknown as ShellContext
-    show(exposed)
-    const row = await screen.findByTestId('app-row')
-    expect(within(row).getByRole('link', { name: 'https://books.example.com/library' })).toHaveAttribute('href', 'https://books.example.com/library')
   })
 
   it('says how long ago a firing alert began', async () => {

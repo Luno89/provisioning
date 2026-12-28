@@ -1,5 +1,5 @@
 import { Navigate, useNavigate, useParams } from '@tanstack/react-router';
-import { AppAt, AppCatalogue, AppNew, appTabOf, type AppTab } from '../features/apps';
+import { AppAt, AppCatalogue, AppNew, AppsPage, appTabOf, type AppTab } from '../features/apps';
 import { VpsCatalog } from '../features/infrastructure';
 import { Projects } from '../features/projects';
 import { useShellContext } from '../features/infrastructure';
@@ -36,14 +36,19 @@ function AppShown({ id, tab }: { id: string; tab: AppTab }) {
       read={ctx?.appsRead ?? false}
       clusters={ctx?.clusters ?? []}
       onTab={onTab}
-      onBack={() => void navigate({ to: '/infrastructure/$tab', params: { tab: 'apps' } })}
+      onBack={() => void navigate({ to: '/apps' })}
     />
   );
 }
 
+export function AppsRoute() {
+  const ctx = useShellContext();
+  return <AppsPage deployments={ctx?.deployments ?? []} clusters={ctx?.clusters ?? []} read={ctx?.appsRead ?? false} />;
+}
+
 export function AppCatalogueRoute() {
   const navigate = useNavigate();
-  return <AppCatalogue onBack={() => void navigate({ to: '/infrastructure/$tab', params: { tab: 'apps' } })} />;
+  return <AppCatalogue onBack={() => void navigate({ to: '/apps' })} />;
 }
 
 export function AppNewRoute() {

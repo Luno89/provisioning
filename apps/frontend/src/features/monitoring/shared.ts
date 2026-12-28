@@ -91,7 +91,7 @@ export function formatValue(unit: ChartUnit, value: number): string {
 
 export const healthHash = (kind: 'app' | 'cluster', id: string): string => `#${healthPage(kind, id)}`
 
-export const sectionHash = (section: 'apps' | 'clusters' | 'running'): string => formatHash('infrastructure', [section])
+export const sectionHash = (section: 'clusters' | 'running'): string => formatHash('infrastructure', [section])
 
 export const RANGE_SECONDS: Record<Range, number> = { '1h': 3600, '24h': 86_400, '7d': 604_800, '30d': 2_592_000 }
 

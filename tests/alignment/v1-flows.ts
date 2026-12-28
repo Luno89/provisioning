@@ -162,7 +162,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'E1',
         does: 'Infrastructure\'s sections are clearly divided, and with no app yet, deploying one is the obvious thing on the page. Deploy opens the catalogue; they pick TabbyAPI or vLLM, the machine, the model and how many GPUs, the GPUs offered from the machine\'s own report.',
-        screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/AppsSection.tsx#AppsSection` },
+        screen: { on: 'instance', route: '/apps', component: `${UI}/apps/components/AppsPage.tsx#AppsPage` },
         code: ['apps/frontend/src/features/apps/api/deployments.ts#listAppCatalogue', 'apps/frontend/src/features/apps/api/deployments.ts#deployApp'],
         decisions: ['deploy-from-a-catalogue', 'gpu-is-core', 'cluster-on-demand'],
       },
@@ -203,7 +203,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'E7',
         does: 'Apps reads each cluster as it lists. An app on a cluster just read shows what was read, its namespace there or not; an app on a stopped or unreachable machine stays listed, marked as not checked with why. Reading never deletes or marks synced.',
-        screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/AppsSection.tsx#AppsSection` },
+        screen: { on: 'instance', route: '/apps', component: `${UI}/apps/components/AppsPage.tsx#AppsPage` },
         code: ['apps/frontend/src/features/apps/api/deployments.ts#listDeployments'],
         decisions: ['what-apps-show', 'saved-only-when-true', 'cluster-on-demand', 'agents-on-the-host', 'immich-cpu-unless-picked'],
       },

@@ -45,7 +45,7 @@ describe('More, on a phone', () => {
   it('lists every place of the menu that is not on the bar, Studio\'s six among them, in the menu\'s order', () => {
     const { rows } = setup();
     expect(rows().map((row) => within(row).getByRole('button').getAttribute('aria-label'))).toEqual([
-      'Open My Machines', 'Open Cloud providers',
+      'Open Infrastructure', 'Open My Machines', 'Open Cloud providers',
       'Open Agents', 'Open Tools', 'Open Procedures', 'Open Tree Types', 'Open Extensions', 'Open Models',
       'Open Settings',
     ]);

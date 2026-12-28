@@ -10,7 +10,6 @@ import { useAlerts } from '../../monitoring'
 import { hashFor } from '../lib/opens'
 import { formatHash } from '../../platform'
 import { appLogoutLine, dependencyLines, dependencyTestId, egressBehindLine, memoryKeepingLine } from '../lib/dependency-lines'
-import { AppsSection } from './AppsSection'
 import { ClustersSection } from './ClustersSection'
 import { KoalaSection } from './KoalaSection'
 import { ModelTrafficSection } from './ModelTrafficSection'
@@ -182,7 +181,6 @@ export function Overview({ focus }: { focus?: SectionId }) {
   return (
     <div className="scroll-mt-24 space-y-6" id={OVERVIEW_TOP} data-testid="infrastructure-overview">
       <NeedsAttention />
-      <AppsSection />
       <ClustersSection />
       <RunningSection />
       <ModelTrafficSection />

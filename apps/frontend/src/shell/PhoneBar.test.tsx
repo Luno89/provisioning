@@ -25,7 +25,7 @@ const setup = (init: { uses?: boolean; view?: ViewName; hash?: string; moreOpen?
 
 describe('the bar across the bottom of a phone', () => {
   it('offers the first places of the menu, Projects before Chat, and More', () => {
-    expect(setup().places()).toEqual(['Projects', 'Chat', 'Infrastructure', 'More']);
+    expect(setup().places()).toEqual(['Projects', 'Chat', 'Apps', 'More']);
   });
 
   it('offers someone who only works on projects Projects and More', () => {
@@ -33,18 +33,19 @@ describe('the bar across the bottom of a phone', () => {
   });
 
   it('says which place the person is on', () => {
-    const { bar } = setup({ view: 'infrastructure' });
-    expect(within(bar).getByRole('button', { name: 'Infrastructure' })).toHaveAttribute('aria-current', 'page');
+    const { bar } = setup({ view: 'apps' });
+    expect(within(bar).getByRole('button', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
     for (const other of ['Projects', 'Chat', 'More']) expect(within(bar).getByRole('button', { name: other }), other).not.toHaveAttribute('aria-current');
   });
 
   it.each([
     ['the person is on a place that is listed under it', { view: 'studio', hash: '#/studio/tools' }],
+    ['the person is on Infrastructure, which is listed under it', { view: 'infrastructure' }],
     ['its list is open over a place on the bar', { view: 'chat', moreOpen: true }],
   ] as const)('marks More, and no place, when %s', (_when, init) => {
     const { bar } = setup(init);
     expect(within(bar).getByRole('button', { name: 'More' })).toHaveAttribute('aria-current', 'page');
-    for (const other of ['Projects', 'Chat', 'Infrastructure']) expect(within(bar).getByRole('button', { name: other }), other).not.toHaveAttribute('aria-current');
+    for (const other of ['Projects', 'Chat', 'Apps']) expect(within(bar).getByRole('button', { name: other }), other).not.toHaveAttribute('aria-current');
   });
 
   it('goes to a place when it is pressed', () => {
@@ -69,9 +70,10 @@ describe('the bar across the bottom of a phone', () => {
 
   it('closes More when a place on the bar is chosen', () => {
     const { bar, moreOpen, view } = setup({ view: 'chat', moreOpen: true });
-    fireEvent.click(within(bar).getByRole('button', { name: 'Infrastructure' }));
+    fireEvent.click(within(bar).getByRole('button', { name: 'Apps' }));
     expect(moreOpen()).toBe(false);
-    expect(view()).toBe('infrastructure');
+    expect(view()).toBe('apps');
+    expect(window.location.hash).toBe('#/apps');
   });
 
   it('closes More when the bar goes away, so a wider page does not open on it later', () => {

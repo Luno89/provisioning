@@ -4,9 +4,10 @@ import { MENU, barOf, isAt, menuFor, moreOf } from './menu';
 const labels = (entries: readonly { label: string }[]) => entries.map((entry) => entry.label);
 
 describe('the menu', () => {
-  it('lists Projects above Chat, then today\'s other places, with Studio and Settings below the line', () => {
+  it('lists Projects above Chat, then Apps and today\'s other places, with Studio and Settings below the line', () => {
     const owner = menuFor(true);
-    expect(labels(owner.filter((entry) => entry.group === 'main'))).toEqual(['Projects', 'Chat', 'Infrastructure', 'My Machines', 'Cloud providers']);
+    expect(labels(owner.filter((entry) => entry.group === 'main'))).toEqual(['Projects', 'Chat', 'Apps', 'Infrastructure', 'My Machines', 'Cloud providers']);
+    expect(MENU.find((entry) => entry.id === 'apps')).toMatchObject({ view: 'apps', path: '/apps', for: 'owner' });
     expect(labels(owner.filter((entry) => entry.group === 'below'))).toEqual(['Studio', 'Settings']);
     expect(labels(owner)).toEqual(labels(MENU));
   });
@@ -34,8 +35,8 @@ describe('the menu', () => {
 describe('the menu on a phone', () => {
   it('puts the first places on the bar and the rest under More, losing none', () => {
     const owner = menuFor(true);
-    expect(labels(barOf(owner))).toEqual(['Projects', 'Chat', 'Infrastructure']);
-    expect(labels(moreOf(owner))).toEqual(['My Machines', 'Cloud providers', 'Studio', 'Settings']);
+    expect(labels(barOf(owner))).toEqual(['Projects', 'Chat', 'Apps']);
+    expect(labels(moreOf(owner))).toEqual(['Infrastructure', 'My Machines', 'Cloud providers', 'Studio', 'Settings']);
     expect([...barOf(owner), ...moreOf(owner)]).toHaveLength(owner.length);
   });
 
@@ -59,6 +60,8 @@ describe('where the person is', () => {
     expect(isAt(entry('projects'), { pathname: '/projects/tree/t-1/board' })).toBe(true);
     expect(isAt(entry('projects'), { pathname: '/chat' })).toBe(false);
     expect(isAt(entry('mesh'), { pathname: '/meshes' })).toBe(false);
+    for (const pathname of ['/apps', '/apps/books/logs', '/apps/new', '/apps/new/immich']) expect(isAt(entry('apps'), { pathname }), pathname).toBe(true);
+    expect(isAt(entry('infrastructure'), { pathname: '/apps/books' })).toBe(false);
   });
 
   it('is Studio on any of Studio\'s places, and the one place among the six', () => {

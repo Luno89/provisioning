@@ -3,10 +3,9 @@ import {
   clearFailures, getClusterContents, getInfrastructure, getKoala, infrastructureKeys,
   type WorkloadAbout, type WorkloadGroup, type WorkloadState,
 } from './api/infrastructure'
-import type { AppRow, ClusterRow } from '../monitoring'
+import type { ClusterRow } from '../monitoring'
 import type { RunningItem } from './api/running'
 import type { Cluster } from './types/cluster'
-import type { Deployment } from '../apps'
 import { formatHash } from '../platform'
 import { healthHash } from '../monitoring'
 
@@ -15,7 +14,7 @@ export { healthHash, sectionHash, bytes, percent, rate, seconds } from '../monit
 export const INFRASTRUCTURE_POLL_MS = 15_000
 export const CLUSTER_CONTENTS_POLL_MS = 20_000
 
-export const SECTIONS = ['apps', 'clusters', 'running', 'koala'] as const
+export const SECTIONS = ['clusters', 'running', 'koala'] as const
 
 export type SectionId = (typeof SECTIONS)[number]
 
@@ -79,17 +78,6 @@ export function waitingText(item: RunningItem): string {
   const asks = item.asking?.length ?? 0
   if (asks) return `waits for you to allow ${asks === 1 ? 'a call' : `${asks} calls`}`
   return 'waits for your answer'
-}
-
-export function appRows(deployments: readonly Deployment[], health: readonly AppRow[]): Array<{ deployment: Deployment; health?: AppRow }> {
-  const byId = new Map(health.map((row) => [row.id, row]))
-  const order = new Map(health.map((row, index) => [row.id, index]))
-  return [...deployments]
-    .sort((a, b) => (order.get(a.id) ?? Number.MAX_SAFE_INTEGER) - (order.get(b.id) ?? Number.MAX_SAFE_INTEGER) || a.name.localeCompare(b.name))
-    .map((deployment) => {
-      const row = byId.get(deployment.id)
-      return row ? { deployment, health: row } : { deployment }
-    })
 }
 
 export function clusterCards(clusters: readonly Cluster[], health: readonly ClusterRow[]): Array<{ cluster: Cluster; health?: ClusterRow }> {

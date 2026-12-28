@@ -199,7 +199,7 @@ export function RootLayout() {
     }
 
     const at = parseHash(window.location.hash);
-    if (at?.view === 'apps' && at.path[0] === data.id) void navigate({ to: '/infrastructure/$tab', params: { tab: 'apps' } });
+    if (at?.view === 'apps' && at.path[0] === data.id) void navigate({ to: '/apps' });
     clearDestroyFor(data.id);
 
     void heardChange(queryClient, { queryKey: ['clusters'] });

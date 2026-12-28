@@ -150,15 +150,15 @@ describe('what the nav offers', () => {
 
   it('renders the Koala entries', () => {
     setup();
-    for (const label of ['Chat', 'Projects', 'Studio', 'Agents', 'Tools', 'Procedures', 'Tree Types', 'Extensions', 'Models', 'Infrastructure', 'My Machines', 'Cloud providers', 'Settings']) {
+    for (const label of ['Chat', 'Projects', 'Apps', 'Studio', 'Agents', 'Tools', 'Procedures', 'Tree Types', 'Extensions', 'Models', 'Infrastructure', 'My Machines', 'Cloud providers', 'Settings']) {
       expect(screen.getByText(label), label).toBeInTheDocument();
     }
   });
 
-  it('lists Projects above Chat, then today\'s other places, and Studio and Settings below a line', () => {
+  it('lists Projects above Chat, then Apps and today\'s other places, and Studio and Settings below a line', () => {
     setup();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    const places = ['Projects', 'Chat', 'Infrastructure', 'My Machines', 'Cloud providers', 'Studio', 'Settings'];
+    const places = ['Projects', 'Chat', 'Apps', 'Infrastructure', 'My Machines', 'Cloud providers', 'Studio', 'Settings'];
     expect(within(nav).getAllByRole('button').map((button) => button.textContent ?? '').filter((label) => places.includes(label))).toEqual(places);
     const line = within(nav).getByRole('separator');
     expect(within(nav).getByRole('button', { name: 'Cloud providers' }).compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();

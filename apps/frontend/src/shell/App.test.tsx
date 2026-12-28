@@ -58,11 +58,14 @@ describe('App Dashboard', () => {
     expect(screen.queryByText('Applications')).toBeNull();
   });
 
-  it('opens Infrastructure with its apps and clusters on the page', async () => {
+  it('opens Infrastructure with its clusters on the page, and Apps with the way to add one', async () => {
     render(<App />, { wrapper });
     fireEvent.click(await screen.findByText('Infrastructure'));
-    expect(await screen.findByRole('link', { name: /Deploy an app/ })).toHaveAttribute('href', '#/apps/new');
+    expect(await screen.findByTestId('infrastructure-overview')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Provision a cluster/ })).toBeNull();
+    expect(screen.queryByRole('link', { name: /Deploy an app/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Apps' }));
+    expect(await screen.findByRole('link', { name: 'Add an app' })).toHaveAttribute('href', '#/apps/new');
   });
 });
 
@@ -91,8 +94,8 @@ describe('an app\'s change told by the backend', () => {
 const openWizard = async () => {
   const user = userEvent.setup();
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><App /></QueryClientProvider>);
-  await user.click((await screen.findAllByText('Infrastructure'))[0]!);
-  await user.click(await screen.findByRole('link', { name: /Deploy an app/ }));
+  await user.click(await screen.findByRole('button', { name: 'Apps' }));
+  await user.click(await screen.findByRole('link', { name: 'Add an app' }));
   expect(await screen.findByRole('heading', { level: 1, name: 'Add an app' })).toBeInTheDocument();
   expect(window.location.hash).toBe('#/apps/new');
   await user.click(screen.getByRole('link', { name: /^WordPress/ }));
