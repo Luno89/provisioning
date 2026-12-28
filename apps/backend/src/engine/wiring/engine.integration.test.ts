@@ -1,33 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PROCEDURE_SCHEMA, type Procedure } from '@koala/agent-engine/procedure';
 import { untilFound, waiting } from '@koala/provision';
 import { call, startThreeRoles, type ThreeRoles } from '../../platform/testing/three-roles.js';
+import { ASKER, ASKS_A_PERSON } from '../testing/asks-a-person.js';
 
 let roles: ThreeRoles;
 let session = '';
-
-const place = (id: string, kind: string, settings: Record<string, unknown>) => ({ id, kind, settings, position: { x: 0, y: 0 } });
-
-const ASKS_A_PERSON: Procedure = {
-  schema: PROCEDURE_SCHEMA,
-  id: 'asks-a-person',
-  version: '1',
-  name: 'Asks a person',
-  describe: 'Asks the person which database to use, and ends with their answer.',
-  budget: { maxRounds: 2 },
-  start: 'ask',
-  nodes: [
-    place('ask', 'wait-for-person', { prompt: 'Which database?' }),
-    place('done', 'finish', { outcome: 'ok' }),
-    place('gaveUp', 'finish', { outcome: 'failed' }),
-  ],
-  wires: [
-    { from: { node: 'ask', socket: 'answer' }, to: { node: 'done', socket: 'result' } },
-    { from: { node: 'ask', socket: 'reason' }, to: { node: 'gaveUp', socket: 'reason' } },
-  ],
-  flow: [{ from: 'ask', exit: 'answered', to: 'done' }, { from: 'ask', exit: 'unanswered', to: 'gaveUp' }],
-  groups: [],
-};
 
 interface Running { items: { workflowId: string; kind: string; waitsFor?: string[] }[] }
 
@@ -78,8 +55,7 @@ describe('the engine as an instance wires it, for its owner', () => {
     const at = roles.instance.url;
     const procedure = await call(`${at}/api/procedures/${ASKS_A_PERSON.id}`, { method: 'PUT', cookie: session, body: ASKS_A_PERSON });
     expect(procedure.status, JSON.stringify(procedure.body)).toBe(200);
-    const asker = { slug: 'asker', name: 'Asker', description: 'Asks which database', version: '1', prompt: 'You ask.', guidance: '', returns: '', failures: [], procedure: ASKS_A_PERSON.id, tools: [], environment: {} };
-    const agent = await call(`${at}/api/agents/asker`, { method: 'PUT', cookie: session, body: asker });
+    const agent = await call(`${at}/api/agents/${ASKER.slug}`, { method: 'PUT', cookie: session, body: ASKER });
     expect(agent.status, JSON.stringify(agent.body)).toBe(200);
 
     const started = await call<{ runId: string }>(`${at}/api/engine/runs`, { method: 'POST', cookie: session, body: { agent: 'asker', message: 'Set up the shop.' } });

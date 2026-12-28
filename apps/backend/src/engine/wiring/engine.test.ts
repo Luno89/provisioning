@@ -71,3 +71,25 @@ describe('a model arriving for the owner, as the engine wires it', () => {
     expect(await benchCounted.promise).toEqual({ ownerId: OWNER, idleMs: 15 * 60_000 });
   });
 });
+
+describe('what the owner changes and settles, as the engine wires it', () => {
+  it('starts the bench counting down to its idle run when the owner takes a tool from an agent', async () => {
+    const { core, benchCounted } = await wiredForOwner();
+    const koala = (await core.agentDirectory.agents(OWNER)).find((agent) => agent.slug === 'koala')!;
+
+    expect(await core.agentDirectory.setTools(OWNER, 'koala', koala.tools.slice(1))).toBe(true);
+
+    expect(await benchCounted.promise).toEqual({ ownerId: OWNER, idleMs: 15 * 60_000 });
+  });
+
+  it('starts the memory keeper on a conversation once what it was about is settled', async () => {
+    const { db, core, model, runStarted } = await wiredForOwner();
+    model.missing = undefined;
+    const at = '2026-12-14T00:00:00.000Z';
+    await db.engine.saveConversation({ id: 'talk-1', ownerId: OWNER, title: 'The shop', messages: [{ role: 'user', content: 'Plan the shop.', at }, { role: 'assistant', content: 'Here is the plan.', at }], createdAt: at, updatedAt: at });
+
+    core.concluded(OWNER, 'talk-1');
+
+    expect(await runStarted.promise).toMatchObject({ workflowId: expect.stringMatching(/^memory-.*talk-1/) as string, memo: { agent: 'memory-keeper' } });
+  });
+});
