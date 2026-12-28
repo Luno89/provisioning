@@ -555,7 +555,9 @@ export function bookingHooks(book: StepBook, scopes: Readonly<Record<string, Ste
   };
 }
 
-export function roundsOf<T extends { memoryMB?: number | undefined; alone?: true | undefined }>(items: readonly T[], availableMB: number): T[][] {
+export const suitesBeside = (freeBytes: number, eachNeeds: number): number => Math.max(1, Math.floor(freeBytes / eachNeeds));
+
+export function roundsOf<T extends { memoryMB?: number | undefined; alone?: true | undefined }>(items: readonly T[], availableMB: number, beside = Infinity): T[][] {
   const rounds: T[][] = items.filter((item) => item.alone).map((item) => [item]);
   const waiting = items.filter((item) => !item.alone).sort((a, b) => (b.memoryMB ?? 0) - (a.memoryMB ?? 0));
   while (waiting.length) {
@@ -564,7 +566,7 @@ export function roundsOf<T extends { memoryMB?: number | undefined; alone?: true
     for (let i = 0; i < waiting.length;) {
       const item = waiting[i]!;
       const needs = item.memoryMB ?? 0;
-      if (needs <= left || round.length === 0) {
+      if ((needs <= left && round.length < beside) || round.length === 0) {
         round.push(item);
         left -= needs;
         waiting.splice(i, 1);

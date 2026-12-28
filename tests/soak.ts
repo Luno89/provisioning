@@ -2,6 +2,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { hostContainers } from './lib/dead-states.js';
 import { argsOfStep, bookingHooks, CHECKS_STEP, checkedThrough, checksToRun, failuresSaid, passedUnchanged, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, scopeSaid, shortName, soakedThrough, soakRun, SOAK_STEPS, stillToRun, type GateStep, type StepBook, type StepPassed } from './lib/gates.js';
+import { vmSuitesBeside } from './tiers/room.js';
 import { soakPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { memoryNow } from './lib/memory.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
@@ -93,8 +94,9 @@ async function main(): Promise<void> {
     await hostContainers.tag(image, 'nowrinkles/app:dev');
     console.log(`  ${image} is nowrinkles/app:dev for the VM suites`);
     const available = memoryNow().availableMB;
-    const rounds = roundsOf(roundEntriesOf(vmLeft), available);
-    console.log(`  ${available} MB free: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
+    const beside = await vmSuitesBeside();
+    const rounds = roundsOf(roundEntriesOf(vmLeft), available, beside);
+    console.log(`  ${available} MB free and disk room for ${beside} side by side: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
     const results = await runRounds(REPO, commit, rounds, { RELEASE_LIVE_PREVIOUS: previous });
     for (const result of results) {
       if (result.passed) booking.onPass({ name: result.step.name, script: result.step.script, minutes: result.minutes, at: new Date().toISOString() });

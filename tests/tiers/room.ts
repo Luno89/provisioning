@@ -2,9 +2,10 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { localCommands, roomStep, runSteps, StepFailed, terminalReporter } from '@koala/provision';
+import { freeAt, localCommands, roomStep, runSteps, StepFailed, terminalReporter } from '@koala/provision';
 import { RUN_NEEDS, VM_RUN_NEEDS } from '../../packages/provision/testing/footprint.js';
 import { DISK_TESTS } from '@koala/environments';
+import { suitesBeside } from '../lib/gates.js';
 
 const HERE = fileURLToPath(import.meta.url);
 
@@ -15,6 +16,11 @@ export async function roomForRuns(runs: number, vms = false): Promise<void> {
     steps.push(await roomStep({ id: 'vm-room', for: runs === 1 ? 'a VM suite' : `${runs} VM suites side by side`, path: DISK_TESTS, needs: VM_RUN_NEEDS * runs }));
   }
   await runSteps(steps, { commands: localCommands(process.env) }, terminalReporter({ write: (text: string) => process.stdout.write(text) }));
+}
+
+export async function vmSuitesBeside(): Promise<number> {
+  mkdirSync(DISK_TESTS, { recursive: true });
+  return suitesBeside(await freeAt(DISK_TESTS), VM_RUN_NEEDS);
 }
 
 export function refuseWithoutRoom(cwd: string, runs = 1, vms = false): void {

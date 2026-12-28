@@ -6,6 +6,7 @@ import { buildAppImage } from './app-image.js';
 import { changedNow, codeCommitOf, pushedGates, readRecord, runRounds, writeRecord } from './gate-runs.js';
 import { checkedThrough, RELEASE_STEPS, roundEntriesOf, roundsOf, roundsSaid, stillToRun, vmSuiteRefusal, type GateStep, type StepPassed } from './gates.js';
 import { memoryNow } from './memory.js';
+import { vmSuitesBeside } from '../tiers/room.js';
 import { here } from './processes.js';
 import { STOPS } from './suite-contract.js';
 import { runs } from './running-logs.js';
@@ -59,8 +60,9 @@ async function main(): Promise<void> {
   console.log(`  ${image} is nowrinkles/app:dev`);
 
   const available = memoryNow().availableMB;
-  const rounds = roundsOf(roundEntriesOf(steps), available);
-  console.log(`${available} MB available: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
+  const beside = await vmSuitesBeside();
+  const rounds = roundsOf(roundEntriesOf(steps), available, beside);
+  console.log(`${available} MB available and disk room for ${beside} side by side: ${rounds.length} round${rounds.length === 1 ? '' : 's'}: ${roundsSaid(rounds)}`);
 
   for (const signal of STOPS) process.on(signal, () => { runs.stopAll(signal); });
   const results = await runRounds(REPO, commit, rounds, {});

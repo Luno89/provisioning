@@ -12,6 +12,7 @@ import { ODOO_TREE_TYPE, TREE_TYPE_SEEDS } from '../apps/backend/src/projects/li
 import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
+import { problemOf, projectRemoved } from './lib/project-removal.js';
 import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
 import { firstModelPutOff } from './lib/first-model.js';
@@ -483,6 +484,10 @@ async function main(): Promise<void> {
     await projects.removeMade(async (id) => {
       const gone = await asOwner(`/api/projects/${id}`, { method: 'DELETE', body: { confirm: id === secondId ? SECOND : NAME, mode: 'permanent' } });
       if (gone.status >= 300) throw new Error(`the suite's project ${id} could not be deleted: ${gone.status} ${gone.body}`);
+      await projectRemoved(id, async () => {
+        const removal = await asOwner(`/api/projects/${id}/removal`);
+        return { status: removal.status, problem: removal.status === 200 ? problemOf(JSON.parse(removal.body)) : undefined };
+      });
     });
     await projects.untouched();
   }
