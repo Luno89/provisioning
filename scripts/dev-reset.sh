@@ -16,6 +16,9 @@ docker_as_person "${ROOT}/scripts/dev-reset.sh" "$@"
 
 say() { printf '\n\033[1m%s\033[0m\n' "$1"; }
 
+say "What this reset keeps, and what the next npm run dev downloads"
+(cd "${ROOT}" && npx tsx tests/lib/dev-reset-keeps.ts "$@")
+
 say "Stopping dev's root and web servers"
 bash "${ROOT}/scripts/stop-dev-servers.sh" 3002 5173 5175
 
