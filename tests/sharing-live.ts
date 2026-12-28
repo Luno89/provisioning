@@ -277,7 +277,9 @@ async function main(): Promise<void> {
         const info = await page.request.post(`${at}/web/session/get_session_info`, { data: { jsonrpc: '2.0', method: 'call', params: {} } });
         return ((await info.json()) as { result?: { username?: string; is_system?: boolean } }).result;
       };
-      await page.goto(`${at}/web/session/logout`);
+      const signedOut = await page.request.post(`${at}/web/session/destroy`, { data: { jsonrpc: '2.0', method: 'call', params: {} } });
+      assert.equal(signedOut.status(), 200, `the app answered their signing out ${signedOut.status()}`);
+      assert.equal(((await signedOut.json()) as { error?: unknown }).error, undefined, 'the app did not sign them out');
       const asAdmin = await inTheApp();
       assert.equal(asAdmin?.is_system, true, `signing in again after the owner gave them admin did not make them the app's admin: ${JSON.stringify(asAdmin)}`);
 
