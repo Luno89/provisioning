@@ -7,7 +7,7 @@ import * as runningApi from '../api/running'
 import * as provisioningApi from '../api/provisioning'
 import * as clustersApi from '../api/clusters'
 import * as poisoningApi from '../../engine/api/poisoning'
-import type { AppHealthView, ClusterRow, Overview } from '../../monitoring/api/monitoring'
+import type { AlertRule, ClusterRow, Overview } from '../../monitoring/api/monitoring'
 import type { ClusterContents, InfrastructureOverview } from '../api/infrastructure'
 import { ShellContextInstance, type ShellContext } from '../hooks/shell-context'
 import { useShellStore } from '../../platform/stores/shell'
@@ -138,17 +138,7 @@ const contents: ClusterContents = {
   nodes: [{ name: 'lunorica', ready: true, roles: ['control-plane'], version: 'v1.33.1+k3s1', cpuCores: 16, memoryBytes: 64 * 1024 ** 3, gpus: 2 }],
 }
 
-const appView: AppHealthView = {
-  app: monitoring.apps[1]!,
-  lines: ['Books is healthy.', 'Its requests are not counted on this cluster yet.'],
-  range: '24h',
-  series: [{ chart: 'up', points: [[1, 1]] }, { chart: 'memoryShare', points: [[1, 0.1]] }],
-  markers: [{ at: new Date().toISOString(), label: 'deployed abcdef12' }],
-  firing: [],
-  episodes: [{ id: 'e1', clusterId: cluster.id, key: 'k', name: 'AppProbeDown', summary: 'Books is not answering', about: { kind: 'app', deploymentId: 'books' }, startedAt: new Date(Date.now() - 3_600_000).toISOString(), resolvedAt: new Date().toISOString() }],
-  rules: [{ id: 'r1', deploymentId: 'books', clusterId: cluster.id, appName: 'Books', summary: 'Books: Books has not answered for 5 minutes', spec: { kind: 'down', threshold: 0, forMinutes: 5 }, createdAt: 'then' }],
-  history: { days: 10, kept: 10, applied: true, can: ['change'] as 'change'[] },
-}
+const rules: AlertRule[] =[{ id: 'r1', deploymentId: 'books', clusterId: cluster.id, appName: 'Books', summary: 'Books: Books has not answered for 5 minutes', spec: { kind: 'down', threshold: 0, forMinutes: 5 }, createdAt: 'then' }]
 
 describe('the Infrastructure page', () => {
   beforeEach(() => {
@@ -160,8 +150,7 @@ describe('the Infrastructure page', () => {
     vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue(overview)
     vi.mocked(infrastructureApi.getClusterContents).mockResolvedValue(contents)
     vi.mocked(monitoringApi.getOverview).mockResolvedValue(monitoring)
-    vi.mocked(monitoringApi.getAlerts).mockResolvedValue({ firing: monitoring.firing, episodes: [], rules: appView.rules })
-    vi.mocked(monitoringApi.getAppHealth).mockResolvedValue(appView)
+    vi.mocked(monitoringApi.getAlerts).mockResolvedValue({ firing: monitoring.firing, episodes: [], rules })
     vi.mocked(monitoringApi.getClusterHealth).mockResolvedValue({ cluster, lines: ['machine-koala needs attention: the disk is 95% full.'], range: '24h', series: [{ chart: 'diskShare', points: [[1, 0.95]] }], firing: [], episodes: [], apps: monitoring.apps })
   })
 

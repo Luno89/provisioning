@@ -1,4 +1,5 @@
 import { TypedTag } from '../AppDeployWizard/TypedTag';
+import { DtypeOptions, HfTokenField, SearchEngineOptions, TabbyTagNotes, TabbyTagOptions } from '../FormOptions';
 import { useState } from 'react';
 import { Activity, AlertTriangle, Box, Check, Cpu, Database, ExternalLink, HardDrive, Layers, Loader2, RefreshCw, Server, X, Zap } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -177,10 +178,7 @@ export function AppConfig({ deployment: currentDeployment, deployments, clusters
                          const vendor = gpuVendorOf(picked);
                          setConfigInputs(prev => ({ ...prev, vllmGpuVendor: vendor, vllmGpuCount: countOnVendor('vllm', itsCluster, { vendor, count: prev.vllmGpuCount }) }));
                        }} />
-                       <div>
-                         <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Token</label>
-                         <input type="password" value={configInputs.vllmHfToken} onChange={e => setConfigInputs(prev => ({ ...prev, vllmHfToken: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank to keep current token" />
-                       </div>
+                       <HfTokenField value={configInputs.vllmHfToken} onChange={(vllmHfToken) => setConfigInputs(prev => ({ ...prev, vllmHfToken }))} />
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Model Length</label>
                          <input type="number" value={configInputs.vllmMaxModelLen} onChange={e => setConfigInputs(prev => ({ ...prev, vllmMaxModelLen: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. 32768" />
@@ -200,10 +198,7 @@ export function AppConfig({ deployment: currentDeployment, deployments, clusters
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Data Type</label>
                          <select value={configInputs.vllmDtype} onChange={e => setConfigInputs(prev => ({ ...prev, vllmDtype: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all">
-                           <option value="">Auto (model default)</option>
-                           <option value="half">half / float16</option>
-                           <option value="bfloat16">bfloat16</option>
-                           <option value="float32">float32</option>
+                           <DtypeOptions />
                          </select>
                        </div>
                        <div className="flex items-center gap-3 pt-6">
@@ -246,10 +241,7 @@ export function AppConfig({ deployment: currentDeployment, deployments, clusters
                          <input value={configInputs.tabbyRevision} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyRevision: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. 6.0bpw" />
                        </div>
                        <GpuPick id="cfg-tabby-gpu-count" label="GPU Count" value={configInputs.tabbyGpuCount} options={tabbyGpus.counts} problem={tabbyGpus.problem} onPick={(tabbyGpuCount) => setConfigInputs(prev => ({ ...prev, tabbyGpuCount }))} />
-                       <div>
-                         <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Token</label>
-                         <input type="password" value={configInputs.tabbyHfToken} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyHfToken: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank to keep current token" />
-                       </div>
+                       <HfTokenField value={configInputs.tabbyHfToken} onChange={(tabbyHfToken) => setConfigInputs(prev => ({ ...prev, tabbyHfToken }))} />
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Cache Mode</label>
                          <select value={configInputs.tabbyCacheMode} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyCacheMode: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all">
@@ -273,15 +265,10 @@ export function AppConfig({ deployment: currentDeployment, deployments, clusters
                            <TypedTag why={tabbyTagsUnread} value={configInputs.tabbyImageTag} onChange={tabbyImageTag => setConfigInputs(prev => ({ ...prev, tabbyImageTag }))} />
                          ) : (
                            <select value={configInputs.tabbyImageTag} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyImageTag: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all">
-                             {!tabbyImageTagOptions.some((opt) => opt.tag === configInputs.tabbyImageTag) && <option value={configInputs.tabbyImageTag}>{loadingTabbyImageTags ? 'Checking available images...' : configInputs.tabbyImageTag}</option>}
-                             {tabbyImageTagOptions.map(opt => (
-                               <option key={opt.tag} value={opt.tag}>{opt.label}{opt.cached ? ' ✓ cached locally' : ''}</option>
-                             ))}
+                             <TabbyTagOptions options={tabbyImageTagOptions} chosen={configInputs.tabbyImageTag} loading={loadingTabbyImageTags} />
                            </select>
                          )}
-                         {loadingTabbyImageTags && <p className="text-[11px] text-slate-500 mt-1">Fetching available tags from ghcr.io...</p>}
-                         {tabbyTagsStale && <ReadFailed unread={tabbyTagsStale} className="mt-1" />}
-                         {tabbyCachedUnread && <ReadFailed unread={tabbyCachedUnread} className="mt-1" />}
+                         <TabbyTagNotes loading={loadingTabbyImageTags} stale={tabbyTagsStale} cachedUnread={tabbyCachedUnread} />
                        </div>
                        <div className="flex items-center gap-3 pt-6">
                          <input type="checkbox" id="cfg-tabby-reasoning" checked={configInputs.tabbyReasoning} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyReasoning: e.target.checked }))} className="w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500" />
@@ -423,11 +410,7 @@ export function AppConfig({ deployment: currentDeployment, deployments, clusters
                          <div>
                            <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Search Engine</label>
                            <select value={configInputs.webuiWebSearchEngine} onChange={e => setConfigInputs(prev => ({ ...prev, webuiWebSearchEngine: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all">
-                             <option value="duckduckgo">DuckDuckGo — no API key needed</option>
-                             <option value="tavily">Tavily</option>
-                             <option value="brave">Brave Search</option>
-                             <option value="serper">Serper</option>
-                             <option value="bing">Bing</option>
+                             <SearchEngineOptions />
                            </select>
                          </div>
                          {configInputs.webuiWebSearchEngine !== 'duckduckgo' && (

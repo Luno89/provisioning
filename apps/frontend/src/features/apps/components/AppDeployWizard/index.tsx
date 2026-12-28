@@ -7,6 +7,7 @@ import { appName } from '../../lib/catalogue';
 import { appTypeFields } from '../../lib/wizard-seed';
 import { searchResultLine, useHfModelSize, useModelSearch, useRadFiles, useTabbyImageTags, useHfBranches, useToolCallParsers } from '../../../models';
 import { TagPicker } from './TagPicker';
+import { DtypeOptions, SearchEngineOptions, TabbyTagNotes, TabbyTagOptions } from '../FormOptions';
 import { VllmToolCalling } from '../VllmToolCalling';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
 import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
@@ -474,10 +475,7 @@ export default function AppDeployWizard({
                     <div>
                       <label htmlFor="wizard-data-type-dtype" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Data Type (--dtype)</label>
                       <select id="wizard-data-type-dtype" value={wizardData.vllmDtype} onChange={e => setWizardData({...wizardData, vllmDtype: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
-                        <option value="">Auto (model default)</option>
-                        <option value="half">half / float16</option>
-                        <option value="bfloat16">bfloat16</option>
-                        <option value="float32">float32</option>
+                        <DtypeOptions />
                       </select>
                     </div>
                     <div className="flex items-center gap-3">
@@ -549,15 +547,10 @@ export default function AppDeployWizard({
                         <TypedTag why={tabbyTagsUnread} value={wizardData.tabbyImageTag} onChange={tabbyImageTag => setWizardData({...wizardData, tabbyImageTag})} />
                       ) : (
                         <select id="wizard-image-variant" value={wizardData.tabbyImageTag} onChange={e => setWizardData({...wizardData, tabbyImageTag: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
-                          {!tabbyImageTagOptions.some((opt) => opt.tag === wizardData.tabbyImageTag) && <option value={wizardData.tabbyImageTag}>{loadingTabbyImageTags ? 'Checking available images...' : wizardData.tabbyImageTag}</option>}
-                          {tabbyImageTagOptions.map(opt => (
-                            <option key={opt.tag} value={opt.tag}>{opt.label}{opt.cached ? ' ✓ cached locally' : ''}</option>
-                          ))}
+                          <TabbyTagOptions options={tabbyImageTagOptions} chosen={wizardData.tabbyImageTag} loading={loadingTabbyImageTags} />
                         </select>
                       )}
-                      {loadingTabbyImageTags && <p className="text-[11px] text-slate-500 mt-1">Fetching available tags from ghcr.io...</p>}
-                      {tabbyTagsStale && <ReadFailed unread={tabbyTagsStale} className="mt-1" />}
-                      {tabbyCachedUnread && <ReadFailed unread={tabbyCachedUnread} className="mt-1" />}
+                      <TabbyTagNotes loading={loadingTabbyImageTags} stale={tabbyTagsStale} cachedUnread={tabbyCachedUnread} />
                     </div>
                     <div className="flex items-center gap-3">
                       <input type="checkbox" id="wiz-tabby-reasoning" checked={wizardData.tabbyReasoning} onChange={e => setWizardData({...wizardData, tabbyReasoning: e.target.checked})} className="w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500" />
@@ -702,11 +695,7 @@ export default function AppDeployWizard({
                       <div>
                         <label htmlFor="wizard-search-engine" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Search Engine</label>
                         <select id="wizard-search-engine" value={wizardData.webuiWebSearchEngine} onChange={e => setWizardData({...wizardData, webuiWebSearchEngine: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
-                          <option value="duckduckgo">DuckDuckGo — no API key needed</option>
-                          <option value="tavily">Tavily</option>
-                          <option value="brave">Brave Search</option>
-                          <option value="serper">Serper</option>
-                          <option value="bing">Bing</option>
+                          <SearchEngineOptions />
                         </select>
                       </div>
                       {wizardData.webuiWebSearchEngine !== 'duckduckgo' && (
