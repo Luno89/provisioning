@@ -104,11 +104,21 @@ describe('built-in app sign-in descriptions', () => {
       appRoles: { claim: 'immich_role', normal: 'user', admin: 'admin', values: { user: 'user', admin: 'admin' } },
       accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', admit: 'at-sign-in', removeForGood: 'api' },
       api: { adapter: 'immich', service: 'immich', port: 2283 },
+      moduleScript: '/service-worker.js',
       addressInConfig: false,
     });
     expect(backChannelPathOf(BUILT_IN_APP_SIGN_IN.immich)).toBe('/api/oauth/backchannel-logout');
     expect(appRoleClaims('immich', 'admin')).toEqual({ immich_role: 'admin' });
     expect(appRoleClaims('immich', 'user')).toEqual({ immich_role: 'user' });
+  });
+
+  it('opens a script to everyone only for an app Koala ships, and only as one file of the app itself', () => {
+    const immich = BUILT_IN_APP_SIGN_IN.immich as Extract<AppSignIn, { method: 'oidc' }>;
+    expect(validateAppSignIn(immich, { builtIn: true })).toEqual([]);
+    expect(validateAppSignIn(immich, { builtIn: false })).toContain('custom app specs cannot open a script of the app to everyone');
+    for (const moduleScript of ['service-worker.js', '//elsewhere.example/a.js', '/a.js?x=1', '/api/assets', '/']) {
+      expect(validateAppSignIn({ ...immich, moduleScript }, { builtIn: true }), moduleScript).toEqual([`the script "${moduleScript}" a browser asks for without cookies must be one .js file of the app itself, starting with one "/"`]);
+    }
   });
 
   it('has Nextcloud sign people in through root by its pinned user_oidc app, set up by occ in its own container with the client\'s secret read from the pod by reference', () => {

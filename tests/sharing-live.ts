@@ -125,13 +125,30 @@ async function main(): Promise<void> {
     }, settled(owners));
   };
   interface PhotosMe { email: string; isAdmin: boolean }
+  const FIRST_VISIT = {
+    admin: ['Theme', 'Language', 'Server Privacy', 'User Privacy', 'Storage Template', 'Backups', 'Mobile App', 'Done'],
+    user: ['Theme', 'Language', 'User Privacy', 'Mobile App', 'Done'],
+  } as const;
   const inPhotos = async (watching: Watched): Promise<PhotosMe> => {
     const at = got(photosAt, 'Immich\'s address');
     await watching.page.goto(`${at}/auth/login`);
-    await reached(watching, 'their photos in Immich', (url) => url.origin === at && url.pathname.startsWith('/photos'), either(settled(watching), photosFailed));
-    const me = await watching.page.request.get(`${at}/api/users/me`);
-    assert.equal(me.status(), 200, `Immich did not know them once they landed: ${me.status()}`);
-    return (await me.json()) as PhotosMe;
+    const inTheirPhotos = (url: URL) => url.origin === at && url.pathname.startsWith('/photos');
+    const landed = await reached(watching, 'their photos in Immich, or its questions on a first visit', (url) => inTheirPhotos(url) || (url.origin === at && url.pathname === '/auth/onboarding'), either(settled(watching), photosFailed));
+    const answer = await watching.page.request.get(`${at}/api/users/me`);
+    assert.equal(answer.status(), 200, `Immich did not know them once they landed: ${answer.status()}`);
+    const me = (await answer.json()) as PhotosMe;
+    if (!inTheirPhotos(landed)) {
+      const news = watching.page.getByRole('button', { name: 'Acknowledge', exact: true });
+      const newsRead = async (): Promise<string | undefined> => {
+        if (await news.isVisible()) await news.click();
+        return either(settled(watching), photosFailed)();
+      };
+      for (const next of me.isAdmin ? FIRST_VISIT.admin : FIRST_VISIT.user) {
+        await pressed(watching, `"${next}" in Immich's questions on a first visit`, watching.page.getByRole('button', { name: next, exact: true }), newsRead);
+      }
+      await reached(watching, 'their photos in Immich', inTheirPhotos, either(settled(watching), photosFailed));
+    }
+    return me;
   };
   const photosAnswers = async (watching: Watched): Promise<number> =>
     (await watching.page.request.get(`${got(photosAt, 'Immich\'s address')}/api/users/me`, { maxRedirects: 0 })).status();

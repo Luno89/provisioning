@@ -60,6 +60,24 @@ describe('root\'s back-channel logout at the edge', () => {
   });
 });
 
+describe('the script an app registers as a module, which a browser asks for without its cookies', () => {
+  const HOST = 'photos-desk.nowrinkles.app';
+
+  it('lets a read of exactly that file through for anyone, as no one, and nothing else of the app without a sign-in', async () => {
+    const { db, service } = setUp();
+    await db.infrastructure.saveDeployment(dep({ id: 'dep-photos', name: 'photos', appType: 'immich', publicHostname: HOST, publicExposureUrl: `https://${HOST}` }));
+    await db.infrastructure.saveDeployment(dep());
+    const asked = (uri: string, method = 'GET', host = HOST) => service.checkForwardAuth({ host, uri, proto: 'https', method, accept: '*/*', secFetchMode: 'same-origin' });
+
+    expect(await asked('/service-worker.js')).toEqual({ kind: 'allow', headers: {} });
+    for (const uri of ['/service-worker.js?next=/api/assets', '/service-worker.js/api/assets', '//service-worker.js', '/x/../service-worker.js', '/api/assets', '/']) {
+      expect(await asked(uri), uri).toMatchObject({ kind: 'deny', status: 401 });
+    }
+    for (const method of ['POST', 'PUT', 'DELETE']) expect(await asked('/service-worker.js', method), method).toMatchObject({ kind: 'deny', status: 401 });
+    expect(await asked('/service-worker.js', 'GET', 'odoo-desk.nowrinkles.app')).toMatchObject({ kind: 'deny', status: 401 });
+  });
+});
+
 describe('opening an app Koala makes accounts in', () => {
   const HOST = 'music-desk.nowrinkles.app';
   const SESSION = { set: { token: 'token-of-alice' }, clear: [] };
