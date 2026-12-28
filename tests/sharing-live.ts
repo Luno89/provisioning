@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium, type Browser } from '@playwright/test';
-import { devKoalaApi, devKoalaEnv, devKoalaPage, devMailpitApi, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
+import { devKoalaApi, devKoalaEnv, devKoalaPage, devKubectl, devMailpitApi, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
 import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
@@ -22,7 +22,7 @@ const BOOKS = `${NAME}-books`;
 
 interface BooksSession { user: { username: string; type: string; accessToken: string } }
 
-interface Deployed { id: string; name: string; status: string; failure?: string; localExposureUrl?: string; publicExposureUrl?: string; signInStatus?: string; signInReason?: string }
+interface Deployed { id: string; name: string; namespace?: string; status: string; failure?: string; localExposureUrl?: string; publicExposureUrl?: string; signInStatus?: string; signInReason?: string }
 
 const json = <T>(hop: { body: string }): T => JSON.parse(hop.body) as T;
 
@@ -163,6 +163,20 @@ async function main(): Promise<void> {
     const me = await cloudAnswers(watching, '/ocs/v2.php/cloud/user?format=json');
     assert.equal(me.status(), 200, `Nextcloud did not know them once they landed: ${me.status()}`);
     return ((await me.json()) as { ocs: { data: CloudMe } }).ocs.data;
+  };
+  const cloudReachesRoot = async (): Promise<void> => {
+    const namespace = got((await deployedOf(cloudId))?.namespace, 'the Nextcloud\'s namespace');
+    const { items } = JSON.parse(await devKubectl(namespace, 'get', 'pods', '-o', 'json')) as { items: { metadata: { name: string; deletionTimestamp?: string } }[] };
+    const pods = items.filter(({ metadata }) => /^nextcloud-(?!db-)/.test(metadata.name) && !metadata.deletionTimestamp);
+    assert.equal(pods.length, 1, `Nextcloud runs in ${pods.length} pods`);
+    const pod = pods[0]!.metadata.name;
+    const root = new URL(devRootPage);
+    await devKubectl(namespace, 'debug', pod, '--image=busybox:1.37', '--container=root-on-loopback', '--profile=general', '--', 'nc', '-lk', '-s', '127.0.0.1', '-p', root.port, '-e', 'nc', root.hostname, root.port);
+    const asks = `$c = curl_init("${ROOT}/oidc/.well-known/openid-configuration"); curl_setopt($c, CURLOPT_RETURNTRANSFER, true); curl_exec($c); echo curl_getinfo($c, CURLINFO_HTTP_CODE);`;
+    await until('Nextcloud reaching dev\'s root, whose .localhost name its curl always takes for its own pod', async () => {
+      const status = (await devKubectl(namespace, 'exec', pod, '-c', 'nextcloud', '--', 'php', '-r', asks)).trim();
+      return status === '200' ? true : waiting(`root answers it ${status}`);
+    }, either(rootDown, cloudFailed));
   };
   const cloudRefuses = async (watching: Watched, what: string): Promise<void> => {
     await until(what, async () => {
@@ -431,6 +445,7 @@ async function main(): Promise<void> {
 
     steps.dependent('cloud-deployed', `the owner deploys a Nextcloud of their own, set up with its own occ to take root's sign-in alone, and lands in it as its admin: ${CLOUD}`, async () => {
       ({ id: cloudId, at: cloudAt } = await deployedAt(CLOUD, 'nextcloud', cloudFailed));
+      await cloudReachesRoot();
       const owner = await inCloud(pages().owners);
       assert.equal(owner.email, devOwnerSignIn().email, `Nextcloud signed the owner in as ${owner.email}`);
       assert.ok(owner.groups.includes('admin'), `Nextcloud did not make its owner its admin: ${JSON.stringify(owner.groups)}`);
