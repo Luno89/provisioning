@@ -103,4 +103,20 @@ describe('what a page ran, written as V8 coverage the coupler maps back to the f
       'http://127.0.0.1:41234/assets/chat-77c1.js names no file of this checkout, and has no source map read here',
     ]);
   });
+
+  it('leaves out what an app the suite deployed served from its own address, even where its path is one of Koala\'s, and still names a script from any address the suite never named', () => {
+    const koalas = served('http://dev.localhost:5173/src/shell/RootLayout.tsx', 'RootLayout.tsx');
+    const page = pageCoverage([
+      koalas,
+      unmappedAt('http://photos-1.localhost:8000/_app/immutable/chunks/a.js'),
+      unmappedAt('http://photos-1.localhost:8000/src/shell/RootLayout.tsx'),
+      unmappedAt('http://photos-1.localhost:8001/_app/immutable/chunks/a.js'),
+      unmappedAt('http://music-1.localhost:8000/app.js'),
+    ], [], CHECKOUT, new Set(['http://photos-1.localhost:8000']));
+    expect(page.result.map((script) => script.url)).toEqual([koalas.url]);
+    expect(page.unmapped).toEqual([
+      'http://photos-1.localhost:8001/_app/immutable/chunks/a.js names no file of this checkout, and has no source map read here',
+      'http://music-1.localhost:8000/app.js names no file of this checkout, and has no source map read here',
+    ]);
+  });
 });

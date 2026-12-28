@@ -81,6 +81,7 @@ async function main(): Promise<void> {
   const booksFailed = failedOf(() => booksId);
   const cloudFailed = failedOf(() => cloudId);
   const musicFailed = failedOf(() => musicId);
+  const appAddresses = new Set<string>();
   const deployedAt = async (name: string, appType: string, failed: Ended): Promise<{ id: string; at: string }> => {
     const asked = await asOwner('/api/deployments', { method: 'POST', body: { name, clusterId: `machine-${machineId}`, appType, strategy: 'native' } });
     assert.ok(asked.status < 300, `${name} was not deployed: ${asked.status} ${asked.body}`);
@@ -94,6 +95,7 @@ async function main(): Promise<void> {
       const address = app?.publicExposureUrl ?? app?.localExposureUrl;
       return address && app?.signInStatus === 'applied' ? new URL(address).origin : waiting(`${name}: ${JSON.stringify(app ?? null)}`);
     }, failed);
+    appAddresses.add(at);
     console.log(`  ${name} runs at ${at}`);
     return { id, at };
   };
@@ -206,8 +208,8 @@ async function main(): Promise<void> {
   });
   try {
     browser = await chromium.launch();
-    owners = await watched(await browser.newContext());
-    theirs = await watched(await browser.newContext());
+    owners = await watched(await browser.newContext(), process.env, appAddresses);
+    theirs = await watched(await browser.newContext(), process.env, appAddresses);
 
     steps.dependent('app-deployed', `the owner deploys an Odoo of its own, outside any project, and it runs at an address with its sign-in through root applied: ${NAME}`, async () => {
       ({ id: appId, at: appAt } = await deployedAt(NAME, 'odoo', appFailed));
