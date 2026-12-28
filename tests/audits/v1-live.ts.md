@@ -203,3 +203,14 @@ While Hugging Face is down the page still shows that, and v1-live fails on it, a
 - `797ecfc61`: `ClusterContentsService` reads cluster `Job`s alongside pods, and `clusterWorkloads` (`laterRunsCame`) keeps an older failed run of a CronJob as finished history once a later run of that CronJob exists (`cluster-workloads.test.ts`, `ClusterContentsService.test.ts`).
 - `94f2a5219`: `v1-live` destroys any `v1-*` / `v1t-*` model servers an earlier run left on this machine before deploying (`earlier-runs-removed` via `tests/lib/v1-live-apps.ts`, tested in `v1-live-apps.test.ts`), and in `finally` destroys any leftover of its own and reports a destroy failure beside the run's own failure.
 - Audited `tests/v1-live.ts`: every `waitForResponse` is paired with or registered before its triggering click, every wait uses `until(...)` with explicit hopeless/ended checks, and cleanup destroys leftover apps and restores the default model. Verified live: `v1-live` passed end to end (including `logs-out`) at `2026-12-16 14:18`.
+
+# Audit: v1-live.ts (2026-12-18 17:44 to 2026-12-28 00:32 UTC)
+
+## What failed and why
+- 2026-12-18 17:44, 2026-12-20 06:39 and 09:43, 2026-12-28 00:32: the Koala was not fresh: `v1-live.ts_signs-in.md`.
+- 2026-12-18 17:56: nothing answered at dev's address (`ECONNREFUSED`), so the run ended before its first step. Why dev was down is not established.
+- 2026-12-20 09:23, stopped by SIGTERM: Koala's backend stopped answering while the first model was deploying. Why is not established.
+
+## Fix
+- 3809c844b, for the runs on a Koala that was not fresh.
+- Nothing for the other two: neither came back. Passed end to end 2026-12-28 03:17 UTC, both model servers included.
