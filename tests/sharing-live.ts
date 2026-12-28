@@ -5,7 +5,7 @@ import { devKoalaApi, devKoalaEnv, devKoalaPage, devMailpitApi, devOwner, devOwn
 import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
-import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { nothingWentWrong, pressed, reached, refusedBy, seen, sessionOver, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
@@ -301,11 +301,13 @@ async function main(): Promise<void> {
       assert.equal(asAdmin?.is_system, true, `signing in again after the owner gave them admin did not make them the app's admin: ${JSON.stringify(asAdmin)}`);
 
       const owners = pages().owners;
+      nothingWentWrong(watching, 'using the app as its admin');
       await roleGiven(got(appId, 'the app'), NAME, 'admin', 'user');
       await until('their session at the app ended', async () => {
         const asked = await page.request.get(`${at}/odoo`, { headers: { accept: 'application/json' }, maxRedirects: 0 });
         return asked.status() === 401 ? true : waiting(`the app still answers them ${asked.status()}`);
       }, either(settled(owners), appFailed));
+      await sessionOver(watching, 'their admin session in the app');
       const back = await inTheApp();
       assert.equal(back?.username, EMAIL, `the app signed them back in as ${JSON.stringify(back?.username)}`);
       assert.equal(back?.is_system, false, 'their open session in the app outlived the lowering: they are still its admin');
@@ -326,6 +328,7 @@ async function main(): Promise<void> {
         const asked = await theirPage.request.get(`${at}/odoo`, { headers: { accept: 'application/json' }, maxRedirects: 0 });
         return asked.status() === 401 ? true : waiting(`the app still answers them ${asked.status()}`);
       }, either(settled(pages().owners), appFailed));
+      await sessionOver(pages().theirs, 'their session in the app');
       const on = await theirPage.request.get(`${ROOT}/api/people/projects`);
       assert.deepEqual(await on.json(), { projects: [], apps: [] }, 'root still lists something shared with them');
       nothingWentWrong(pages().owners, 'removing them from the app');
@@ -357,11 +360,13 @@ async function main(): Promise<void> {
       await roleGiven(id, PHOTOS, 'user', 'admin');
       await watching.page.request.post(`${got(photosAt, 'Immich\'s address')}/api/auth/logout`);
       assert.equal((await inPhotos(watching)).isAdmin, true, 'signing in again after the owner gave them admin did not make them Immich\'s admin');
+      nothingWentWrong(watching, 'using the Immich as its admin');
       await roleGiven(id, PHOTOS, 'admin', 'user');
       await until('their Immich session ended', async () => {
         const status = await photosAnswers(watching);
         return status === 401 ? true : waiting(`Immich still answers them ${status}`);
       }, either(settled(pages().owners), photosFailed));
+      await sessionOver(watching, 'their admin session in Immich');
       assert.equal((await inPhotos(watching)).isAdmin, false, 'their open session in Immich outlived the lowering: they are still its admin');
       const infra = json<{ appLogouts?: { waiting: unknown[]; unread?: string } }>(await asOwner('/api/infrastructure'));
       assert.deepEqual(infra.appLogouts, { waiting: [] }, `the owner's Needs attention lists a logout Immich did not take: ${JSON.stringify(infra.appLogouts)}`);
@@ -376,6 +381,7 @@ async function main(): Promise<void> {
         const status = await photosAnswers(pages().theirs);
         return status === 401 ? true : waiting(`Immich still answers them ${status}`);
       }, either(settled(pages().owners), photosFailed));
+      await sessionOver(pages().theirs, 'their session in Immich');
       const people = await pages().owners.page.request.get(`${got(photosAt, 'Immich\'s address')}/api/admin/users`);
       assert.ok(((await people.json()) as Array<{ email: string }>).some((one) => one.email === EMAIL), 'Immich no longer holds their account, though they were only removed from the share');
       nothingWentWrong(pages().owners, 'removing them from the Immich');
@@ -417,6 +423,7 @@ async function main(): Promise<void> {
         const me = await theirPage.request.get(`${at}/api/me`, { headers: { authorization: `Bearer ${got(booksToken, 'their access token')}` } });
         return refreshed.status() === 401 && me.status() === 401 ? true : waiting(`Audiobookshelf answers their refresh ${refreshed.status()} and their access token ${me.status()}`);
       }, either(settled(owners), booksFailed));
+      await sessionOver(pages().theirs, 'their session in Audiobookshelf');
       nothingWentWrong(owners, 'removing them from Audiobookshelf');
       console.log(`  ${BOOKS} refuses their session`);
     });
@@ -445,8 +452,10 @@ async function main(): Promise<void> {
       await roleGiven(id, CLOUD, 'user', 'admin');
       await watching.page.context().clearCookies({ domain: new URL(got(cloudAt, 'Nextcloud\'s address')).hostname });
       assert.ok((await inCloud(watching)).groups.includes('admin'), 'signing in again after the owner gave them admin did not make them Nextcloud\'s admin');
+      nothingWentWrong(watching, 'using the Nextcloud as its admin');
       await roleGiven(id, CLOUD, 'admin', 'user');
       await cloudRefuses(watching, 'their Nextcloud session ended');
+      await sessionOver(watching, 'their admin session in Nextcloud');
       assert.ok(!(await inCloud(watching)).groups.includes('admin'), 'their open session in Nextcloud outlived the lowering: they are still its admin');
       const infra = json<{ appLogouts?: { waiting: unknown[]; unread?: string } }>(await asOwner('/api/infrastructure'));
       assert.deepEqual(infra.appLogouts, { waiting: [] }, `the owner's Needs attention lists a logout Nextcloud did not take: ${JSON.stringify(infra.appLogouts)}`);
@@ -458,6 +467,7 @@ async function main(): Promise<void> {
       await page.goto(`${devKoalaPage}/#/settings`);
       await pressed(pages().owners, `Remove ${EMAIL} from ${CLOUD}`, page.getByRole('button', { name: `Remove ${EMAIL} from ${CLOUD}` }), settled(pages().owners));
       await cloudRefuses(pages().theirs, 'Nextcloud refusing them');
+      await sessionOver(pages().theirs, 'their session in Nextcloud');
       const kept = await cloudAnswers(pages().owners, `/ocs/v2.php/cloud/users/${encodeURIComponent(got(theirCloudAccount, 'their Nextcloud account'))}?format=json`);
       assert.equal(kept.status(), 200, `Nextcloud no longer holds their account, though they were only removed from the share: ${kept.status()}`);
       nothingWentWrong(pages().owners, 'removing them from the Nextcloud');
@@ -488,11 +498,13 @@ async function main(): Promise<void> {
       await watching.page.context().clearCookies({ domain: new URL(got(musicAt, 'Navidrome\'s address')).hostname });
       const raised = await inMusic(watching);
       assert.equal(raised.role, 'admin', 'signing in again after the owner gave them admin did not make them Navidrome\'s admin');
+      nothingWentWrong(watching, 'using the Navidrome as its admin');
       await roleGiven(id, MUSIC, 'admin', 'user');
       await until('their admin session in Navidrome ended', async () => {
         const status = await musicAnswers(watching, raised);
         return status === 401 ? true : waiting(`Navidrome still answers it ${status}`);
       }, either(settled(pages().owners), musicFailed));
+      await sessionOver(watching, 'their admin session in Navidrome');
       const lowered = await inMusic(watching);
       assert.equal(lowered.role, 'regular', 'their open session in Navidrome outlived the lowering: they are still its admin');
       assert.equal(await musicAnswers(watching, lowered), 200, 'Navidrome did not know them once they came back');
@@ -509,6 +521,7 @@ async function main(): Promise<void> {
         const status = await musicAnswers(pages().theirs, session);
         return status === 401 ? true : waiting(`Navidrome still answers them ${status}`);
       }, either(settled(pages().owners), musicFailed));
+      await sessionOver(pages().theirs, 'their session in Navidrome');
       nothingWentWrong(pages().owners, 'removing them from the Navidrome');
     });
 

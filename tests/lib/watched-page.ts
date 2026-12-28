@@ -53,6 +53,15 @@ export function nothingWentWrong(watching: Watched, during: string): void {
   assert.deepEqual(watching.problems, [], `the page reported problems during ${during}`);
 }
 
+const REFUSED = [/^401 /, /Failed to fetch dynamically imported module/, /Unexpected response code: 401$/];
+
+export async function sessionOver(watching: Watched, what: string): Promise<void> {
+  await watching.page.goto('about:blank');
+  const others = watching.problems.filter((problem) => !REFUSED.some((refused) => refused.test(problem)));
+  assert.deepEqual(others, [], `the page reported more than being refused once ${what} ended`);
+  watching.problems.length = 0;
+}
+
 export async function refusedBy(watching: Watched): Promise<string | undefined> {
   const refusal = watching.page.getByRole('alert').first();
   if (!(await refusal.isVisible())) return undefined;
