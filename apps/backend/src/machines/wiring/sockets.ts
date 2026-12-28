@@ -3,20 +3,20 @@ import path from 'path';
 import type { Server as SocketServer } from 'socket.io';
 import {
   type PayloadBlobs, type Database, type Keyring, type SecretKey, type UserMetadata, servesTenants,
-  type RoleConfig, allowed, type Principal, type createAuth, signSocketsIn, principalOfSocket, collaboratingOn, type SignedInSockets, type SessionSockets, nodeStreams, type Followed, type Streams,
+  type RoleConfig, allowed, projectResource, type Principal, type createAuth, signSocketsIn, principalOfSocket, renewPrincipalOfSocket, type SignedInSockets, type SessionSockets, nodeStreams, type Followed, type Streams,
 } from '../../platform/index.js';
 import { localAgentStatus, registerDevice, unregisterDevice } from '../lib/local-agent-registry.js';
 import { MACHINE_CLIENT_TOKEN } from '@koala/engine-core/machine-join';
 import { machinePayloads, type GetAnswer, type MachineTemporal, type PutAnswer, type RingAnswer } from '../lib/machine-payloads.js';
 import type { MachineTelemetry, TelemetryAnswer } from '../lib/machine-telemetry.js';
-import { collaboratorsRoom, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { roomsOf } from '../../engine-host/temporal/stream-worker.js';
 import type { MachineService } from '../services/MachineService.js';
 import { MachineRunWatch, type RunLiveness } from '../services/MachineRunWatch.js';
 import { podLogTarget, PodLogTails, type ClusterService, type AppService } from '../../infrastructure/index.js';
 import type { MachineClusters } from '../services/MachineClusters.js';
 import { reportedCluster } from '../lib/machine-clusters.js';
 import { machineAdmission, type MachineAdmission, type MachineTokens } from './machine-admission.js';
-import { refusedForNow } from '@koala/engine-core/socket-again';
+import { refusedForNow, SESSION_CHANGED } from '@koala/engine-core/socket-again';
 
 const LOG_TAIL_LINES = 200;
 
@@ -43,7 +43,7 @@ export interface SocketsWiringDeps {
   payloadKey: Keyring;
   dataKey: SecretKey;
   auth: Pick<ReturnType<typeof createAuth>, 'sessionOf' | 'sessionHandle'>;
-  sessionSockets: Pick<SessionSockets, 'track' | 'forget'>;
+  sessionSockets: Pick<SessionSockets, 'track' | 'forget' | 'follow'>;
   machines: Pick<MachineService, 'seen' | 'recordAgents' | 'agentSettings' |'recordAgentBundle' | 'recordAgentUpdate' | 'currentBundle'>;
   machineTokens?: MachineTokens | undefined;
   machineClusters?: Pick<MachineClusters, 'reported' | 'offline'> | undefined;
@@ -153,8 +153,8 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     const run = (await db.releases.getPipelineRuns()).find((r) => r.id === id);
     if (run) {
       const project = (await db.projects.getProjects()).find((p) => p.id === run.projectId);
-      const owned = project !== undefined && allowed(principal, 'see', { kind: 'project', ownerId: project.ownerId });
-      if (owned && run.logFile) return { ...run, lastLogPath: run.logFile };
+      const seen = project !== undefined && allowed(principal, 'see-builds', projectResource(project));
+      if (seen && run.logFile) return { ...run, lastLogPath: run.logFile };
     }
     return undefined;
   }
@@ -162,15 +162,23 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
   io.on('connection', (socket) => {
     const data: unknown = socket.data;
     const user = signedInUser(data);
-    const principal = principalOfSocket(socket);
     const connectedUser = user?.id;
-    if (connectedUser) void socket.join(userRoom(connectedUser));
-    const onProjects = principal ? collaboratingOn(principal) : [];
-    for (const project of onProjects) void socket.join(projectRoom(project));
-    if (onProjects.length > 0 && deps.role.instance) void socket.join(collaboratorsRoom(deps.role.instance.ownerId));
+    const instanceOwner = deps.role.instance?.ownerId;
+    const first = principalOfSocket(socket);
+    let rooms = first ? roomsOf(first, instanceOwner) : [];
+    for (const room of rooms) void socket.join(room);
+    deps.sessionSockets.follow(socket.id, (renewed) => {
+      const now = roomsOf(renewed, instanceOwner);
+      for (const room of rooms) if (!now.includes(room)) void socket.leave(room);
+      for (const room of now) if (!rooms.includes(room)) void socket.join(room);
+      rooms = now;
+      renewPrincipalOfSocket(socket, renewed);
+      socket.emit(SESSION_CHANGED, {});
+    });
     const socketTails = new Map<string, Followed>();
 
     const joinRoom = async (id: unknown) => {
+      const principal = principalOfSocket(socket);
       const resource = await authorizeRoom(principal, id);
       if (typeof id !== 'string' || !resource) {
         socket.emit('room-denied', { id });
@@ -209,7 +217,7 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     };
 
     const joinKubeRoom = async (id: unknown) => {
-      if (typeof id !== 'string' || !(await authorizeRoom(principal, id))) {
+      if (typeof id !== 'string' || !(await authorizeRoom(principalOfSocket(socket), id))) {
         socket.emit('room-denied', { id });
         return;
       }
@@ -218,6 +226,7 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
 
     const tailPod = async (asked: PodAsked | undefined) => {
       const { resourceId, podName, namespace } = asked ?? {};
+      const principal = principalOfSocket(socket);
       if (!user || !principal) return;
       if (typeof resourceId !== 'string') {
         socket.emit('room-denied', { id: resourceId });

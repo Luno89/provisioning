@@ -2,12 +2,14 @@ import { useState } from 'react'
 import { ChevronDown, ChevronRight, ExternalLink, FileText, Loader2 } from 'lucide-react'
 import type { ClusterContents, Workload } from '../api/infrastructure'
 import { clusterDashboardUrl } from '../api/clusters'
-import { errorMessage } from '../../../api/client'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { formatHash, useCan } from '../../platform'
 import { ClusterHealth } from '../../monitoring'
 import { Section } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
 import { GpuPanel } from './GpuPanel'
+import { ClusterModels } from './ClusterModels'
 import { QuietButton, WorkloadBadge } from './Parts'
 import { GROUPS, aboutLink, bytes, useClusterContents, useInfrastructure } from '../shared'
 
@@ -156,8 +158,11 @@ export function ClusterPage({ clusterId }: { clusterId: string }) {
   const contents = useClusterContents(clusterId)
   const can = useCan()
   const cluster = ctx?.clusters.find((entry) => entry.id === clusterId)
-  const health = useInfrastructure().data?.monitoring.clusters.find((row) => row.id === clusterId)
-  const actions = cluster && health && !health.own && ctx ? (
+  const infrastructure = useInfrastructure()
+  const infrastructureUnread = unreadOf({ 'clusters and what runs': infrastructure })
+  const contentsUnread = unreadOf({ 'cluster contents': contents })
+  const health = infrastructure.data?.monitoring.clusters.find((row) => row.id === clusterId)
+  const actions = cluster && nothingRead(infrastructureUnread) ? <ReadFailed unread={infrastructureUnread} /> : cluster && health && !health.own && ctx ? (
     <>
       <QuietButton onClick={() => ctx.openDashboard('cluster', cluster.id)}><FileText size={11} /> Logs</QuietButton>
       <a href={formatHash('mesh')} className="text-[11px] text-blue-300 hover:underline">Goes when its machine is removed under My Machines</a>
@@ -166,12 +171,14 @@ export function ClusterPage({ clusterId }: { clusterId: string }) {
 
   return (
     <div className="space-y-6" data-testid="cluster-page">
+      {cluster && infrastructureUnread?.since && <ReadFailed unread={infrastructureUnread} />}
       <ClusterHealth clusterId={clusterId} standalone actions={actions} />
       {contents.isPending && <div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading what is on it…</div>}
-      {contents.isError && <p className="text-[12px] text-rose-300">{errorMessage(contents.error)}</p>}
+      {contentsUnread && <ReadFailed unread={contentsUnread} />}
       {contents.data && (
         <>
           <Workloads contents={contents.data} />
+          {cluster?.machineId && <ClusterModels machineId={cluster.machineId} />}
           <PlatformServices contents={contents.data} />
           <Nodes contents={contents.data} />
           {can('see-everything', contents.data) && <GpuPanel clusterId={clusterId} />}

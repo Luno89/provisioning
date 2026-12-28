@@ -1,6 +1,7 @@
 import { Readable } from 'node:stream';
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
+import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
 import { containing } from '../../platform/lib/test-matchers.js';
 import type { ProjectMetadata } from '../../platform/lib/types.js';
 import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
@@ -12,13 +13,13 @@ import type { FileShare } from '../lib/file-shares.js';
 import type { FileService } from '../services/FileService.js';
 import { filesRouter, FILE_TYPE_HEADER, shareRouter, type FilesRouterDeps } from './files.js';
 
-const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id } as ProjectMetadata;
+const project = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id, roles: [COLLABORATOR_ROLE] } as unknown as ProjectMetadata;
 const inProject = equalTo({ kind: 'project' as const, project });
 const mine = equalTo({ kind: 'person' as const });
 const inChat = equalTo({ kind: 'conversation' as const, conversationId: 'c1' });
 const inChannel = equalTo({ kind: 'conversation' as const, conversationId: 'channel-p1', projectId: 'p1' });
 
-const annsShop = { id: 'p-ann', name: 'Ann\'s shop', ownerId: 'ann' } as ProjectMetadata;
+const annsShop = { id: 'p-ann', name: 'Ann\'s shop', ownerId: 'ann', roles: [COLLABORATOR_ROLE] } as unknown as ProjectMetadata;
 const inAnnsShop = equalTo({ kind: 'project' as const, project: annsShop });
 
 async function setUp(user: HarnessUser = TEST_USER) {

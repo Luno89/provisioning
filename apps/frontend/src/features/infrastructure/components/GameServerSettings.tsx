@@ -2,6 +2,8 @@ import { useState, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, Search, RotateCcw, AlertTriangle, Loader2 } from 'lucide-react';
 import { getAppSchema, type AppSetting, type AppSettingsSchema } from '../api/app-schemas';
+import { nothingRead, unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
 interface Props {
   appType: string;
@@ -14,11 +16,13 @@ export default function GameServerSettings({ appType, value, onChange }: Props) 
   const [onlyModified, setOnlyModified] = useState(false);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({ Server: true });
 
-  const { data: schema, isLoading, error } = useQuery<AppSettingsSchema>({
+  const schemaRead = useQuery<AppSettingsSchema>({
     queryKey: ['app-schema', appType],
     queryFn: () => getAppSchema(appType),
     staleTime: Infinity,
   });
+  const { data: schema, isLoading } = schemaRead;
+  const unread = unreadOf({ [`settings schema for ${appType}`]: schemaRead });
 
   const isModified = (s: AppSetting) => value[s.env] !== undefined && value[s.env] !== s.default;
 
@@ -52,13 +56,8 @@ export default function GameServerSettings({ appType, value, onChange }: Props) 
       </div>
     );
   }
-  if (error || !schema) {
-    return (
-      <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/20 text-red-400 text-xs">
-        Couldn't load the settings schema for "{appType}".
-      </div>
-    );
-  }
+  if (nothingRead(unread)) return <ReadFailed unread={unread} />;
+  if (!schema) return null;
 
   const modifiedCount = schema.settings.filter(isModified).length;
   const sectionOpen = (cat: string) => (search.trim() || onlyModified ? true : !!expanded[cat]);
@@ -115,6 +114,7 @@ export default function GameServerSettings({ appType, value, onChange }: Props) 
 
   return (
     <div className="space-y-4">
+      {unread && <ReadFailed unread={unread} />}
       <div className="bg-amber-500/5 border border-amber-500/20 rounded-2xl p-4 flex items-start gap-3">
         <AlertTriangle className="text-amber-500 flex-shrink-0 mt-0.5" size={16} />
         <p className="text-[11px] text-slate-400 leading-relaxed">

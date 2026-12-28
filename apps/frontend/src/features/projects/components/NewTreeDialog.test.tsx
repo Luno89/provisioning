@@ -46,6 +46,20 @@ describe('NewTreeDialog — plain creation', () => {
     await waitFor(() => expect(onCreated).toHaveBeenCalledWith('tree-1'))
   });
 
+  it('says the Koala could not read the types rather than offering none, and offers them once it answers again', async () => {
+    vi.mocked(groveApi.listTreeTypes).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue(TYPES)
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <NewTreeDialog onClose={vi.fn()} onCreated={vi.fn()} />
+      </QueryClientProvider>,
+    )
+    const failure = await screen.findByRole('alert')
+    expect(failure).toHaveTextContent('Koala could not read its tree types: Request failed with status code 500')
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Freeform project')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  });
+
   it('disables Create until a type is picked', async () => {
     renderDialog()
     await screen.findByText('Freeform project')

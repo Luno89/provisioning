@@ -48,10 +48,6 @@ describe('ChatComposer — Modern floating capsule input', () => {
   });
 });
 
-/**
- * The pack menu, the tool-count button and the drawer button were three separate controls that
- * all reached the same editor, and the model <select> beside them was never passed any models.
- */
 describe('one control for who answers, one for what runs it', () => {
   it('reaches the persona editor from a single control carrying the pack and its tool count', () => {
     const onOpenPersonaDrawer = vi.fn();
@@ -107,6 +103,17 @@ describe('ChatComposer — attachments', () => {
     rerender(<ChatComposer {...base} onSend={onSend} onAttach={onAttach} attachments={[{ key: 'k1', name: 'brief.pdf', state: 'ready', share: 1 }]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     expect(onSend).toHaveBeenCalledWith('');
+  });
+
+  it('says why the attachments are held and sends nothing while they are', () => {
+    const onSend = vi.fn();
+    render(<ChatComposer {...base} onSend={onSend} onAttach={vi.fn()} attachmentsHeld="Loading the project these files are kept in" attachments={[{ key: 'k1', name: 'menu.txt', state: 'ready', share: 1 }]} />);
+    expect(screen.getByText('Loading the project these files are kept in')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeDisabled();
+    const box = screen.getByRole('textbox');
+    fireEvent.change(box, { target: { value: 'here is the menu' } });
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(onSend).not.toHaveBeenCalled();
   });
 
   it('says why an attachment did not go, and lets it be removed', () => {

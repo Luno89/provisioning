@@ -10,7 +10,7 @@ import { APT, DNF4, DNF5, heldPackageCache, packageCache, type PackageCache } fr
 
 const REPO = path.resolve(import.meta.dirname, '../..');
 const REPO_TYPESCRIPT = (JSON.parse(readFileSync(path.join(REPO, 'node_modules/typescript/package.json'), 'utf8')) as { version: string }).version;
-const SETUP_MADE_FOR =createHash('sha256').update(readFileSync(path.join(REPO, 'scripts/lib/system-setup.sh'))).digest('hex');
+const SETUP_MADE_FOR = createHash('sha256').update(readFileSync(path.join(REPO, 'scripts/lib/system-setup.sh'))).digest('hex');
 const FEDORA = 'fedora:44@sha256:15da97ed9aa94dd3d92c3925eb89520f6c80e07ea7ee24cba848d1f8b6912b3e';
 const ALMALINUX = 'almalinux:10@sha256:ccf217024b3d5e268cc208d1edb384a1edee6359370cf6ea1ecbc42254e57375';
 const UBUNTU = 'ubuntu:24.04@sha256:b70dd3c4c01054b2d52f59986b17a9b070612a0a8eee1bc8a8dde885bd120e18';
@@ -67,6 +67,7 @@ const setUp = (...checks: string[]) => [
 const VM_TOOLS_WANTED = 'vm_tools_wanted "$OS_FAMILY"';
 const EVERYTHING_HERE = [
   'curl_wanted "$OS_FAMILY"',
+  'programs_wanted "$OS_FAMILY"',
   'node_wanted',
   'docker_installed_wanted "$OS_FAMILY" "$OS_ID" "$OS_NUMBER" "$OS_CODENAME"',
   `docker_group_wanted ${PERSON}`,
@@ -123,6 +124,7 @@ describe.each([
         expect(await box.ranAsRoot()).toEqual([...vmOnly, ...rest]);
         expect(await box.asPerson('docker --version')).toMatch(/^Docker version 29\.9\.0,/);
         expect(await box.asPerson('/usr/local/bin/node -v && /usr/local/bin/npm -v >/dev/null && stat -c %U "$(readlink -f /usr/local/bin/node)"')).toMatch(/^v22\.23\.4\nroot\s*$/);
+        expect(await box.asPerson('for program in unzip lsof; do command -v "$program" >/dev/null && echo "$program is here" || echo "$program is missing"; done')).toBe('unzip is here\nlsof is here');
         expect((await box.asRoot(`id -nG ${PERSON}`)).split(/\s+/)).toContain('docker');
 
         progress.step('the dev tools, as the person, with no sudo: the language server on the repository\'s own TypeScript, and Claude Code asked for');

@@ -4,7 +4,8 @@ import type { Overview, Viewer } from '../../monitoring/index.js';
 import type { RunningItem } from '../lib/running.js';
 import type { WorkFailure } from '../lib/work-failures.js';
 import type { BrokenWorkload, ClusterContents, UnreadCluster } from './ClusterContentsService.js';
-import { idsToClear, InfrastructureViewService, waitingOnPerson, type InfrastructureViewDeps } from './InfrastructureViewService.js';
+import { idsToClear, InfrastructureViewService, waitingOnPerson, withdrawnBindingsOf, type InfrastructureViewDeps } from './InfrastructureViewService.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import type { DependencyDown, DependencyStateRow, Principal } from '../../platform/index.js';
 import type { RunningView } from './RunningService.js';
 
@@ -26,9 +27,21 @@ function deps(over: { attention?: Overview['attention']; broken?: BrokenWorkload
   signals.open.mockResolvedValue([{ id: 's1' } as never]);
   const memory = mock<InfrastructureViewDeps['memory']>();
   memory.getKeepingState.mockResolvedValue(undefined);
-  const all: InfrastructureViewDeps = { monitoring, contents, running, failures, memory, ...(over.dependencies ? { dependencies: { own: () => over.dependencies!.own, workers: async () => { const workers = over.dependencies!.workers; if (workers instanceof Error) throw workers; return workers; } } } : {}), ...(over.signals ? { signals } : {}) };
-  return { all, monitoring, contents, running, failures, signals, memory };
+  const withdrawn = mock<InfrastructureViewDeps['withdrawn']>();
+  withdrawn.boundOf.mockResolvedValue([]);
+  const all: InfrastructureViewDeps = { monitoring, contents, running, failures, memory, withdrawn, ...(over.dependencies ? { dependencies: { own: () => over.dependencies!.own, workers: async () => { const workers = over.dependencies!.workers; if (workers instanceof Error) throw workers; return workers; } } } : {}), ...(over.signals ? { signals } : {}) };
+  return { all, monitoring, contents, running, failures, signals, memory, withdrawn };
 }
+
+describe('withdrawnBindingsOf', () => {
+  it('names, from the records, the person\'s own project bound to an app Koala no longer deploys, and nothing to someone else', async () => {
+    const db = memoryDatabase();
+    await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', createdAt: 't', needs: [{ service: 'files', as: 's3' }] } as never);
+    await db.infrastructure.saveDeployment({ id: 'd1', name: 'files', appType: 'minio', ownerId: 'ann', status: 'running', createdAt: 't' } as never);
+    expect(await withdrawnBindingsOf(db).boundOf('ann')).toEqual([expect.objectContaining({ projectId: 'p1', projectName: 'Shop', appId: 'd1', appName: 'files' })]);
+    expect(await withdrawnBindingsOf(db).boundOf('bob')).toEqual([]);
+  });
+});
 
 describe('waitingOnPerson', () => {
   it('keeps the work that asks a question or waits for a step', () => {
@@ -107,6 +120,28 @@ describe('InfrastructureViewService', () => {
     expect((await view.overview(viewer)).memoryKeepingDown).toEqual({ since: '2026-11-18T09:00:00.000Z', reason: 'Qdrant "vectors" is deployed but not answering: its pod is not ready' });
     expect((await view.overview({ id: 'person-2' } as Viewer)).memoryKeepingDown).toBeUndefined();
     expect(memory.getKeepingState).toHaveBeenCalledWith('person-2');
+  });
+
+  it('tells each person which of their projects are bound to a MinIO app Koala no longer deploys, and no one else', async () => {
+    const { all, withdrawn } = deps();
+    const shop = { projectId: 'p1', projectName: 'Shop', appId: 'd1', appName: 'files', reason: 'Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused' };
+    withdrawn.boundOf.mockImplementation(async (ownerId) => (ownerId === 'person-1' ? [shop] : []));
+    const view = new InfrastructureViewService(all);
+    expect((await view.overview(viewer)).boundToWithdrawn).toEqual([shop]);
+    expect((await view.overview({ id: 'person-2' } as Viewer)).boundToWithdrawn).toEqual([]);
+  });
+
+  it('tells the owner of this Koala which apps have not taken root\'s logout of someone, and why, to nobody else, and says so when root cannot be asked', async () => {
+    const { all } = deps();
+    const shop = { app: 'dep-shop', name: 'Shop sign-in', email: 'cy@example.com', why: 'removed-from-app' as const, since: '2026-12-20T09:00:00.000Z', attempts: 2, lastError: 'answered 502', lastTriedAt: '2026-12-20T09:02:00.000Z' };
+    let waiting: () => Promise<typeof shop[]> = async () => [shop];
+    const view = new InfrastructureViewService({ ...all, appLogouts: { logoutsWaiting: () => waiting() } });
+    const owner: Principal = { kind: 'person', id: 'owner', claims: [{ role: 'person' }, { role: 'operator' }, { role: 'instance-owner' }] };
+    const member: Principal = { kind: 'person', id: 'member', claims: [{ role: 'person' }] };
+    expect((await view.overview(owner)).appLogouts).toEqual({ waiting: [shop] });
+    expect((await view.overview(member)).appLogouts).toEqual({ waiting: [] });
+    waiting = async () => { throw new Error('root answered 503: it is restarting'); };
+    expect((await view.overview(owner)).appLogouts).toEqual({ waiting: [], unread: 'root answered 503: it is restarting' });
   });
 
   it('tells whoever runs this Koala that sandboxes\' egress proxy still holds grants from before, and since when, until it is synced', async () => {

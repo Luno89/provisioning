@@ -13,7 +13,8 @@ import { ODOO_PROJECT_APP } from '../releases/index.js';
 import type { Followed } from '../platform/index.js';
 import { CheckWorkloadActivity } from './CheckWorkloadActivity.js';
 import { DestroyAppActivity } from './DestroyAppActivity.js';
-import { ResizeDiskActivity } from './ResizeDiskActivity.js';
+import { records } from './testing/recorded-database.js';
+import { memoryDatabase } from '../platform/testing/memory-database.js';
 import { SyncConfigActivity } from './SyncConfigActivity.js';
 import { PushOpenWebUiSettingsActivity } from './PushOpenWebUiSettingsActivity.js';
 import { failureOf } from '@koala/engine-core/failures';
@@ -38,9 +39,12 @@ let access: MockProxy<ClusterAccess>;
 let infra: MockProxy<InfrastructureService>;
 let said: Array<{ reach: Reach; args: readonly string[] }>;
 
-const steps = () => ({ access, infra, gitea: gitea as unknown as GiteaService, infisical: mock<InfisicalService>(), database: { mongo: { uri: 'mongodb://unused', dbName: 'unused' }, dataKey: 'cluster-steps-test-key' }, machineMetricsUrl: { off: 'these tests deploy to no other machine' } });
+const steps = () => ({ access, infra, gitea: gitea as unknown as GiteaService, infisical: mock<InfisicalService>(), database: { mongo: { uri: 'mongodb://unused', dbName: 'unused' }, dataKey: 'cluster-steps-test-key' }, machineMetricsUrl: { off: 'these tests deploy to no other machine' }, edgeFrom: { off: 'these tests deploy to no other machine' } });
 
-beforeEach(() => {
+beforeEach(async () => {
+  records.db = memoryDatabase();
+  await records.db.infrastructure.saveDeploymentInfo({ id: 'shop', name: 'shop', clusterId: 'machine-dev1', ownerId: 'ann', strategy: 'native', appType: 'wordpress', status: 'running' });
+  await records.db.infrastructure.saveDeploymentInfo({ id: 'chat', name: 'chat', clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType: 'openwebui', status: 'running' });
   access = mock<ClusterAccess>();
   Object.defineProperty(access, 'here', { value: { root: false, koalaMachineId: 'koala' }, configurable: true });
   infra = mock<InfrastructureService>();
@@ -49,7 +53,7 @@ beforeEach(() => {
   access.kubectl.mockImplementation(async (target, args) => {
     said.push({ reach: target as Reach, args });
     if (args.includes('deployments,statefulsets,daemonsets,replicasets,jobs,pods,events')) return JSON.stringify({ items: [{ kind: 'Deployment', metadata: { name: 'open-webui', generation: 1 }, spec: { replicas: 0 }, status: { observedGeneration: 1 } }] });
-    return args.includes('services,endpointslices.discovery.k8s.io') ? JSON.stringify({ items: [] }) : '';
+    return args.includes('services,endpointslices.discovery.k8s.io') || args[1] === 'pvc' ? JSON.stringify({ items: [] }) : '';
   });
   access.helm.mockResolvedValue('');
   access.chartCluster.mockImplementation(() => ({ ...scriptedRollout([[{ items: [] }]]), helm: async () => '' }));
@@ -92,6 +96,15 @@ describe('checking a workload', () => {
     expect(read.health).toBe('healthy');
     expect(access.kubectl).toHaveBeenCalledWith(DESK, ['get', 'deployments,statefulsets,daemonsets,replicasets,jobs,pods,events', '-n', 'shop-1a2b3c', '-o', 'json']);
     expect(access.kubectl).toHaveBeenCalledWith(DESK, ['get', 'services,endpointslices.discovery.k8s.io', '-n', 'shop-1a2b3c', '-o', 'json']);
+  });
+
+  it('is healthy while a part it runs without waits for a GPU, saying which part and why, though that part\'s service has no endpoint', async () => {
+    const labels = { app: 'recognition', 'koala.app/runs-without': 'photo-recognition' };
+    const part = { kind: 'Deployment', metadata: { name: 'recognition', generation: 1, labels }, spec: { replicas: 1, template: { metadata: { labels } } }, status: { observedGeneration: 1, replicas: 1, updatedReplicas: 1 } };
+    const waiting = { kind: 'Pod', metadata: { name: 'recognition-a', labels }, status: { phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', message: '0/1 nodes are available: 1 Insufficient nvidia.com/gpu.' }] } };
+    const own = { ...service('recognition', { app: 'recognition' }), metadata: { name: 'recognition', labels } };
+    const read = await checked([shop, set('shop-2', '2'), pod('shop-2-a', 'shop-2', true), part, waiting], [service('shop', { app: 'shop' }), slice('shop', true), own]);
+    expect(read).toEqual({ health: 'healthy', reason: 'photo recognition is not running: recognition-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.' });
   });
 
   it('is still starting while a service of the app, rolled out, has no ready endpoint yet', async () => {
@@ -333,16 +346,16 @@ describe('removing an app', () => {
   });
 });
 
-describe('resizing an app\'s disk', () => {
+describe('resizing an app\'s disk, applied as a settings change is', () => {
   it('applies its stack again with the new sizes, through the kubeconfig of the cluster it was handed', async () => {
-    await ResizeDiskActivity({ name: 'shop', clusterId: 'machine-dev1', reach: KOALA, clusterName: 'koala', strategy: 'native', appType: 'wordpress', storage: { db: '20Gi' }, logFile: LOG, deploymentId: 'd1' }, steps());
+    await SyncConfigActivity({ name: 'shop', clusterId: 'machine-dev1', reach: KOALA, clusterName: 'koala', strategy: 'native', appType: 'wordpress', storage: { db: '20Gi' }, logFile: LOG, deploymentId: 'd1', deploymentRecordId: 'shop' }, steps());
     expect(access.kubeconfigOf).toHaveBeenCalledWith(KOALA);
-    expect(infra.deploy).toHaveBeenCalledWith('app-koala-d1', { logFile: LOG, env: expect.objectContaining({ KUBECONFIG: '/clusters/kubeconfig-koala', APP_TYPE: 'wordpress', APP_SERVICE_TYPE: 'NodePort' }) as unknown, signal: expect.any(AbortSignal) as unknown });
+    expect(infra.deploy).toHaveBeenCalledWith('app-koala-d1', { logFile: LOG, env: expect.objectContaining({ KUBECONFIG: '/clusters/kubeconfig-koala', APP_TYPE: 'wordpress', APP_SERVICE_TYPE: 'NodePort', STORAGE_DB: '20Gi' }) as unknown, signal: expect.any(AbortSignal) as unknown });
     expect(infra.deploy.mock.calls[0]![1]?.env).not.toHaveProperty('KUBECONFIG_CONTEXT');
   });
 
   it('is refused when it was handed no way to reach the cluster', async () => {
-    await expect(ResizeDiskActivity({ name: 'shop', clusterId: 'c', clusterName: 'c', strategy: 'native', appType: 'wordpress', storage: {}, logFile: LOG, deploymentId: 'd1' }, steps())).rejects.toThrow('handed no way to reach c');
+    await expect(SyncConfigActivity({ name: 'shop', clusterId: 'c', clusterName: 'c', strategy: 'native', appType: 'wordpress', storage: {}, logFile: LOG, deploymentId: 'd1', deploymentRecordId: 'shop' }, steps())).rejects.toThrow('handed no way to reach c');
     expect(infra.deploy).not.toHaveBeenCalled();
   });
 });
@@ -350,9 +363,24 @@ describe('resizing an app\'s disk', () => {
 describe('an app handed no stack id', () => {
   it('is neither resized nor synced, so no other app\'s state is applied over', async () => {
     const unnamed = { name: 'shop', clusterId: 'machine-dev1', reach: KOALA, clusterName: 'koala', strategy: 'native', appType: 'wordpress', logFile: LOG };
-    await expect(ResizeDiskActivity({ ...unnamed, storage: { db: '20Gi' } } as never, steps())).rejects.toThrow('handed no stack id');
+    await expect(SyncConfigActivity({ ...unnamed, storage: { db: '20Gi' } } as never, steps())).rejects.toThrow('handed no stack id');
     await expect(SyncConfigActivity(unnamed as never, steps())).rejects.toThrow('handed no stack id');
     expect(infra.deploy).not.toHaveBeenCalled();
+  });
+});
+
+describe('a Nextcloud deployed before Koala signed people in to it through root', () => {
+  it('is neither resized nor synced nor restarted, the reason final, so its files are never put through an upgrade Nextcloud refuses', async () => {
+    access.kubectl.mockImplementation(async (target, args) => {
+      said.push({ reach: target as Reach, args });
+      return JSON.stringify({ items: [{ spec: { template: { spec: { containers: [{ name: 'nextcloud', image: 'library/nextcloud:30.0-apache' }] } } } }] });
+    });
+    const old = { name: 'cloud', namespace: 'cloud-1a2b3c', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'nextcloud', logFile: LOG, deploymentId: 'd3' };
+    for (const asked of [SyncConfigActivity({ ...old, storage: { web: '20Gi' }, growing: { web: '20Gi' } }, steps()), SyncConfigActivity(old, steps())]) {
+      await expect(asked).rejects.toMatchObject({ nonRetryable: true, message: expect.stringContaining('Koala leaves it and its files as they are') as unknown });
+    }
+    expect(infra.deploy).not.toHaveBeenCalled();
+    expect(new Set(said.map((call) => call.args.join(' ')))).toEqual(new Set(['get deployments -n cloud-1a2b3c -o json']));
   });
 });
 
@@ -362,11 +390,11 @@ describe('syncing an app\'s settings', () => {
       said.push({ reach: target as Reach, args });
       return 'OK';
     });
-    const synced = await SyncConfigActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'openwebui', logFile: LOG, deploymentId: 'd2', webuiEnableWebSearch: true }, steps());
+    const synced = await SyncConfigActivity({ name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'openwebui', logFile: LOG, deploymentId: 'd2', deploymentRecordId: 'chat', webuiEnableWebSearch: true }, steps());
     expect(synced).toMatchObject({ status: 'synced', namespace: 'chat-1' });
     expect(infra.deploy.mock.calls[0]![1]?.env).toMatchObject({ KUBECONFIG: '/clusters/kubeconfig-machine', APP_SERVICE_TYPE: 'NodePort' });
     expect(said.every((call) => call.reach === DESK)).toBe(true);
-    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['rollout restart deployment']);
+    expect(said.map((call) => call.args.slice(0, 3).join(' '))).toEqual(['delete configmap -n', 'rollout restart deployment']);
   });
 });
 
@@ -416,18 +444,10 @@ describe('an app\'s stack, as the cluster worker serves its steps', () => {
     }));
   };
 
-  it('resizing applies the stack the app was deployed as, and stops applying it when the step is cancelled', async () => {
+  it('syncing settings or resizing a disk applies the stack the app was deployed as, and stops applying it when the step is cancelled', async () => {
     const activity = new MockActivityEnvironment();
     stopsWhenCancelled(activity);
-    await expect(activity.run(clusterActivities(steps(), mock<ClusterSetup>()).ResizeDiskActivity, { name: 'shop', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'wordpress', storage: { db: '20Gi' }, logFile: LOG, deploymentId: 'd1' })).rejects.toThrow();
-    expect(infra.deploy).toHaveBeenCalledWith('app-desk-d1', expect.anything());
-    expect(infra.deploy.mock.calls[0]![1]!.signal?.aborted).toBe(true);
-  });
-
-  it('syncing settings applies the stack the app was deployed as, and stops applying it when the step is cancelled', async () => {
-    const activity = new MockActivityEnvironment();
-    stopsWhenCancelled(activity);
-    await expect(activity.run(clusterActivities(steps(), mock<ClusterSetup>()).SyncConfigActivity, { name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'openwebui', logFile: LOG, deploymentId: 'd2' })).rejects.toThrow();
+    await expect(activity.run(clusterActivities(steps(), mock<ClusterSetup>()).SyncConfigActivity, { name: 'chat', namespace: 'chat-1', clusterId: 'machine-desk', reach: DESK, clusterName: 'desk', strategy: 'native', appType: 'openwebui', logFile: LOG, deploymentId: 'd2', deploymentRecordId: 'chat' })).rejects.toThrow();
     expect(infra.deploy).toHaveBeenCalledWith('app-desk-d2', expect.anything());
     expect(infra.deploy.mock.calls[0]![1]!.signal?.aborted).toBe(true);
   });

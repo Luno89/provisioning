@@ -1,6 +1,5 @@
-import type { SignInBundle } from '../infrastructure/index.js';
+import type { AppApi, Reach, ServiceHttp, SignInBundle, Target } from '../infrastructure/index.js';
 import type { AppSignIn } from '../instances/index.js';
-import type { Reach } from '../infrastructure/index.js';
 import { listAt, textAt } from '../platform/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
@@ -56,9 +55,11 @@ export async function EnsureAppSignInActivity(
   return { bundle: ensured.bundle };
 }
 
+export type AppHttpAt = (cluster: Target, namespace: string, api: AppApi) => Promise<ServiceHttp>;
+
 export async function ApplyAppSignInActivity(
   args: ApplyAppSignInArgs,
-  steps: Pick<ClusterSteps, 'access'>,
+  steps: Pick<ClusterSteps, 'access'> & { appHttp: AppHttpAt },
   signIn: AppSignInService,
 ): Promise<void> {
   if (!args.bundle || args.bundle.afterReady.length === 0) return;
@@ -69,11 +70,14 @@ export async function ApplyAppSignInActivity(
   const reach = handedReach(args);
   if (args.deploymentRecordId) await signIn.recordApplied(args.deploymentRecordId, { status: 'running' });
   try {
-    await signIn.applyAfterReady(args.bundle, async (container, command) => {
-      const raw = await steps.access.kubectl(reach, ['get', 'pods', '-n', args.namespace, '-o', 'json']);
-      const pod = runningPodForContainer(raw, container);
-      if (!pod) throw new Error(`no running pod with container "${container}" found in namespace "${args.namespace}"`);
-      await steps.access.kubectl(reach, ['exec', '-n', args.namespace, pod, '-c', container, '--', ...command]);
+    await signIn.applyAfterReady(args.deploymentRecordId, args.bundle, {
+      exec: async (container, command) => {
+        const raw = await steps.access.kubectl(reach, ['get', 'pods', '-n', args.namespace, '-o', 'json']);
+        const pod = runningPodForContainer(raw, container);
+        if (!pod) throw new Error(`no running pod with container "${container}" found in namespace "${args.namespace}"`);
+        await steps.access.kubectl(reach, ['exec', '-n', args.namespace, pod, '-c', container, '--', ...command]);
+      },
+      at: (api) => steps.appHttp(reach, args.namespace, api),
     });
     if (args.deploymentRecordId) await signIn.recordApplied(args.deploymentRecordId, { status: 'applied' });
   } catch (err) {

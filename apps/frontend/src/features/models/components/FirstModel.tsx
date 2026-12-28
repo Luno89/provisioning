@@ -8,6 +8,8 @@ import { firstModelChoices, firstModelStep } from '../lib/first-model'
 import { formatIntelligence, formatPrice } from '../lib/model-groups'
 import { useLocalAgentDevices } from '../../machines'
 import { machineRows, type MachineRow } from '../../machines'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const LATER_KEY = 'koala.firstModel.later'
 
@@ -70,17 +72,30 @@ export function FirstModel() {
     onSuccess: () => queryClient.invalidateQueries({ queryKey: defaultModelKeys.current() }),
   })
 
-  if (later || !models.data || !setting.data) return null
-  const rows = machineRows(devices.data ?? [])
+  const putOff = () => { chooseLater(); setLater(true) }
+  if (later || setting.data?.defaultModelId) return null
+  const unread = unreadOf({ models, 'default model': setting, machines: devices })
+  if (nothingRead(unread)) {
+    return (
+      <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-label="Give Koala a model">
+        <div className="w-full max-w-lg rounded-2xl border border-slate-700 bg-slate-900 p-6 space-y-4 text-slate-100">
+          <ReadFailed unread={unread} />
+          <button type="button" className="text-xs text-slate-500 hover:text-slate-300" onClick={putOff}>Later</button>
+        </div>
+      </div>
+    )
+  }
+  if (!models.data || !setting.data || !devices.data) return null
+  const rows = machineRows(devices.data)
   const step = firstModelStep(models.data, setting.data.defaultModelId, rows)
   if (step === 'none') return null
   const { yours, machines, free, paid } = firstModelChoices(models.data, rows)
-  const putOff = () => { chooseLater(); setLater(true) }
 
   return (
     <div className="fixed inset-0 z-[65] flex items-center justify-center bg-black/60 p-4" role="dialog" aria-label="Give Koala a model">
       <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-700 bg-slate-900 p-6 space-y-4 text-slate-100">
         <h2 className="text-lg font-bold">Give Koala a model to think with</h2>
+        {unread && <ReadFailed unread={unread} />}
         {step === 'connect' ? (
           <>
             <p className="text-sm text-slate-300">Koala needs a language model before it can do anything. There are three ways to give it one.</p>
@@ -89,7 +104,7 @@ export function FirstModel() {
               <a href={openRouterConnectUrl()} className={primary}>Connect OpenRouter</a>
             </Way>
             <Way title="A model on your own machine">
-              <p className="text-xs text-slate-400">Join your machine (a GPU helps) under My Machines with one command, then deploy TabbyAPI or vLLM there with a model. Nothing leaves your machine, and it shows here once it answers.</p>
+              <p className="text-xs text-slate-400">Join your machine (a GPU helps) under My Machines with one command, then run a model on it. Nothing leaves your machine, and it shows here once it answers.</p>
               <a href="#/mesh" className={quiet} onClick={putOff}>Add my machine</a>
             </Way>
             <Way title="A subscription you already have">

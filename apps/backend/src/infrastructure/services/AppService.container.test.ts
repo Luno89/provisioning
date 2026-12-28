@@ -34,6 +34,7 @@ describe('listing apps', () => {
     await db.infrastructure.saveCluster(machine('machine-resting', 'stopped'));
     const access = accessOver(db);
     await access.kubectl('machine-list', ['create', 'namespace', LISTED]);
+    await access.apply('machine-list', JSON.stringify({ apiVersion: 'v1', kind: 'PersistentVolumeClaim', metadata: { name: 'wordpress-db-pvc', namespace: LISTED }, spec: { accessModes: ['ReadWriteOnce'], resources: { requests: { storage: '3Gi' } } } }));
     const app = (id: string, clusterId: string, namespace: string, ownerId = 'bo'): DeploymentMetadata =>
       ({ id, name: id, namespace, clusterId, strategy: 'helm', appType: 'wordpress', ownerId, status: 'running', createdAt: 't' }) as DeploymentMetadata;
     await db.infrastructure.saveDeploymentInfo(app('here', 'machine-list', LISTED));
@@ -41,7 +42,12 @@ describe('listing apps', () => {
     await db.infrastructure.saveDeploymentInfo(app('resting', 'machine-resting', 'resting-7a8b9c'));
     await db.infrastructure.saveDeploymentInfo(app('theirs', 'machine-list', 'theirs-1a2b3c', 'someone-else'));
 
-    const listed = await new AppService(db, {} as never, { access } as never, {} as never).getAll('bo');
+    const apps = new AppService(db, {} as never, { access } as never, {} as never);
+    const listed = await apps.getAll('bo');
+
+    expect(listed.map((entry) => [entry.id, entry.held?.get('wordpress-db-pvc')?.size])).toEqual([['here', '3Gi'], ['gone', undefined], ['resting', undefined]]);
+    expect((await apps.disksOf(app('here', 'machine-list', LISTED))).get('wordpress-db-pvc')?.size).toBe('3Gi');
+    expect((await apps.disksOf(app('gone', 'machine-list', 'gone-4d5e6f'))).size).toBe(0);
 
     expect(Object.fromEntries(listed.map((entry) => [entry.id, entry.listing]))).toEqual({
       here: { checked: true, onCluster: true },

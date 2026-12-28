@@ -1,5 +1,6 @@
 import { withWorkFor } from '@koala/engine-core/work-for'
 import path from 'path';
+import { isDeepStrictEqual } from 'node:util';
 import { isCommitSha, type BuildPlan } from '../../releases/index.js'
 import {
   cancelIfRunning, getTemporalClient, closedWith, thrownFor, failureOf, followThrough, type ClosedAs, type Watching, type SecretKey, type Database, type DependencyWaits,
@@ -14,7 +15,6 @@ import { deployRequestFrom, missingNamespaceReason, namespacesByName, namespaceO
 import { healthFromProbe } from '../lib/service-health.js'
 import { FOLLOWED_DEPLOYMENT_STATUSES, FOLLOWED_RUN_STATUSES, followedAction, followedWhat, namesWorkflow, type FollowedAction, type FollowedRecord } from '../lib/followed-work.js'
 import { tellDeploymentChanged } from './deployment-told.js'
-import { fileURLToPath } from 'url';
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common'
 import { isGrpcServiceError, WorkflowNotFoundError, type Client, type WorkflowExecutionInfo } from '@temporalio/client'
 import type { temporal } from '@temporalio/proto'
@@ -22,9 +22,6 @@ import { ignore } from '@koala/engine-core/failures'
 import { at, isOff, listAt, textAt, type MemoryIndexReach, type Off } from '../../platform/index.js'
 import { DeployRequestProblem, deployRequestOf } from '../lib/deploy-request.js'
 import { AdoptPlanWorkflow } from '../../workflows/AdoptPlanWorkflow.js'
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
 import { DEFAULT_ENGINE_TASK_QUEUE, type GroveRunResult } from '../../engine-host/temporal/contracts.js'
 
 export type GroveRunStatus =
@@ -34,7 +31,7 @@ export type GroveRunStatus =
   | { state: 'failed'; startedAt: string; closedAt?: string; reason: string; turnId?: string | undefined }
 import { deploymentForProject, projectOfWork } from '../../projects/index.js'
 import { keepEveryOwner, type ConsolidationReport } from '../../memory/index.js'
-import { assessWorkload, reconciledStatus } from '@koala/provision'
+import { assessWorkload, partsWhy, reconciledStatus, withoutParts } from '@koala/provision'
 import type { Reach } from '../lib/cluster-places.js'
 import { isModelKind } from '../../models/index.js'
 import type { ToolCallParsers } from '../../models/index.js'
@@ -98,6 +95,8 @@ const ASKS_WAIT_ON: readonly DependencyId[] = ['temporal', 'mongo', 'cluster']
 
 type BuildStart = { started: string } | { waiting: AskWaiting } | { failed: string }
 
+const REFUSED_UNTOUCHED = new Set(['VolumeCannotChange', 'DiskWouldBeLost', 'NextcloudBeforeRoot', 'ResizeAskedOfEarlierKoala'])
+
 const EVENTS: Record<AppJobAction, string> = { 'app-deploy': 'app-deploy', 'app-resize': 'disk-resize', 'app-sync-config': 'config-sync', 'app-destroy': 'app-destroy' }
 
 export interface ResourceDeal extends WorkflowDeal {
@@ -146,32 +145,29 @@ async function updatePipelineRunStatus(
   }
 }
 
+type JobDecided = Pick<Partial<DeploymentMetadata>, 'asked' | 'healthReason' | 'serverStopped' | 'deployNotes' | 'resizeRefused' | 'storage'>
+
 async function updateDeploymentStatus(
   db: Database,
   deploymentId: string,
-  deployment: DeploymentMetadata,
+  decided: JobDecided,
   status: DeploymentMetadata['status'],
-  storage: Record<string, string> | undefined = undefined,
   failure: string | undefined = undefined,
 ): Promise<void> {
-  const deployments = await db.infrastructure.getDeployments();
-  const existing = deployments.find((d) => d.id === deploymentId);
-  await db.infrastructure.saveDeploymentInfo({
-    ...deployment,
-    id: deploymentId,
-    status,
-    ...(status === 'failed' && failure ? { failure } : {}),
-    ...(storage !== undefined ? { storage } : {}),
-    ...(existing?.temporalWorkflowId !== undefined ? { temporalWorkflowId: existing.temporalWorkflowId } : {}),
-    ...(existing?.lastLogPath !== undefined ? { lastLogPath: existing.lastLogPath } : {}),
-    ...(existing?.deploymentId !== undefined ? { deploymentId: existing.deploymentId } : {}),
-    ...(existing?.ownerId !== undefined ? { ownerId: existing.ownerId } : {}),
-  })
+  if (!(await db.infrastructure.getDeployments()).some((d) => d.id === deploymentId)) return
+  await db.infrastructure.saveDeploymentInfo({ ...decided, id: deploymentId, status, ...(status === 'failed' && failure ? { failure } : {}) })
   await db.infrastructure.patchDeploymentHealth(deploymentId, { startup: undefined })
   if (status === 'failed') return
   const saved = (await db.infrastructure.getDeployments()).find((d) => d.id === deploymentId)
   if (saved?.failure === undefined) return
   const { failure: _cleared, ...rest } = saved
+  await db.infrastructure.saveDeployment(rest)
+}
+
+async function forgetRefusedResize(db: Database, deploymentId: string): Promise<void> {
+  const saved = (await db.infrastructure.getDeployments()).find((d) => d.id === deploymentId)
+  if (saved?.resizeRefused === undefined) return
+  const { resizeRefused: _grown, ...rest } = saved
   await db.infrastructure.saveDeployment(rest)
 }
 
@@ -263,6 +259,7 @@ export class TemporalBridge {
 
   onBuilt?: (project: ProjectMetadata, run: PipelineRunMetadata) => Promise<boolean>
   onModelServed?: (ownerId: string) => void
+  onAppApplied?: (deploymentId: string) => void
   onRemoveAppModel?: (dep: DeploymentMetadata) => Promise<{ removed: true } | { removed: false; kept: string } | { removed: false; error: string } | undefined>
 
   ensureSecrets?: (project: ProjectMetadata) => Promise<{ waiting: string[] }>
@@ -322,13 +319,12 @@ export class TemporalBridge {
 
   private async appliedOutcome(
     wfId: string,
-    meta: DeploymentMetadata,
-  ): Promise<{ status: 'running' | 'unhealthy'; meta: DeploymentMetadata }> {
+  ): Promise<{ status: 'running' | 'unhealthy'; decided: JobDecided }> {
     const verdict = await this.resultOf<unknown>(wfId)
     const unhealthy = textAt(verdict, 'workload') === 'unhealthy'
     return {
       status: unhealthy ? 'unhealthy' : 'running',
-      meta: { ...meta, healthReason: unhealthy ? (textAt(verdict, 'workloadReason') ?? '') : '', serverStopped: unhealthy && at(verdict, 'serverStopped') === true, ...(Array.isArray(at(verdict, 'notes')) ? { deployNotes: listAt(verdict, 'notes').filter((line): line is string => typeof line === 'string') } : {}) },
+      decided: { healthReason: textAt(verdict, 'workloadReason') ?? '', serverStopped: unhealthy && at(verdict, 'serverStopped') === true, ...(Array.isArray(at(verdict, 'notes')) ? { deployNotes: listAt(verdict, 'notes').filter((line): line is string => typeof line === 'string') } : {}) },
     }
   }
 
@@ -371,14 +367,15 @@ export class TemporalBridge {
   ): Promise<void> {
     let closed: ClosedAs
     let why: string | undefined
+    let whyType: string | undefined
     try {
-      ({ as: closed, why } = await closedWith(this.client.workflow.getHandle(wfId), this.stopping.signal))
+      ({ as: closed, why, whyType } = await closedWith(this.client.workflow.getHandle(wfId), this.stopping.signal))
     } catch (err) {
       throw thrownFor(this.seams.dependencies, 'temporal', err)
     }
     if (closed === 'RUNNING') return this.followUntilClosed(wfId, action, resourceId, resourceName, meta)
     if (closed === 'NOT_FOUND') console.warn(`[TemporalBridge] ${action} ${wfId} of ${resourceId} is not in Temporal, so it is taken as failed`)
-    await this.settle(wfId, action, resourceId, resourceName, meta, closed === 'COMPLETED' || closed === 'TERMINATED' || closed === 'CANCELLED' ? closed : 'FAILED', why)
+    await this.settle(wfId, action, resourceId, resourceName, meta, closed === 'COMPLETED' || closed === 'TERMINATED' || closed === 'CANCELLED' ? closed : 'FAILED', why, whyType)
   }
 
   private async failedRecording(wfId: string, action: FollowedAction, resourceId: string, why: string): Promise<void> {
@@ -391,7 +388,7 @@ export class TemporalBridge {
     }
     const current = (await this.db.infrastructure.getDeployments()).find((dep) => dep.id === resourceId)
     if (!current || current.temporalWorkflowId !== wfId || !namesWorkflow(current, FOLLOWED_DEPLOYMENT_STATUSES)) return
-    await updateDeploymentStatus(this.db, resourceId, current, 'failed', current.storage, why)
+    await updateDeploymentStatus(this.db, resourceId, {}, 'failed', why)
     tellDeploymentChanged(this.io, current.ownerId)
   }
 
@@ -403,13 +400,13 @@ export class TemporalBridge {
     meta: DeploymentMetadata | undefined,
     name: 'COMPLETED' | 'FAILED' | 'TERMINATED' | 'CANCELLED',
     why?: string,
+    whyType?: string,
   ): Promise<void> {
     const failure = name === 'FAILED' ? (why ?? 'its workflow failed without saying why') : name === 'COMPLETED' ? undefined : `its workflow was ${name.toLowerCase()}`
     const deployment = (): DeploymentMetadata => {
       if (!meta) throw new Error(`${action} ${wfId} of ${resourceId} is followed without its deployment`)
       return meta
     }
-    const applied = async () => this.appliedOutcome(wfId, deployment())
     const ownerId = meta?.ownerId
     let pipelineImageTag: string | undefined
     if (name === 'COMPLETED' && action === 'pipeline-run') {
@@ -417,21 +414,31 @@ export class TemporalBridge {
     }
 
     if (action === 'app-deploy' || action === 'app-resize' || action === 'app-sync-config') {
-      if (name === 'COMPLETED') {
-        const done = await applied()
-        const storage = action === 'app-resize' ? { ...meta?.storage, ...meta?.followedFor?.newStorage } : meta?.storage
-        await updateDeploymentStatus(this.db, resourceId, done.meta, done.status, storage)
+      const statusBefore = meta?.followedFor?.statusBefore
+      const refused = name === 'FAILED' && why && whyType && REFUSED_UNTOUCHED.has(whyType) && statusBefore && statusBefore !== 'deploying' ? { why, statusBefore } : undefined
+      if (refused && action === 'app-resize') {
+        await updateDeploymentStatus(this.db, resourceId, { resizeRefused: { asked: meta?.followedFor?.newStorage ?? {}, why: refused.why, at: new Date().toISOString() } }, refused.statusBefore)
+        if (meta?.followedFor?.withSettings) await this.syncConfig(resourceId)
+      } else if (refused) {
+        await updateDeploymentStatus(this.db, resourceId, await this.appJobs.refusedUntouched(deployment(), action, refused.why), refused.statusBefore)
+      } else if (name === 'COMPLETED') {
+        const followed = deployment()
+        const done = await this.appliedOutcome(wfId)
+        const grown = action === 'app-resize' ? { storage: { ...followed.storage, ...followed.followedFor?.newStorage } } : {}
+        await updateDeploymentStatus(this.db, resourceId, { ...done.decided, ...grown }, done.status)
+        if (action === 'app-resize') await forgetRefusedResize(this.db, resourceId)
+        this.onAppApplied?.(resourceId)
         if (action === 'app-deploy' && done.status === 'running') {
-          await maybeSetDefaultModel(this.db, resourceId, done.meta.ownerId, done.meta.appType)
-          if (done.meta.ownerId && isModelKind(done.meta.appType)) this.onModelServed?.(done.meta.ownerId)
+          await maybeSetDefaultModel(this.db, resourceId, followed.ownerId, followed.appType)
+          if (followed.ownerId && isModelKind(followed.appType)) this.onModelServed?.(followed.ownerId)
         }
       } else {
-        await updateDeploymentStatus(this.db, resourceId, deployment(), 'failed', meta?.storage, failure)
+        await updateDeploymentStatus(this.db, resourceId, {}, 'failed', failure)
       }
       tellDeploymentChanged(this.io, ownerId)
     } else if (action === 'app-destroy') {
       if (name === 'FAILED') {
-        await updateDeploymentStatus(this.db, resourceId, deployment(), 'failed', meta?.storage, failure)
+        await updateDeploymentStatus(this.db, resourceId, {}, 'failed', failure)
       } else if (name === 'TERMINATED' || name === 'CANCELLED' || name === 'COMPLETED') {
         await this.db.infrastructure.deleteDeployment(resourceId)
         await this.db.accounts.forgetDefaultModels([resourceId])
@@ -554,7 +561,9 @@ export class TemporalBridge {
           continue
         }
         const raw = await access.kubectl(reach, ['get', 'pods', '-n', namespaceOf(dep), '-o', 'json'])
-        const { health, reason } = assessWorkload(JSON.parse(raw) as unknown)
+        const pods = JSON.parse(raw) as unknown
+        const { health, reason } = assessWorkload(withoutParts(pods))
+        const partReason = health === 'healthy' ? partsWhy(pods) : ''
 
         let serviceReason = ''
         if (health === 'healthy' && looksLikeMcp(dep) && dep.ownerId) {
@@ -570,7 +579,9 @@ export class TemporalBridge {
         const next = reconciledStatus(dep.status, effective)
         if (next) {
           console.warn(`[Reconcile] ${dep.name} is ${dep.status} but the workload is ${effective}${(serviceReason || reason) ? ` (${serviceReason || reason})` : ''} — marking ${next}`)
-          await tell(dep, { status: next, healthReason: serviceReason || reason })
+          await tell(dep, { status: next, healthReason: serviceReason || reason || partReason })
+        } else if (dep.status === 'running' && effective === 'healthy' && partReason !== (dep.healthReason ?? '')) {
+          await tell(dep, { healthReason: partReason })
         }
       } catch (err) {
         console.warn(`[Reconcile] ${dep.name} is not checked this pass: ${(err as Error).message}`)
@@ -678,7 +689,7 @@ export class TemporalBridge {
     for (const dependency of ASKS_WAIT_ON) states.whenAnswering(dependency, () => this.startAsked().catch((err: Error) => console.warn(`[TemporalBridge] ${err.message}`)))
   }
 
-  private async appJob(deploymentId: string, action: AppJobAction, given: { newStorage?: Record<string, string>; removeModel?: boolean } = {}): Promise<WorkflowDeal> {
+  private async appJob(deploymentId: string, action: AppJobAction, given: { newStorage?: Record<string, string>; withSettings?: boolean; removeModel?: boolean } = {}): Promise<WorkflowDeal> {
     const dep = (await this.db.infrastructure.getDeployments()).find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!dep) throw new Error(`DeploymentMetadata not found (${action})`)
     const { workflowId, waiting } = startedDeployOf(await this.appJobs.ask(dep, action, given))
@@ -718,7 +729,7 @@ export class TemporalBridge {
   }
 
   async resizeDisk(deploymentId: string, storage: Record<string, string>): Promise<WorkflowDeal> {
-    return this.appJob(deploymentId, 'app-resize', { newStorage: storage })
+    return this.updateConfigAndSync(deploymentId, { storage })
   }
 
   async syncConfig(deploymentId: string): Promise<WorkflowDeal> {
@@ -729,19 +740,21 @@ export class TemporalBridge {
     const deployments = await this.db.infrastructure.getDeployments()
     const dep = deployments.find((d: DeploymentMetadata) => d.id === deploymentId)
     if (!dep) throw new Error('DeploymentMetadata not found (updateConfigAndSync)')
+    const { storage: newStorage, ...settings } = patch
+    const resizing = newStorage !== undefined && Object.keys(newStorage).length > 0
     const underway = jobUnderway(dep)
-    if (underway && dep.asked?.action !== 'app-sync-config') throw new AppBusy(dep.name, underway)
+    if (underway && (resizing || dep.asked?.action !== 'app-sync-config')) throw new AppBusy(dep.name, underway)
 
-    const merged: DeploymentMetadata = { ...dep, ...patch }
+    const merged: DeploymentMetadata = { ...dep, ...settings }
     for (const field of DEEP_MERGE_FIELDS) {
-      const incoming = patch[field]
+      const incoming = settings[field]
       if (incoming) {
         merged[field] = { ...(dep[field] ?? {}), ...incoming }
       }
     }
     await this.db.infrastructure.saveDeploymentInfo(merged)
 
-    return this.syncConfig(deploymentId)
+    return resizing ? this.appJob(deploymentId, 'app-resize', { newStorage, withSettings: !isDeepStrictEqual(merged, dep) }) : this.syncConfig(deploymentId)
   }
 
   private reachable(): Client {

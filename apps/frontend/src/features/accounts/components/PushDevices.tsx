@@ -1,5 +1,7 @@
 import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { quietButton, thisDeviceSupport, useForgetPushDevice, useNotifyThisDevice, usePushDevices, useSendTestPush, useThisDeviceEndpoint } from '../shared'
 
 const SUPPORT_SAID = {
@@ -14,7 +16,16 @@ export function PushDevices() {
   const notify = useNotifyThisDevice()
   const forget = useForgetPushDevice()
   const test = useSendTestPush()
+  const unread = unreadOf({ 'devices it notifies': push, 'push subscription on this device': thisEndpoint })
   const view = push.data
+  if (nothingRead(unread)) {
+    return (
+      <div className="mt-4 space-y-2">
+        <p className="text-xs font-semibold text-slate-200">Notify my devices</p>
+        <ReadFailed unread={unread} />
+      </div>
+    )
+  }
   if (!view) return null
   const support = thisDeviceSupport()
   const thisDevice = view.devices.find((device) => device.endpoint === thisEndpoint.data)
@@ -22,6 +33,7 @@ export function PushDevices() {
   return (
     <div className="mt-4 space-y-2" data-testid="push-devices">
       <p className="text-xs font-semibold text-slate-200">Notify my devices</p>
+      {unread && <ReadFailed unread={unread} />}
       <p className="text-xs text-slate-400">
         Alerts, a run waiting for you to allow something, a release waiting for Cut over, and Koala's root not answering
         arrive on the devices you switch on here, even with Koala closed.

@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useShellStore, type ViewName } from '../features/platform/stores/shell';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { Box, Server } from 'lucide-react';
 import Sidebar from './Sidebar';
@@ -17,9 +17,10 @@ vi.mock('../features/engine/api/chat-pack.js', async (importOriginal) => ({
 vi.mock('../features/projects/api/grove.js', async (importOriginal) => ({
   ...(await importOriginal<typeof groveApi>()),
   listTrees: vi.fn().mockResolvedValue([]),
+  listLeaves: vi.fn().mockResolvedValue([]),
 }));
 
-const { fetchedRunning } = vi.hoisted(() => ({ fetchedRunning: vi.fn() }));
+const { fetchedRunning } = vi.hoisted(() => ({ fetchedRunning: vi.fn(async () => ({ items: [], bench: { paused: false }, keeper: { paused: false, held: 0 } })) }));
 
 vi.mock('../features/infrastructure/api/running', async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -70,6 +71,50 @@ const setup = (init: {
     projectsOpen: () => useShellStore.getState().projectsOpen,
   };
 };
+
+describe('the sidebar when the Koala cannot read what it lists', () => {
+  const failure = () => new Error('Request failed with status code 500');
+  const saysAndRetries = async (what: string) => {
+    const notice = (await screen.findAllByRole('alert')).find((one) => one.textContent?.includes(`Koala could not read its ${what}: Request failed with status code 500`));
+    expect(notice, `no notice says the ${what} could not be read`).toBeDefined();
+    fireEvent.click(within(notice!).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryAllByRole('alert').filter((one) => one.textContent?.includes(`its ${what}:`))).toHaveLength(0));
+  };
+
+  it('says it could not read the recent chats rather than listing none', async () => {
+    vi.mocked(chatPackApi.listChatConversations).mockRejectedValueOnce(failure()).mockResolvedValue([]);
+    setup();
+    await saysAndRetries('recent chats');
+  });
+
+  it('says it could not read the projects rather than listing none', async () => {
+    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([]);
+    vi.mocked(groveApi.listTrees).mockRejectedValueOnce(failure()).mockResolvedValue([]);
+    setup();
+    await saysAndRetries('projects');
+  });
+
+  it('says it could not read the stories a recent chat is on rather than sending it to a bare chat', async () => {
+    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([{ id: 'c1', title: 'On a story', kind: 'item', treeId: 't1', leafId: 'l1' } as never]);
+    vi.mocked(groveApi.listLeaves).mockRejectedValueOnce(failure()).mockResolvedValue([]);
+    setup();
+    await saysAndRetries('stories');
+  });
+
+  it('says it could not read where the projects its person is on are rather than leaving the link out', async () => {
+    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([]);
+    vi.mocked(platformApi.projectsOnPlace).mockRejectedValueOnce(failure()).mockResolvedValue(null);
+    setup();
+    await saysAndRetries('place of the projects you are on');
+  });
+
+  it('says it could not read its running work rather than showing as if nothing runs', async () => {
+    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([]);
+    fetchedRunning.mockRejectedValueOnce(failure());
+    setup();
+    await saysAndRetries('running work');
+  });
+});
 
 describe('the projects its person is on elsewhere', () => {
   it('links to root\'s list of the projects they are on, when this Koala signs in through root', async () => {

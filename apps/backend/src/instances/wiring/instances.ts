@@ -7,8 +7,10 @@ import {
   MailReputation, isOff, type BackendSettings, type Off, type DependencyStates,
 } from '../../platform/index.js';
 import type { InstanceRecord } from '../lib/instances.js';
-import type { BrowserSessions, Mounts, StopsNaming, Watching } from '../../platform/index.js';
+import type { BrowserSessions, Mounts, PersonThroughRoot, StopsNaming, Watching } from '../../platform/index.js';
 import type { IdentityService } from '../services/IdentityService.js';
+import type { RunGrantService } from '../../engine/index.js';
+import type { HeldOnProject } from '../../projects/index.js';
 import { InstanceService, type SetupInstalls } from '../services/InstanceService.js';
 import { InstanceReach } from '../services/InstanceReach.js';
 import { InstanceRoutes, socketCaddy } from '../services/InstanceRoutes.js';
@@ -20,11 +22,49 @@ import { DependencyWatch } from '../services/DependencyWatch.js';
 import { DEPENDENCY_WATCH_ID } from '../lib/dependency-findings.js';
 import { WithdrawalNotices } from '../services/WithdrawalNotices.js';
 import { InstanceMailLimit } from '../services/InstanceMailLimit.js';
-import { InstancePresence } from '../services/InstancePresence.js';
+import { InstancePresence, type InstancePresenceDeps } from '../services/InstancePresence.js';
 import { InstanceWatchSetting } from '../services/InstanceWatchSetting.js';
 import { RootPresence } from '../services/RootPresence.js';
 import { instanceWatchRouter } from '../routes/instance-watch.js';
-import { hearAlso, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOKEN, presenceAuth } from '../lib/instance-watch.js';
+import { hearAlso, peopleNamed, PRESENCE_NAMESPACE, PRESENCE_RENEW, PRESENCE_TOKEN, presenceAuth, PROJECT_PEOPLE_CHANGED, type Heard } from '../lib/instance-watch.js';
+
+export type TellInstance = (instanceId: string, event: string, said?: unknown) => void;
+
+export function heldOnProjectThrough(renewed: Heard, grants: Pick<RunGrantService, 'revokeGrantsOf'>): HeldOnProject {
+  return {
+    narrowed: async (projectId, people) => {
+      for (const personId of people) await grants.revokeGrantsOf({ personId, because: 'role-narrowed', projectId });
+    },
+    changed: (people) => { renewed({ people }); },
+  };
+}
+
+export function hearPeopleChanged(side: Pick<InstanceSide, 'hear'>, io: SocketLike, ownerId: string, renewed: Heard): void {
+  side.hear(PROJECT_PEOPLE_CHANGED, () => notifyPeopleChanged(io)(ownerId));
+  side.hear(PROJECT_PEOPLE_CHANGED, renewed);
+}
+
+export function renewedWhenRootSays(sessions: Pick<BrowserSessions, 'renewOf'>, root: Pick<PersonThroughRoot, 'renew'>, dependency: Pick<DependencyStates, 'refused' | 'failed' | 'whenAnswering'>): Heard {
+  const owed = new Set<string>();
+  const renew = (person: string): void => {
+    owed.delete(person);
+    sessions.renewOf(person, root).then(({ kept }) => { if (kept.length) owed.add(person); }, (err: unknown) => {
+      owed.add(person);
+      if (dependency.failed('mongo', err) === err) throw err;
+    });
+  };
+  const renewOwed = (): void => { for (const person of [...owed]) renew(person); };
+  dependency.whenAnswering('root', renewOwed);
+  dependency.whenAnswering('mongo', renewOwed);
+  return (said) => {
+    const people = peopleNamed(said);
+    if (!people) {
+      dependency.refused('root', `it said whose access here changed in a form this Koala cannot read (${JSON.stringify(said)}), so each of them keeps the access they had until their next renewal`);
+      return;
+    }
+    for (const person of people) renew(person);
+  };
+}
 import type { EdgeSettings } from '../lib/edge-settings.js';
 import type { ClusterAccess, InstanceEdge } from '../../infrastructure/index.js';
 import { identityRouter } from '../routes/identity.js';
@@ -39,10 +79,11 @@ import { instanceAddressesRouter } from '../routes/instance-addresses.js';
 import { instanceUpdatesRouter } from '../routes/instance-updates.js';
 import type { Routes } from '../../machines/index.js';
 import { DependencyWatchWorkflow } from '../../workflows/DependencyWatchWorkflow.js';
-import { QUEUES, principalOf } from '../../platform/index.js';
-import { peopleChangedAtRoot, userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { QUEUES } from '../../platform/index.js';
+import { notifyPeopleChanged, peopleChangedAtRoot, userRoom, type SocketLike } from '../../engine-host/temporal/stream-worker.js';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
-import { peopleRouter, ProjectPeople, type PeopleChange } from '../../accounts/index.js';
+import type { PeopleChange } from '../../platform/index.js';
+import { peopleRouter, People } from '../../accounts/index.js';
 
 
 export function edgeOf(edge: EdgeSettings | Off, addresses: () => InstanceAddresses | undefined): InstanceEdge | undefined {
@@ -63,7 +104,7 @@ export class InstanceSide {
   readonly edge: InstanceEdge | undefined;
   private addresses: InstanceAddresses | undefined;
   private rootPresence: RootPresence | undefined;
-  private readonly heard: Record<string, () => void> = {};
+  private readonly heard: Record<string, Heard> = {};
 
   constructor(private readonly role: RoleConfig, private readonly place: InstanceSidePlace, private readonly rootToken: (() => Promise<string>) | undefined) {
     this.edge = role.instance ? edgeOf(place.edge, () => this.addresses) : undefined;
@@ -82,7 +123,7 @@ export class InstanceSide {
     return this.addresses;
   }
 
-  hear(event: string, handler: () => void): void {
+  hear(event: string, handler: Heard): void {
     hearAlso(this.heard, event, handler);
   }
 
@@ -113,7 +154,7 @@ export interface InstancesWiringDeps {
   db: Database;
   mail: MailService;
   identity: IdentityService;
-  auth: Pick<ReturnType<typeof createAuth>, 'requireOperator' | 'userOf' | 'sessionHandle' | 'sessionOf' | 'endSession' | 'clearSession'>;
+  auth: Pick<ReturnType<typeof createAuth>, 'requireOperator' | 'principalFor' | 'userOf' | 'sessionHandle' | 'sessionOf' | 'endSession' | 'clearSession'>;
   confirmations: NonNullable<RootClientRouterDeps['confirmations']>;
   sessionKey: SecretKey;
   publicUrl: string;
@@ -135,9 +176,17 @@ export interface InstancesWiringDeps {
 
 export interface InstancesWiring {
   instanceService: InstanceService | undefined;
-  tellInstance?: ((instanceId: string, event: string) => void) | undefined;
+  tellInstance?: TellInstance | undefined;
   peopleChanged?: ((change: PeopleChange) => void) | undefined;
 }
+
+export const presenceAtRoot = (io: SocketLike, store: InstancePresenceDeps['store'], mail: { toOwner: InstancePresenceDeps['tellOwner'] }, afterMs: number): InstancePresence =>
+  new InstancePresence({
+    store,
+    tellOwner: (ownerId, message) => mail.toOwner(ownerId, message),
+    reachChanged: (instance) => { io.to(userRoom(instance.ownerId)).emit(KOALA_INSTALL_CHANGED, {}); },
+    afterMs,
+  });
 
 export async function wireInstances(deps: InstancesWiringDeps): Promise<InstancesWiring> {
   const { role, settings, app, tenant, db, identity, publicUrl } = deps;
@@ -233,12 +282,12 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     refused: 'Starting the daily check of dependencies',
     stopsNaming: deps.stopsNaming,
   });
-  let presenceOf: ((instanceId: string) => boolean) | undefined;
+  const presence = presenceAtRoot(deps.io, db.instances, deps.mail, settings.tests.unreachableAfterMs);
   let tellInstance: InstancesWiring['tellInstance'];
   const provider = deps.provider;
   if (!provider) throw new Error('root holds the instances, and it has no OpenID provider to register them and check their tokens with');
   const instanceService = new InstanceService(db, {
-    connected: (instanceId) => presenceOf?.(instanceId) ?? false,
+    connected: presence.connected.bind(presence),
     serviceChanged: deps.instanceArrived,
     rootUrl: publicUrl,
     rootPublicKeys: () => identity.publicKeys().map((key) => key.publicKey),
@@ -257,32 +306,16 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     tell: (instanceId, event) => tellInstance?.(instanceId, event),
   }, undefined, instanceRoutes?.changed.bind(instanceRoutes));
   instanceRoutes?.start();
-  if (role.role === 'root') {
-    const presence = new InstancePresence({
-      store: db.instances,
-      tellOwner: (ownerId, message) => deps.mail.toOwner(ownerId, message),
-      reachChanged: (instance) => { deps.io.to(userRoom(instance.ownerId)).emit(KOALA_INSTALL_CHANGED, {}); },
-      afterMs: settings.tests.unreachableAfterMs,
-    });
-    presenceOf = (instanceId) => presence.connected(instanceId);
-    tellInstance = wireInstancePresence(deps.io, presence, {
-      caller: (instanceId, token) => instanceService.presenceCaller(instanceId, token),
-      removals: (on) => db.instances.watchInstanceRemovals(on),
-      arrived: deps.instanceArrived,
-    });
-    presence.start().catch((err: Error) => console.warn(`[instance-presence] ${err.message}`));
-  }
-
-  const peopleChanged = peopleChangedAtRoot(deps.io, (instanceId, event) => tellInstance?.(instanceId, event));
-  const people = new ProjectPeople({
-    store: db.accounts,
-    principalFor: (user) => principalOf(user, claimSettingsFrom(role)),
-    mail: deps.mail,
-    removed: (member, at) => provider.removedFromProject(member, at),
-    changed: peopleChanged,
-    rootUrl: publicUrl,
+  tellInstance = wireInstancePresence(deps.io, presence, {
+    caller: (instanceId, token) => instanceService.presenceCaller(instanceId, token),
+    removals: (on) => db.instances.watchInstanceRemovals(on),
+    arrived: deps.instanceArrived,
   });
-  app.use('/api/people', peopleRouter({ people, standingOf: (instanceId) => identity.standingOf(instanceId) }));
+  presence.start().catch((err: Error) => console.warn(`[instance-presence] ${err.message}`));
+
+  const peopleChanged = peopleChangedAtRoot(deps.io, tellInstance);
+  const people = new People({ store: db.accounts, principalFor: deps.auth.principalFor, mail: deps.mail, provider, changed: peopleChanged, rootUrl: publicUrl });
+  app.use('/api/people', peopleRouter({ people, standingOf: identity.standingOf.bind(identity) }));
 
   const mailReputation = isOff(root.mailReputation) ? undefined : new MailReputation(root.mailReputation);
   if (mailReputation && role.role === 'root') void mailReputation.check().catch((err: Error) => console.warn(`[mail] the check of root's mail could not finish: ${err.message}`));
@@ -307,14 +340,14 @@ export interface InstancePresenceWiring {
 interface Admitted {
   instance: InstanceRecord;
   until: number;
-  owed: string[];
+  owed: Array<{ event: string; said: unknown }>;
 }
 
 export function wireInstancePresence(
   io: Pick<SocketServer, 'of'>,
   presence: Pick<InstancePresence, 'arrived' | 'left'>,
   wiring: InstancePresenceWiring,
-): (instanceId: string, event: string) => void {
+): TellInstance {
   const { caller } = wiring;
   const now = wiring.now ?? (() => Date.now());
   const namespace = io.of(PRESENCE_NAMESPACE);
@@ -350,7 +383,7 @@ export function wireInstancePresence(
           return;
         }
         held.until = found.until;
-        for (const event of held.owed.splice(0)) socket.emit(event);
+        for (const { event, said } of held.owed.splice(0)) socket.emit(event, said);
       }, (err: Error) => {
         console.warn(`[instance-presence] ${instance.id}'s fresh token could not be checked: ${err.message}; it connects again by itself`);
         socket.disconnect(true);
@@ -362,16 +395,16 @@ export function wireInstancePresence(
     socket.on('disconnect', () => { void presence.left(instance.id, socket.id); });
   });
   wiring.removals((instanceId) => { namespace.in(instanceRoom(instanceId)).disconnectSockets(true); });
-  return (instanceId, event) => {
+  return (instanceId, event, said) => {
     for (const socket of namespace.sockets.values()) {
       const held = admitted.get(socket);
       if (held?.instance.id !== instanceId) continue;
       if (held.until > now()) {
-        socket.emit(event);
+        socket.emit(event, said);
         continue;
       }
       if (held.owed.length === 0) socket.emit(PRESENCE_RENEW);
-      held.owed.push(event);
+      held.owed.push({ event, said });
     }
   };
 }

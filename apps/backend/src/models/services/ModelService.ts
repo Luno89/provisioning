@@ -10,7 +10,7 @@ import { machineChoice } from '@koala/agent-engine/procedure';
 import type { ServedWindows } from './served-windows.js';
 import { ignore } from '@koala/engine-core/failures';
 
-export const NO_MODELS = 'No models available. Deploy a vLLM, TabbyAPI or Radiance app, or register an OpenAI-compatible endpoint.';
+export const NO_MODELS = 'No models available. Run a model on one of your machines, or register an OpenAI-compatible endpoint.';
 
 export interface AppRecords {
   getAll(userId: string): Promise<DeploymentMetadata[]>;
@@ -72,11 +72,6 @@ export class ModelService extends BaseService {
 
     const routed = routeProvider(providers, modelId, packEndpointId, onMachine ? undefined : user?.defaultModelId,
       { overrideGlobal: user?.globalModelOverride === true })
-      /**
-       * With one endpoint there is nothing to choose between, so a pack that names none still runs.
-       * With several there is, and picking the first silently is how a run ends up attributed to a
-       * model it did not use — so that is an error naming the settings that would fix it.
-       */
       ?? (providers.length === 1 ? { provider: providers[0]!, source: 'sole' as const } : undefined);
 
     if (!routed) {

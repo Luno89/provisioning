@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
@@ -13,6 +13,7 @@ import * as accountsApi from '../features/accounts/api';
 import { forgetJoin, pendingJoin, rememberJoin } from '../features/accounts/lib/pending-join';
 import * as instancesApi from '../features/instances/api/instances';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
+import { SESSION_CHANGED } from '@koala/engine-core/socket-again';
 import { INSTANCE_GO_URL } from '../features/instances';
 import { replacedLocation } from '../test/location';
 import { router } from './router';
@@ -21,7 +22,7 @@ import { signedInShell } from '../test/signed-in';
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof clustersApi>, 'listClusters'));
 vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
 vi.mock('../features/infrastructure/api/credentials', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof credentialsApi>, 'listProviders'));
-vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'signInPlace'));
+vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'projectsOnPlace', 'signInPlace'));
 vi.mock('../features/accounts/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof accountsApi>, 'getInvitation', 'joinProject', 'listProjectsOn'));
 vi.mock('../features/instances/api/identity',async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof identityApi>, 'getMyInstance'));
 vi.mock('../features/instances/api/instances', async (importOriginal) => ({
@@ -30,7 +31,7 @@ vi.mock('../features/instances/api/instances', async (importOriginal) => ({
 }));
 
 beforeEach(() => {
-  vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [] });
+  vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [], apps: [] });
 });
 
 const show = () => {
@@ -110,12 +111,24 @@ describe('an owner held back from their Koala', () => {
     vi.mocked(instancesApi.useMySetup).mockRestore();
   });
 
-  it('shows someone with no Koala the projects they are on first, with adding a machine below', async () => {
-    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }] });
+  it('shows someone with no Koala everything shared with them first, with adding a machine below', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({
+      projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }],
+      apps: [{ instanceId: 'inst-ann', app: 'odoo-1', name: 'Shop Odoo', address: 'https://shop.ann.example', ownerEmail: 'ann@example.com', open: true }],
+    });
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
     show();
     const open = await screen.findByRole('link', { name: 'Open Shop' });
+    expect(screen.getByRole('link', { name: 'Open Shop Odoo' })).toBeInTheDocument();
     expect(open.compareDocumentPosition(await screen.findByTestId('add-a-machine')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('sends someone with no Koala straight to the one thing shared with them', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }], apps: [] });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+    show();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`${INSTANCE_GO_URL}?project=p1`));
   });
 
   it('tells someone a Koala sent back, with no Koala of their own, that it did not let them in, and keeps adding a machine below', async () => {
@@ -128,7 +141,7 @@ describe('an owner held back from their Koala', () => {
   });
 
   it('keeps someone with a Koala of their own at root to see the projects they are on, and sends them on from anywhere else', async () => {
-    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }] });
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [{ instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', ownerEmail: 'ann@example.com', open: true }], apps: [] });
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false });
     show();
     act(() => { router.history.push('/projects-on'); });
@@ -335,6 +348,67 @@ describe('signing out of a Koala', () => {
     expect(screen.getByRole('button', { name: 'Log Out' })).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
   });
+
+  it('is told why when Koala could not say who is signed in after the sign-in changed in another tab, and has its page back once it can', async () => {
+    const emit = captureSocket();
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    vi.mocked(authApi.getMe).mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 500'), { response: { status: 500, data: { error: 'the session store did not answer' } } }));
+    act(() => { emit(SESSION_CHANGED); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not tell who is signed in: the session store did not answer');
+    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+    act(() => { emit(SESSION_CHANGED); });
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(screen.queryByText(/could not tell who is signed in/)).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('goes to sign in once the sign-in ended in another tab', async () => {
+    const emit = captureSocket();
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    vi.mocked(authApi.getMe).mockResolvedValue(null);
+    act(() => { emit(SESSION_CHANGED); });
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/api/auth/oidc/start'));
+    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+  });
+});
+
+describe('someone who has only an app of the owner\'s', () => {
+  const stood = replacedLocation();
+  const { assign } = stood;
+  const AT_ROOT = 'https://app.example.com/#/projects-on';
+
+  beforeEach(() => {
+    signedInShell();
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use: false }, projects: [] });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+    vi.mocked(authApi.projectsOnPlace).mockResolvedValue(AT_ROOT);
+    assign.mockClear();
+    stood.install();
+  });
+  afterEach(stood.restore);
+
+  it('is sent from the owner\'s Koala to what is shared with them at root, and shown no Koala of no projects on the way', async () => {
+    show();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(AT_ROOT));
+    expect(screen.getByRole('status').textContent).toBe('Opening what is shared with you…');
+    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+  });
+
+  it('is told when Koala could not read where to send them, and is sent there once it can', async () => {
+    vi.mocked(authApi.projectsOnPlace).mockRejectedValueOnce(new Error('Network Error'));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(AT_ROOT));
+  });
+
+  it('leaves someone on a project in the Koala', async () => {
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use: false }, projects: [{ id: 'p1' }] });
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  });
 });
 
 describe('a collaborator on the owner\'s Koala', () => {
@@ -364,6 +438,32 @@ describe('a collaborator on the owner\'s Koala', () => {
     act(() => { router.history.push('/'); });
     await waitFor(() => expect(router.state.location.pathname).toBe('/projects'));
     expect(useShellStore.getState().notifications).toEqual([]);
+  });
+});
+
+describe('the owner\'s Koala when it cannot read its clusters, apps or cloud providers', () => {
+  beforeEach(() => {
+    signedInShell();
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+    vi.mocked(clustersApi.listClusters).mockResolvedValue([]);
+    vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([]);
+    vi.mocked(credentialsApi.listProviders).mockResolvedValue([]);
+  });
+
+  it.each([
+    ['clusters', () => vi.mocked(clustersApi.listClusters).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+    ['apps', () => vi.mocked(deploymentsApi.listDeployments).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+    ['cloud providers', () => vi.mocked(credentialsApi.listProviders).mockRejectedValueOnce(new Error('Request failed with status code 500'))],
+  ] as const)('says it could not read its %s rather than showing none, and stops once they answer', async (what, fail) => {
+    fail();
+    show();
+    const notice = await waitFor(() => {
+      const found = screen.getAllByRole('alert').find((one) => one.textContent?.includes(`Koala could not read its ${what}: Request failed with status code 500`));
+      expect(found).toBeDefined();
+      return found!;
+    });
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryAllByRole('alert').filter((one) => one.textContent?.includes(`its ${what}:`))).toHaveLength(0));
   });
 });
 

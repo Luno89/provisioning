@@ -1,4 +1,4 @@
-import { linearPattern, PATTERN_DIALECT } from '../../platform/lib/linear-patterns.js';
+import { linearPattern, PATTERN_DIALECT } from '@koala/engine-core/linear-patterns';
 import type { ToolDefinition } from '@koala/agent-engine';
 import type { GroupDefinition, NodeCatalogue, Procedure } from '@koala/agent-engine/procedure';
 import { procedureBuilder } from '@koala/agent-engine/procedure-builder';

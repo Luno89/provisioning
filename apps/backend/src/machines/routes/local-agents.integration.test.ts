@@ -251,8 +251,8 @@ describe('a machine\'s agents on My Machines', () => {
 
   it('removing a machine closes its connection here, root alone telling it to forget its token, takes it off the mesh and deletes the project it was added with', async () => {
     await harness.db.machines.saveLocalAgentDevice({ id: 'dev-gone', ownerId: TEST_USER.id, name: 'Gone', rootDir: '/x', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' });
-    await harness.db.projects.saveProject({ id: 'proj-of-gone', name: 'Gone - x', ownerId: TEST_USER.id, appType: 'local', executionTarget: { kind: 'local-device', deviceId: 'dev-gone' }, createdAt: '2026-01-01T00:00:00Z' });
-    await harness.db.projects.saveProject({ id: 'proj-kept', name: 'Kept', ownerId: TEST_USER.id, appType: 'local', executionTarget: { kind: 'local-device', deviceId: 'dev-other' }, createdAt: '2026-01-01T00:00:00Z' });
+    await harness.db.projects.saveProject({ id: 'proj-of-gone', name: 'Gone - x', ownerId: TEST_USER.id, appType: 'local', executionTarget: { kind: 'local-device', deviceId: 'dev-gone' }, roles: [], createdAt: '2026-01-01T00:00:00Z' });
+    await harness.db.projects.saveProject({ id: 'proj-kept', name: 'Kept', ownerId: TEST_USER.id, appType: 'local', executionTarget: { kind: 'local-device', deviceId: 'dev-other' }, roles: [], createdAt: '2026-01-01T00:00:00Z' });
     await harness.db.projects.saveTree({ id: 'tree-on-gone', ownerId: TEST_USER.id, name: 't', projectIds: ['proj-of-gone', 'proj-kept'], createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' } as never);
     const device = connect('dev-gone');
     await accounts!.recordMeshIp('dev-gone', '100.64.0.9');

@@ -3,7 +3,7 @@ import { readdir, readFile, readlink, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { localCommands, removeSteps, runSteps, type CommandRunner, type Progress, type Reporter, type Step } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing';
-import { appliedOf, CHECKOUT_FILE, forgetIn, leftStepOf, RECORD, type Recorded } from '../src/applied.js';
+import { appliedOf, CHECKOUT_FILE, forgetIn, heldByItsRun, leftStepOf, type Recorded } from '../src/applied.js';
 import type { GoneRun, PlannedAction } from '../src/plan.js';
 import type { RemovableWhenAbsent, WorldContext } from '../src/registry.js';
 import { processEnded } from '../src/held.js';
@@ -27,11 +27,7 @@ interface Leftover {
   remove(progress: Progress): Promise<void>;
 }
 
-async function runOfFolder(folder: string, name: string): Promise<{ pid: number; started?: string } | undefined> {
-  if (!/^\d+$/.test(name)) return undefined;
-  const record = await readOr(() => readFile(join(folder, name, RECORD), 'utf8'), gone);
-  return record === undefined ? { pid: Number(name) } : JSON.parse(record) as { pid: number; started: string };
-}
+const runOfFolder = (name: string): number | undefined => (/^\d+$/.test(name) ? Number(name) : undefined);
 
 const forwarding = (progress: Progress): Reporter => ({
   started: () => undefined,
@@ -70,10 +66,10 @@ export async function goneRuns(folder: string, whose: (pid: number) => string = 
   const names = await readOr(() => readdir(folder), gone) ?? [];
   const found: GoneRun[] = [];
   for (const name of names) {
-    const owner = await runOfFolder(folder, name);
-    if (!owner || await alive(owner.pid, owner.started)) continue;
+    const pid = runOfFolder(name);
     const path = join(folder, name);
-    found.push({ pid: owner.pid, whose: whose(owner.pid), path, records: await appliedOf(path) });
+    if (pid === undefined || await heldByItsRun(path, pid)) continue;
+    found.push({ pid, whose: whose(pid), path, records: await appliedOf(path) });
   }
   return found;
 }
@@ -120,8 +116,8 @@ async function removedFolder(path: string, what: string): Promise<void> {
 
 async function anyRunGoing(folder: string): Promise<boolean> {
   for (const name of await readOr(() => readdir(folder), gone) ?? []) {
-    const owner = await runOfFolder(folder, name);
-    if (owner && await alive(owner.pid, owner.started)) return true;
+    const pid = runOfFolder(name);
+    if (pid !== undefined && await heldByItsRun(join(folder, name), pid)) return true;
   }
   return false;
 }

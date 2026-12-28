@@ -11,8 +11,8 @@ const me = TEST_USER.id;
 
 async function world() {
   const db = memoryDatabase();
-  for (const id of ['going', 'open']) await db.projects.saveProject({ id, name: id, ownerId: me, appType: 'gitapp', createdAt: at });
-  await db.projects.saveProject({ id: 'kept', name: 'kept', ownerId: me, appType: 'gitapp', createdAt: at });
+  for (const id of ['going', 'open']) await db.projects.saveProject({ id, name: id, ownerId: me, appType: 'gitapp', roles: [], createdAt: at });
+  await db.projects.saveProject({ id: 'kept', name: 'kept', ownerId: me, appType: 'gitapp', roles: [], createdAt: at });
   await db.projects.markDeleting('kept', { startedAt: at, requestedBy: me, mode: 'archive' });
   await db.projects.archive('kept');
   await db.projects.markDeleting('going', { startedAt: at, requestedBy: me, mode: 'permanent' });

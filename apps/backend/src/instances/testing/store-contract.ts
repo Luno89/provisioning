@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { accountRow, type AppAccountRow } from '../lib/app-account-rows.js';
 import type { InstanceRecord } from '../lib/instances.js';
 import type { DependencyFinding } from '../lib/dependency-findings.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
@@ -27,6 +28,47 @@ const finding = (key: string, more: Partial<DependencyFinding> = {}): Dependency
 const release = (imageTag: string, more: Record<string, unknown> = {}) => ({ imageTag, version: `v-${imageTag}`, servedAt: '2026-10-10T00:00:00.000Z', ...more });
 
 export function instancesStoreContract(make: () => Promise<InstancesStore>): void {
+
+  describe('people\'s accounts in the apps', () => {
+    const inApp = (deploymentId: string, personId: string, more: Partial<AppAccountRow> = {}): AppAccountRow =>
+      ({ ...accountRow({ id: deploymentId, ownerId: 'owner-1' }, personId), ...more });
+
+    it('are kept by app and person, a write made from an older reading refused', async () => {
+      const store = await make();
+      expect(await store.saveAppAccount(inApp('books', 'cy', { emails: ['cy@example.com'] }))).toBe(true);
+      expect(await store.saveAppAccount(inApp('books', 'cy', { emails: ['late@example.com'] }))).toBe(false);
+      const [held] = await store.getAppAccounts();
+      expect(held).toMatchObject({ deploymentId: 'books', personId: 'cy', ownerId: 'owner-1', emails: ['cy@example.com'] });
+      expect(await store.saveAppAccount({ ...held!, account: 'a7' })).toBe(true);
+      expect(await store.saveAppAccount({ ...held!, account: 'a8' })).toBe(false);
+      expect((await store.getAppAccounts())[0]).toMatchObject({ emails: ['cy@example.com'], account: 'a7' });
+    });
+
+    it('go with their app and leave the other apps\' alone', async () => {
+      const store = await make();
+      await store.saveAppAccount(inApp('books', 'cy'));
+      await store.saveAppAccount(inApp('books', 'dee'));
+      await store.saveAppAccount(inApp('shop', 'cy'));
+      expect(await store.deleteAppAccounts('books')).toBe(2);
+      expect((await store.getAppAccounts()).map((row) => row.id)).toEqual(['shop:cy']);
+    });
+
+    it('are heard of when something is left to do in one, and not when nothing is or it failed', async () => {
+      const store = await make();
+      const heard: string[] = [];
+      let finish!: () => void;
+      const done = new Promise<void>((resolve) => { finish = resolve; });
+      const watching = store.watchAppAccounts((deploymentId) => { heard.push(deploymentId); if (deploymentId === 'last') finish(); });
+      await watching.ready;
+      await store.saveAppAccount(inApp('idle', 'cy'));
+      await store.saveAppAccount(inApp('failed', 'cy', { owed: { disable: 5 }, failed: { said: 's', why: 'w', at: 'x' } }));
+      await store.saveAppAccount(inApp('owed', 'cy', { owed: { disable: 5 } }));
+      await store.saveAppAccount(inApp('last', 'cy', { admission: { as: 'user', claimsAt: 5 }, admitting: true }));
+      await done;
+      await watching.close();
+      expect(heard).toEqual(['owed', 'last']);
+    });
+  });
 
   describe('the instance registry', () => {
     it('keeps an instance as saved, replaces it whole when saved again and forgets it when deleted', async () => {
@@ -360,6 +402,25 @@ export function instancesStoreContract(make: () => Promise<InstancesStore>): voi
       expect(await store.oidcFind('AuthorizationCode', 'never')).toBeUndefined();
     });
 
+    it('extends an artifact that is still good from now, keeping the rest of it, and never one that ran out or is gone', async () => {
+      const store = await make();
+      const now = Math.floor(Date.now() / 1000);
+      await store.oidcUpsert('Grant', 'g1', { accountId: 'p1', clientId: 'c1', exp: now + 60 }, 60);
+      await store.oidcUpsert('KoalaRun', 'g1', { grantId: 'g1', runId: 'run-1' }, 60);
+      await store.oidcUpsert('Grant', 'over', { accountId: 'p1', clientId: 'c1', exp: now - 1 }, 60);
+      expect(await store.oidcExtend('Grant', 'g1', 600)).toBe(true);
+      expect(await store.oidcExtend('KoalaRun', 'g1', 600)).toBe(true);
+      expect(await store.oidcExtend('Grant', 'over', 600)).toBe(false);
+      expect(await store.oidcExtend('Grant', 'never', 600)).toBe(false);
+      const extended = await store.oidcFind('Grant', 'g1');
+      expect(extended).toMatchObject({ accountId: 'p1', clientId: 'c1' });
+      expect(extended?.exp).toBeGreaterThanOrEqual(now + 600);
+      expect(await store.oidcFind('KoalaRun', 'g1')).toEqual({ grantId: 'g1', runId: 'run-1' });
+      expect(await store.oidcFind('Grant', 'over')).toMatchObject({ exp: now - 1 });
+      expect(await store.oidcFind('Grant', 'never')).toBeUndefined();
+      expect(await store.oidcGrantsOf('p1')).toHaveLength(2);
+    });
+
     it('revokes a grant with everything issued under it and nothing else', async () => {
       const store = await make();
       await store.oidcUpsert('Grant', 'g1', { accountId: 'p1', clientId: 'c1' });
@@ -555,12 +616,24 @@ export function instancesStoreContract(make: () => Promise<InstancesStore>): voi
       ...more,
     });
 
-    it('updates redirect URIs only for an existing client', async () => {
+    it('updates the redirect URIs and the project of only an existing client, and forgets the project of an app taken off it', async () => {
       const store = await make();
       await store.saveAppClient(client('c-sso', 'app-sso'));
-      expect(await store.updateAppClientRedirects('missing', ['https://x/cb'])).toBe(false);
-      expect(await store.updateAppClientRedirects('c-sso', ['https://odoo.a.koala.app/auth_oauth/signin'])).toBe(true);
-      expect((await store.getAppClient('c-sso'))?.redirectUris).toEqual(['https://odoo.a.koala.app/auth_oauth/signin']);
+      expect(await store.updateAppSignInClient('missing', { redirectUris: ['https://x/cb'], projectId: 'p1', backchannelLogoutUri: undefined })).toBe(false);
+      expect(await store.updateAppSignInClient('c-sso', { redirectUris: ['https://odoo.a.koala.app/auth_oauth/signin'], projectId: 'p1', backchannelLogoutUri: undefined })).toBe(true);
+      expect(await store.getAppClient('c-sso')).toMatchObject({ redirectUris: ['https://odoo.a.koala.app/auth_oauth/signin'], projectId: 'p1' });
+      expect(await store.updateAppSignInClient('c-sso', { redirectUris: ['https://odoo.a.koala.app/auth_oauth/signin'], projectId: undefined, backchannelLogoutUri: undefined })).toBe(true);
+      expect(await store.getAppClient('c-sso')).not.toHaveProperty('projectId');
+    });
+
+    it('keeps the address an app hears back-channel logout at with its redirect URIs, and forgets it once the app no longer hears one', async () => {
+      const store = await make();
+      await store.saveAppClient(client('c-chat', 'app-sso'));
+      expect(await store.updateAppSignInClient('c-chat', { redirectUris: ['https://chat.a.koala.app/oauth/cb'], projectId: undefined, backchannelLogoutUri: 'https://chat.a.koala.app/oauth/backchannel-logout' })).toBe(true);
+      expect(await store.getAppClient('c-chat')).toMatchObject({ backchannelLogoutUri: 'https://chat.a.koala.app/oauth/backchannel-logout' });
+      expect(await store.updateAppSignInClient('c-chat', { redirectUris: ['https://chat.a.koala.app/oauth/cb'], projectId: 'p1', backchannelLogoutUri: undefined })).toBe(true);
+      expect(await store.getAppClient('c-chat')).not.toHaveProperty('backchannelLogoutUri');
+      expect(await store.getAppClient('c-chat')).toMatchObject({ projectId: 'p1' });
     });
 
     it('counts and deletes only an owner\'s app-api clients, leaving app-sso and other owners untouched', async () => {

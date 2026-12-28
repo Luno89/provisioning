@@ -5,11 +5,14 @@ export type { AppSsoDescriptor, AppSsoMode } from './lib/app-sso.js';
 export { buildAppEnv, envSettingsOf, modelHfToken } from './lib/app-env.js';
 export { IMAGE_CACHES, imageMirrorsOnThisComputer } from './lib/image-caches.js';
 export { deployRequestFrom, namespaceOf, platformNamespaceProblem, podLogTarget, removeNamespace } from './lib/app-namespace.js';
+export { nextcloudBeforeRoot } from './lib/nextcloud-before-root.js';
+export { markerFromRouteBefore, standInGone } from './lib/exposed-ingress.js';
 export type { DeployRequest } from './lib/deploy-request.js';
 export { explainSpecProblems, validateSpec } from './lib/app-spec-validate.js';
-export { renderApp, seedAppSpecs, seedConstructBackedTypes, specSecrets, visibleAppSpecs } from './lib/app-spec.js';
-export type { AppSpec } from './lib/app-spec.js';
-export { minioStorageFor, specStorageFor } from './lib/app-storage.js';
+export { deployedSpecOf, renderApp, seedAppSpecs, seedConstructBackedTypes, specSecrets, visibleAppSpecs } from './lib/app-spec.js';
+export type { AppSpec, KnownAppSecrets, RenderedApp } from './lib/app-spec.js';
+export { appVolumesOf, claimChangeRefusal, claimsByNamespace, disksLeftOut, sizesToApply, storageChangeRefusal, volumesMade } from './lib/app-volumes.js';
+export type { AppVolume, HeldClaim, HeldClaims } from './lib/app-volumes.js';
 export { bindingFiles, resolveBindings } from './lib/binding-resolve.js';
 export type { ResolvedBinding } from './lib/binding-resolve.js';
 export { seedBindingTypes } from './lib/binding-type-seeds.js';
@@ -68,7 +71,7 @@ export { AccessService } from './services/AccessService.js';
 export { deployProjectBuild, planAppDeploy, type DeployPlan } from './services/AppDeploy.js';
 export { AppJobs } from './services/AppJobs.js';
 export { waitingOn, withoutAsk } from './lib/app-jobs.js';
-export { AppExposureService } from './services/AppExposureService.js';
+export { AppExposureService, PLACED_AT_NEXT_START } from './services/AppExposureService.js';
 export type { InstanceEdge } from './services/AppExposureService.js';
 export { AppService } from './services/AppService.js';
 export { BuilderService } from './services/BuilderService.js';
@@ -85,6 +88,7 @@ export type { PodLogTailsDeps, PodToTail } from './services/PodLogTails.js';
 export { ClusterAccess, ClusterUnreachable, clusterAccessFrom, clusterAccessOfKubeconfig, ownClusterAnswers, rootClusterAnswers, runnersByRecord } from './services/ClusterAccess.js';
 export type { ClusterAccessDeps, ClusterAccessFrom, RecordRunners, Target } from './services/ClusterAccess.js';
 export { sharedClusterProxy } from './services/ClusterProxyService.js';
+export { appServiceHttp, execInAppPods, type ServiceHttp } from './services/app-pods-exec.js';
 export type { ClusterProxyService } from './services/ClusterProxyService.js';
 export { ClusterService } from './services/ClusterService.js';
 export { CredentialService } from './services/CredentialService.js';
@@ -117,11 +121,11 @@ export type { DeploymentHealth, InfrastructureStore, ProvisioningOpened, Provisi
 export { pushOpenWebUiWebSearchConfig } from './wiring/openwebui-admin.js';
 export {
   BUILT_IN_APP_SIGN_IN, builtInSignInOf, DEFAULT_DELIVERY_REGISTRY, envDeliveryAdapter, execDeliveryAdapter,
-  fileDeliveryAdapter, isBuiltInPkceExempt, ownerClaimsForAppType, renderSignInBundle,
-  signInSummaryOf, validateAppSignIn,
+  fileDeliveryAdapter, isBuiltInPkceExempt, appRoleClaimNames, appRoleClaims, appRolesOf, renderSignInBundle,
+  koalaSetsUp, signInClientOf, signInSummaryOf, validateAppSignIn, backChannelPathOf, moduleScriptOf,
 } from './lib/sign-in-spec.js';
 export type {
-  AdminBy, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
-  LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
+  AccountCommand, AppAccounts, AppApi, AppApiSetUp, BackChannelLogout, AppRoles, AfterReadyApiStep, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
+  LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInKoalaSetsUp, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
 } from './lib/sign-in-spec.js';
 export { SERVING_KINDS, servingOf, type Serving } from './lib/app-serving.js';

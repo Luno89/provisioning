@@ -1,12 +1,12 @@
 import {
-  type Database, type RoleConfig, ownedQuery, getTemporalClient, type MetricsService,
+  type Database, type DeploymentMetadata, ownedQuery, getTemporalClient, type MetricsService,
 } from '../../platform/index.js';
 import { DEFAULT_BENCH_SETTINGS, type Level2Service, type BenchService } from '../../checks/index.js';
 import type { RunningRecords, RunningWorkflow } from '../lib/running.js';
 import { WorkFailureService } from '../services/WorkFailureService.js';
 import { RunningService } from '../services/RunningService.js';
 import { ClusterContentsService, type KoalaPlace } from '../services/ClusterContentsService.js';
-import { InfrastructureViewService, type InfrastructureViewDeps } from '../services/InfrastructureViewService.js';
+import { InfrastructureViewService, withdrawnBindingsOf, type InfrastructureViewDeps } from '../services/InfrastructureViewService.js';
 import type { TemporalBridge } from '../services/TemporalBridge.js';
 import type { MonitoringService } from '../../monitoring/index.js';
 import type { GroveRunService } from '../../projects/index.js';
@@ -48,10 +48,22 @@ export function workFailuresFor(deps: WorkFailuresDeps): WorkFailureService {
   return workFailures;
 }
 
+export class NotPlacedApps {
+  private keptIn: Pick<WorkFailureService, 'appNotPlaced'> | undefined;
+
+  keepIn(workFailures: Pick<WorkFailureService, 'appNotPlaced'>): void {
+    this.keptIn = workFailures;
+  }
+
+  readonly notPlaced = async (dep: DeploymentMetadata, why: string): Promise<void> => {
+    if (!this.keptIn) throw new Error(`${dep.name} could not be placed again, and Koala has not finished starting, so its owner cannot be told: ${why}`);
+    await this.keptIn.appNotPlaced(dep, why);
+  };
+}
+
 export interface RunningWiringDeps {
   tenant: Mounts;
   db: Database;
-  role: RoleConfig;
   temporalBridge: TemporalBridge;
   monitoring: MonitoringService;
   workFailures: WorkFailureService;
@@ -66,6 +78,7 @@ export interface RunningWiringDeps {
   dependencies?: InfrastructureViewDeps['dependencies'];
   signals?: InfrastructureViewDeps['signals'];
   egress?: InfrastructureViewDeps['egress'];
+  appLogouts?: InfrastructureViewDeps['appLogouts'];
 }
 
 export function wireRunning(deps: RunningWiringDeps): { running: RunningService } {
@@ -110,7 +123,7 @@ export function wireRunning(deps: RunningWiringDeps): { running: RunningService 
     koala: deps.koala,
   });
   tenant.use('/api/infrastructure', infrastructureRouter({
-    infrastructure: new InfrastructureViewService({ monitoring, contents: clusterContents, running, failures: workFailures, memory: db.memory, dependencies: deps.dependencies, signals: deps.signals, egress: deps.egress }),
+    infrastructure: new InfrastructureViewService({ monitoring, contents: clusterContents, running, failures: workFailures, memory: db.memory, withdrawn: withdrawnBindingsOf(db), dependencies: deps.dependencies, signals: deps.signals, egress: deps.egress, appLogouts: deps.appLogouts }),
   }));
   return { running };
 }

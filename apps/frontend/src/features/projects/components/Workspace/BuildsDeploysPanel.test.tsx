@@ -14,6 +14,11 @@ vi.mock('../../api/projects.js', async (importOriginal) => ({
   patchProject: vi.fn(),
 }))
 
+vi.mock('../../../releases/api/releases.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../releases/api/releases.js')>()),
+  listReleases: vi.fn(async () => ({ releases: [], addresses: {} })),
+}))
+
 vi.mock('../../../machines/api.js', async (importOriginal) => ({
   ...(await importOriginal<typeof localAgentsApi>()),
   listLocalAgentDevices: vi.fn(),
@@ -100,6 +105,38 @@ describe('BuildsDeploysPanel — execution target', () => {
     expect(option).not.toBeDisabled()
   })
 
+  it('says the Koala could not read the machines rather than offering only the sandboxed cluster, and offers them once it answers again', async () => {
+    withLaptop([project])
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+
+    renderPanel()
+
+    const failure = await screen.findByRole('alert')
+    expect(failure).toHaveTextContent('Koala could not read its machines: Request failed with status code 500')
+    expect(screen.queryByRole('combobox')).toBeNull()
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('option', { name: 'My Laptop' })).toBeInTheDocument()
+  })
+
+  it('says the Koala could not read the projects rather than offering a machine another project may hold', async () => {
+    withLaptop([project])
+    vi.mocked(projectsApi.listProjects).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+
+    renderPanel()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its projects: Request failed with status code 502')
+    expect(screen.queryByRole('combobox')).toBeNull()
+  })
+
+  it('says the Koala could not read the builds rather than showing none', async () => {
+    withLaptop([project])
+    vi.mocked(projectsApi.listProjectRuns).mockRejectedValueOnce(new Error('Request failed with status code 503'))
+
+    renderPanel()
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its builds: Request failed with status code 503')
+  })
+
   it('reverts to the sandboxed default when cleared', async () => {
     withLaptop([
       { ...project, executionTarget: { kind: 'local-device', deviceId: 'dev-1' } },
@@ -131,7 +168,7 @@ describe('BuildsDeploysPanel — a build Koala refused or that failed', () => {
     const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
     renderPanel()
     const said = await screen.findByTestId('build-refused')
-    expect(said).toHaveTextContent('This build was refused: the builder is not set up. Withdraw it, or ask again once Koala is fixed.')
+    expect(said).toHaveTextContent('This build was refused: the builder is not set up. Withdraw it, or ask again once that is put right.')
     fireEvent.click(within(said).getByRole('button', { name: 'Ask again' }))
     await waitFor(() => expect(screen.queryByTestId('build-refused')).toBeNull())
     expect(post).toHaveBeenCalledWith('/projects/p1/runs/r1/ask')

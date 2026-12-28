@@ -6,6 +6,8 @@ import { listLlmProviders, credentialKeys, type LlmProviderStatus } from '../../
 import { listClusters, clusterKeys } from '../../infrastructure';
 import { modelOptionLabel } from '../lib/model-label';
 import { MachineChoices, machineRows, useLocalAgentDevices, type LocalAgentDevice } from '../../machines';
+import { nothingRead, unreadOf, type Unread } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 import {
   tierModels, modelRowLabel, formatPrice, formatContext, formatIntelligence, sourceOf,
   type ModelGroup,
@@ -15,11 +17,8 @@ interface ModelPickerProps {
   models: ModelProvider[];
   selectedId: string | null;
   onSelect: (modelId: string) => void;
-  /** The account default, so what everything already falls back to sorts up. */
   defaultModelId?: string | null | undefined;
-  /** Rendered above everything as the "no explicit choice" row. Omit to require a choice. */
   inheritOption?: { label: string; onSelect: () => void } | undefined;
-  /** Where an unconfigured gateway sends you. Omit to list them without a click target. */
   onConfigure?: ((provider: string) => void) | undefined;
   autoFocus?: boolean;
   machines?: { onManage?: (() => void) | undefined } | undefined;
@@ -34,37 +33,33 @@ const Tier = ({ label, children }: { label: string; children: React.ReactNode })
   </div>
 );
 
-/**
- * The model list: what you control, then what you have set up, then what you could.
- *
- * Registering one gateway key writes a row per model — hundreds — so a flat list buries the one box
- * you actually stood up. Collapsed, a gateway is a single line whatever its size, and inside it the
- * free models are collected ahead of the vendors.
- */
 export function ModelPicker(props: ModelPickerProps) {
-  return props.machines ? <PickerWithMachines {...props} /> : <Picker {...props} devices={[]} />;
+  return props.machines ? <PickerWithMachines {...props} /> : <Picker {...props} devices={[]} devicesUnread={undefined} />;
 }
 
 function PickerWithMachines(props: ModelPickerProps) {
-  const { data: devices = [] } = useLocalAgentDevices();
-  return <Picker {...props} devices={devices} />;
+  const read = useLocalAgentDevices();
+  return <Picker {...props} devices={read.data ?? []} devicesUnread={unreadOf({ machines: read })} />;
 }
 
 function Picker({
-  models, selectedId, onSelect, defaultModelId, inheritOption, onConfigure, autoFocus = false, machines, devices,
-}: ModelPickerProps & { devices: readonly LocalAgentDevice[] }) {
+  models, selectedId, onSelect, defaultModelId, inheritOption, onConfigure, autoFocus = false, machines, devices, devicesUnread,
+}: ModelPickerProps & { devices: readonly LocalAgentDevice[]; devicesUnread: Unread | undefined }) {
   const [filter, setFilter] = useState('');
   const [opened, setOpened] = useState<Set<string>>(new Set());
   const query = filter.trim().toLowerCase();
 
-  const { data: gateways = [] } = useQuery<LlmProviderStatus[]>({
+  const gatewaysRead = useQuery<LlmProviderStatus[]>({
     queryKey: credentialKeys.llm(),
     queryFn: listLlmProviders,
   });
-  const { data: clusters = [] } = useQuery({
+  const clustersRead = useQuery({
     queryKey: clusterKeys.list(),
     queryFn: listClusters,
   });
+  const gateways = useMemo(() => gatewaysRead.data ?? [], [gatewaysRead.data]);
+  const clusters = clustersRead.data ?? [];
+  const unread = unreadOf({ 'model providers': gatewaysRead, clusters: clustersRead });
 
   const { local, provisioned } = useMemo(() => {
     const matching = query
@@ -196,6 +191,8 @@ function Picker({
         />
       </div>
 
+      {unread && <ReadFailed unread={unread} />}
+
       <div className="border border-[var(--bark-800,#1b2620)] rounded-md bg-[var(--bark-950,#090d0b)] max-h-80 overflow-y-auto divide-y divide-[var(--bark-800,#1b2620)]">
         {inheritOption && !query && (
           <button
@@ -218,7 +215,6 @@ function Picker({
 
         {local.length > 0 && (
           <Tier label="Local">
-            {/* One local model is not worth a group to expand — show it and what it runs on. */}
             {local.length === 1 && local[0]!.models.length === 1
               ? (() => {
                   const m = local[0]!.models[0]!;
@@ -272,9 +268,9 @@ function Picker({
           </Tier>
         )}
 
-        {offered === 0 && unconfigured.length === 0 && (
+        {offered === 0 && unconfigured.length === 0 && gatewaysRead.data && !nothingRead(unread) && !nothingRead(devicesUnread) && (
           <p className="text-[11px] text-amber-400/80 px-3 py-4">
-            No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
+            No models yet: run a model on one of your machines, or connect a provider under Studio → Models.
           </p>
         )}
         {offered > 0 && matchCount === 0 && (

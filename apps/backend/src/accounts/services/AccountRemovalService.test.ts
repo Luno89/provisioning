@@ -51,7 +51,7 @@ describe('what removing an account would take', () => {
 
   it('counts the projects in Deleted projects, which go for good with the account', async () => {
     const { db, service } = await set();
-    for (const id of ['kept-1', 'kept-2', 'open']) await db.projects.saveProject({ id, name: id, ownerId: 'bob', appType: 'gitapp', createdAt: 'then' });
+    for (const id of ['kept-1', 'kept-2', 'open']) await db.projects.saveProject({ id, name: id, ownerId: 'bob', appType: 'gitapp', roles: [], createdAt: 'then' });
     for (const id of ['kept-1', 'kept-2']) {
       await db.projects.markDeleting(id, { startedAt: 'then', requestedBy: 'bob', mode: 'archive' });
       await db.projects.archive(id);

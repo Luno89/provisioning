@@ -1,4 +1,6 @@
-import type { Router } from 'express';
+import { Router } from 'express';
+import { projectsOnly } from '../../platform/index.js';
+import { COLLABORATOR_REACHES } from '../../projects/index.js';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,6 +34,23 @@ describe('/api/logs/pipeline', () => {
     expect((await (await on(router)).get('/api/logs/pipeline/run-mine')).data).toEqual({ content: 'built mine' });
     expect((await (await on(router)).get('/api/logs/pipeline/run-theirs')).data).toEqual({ content: 'Initializing...' });
     expect((await (await on(router)).get('/api/logs/pipeline/no-such-run')).data).toEqual({ content: 'Initializing...' });
+  });
+
+  it('shows a build\'s log to someone on its project whose role lets them see builds, and not once it is taken away', async () => {
+    const db = memoryDatabase();
+    await db.projects.saveProjectInfo({ id: 'p-theirs', name: 'Theirs', ownerId: 'someone-else', createdAt: 't' } as never);
+    await db.releases.savePipelineRunInfo({ id: 'run-theirs', projectId: 'p-theirs', logFile: logAt('shared.log', 'built theirs'), startedAt: 't' } as never);
+    const router = logsRouter({ db, clusterService: nobodys(), appService: mock<AppService>() });
+    const member = await routesInProcess({ prefix: '/api/logs', router: () => router, user: { ...PERSON, collaboratesOn: ['p-theirs'] } });
+    expect((await member.get('/api/logs/pipeline/run-theirs')).data).toEqual({ content: 'built theirs' });
+    const narrowed = await routesInProcess({ prefix: '/api/logs', router: () => router, user: { ...PERSON, collaboratesOn: [{ project: 'p-theirs', minus: ['see-builds'] }] } });
+    expect((await narrowed.get('/api/logs/pipeline/run-theirs')).data).toEqual({ content: 'Initializing...' });
+    const guarded = await routesInProcess({
+      prefix: '/api', user: { ...PERSON, collaboratesOn: ['p-theirs'] }, claims: { role: 'instance', instanceOwnerId: 'someone-else' },
+      router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'someone-else')).use('/logs', router),
+    });
+    expect((await guarded.get('/api/logs/pipeline/run-theirs')).data).toEqual({ content: 'built theirs' });
+    expect((await guarded.get('/api/logs/app/a1')).status).toBe(403);
   });
 });
 

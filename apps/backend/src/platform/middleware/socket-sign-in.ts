@@ -23,6 +23,10 @@ const signedInData = (socket: Socket): SignedInData => socket.data as SignedInDa
 
 export const principalOfSocket = (socket: Pick<Socket, 'data'>): Principal | undefined => (socket.data as SignedInData).principal;
 
+export const renewPrincipalOfSocket = (socket: Pick<Socket, 'data'>, principal: Principal): void => {
+  signedInData(socket as Socket).principal = principal;
+};
+
 export interface SignedInSockets {
   stopTaking(): void;
 }

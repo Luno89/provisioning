@@ -10,6 +10,8 @@ import type { ProcedureSummary } from '../../api/procedures'
 import { procedureIdFrom, starterProcedure } from '../../lib/procedure-drafts'
 import { groupProcedures, runnersOf } from '../../lib/studio-groups'
 import { checksSummary, describeChecks } from '../../../checks'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const FILES = [
   { id: 'steps', title: 'Steps', icon: Network },
@@ -88,13 +90,13 @@ export default function ProcedureExplorer() {
       onNew={(name) => void create(name)}
       newPlaceholder="New procedure's name, then Enter"
       loading={list.isPending}
-      error={list.isError ? errorMessage(list.error) : undefined}
+      unread={unreadOf({ procedures: list, agents, checks: scenarios, 'check runs': runs })}
       fill={Boolean(procedure) && file === 'steps'}
     >
       {failure && <p role="alert" className="mb-3 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-300">{failure}</p>}
       {!procedureId ? (
         <Welcome unreadable={list.data?.unreadable ?? []} />
-      ) : list.isPending ? null : !procedure ? (
+      ) : !list.data ? null : !procedure ? (
         <p className="text-sm text-slate-400">There is no procedure called “{procedureId}”.</p>
       ) : !file ? (
         <p className="text-sm text-slate-400">{procedure.name} has no part called “{part}”.</p>
@@ -117,9 +119,11 @@ function Overview({ procedure }: { procedure: ProcedureSummary }) {
   const scenarios = useScenarios()
   const runs = useLevel2Runs()
   const runners = runnersOf(procedure.id, agents.data ?? [])
+  const unread = unreadOf({ agents, checks: scenarios, 'check runs': runs })
 
   return (
     <div className="space-y-6">
+      {unread && <ReadFailed unread={unread} />}
       <header className="space-y-1">
         <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-slate-100">
           {procedure.name}
@@ -152,7 +156,7 @@ function Overview({ procedure }: { procedure: ProcedureSummary }) {
         <ul className="divide-y divide-[var(--bark-800)] rounded-md border border-[var(--bark-700)]">
           {[
             { id: 'steps', says: procedure.mine ? 'open the canvas to change it' : 'open the canvas to read it' },
-            { id: 'checks', says: describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { procedure: procedure.id })) },
+            { id: 'checks', says: unreadOf({ scenarios, runs }) ? 'could not be read' : describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { procedure: procedure.id })) },
           ].map((fact) => (
             <li key={fact.id}>
               <Link to="/studio/procedures/$procedureId/$part" params={{ procedureId: procedure.id, part: fact.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">

@@ -1,19 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { BUILDER_TOOLS } from '@koala/agent-engine';
 import { INSTALLED_EXTENSIONS } from '../../extensions/installed.js';
-import { asPerson, ruleFor, type Actions, type Principal } from '../../platform/lib/permissions.js';
+import { asPerson, COLLABORATOR_ROLE, projectResource, ruleFor, type Actions, type Principal } from '../../platform/lib/permissions.js';
 import { accessOf, accessProblem, offerable, OWN_TOOL_ACCESS, resourceFor, sourceOf, TOOL_ACCESS, TOOL_SOURCES, withheldWhy } from './tool-access.js';
 
 const owner: Principal = { kind: 'person', id: 'owner', claims: [{ role: 'person' }, { role: 'operator' }] };
 const someoneElse = asPerson('cy');
-const theirs = { project: { id: 'p1', ownerId: 'owner' } };
+const P1 = projectResource({ id: 'p1', ownerId: 'owner', roles: [COLLABORATOR_ROLE] });
+const theirs = { project: P1 };
 
 describe('what every tool declares it needs', () => {
   it('covers every tool the platform ships, so a new one is refused to everyone but its owner until it says what it reaches', () => {
     const shipped = [...INSTALLED_EXTENSIONS.flatMap((extension) => (extension.tools ?? []).map((tool) => tool.name)), ...BUILDER_TOOLS.map((tool) => tool.name)];
     expect(shipped.filter((name) => TOOL_ACCESS[name] === undefined)).toEqual([]);
     expect(accessOf('a_tool_nobody_classified', undefined, false)).toEqual(OWN_TOOL_ACCESS);
-    expect(offerable(OWN_TOOL_ACCESS, someoneElse, 'owner', 'p1')).toBe(false);
+    expect(offerable(OWN_TOOL_ACCESS, someoneElse, 'owner', P1)).toBe(false);
   });
 
   it('says where every shipped tool\'s result comes from, beside what it reaches', () => {
@@ -44,7 +45,7 @@ describe('what a call is refused', () => {
     expect(accessProblem('save_memory', TOOL_ACCESS.save_memory!, owner, 'owner', {}, {})).toBeUndefined();
     expect(accessProblem('list_infrastructure', TOOL_ACCESS.list_infrastructure!, owner, 'owner', {}, {})).toBeUndefined();
     expect(accessProblem('get_project_url', TOOL_ACCESS.get_project_url!, owner, 'owner', {}, theirs)).toBeUndefined();
-    expect(accessProblem('mark_done', TOOL_ACCESS.mark_done!, someoneElse, 'owner', { taskId: 'k1' }, theirs)).toBe('mark_done was not run: Only the owner can change this project.');
+    expect(accessProblem('mark_done', TOOL_ACCESS.mark_done!, someoneElse, 'owner', { taskId: 'k1' }, theirs)).toBe('mark_done was not run: Project not found');
     expect(accessProblem('request_cluster_access', TOOL_ACCESS.request_cluster_access!, asPerson('owner'), 'owner', {}, {})).toMatch(/Only the operator/);
     expect(accessProblem('search_web', TOOL_ACCESS.search_web!, someoneElse, 'owner', {}, {})).toBeUndefined();
   });
@@ -53,7 +54,9 @@ describe('what a call is refused', () => {
     expect(TOOL_ACCESS.get_project_env).toEqual({ on: 'project', action: 'see-env' });
     expect(ruleFor('project', 'see-env').who).toEqual(expect.arrayContaining([...ruleFor('project', 'see-secrets').who]));
     expect(accessProblem('get_project_env', TOOL_ACCESS.get_project_env!, owner, 'owner', {}, theirs)).toBeUndefined();
-    expect(accessProblem('get_project_env', TOOL_ACCESS.get_project_env!, someoneElse, 'owner', {}, theirs)).toBe('get_project_env was not run: Only the owner can see this project\'s environment.');
+    expect(accessProblem('get_project_env', TOOL_ACCESS.get_project_env!, someoneElse, 'owner', {}, theirs)).toBe('get_project_env was not run: Project not found');
+    const member: Principal = { kind: 'person', id: 'cy', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] };
+    expect(accessProblem('get_project_env', TOOL_ACCESS.get_project_env!, member, 'owner', {}, theirs)).toMatch(/Your role on this project does not let you see its environment\.$/);
   });
 
   it('takes a project no one can resolve as the owner\'s, and names nothing outside it in a refusal', () => {
@@ -68,7 +71,7 @@ describe('what a call is refused in a run a collaborator asked for', () => {
 
   it('says Koala is answering a collaborator, and names nothing outside the project', () => {
     expect(accessProblem('get_project_url', TOOL_ACCESS.get_project_url!, collaborator, 'owner', {}, theirs)).toBeUndefined();
-    expect(accessProblem('get_project_url', TOOL_ACCESS.get_project_url!, collaborator, 'owner', { projectId: 'p2' }, { project: { id: 'p2', ownerId: 'owner' } }))
+    expect(accessProblem('get_project_url', TOOL_ACCESS.get_project_url!, collaborator, 'owner', { projectId: 'p2' }, { project: projectResource({ id: 'p2', ownerId: 'owner', roles: [COLLABORATOR_ROLE] }) }))
       .toBe('Koala is answering a collaborator on this project, so get_project_url may not be given that projectId: it names something outside the project.');
     expect(accessProblem('list_infrastructure', TOOL_ACCESS.list_infrastructure!, collaborator, 'owner', {}, {}))
       .toBe('Koala is answering a collaborator on this project, so it may not use list_infrastructure, which reaches beyond the project.');
@@ -89,10 +92,23 @@ describe('what a call is refused in a run a collaborator asked for', () => {
 describe('what is offered', () => {
   it('leaves out what the principal could never use', () => {
     expect(offerable(TOOL_ACCESS.save_memory!, owner, 'owner')).toBe(true);
-    expect(offerable(TOOL_ACCESS.save_memory!, someoneElse, 'owner', 'p1')).toBe(false);
-    expect(offerable(TOOL_ACCESS.mark_done!, someoneElse, 'owner', 'p1')).toBe(false);
-    expect(offerable(TOOL_ACCESS.search_web!, someoneElse, 'owner', 'p1')).toBe(true);
+    expect(offerable(TOOL_ACCESS.save_memory!, someoneElse, 'owner', P1)).toBe(false);
+    expect(offerable(TOOL_ACCESS.mark_done!, someoneElse, 'owner', P1)).toBe(false);
+    expect(offerable(TOOL_ACCESS.search_web!, someoneElse, 'owner', P1)).toBe(true);
     expect(offerable(TOOL_ACCESS.request_cluster_access!, asPerson('owner'), 'owner')).toBe(false);
     expect(offerable(TOOL_ACCESS.request_cluster_access!, owner, 'owner')).toBe(true);
+  });
+
+  it('works the board and its tasks with the project\'s work permission', () => {
+    for (const tool of ['start_task', 'mark_done', 'mark_failed', 'mark_waiting', 'claim_leaf', 'settle_leaf', 'run_tree']) expect(TOOL_ACCESS[tool], tool).toEqual({ on: 'project', action: 'work' });
+  });
+
+  it('offers someone on the project what their role there lets them do, and holds back what it does not', () => {
+    const member = (extra: { as?: string; minus?: ('work' | 'see-env')[] } = {}): Principal => ({ kind: 'person', id: 'cy', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', ...extra }] });
+    expect(offerable(TOOL_ACCESS.mark_done!, member(), 'owner', P1)).toBe(true);
+    expect(offerable(TOOL_ACCESS.mark_done!, member({ minus: ['work'] }), 'owner', P1)).toBe(false);
+    expect(offerable(TOOL_ACCESS.get_project_env!, member(), 'owner', P1)).toBe(false);
+    expect(offerable(TOOL_ACCESS.get_project_env!, member({ as: 'ops' }), 'owner', projectResource({ id: 'p1', ownerId: 'owner', roles: [COLLABORATOR_ROLE, { id: 'ops', name: 'Ops', actions: ['see-env'] }] }))).toBe(true);
+    expect(offerable(TOOL_ACCESS.mark_done!, member(), 'owner')).toBe(false);
   });
 });

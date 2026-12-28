@@ -27,8 +27,10 @@ registerDescription('applied-unit', (place) => ({
 
 const recordOf = (name: string): StepRecord => ({ description: 'applied-unit', module: '@koala/environments/applied-unit', place: { name } });
 
+const unmade = async (root?: string): Promise<TestRun> => ({ root: root ?? await folder(), checkout: '/a/checkout', pid: 4242, started: '987' });
+
 async function runIn(root?: string): Promise<TestRun> {
-  const run: TestRun = { root: root ?? await folder(), checkout: '/a/checkout', pid: 4242, started: '987' };
+  const run = await unmade(root);
   await mkdir(runFolder(run), { recursive: true });
   return run;
 }
@@ -99,7 +101,7 @@ describe('a step a test run applies through its record', () => {
 
 describe('a test run\'s folder', () => {
   it('is not made until it is applied, and then records the run that made it and the checkout it ran', async () => {
-    const run = { ...await runIn(), parent: '1:2:/the/parent' };
+    const run = { ...await unmade(), parent: '1:2:/the/parent' };
     const step = runFolderStep(run);
     expect(await step.check(ctx, quiet)).toEqual({ done: false, why: `${runFolder(run)} is not made yet` });
     await step.apply(ctx, quiet);
@@ -108,14 +110,24 @@ describe('a test run\'s folder', () => {
     expect(readFileSync(join(checkoutFolder(run.root, run.checkout), CHECKOUT_FILE), 'utf8')).toBe('/a/checkout');
   });
 
-  it('records no parent for a run that has none', async () => {
+  it('is not taken over from a gone run that had the same process id, and says whose things are in it', async () => {
     const run = await runIn();
+    const theirs = JSON.stringify({ pid: 4242, started: '986' });
+    await writeFile(join(runFolder(run), RECORD), theirs);
+    const left = `${runFolder(run)} holds what gone test run 4242 left`;
+    expect(await runFolderStep(run).check(ctx, quiet)).toEqual({ done: false, why: left });
+    await expect(runFolderStep(run).apply(ctx, quiet)).rejects.toThrow(`${left}: the sweep of what gone test runs left removes it before this run's folder is made`);
+    expect(readFileSync(join(runFolder(run), RECORD), 'utf8')).toBe(theirs);
+  });
+
+  it('records no parent for a run that has none', async () => {
+    const run = await unmade();
     await runFolderStep(run).apply(ctx, quiet);
     expect(JSON.parse(readFileSync(join(runFolder(run), RECORD), 'utf8'))).toEqual({ pid: 4242, started: '987' });
   });
 
   it('is removed, saying so, once nothing it records is left', async () => {
-    const run = await runIn();
+    const run = await unmade();
     const step = runFolderStep(run);
     await step.apply(ctx, quiet);
     const said: string[] = [];
@@ -125,7 +137,7 @@ describe('a test run\'s folder', () => {
   });
 
   it('is kept while it still records what the run applied, naming what, so the next run removes it', async () => {
-    const run = await runIn();
+    const run = await unmade();
     const step = runFolderStep(run);
     await step.apply(ctx, quiet);
     await recordApplied(run, recordOf('left'));
@@ -134,7 +146,7 @@ describe('a test run\'s folder', () => {
   });
 
   it('says where the records are kept when they are kept elsewhere', async () => {
-    const run = await runIn();
+    const run = await unmade();
     const elsewhere = await folder();
     await writeFile(join(elsewhere, APPLIED), `${JSON.stringify({ ...recordOf('far'), state: 'applied' })}\n`);
     const step = runFolderStep(run, 'run-folder', elsewhere);

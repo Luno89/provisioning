@@ -56,14 +56,6 @@ export function resolveSearxngDefaults(dep: DeploymentMetadata): DeploymentMetad
   });
 }
 
-export function resolveMinioDefaults(dep: DeploymentMetadata): DeploymentMetadata {
-  if (dep.appType !== 'minio') return dep;
-  return Object.assign({}, dep, {
-    minioRootUser: dep.minioRootUser || 'koala',
-    minioRootPassword: dep.minioRootPassword || randomBytes(24).toString('hex'),
-  });
-}
-
 export function resolveNextcloudDefaults(dep: DeploymentMetadata): DeploymentMetadata {
   if (dep.appType !== 'nextcloud') return dep;
   return Object.assign({}, dep, {
@@ -78,6 +70,14 @@ export function resolveOdooDefaults(dep: DeploymentMetadata): DeploymentMetadata
   return Object.assign({}, dep, {
     odooDbPassword: dep.odooDbPassword || randomBytes(24).toString('hex'),
     odooAdminPassword: dep.odooAdminPassword || randomBytes(24).toString('hex'),
+  });
+}
+
+export function resolveWordPressDefaults(dep: DeploymentMetadata): DeploymentMetadata {
+  if (dep.appType !== 'wordpress' || dep.strategy !== 'native') return dep;
+  return Object.assign({}, dep, {
+    wordpressDbPassword: dep.wordpressDbPassword || randomBytes(24).toString('hex'),
+    wordpressDbRootPassword: dep.wordpressDbRootPassword || randomBytes(24).toString('hex'),
   });
 }
 
@@ -174,6 +174,8 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     RADIANCE_FILE: a.radianceFile || '',
     ...(a.radianceGpuCount !== undefined ? { RADIANCE_GPU_COUNT: String(a.radianceGpuCount) } : {}),
     RADIANCE_GPU_RESOURCE: a.gpuResource ?? '',
+    IMMICH_GPU: a.immichGpu ?? '',
+    IMMICH_GPU_RESOURCE: a.gpuResource ?? '',
     RADIANCE_CACHE_PVC: a.radianceCachePvc || '',
     RADIANCE_MAX_MODEL_LEN: a.radianceMaxModelLen !== undefined ? String(a.radianceMaxModelLen) : '',
     RADIANCE_KV_CACHE_DTYPE: a.radianceKvCacheDtype || '',
@@ -184,15 +186,14 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     CRAWL4AI_API_TOKEN: a.crawl4aiApiToken || '',
     CRAWL4AI_MEMORY_LIMIT: a.crawl4aiMemoryLimit || '',
     CRAWL4AI_SHM_SIZE: a.crawl4aiShmSize || '',
-    MINIO_ROOT_USER: a.minioRootUser || '',
-    MINIO_ROOT_PASSWORD: a.minioRootPassword || '',
     NEXTCLOUD_ADMIN_PASSWORD: a.nextcloudAdminPassword || '',
     NEXTCLOUD_DB_PASSWORD: a.nextcloudDbPassword || '',
     NEXTCLOUD_DB_ROOT_PASSWORD: a.nextcloudDbRootPassword || '',
     ODOO_DB_PASSWORD: a.odooDbPassword || '',
     ODOO_ADMIN_PASSWORD: a.odooAdminPassword || '',
+    WORDPRESS_DB_PASSWORD: a.wordpressDbPassword || '',
+    WORDPRESS_DB_ROOT_PASSWORD: a.wordpressDbRootPassword || '',
     HERMES_DASHBOARD_PASSWORD: a.hermesDashboardPassword || '',
-    MINIO_STORAGE: a.minioStorage || '',
     VERDACCIO_UPSTREAM: a.verdaccioUpstream || '',
     VERDACCIO_STORAGE: a.verdaccioStorage || '',
     GITAPP_ENV: a.gitappEnv || '',

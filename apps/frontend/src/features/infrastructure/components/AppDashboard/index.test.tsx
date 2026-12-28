@@ -1,12 +1,14 @@
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppDashboard from './index';
 import * as deploymentsApi from '../../api/deployments';
 import * as modelsApi from '../../../models/api';
+import type { Cluster } from '../../types/cluster';
 import type { Deployment } from '../../types/deployment';
 import { TOOL_CALL_PARSERS } from '../../../../test/tool-call-parsers';
+import { useShellStore } from '../../../platform';
 
 vi.mock('../../api/deployments', async (importOriginal) => ({
   ...(await importOriginal<typeof deploymentsApi>()),
@@ -22,6 +24,10 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
     { id: 'radiance', deploysFromSpec: false, uiDefaults: { native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: false, strategies: ['native'], gpuOnly: true, pinned: 'Radiance 2.10.0' } },
   ], isLoading: false })),
 }));
+vi.mock('../../../projects', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../projects')>()),
+  AppPeople: ({ app, name }: { app: string; name: string }) => <p data-testid="app-people-of">{app} {name}</p>,
+}));
 vi.mock('../../../models/api', async (importOriginal) => ({
   ...(await importOriginal<typeof modelsApi>()),
   ...(await import('../../../../test/tool-call-parsers')).modelServerHooks(),
@@ -36,7 +42,7 @@ const deployment = (over: Partial<Deployment> = {}): Deployment => ({
   strategy: 'native', ...over,
 });
 
-const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDashboard>[0]['initialTab'] = 'general') => {
+const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDashboard>[0]['initialTab'] = 'general', clusters: Cluster[] = [{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   render(
@@ -45,7 +51,7 @@ const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDa
         target={{ type: 'app', id: d.id }}
         deployment={d}
         deployments={[d]}
-        clusters={[{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]}
+        clusters={clusters}
         cluster={null}
         initialTab={initialTab}
         onClose={onClose}
@@ -70,6 +76,71 @@ describe('the dashboard', () => {
     const { onClose } = setup();
     screen.getByLabelText('Close dashboard').click();
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+describe('the app\'s People', () => {
+  const exposed = deployment({ isExposedLocally: true, localExposureUrl: 'http://books.localhost' });
+
+  it('offers whoever may manage people the app\'s own People, under its access', () => {
+    useShellStore.setState({ user: { id: 'ann', email: 'ann@example.com', permissions: { 'manage-people': true } } as never });
+    setup(exposed);
+    expect(screen.getByTestId('app-people-of').textContent).toBe('d1 odoo-prod');
+  })
+
+  it('offers no one else the app\'s People', () => {
+    useShellStore.setState({ user: { id: 'bo', email: 'bo@example.com', permissions: { 'manage-people': false } } as never });
+    setup(exposed);
+    expect(screen.queryByTestId('app-people-of')).toBeNull();
+  })
+});
+
+describe('what the dashboard could not read', () => {
+  const failed = (message: string) => ({ data: undefined, isLoading: false, isError: true, error: new Error(message), refetch: vi.fn(async () => undefined) });
+  const hooks = [useHelmStatus, useDiagnostics, useInitialLogs, vi.mocked(deploymentsApi.useAvailableModules), vi.mocked(deploymentsApi.useDeploymentPods), vi.mocked(deploymentsApi.useAppCatalogue), vi.mocked(modelsApi.useTabbyImageTags)] as const;
+  const made = hooks.map((hook) => hook.getMockImplementation());
+  afterEach(() => { hooks.forEach((hook, index) => hook.mockImplementation(made[index] as never)); });
+
+  it.each([
+    ['release', 'helm', () => useHelmStatus, /Fetching Helm/],
+    ['diagnostics', 'diagnostics', () => useDiagnostics, /Scanning cluster for errors/],
+    ['provisioning logs', 'provision', () => useInitialLogs, /Loading flow/],
+    ['modules', 'modules', () => vi.mocked(deploymentsApi.useAvailableModules), /^$/],
+  ] as const)('says it could not read its %s with Try again, rather than that it is still reading them', async (what, tab, hook, claim) => {
+    const read = failed('Request failed with status code 502');
+    hook().mockReturnValue(read as never);
+    const { user } = setup(deployment(), tab);
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 502`);
+    if (claim.source !== '^$') expect(screen.queryByText(claim)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(read.refetch).toHaveBeenCalled();
+  });
+
+  it('says it could not read the pods rather than that none are running', async () => {
+    const retry = vi.fn();
+    vi.mocked(deploymentsApi.useDeploymentPods).mockReturnValue({ pods: [], namespace: undefined, checkedAt: 0, unread: { what: 'pods', error: new Error('Request failed with status code 502'), retry } });
+    const { user } = setup(deployment(), 'app');
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its pods: Request failed with status code 502');
+    expect(screen.queryByText('No pods detected.')).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it('says it could not read which TabbyAPI images this machine holds, with Try again, rather than marking none cached', async () => {
+    const retry = vi.fn();
+    vi.mocked(modelsApi.useTabbyImageTags).mockReturnValue({ options: [{ tag: '', cached: false, label: 'the build Koala pins' }], loading: false, cachedUnread: { what: 'TabbyAPI images on this machine', error: new Error('Request failed with status code 502'), retry } });
+    const { user } = setup(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' } as Partial<Deployment>), 'storage');
+    const notice = screen.getByText('Koala could not read its TabbyAPI images on this machine: Request failed with status code 502').closest('[role="alert"]') as HTMLElement;
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
+  });
+
+  it('says it could not read the app catalogue rather than treating the app as one without a database', () => {
+    vi.mocked(deploymentsApi.useAppCatalogue).mockReturnValue(failed('Request failed with status code 503') as never);
+    setup(deployment(), 'general');
+    expect(screen.getByRole('alert')).toHaveTextContent('Koala could not read its app catalogue: Request failed with status code 503');
   });
 });
 
@@ -111,6 +182,24 @@ describe('a failed deployment', () => {
   it('shows what a deploy went ahead on without knowing, on a running app too', () => {
     setup(deployment({ status: 'running', deployNotes: ['Memory is sized for an assumed 20 GB model: Hugging Face could not be asked how big org/model is (it answered 503).'] }), 'general');
     expect(screen.getByTestId('deploy-notes').textContent).toContain('Memory is sized for an assumed 20 GB model');
+  });
+
+  it('says where Immich\'s smart search and face recognition run, as its owner picked', () => {
+    setup(deployment({ appType: 'immich', status: 'running' }), 'general');
+    expect(screen.getByTestId('photo-recognition').textContent).toBe('Smart search and face recognition run on the CPU.');
+  });
+
+  it('says why a part of a running app does not run, without calling the app broken', () => {
+    const why = 'photo recognition is not running: immich-machine-learning-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.';
+    setup(deployment({ appType: 'immich', status: 'running', immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu', healthReason: why }), 'general');
+    expect(screen.getByRole('status', { name: 'What of it does not run' })).toHaveTextContent(why);
+    expect(screen.getByTestId('photo-recognition')).toHaveTextContent('are set to run on one NVIDIA GPU');
+    expect(screen.queryByText('Deployed, but not running')).toBeNull();
+  });
+
+  it('says nothing of the kind for a running app whose every part runs', () => {
+    setup(deployment({ status: 'running', healthReason: '' }), 'general');
+    expect(screen.queryByRole('status', { name: 'What of it does not run' })).toBeNull();
   });
 
   it('does not fetch it for a healthy one on the same tab', () => {
@@ -274,7 +363,7 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
     vi.mocked(modelsApi.useToolCallParsers).mockReturnValue({ data: undefined, isError: true, error: Object.assign(new Error('Request failed with status code 503'), { response: { status: 503, data: { error: 'Koala\'s database is not answering since 10:02: connection refused' } } }) } as never);
     const { user } = setup(served(), 'storage');
     await user.click(screen.getByLabelText(/^Serve tool calling/));
-    expect(screen.getByRole('alert')).toHaveTextContent('Koala could not list the tool call parsers it knows: Koala\'s database is not answering since 10:02: connection refused');
+    expect(screen.getByRole('alert')).toHaveTextContent('Koala could not read its tool call parsers: Koala\'s database is not answering since 10:02: connection refused');
     expect(screen.getByRole('option', { name: 'Chosen from the model\'s card: hermes' })).toBeInTheDocument();
   });
 
@@ -308,19 +397,71 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
   });
 });
 
-describe('an app\'s volumes in its settings', () => {
-  it('shows each volume the app keeps with its current size, and saves a new size typed for one', async () => {
+describe('where Immich\'s photo recognition runs, in its settings', () => {
+  const photos = (over: Partial<Deployment> = {}) => deployment({ name: 'photos', appType: 'immich', ...over });
+  const rig: Cluster = { id: 'c1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] };
+
+  it('starts on what was picked and saves the pick', async () => {
     const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
-    const { user } = setup(deployment({ name: 'books', appType: 'audiobookshelf', storage: { library: '20Gi' } } as Partial<Deployment>), 'storage');
-    expect(screen.getByText('Library Volume')).toBeInTheDocument();
-    expect(screen.getByText('Metadata Volume')).toBeInTheDocument();
-    expect(screen.getByText('Config Volume')).toBeInTheDocument();
-    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
-    expect(screen.getByText('Current: 2Gi')).toBeInTheDocument();
-    expect(screen.queryByText('No Volumes Configured')).toBeNull();
-    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-library' }), '50Gi');
+    const { user } = setup(photos(), 'storage', [rig]);
+    const pick = screen.getByLabelText('Photo recognition runs on');
+    expect(pick).toHaveValue('none');
+    await user.selectOptions(pick, 'nvidia');
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
-    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { library: '50Gi' } }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ immichGpu: 'nvidia' }));
+  });
+
+  it('says why a change was refused, and stays on the settings', async () => {
+    vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockRejectedValue(new Error('This app asks for 1 NVIDIA GPU, and rig shows none: nvidia-smi does not answer.'));
+    const { user } = setup(photos({ immichGpu: 'nvidia' }), 'storage', [{ ...rig, gpus: [] }]);
+    expect(screen.getByRole('option', { name: 'One NVIDIA GPU, which rig cannot give now' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was changed: This app asks for 1 NVIDIA GPU, and rig shows none: nvidia-smi does not answer.');
+    expect(screen.getByLabelText('Photo recognition runs on')).toBeInTheDocument();
+  });
+});
+
+describe('an app\'s volumes in its settings', () => {
+  it('shows each volume the server says the app keeps, with its size, and saves only the new size typed for one', async () => {
+    const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
+    const volumes = [{ key: '/metadata', size: '2Gi' }, { key: '/config', size: '1Gi' }, { key: '/audiobooks', size: '20Gi' }];
+    const { user } = setup(deployment({ name: 'books', appType: 'audiobookshelf', volumes } as Partial<Deployment>), 'storage');
+    for (const path of ['/metadata', '/config', '/audiobooks']) expect(screen.getByText(`Mounted at ${path}`)).toBeInTheDocument();
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+    expect(screen.getByText('Current: 1Gi')).toBeInTheDocument();
+    expect(screen.queryByText('Library Volume')).toBeNull();
+    expect(screen.queryByText('No Volumes to Resize')).toBeNull();
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/audiobooks' }), '50Gi');
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }), '3Gi');
+    await user.clear(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }));
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { '/audiobooks': '50Gi' } }));
+  });
+
+  it('says Koala resizes none of an app\'s volumes when the server lists none for it, never that the app keeps none, as for Open WebUI, whose disk Koala makes at one size', () => {
+    setup(deployment({ name: 'chat', appType: 'openwebui', volumes: [] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('No Volumes to Resize')).toBeInTheDocument();
+    expect(screen.getByText('Koala does not resize this app\'s volumes.')).toBeInTheDocument();
+  });
+
+  it('says the size a running resize is growing a volume to, beside the size it has', () => {
+    setup(deployment({ name: 'films', appType: 'jellyfin', status: 'deploying', volumes: [{ key: '/media', size: '20Gi', growingTo: '50Gi' }] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+    expect(screen.getByText('Growing to 50Gi')).toBeInTheDocument();
+  });
+
+  it('says why a resize was refused as that resize\'s own outcome, the app still running at the size it had', () => {
+    const why = '/media of films stays 20Gi: desk keeps it on the storage class local-path, which does not let a volume grow';
+    setup(deployment({ name: 'films', appType: 'jellyfin', status: 'running', volumes: [{ key: '/media', size: '20Gi' }], resizeRefused: { asked: { '/media': '50Gi' }, why, at: '2026-12-20T10:00:00.000Z' } } as Partial<Deployment>), 'storage');
+    expect(screen.getByRole('status', { name: 'Resize refused' })).toHaveTextContent(`Growing /media to 50Gi was refused: ${why}`);
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+  });
+
+  it('says a volume whose size its chart picks has no size Koala knows, never a guessed one', () => {
+    setup(deployment({ name: 'blog', appType: 'wordpress', strategy: 'helm', volumes: [{ key: 'db', size: '8Gi' }, { key: 'web' }] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Current: 8Gi')).toBeInTheDocument();
+    expect(screen.getByText('Current: the size its chart picks')).toBeInTheDocument();
+    expect(screen.queryByText('Current: 5Gi')).toBeNull();
   });
 });
 
@@ -342,6 +483,16 @@ describe('TabbyAPI\'s memory', () => {
     vi.mocked(deploymentsApi.useResourcePlan).mockReturnValue({ data: { applicable: true, unsized: 'Koala could not read how big org/model is from Hugging Face (it answered 503), so it cannot size the memory it needs.' } } as never);
     setup(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' } as Partial<Deployment>), 'storage');
     expect(screen.getByText('Koala could not read how big org/model is from Hugging Face (it answered 503), so it cannot size the memory it needs.')).toBeInTheDocument();
+  });
+
+  it('says it could not read the memory plan, with Try again, rather than offering only an example to type', async () => {
+    const refetch = vi.fn(async () => undefined);
+    vi.mocked(deploymentsApi.useResourcePlan).mockReturnValue({ data: undefined, isError: true, error: new Error('Request failed with status code 502'), refetch } as never);
+    const { user } = setup(deployment({ appType: 'tabbyapi', tabbyModel: 'org/model' } as Partial<Deployment>), 'storage');
+    const notice = screen.getByRole('alert');
+    expect(notice).toHaveTextContent('Koala could not read its memory plan: Request failed with status code 502');
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
   });
 
   it('says the plan was not checked against the machine when the machine has not said how much memory it has', () => {

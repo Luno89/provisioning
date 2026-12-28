@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { resolveBindings, bindingFiles, type BindingRequest } from './binding-resolve.js';
-import { MINIO_SPEC, type AppSpec } from './app-spec.js';
+import type { AppSpec } from './app-spec.js';
 
 const MONGO_SPEC: AppSpec = {
   id: 'mongo',
@@ -21,7 +21,7 @@ const deployments = [
   { name: 'a-game', appType: 'palworld', status: 'running', ownerId: 'u1' },
   { name: 'from-construct', appType: 'verdaccio', status: 'running', ownerId: 'u1' },
 ];
-const specs = [{ id: 'mongo', spec: MONGO_SPEC }, { id: 'minio', spec: MINIO_SPEC }];
+const specs = [{ id: 'mongo', spec: MONGO_SPEC }];
 const resolve = (needs: BindingRequest[], owner = 'u1') =>
   resolveBindings(needs, deployments, specs, owner);
 
@@ -65,6 +65,14 @@ describe('what it refuses', () => {
 
   it('refuses something nothing binds to', () => {
     expect(resolve([{ service: 'a-game' }]).problems[0]).toMatch(/not a service another app binds to/);
+  });
+
+  it('refuses a MinIO app someone already runs, which Koala no longer deploys, pointing at Koala\'s own store, even where an older Koala recorded MinIO as an S3 binding', () => {
+    const files = { name: 'files', appType: 'minio', status: 'running', ownerId: 'u1' };
+    const olderS3 = { id: 's3', appType: 'minio', label: 'Object Storage (S3 / MinIO)' };
+    const { bindings, problems } = resolveBindings([{ service: 'files' }], [files], specs, 'u1', { dynamicTypes: [olderS3] });
+    expect(bindings).toEqual([]);
+    expect(problems).toEqual(['"files" is a MinIO app, which Koala no longer deploys or binds: bind koala-store, Koala\'s own store, instead.']);
   });
 
   it('refuses a service no spec created', () => {

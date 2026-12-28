@@ -1,28 +1,11 @@
 import { describe, it, expect } from 'vitest';
-import { buildAppEnv, resolveMinioDefaults, resolveNextcloudDefaults, resolveOdooDefaults, type AppEnvArgs } from './app-env.js';
+import { buildAppEnv, resolveNextcloudDefaults, resolveOdooDefaults, resolveWordPressDefaults, type AppEnvArgs } from './app-env.js';
 import { appTypeFromName } from './app-spec.js';
 import type { DeploymentMetadata } from '../../platform/lib/types.js';
 
 const dep = (over: Partial<DeploymentMetadata>): DeploymentMetadata => ({
   id: 'd1', name: 'x', clusterId: 'c1', status: 'running', ...over,
 } as DeploymentMetadata);
-
-describe('minting credentials before a deployment exists', () => {
-  it('generates a MinIO password, because one made inside the construct is unknowable', () => {
-    const out = resolveMinioDefaults(dep({ appType: 'minio' }));
-    expect(out.minioRootPassword).toMatch(/^[0-9a-f]{48}$/);
-    expect(out.minioRootUser).toBe('koala');
-  });
-
-  it('keeps a password that was already stored, so a redeploy is not a lockout', () => {
-    const out = resolveMinioDefaults(dep({ appType: 'minio', minioRootPassword: 'kept' }));
-    expect(out.minioRootPassword).toBe('kept');
-  });
-
-  it('leaves other app types alone', () => {
-    expect(resolveMinioDefaults(dep({ appType: 'mariadb' })).minioRootPassword).toBeUndefined();
-  });
-});
 
 describe('the app catalog', () => {
   const knownIds = ['minio', 'qdrant', 'quickwit', 'tei', 'crawl4ai', 'odoo'];
@@ -65,6 +48,19 @@ describe('the environment a deploy hands its stack', () => {
     expect(buildAppEnv({ ...base, odooDbPassword: 'pg', odooAdminPassword: 'admin' })).toMatchObject({ ODOO_DB_PASSWORD: 'pg', ODOO_ADMIN_PASSWORD: 'admin' });
   });
 
+  it('gives a new WordPress its own database passwords, never a fixed one, keeps them once set, and hands them to its stack', () => {
+    const first = resolveWordPressDefaults(dep({ appType: 'wordpress', strategy: 'native' }));
+    const second = resolveWordPressDefaults(dep({ appType: 'wordpress', strategy: 'native' }));
+    expect(first.wordpressDbPassword).toMatch(/^[0-9a-f]{48}$/);
+    expect(first.wordpressDbRootPassword).toMatch(/^[0-9a-f]{48}$/);
+    expect(first.wordpressDbPassword).not.toBe(second.wordpressDbPassword);
+    expect(first.wordpressDbPassword).not.toBe(first.wordpressDbRootPassword);
+    expect(resolveWordPressDefaults(first)).toEqual(first);
+    expect(resolveWordPressDefaults(dep({ appType: 'odoo', strategy: 'native' })).wordpressDbPassword).toBeUndefined();
+    expect(resolveWordPressDefaults(dep({ appType: 'wordpress', strategy: 'helm' })), 'the chart makes its own').not.toHaveProperty('wordpressDbPassword');
+    expect(buildAppEnv({ ...base, appType: 'wordpress', wordpressDbPassword: 'db', wordpressDbRootPassword: 'root' })).toMatchObject({ WORDPRESS_DB_PASSWORD: 'db', WORDPRESS_DB_ROOT_PASSWORD: 'root' });
+  });
+
   it('names the app, where it goes and how, under the names the stack reads', () => {
     expect(buildAppEnv(base)).toMatchObject({ STACK_TYPE: 'app', CLUSTER_NAME: 'desk', DEPLOYMENT_STRATEGY: 'helm', DEPLOYMENT_NAME: 'shop-1a2b', DEPLOYMENT_ID: 'd1', KUBECONFIG: '/k/config', APP_SERVICE_TYPE: 'ClusterIP', APP_TYPE: 'odoo' });
   });
@@ -83,6 +79,11 @@ describe('the environment a deploy hands its stack', () => {
       VLLM_MAX_MODEL_LEN: '8192', VLLM_GPU_MEM_UTIL: '0.85', VLLM_EXTRA_ARGS: '--seed 1', VLLM_TOOL_CALLING_ENABLED: 'true', VLLM_TOOL_CALL_PARSER: 'hermes', VLLM_SERVED_MODEL_NAME: 'mine',
       VLLM_MAX_NUM_SEQS: '16', VLLM_DTYPE: 'bfloat16', VLLM_ENABLE_PREFIX_CACHING: 'true',
     });
+  });
+
+  it('hands over the GPU picked for Immich and the resource it is offered under, or that none was, as the stack reads them', () => {
+    expect(buildAppEnv({ ...base, appType: 'immich', immichGpu: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' })).toMatchObject({ IMMICH_GPU: 'amd', IMMICH_GPU_RESOURCE: 'amd.com/gpu-ai-pro-r9700' });
+    expect(buildAppEnv({ ...base, appType: 'immich', immichGpu: 'none' })).toMatchObject({ IMMICH_GPU: 'none', IMMICH_GPU_RESOURCE: '' });
   });
 
   it('hands over every TabbyAPI setting a deploy asked for, as the stack reads it', () => {
@@ -106,10 +107,10 @@ describe('the environment a deploy hands its stack', () => {
   });
 
   it('hands over the other apps\' settings, the app\'s own settings and its storage', () => {
-    const env = buildAppEnv({ ...base, appType: 'searxng', searxngSecretKey: 'sx', searxngEngines: 'ddg', crawl4aiApiToken: 'c4', crawl4aiMemoryLimit: '2Gi', crawl4aiShmSize: '1Gi', minioRootUser: 'root', minioRootPassword: 'mp', nextcloudAdminPassword: 'na', nextcloudDbPassword: 'nd', nextcloudDbRootPassword: 'nr', hermesDashboardPassword: 'hp', minioStorage: '10Gi', verdaccioUpstream: 'https://registry.npmjs.org', verdaccioStorage: '2Gi', gitappEnv: 'A=1', openaiApiBaseUrl: 'http://llm/v1', webuiEnableWebSearch: false, webuiWebSearchEngine: 'brave', webuiWebSearchApiKey: 'wk', appSettings: { theme: 'dark' }, renderedSpec: { kind: 'x' } as never, bindingsJson: '[]', storageEnv: { STORAGE_DATA: '20Gi' } });
+    const env = buildAppEnv({ ...base, appType: 'searxng', searxngSecretKey: 'sx', searxngEngines: 'ddg', crawl4aiApiToken: 'c4', crawl4aiMemoryLimit: '2Gi', crawl4aiShmSize: '1Gi', nextcloudAdminPassword: 'na', nextcloudDbPassword: 'nd', nextcloudDbRootPassword: 'nr', hermesDashboardPassword: 'hp', verdaccioUpstream: 'https://registry.npmjs.org', verdaccioStorage: '2Gi', gitappEnv: 'A=1', openaiApiBaseUrl: 'http://llm/v1', webuiEnableWebSearch: false, webuiWebSearchEngine: 'brave', webuiWebSearchApiKey: 'wk', appSettings: { theme: 'dark' }, renderedSpec: { kind: 'x' } as never, bindingsJson: '[]', storageEnv: { STORAGE_DATA: '20Gi' } });
     expect(env).toMatchObject({
-      SEARXNG_SECRET_KEY: 'sx', SEARXNG_ENGINES: 'ddg', CRAWL4AI_API_TOKEN: 'c4', CRAWL4AI_MEMORY_LIMIT: '2Gi', CRAWL4AI_SHM_SIZE: '1Gi', MINIO_ROOT_USER: 'root', MINIO_ROOT_PASSWORD: 'mp',
-      NEXTCLOUD_ADMIN_PASSWORD: 'na', NEXTCLOUD_DB_PASSWORD: 'nd', NEXTCLOUD_DB_ROOT_PASSWORD: 'nr', HERMES_DASHBOARD_PASSWORD: 'hp', MINIO_STORAGE: '10Gi',
+      SEARXNG_SECRET_KEY: 'sx', SEARXNG_ENGINES: 'ddg', CRAWL4AI_API_TOKEN: 'c4', CRAWL4AI_MEMORY_LIMIT: '2Gi', CRAWL4AI_SHM_SIZE: '1Gi',
+      NEXTCLOUD_ADMIN_PASSWORD: 'na', NEXTCLOUD_DB_PASSWORD: 'nd', NEXTCLOUD_DB_ROOT_PASSWORD: 'nr', HERMES_DASHBOARD_PASSWORD: 'hp',
       VERDACCIO_UPSTREAM: 'https://registry.npmjs.org', VERDACCIO_STORAGE: '2Gi', GITAPP_ENV: 'A=1', OPENAI_API_BASE_URL: 'http://llm/v1', WEBUI_ENABLE_WEB_SEARCH: 'false',
       WEBUI_WEB_SEARCH_ENGINE: 'brave', WEBUI_WEB_SEARCH_API_KEY: 'wk', APP_SETTINGS_JSON: '{"theme":"dark"}', APP_SPEC_JSON: '{"kind":"x"}', BINDINGS_JSON: '[]', STORAGE_DATA: '20Gi',
     });
@@ -130,7 +131,7 @@ describe('the defaults a deploy fills in, held to their exact values', () => {
     const left = Object.entries(buildAppEnv({ serviceType: 'ClusterIP', physicalName: 'desk', strategy: 'helm', namespace: 'shop-1a2b', deploymentId: 'd1', kubeconfigPath: '/k/config', appType: 'odoo', storageEnv: {} })).filter(([name]) => !asked.has(name));
     expect(left.map(([name]) => name).sort()).toEqual([
       'APP_SIGN_IN_JSON', 'APP_SPEC_JSON', 'BINDINGS_JSON', 'CRAWL4AI_API_TOKEN', 'CRAWL4AI_MEMORY_LIMIT', 'CRAWL4AI_SHM_SIZE', 'DB_IMAGE_REPO', 'DB_IMAGE_TAG', 'GITAPP_ENV',
-      'HERMES_DASHBOARD_PASSWORD', 'HF_TOKEN', 'MINIO_ROOT_PASSWORD', 'MINIO_ROOT_USER', 'MINIO_STORAGE', 'MODEL_IMAGE', 'NEXTCLOUD_ADMIN_PASSWORD',
+      'HERMES_DASHBOARD_PASSWORD', 'HF_TOKEN', 'IMMICH_GPU', 'IMMICH_GPU_RESOURCE', 'MODEL_IMAGE', 'NEXTCLOUD_ADMIN_PASSWORD',
       'NEXTCLOUD_DB_PASSWORD', 'NEXTCLOUD_DB_ROOT_PASSWORD', 'ODOO_ADMIN_PASSWORD', 'ODOO_DB_PASSWORD', 'ODOO_IMAGE_REPO', 'ODOO_IMAGE_TAG', 'OPENAI_API_BASE_URL', 'POSTGRES_IMAGE_REPO', 'POSTGRES_IMAGE_TAG',
       'RADIANCE_API_KEY', 'RADIANCE_CACHE_PVC', 'RADIANCE_FILE', 'RADIANCE_GPU_RESOURCE', 'RADIANCE_KV_CACHE_DTYPE', 'RADIANCE_MAX_MODEL_LEN', 'RADIANCE_MAX_NUM_SEQS', 'RADIANCE_MODEL',
       'SEARXNG_ENGINES', 'SEARXNG_SECRET_KEY',
@@ -139,6 +140,7 @@ describe('the defaults a deploy fills in, held to their exact values', () => {
       'VERDACCIO_STORAGE', 'VERDACCIO_UPSTREAM', 'VLLM_CACHE_PVC', 'VLLM_DTYPE', 'VLLM_EXTRA_ARGS', 'VLLM_GPU_MEM_UTIL', 'VLLM_GPU_RESOURCE', 'VLLM_GPU_VENDOR', 'VLLM_MAX_MODEL_LEN',
       'VLLM_MAX_NUM_SEQS', 'VLLM_MODEL', 'VLLM_SERVED_MODEL_NAME', 'VLLM_TOOL_CALL_PARSER', 'VPN_CONFIG', 'VPN_DEDICATED_IP', 'WEBUI_ENABLE_WEB_SEARCH',
       'WEBUI_WEB_SEARCH_API_KEY', 'WEBUI_WEB_SEARCH_ENGINE', 'WEB_IMAGE_REPO', 'WEB_IMAGE_TAG',
+      'WORDPRESS_DB_PASSWORD', 'WORDPRESS_DB_ROOT_PASSWORD',
     ]);
     expect(left.filter(([, value]) => value !== '')).toEqual([]);
   });

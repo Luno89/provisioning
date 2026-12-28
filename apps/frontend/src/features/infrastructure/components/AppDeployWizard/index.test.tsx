@@ -1,11 +1,12 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, within } from '@testing-library/react';
 import { DEBOUNCE_MS } from '../../../../shared/lib/use-debounce';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import AppDeployWizard from './index';
+import AppDeployWizard, { type AppDeployWizardProps } from './index';
 import * as modelsApi from '../../../models/api';
 import * as deploymentsApi from '../../api/deployments';
+import * as credentialsApi from '../../api/credentials';
 import type { Cluster } from '../../types/cluster';
 import type { Deployment } from '../../types/deployment';
 import type { CatalogueEntry } from '../../api/deployments';
@@ -47,6 +48,7 @@ const catalogueFixture: CatalogueEntry[] = [
   modelServerEntry('vllm', { native: { webRepo: 'vllm/vllm-openai', webTag: 'v0.32.0', dbRepo: '', dbTag: '' } }),
   modelServerEntry('tabbyapi'),
   modelServerEntry('radiance', { pinned: 'Radiance 2.10.0' }),
+  modelServerEntry('immich', { gpuOnly: false, pinned: 'Immich 3.4.2' }),
   {
     id: 'openwebui',
     deploysFromSpec: false,
@@ -63,6 +65,11 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
   ...(await importOriginal<typeof deploymentsApi>()),
   useAppCatalogue: vi.fn(() => ({ data: catalogueFixture, isLoading: false })),
   useDeployPlan: vi.fn(() => ({ data: undefined, isFetching: false, isError: false, error: null })),
+}));
+
+vi.mock('../../api/credentials', async (importOriginal) => ({
+  ...(await importOriginal<typeof credentialsApi>()),
+  listProviders: vi.fn(() => Promise.resolve([])),
 }));
 
 const modelsApiEmptyPage = {
@@ -84,13 +91,13 @@ const clusters: Cluster[] = [
   { id: 'gpu1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] },
 ];
 
-const setup = (given: Cluster[] = clusters, existing: Deployment[] = []) => {
+const setup = (given: Cluster[] = clusters, existing: Deployment[] = [], preset?: AppDeployWizardProps['preset']) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   const onDeploy = vi.fn();
   render(
     <QueryClientProvider client={qc}>
-      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} />
+      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} preset={preset} />
     </QueryClientProvider>,
   );
   return { onClose, onDeploy, user: userEvent.setup() };
@@ -263,11 +270,73 @@ describe('the GPUs a model server is offered', () => {
     expect(options(/^GPU Count/)).toEqual(['1', '2']);
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct');
     await user.selectOptions(screen.getByLabelText(/^GPU Count/), '2');
+    await user.type(screen.getByLabelText(/^Hugging Face Access Token/), 'hf_vllm_tok');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     const payload = onDeploy.mock.calls[0]![0] as Record<string, unknown>;
-    expect(payload).toMatchObject({ appType: 'vllm', clusterId: 'rig', vllmGpuCount: 2, vllmGpuVendor: 'nvidia', vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct' });
+    expect(payload).toMatchObject({ appType: 'vllm', clusterId: 'rig', vllmGpuCount: 2, vllmGpuVendor: 'nvidia', vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct', vllmHfToken: 'hf_vllm_tok' });
     expect(payload).not.toHaveProperty('odooTag');
+  });
+
+  it('sends TabbyAPI the model, the token for a private one, and the tool call format picked', async () => {
+    const { user, onDeploy } = setup();
+    await walkToGpus(user, 'tabbyapi');
+    await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'me/private-exl3');
+    await user.type(screen.getByLabelText(/^Hugging Face Access Token/), 'hf_tabby_tok');
+    await user.click(screen.getByRole('button', { name: /Advanced TabbyAPI/ }));
+    const format = screen.getByLabelText('Tool Call Format');
+    expect(format).toHaveValue('qwen3_coder');
+    await user.selectOptions(format, 'mistral');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'tabbyapi', tabbyModel: 'me/private-exl3', tabbyHfToken: 'hf_tabby_tok', tabbyToolFormat: 'mistral' });
+  });
+
+  const RIG: Cluster = { id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] };
+  async function walkToRecognition(user: ReturnType<typeof userEvent.setup>, cluster: string) {
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'immich');
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), cluster);
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+  }
+
+  it('puts Immich\'s photo recognition on the CPU of a machine with a free GPU unless the person picks the GPU, and says which before it deploys', async () => {
+    const { user, onDeploy } = setup([RIG]);
+    await walkToRecognition(user, 'rig');
+    expect(options(/^Photo recognition runs on/i)).toEqual(['none', 'nvidia']);
+    expect(screen.getByLabelText(/^Photo recognition runs on/i)).toHaveValue('none');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText('the CPU')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'immich', clusterId: 'rig', immichGpu: 'none' });
+    await user.click(screen.getByRole('button', { name: /Back/ }));
+    await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'nvidia');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText('one of rig\'s NVIDIA GeForce RTX 3090 GPUs')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[1]![0]).toMatchObject({ appType: 'immich', immichGpu: 'nvidia' });
+  });
+
+  it('goes on with Immich on a machine that has no GPU to give, saying why there is only the CPU', async () => {
+    const { user } = setup([{ ...RIG, gpus: [] }]);
+    await walkToRecognition(user, 'rig');
+    expect(options(/^Photo recognition runs on/i)).toEqual(['none']);
+    expect(screen.getByText(/^rig shows no GPU: .* Photo recognition runs on the CPU there until then\.$/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled();
+  });
+
+  it('goes no further with a GPU picked for another machine until the person picks again, never putting Immich on the CPU by itself', async () => {
+    const { user } = setup([RIG, { id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', gpus: [] }]);
+    await walkToRecognition(user, 'rig');
+    await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'nvidia');
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /Back/ }));
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/^Photo recognition runs on/i)).toHaveValue('nvidia');
+    expect(screen.getByRole('option', { name: 'One NVIDIA GPU, which dev cannot give now' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'none');
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled();
   });
 
   it('offers no count and goes no further, saying why, when the machine cannot pass its GPUs to a pod', async () => {
@@ -367,16 +436,22 @@ describe('picking a StillDeadcode .rad model for Radiance', () => {
   });
 
   it('says a model\'s .rad files could not be listed, with why, offering no file and never naming one it serves', async () => {
-    useRadFiles.mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 503') } as unknown as ReturnType<typeof modelsApi.useRadFiles>);
+    const refetch = vi.fn(async () => undefined);
+    useRadFiles.mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 503'), refetch } as unknown as ReturnType<typeof modelsApi.useRadFiles>);
     const { user } = setup(radeon);
     await walkToModels(user);
     await user.click(screen.getByRole('button', { name: /qwen3\.8-27b-iqr-v4/ }));
     const said = 'Koala could not list this model\'s .rad files on Hugging Face: Hugging Face answered 503';
-    expect(screen.getByText(said)).toHaveAttribute('role', 'alert');
+    const alertOf = () => screen.getByText(said).closest<HTMLElement>('[role="alert"]')!;
+    expect(alertOf()).not.toBeNull();
     expect(screen.queryByRole('button', { name: /\.rad/ })).toBeNull();
+    await user.click(within(alertOf()).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(1);
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByLabelText(/^GPU Count/)).toBeInTheDocument();
-    expect(screen.getByText(said)).toHaveAttribute('role', 'alert');
+    expect(alertOf()).not.toBeNull();
+    await user.click(within(alertOf()).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalledTimes(2);
     expect(screen.queryByText(/^Serves /)).toBeNull();
     expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
   });
@@ -503,19 +578,24 @@ describe('vLLM\'s tool calling while Koala reads the model\'s chat template', ()
 
 describe('a model whose size cannot be read', () => {
   it.each(['vllm', 'tabbyapi'])('says so as a problem, with the reason, and never that deploying will work anyway (%s)', async (appType) => {
-    vi.mocked(modelsApi.useHfModelSize).mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 404 for Qwen/Nope') } as unknown as ReturnType<typeof modelsApi.useHfModelSize>);
+    const refetch = vi.fn(async () => undefined);
+    vi.mocked(modelsApi.useHfModelSize).mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 404 for Qwen/Nope'), refetch } as unknown as ReturnType<typeof modelsApi.useHfModelSize>);
     const { user } = setup();
     await user.selectOptions(screen.getByLabelText(/application type/i), appType);
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText('Koala could not read this model\'s size from Hugging Face: Hugging Face answered 404 for Qwen/Nope. How much it downloads and how much GPU memory it needs are not known; check the model ID.')).toBeInTheDocument();
     expect(screen.queryByText(/will still work/)).toBeNull();
+    const notice = screen.getByText(/^Koala could not read this model's size/).closest<HTMLElement>('[role="alert"]')!;
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
   });
 });
 
 describe('the context the wizard offers a model', () => {
   const REASON = '99k tokens of context fit: on 1 × RTX 3090 with 24.0 GiB, vLLM may use 21.6 GiB (90%), and 4.0 GiB of weights and the 4.0 GiB vLLM keeps for itself leave 13.6 GiB for its 16-bit cache, 112 KiB a token.';
+  const planRefetch = vi.fn(async () => undefined);
   const planned = (plan: deploymentsApi.DeployPlan | undefined, failure?: Error) =>
-    vi.mocked(deploymentsApi.useDeployPlan).mockReturnValue({ data: plan, isFetching: false, isError: failure !== undefined, error: failure ?? null } as unknown as ReturnType<typeof deploymentsApi.useDeployPlan>);
+    vi.mocked(deploymentsApi.useDeployPlan).mockReturnValue({ data: plan, isFetching: false, isError: failure !== undefined, error: failure ?? null, refetch: planRefetch } as unknown as ReturnType<typeof deploymentsApi.useDeployPlan>);
 
   const typingStops = async () => { await act(async () => { await vi.advanceTimersByTimeAsync(DEBOUNCE_MS); }); };
   const withTypingTimed = () => { vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true }); };
@@ -563,6 +643,9 @@ describe('the context the wizard offers a model', () => {
     await toModelStep('tabbyapi');
     expect(screen.getByText('Koala could not plan the context that fits: Hugging Face isn\'t answering since 12:00: connect ECONNREFUSED')).toBeInTheDocument();
     expect(screen.queryByText(/Context: up to/)).toBeNull();
+    const notice = screen.getByText(/^Koala could not plan the context that fits/).closest<HTMLElement>('[role="alert"]')!;
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(planRefetch).toHaveBeenCalled();
   });
 
   it.each([['vllm', /^Max Model Length/, 'vllmMaxModelLen'], ['tabbyapi', /^Max Sequence Length/, 'tabbyMaxSeqLen']])('deploys the context the person types, still planning the most that fits (%s)', async (appType, field, key) => {
@@ -676,5 +759,100 @@ describe('picking a model server backend for Open WebUI and Hermes', () => {
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText(/are on a different cluster/i)).toBeInTheDocument();
+  });
+});
+
+describe('what the wizard offers when Koala cannot read it', () => {
+  const failure = new Error('Request failed with status code 500');
+  const unreadQuery = (refetch: () => Promise<unknown>) => ({ data: undefined, isFetching: false, isLoading: false, isError: true, error: failure, refetch });
+  const noticeSaying = async (what: string): Promise<HTMLElement> => {
+    const said = await screen.findByText(`Koala could not read its ${what}: Request failed with status code 500`);
+    return said.closest('[role="alert"]') as HTMLElement;
+  };
+  const walk = async (user: ReturnType<typeof userEvent.setup>, appType: string, steps: number) => {
+    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    for (let step = 0; step < steps; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+  };
+
+  it('says it could not read the app catalogue, with Try again, and goes no further without it', async () => {
+    const refetch = vi.fn(() => Promise.resolve());
+    vi.mocked(deploymentsApi.useAppCatalogue).mockReturnValue(unreadQuery(refetch) as unknown as ReturnType<typeof deploymentsApi.useAppCatalogue>);
+    const { user } = setup();
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    const notice = await noticeSaying('app catalogue');
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('says it could not search Hugging Face rather than that nothing matches', async () => {
+    const refetch = vi.fn(() => Promise.resolve());
+    vi.mocked(modelsApi.useModelSearch).mockReturnValue(unreadQuery(refetch) as unknown as ReturnType<typeof modelsApi.useModelSearch>);
+    const { user } = setup();
+    await walk(user, 'vllm', 2);
+    const notice = await noticeSaying('Hugging Face search');
+    expect(screen.queryByText(/No matches/)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('keeps a TabbyAPI model a machine holds from no named branch on none, so it is not downloaded again as another variant, and picks the first branch for any other', async () => {
+    const branches: Record<string, string[]> = { 'turboderp/qwen': ['6.0bpw', 'main'], 'turboderp/other': ['4.0bpw'] };
+    vi.mocked(modelsApi.useHfBranches).mockImplementation((repo) => ({ data: branches[repo], isFetching: false }) as unknown as ReturnType<typeof modelsApi.useHfBranches>);
+    vi.mocked(modelsApi.useModelSearch).mockReturnValue({ data: [{ id: 'turboderp/other', downloads: 1 }], isFetching: false } as unknown as ReturnType<typeof modelsApi.useModelSearch>);
+    const { user } = setup(clusters, [], { appType: 'tabbyapi', clusterId: 'gpu1', tabbyModel: 'turboderp/qwen', tabbyRevision: '' });
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/revision/i)).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: /^Back/ }));
+    await user.click(screen.getByRole('button', { name: /turboderp\/other/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/revision/i)).toHaveValue('4.0bpw');
+  });
+
+  it('says it could not read a TabbyAPI model\'s quantization branches rather than that it has none', async () => {
+    const refetch = vi.fn(() => Promise.resolve());
+    vi.mocked(modelsApi.useModelSearch).mockReturnValue({ data: [{ id: 'turboderp/Qwen3-27B-exl3', downloads: 1 }], isFetching: false } as unknown as ReturnType<typeof modelsApi.useModelSearch>);
+    vi.mocked(modelsApi.useHfBranches).mockReturnValue(unreadQuery(refetch) as unknown as ReturnType<typeof modelsApi.useHfBranches>);
+    const { user } = setup();
+    await walk(user, 'tabbyapi', 2);
+    await user.click(screen.getByRole('button', { name: /Qwen3-27B-exl3/ }));
+    const notice = await noticeSaying('quantization branches');
+    expect(screen.queryByText(/No branches found/)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it.each(['vllm', 'tabbyapi', 'radiance'])('says it could not read the saved credentials rather than that no Hugging Face token is saved (%s)', async (appType) => {
+    vi.mocked(credentialsApi.listProviders).mockRejectedValueOnce(failure).mockResolvedValue([{ provider: 'huggingface', configured: true }] as Awaited<ReturnType<typeof credentialsApi.listProviders>>);
+    const { user } = setup();
+    await walk(user, appType, 3);
+    const notice = await noticeSaying('saved credentials');
+    expect(screen.queryByText(/Required for gated models/)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/Account Token Saved/)).toBeInTheDocument();
+  });
+
+  it('says it could not read TabbyAPI\'s tool call formats rather than offering only none', async () => {
+    const refetch = vi.fn(() => Promise.resolve());
+    vi.mocked(modelsApi.useToolCallParsers).mockReturnValue(unreadQuery(refetch) as unknown as ReturnType<typeof modelsApi.useToolCallParsers>);
+    const { user } = setup();
+    await walk(user, 'tabbyapi', 3);
+    await user.click(screen.getByRole('button', { name: /Advanced/ }));
+    const notice = await noticeSaying('tool call formats');
+    expect(screen.queryByLabelText(/^Tool Call Format/)).toBeNull();
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it('says it could not read which TabbyAPI images this machine holds, with Try again', async () => {
+    const retry = vi.fn();
+    vi.mocked(modelsApi.useTabbyImageTags).mockReturnValue({ options: [{ tag: '', cached: false, label: 'the build Koala pins' }], loading: false, cachedUnread: { what: 'TabbyAPI images on this machine', error: failure, retry } });
+    const { user } = setup();
+    await walk(user, 'tabbyapi', 3);
+    await user.click(screen.getByRole('button', { name: /Advanced/ }));
+    const notice = await noticeSaying('TabbyAPI images on this machine');
+    await user.click(within(notice).getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalled();
   });
 });

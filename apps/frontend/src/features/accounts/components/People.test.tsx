@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { People } from './People'
 import * as accountApi from '../api'
 import { refused } from '../../../test/refused'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api', async (importOriginal) => ({
   ...(await importOriginal<typeof accountApi>()),
@@ -19,6 +20,22 @@ const renderSection = () => {
 
 describe('the people an admin can remove', () => {
   beforeEach(() => { vi.clearAllMocks() })
+
+  it('says it could not read the people with Try again, and lists them once it reads them', async () => {
+    vi.mocked(accountApi.listPeople).mockRejectedValueOnce(refused(500, { error: 'the store did not answer' })).mockResolvedValue([
+      { id: 'ana', email: 'ana@example.com', operator: true, createdAt: '2026-10-01T00:00:00.000Z' },
+    ])
+    renderSection()
+    await saysItCouldNotRead('people', 'the store did not answer', () => screen.findByText('ana@example.com'))
+  })
+
+  it('says it could not read what removing someone would remove, rather than showing nothing, and offers the removal once Try again reads it', async () => {
+    vi.mocked(accountApi.listPeople).mockResolvedValue([{ id: 'bo', email: 'bo@example.com', operator: false, createdAt: '2026-10-01T00:00:00.000Z' }])
+    vi.mocked(accountApi.getPersonRemoval).mockRejectedValueOnce(refused(503, { error: 'root did not answer' })).mockResolvedValue({ email: 'bo@example.com', blockers: [] })
+    renderSection()
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove…' }))
+    await saysItCouldNotRead('removal of bo@example.com', 'root did not answer', () => screen.findByRole('button', { name: 'Remove account' }))
+  })
 
   it('lists everyone, with how a removal under way or stopped is going', async () => {
     vi.mocked(accountApi.listPeople).mockResolvedValue([
@@ -101,7 +118,7 @@ describe('the people an admin can remove', () => {
     vi.mocked(accountApi.listPeople).mockRejectedValue(refused(403, { error: 'Admin only' }))
     renderSection()
 
-    expect(await screen.findByText('Admin only')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its people: Admin only')
     expect(screen.queryByRole('button', { name: 'Remove…' })).toBeNull()
   })
 })

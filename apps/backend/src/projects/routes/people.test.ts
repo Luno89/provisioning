@@ -3,11 +3,12 @@ import { routesInProcess } from '../../platform/testing/routes.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import { projectPeopleRouter } from './people.js';
+import { heldOnProject } from '../testing/held-on-project.js';
 
 const OWNER = { id: 'ann', email: 'ann@example.com' };
 type Asked = [string, ...unknown[]];
 
-function rootSaying(asked: Asked[]): Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove'> {
+function rootSaying(asked: Asked[]): Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> {
   const said = <T>(...call: Asked): Promise<AtRoot<T>> => {
     asked.push(call);
     return Promise.resolve({ ok: true, value: { root: call[0] } as T });
@@ -17,15 +18,16 @@ function rootSaying(asked: Asked[]): Pick<ProjectPeopleAtRoot, 'list' | 'invite'
     invite: (projectId, projectName, email) => said('invite', projectId, projectName, email),
     withdraw: (projectId, inviteId) => said('withdraw', projectId, inviteId),
     remove: (projectId, personId) => said('remove', projectId, personId),
+    setShare: (projectId, personId, change) => said('setShare', projectId, personId, change),
   };
 }
 
-async function koala(user: HarnessUser, people: Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove'> | undefined) {
+async function koala(user: HarnessUser, people: Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> | undefined) {
   const routes = await routesInProcess({
     prefix: '/api/projects',
     user,
     claims: { role: 'instance', instanceOwnerId: 'ann' },
-    router: (db) => projectPeopleRouter({ db, people }),
+    router: (db) => projectPeopleRouter({ db, people, held: people ? heldOnProject().held : undefined }),
   });
   await routes.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', createdAt: 't' } as never);
   return routes;

@@ -2,40 +2,21 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { waiting, untilFound, KUBE_TOOLS } from '@koala/provision';
-import { nodeProcesses, nodeStreams, type DeploymentMetadata } from '../platform/index.js';
-import { appServiceType, appStackName, buildAppEnv, ClusterAccess, envSettingsOf, InfrastructureService, StorageAdapter, startedMachine, terraformPlacesFor, type Reach } from '../infrastructure/index.js';
+import { waiting, untilFound } from '@koala/provision';
+import type { DeploymentMetadata } from '../platform/index.js';
+import { appServiceType, appStackName, buildAppEnv, envSettingsOf, StorageAdapter, startedMachine, type Reach } from '../infrastructure/index.js';
 import { resolveHermesDefaults } from '../infrastructure/lib/app-env.js';
 import { ClusterProxyService } from '../infrastructure/services/ClusterProxyService.js';
-import { InfisicalService } from '../infrastructure/services/InfisicalService.js';
-import { GiteaService } from '../projects/services/GiteaService.js';
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
-import { mongoTarget } from '../platform/lib/mongo-target.js';
-import { testDataDir } from '../platform/testing/data-dir.js';
-import type { ClusterSteps } from './cluster-steps.js';
+import { realClusterSteps } from './testing/real-cluster-steps.js';
 import { applyWatched, untilRolledOut } from './watched-apply.js';
 import { DestroyAppActivity } from './DestroyAppActivity.js';
 import { applyChartCrds } from './chart-crds.js';
 import { MONITORING_CHARTS } from '../monitoring/index.js';
 
 const k3s = await privateCluster(import.meta.filename);
-const access = new ClusterAccess({
-  here: { koalaMachineId: 'dev1', root: false },
-  folder: mkdtempSync(path.join(tmpdir(), 'koala-hermes-sign-in-')),
-  processes: nodeProcesses,
-  streams: nodeStreams,
-  tools: KUBE_TOOLS,
-  serviceAccount: k3s.account,
-});
+const { access, steps } = realClusterSteps(k3s, 'Hermes');
 const DESK: Reach = startedMachine('machine-desk', k3s.admin);
-const steps: ClusterSteps = {
-  access,
-  infra: new InfrastructureService(terraformPlacesFor({ kind: 'local' }, testDataDir())),
-  gitea: new GiteaService('integration-key' as never, { none: 'Hermes is not built in Gitea' }, { dataDir: testDataDir() }),
-  infisical: new InfisicalService('integration-key' as never, { none: 'Hermes keeps no secrets in Infisical' }, testDataDir()),
-  database: { mongo: mongoTarget(process.env), dataKey: 'integration-key' },
-  machineMetricsUrl: { off: 'this test deploys to no other machine' },
-};
 const proxy = new ClusterProxyService(access, async () => false);
 const LOG = path.join(mkdtempSync(path.join(tmpdir(), 'koala-hermes-sign-in-log-')), 'hermes.log');
 const NAMESPACE = 'hermes-5e6f7a';

@@ -1,26 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { emptiedEachTime, testDatabase } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
-import { secretsFromTheDatabaseBehaviour } from '../testing/project-secrets-behaviour.js';
+import { project, secretsFromTheDatabaseBehaviour, shop } from '../testing/project-secrets-behaviour.js';
 import { ProjectSecretsService } from './ProjectSecretsService.js';
-import type { TreeTypeSpec } from '../lib/tree-types.js';
-import type { ProjectMetadata } from '../../platform/lib/types.js';
 
 const at = 'then';
 let db: MongoDB;
 let stored: Map<string, string>;
 let minted: string[];
-
-const shop: TreeTypeSpec = {
-  id: 'shop-type', ownerId: 'bo', label: 'Shop', summary: 's', language: 'odoo', produces: 'service', doneMeans: 'd', files: [],
-  secrets: [
-    { key: 'POSTGRES_PASSWORD', source: 'generated', describe: 'The database password.' },
-    { key: 'ODOO_ADMIN_PASSWORD', source: 'generated', describe: 'The admin password.', signInAs: 'admin' },
-    { key: 'STRIPE_KEY', source: 'person', describe: 'Your Stripe secret key, from the Stripe dashboard.' },
-  ],
-};
-
-const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: 'bo', appType: 'gitapp', createdAt: at };
 
 const service = () => new ProjectSecretsService({
   vault: {

@@ -5,6 +5,7 @@ import * as infrastructureApi from '../api/infrastructure'
 import type { InfrastructureOverview, KoalaView } from '../api/infrastructure'
 import { KoalaSection } from './KoalaSection'
 import { koalaFigures } from '../lib/koala-figures'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api/infrastructure', async (orig) => ({ ...(await orig<typeof infrastructureApi>()), getInfrastructure: vi.fn() }))
 
@@ -21,7 +22,7 @@ const koala: KoalaView = {
 const overview = (over: Partial<KoalaView>): InfrastructureOverview => ({
   monitoring: { attention: [], apps: [], clusters: [], firing: [], checkedAt: koala.checkedAt },
   koala: { ...koala, ...over },
-  workloads: [], unreadClusters: [], waiting: [], running: 0, failures: [], dependencies: [], signals: [],
+  workloads: [], unreadClusters: [], waiting: [], running: 0, failures: [], dependencies: [], signals: [], boundToWithdrawn: [],
 })
 
 const show = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><KoalaSection /></QueryClientProvider>)
@@ -43,6 +44,12 @@ describe('the Koala section', () => {
     expect(within(numbers).getByText('Model time (p95)').nextSibling).toHaveTextContent('12 s')
     expect(within(numbers).getByText('Waiting for a model').nextSibling).toHaveTextContent('2')
     expect(within(numbers).getByText('Work failed, last day').nextSibling).toHaveTextContent('1')
+  })
+
+  it('says it could not read what Koala reports about itself, and shows it once Try again reads it', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue(overview({}))
+    show()
+    await saysItCouldNotRead('report about itself', 'Request failed with status code 500', () => screen.findByTestId('koala-state'))
   })
 
   it('says what is not measured as not measured, never as fine', () => {

@@ -10,6 +10,8 @@ import type { TurnLogEntry } from '../../types/turns'
 import { applyTurnEvents, emptyRunState, type EngineRunState } from '../../lib/engine-run-state'
 import RunCard from '../EngineRun/RunCard'
 import { ModelSelector } from '../../../models'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export default function AgentTryIt({ agent }: { agent: EngineAgent | undefined }) {
   return agent ? <TryIt agent={agent} /> : <p className="text-xs text-slate-500">Loading the agent…</p>
@@ -32,10 +34,11 @@ function TryIt({ agent }: { agent: EngineAgent }) {
     void follower.current.follow(turnId, apply).catch((err) => setError(`Could not read run ${turnId}: ${errorMessage(err)}`))
   }, [apply])
 
-  const { data: recent = [] } = useQuery({ queryKey: turnKeys.recent(), queryFn: listRecentTurns })
+  const recentRead = useQuery({ queryKey: turnKeys.recent(), queryFn: listRecentTurns })
+  const recentUnread = unreadOf({ 'recent runs': recentRead })
   useEffect(() => {
-    for (const turn of [...recent].reverse()) if (turn.agentId === agent.slug) follow(turn.turnId)
-  }, [recent, follow, agent.slug])
+    for (const turn of [...(recentRead.data ?? [])].reverse()) if (turn.agentId === agent.slug) follow(turn.turnId)
+  }, [recentRead.data, follow, agent.slug])
 
   useSocketEvent<TurnLogEntry>(TURN_LOG_CHANNEL, (entry) => follower.current.receive(entry, apply))
 
@@ -91,7 +94,8 @@ function TryIt({ agent }: { agent: EngineAgent }) {
 
       {error && <p className="rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs text-red-400">{error}</p>}
 
-      {mine.length === 0 && <p className="text-xs text-slate-500">No runs of {agent.name} yet.</p>}
+      {recentUnread && <ReadFailed unread={recentUnread} />}
+      {!nothingRead(recentUnread) && mine.length === 0 &&<p className="text-xs text-slate-500">No runs of {agent.name} yet.</p>}
       {[...mine].reverse().map((run) => <RunCard key={run.runId} run={run} />)}
     </div>
   )

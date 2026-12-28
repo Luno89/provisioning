@@ -84,7 +84,7 @@ whenever it changes. They live in `/opt/nowrinkles/apps/backend/.env` unless not
 | `ROOT_IDENTITY_KEY` | root's Ed25519 identity; every instance trusts its public half |
 | `ROOT_APP_SIGNING_KEY` | root's RSA-3072 key for app OIDC `id_token`s (optional `ROOT_APP_SIGNING_PREVIOUS` keeps old keys in JWKS while rotating) |
 | `BACKUP_PASSWORD` | restic's encryption password, in `/etc/koala/backup.env`; **without it no backup can be read** |
-| The release signing key | `~/.ssh/koala-release` on the dev box, not on root; root trusts only `/etc/koala/release-signers` |
+| The release signing keys | `~/.ssh/koala-release` and `~/.ssh/koala-release-2`, never on root; root trusts only `/etc/koala/release-signers`. `koala-release-2` was made with no passphrase: give it one with `ssh-keygen -p -f ~/.ssh/koala-release-2` and copy it off the dev box |
 
 Putting one back: write the line into `apps/backend/.env` as it was, `systemctl restart nowrinkles nowrinkles-workers`.
 
@@ -94,7 +94,7 @@ Any server running AlmaLinux 10 with SELinux enforcing, from any provider, that 
 
 1. Copy the one script over from a checkout of a signed release: `scp scripts/root-node/install-root.sh <user>@<server>:`. Its
    `TRUSTED_SIGNERS` line names the release keys it trusts by fingerprint; check it against `ssh-keygen -lf
-   ~/.ssh/koala-release.pub`. It installs only a release one of them signed, writes those keys alone into
+   ~/.ssh/koala-release.pub` and `ssh-keygen -lf ~/.ssh/koala-release-2.pub`. It installs only a release one of them signed, writes those keys alone into
    `/etc/koala/release-signers`, and never reads who may sign from a branch.
 2. On the server, `sudo -i`, then `bash /home/<user>/install-root.sh`. It asks for both domains, your email for Let's Encrypt,
    each DNS provider's key and, if you want Google sign-in, its client; secrets are typed hidden and never written to a file
@@ -139,9 +139,29 @@ change. It reads `OVH_CONTRACT_APPLICATION_KEY`, `OVH_CONTRACT_APPLICATION_SECRE
 Root then moves at its next hourly look, or now: `bash scripts/root-node/release-watch.sh <tag>` on root, or
 `ROOT_SSH=<user@host> npm run release` from the dev box. Root refuses a tag not signed by a key in
 `/etc/koala/release-signers`; once it moves onto a release, that file becomes the signers the release names. GitHub's
-workflows check a tag against the signers the release before it names, never the tag's own commit. Root refuses while a workflow is working, an activity or a workflow task in flight (wait, or add `--force`, which costs each one a retry); one waiting on a timer or a person, such as the daily dependency check, does not hold it up.
+workflows check a tag against the keys `verify-release.sh` pins (`koala-release` and `koala-release-2`) and the signers the
+release before it names, never only the tag's own `release-signers`. Root refuses while a workflow is working, an activity or a workflow task in flight (wait, or add `--force`, which costs each one a retry); one waiting on a timer or a person, such as the daily dependency check, does not hold it up.
 `update.sh` builds and checks everything before restarting, and goes back to the previous commit by itself if the
 backend does not come back.
+
+### Signing with koala-release-2
+
+`npm run release` signs with `~/.ssh/koala-release` unless `KOALA_RELEASE_KEY` names another key:
+`KOALA_RELEASE_KEY=~/.ssh/koala-release-2 npm run release`. A dependency image is published by pushing a signed tag
+`image-<folder under docker/>-<upstream version>-<first 12 of the folder's tree hash>` on a commit of main that pins
+`koala-release-2` in `verify-release.sh`, for Odoo:
+
+```bash
+folder="$(git rev-parse HEAD:docker/odoo | cut -c1-12)"
+git -c gpg.format=ssh -c user.signingkey=~/.ssh/koala-release-2 tag -s "image-odoo-20.0-${folder}" -m "Koala's Odoo 20 with the koala_oidc addon"
+bash scripts/root-node/verify-release.sh after . "image-odoo-20.0-${folder}"
+git push origin "image-odoo-20.0-${folder}"
+```
+
+The check before the push is the one the Dependency image workflow makes. A root installed with an `install-root.sh` that
+pinned only `koala-release` trusts `koala-release` alone, from `/etc/koala/release-signers`: it refuses a release
+`koala-release-2` signed until it is installed again with this installer, or takes an update `koala-release` signed whose
+`release-signers` names `koala-release-2`.
 
 ## 4. Rolling root back
 

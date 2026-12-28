@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { listDeletedProjects, projectKeys, purgeProject, restoreProject } from '../api/projects'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { longDate } from '../lib/project-deletion'
 import { useDeletionsStore } from '../stores/deletions'
 import type { DeletedProject } from '../types/project-removal'
@@ -63,11 +65,13 @@ function DeletedProjectRow({ project, onOpenProject }: { project: DeletedProject
 
 export function DeletedProjects({ onOpenProject }: { onOpenProject: (id: string) => void }) {
   const deleted = useQuery({ queryKey: projectKeys.deleted(), queryFn: listDeletedProjects })
-  if (deleted.isError) return <p className="px-3 text-[12px] text-red-400">{errorMessage(deleted.error)}</p>
-  if (!deleted.data?.length) return null
+  const unread = unreadOf({ 'deleted projects': deleted })
+  const failed = unread && <ReadFailed unread={unread} className="px-3" />
+  if (!deleted.data?.length) return failed
   return (
     <section className="px-3 pb-6 space-y-2" aria-label="Deleted projects">
       <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-500">Deleted projects</h3>
+      {failed}
       <ul className="space-y-2">{deleted.data.map((project) => <DeletedProjectRow key={project.id} project={project} onOpenProject={onOpenProject} />)}</ul>
     </section>
   )

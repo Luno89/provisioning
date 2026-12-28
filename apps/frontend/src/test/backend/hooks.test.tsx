@@ -65,6 +65,22 @@ describe('a test\'s wait for what a page shows', () => {
     page.unmount()
   })
 
+  it('asks the backend nothing of its own when the page is about to show what the change brought, so a test counts only the page\'s asks', async () => {
+    let value = 'before'
+    let asked = 0
+    function Counted() {
+      const read = useQuery({ queryKey: ['counted'], queryFn: async (): Promise<string> => { asked += 1; return value } })
+      return <p>{read.data ?? 'reading'}</p>
+    }
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const page = render(<QueryClientProvider client={client}><Counted /></QueryClientProvider>)
+    await shown(() => screen.queryByText('before'), { client, followsSocket: false }, asItOpens)
+    const askedAgain = async () => { value = 'after'; void client.invalidateQueries({ queryKey: ['counted'] }) }
+    await shown(() => screen.queryByText('after'), { client, followsSocket: false }, askedAgain)
+    expect(asked).toBe(2)
+    page.unmount()
+  })
+
   it('ends with why once the page has opened and holds what the backend holds without showing what is waited for', async () => {
     const { client, page } = servedPage('before')
     await expect(shown(() => screen.queryByText('never served'), { client, followsSocket: false }, asItOpens)).rejects.toThrow('what this waits for can never be shown: the change is made, the page holds what the backend holds and does not show it; the page shows "before"')

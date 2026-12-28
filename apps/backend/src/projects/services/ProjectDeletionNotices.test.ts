@@ -8,7 +8,7 @@ const run = { workflowId: 'grove-run-t1', type: 'AgentRunWorkflow', startedAt: a
 
 async function setUp() {
   const db = memoryDatabase();
-  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'gitapp', createdAt: at });
+  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'gitapp', roles: [], createdAt: at });
   await db.projects.markDeleting('p1', { startedAt: at, requestedBy: 'ann', mode: 'archive' });
   const told: { ownerId: string; event: ProjectDeletionEvent }[] = [];
   let tree = 'Grow the tree';

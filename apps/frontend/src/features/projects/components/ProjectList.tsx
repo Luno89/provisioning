@@ -7,6 +7,8 @@ import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '..
 import { joinProjectRows, type ProjectListTree, type ProjectListProject } from '../shared.js'
 import { ProjectCard } from './ProjectCard.js'
 import { useWorkSource } from '../lib/work-source.js'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread.js'
+import ReadFailed from '../../../shared/components/ReadFailed.js'
 
 export function ProjectList({ onOpenTree, onOpenProject, making }: {
   onOpenTree: (treeId: string) => void
@@ -14,23 +16,26 @@ export function ProjectList({ onOpenTree, onOpenProject, making }: {
   making?: { onNewTree: () => void; onNewProject: () => void }
 }) {
   const owners = useWorkSource().can('see-owners-records')
-  const { data: trees = [], isLoading: treesLoading } = useQuery<ProjectListTree[]>({
+  const treesRead = useQuery<ProjectListTree[]>({
     queryKey: groveKeys.trees(),
     queryFn: () => listTrees() as Promise<ProjectListTree[]>,
   })
-  const { data: projects = [], isLoading: projectsLoading } = useQuery<ProjectListProject[]>({
+  const projectsRead = useQuery<ProjectListProject[]>({
     queryKey: projectKeys.list(),
     queryFn: () => listProjects<ProjectListProject>(),
     refetchInterval: 5000,
   })
-  const { data: localAgents = [] } = useQuery<LocalAgentDevice[]>({
+  const machinesRead = useQuery<LocalAgentDevice[]>({
     queryKey: localAgentKeys.list(),
     queryFn: listLocalAgentDevices,
     enabled: owners,
   })
+  const localAgents = machinesRead.data ?? []
+  const machinesUnread = unreadOf({ machines: machinesRead })
 
-  const rows = useMemo(() => joinProjectRows(trees, projects), [trees, projects])
-  const isLoading = treesLoading || projectsLoading
+  const rows = useMemo(() => joinProjectRows(treesRead.data ?? [], projectsRead.data ?? []), [treesRead.data, projectsRead.data])
+  const unread = unreadOf({ trees: treesRead, projects: projectsRead })
+  const isLoading = treesRead.isLoading || projectsRead.isLoading
 
   return (
     <div className="max-w-6xl mx-auto py-8 px-6 space-y-6">
@@ -60,7 +65,10 @@ export function ProjectList({ onOpenTree, onOpenProject, making }: {
         </div>}
       </header>
 
-      {isLoading ? (
+      {machinesUnread && <ReadFailed unread={machinesUnread} />}
+
+      {unread && <ReadFailed unread={unread} className={nothingRead(unread) ? 'py-8' : ''} />}
+      {nothingRead(unread) ? null : isLoading ? (
         <div className="text-slate-400 text-xs flex items-center gap-2 py-8">
           <Loader2 className="animate-spin text-blue-400" size={16} /> Loading projects…
         </div>

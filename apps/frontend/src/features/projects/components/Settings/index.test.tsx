@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import ProjectSettings from './index'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as peopleApi from '../../api/people'
@@ -24,6 +25,7 @@ vi.mock('../../api/projects', async (orig) => ({
 vi.mock('../../api/people', async (orig) => ({
   ...(await orig<typeof peopleApi>()),
   listProjectPeople: vi.fn(),
+  getProjectRoles: vi.fn(),
 }))
 vi.mock('../../../engine/api/auto-mode', async (orig) => ({
   ...(await orig<typeof autoModeApi>()),
@@ -35,7 +37,10 @@ vi.mock('../../../releases/api/release-settings', async (orig) => ({
   getReleaseOptions: vi.fn(async () => ({ agents: [{ slug: 'release', name: 'Release', needsApp: true }], apps: [{ id: 'odoo', title: 'Odoo' }] })),
 }))
 vi.mock('../../../releases/components/LiveCustomizations', () => ({ LiveCustomizations: () => <div>live customizations</div> }))
-vi.mock('../../../releases/hooks/useClientImport', () => ({ useClientImport: () => ({ data: { open: true } }) }))
+vi.mock('../../../releases/api/client-import', async (orig) => ({
+  ...(await orig<typeof import('../../../releases/api/client-import')>()),
+  getImport: vi.fn(async () => ({ open: true })),
+}))
 vi.mock('../../../releases/components/ClientImport', () => ({ ClientImport: () => <div>client import</div> }))
 vi.mock('../../../engine/api/mcp', async (orig) => ({
   ...(await orig<typeof import('../../../engine/api/mcp')>()),
@@ -67,11 +72,28 @@ describe('a tree\'s settings', () => {
     expect(screen.getByText('Auto mode', { selector: 'h2' })).toBeInTheDocument()
     expect(screen.getByText('Releases')).toBeInTheDocument()
     expect(screen.getByText('Made in the live app')).toBeInTheDocument()
-    expect(screen.getByText('Start from a client\'s database')).toBeInTheDocument()
+    expect(await screen.findByText('Start from a client\'s database')).toBeInTheDocument()
     expect(screen.getByText('Delete the tree')).toBeInTheDocument()
     expect(screen.getByText('Delete the project')).toBeInTheDocument()
     expect(await screen.findByText('Its own: [TabbyAPI] Qwen3.8-27B · Tabby')).toBeInTheDocument()
     expect(await screen.findByLabelText("How this project's builds are released")).toBeInTheDocument()
+  })
+
+  it('says the Koala could not read the projects rather than that there is nothing here', async () => {
+    vi.mocked(projectsApi.listProjects).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    renderIt({ projectId: 'p1' })
+    const failure = await screen.findByRole('alert')
+    expect(failure).toHaveTextContent('Koala could not read its projects: Request failed with status code 500')
+    expect(screen.queryByText('There is nothing here: it may have been deleted.')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('Delete the project')).toBeInTheDocument()
+  })
+
+  it('says it could not read the import of a client\'s database rather than leaving it out, and offers it once Koala answers', async () => {
+    const importApi = await import('../../../releases/api/client-import')
+    vi.mocked(importApi.getImport).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    renderIt({ projectId: 'p1' })
+    await saysItCouldNotRead('import of a client\'s database', 'Request failed with status code 502', () => screen.findByText('client import'))
   })
 
   it('shows only the project\'s settings for a project with no tree', async () => {
@@ -106,18 +128,22 @@ describe('a tree\'s settings', () => {
     expect(await screen.findByText('Delete the tree')).toBeInTheDocument()
   })
 
-  it('shows People to whoever may invite to the project, and not to someone on it who may not', async () => {
+  it('shows People to whoever may invite to the project and Roles to whoever may change it, and neither to someone on it who may not', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([])
     vi.mocked(peopleApi.listProjectPeople).mockResolvedValue({ members: [], invites: [] })
+    vi.mocked(peopleApi.getProjectRoles).mockResolvedValue([{ id: 'collaborator', name: 'Collaborator', actions: ['message'], default: true }])
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['change', 'invite'] }] as never)
     const owner = renderIt({ projectId: 'p1' })
     expect(await screen.findByText('People')).toBeInTheDocument()
     expect(await screen.findByText('No one else is on this project yet.')).toBeInTheDocument()
+    expect(screen.getByText('Roles', { selector: 'h2' })).toBeInTheDocument()
+    expect(await screen.findByRole('group', { name: 'Collaborator' })).toBeInTheDocument()
     owner.unmount()
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: [] }] as never)
     renderIt({ projectId: 'p1' })
     expect(await screen.findByText('Releases')).toBeInTheDocument()
     expect(screen.queryByText('People')).toBeNull()
+    expect(screen.queryByText('Roles', { selector: 'h2' })).toBeNull()
   })
 
   it('puts the tree in auto mode, and shows it on once the tree says so', async () => {

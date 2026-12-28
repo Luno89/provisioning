@@ -94,6 +94,36 @@ describe('deploying a model server', () => {
   });
 });
 
+describe('an Immich whose owner picked a GPU', () => {
+  const PICKED = { appType: 'immich', immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu' } as const;
+  const READIED = { vendor: 'nvidia', resource: 'nvidia.com/gpu', count: 1, app: 'shop', machine: 'desk', startsWithout: true };
+
+  it('has its machine\'s GPUs readied without waiting on them, on a deploy and on a change of its settings alike', async () => {
+    temporal.answers.VerifyGpuRuntimeActivity = () => undefined;
+    await executeDeployAppWorkflow({ ...DEPLOY, ...PICKED } as DeployAppArgs);
+    expect(argsOf('VerifyGpuRuntimeActivity')).toMatchObject(READIED);
+    temporal.called = [];
+    await executeSyncConfigWorkflow({ ...DEPLOY, ...PICKED } as unknown as SyncConfigArgs);
+    expect(ran()).toEqual(['EnsureAppSignInActivity', 'VerifyGpuRuntimeActivity', 'SyncConfigActivity', 'CheckWorkloadActivity', 'ApplyAppSignInActivity']);
+    expect(argsOf('VerifyGpuRuntimeActivity')).toMatchObject(READIED);
+  });
+
+  it('checks no GPU on the CPU, nor in a settings change begun before Koala readied them', async () => {
+    await executeSyncConfigWorkflow({ ...DEPLOY, appType: 'immich', immichGpu: 'none' } as unknown as SyncConfigArgs);
+    temporal.unpatched = new Set(['gpus-readied-on-sync']);
+    await executeSyncConfigWorkflow({ ...DEPLOY, ...PICKED } as unknown as SyncConfigArgs);
+    expect(ran()).not.toContain('VerifyGpuRuntimeActivity');
+  });
+
+  it('runs, saying which part of it does not, while its photo recognition waits for the GPU', async () => {
+    temporal.answers.VerifyGpuRuntimeActivity = () => undefined;
+    const why = 'photo recognition is not running: immich-machine-learning-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.';
+    temporal.answers.CheckWorkloadActivity = () => ({ health: 'healthy', reason: why });
+    expect(await executeDeployAppWorkflow({ ...DEPLOY, ...PICKED } as DeployAppArgs)).toMatchObject({ workload: 'healthy', workloadReason: why });
+    expect(argsOf('ApplyAppSignInActivity')).not.toHaveProperty('notUp');
+  });
+});
+
 describe('syncing an app\'s config', () => {
   it('makes its sign-in again and sets it up in the namespace named from the app when none was recorded', async () => {
     const sync = { name: 'My  Shop!', deploymentRecordId: 'dep-1', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'odoo', reach: REACH } as unknown as SyncConfigArgs;

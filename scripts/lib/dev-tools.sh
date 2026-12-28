@@ -86,6 +86,10 @@ typescript_lsp_plugin_wanted() {
 }
 
 dev_tools_set_up() {
-  language_server_wanted
+  if type -P claude >/dev/null; then
+    language_server_wanted
+  else
+    echo "Skipped the TypeScript language server, which only Claude Code runs: Claude Code (claude) is not on your PATH. Once it is installed, npm run setup adds it."
+  fi
   typescript_lsp_plugin_wanted
 }

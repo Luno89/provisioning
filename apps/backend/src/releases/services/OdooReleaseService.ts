@@ -2,7 +2,7 @@ import { lossLines } from '../lib/release-compare.js';
 import { parseDiff, sortedForRelease, type ReleaseFile } from '../lib/file-changes.js';
 import { v4 as uuidv4 } from 'uuid';
 import type { ClusterMetadata, DeploymentMetadata, PipelineRunMetadata, ProjectMetadata } from '../../platform/index.js';
-import { ODOO_DATABASE_PASSWORD, ODOO_PROJECT_APP, ODOO_RELEASE_SECRETS, chartDatabaseSecret, vaultDatabaseSecret, newReleaseName, type ReleaseVault, releaseNameOf, releasePlace, releaseTargetOf, rollBackTarget, untold, type OdooRelease, type ReleaseState } from '../lib/odoo-release.js';
+import { ODOO_DATABASE_PASSWORD, ODOO_PROJECT_APP, ODOO_RELEASE_SECRETS, chartDatabaseSecret, vaultDatabaseSecret, newReleaseName, type ReleaseVault, releaseNameOf, releaseTargetOf, rollBackTarget, untold, type OdooRelease, type ReleaseState } from '../lib/odoo-release.js';
 import { browserTestsOnly, testsOnlyNote, type ReleaseDecision } from '../lib/release-paths.js';
 import { HELD_FOR_CLIENT, awaits, missingFrom, missingSentence, restorable, wrongVersionFrom, type ClientImport } from '../lib/client-import.js';
 import { vaultSecretName } from '../lib/infisical-sync.js';
@@ -149,7 +149,6 @@ export class OdooReleaseService {
     }
 
     const named = await this.named(project, ownerId);
-    const place = releasePlace(releaseNameOf(named));
     const stamp = this.now();
     const busy = await this.deps.runs.running(project.id);
     const fromClient = restorable(named.clientImport as ClientImport | undefined) && !(await this.deps.store.releases.getOdooReleases(ownerId, project.id)).some((entry) => ESTABLISHED.includes(entry.state))
@@ -164,8 +163,6 @@ export class OdooReleaseService {
       image: run.imageTag,
       state: busy ? 'queued' : 'preparing',
       ...(options.again ? { again: options.again } : {}),
-      host: place.host,
-      previewHost: place.previewHost,
       ...(fromClient ? { restore: { mode: fromClient.mode, version: fromClient.version, modules: fromClient.modules?.length ?? 0 } } : {}),
       startedAt: stamp,
       updatedAt: stamp,
@@ -309,16 +306,7 @@ export class OdooReleaseService {
   }
 
   private inputFor(project: ProjectMetadata, cluster: ClusterMetadata, ownerId: string, app: string = DEFAULT_RELEASE_APP): Omit<ReleaseRunInput, 'build'> {
-    const place = releasePlace(releaseNameOf(project));
-    const target = releaseTargetOf(cluster, project);
-    return {
-      ownerId,
-      projectId: project.id,
-      adapter: app,
-      target,
-      host: place.host,
-      previewHost: place.previewHost,
-    };
+    return { ownerId, projectId: project.id, adapter: app, target: releaseTargetOf(cluster, project) };
   }
 
   async rollBackOffer(ownerId: string, projectId: string): Promise<RollBackOffer | undefined> {

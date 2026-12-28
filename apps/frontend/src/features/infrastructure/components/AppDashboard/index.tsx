@@ -12,7 +12,8 @@ import {
 } from '../../api/deployments';
 import { useTabbyImageTags } from '../../../models';
 import { useLogSocket } from '../../../platform';
-import { useShellStore } from '../../../platform';
+import { useCan, useShellStore } from '../../../platform';
+import { AppPeople } from '../../../projects';
 import type { Deployment } from '../../types/deployment';
 import type { Cluster } from '../../types/cluster';
 import { AnsiText } from '../../../../shared/components/AnsiText';
@@ -20,9 +21,13 @@ import GameServerSettings from '../GameServerSettings';
 import { AppHealth } from '../../../monitoring';
 import { ClusterHealth } from '../../../monitoring';
 import { NO_WEB_UI_APP_TYPES } from '../../lib/app-ui';
-import { getSupportedVolumes, getFallbackSize, getVolumeDescription } from '../../lib/app-volumes';
+import { getVolumeDescription, refusedResizeText, sizesTyped } from '../../lib/app-volumes';
 import { safeHref } from '../../../../shared/lib/safe-href';
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread';
+import ReadFailed from '../../../../shared/components/ReadFailed';
 import { configInputsOf } from '../../lib/app-config-inputs';
+import { recognitionPicks, recognitionSaid } from '../../lib/photo-recognition';
+import { errorMessage } from '../../../../api/client';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
 import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
 import { VllmToolCalling } from '../VllmToolCalling';
@@ -58,32 +63,47 @@ export default function AppDashboard({
   const [exposurePathInput, setExposurePathInput] = useState('');
 
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy);
+  const can = useCan();
 
   const isApp = showLogModal.type === 'app';
 
-  const { pods, namespace, checkedAt: podsCheckedAt } = useDeploymentPods(
+  const { pods, namespace, checkedAt: podsCheckedAt, unread: podsUnread } = useDeploymentPods(
     showLogModal.id, isApp && logTab === 'app',
   );
-  const { data: helmStatus } = useHelmStatus(showLogModal.id, isApp && logTab === 'helm');
-  const { data: diagnostics } = useDiagnostics(showLogModal.id, isApp && logTab === 'diagnostics');
-  const { data: availableModules = [], isLoading: loadingModules } = useAvailableModules(
+  const helmRead = useHelmStatus(showLogModal.id, isApp && logTab === 'helm');
+  const helmStatus = helmRead.data;
+  const diagnosticsRead = useDiagnostics(showLogModal.id, isApp && logTab === 'diagnostics');
+  const diagnostics = diagnosticsRead.data;
+  const modulesRead = useAvailableModules(
     currentDeployment?.appType, logTab === 'modules' && !!currentDeployment,
   );
-  const { data: resourcePlan } = useResourcePlan(currentDeployment);
-  const { data: catalogue = [] } = useAppCatalogue();
+  const availableModules = modulesRead.data ?? [];
+  const loadingModules = modulesRead.isLoading;
+  const modulesUnread = unreadOf({ modules: modulesRead });
+  const resourcePlanRead = useResourcePlan(currentDeployment);
+  const resourcePlan = resourcePlanRead.data;
+  const resourcePlanUnread = unreadOf({ 'memory plan': resourcePlanRead });
+  const catalogueRead = useAppCatalogue();
+  const catalogue = catalogueRead.data ?? [];
+  const catalogueUnread = unreadOf({ 'app catalogue': catalogueRead });
   const hasDatabaseFor = (appType: string | undefined) =>
     Boolean(catalogue.find((c) => c.id === (appType || 'odoo'))?.uiDefaults?.hasDatabase);
   const pinnedBuildOf = (appType: string | undefined) => catalogue.find((c) => c.id === appType)?.uiDefaults?.pinned;
   const tabbyToolFormats = catalogue.find((c) => c.id === 'tabbyapi')?.uiDefaults?.toolFormats ?? [];
-  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread } = useTabbyImageTags(
+  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread, stale: tabbyTagsStale, cachedUnread: tabbyCachedUnread } = useTabbyImageTags(
     currentDeployment?.appType === 'tabbyapi',
   );
 
-  const { data: initialLogs } = useInitialLogs(
+  const initialLogsRead = useInitialLogs(
     showLogModal,
     logTab === 'provision'
       || (isApp && currentDeployment?.status === 'failed' && logTab === 'general'),
   );
+  const initialLogs = initialLogsRead.data;
+  const logUnread = logTab === 'provision' ? unreadOf({ 'provisioning logs': initialLogsRead })
+    : logTab === 'helm' ? unreadOf({ release: helmRead })
+    : logTab === 'diagnostics' ? unreadOf({ diagnostics: diagnosticsRead })
+    : undefined;
 
   useLogSocket({
     room: showLogModal.id,
@@ -91,7 +111,7 @@ export default function AppDashboard({
     onReconnect: () => setSocketLogs(''),
   });
 
-  const tailing = isApp && logTab === 'app' && selectedPod;
+  const tailing = isApp && logTab === 'app' && selectedPod && namespace;
   useLogSocket({
     room: tailing ? showLogModal.id : null,
     event: 'kube-log',
@@ -141,6 +161,8 @@ export default function AppDashboard({
     setConfigSeededFor(currentDeployment?.id);
     setConfigInputs(configInputsOf(currentDeployment));
   }
+  const itsCluster = clusters.find((c) => c.id === currentDeployment?.clusterId);
+  const recognition = currentDeployment?.appType === 'immich' && itsCluster ? recognitionPicks(itsCluster, configInputs.immichGpu) : undefined;
   const vllmVendor: 'amd' | 'nvidia' | undefined = currentDeployment?.vllmGpuVendor === 'amd' || currentDeployment?.vllmGpuVendor === 'nvidia' ? currentDeployment.vllmGpuVendor : undefined;
   const vllmParserScope = {
     appType: 'vllm' as const,
@@ -187,6 +209,7 @@ export default function AppDashboard({
             {showLogModal.type === 'app' && currentDeployment && signsIn(currentDeployment.appType) && (
               <div className="flex flex-wrap items-start gap-2"><AppSignInReveal deploymentId={currentDeployment.id} /></div>
             )}
+            {showLogModal.type === 'app' && catalogueUnread && <ReadFailed unread={catalogueUnread} />}
             <div className="flex gap-4 border-b border-slate-700">
               {showLogModal.type === 'app' ? (
                 <>
@@ -239,7 +262,8 @@ export default function AppDashboard({
                   {podsCheckedAt ? <span className="text-[9px] text-slate-600" title="Last time the pod list was refreshed">checked {new Date(podsCheckedAt).toLocaleTimeString()}</span> : null}
                 </div>
                 <div className="space-y-2">
-                   {pods.length > 0 ? pods.map((p, i) => (
+                   {podsUnread && <ReadFailed unread={podsUnread} />}
+                   {nothingRead(podsUnread) ? null : pods.length > 0 ? pods.map((p, i) => (
                      <button key={p?.metadata?.name ?? `pod-${i}`} onClick={() => {setSelectedPod(p.metadata?.name ?? null); setKubeLogs(''); setLastLogAt(null);}} className={`w-full text-left p-3 rounded-lg text-xs transition-all border ${selectedPod === p?.metadata?.name ? 'bg-blue-600/20 border-blue-500 text-blue-100' : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
                        <div className="font-bold truncate">{p?.metadata?.name || 'Unknown'}</div>
                        <div className="flex items-center gap-1.5 mt-1 opacity-70"><div className={`w-1.5 h-1.5 rounded-full ${p?.status?.phase === 'Running' ? 'bg-green-500' : 'bg-yellow-500'}`}></div>{p?.status?.phase || 'Pending'}</div>
@@ -254,9 +278,10 @@ export default function AppDashboard({
                     <div><h4 className="text-xl font-bold">Module Marketplace</h4><p className="text-slate-400 text-xs">Manage custom addons for this instance.</p></div>
                     <button disabled={updateAppModules.isPending} onClick={() => updateAppModules.mutate({ id: currentDeployment.id, modules: currentDeployment.modules ?? [] })} className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all">{updateAppModules.isPending ? <Loader2 size={16} className="animate-spin" /> : <><Check size={16} /> Apply Changes</>}</button>
                 </div>
+                {modulesUnread && <ReadFailed unread={modulesUnread} />}
                 {loadingModules ? (
                   <div className="flex-1 flex items-center justify-center"><Loader2 className="animate-spin text-slate-600" size={32} /></div>
-                ) : (
+                ) : nothingRead(modulesUnread) ? null : (
                   <div className="grid grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar">
                      {availableModules.map((mod) => {
                        const isEnabled = currentDeployment.modules?.includes(mod.id);
@@ -291,13 +316,14 @@ export default function AppDashboard({
                        disabled={updateAppConfig.isPending || (currentDeployment.status !== 'running' && currentDeployment.status !== 'failed') || (currentDeployment.appType === 'vllm' && toolCallingBlocks(vllmToolCalling))}
                        onClick={() => {
                          const appType = currentDeployment.appType || 'odoo';
-                         const patch: Record<string, unknown> = { storage: storageInputs };
+                         const patch: Record<string, unknown> = { storage: sizesTyped(storageInputs) };
                          if (NO_WEB_UI_APP_TYPES.has(appType)) {
                            const stored = currentDeployment.appSettings || {};
                            const dirty: Record<string, string> = {};
                            for (const [k, v] of Object.entries(gameSettings)) if (stored[k] !== v) dirty[k] = v;
                            if (Object.keys(dirty).length > 0) patch.appSettings = dirty;
                          }
+                         if (appType === 'immich') patch.immichGpu = configInputs.immichGpu;
                          if (appType === 'vllm') {
                            patch.vllmModel = configInputs.vllmModel;
                            patch.vllmGpuCount = parseInt(configInputs.vllmGpuCount) || 0;
@@ -359,6 +385,9 @@ export default function AppDashboard({
                        {updateAppConfig.isPending ? <Loader2 size={16} className="animate-spin" /> : <><RefreshCw size={16} /> Save &amp; Restart</>}
                      </button>
                  </div>
+                 {updateAppConfig.isError && (
+                   <p role="alert" className="p-4 rounded-xl border border-red-500/30 bg-red-500/10 text-xs text-red-200 leading-relaxed">Nothing was changed: {errorMessage(updateAppConfig.error)}</p>
+                 )}
 
                  {currentDeployment.appType === 'vllm' && (
                    <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
@@ -482,6 +511,8 @@ export default function AppDashboard({
                            </select>
                          )}
                          {loadingTabbyImageTags && <p className="text-[11px] text-slate-500 mt-1">Fetching available tags from ghcr.io...</p>}
+                         {tabbyTagsStale && <ReadFailed unread={tabbyTagsStale} className="mt-1" />}
+                         {tabbyCachedUnread && <ReadFailed unread={tabbyCachedUnread} className="mt-1" />}
                        </div>
                        <div className="flex items-center gap-3 pt-6">
                          <input type="checkbox" id="cfg-tabby-reasoning" checked={configInputs.tabbyReasoning} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyReasoning: e.target.checked }))} className="w-4 h-4 rounded border-slate-600 bg-slate-800 text-blue-600 focus:ring-blue-500" />
@@ -501,6 +532,7 @@ export default function AppDashboard({
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Memory Limit (RAM)</label>
                          <input value={configInputs.tabbyMemoryLimit} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyMemoryLimit: e.target.value }))} title={resourcePlan?.basis ? `Computed from ${resourcePlan.basis}` : undefined} placeholder={resourcePlan?.memoryLimit ? `${resourcePlan.memoryLimit} — sized from the model` : 'e.g. 32G, 48G, 64G'} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all" />
+                         {resourcePlanUnread && <ReadFailed unread={resourcePlanUnread} className="mt-1" />}
                          {resourcePlan?.refusal && (
                            <p className="text-[11px] text-amber-400 mt-1">{resourcePlan.refusal}</p>
                          )}
@@ -577,6 +609,19 @@ export default function AppDashboard({
                          <label htmlFor="cfg-radiance-max-num-seqs" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Max Concurrent Sequences</label>
                          <input id="cfg-radiance-max-num-seqs" type="number" value={configInputs.radianceMaxNumSeqs} onChange={e => setConfigInputs(prev => ({ ...prev, radianceMaxNumSeqs: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank for Radiance default" />
                        </div>
+                     </div>
+                   </div>
+                 )}
+
+                 {recognition && (
+                   <div className="border border-slate-700/60 bg-slate-900/40 rounded-2xl p-6 flex flex-col gap-4">
+                     <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2"><Cpu size={16} className="text-blue-400" /> Immich Settings</h5>
+                     <div>
+                       <label htmlFor="cfg-immich-gpu" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Photo recognition runs on</label>
+                       <select id="cfg-immich-gpu" value={configInputs.immichGpu} onChange={e => setConfigInputs(prev => ({ ...prev, immichGpu: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all">
+                         {recognition.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                       </select>
+                       {recognition.problem && <p className="text-[11px] text-amber-400/90 mt-2">{recognition.problem}</p>}
                      </div>
                    </div>
                  )}
@@ -672,22 +717,25 @@ export default function AppDashboard({
 
                  <div>
                    <h5 className="text-sm font-bold text-slate-300 uppercase tracking-wider flex items-center gap-2 mb-4"><HardDrive size={16} className="text-purple-400" /> Storage Volumes</h5>
-                 {getSupportedVolumes(currentDeployment.appType || '', currentDeployment.strategy || '').length === 0 ? (
+                 {currentDeployment.resizeRefused && (
+                   <div role="status" aria-label="Resize refused" className="mb-4 p-4 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-200 leading-relaxed">
+                     {refusedResizeText(currentDeployment.resizeRefused)}
+                   </div>
+                 )}
+                 {(currentDeployment.volumes ?? []).length === 0 ? (
                    <div className="flex-1 flex items-center justify-center border border-slate-700/50 rounded-2xl bg-slate-900/20 p-8">
                      <div className="text-center max-w-sm space-y-4">
                        <div className="inline-flex p-4 bg-slate-800 rounded-full border border-slate-700 text-slate-500">
                          <HardDrive size={32} />
                        </div>
-                       <h5 className="text-base font-bold text-slate-300">No Volumes Configured</h5>
-                       <p className="text-xs text-slate-500 leading-relaxed">
-                         This application strategy does not use or support dynamic persistent volume claims.
-                       </p>
+                       <h5 className="text-base font-bold text-slate-300">No Volumes to Resize</h5>
+                       <p className="text-xs text-slate-500 leading-relaxed">Koala does not resize this app's volumes.</p>
                      </div>
                    </div>
                  ) : (
                    <div className="grid grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar">
-                      {getSupportedVolumes(currentDeployment.appType || '', currentDeployment.strategy || '').map((vol: string) => {
-                        const currentVal = currentDeployment.storage?.[vol] || getFallbackSize(vol);
+                      {(currentDeployment.volumes ?? []).map(({ key: vol, size, growingTo }) => {
+                        const currentVal = size ?? 'the size its chart picks';
                         const iconMap: Record<string, React.ReactNode> = {
                           db: <Database className="text-blue-400" size={24} />,
                           web: <Layers className="text-indigo-400" size={24} />,
@@ -714,8 +762,13 @@ export default function AppDashboard({
                                     <div className="text-[10px] text-slate-400 mt-0.5 uppercase font-mono tracking-wider">Key: {vol}</div>
                                  </div>
                               </div>
-                              <div className="text-[10px] font-black uppercase px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700">
-                                 Current: {String(currentVal)}
+                              <div className="flex flex-col items-end gap-1">
+                                <div className="text-[10px] font-black uppercase px-2 py-1 rounded bg-slate-800 text-slate-400 border border-slate-700">
+                                   Current: {String(currentVal)}
+                                </div>
+                                {growingTo && (
+                                  <div className="text-[10px] font-bold px-2 py-1 rounded bg-blue-500/10 text-blue-300 border border-blue-500/30">Growing to {growingTo}</div>
+                                )}
                               </div>
                            </div>
                            <div className="text-xs text-slate-400 leading-relaxed min-h-[32px]">{getVolumeDescription(vol)}</div>
@@ -748,6 +801,17 @@ export default function AppDashboard({
                       <li key={line} className="flex gap-2"><AlertTriangle size={14} className="shrink-0 text-amber-400" />{line}</li>
                     ))}
                   </ul>
+                )}
+                {currentDeployment.status === 'running' && currentDeployment.healthReason && (
+                  <div role="status" aria-label="What of it does not run" className="bg-amber-950/20 border border-amber-500/30 rounded-2xl p-4 flex gap-2 text-[12px] text-amber-200/90 whitespace-pre-wrap">
+                    <AlertTriangle size={14} className="shrink-0 text-amber-400" aria-hidden />{currentDeployment.healthReason}
+                  </div>
+                )}
+                {currentDeployment.appType === 'immich' && (
+                  <div className="bg-slate-900/50 border border-slate-700/60 rounded-2xl p-5 flex items-start gap-3 text-xs text-slate-300">
+                    <Cpu size={16} className="text-sky-400 shrink-0 mt-0.5" aria-hidden />
+                    <p data-testid="photo-recognition">{recognitionSaid(currentDeployment, itsCluster)}</p>
+                  </div>
                 )}
                 {currentDeployment.status === 'deploying' && currentDeployment.startup && (
                   <ModelStartupPanel startup={currentDeployment.startup} />
@@ -1006,6 +1070,7 @@ export default function AppDashboard({
                           </span>
                         </div>
                         <AppAccessPanel deployment={currentDeployment} />
+                        {can('manage-people') && <AppPeople app={currentDeployment.id} name={currentDeployment.name} />}
                       </div>
                     )}
                  </div>
@@ -1020,7 +1085,9 @@ export default function AppDashboard({
                      {lastLogAt ? `last log ${new Date(lastLogAt).toLocaleTimeString()}` : 'waiting for logs...'}
                    </div>
                  )}
-                 {logTab === 'provision' ? <AnsiText text={((initialLogs?.content || '') + socketLogs) || 'Loading flow...'} /> :
+                 {logUnread && <ReadFailed unread={logUnread} />}
+                 {nothingRead(logUnread) ? null :
+                 logTab === 'provision' ? <AnsiText text={((initialLogs?.content || '') + socketLogs) || 'Loading flow...'} /> :
                  logTab === 'helm' ? <AnsiText text={helmStatus?.content || 'Fetching Helm...'} /> :
                  logTab === 'diagnostics' ? <AnsiText text={diagnostics?.content || 'Scanning cluster for errors...'} /> :
                  (selectedPod ? <AnsiText text={kubeLogs || `Connected...`} /> : 'Select a pod to begin tailing.')}

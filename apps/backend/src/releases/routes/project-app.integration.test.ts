@@ -31,8 +31,8 @@ const mount = async () => {
       projectReach: ownedProject(db),
     }),
   });
-  await h.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', createdAt: 'then' });
-  await h.db.projects.saveProject({ id: 'p2', name: 'Theirs', ownerId: 'someone-else', appType: 'gitapp', createdAt: 'then' });
+  await h.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', roles: [], createdAt: 'then' });
+  await h.db.projects.saveProject({ id: 'p2', name: 'Theirs', ownerId: 'someone-else', appType: 'gitapp', roles: [], createdAt: 'then' });
   await h.db.infrastructure.saveDeploymentInfo({ id: 'd1', name: 'Shop', clusterId: 'c1', strategy: 'helm', appType: 'odoo-project', ownerId: TEST_USER.id, gitappProjectId: 'p1', status: 'running', createdAt: 'then' });
   await h.db.infrastructure.saveDeploymentInfo({ id: 'd2', name: 'Theirs', clusterId: 'c1', strategy: 'helm', appType: 'odoo-project', ownerId: 'someone-else', gitappProjectId: 'p2', status: 'running', createdAt: 'then' });
   return { harness: h, opened };

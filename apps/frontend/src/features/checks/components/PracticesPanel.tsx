@@ -2,6 +2,8 @@ import { useState } from 'react'
 import type { Practice } from '../api'
 import { ANY_MODEL, EVERY_MODEL, matchesModel, modelChoices } from '../../memory'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { panelClass, primaryButton, quietButton, useDecidePractice, usePractices } from '../shared'
 
 const GROUPS: { status: NonNullable<Practice['status']>; title: string; says: string }[] = [
@@ -28,11 +30,14 @@ export default function PracticesPanel({ agent }: { agent?: string | undefined }
   const models = modelChoices(mine, [])
   const all = mine.filter((practice) => matchesModel(practice, modelFilter))
   const error = live.error ?? retire.error
-  if (mine.length === 0) return null
+  const unread = unreadOf({ practices })
+  const failed = unread && <ReadFailed unread={unread} />
+  if (mine.length === 0) return failed ? <section className={panelClass}>{failed}</section> : null
 
   return (
     <section className={`flex flex-col gap-3 ${panelClass}`}>
       <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Practices</h3>
+      {failed}
       <p className="text-xs text-slate-500">Lessons about how an agent should work, learned from its runs. Each one is tried on the bench first and goes live only if nothing gets worse. One kept for a model reaches the agent only on that model, and is tried on it.</p>
       {models.length > 0 && (
         <select aria-label="Practices for which model" value={modelFilter} onChange={(event) => setModelFilter(event.target.value)} className="self-start rounded border border-[var(--bark-600)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-300">

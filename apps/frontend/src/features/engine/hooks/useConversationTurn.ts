@@ -25,6 +25,7 @@ import { emptyChatRenderState, type ChatRenderState } from '../lib/chat-unified-
 import { useLiveTurnsStore, conversationTurnKey } from '../stores/live-turns.js';
 import { useSocketEvent } from '../../platform';
 import { errorMessage } from '../../../api/client.js';
+import { unreadOf } from '../../../shared/lib/unread.js';
 import { childEventToFrame, engineEventToFrame } from '../components/Chat/engine-event-frames.js';
 import { planKeys } from '../../projects';
 import { sentAttachment } from '../../files';
@@ -34,20 +35,8 @@ import { unsavedMessages } from '../lib/unsaved-messages';
 
 const EMPTY_MESSAGES: ChatMessageRecord[] = [];
 
-/**
- * The koala chat surface now drives an engine run per turn: POST /engine/runs starts it, the
- * run's events arrive in its turn log (TURN_LOG_CHANNEL), and engine-event-frames.ts translates them into
- * the UnifiedFrames this render state already understands.
- */
-/** The agent slug every koala-chat turn runs on by default — the seed persona. */
 const DEFAULT_CHAT_AGENT = 'koala';
 
-/**
- * In-flight runs, by runId, at module scope. This is what a turn "is": a conversation key plus
- * a live-turn key, and it must survive the surface being navigated away from mid-turn (the old
- * code had the same shape as an orphaned SSE read feeding the module-level store). A remounted
- * surface re-attaches to it and keeps receiving frames.
- */
 const liveRunsByRunId = new Map<string, { convId: string; key: string; path: string[] }>();
 
 const PROPOSING = new Set(['propose_plan', 'propose_leaf_plan']);
@@ -64,7 +53,6 @@ export type ApprovalDecision = 'allow' | 'allow-for-run' | 'allow-in-chat' | 'de
 
 export interface PendingApproval {
   runId: string;
-  /** The engine's warn notice explaining what is being asked. */
   reason: string;
   callId: string;
   toolName?: string | undefined;
@@ -99,11 +87,12 @@ export function useConversationTurn({
     setSelectedConvId(externalConvId ?? null);
   }
 
-  const { data: conversations = [] } = useQuery<ChatConversation[]>({
+  const conversationsRead = useQuery<ChatConversation[]>({
     queryKey: chatPackKeys.conversations(),
     queryFn: listChatConversations,
     enabled: enabled && writes,
   });
+  const conversations = useMemo(() => conversationsRead.data ?? [], [conversationsRead.data]);
 
   const autoConvId = enabled && !pickedConvId && !externalConvId ? conversations[0]?.id ?? null : null;
   const selectedConvId = pickedConvId ?? autoConvId;
@@ -127,18 +116,11 @@ export function useConversationTurn({
   }, []);
 
   const [unsavedModelPicks, setUnsavedModelPicks] = useState<Record<string, string | null>>({});
-  // Same, per conversation, for the running agent. Absent (document) or null (picker) means the
-  // default agent — 'koala'.
   const [unsavedAgentPicks, setUnsavedAgentPicks] = useState<Record<string, string | null>>({});
   const [unsavedReachPicks, setUnsavedReachPicks] = useState<Record<string, ModelReach>>({});
 
-  // --- the in-flight engine run, and the approvals it asks for ----------------
-  /** The run this instance started, so the steering buttons act on it. */
   const activeRunRef = useRef<{ runId: string; convId: string; key: string } | null>(null);
-  /** Keys already settled, so a settle racing another settle (optimistic stop vs. the
-   *  run.finished on its tail) cannot append the partial message twice. */
   const settledKeysRef = useRef<Set<string>>(new Set());
-  /** Tool calls announced but not yet resulted — the pending-call one becomes the approval. */
   const pendingCallsRef = useRef<Map<string, { name: string; args: string }>>(new Map());
   const [pendingApprovals, setPendingApprovals] = useState<PendingApproval[]>([]);
 
@@ -147,12 +129,14 @@ export function useConversationTurn({
   const streaming = currentTurn?.status === 'streaming' || creatingConversation;
   const liveState: ChatRenderState = currentTurn?.renderState ?? emptyChatRenderState;
 
-  const { data: activeConversation, isFetching: loadingConversation } = useQuery<ChatConversation | null>({
+  const conversationRead = useQuery<ChatConversation | null>({
     queryKey: chatPackKeys.conversation(selectedConvId ?? ''),
     queryFn: () => (selectedConvId ? getChatConversation(selectedConvId) : null),
     enabled: enabled && Boolean(selectedConvId),
     staleTime: 30_000,
   });
+  const { data: activeConversation, isFetching: loadingConversation } = conversationRead;
+  const conversationsUnread = unreadOf({ conversations: conversationsRead, conversation: conversationRead });
 
   const localMessages = useMemo(
     () => unsavedMessages(activeConversation?.messages ?? [], keptMessages),
@@ -225,7 +209,6 @@ export function useConversationTurn({
     persistSelection(picks);
   }, [writes, pinnedModelId, selectedAgentSlug, modelReach, activeConversation, persistingSelection, persistSelection, selectionRefused, refusedSelection]);
 
-  // --- settling a turn -------------------------------------------------------
   const settleTurn = useCallback(
     (convId: string, key: string, runId: string, outcome: string, reason?: string, stoppedByUser = false) => {
       if (settledKeysRef.current.has(key)) return;
@@ -332,7 +315,6 @@ export function useConversationTurn({
     void follower.follow(liveTurnOf, apply).catch((err) => setError(`Could not catch up on the turn: ${errorMessage(err)}`));
   }, [enabled, activeConversation?.id, liveTurnOf, apply]);
 
-  // --- sending a turn ----------------------------------------------------------
   const madeConversationRef = useRef<Promise<string> | null>(null);
   useEffect(() => { madeConversationRef.current = null; }, [selectedConvId]);
   const ensureConversation = useCallback((): Promise<string> => {
@@ -412,8 +394,6 @@ export function useConversationTurn({
     forgetTurn(active.key);
     follower.forget(active.runId);
     endedTurns.add(active.runId);
-    // The run's own interrupted/run.finished events follow, but the turn is settled now so the
-    // bubble stops immediately instead of waiting on the round-trip.
     settleTurn(active.convId, active.key, active.runId, 'interrupted', undefined, true);
     cancelRun(active.runId).catch((err) => setError(`Could not stop the run, unless it had already finished: ${errorMessage(err)}`));
   }, [settleTurn]);
@@ -451,6 +431,7 @@ export function useConversationTurn({
     selectedConvId,
     setSelectedConvId,
     conversations,
+    conversationsUnread,
     activeConversation,
     loadingConversation,
     localMessages,

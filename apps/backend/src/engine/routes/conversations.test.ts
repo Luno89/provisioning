@@ -85,6 +85,7 @@ describe('a project\'s conversations, for someone the owner put on the project',
     await app.db.engine.saveConversation(chat({ id: 'thread-p1', ownerId: 'ann', projectId: 'p1' }));
     await app.db.engine.saveConversation(chat({ id: 'private', ownerId: 'ann' }));
     await app.db.engine.saveConversation(chat({ id: 'channel-p2', ownerId: 'ann', kind: 'channel', projectId: 'p2' }));
+    for (const id of ['p1', 'p2']) await app.db.projects.saveProjectInfo({ id, name: id, ownerId: 'ann', appType: 'local', createdAt: 'now' });
     app.setUser({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] });
     expect(await app.get('/api/conversations/channel-p1')).toMatchObject({ status: 200, data: { id: 'channel-p1', ownerId: 'ann' } });
     expect(await app.get('/api/conversations/thread-p1')).toMatchObject({ status: 200, data: { id: 'thread-p1' } });
@@ -259,6 +260,13 @@ describe('a collaborator in the channel of a project they are on', () => {
     app.setUser(BO);
     expect(await app.post('/api/conversations/channel-p1/messages', { content: 'see', attachments: [{ fileId: 'f1' }] })).toMatchObject({ status: 201, data: { message: { attachments: [{ fileId: 'f1', name: 'plan.md', project: { id: 'p1', name: 'Shop' } }] } } });
     expect(await app.post('/api/conversations/channel-p1/messages', { content: 'see', attachments: [{ fileId: 'f2' }] })).toMatchObject({ status: 400, data: { error: 'f2 is not kept in this project\'s files' } });
+  });
+
+  it('reads the channel but posts nothing in it when their role does not let them write there, told why', async () => {
+    app.setUser({ ...BO, collaboratesOn: [{ project: 'p1', minus: ['message'] }] });
+    expect((await app.get('/api/conversations/channel-p1')).status).toBe(200);
+    expect(await app.post('/api/conversations/channel-p1/messages', { content: 'hi' })).toMatchObject({ status: 403, data: { error: 'Your role on this project does not let you write in it.' } });
+    expect(posted).toEqual([]);
   });
 
   it('posts nowhere they are not on: another project\'s channel, or the owner\'s own chats', async () => {

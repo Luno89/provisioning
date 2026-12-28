@@ -8,8 +8,9 @@ import * as projectsApi from '../../api/projects'
 import * as engineApi from '../../../engine/api/engine'
 import * as releasesApi from '../../../releases/api/releases'
 import * as chatPackApi from '../../../engine/api/chat-pack'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
-vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), orderFeatures: vi.fn(async () => undefined), orderStories: vi.fn(async () => undefined), getTreeRun: vi.fn(async () => ({ state: 'none' })) }))
+vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), orderFeatures: vi.fn(async () => undefined), orderStories: vi.fn(async () => undefined), getTreeRun: vi.fn(async () => ({ state: 'none' })), listTreeTypes: vi.fn(async () => []) }))
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn(), listProjectRuns: vi.fn(async () => []) }))
 vi.mock('../../../engine/api/engine', async (orig) => ({ ...(await orig<typeof engineApi>()), listTasks: vi.fn(async () => []) }))
 vi.mock('../../../releases/api/releases', async (orig) => ({ ...(await orig<typeof releasesApi>()), listReleases: vi.fn(async () => ({ releases: [], addresses: {} })) }))
@@ -21,7 +22,7 @@ vi.mock('../LeafDetail', () => ({ default: ({ leaf }: { leaf: { title: string } 
 vi.mock('./ItemChat', () => ({ ItemChat: ({ kind, id }: { kind: string; id: string }) => <div data-testid="item-chat">{`${kind} ${id}`}</div> }))
 vi.mock('../../../engine/components/ChatSurface', () => ({ default: ({ conversationId }: { conversationId: string }) => <div data-testid="chat">{conversationId}</div> }))
 
-const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['build'] }
+const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['see-builds', 'build'] }
 const tree = { id: 't1', name: 'Delivery instructions', projectIds: ['p1'] }
 
 const renderBoard = (props: Parameters<typeof ProjectBoard>[0]) => render(
@@ -56,6 +57,17 @@ describe('a project\'s board', () => {
     renderBoard({ treeId: 't1', chatOpen: false })
     expect(await screen.findByRole('region', { name: 'Delivery instructions' })).toBeInTheDocument()
     expect(screen.queryByTestId('channel')).toBeNull()
+  })
+
+  it('shows a story that went live as live to whoever\'s role sees the project\'s builds', async () => {
+    vi.mocked(groveApi.listLeaves).mockResolvedValue([
+      { id: 'l1', branchId: 'b1', title: 'Module installs', status: 'succeeded', verified: true, landed: { at: '2026-10-09T09:30:00Z', outcome: 'merged' }, updatedAt: '2026-10-09T00:00:00Z' },
+    ] as never)
+    vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [{ id: 'r1', projectId: 'p1', commit: 'e5d23798', state: 'live', slot: 'a', startedAt: '2026-10-09T10:00:00Z', updatedAt: '2026-10-09T10:00:00Z' }], addresses: {} } as never)
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ ...shop, can: ['see', 'see-builds'] }] as never)
+    renderBoard({ treeId: 't1' })
+    const card = await screen.findByTestId('story-card')
+    expect(await within(card).findByText('live')).toBeInTheDocument()
   })
 
   it('tells the person how a story still to be worked gets worked, and says nothing of it on one that is done', async () => {
@@ -159,6 +171,36 @@ describe('a project\'s board', () => {
     fireEvent.click(within(epic).getByRole('button', { name: 'Move “The field” down' }))
     await waitFor(() => expect(groveApi.orderFeatures).toHaveBeenCalledWith('t1', ['b2', 'b1']))
     await waitFor(() => expect(within(epic).getAllByTestId('feature-lane').map((lane) => lane.textContent?.slice(0, 9))).toEqual(['The proof', 'The field']))
+  })
+
+  it('says the Koala could not read the projects, and shows the board once the person tries again and it answers', async () => {
+    vi.mocked(projectsApi.listProjects).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    renderBoard({ projectId: 'p1' })
+    const failure = await screen.findByRole('alert')
+    expect(failure).toHaveTextContent('Koala could not read its projects: Request failed with status code 500')
+    expect(screen.queryByRole('status')).toBeNull()
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('region', { name: 'Delivery instructions' })).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it.each([
+    ['releases', () => vi.mocked(releasesApi.listReleases).mockRejectedValueOnce(new Error('Request failed with status code 502'))],
+    ['builds', () => vi.mocked(projectsApi.listProjectRuns).mockRejectedValueOnce(new Error('Request failed with status code 502'))],
+    ['tasks', () => vi.mocked(engineApi.listTasks).mockRejectedValueOnce(new Error('Request failed with status code 502'))],
+    ['trees\' runs', () => vi.mocked(groveApi.getTreeRun).mockRejectedValueOnce(new Error('Request failed with status code 502'))],
+  ] as const)('says it could not read the %s the cards are marked from, rather than marking none, and stops once Koala answers', async (what, fail) => {
+    fail()
+    renderBoard({ treeId: 't1' })
+    expect(await screen.findByRole('region', { name: 'Delivery instructions' })).toBeInTheDocument()
+    await saysItCouldNotRead(what, 'Request failed with status code 502', () => screen.findAllByTestId('story-card'))
+  })
+
+  it('says the Koala could not read the stories rather than calling an open story gone', async () => {
+    vi.mocked(groveApi.listLeaves).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    renderBoard({ treeId: 't1', initialBranchId: 'b1', initialLeafId: 'l1' })
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its stories: Request failed with status code 502')
+    expect(screen.queryByText('This story is no longer on the board.')).toBeNull()
   })
 
   it('gives each card of a column with more than one a handle to drag it by', async () => {

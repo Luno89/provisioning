@@ -1,5 +1,5 @@
 import { answerFailure, reportingFetch, temporaryStatus, thrownFor, type DependencyReporter } from '../../platform/index.js';
-import { appResourceOf, OIDC_PATH, type AppOAuthClientView } from '../lib/oidc.js';
+import { appResourceOf, OIDC_PATH, type AppLogoutWaiting, type AppOAuthClientView } from '../lib/oidc.js';
 import { rootAnswer } from '../lib/root-answer.js';
 import { apiPath } from '@koala/engine-core/url-path';
 import type { EdgeRevocations } from './EdgeRevocations.js';
@@ -23,9 +23,14 @@ export class AppOAuthClientError extends Error {
   }
 }
 
+export interface AppClientAbout {
+  projectId?: string | undefined;
+  backChannelPath?: string | undefined;
+}
+
 export type CreateAppOAuthClientInput =
   | { deploymentId: string; kind: 'app-api'; name: string }
-  | { deploymentId: string; kind: 'app-sso'; name: string; appType: string; hosts: string[] };
+  | ({ deploymentId: string; kind: 'app-sso'; name: string; appType: string; hosts: string[] } & AppClientAbout);
 
 export class AppOAuthClients {
   private readonly send: typeof fetch;
@@ -77,8 +82,12 @@ export class AppOAuthClients {
     return this.request<CreatedAppOAuthClient>('POST', '/api/instances/app-clients', input);
   }
 
-  async updateHosts(clientId: string, hosts: string[]): Promise<AppOAuthClientView> {
-    return this.request<AppOAuthClientView>('PUT', apiPath`/api/instances/app-clients/${clientId}/hosts`, { hosts });
+  async updateHosts(clientId: string, hosts: string[], about: AppClientAbout): Promise<AppOAuthClientView> {
+    return this.request<AppOAuthClientView>('PUT', apiPath`/api/instances/app-clients/${clientId}/hosts`, { hosts, ...about });
+  }
+
+  async logoutsWaiting(): Promise<AppLogoutWaiting[]> {
+    return (await this.request<{ waiting: AppLogoutWaiting[] }>('GET', '/api/instances/app-clients/logouts-waiting')).waiting;
   }
 
   async revoke(clientId: string): Promise<void> {

@@ -12,7 +12,7 @@ import { unwatchedMachineTokens } from '../testing/registration-code.js';
 const nothingHeld = {
   instances: { getInstances: async () => [], getAppClient: async () => undefined, oidcFind: async () => undefined, oidcFindBy: async () => undefined },
   machines: { getLocalAgentDevices: async () => [] },
-  accounts: { getUserById: async () => undefined, projectMembers: async () => [] },
+  accounts: { getUserById: async () => undefined, shares: async () => [] },
 } as unknown as ConstructorParameters<typeof RootProvider>[1];
 
 const url = 'https://root.example';
@@ -52,6 +52,25 @@ describe('a client root refuses at its token endpoint', () => {
   });
 });
 
+describe('the apps of a Koala its owner can share', () => {
+  it('are the ones root signs people in to, each with the roles its people can be given and no app of another Koala', async () => {
+    const instances = new MemoryInstancesStore();
+    const rp = new RootProvider({ issuer: url, signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'apps-a-koala-shares', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(url), dataKey: 'c'.repeat(64), machineTokens: unwatchedMachineTokens }, { ...nothingHeld, instances });
+    const signsInTo = (instanceId: string, deploymentId: string, appType: string) =>
+      rp.createAppClient({ instanceId, ownerId: 'owner-1', deploymentId, kind: 'app-sso', name: `${deploymentId} sign-in`, appType, redirectUris: [`https://${deploymentId}.example/callback`] });
+    await signsInTo('inst-1', 'books', 'audiobookshelf');
+    await signsInTo('inst-1', 'shop', 'odoo');
+    await signsInTo('inst-2', 'films', 'audiobookshelf');
+    await rp.createAppClient({ instanceId: 'inst-1', ownerId: 'owner-1', deploymentId: 'books', kind: 'app-api', name: 'a script' });
+    const apps = (await rp.appsOn('inst-1')).sort((a, b) => a.app.localeCompare(b.app));
+    expect(apps).toMatchObject([
+      { app: 'books', name: 'books sign-in', normal: 'user', admin: 'admin', choices: ['guest', 'user', 'admin'], address: 'https://books.example' },
+      { app: 'shop', name: 'shop sign-in', normal: 'user', admin: 'admin', choices: ['user', 'admin'], address: 'https://shop.example' },
+    ]);
+    expect(apps).toHaveLength(2);
+  });
+});
+
 describe('app OAuth clients and RS256 discovery on root', () => {
   it('publishes both Ed25519 and RS256 keys, exposes userinfo, and issues scoped app-api JWTs with claims only for its own app', async () => {
     const instances = new MemoryInstancesStore();
@@ -60,7 +79,7 @@ describe('app OAuth clients and RS256 discovery on root', () => {
     const store = {
       instances,
       machines: { getLocalAgentDevices: async () => [] },
-      accounts: { getUserById: async (id: string) => (id === 'owner-1' ? { id: 'owner-1', email: 'owner@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: 'now' } : undefined), projectMembers: async () => [] },
+      accounts: { getUserById: async (id: string) => (id === 'owner-1' ? { id: 'owner-1', email: 'owner@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: 'now' } : undefined), shares: async () => [] },
     } as unknown as ConstructorParameters<typeof RootProvider>[1];
     const rp = new RootProvider({
       issuer: url,

@@ -1,7 +1,7 @@
-import { authorize } from '../../platform/lib/permissions.js';
-import type { Actions, Database, Principal, ProjectMetadata } from '../../platform/index.js';
+import { authorize, projectResource } from '../../platform/lib/permissions.js';
+import type { Database, Principal, ProjectAction, ProjectMetadata } from '../../platform/index.js';
 
-export type ProjectAction = Actions['project'];
+export type { ProjectAction };
 
 export type ReachedProject = ProjectMetadata & { ownerId: string };
 
@@ -15,7 +15,7 @@ const owned = (project: ProjectMetadata | undefined): project is ReachedProject 
 
 export function reachOf(project: ProjectMetadata | undefined, principal: Principal, action: ProjectAction): Reach {
   if (!owned(project)) return NOT_FOUND;
-  const resource = { kind: 'project' as const, id: project.id, ownerId: project.ownerId };
+  const resource = projectResource(project);
   if (!authorize(principal, 'see', resource).allowed) return NOT_FOUND;
   const decision = authorize(principal, action, resource);
   return decision.allowed ? { ok: true, project } : { ok: false, status: decision.status, error: decision.error };

@@ -30,12 +30,12 @@ const now = new Date().toISOString()
 const at = (minutes: number) => new Date(Date.parse(now) + minutes * 60_000).toISOString()
 
 await backend.db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 'stopped', ownerId: owner.id, machineId: 'desk' })
-await backend.db.projects.saveProject({ id: 'shop', name: 'Shop', ownerId: owner.id, appType: 'gitapp', targetClusterId: 'machine-desk', releaseName: 'shop-abc123', createdAt: now })
+await backend.db.projects.saveProject({ id: 'shop', name: 'Shop', ownerId: owner.id, appType: 'gitapp', targetClusterId: 'machine-desk', releaseName: 'shop-abc123', roles: [], createdAt: now })
 await backend.db.projects.saveTree({ id: 'tree-shop', ownerId: owner.id, name: 'Shop', type: 'odoo-addons', version: '20', projectIds: ['shop'], createdAt: now, updatedAt: now })
-await backend.db.projects.saveProject({ id: 'plain', name: 'Plain', ownerId: owner.id, appType: 'gitapp', createdAt: now })
+await backend.db.projects.saveProject({ id: 'plain', name: 'Plain', ownerId: owner.id, appType: 'gitapp', roles: [], createdAt: now })
 
 const release = (id: string, state: BackendRelease['state'], minutes: number, extra: Partial<BackendRelease> = {}): BackendRelease => ({
-  id, ownerId: owner.id, projectId: 'shop', pipelineRunId: `run-${id}`, commit: `${id}${'0'.repeat(40)}`.slice(0, 40), image: `registry/shop:${id}`, state, host: 'shop.koala.test', startedAt: at(minutes), updatedAt: at(minutes), ...extra,
+  id, ownerId: owner.id, projectId: 'shop', pipelineRunId: `run-${id}`, commit: `${id}${'0'.repeat(40)}`.slice(0, 40), image: `registry/shop:${id}`, state,startedAt: at(minutes), updatedAt: at(minutes), ...extra,
 })
 
 expectTypeOf<Wire<BackendRelease>>().toExtend<OdooRelease>()
@@ -78,7 +78,7 @@ describe('a project\'s releases, as the release card asks for them', () => {
   it('lists the releases with the live app\'s addresses and offers to roll back to the one it replaced', async () => {
     await backend.db.releases.saveOdooRelease(release('first', 'superseded', 0, { slot: 'a', replacedBy: 'second' }))
     await backend.db.releases.saveOdooRelease(release('second', 'live', 1, { slot: 'b', liveAt: at(2) }))
-    await backend.db.releases.saveOdooRelease(release('third', 'preview', 3, { slot: 'a', previewHost: 'preview-shop.koala.test' }))
+    await backend.db.releases.saveOdooRelease(release('third', 'preview', 3, { slot: 'a' }))
     await backend.db.infrastructure.saveDeployment({ id: 'shop-app', name: 'shop-abc123', ownerId: owner.id, clusterId: 'machine-desk', strategy: 'native', appType: 'odoo-project', gitappProjectId: 'shop', status: 'running', publicExposureUrl: 'https://shop.koala.test', previewPublicUrl: 'https://preview-shop.koala.test' })
     const list = await listReleases('shop')
     expect(list.releases.map((entry) => entry.id).sort()).toEqual(['first', 'second', 'third'])

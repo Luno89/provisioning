@@ -12,6 +12,7 @@ export class ConversationTurnService {
     };
     log: { getTurnLog(ownerId: string, turnId: string, after: number): Promise<TurnLogEntry[]> };
     running: (runId: string) => Promise<boolean>;
+    posted: (ownerId: string, conversationId: string, projectId?: string) => void;
     now?: (() => string) | undefined;
   }) {}
 
@@ -19,16 +20,21 @@ export class ConversationTurnService {
     return this.deps.now?.() ?? new Date().toISOString();
   }
 
+  private async save(conversation: Conversation): Promise<void> {
+    await this.deps.store.saveConversation(conversation);
+    this.deps.posted(conversation.ownerId, conversation.id, conversation.projectId);
+  }
+
   async open(turn: { ownerId: string; conversationId: string; runId: string; message: string; messageId?: string | undefined; asks?: string | undefined; askedBy?: string | undefined; attachments?: MessageAttachment[] | undefined }): Promise<void> {
     const existing = await this.deps.store.getConversation(turn.ownerId, turn.conversationId);
-    await this.deps.store.saveConversation(openTurn(existing, { ...turn, now: this.now() }));
+    await this.save(openTurn(existing, { ...turn, now: this.now() }));
   }
 
   async fail(turn: { ownerId: string; conversationId: string; runId: string }, why: string): Promise<void> {
     const conversation = await this.deps.store.getConversation(turn.ownerId, turn.conversationId);
     if (!conversation) return;
     const now = this.now();
-    await this.deps.store.saveConversation(closeTurn(conversation, turn.runId, { content: '', at: now, interruptedReason: why }, now));
+    await this.save(closeTurn(conversation, turn.runId, { content: '', at: now, interruptedReason: why }, now));
   }
 
   async settle(conversation: Conversation): Promise<Conversation> {
@@ -50,7 +56,7 @@ export class ConversationTurnService {
       ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}),
       interruptedReason: ENDED_UNSAVED,
     }, now);
-    await this.deps.store.saveConversation(settled);
+    await this.save(settled);
     return settled;
   }
 }

@@ -14,11 +14,6 @@ import { useWorkSource } from '../lib/work-source'
 
 const ERROR_PREVIEW_CHARS = 240;
 
-/**
- * A leaf failure's `error` can be a one-word code ("context_length_exceeded") or, when the
- * overthinking monitor fires, several KB of embedded loop transcript and shell commands — collapsed
- * to the first line by default so one attempt's error can't push the whole leaf view off screen.
- */
 function AttemptError({ error }: { error: string }) {
   const [expanded, setExpanded] = useState(false);
   const firstLine = (error.split('\n')[0] ?? error).trim();
@@ -52,7 +47,9 @@ function AttemptError({ error }: { error: string }) {
 }
 
 export default function LeafDetail({ leaf, all = [], treeId, tasks }: { leaf: Leaf; all?: Leaf[]; treeId?: string | undefined; tasks?: { done: number; total: number } | undefined }) {
-  const runs = useWorkSource().can('run-work');
+  const source = useWorkSource();
+  const runs = source.can('run-work');
+  const deletes = source.can('delete-work');
   const qc = useQueryClient();
   const invalidate = () => qc.invalidateQueries({ queryKey: ['leaves'] });
   const call = (fn: () => Promise<unknown>) => ({ mutationFn: fn, onSuccess: invalidate });
@@ -90,8 +87,8 @@ export default function LeafDetail({ leaf, all = [], treeId, tasks }: { leaf: Le
             <button onClick={() => cancel.mutate()} disabled={cancel.isPending} title="Cancel: stop working this story; the rest of the project carries on"
               className="p-1.5 rounded-lg text-slate-500 hover:text-amber-400 hover:bg-[var(--bark-700)] disabled:opacity-50"><CircleSlash size={15} /></button>
           )}
-          <button onClick={() => setConfirmingDelete(true)} title="Delete this story"
-            className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-[var(--bark-700)]"><Trash2 size={15} /></button>
+          {deletes && <button onClick={() => setConfirmingDelete(true)} title="Delete this story"
+            className="p-1.5 rounded-lg text-slate-500 hover:text-red-400 hover:bg-[var(--bark-700)]"><Trash2 size={15} /></button>}
         </div>}
       </div>
 
@@ -104,8 +101,11 @@ export default function LeafDetail({ leaf, all = [], treeId, tasks }: { leaf: Le
             onConfirm={() => remove.mutate()}
             onCancel={() => setConfirmingDelete(false)}
           />
+          {remove.error && <p role="alert" className="mt-1 text-[11px] text-red-400">{errorMessage(remove.error)}</p>}
         </div>
       )}
+
+      {cancel.error && <p role="alert" className="mt-3 text-[11px] text-red-400">{errorMessage(cancel.error)}</p>}
 
       {runs && leaf.status === 'claimed' && <ClaimReview leaf={leaf} />}
 

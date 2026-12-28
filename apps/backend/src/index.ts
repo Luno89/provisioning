@@ -1,4 +1,4 @@
-import { memoryIndexOf, nodeRunner, projectsOnly, QUEUES, reportingFetch } from './platform/index.js';
+import { memoryIndexOf, nodeRunner, projectsOnly, QUEUES, reportingFetch, type PeopleChange } from './platform/index.js';
 import { getModelRateLimiterSnapshot } from '@koala/agent-engine';
 import express from 'express';
 import cors from 'cors';
@@ -14,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 import { Server as SocketServer } from 'socket.io';
 
-import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, OwnerRemoval, passwordRouter, PasswordService, SignInProviders, temporalRemovalWorkflows, wireOwnerRemoval, type PeopleChange } from './accounts/index.js';
+import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, OwnerRemoval, passwordRouter, PasswordService, SignInProviders, temporalRemovalWorkflows, wireOwnerRemoval } from './accounts/index.js';
 import helmet from 'helmet';
 import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor, countedAgainst,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,
@@ -32,20 +32,21 @@ import { appModelRemover, machineBundle as newMachineBundle, machineGatewayTls, 
 import { wireMonitoring } from './monitoring/wiring/monitoring.js';
 import { wireInfrastructure } from './infrastructure/wiring/infrastructure.js';
 import { wireAccounts } from './accounts/wiring/accounts.js';
-import { InstanceSide, wireInstances } from './instances/wiring/instances.js';
-import { instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
+import { hearPeopleChanged, heldOnProjectThrough, InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
+import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
 import { RunTokens } from './engine/index.js';
 import { wireSockets } from './machines/wiring/sockets.js';
-import { workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
+import { ignore } from '@koala/engine-core/failures';
+import { NotPlacedApps, workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
 import { koalaRolloutWaitFor, wireProvisioning, wireSetupAgain } from './infrastructure/wiring/provisioning.js';
 import { wireActions } from './engine/wiring/actions.js';
 import { PRUNE_FIRST_DELAY_MS, PRUNE_INTERVAL_MS } from './engine-host/sandboxes/prune-images.js';
 import { onKoalasCluster } from './engine-host/sandboxes/kube.js';
 import { runClosedVia, runLifeVia } from './engine-host/temporal/run-cancellation.js';
-import { notifyPeopleChanged, PROJECT_PEOPLE_CHANGED } from './engine-host/temporal/stream-worker.js';
+import { notifyConversationMessage } from './engine-host/temporal/stream-worker.js';
 import { askDevice, dropDevice, localAgentStatus, tellDevice, machineTelemetry } from './machines/index.js';
 import { machineSides } from './machines/wiring/sides.js';
 import { type AppOAuthClients, type AppSignIn, EdgeAuthService, edgeAuthRouter, generateIdentityKey, identityKeysFrom, IdentityService, INTERACTION_PATH, InstanceReach, InstanceReporter, OIDC_PATH, OwnerApiClients, START_PATH } from './instances/index.js';
@@ -54,9 +55,9 @@ import { createToolCallParsers } from './models/wiring/model-wiring.js';
 
 import {
   InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
-  AppExposureService, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
+  AppExposureService, PLACED_AT_NEXT_START, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
-  reportHuggingFaceTo,
+  reportHuggingFaceTo, execInAppPods, appServiceHttp,
 } from './infrastructure/index.js';
 import { TemporalBridge } from './infrastructure/services/TemporalBridge.js';
 import { Runtime } from '@temporalio/worker';
@@ -67,6 +68,7 @@ import { collectorEndpoint, collectorSink, freeCpuThrough, NotificationService, 
 import { stopBackend } from './platform/wiring/shutdown.js';
 import { openRoutesOf } from './open-routes.js';
 import { appsToName } from './projects/index.js';
+import { socketsFollowRenewals } from './platform/wiring/renewal-sockets.js';
 import { socketsEndAfterSessions } from './platform/wiring/revocation-sockets.js';
 import { socketsHearDependencies } from './platform/wiring/dependency-sockets.js';
 
@@ -120,6 +122,8 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   await operatorsFromAdmins(db, new Date().toISOString());
   await migrateLegacyOwnership(db, claimSettings, new Date().toISOString());
   await runOnce(db.platform, 'projects-owned', new Date().toISOString(), () => ownUnownedProjects(db, claimSettings));
+  await runOnce(db.platform, 'project-roles-given', new Date().toISOString(), () => db.projects.giveProjectsRoles());
+  await runOnce(db.platform, 'project-members-become-shares', new Date().toISOString(), () => db.accounts.moveProjectMembersToShares());
   await fenceRecordsDropped(db.platform, new Date().toISOString());
   await runOnce(db.platform, 'apps-name-their-project', new Date().toISOString(), async () => {
     const named = appsToName(await db.projects.getProjects(), await db.infrastructure.getDeployments());
@@ -188,13 +192,15 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const instanceSide = new InstanceSide(role, { edge: settings.instance?.edge ?? { off: `${role.role} runs no edge; an instance does` }, unreachableAfterMs: settings.tests.unreachableAfterMs }, rootToken);
   instanceSide.watchRoot((ownerId, message) => push.toPerson(ownerId, message), dependencies);
   const koalaOwner = role.instance?.ownerId;
-  if (koalaOwner) instanceSide.hear(PROJECT_PEOPLE_CHANGED, () => notifyPeopleChanged(io)(koalaOwner));
+  const peopleRenewed = koalaOwner ? renewedWhenRootSays(browserSessions, rootSignIn, dependencies) : undefined;
+  if (koalaOwner && peopleRenewed) hearPeopleChanged(instanceSide, io, koalaOwner, peopleRenewed);
   const instanceReporter = role.role === 'instance' && role.instance && rootToken
     ? new InstanceReporter({ root: { url: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken } })
     : undefined;
   let appOAuthClients: AppOAuthClients | undefined;
   let appSignIn: AppSignIn | undefined;
   const signInFollowing = new SignInFollowing();
+  const notPlacedApps = new NotPlacedApps();
   const appExposureService = new AppExposureService(db, clusterService, io, {
     edge: instanceSide.edge,
     groupOf: async (dep) => (dep.gitappProjectId ? db.projects.getProjectGroup(dep.gitappProjectId) : undefined),
@@ -202,6 +208,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     authBackend: `127.0.0.1:${port}`,
     signIn: () => appSignIn,
     onSignInChanged: signInFollowing.changed,
+    onNotPlaced: notPlacedApps.notPlaced,
   });
   const clusterProxyService = sharedClusterProxy(clusterAccess);
   const telemetrySink = collectorSink({
@@ -271,14 +278,18 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
 
   const runTokens = new RunTokens({ store: db.engine, root: rootSignIn ?? { none: `${role.role} runs no runs of a person, so it holds no run tokens` }, dataKey: keys.data, log: (message) => console.warn(`[run-tokens] ${message}`), refusals: dependencies });
   if (tenants) void runTokens.endLeftovers().catch((err: Error) => console.warn(`[run-tokens] the tokens of runs that ended while this backend was down could not be read, so they are handed back at its next start: ${err.message}`));
-  const engine = engineCore({ db, role, temporalBridge, machines: machineService, checks: () => level2Service, revocations, runTokens, models: modelService });
+  const engine = engineCore({ db, role, temporalBridge, machines: machineService, checks: () => level2Service, revocations, runTokens, models: modelService, posted: notifyConversationMessage(io) });
   const {
     extensions, agentDirectory, engineRegistry, engineRuns, workspaceBuilds, workspaceRepos, workspaceConclusions,
     memoryKeeper, concluded, runningRecords, bench, agentsHolder, workspaceDependencies,
   } = engine;
   temporalBridge.onModelServed = engine.modelsChanged;
+  temporalBridge.onAppApplied = (id) => {
+    void appExposureService.placeAgain(id).catch(ignore(PLACED_AT_NEXT_START));
+  };
   temporalBridge.onRemoveAppModel = appModelRemover({ db, clusters: clusterService, koalaMachineId: settings.clusters.here.koalaMachineId, machines: machineService });
   const workFailures = workFailuresFor({ db, temporalBridge, metrics, records: runningRecords });
+  notPlacedApps.keepIn(workFailures);
 
   const engineStream = startEngineStream({ role, push, io, db, connection: settings, core: engine, models: modelService, notices, postNotice, workFailures, machineClusters, storedFiles: instanceFiles?.activities, dependencies, ownerRemovalToRoot: instanceReporter, stopsNaming });
   if (instanceFiles) keepStoredFilesSwept({ workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue, stopsNaming });
@@ -288,6 +299,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations });
   const sessionSockets = new SessionSockets();
   browserSessions.onEnd((sessionId) => sessionSockets.end({ kind: 'session', sessionId }));
+  socketsFollowRenewals(browserSessions, sessionSockets);
   socketsEndAfterSessions(revocations, browserSessions, sessionSockets);
   app.set('trust proxy', settings.trustProxy);
   app.use(inFlightLimit());
@@ -409,6 +421,12 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     instanceArrived, installs: koalaInstalls, stopsNaming,
     ownerRemoval: { removing: (ownerId) => accountRemoval().ownerRemoving(ownerId), told: (ownerId, progress) => accountRemoval().koalaTold(ownerId, progress) },
   });
+  const appSignInOfInstance = role.instance && rootToken
+    ? instanceAppSignIn({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, db, dataKey: keys.data, dependency: dependencies, io })
+    : undefined;
+  appOAuthClients = appSignInOfInstance?.clients;
+  appSignIn = appSignInOfInstance?.signIn;
+  const reachesApps = appReach({ exec: execInAppPods(clusterService.access), apiAt: appServiceHttp(clusterProxyService, dependencyFetch) });
   const edgeAuth = signsInThroughRoot(role.role)
     ? new EdgeAuthService({
       db,
@@ -417,17 +435,17 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       publicUrl: PUBLIC_URL,
       claims: claimSettings,
       appTokens: rootSignIn,
+      handOver: handsOver(appSignInOfInstance?.signIn, reachesApps),
+      endLive: instanceSide.edge?.endLive,
     })
     : undefined;
   if (edgeAuth) {
     revocations.listen((event) => edgeAuth.recordUserRevocation(event));
     app.use('/api/edge', edgeAuthRouter({ edgeAuth, auth, sessions: browserSessions }));
   }
-  const appSignInOfInstance = role.instance && rootToken
-    ? instanceAppSignIn({ rootUrl: role.instance.rootUrl, instanceId: role.instance.id, token: rootToken, db, dataKey: keys.data, dependency: dependencies })
+  const appAccounts = appSignInOfInstance
+    ? await appAccountsKept({ signIn: appSignInOfInstance.signIn, db, revocations, sessions: browserSessions, reach: reachesApps })
     : undefined;
-  appOAuthClients = appSignInOfInstance?.clients;
-  appSignIn = appSignInOfInstance?.signIn;
   late.instances = instancesWiring;
   const people = async () => (await db.accounts.getUsers()).filter((user) => !user.space).map((user) => auth.principalFor(user));
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });
@@ -510,17 +528,19 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
     temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
     workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken,
+    held: peopleRenewed ? heldOnProjectThrough(peopleRenewed, engine.runGrants) : undefined,
   });
   const { egress } = await wireActions({
     tenant, db, role, egressKey: keys.egress, temporalBridge, monitoring, releaseSettings,
     treeModels, mcpCatalogue, workspaceDependencies, agentDirectory, agentsHolder, concluded, access: clusterAccess, infisical: infisicalService, clusters: clusterService,
   });
   wireRunning({
-    tenant, db, role, temporalBridge, monitoring, workFailures, records: runningRecords, checks: level2Service, trees: groveRuns, runs: engineRuns,
+    tenant, db, temporalBridge, monitoring, workFailures, records: runningRecords, checks: level2Service, trees: groveRuns, runs: engineRuns,
     bench, keeper: memoryKeeper, access: clusterAccess, koala: koalaPlace(settings.clusters.here, isOff(settings.terraform) ? undefined : settings.terraform),
     dependencies: { own: () => dependencies.down(), workers: () => db.platform.dependencyStates() },
     signals: { open: (ownerId) => poisoning.list(ownerId, { open: true }) },
     egress,
+    appLogouts: appSignInOfInstance?.clients,
   });
   let provisioning: { close(): Promise<void> } | undefined;
   if (role.role === 'instance' && role.instance && settings.instance) {
@@ -604,7 +624,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     if (stopping) return;
     stopping = true;
     void stopBackend({
-      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); void provisioning?.close(); },
+      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); void provisioning?.close(); void appAccounts?.stop(); },
       sockets: signedInSockets,
       streams: engineStream,
       drain: { place, ...(account ? { slices: inClusterSlices(account) } : {}), server: httpServer, log: (line) => console.log(line) },

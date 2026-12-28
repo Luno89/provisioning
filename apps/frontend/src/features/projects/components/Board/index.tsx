@@ -22,6 +22,8 @@ import { RepositoryFiles } from '../../../files'
 import { StoryDrops } from './StoryDrops'
 import { storyFolder } from '../../../files'
 import Reading from '../Reading'
+import ReadFailed from '../../../../shared/components/ReadFailed'
+import { firstUnread, nothingRead, unreadOf, unreadOfEach } from '../../../../shared/lib/unread'
 import { useRouteSync } from '../../hooks/useRouteSync'
 import { buildBoard, byRank, featureOnly, storyRunIds, type Epic } from './board'
 import { StoryTasks } from './StoryTasks'
@@ -61,7 +63,8 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
 }) {
   const qc = useQueryClient()
   const source = useWorkSource()
-  const { branches, leaves, tree, project, projectTrees, reading } = useProjectWork({ treeId, projectId })
+  const { branches, leaves, tree, project, projectTrees, reading, unread } = useProjectWork({ treeId, projectId })
+  const settled = !reading && !nothingRead(unread)
   const every = source.pushed ? 10_000 : 3_000
 
   const [main, setMain] = useState<Main>(() => mainFrom(initialBranchId, initialLeafId))
@@ -83,25 +86,28 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
   const side: Side = sideChoice ?? (itemOpen ? { kind: 'item' } : home)
 
   const tasks = useQuery({ queryKey: keyedBy(source, engineKeys.tasks()), queryFn: source.listTasks, enabled: source.can('see-owners-records'), refetchInterval: every })
-  const releases = useQuery({ queryKey: keyedBy(source, releaseKeys.list(project?.id ?? '')), queryFn: () => source.listReleases(project!.id), enabled: canOn(project, 'build'), refetchInterval: every })
+  const releases = useQuery({ queryKey: keyedBy(source, releaseKeys.list(project?.id ?? '')), queryFn: () => source.listReleases(project!.id), enabled: canOn(project, 'see-builds'), refetchInterval: every })
   const runs = useQuery<PipelineRun[]>({ queryKey: keyedBy(source, ['project-runs', project?.id ?? '']), queryFn: () => source.listProjectRuns(project!.id), enabled: Boolean(project), ...(source.pushed ? {} : { refetchInterval: every }) })
 
-  const asking = useQueries({
+  const treeRuns = useQueries({
     queries: projectTrees.map((entry) => ({ queryKey: keyedBy(source, groveKeys.run(entry.id)), queryFn: () => source.getTreeRun(entry.id), enabled: source.can('see-owners-records'), refetchInterval: every })),
-    combine: askingOf,
+    combine: (results) => ({ asking: askingOf(results), unread: unreadOfEach('trees\' runs', results) }),
   })
+  const asking = treeRuns.asking
 
   const storyTurns = useMemo(() => {
     const turns = new Map<string, string[]>()
     for (const runId of storyRunIds(leaves)) turns.set(turnOfRun(runId), [...(turns.get(turnOfRun(runId)) ?? []), runId])
     return [...turns]
   }, [leaves])
-  const endings = useQueries({
+  const storyEndings = useQueries({
     queries: storyTurns.map(([turnId, runIds]) => ({ queryKey: keyedBy(source, engineKeys.endings(runIds)), queryFn: () => source.listRunEndings(turnId, runIds), refetchInterval: every })),
-    combine: (results) => results.flatMap((result) => result.data ?? []),
+    combine: (results) => ({ endings: results.flatMap((result) => result.data ?? []), unread: unreadOfEach('how stories\' runs ended', results) }),
   })
+  const endings = storyEndings.endings
 
   const treeTypes = useQuery({ queryKey: groveKeys.treeTypes(), queryFn: listTreeTypes, staleTime: Infinity, enabled: source.pushed && source.can('see-owners-records') })
+  const marksUnread = firstUnread(unreadOf({ tasks, releases, builds: runs, 'tree types': treeTypes }), treeRuns.unread, storyEndings.unread)
   const epics = useMemo(() => buildBoard({
     trees: projectTrees,
     types: treeTypes.data,
@@ -186,13 +192,15 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
       <div ref={mainRef} className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-y-auto" data-testid="board-main">
         {main.kind === 'board' && (
           <>
-            {reading && <Reading label="Reading its features and stories…" className="px-1 py-2" />}
+            {unread && <ReadFailed unread={unread} className="px-1 py-2" />}
+            {!nothingRead(unread) && marksUnread && <ReadFailed unread={marksUnread} className="px-1 py-2" />}
+            {!nothingRead(unread) && reading &&<Reading label="Reading its features and stories…" className="px-1 py-2" />}
 
-            {!reading && epics.length === 0 && project && !binding && (
+            {settled && epics.length === 0 && project && !binding && (
               <p className="rounded-lg border border-dashed border-[var(--bark-600)] p-6 text-center text-[13px] text-slate-400">No work is planned on this project yet.</p>
             )}
 
-            {!reading && epics.length === 0 && project && binding && (
+            {settled && epics.length === 0 && project && binding && (
               <div className="rounded-lg border border-dashed border-[var(--bark-600)] p-6 flex flex-col items-center gap-3 text-center text-slate-400">
                 <MessageSquarePlus size={24} className="text-slate-600" aria-hidden="true" />
                 <p className="text-[13px] max-w-md">No work planned yet. Plan it with Koala in its own conversation; once you approve the plan, its features and stories appear here.</p>
@@ -207,7 +215,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
               </div>
             )}
 
-            {!reading && epics.map((epic) => (
+            {settled && epics.map((epic) => (
               <section key={epic.id} data-epic={epic.id} className="rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-3 space-y-2" aria-label={epic.name} data-testid="epic">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <h2 className="text-[13px] font-semibold text-slate-200 break-words">{epic.name}</h2>
@@ -234,6 +242,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
             <Breadcrumbs crumbs={crumbs} />
           </div>
         )}
+        {main.kind !== 'board' && unread && <ReadFailed unread={unread} className="p-3" />}
 
         {main.kind === 'story' && openLeaf && (
           <article className="rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-4" aria-label={openLeaf.title} data-testid="story-page">
@@ -265,8 +274,8 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
             )}
           </article>
         )}
-        {main.kind === 'story' && !openLeaf && reading && <Reading label="Opening the story…" className="p-3" />}
-        {main.kind === 'story' && !openLeaf && !reading && <p className="p-3 text-[12px] text-slate-500">This story is no longer on the board.</p>}
+        {main.kind === 'story' && !openLeaf && !nothingRead(unread) && reading && <Reading label="Opening the story…" className="p-3" />}
+        {main.kind === 'story' && !openLeaf && settled &&<p className="p-3 text-[12px] text-slate-500">This story is no longer on the board.</p>}
 
         {main.kind === 'feature' && openFeature && openEpic && (
           <article className="rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-4 space-y-3" aria-label={openFeature.title} data-testid="feature-page">
@@ -285,8 +294,8 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
             {source.can('delete-work') && <FeatureDelete key={openFeature.id} branchId={openFeature.id} title={openFeature.title} onDeleted={() => go({ kind: 'board' })} />}
           </article>
         )}
-        {main.kind === 'feature' && !openFeature && reading && <Reading label="Opening the feature…" className="p-3" />}
-        {main.kind === 'feature' && !openFeature && !reading && <p className="p-3 text-[12px] text-slate-500">This feature is no longer on the board.</p>}
+        {main.kind === 'feature' && !openFeature && !nothingRead(unread) && reading && <Reading label="Opening the feature…" className="p-3" />}
+        {main.kind === 'feature' && !openFeature && settled &&<p className="p-3 text-[12px] text-slate-500">This feature is no longer on the board.</p>}
       </div>
 
       {chatOpen && (sidePanel.isCollapsed ? (

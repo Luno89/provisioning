@@ -4,7 +4,7 @@ import type { Database } from '../../platform/lib/db-interface.js';
 import type { ProjectMetadata } from '../../platform/lib/types.js';
 import type { SecretRequest } from '../lib/secret-requests.js';
 import type { TreeTypeSpec } from '../lib/tree-types.js';
-import { secretsFromTheDatabaseBehaviour } from '../testing/project-secrets-behaviour.js';
+import { project, secretsFromTheDatabaseBehaviour, shop } from '../testing/project-secrets-behaviour.js';
 import { ProjectSecretsService, type DeclaredSecretVault } from './ProjectSecretsService.js';
 
 const at = 'then';
@@ -12,17 +12,6 @@ let db: Database;
 let stored: Map<string, string>;
 let minted: string[];
 let asked: SecretRequest[];
-
-const shop: TreeTypeSpec = {
-  id: 'shop-type', ownerId: 'bo', label: 'Shop', summary: 's', language: 'odoo', produces: 'service', doneMeans: 'd', files: [],
-  secrets: [
-    { key: 'POSTGRES_PASSWORD', source: 'generated', describe: 'The database password.' },
-    { key: 'ODOO_ADMIN_PASSWORD', source: 'generated', describe: 'The admin password.', signInAs: 'admin' },
-    { key: 'STRIPE_KEY', source: 'person', describe: 'Your Stripe secret key, from the Stripe dashboard.' },
-  ],
-};
-
-const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: 'bo', appType: 'gitapp', createdAt: at };
 
 const vault: DeclaredSecretVault = {
   has: async (projectId, key) => stored.has(`${projectId}/${key}`),

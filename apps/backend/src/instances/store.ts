@@ -2,9 +2,10 @@ import type { AreaStore } from '../platform/index.js';
 import { MongoServerError, type Collection, type Db } from 'mongodb';
 import { fieldChanges } from '../platform/lib/collection.js';
 import { keepWrittenDocuments, watchDeletes, watchDocument, watchWrites, type Watching } from '../platform/lib/change-streams.js';
+import type { AppAccountRow } from './lib/app-account-rows.js';
 import { stampServed, type InstanceRecord } from './lib/instances.js';
 import type { InstanceRelease, Withdrawal } from './lib/instance-updates.js';
-import { keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type RegisteringClient, type SignInKey } from './lib/oidc.js';
+import { extendedPayload, keptRootSession, REGISTERING_FIELD, registeringOf, type AppOAuthClient, type AppSignInClientUpdate, type RegisteringClient, type SignInKey } from './lib/oidc.js';
 import type { LogoutDelivery } from './lib/sign-in-state.js';
 import type { InstanceWatchRecord, Reach } from './lib/instance-watch.js';
 import type { DependencyCheck, DependencyFinding } from './lib/dependency-findings.js';
@@ -17,13 +18,14 @@ export interface InstancesStore extends AreaStore {
   watchInstalls(on: (instance: InstanceRecord) => void): Watching;
   followInstance(instanceId: string, on: (instance: InstanceRecord | undefined) => void): Watching;
   watchInstanceRemovals(on: (instanceId: string) => void): Watching;
-  deleteInstance(id: string): Promise<void>;
+  deleteInstance(id: string): Promise<Record<string, number>>;
   getReleases(): Promise<InstanceRelease[]>;
   recordRelease(release: InstanceRelease): Promise<InstanceRelease>;
   saveSignInKey(instanceId: string, key: SignInKey): Promise<boolean>;
   oidcUpsert(model: string, id: string, payload: Record<string, unknown>, expiresIn?: number): Promise<void>;
   oidcFind(model: string, id: string): Promise<Record<string, unknown> | undefined>;
   oidcFindBy(model: string, field: 'uid' | 'userCode', value: string): Promise<Record<string, unknown> | undefined>;
+  oidcExtend(model: string, id: string, seconds: number): Promise<boolean>;
   oidcConsume(model: string, id: string): Promise<void>;
   oidcDestroy(model: string, id: string): Promise<void>;
   oidcTake(model: string, id: string): Promise<Record<string, unknown> | undefined>;
@@ -53,12 +55,18 @@ export interface InstancesStore extends AreaStore {
   getAppClients(instanceId: string, deploymentId?: string): Promise<AppOAuthClient[]>;
   getAppClient(clientId: string): Promise<AppOAuthClient | undefined>;
   saveAppClient(client: AppOAuthClient): Promise<void>;
-  updateAppClientRedirects(clientId: string, redirectUris: string[]): Promise<boolean>;
+  updateAppSignInClient(clientId: string, update: AppSignInClientUpdate): Promise<boolean>;
   deleteAppClient(clientId: string): Promise<boolean>;
   deleteDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number>;
   deleteOwnerApiClients(ownerId: string): Promise<number>;
   countOwnerApiClients(ownerId: string): Promise<number>;
+  getAppAccounts(): Promise<AppAccountRow[]>;
+  saveAppAccount(row: AppAccountRow): Promise<boolean>;
+  deleteAppAccounts(deploymentId: string): Promise<number>;
+  watchAppAccounts(on: (deploymentId: string) => void): Watching;
 }
+
+type AppAccountDoc = Omit<AppAccountRow, 'id'> & { _id: string };
 
 const asStored = (doc: Record<string, unknown> | null): Record<string, unknown> | undefined =>
   doc && typeof doc.payload === 'string' ? JSON.parse(doc.payload) as Record<string, unknown> : undefined;
@@ -91,7 +99,9 @@ export class MongoInstancesStore implements InstancesStore {
   }
 
   async ensureIndexes(): Promise<void> {
-    await keepWrittenDocuments(this.db(), ['instances']);
+    await keepWrittenDocuments(this.db(), ['instances', 'appAccounts']);
+    await this.appAccounts.createIndex({ deploymentId: 1 });
+    await this.appAccounts.createIndex({ ownerId: 1 });
     await this.instanceRegistry.createIndex({ ownerId: 1 });
     await this.instanceRegistry.createIndex({ name: 1 }, { unique: true, partialFilterExpression: { name: { $type: 'string' } } });
     await this.oidcArtifacts.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
@@ -145,10 +155,21 @@ export class MongoInstancesStore implements InstancesStore {
     return watchDeletes(() => this.instanceRegistry, (id) => on(String(id)));
   }
 
-  async deleteInstance(id: string): Promise<void> {
-    await this.instanceRegistry.deleteOne({ _id: id as never });
-    await this.appOAuthClients.deleteMany({ instanceId: id });
+  async deleteInstance(id: string): Promise<Record<string, number>> {
+    const removed: Record<string, number> = {};
+    const count = (name: string, deleted: number) => {
+      if (deleted) removed[name] = (removed[name] ?? 0) + deleted;
+    };
+    const clientIds = [id, ...(await this.appOAuthClients.find({ instanceId: id }, { projection: { _id: 1 } }).toArray()).map((doc) => String(doc._id))];
+    const grantIds = (await this.oidcArtifacts.find({ model: 'Grant' }).toArray())
+      .filter((doc) => clientIds.includes(String(asStored(doc)?.clientId)))
+      .map((doc) => String(doc._id).slice('Grant:'.length));
+    if (grantIds.length) count('oidcArtifacts', (await this.oidcArtifacts.deleteMany({ $or: [{ grantId: { $in: grantIds } }, { _id: { $in: grantIds.map((grantId) => `Grant:${grantId}`) as never[] } }] })).deletedCount);
+    count('logoutDeliveries', (await this.logoutDeliveries.deleteMany({ clientId: { $in: clientIds } })).deletedCount);
+    count('appOAuthClients', (await this.appOAuthClients.deleteMany({ instanceId: id })).deletedCount);
     await this.deleteWatch(id);
+    count('instances', (await this.instanceRegistry.deleteOne({ _id: id as never })).deletedCount);
+    return removed;
   }
 
   private get watches(): Collection {
@@ -213,8 +234,11 @@ export class MongoInstancesStore implements InstancesStore {
     await this.appOAuthClients.replaceOne({ _id: clientId as never }, rest, { upsert: true });
   }
 
-  async updateAppClientRedirects(clientId: string, redirectUris: string[]): Promise<boolean> {
-    const result = await this.appOAuthClients.updateOne({ _id: clientId as never }, { $set: { redirectUris } });
+  async updateAppSignInClient(clientId: string, update: AppSignInClientUpdate): Promise<boolean> {
+    const optional = { projectId: update.projectId, backchannelLogoutUri: update.backchannelLogoutUri };
+    const set = Object.fromEntries(Object.entries(optional).filter(([, value]) => value !== undefined));
+    const unset = Object.fromEntries(Object.entries(optional).filter(([, value]) => value === undefined).map(([field]) => [field, '']));
+    const result = await this.appOAuthClients.updateOne({ _id: clientId as never }, { $set: { redirectUris: update.redirectUris, ...set }, ...(Object.keys(unset).length ? { $unset: unset } : {}) });
     return result.matchedCount > 0;
   }
 
@@ -226,6 +250,35 @@ export class MongoInstancesStore implements InstancesStore {
   async deleteDeploymentAppClients(instanceId: string, deploymentId: string): Promise<number> {
     const result = await this.appOAuthClients.deleteMany({ instanceId, deploymentId });
     return result.deletedCount;
+  }
+
+  private get appAccounts(): Collection<AppAccountDoc> {
+    return this.db().collection('appAccounts');
+  }
+
+  async getAppAccounts(): Promise<AppAccountRow[]> {
+    return (await this.appAccounts.find({}).sort({ _id: 1 }).toArray()).map(({ _id, ...row }) => ({ ...row, id: _id }));
+  }
+
+  async saveAppAccount(row: AppAccountRow): Promise<boolean> {
+    const { id, ...fields } = row;
+    const next = { ...fields, version: row.version + 1 };
+    if (row.version > 0) return (await this.appAccounts.replaceOne({ _id: id, version: row.version }, next)).matchedCount === 1;
+    try {
+      await this.appAccounts.insertOne({ _id: id, ...next });
+      return true;
+    } catch (err) {
+      if (err instanceof MongoServerError && err.code === 11000) return false;
+      throw err;
+    }
+  }
+
+  async deleteAppAccounts(deploymentId: string): Promise<number> {
+    return (await this.appAccounts.deleteMany({ deploymentId })).deletedCount;
+  }
+
+  watchAppAccounts(on: (deploymentId: string) => void): Watching {
+    return watchWrites(() => this.appAccounts, { failed: { $exists: false }, $or: [{ admitting: true }, { owed: { $ne: {} } }] }, (row) => on(row.deploymentId));
   }
 
   async deleteOwnerApiClients(ownerId: string): Promise<number> {
@@ -276,6 +329,15 @@ export class MongoInstancesStore implements InstancesStore {
 
   async oidcFindBy(model: string, field: 'uid' | 'userCode', value: string): Promise<Record<string, unknown> | undefined> {
     return asStored(await this.oidcArtifacts.findOne({ model, [field]: value }));
+  }
+
+  async oidcExtend(model: string, id: string, seconds: number): Promise<boolean> {
+    const _id = `${model}:${id}` as never;
+    const held = await this.oidcArtifacts.findOne({ _id });
+    const extended = extendedPayload(asStored(held), seconds, Date.now());
+    if (!extended) return false;
+    const { matchedCount } = await this.oidcArtifacts.updateOne({ _id, payload: held!.payload }, { $set: { payload: JSON.stringify(extended), expiresAt: new Date(Date.now() + seconds * 1000) } });
+    return matchedCount > 0;
   }
 
   async oidcConsume(model: string, id: string): Promise<void> {

@@ -1,22 +1,22 @@
-import { randomBytes } from 'node:crypto';
 import fs from 'node:fs/promises';
 import { ApplicationFailure } from '@temporalio/common';
+import { appToApply } from './spec-app.js';
 import {
-  renderApp, specSecrets, minioStorageFor, specStorageFor, visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
+  visibleAppSpecs, resolveBindings, bindingFiles, bindingProjection, bindingSecretName,
   type ProjectedBinding, StorageAdapter, buildAppEnv, envSettingsOf, modelHfToken, planHostMemory,
-  parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, type SignInBundle, unsizedModel } from '../infrastructure/index.js';
+  parseQuantity, type HostMemoryPlan, appStackName, NO_STACK_ID, gitappPullSecretArgs, type MachineOfCluster, type Provisioner, type Reach, unsizedModel } from '../infrastructure/index.js';
 import { setupTarget } from './setup-target.js';
 import { readBindingCredentials, sanitiseNamespaceName, syncProjectSecrets } from '../projects/index.js';
 import { createDatabase, failureOf, type AppSettings } from '../platform/index.js';
 
-import { monitoringMissing } from './cluster-monitoring.js';
-import { applyWatched } from './watched-apply.js';
+import { edgeFromOf, monitoringMissing } from './cluster-monitoring.js';
+import { applyApp } from './apply-app.js';
 import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, placedOnPool } from '../infrastructure/index.js';
 import { infisicalHostFor } from '../releases/index.js';
 import { ignore } from '@koala/engine-core/failures';
-import type { CacheOwner } from '@koala/engine-core';
+import type { AppStackArgs } from './stack-args.js';
 
 async function nodeAllocatableBytes(kubectl: (args: string[]) => Promise<string>): Promise<number> {
   const memories = await kubectl(['get', 'nodes', '-o', 'jsonpath={.items[*].status.allocatable.memory}']);
@@ -33,7 +33,8 @@ export interface DeploySteps extends ClusterSteps {
 
 async function monitoredFirst(args: DeployAppArgs, reach: Reach, steps: DeploySteps, logFile: string): Promise<void> {
   const pool = placedOnPool(Boolean(steps.access.here.poolName), reach);
-  if (!(await monitoringMissing(steps, { reach, pool, machine: reach.kind === 'machine' }))) return;
+  const machine = reach.kind === 'machine';
+  if (!(await monitoringMissing(steps, { reach, pool, machine, edgeFrom: machine ? edgeFromOf(steps) : undefined }))) return;
   const target = setupTarget(args, reach);
   await fs.appendFile(logFile, `[deploy] waiting for Koala to set up its monitoring of ${args.clusterName} before ${args.name} goes on it\n`).catch(ignore('the log only shows progress, and the deploy waits on the setup either way'));
   const run = await steps.provisioner.ensure(target, 'missing');
@@ -43,7 +44,7 @@ async function monitoredFirst(args: DeployAppArgs, reach: Reach, steps: DeploySt
   }
 }
 
-export interface DeployAppArgs extends AppSettings {
+export interface DeployAppArgs extends AppSettings, AppStackArgs {
   name: string;
   machine?: MachineOfCluster | undefined;
   reach?: Reach | undefined;
@@ -58,17 +59,6 @@ export interface DeployAppArgs extends AppSettings {
   odooTag: string;
   dbRepo: string;
   dbTag: string;
-  logFile: string;
-  deploymentId?: string | undefined;
-  deploymentRecordId?: string | undefined;
-  modelCacheHostPath?: string | undefined;
-  modelCacheOwner?: CacheOwner | undefined;
-  modelImage?: string | undefined;
-  downloadImage?: string | undefined;
-  gpuResource?: string | undefined;
-  modelPreDownloaded?: boolean | undefined;
-  openaiApiBaseUrl?: string | undefined;
-  signInBundle?: SignInBundle | undefined;
 }
 
 export interface DeployAppResult {
@@ -92,21 +82,10 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
 
   const DEFAULT_APP_REPOS: Record<string, { repo: string; tag: string }> = {
     wordpress: { repo: 'library/wordpress', tag: 'latest' },
-    nextcloud: { repo: 'library/nextcloud', tag: 'latest' },
-    audiobookshelf: { repo: 'ghcr.io/advplyr/audiobookshelf', tag: 'latest' },
-    jellyfin: { repo: 'jellyfin/jellyfin', tag: 'latest' },
-    plex: { repo: 'plexinc/pms-docker', tag: 'latest' },
-    navidrome: { repo: 'deluan/navidrome', tag: 'latest' },
-    kavita: { repo: 'jvmorgan/kavita', tag: 'latest' },
-    immich: { repo: 'ghcr.io/immich-app/immich-server', tag: 'release' },
-    papra: { repo: 'papra/papra', tag: 'latest' },
-    homeassistant: { repo: 'ghcr.io/home-assistant/home-assistant', tag: 'stable' },
     vllm: { repo: 'vllm/vllm-openai', tag: 'latest' },
     openwebui: { repo: 'ghcr.io/open-webui/open-webui', tag: 'main' },
     hermes: { repo: 'nousresearch/hermes-agent', tag: 'latest' },
     palworld: { repo: 'thijsvanloef/palworld-server-docker', tag: 'latest' },
-    minio: { repo: 'pgsty/minio', tag: 'RELEASE.2026-03-14T12-00-00Z' },
-    verdaccio: { repo: 'verdaccio/verdaccio', tag: 'latest' },
   };
 
   const appDefault = DEFAULT_APP_REPOS[args.appType] || { repo: '', tag: 'latest' };
@@ -151,7 +130,6 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     }
   }
 
-  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, {});
   const displayUrl = args.appType === 'palworld'
     ? ''
     : args.appType === 'odoo'
@@ -218,31 +196,8 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     }
   }
 
-  let renderedSpec: unknown;
-  {
-    const specDb = createDatabase(steps.database);
-    await specDb.init();
-    const stored = (await specDb.infrastructure.getAppSpecs()).find((s) => s.id === args.appType)
-      ?? undefined;
-    await specDb.close().catch(ignore('the specs were already read, and a connection that does not close cleanly holds nothing this deploy needs'));
-    if (stored?.spec) {
-      const secrets = specSecrets(args.appType, stored.spec, {
-        crawl4aiApiToken: args.crawl4aiApiToken,
-        searxngSecretKey: args.searxngSecretKey,
-        minioRootUser: args.minioRootUser,
-        minioRootPassword: args.minioRootPassword,
-      }, (kind) => (kind === 'username' ? 'koala' : randomBytes(24).toString('hex')));
-      const storage = specStorageFor(args.appType, placedOnPool(Boolean(access.here.poolName), reach), args);
-      renderedSpec = renderApp(stored.spec, {
-        id: deploymentId,
-        namespace: namespace,
-        serviceType: appServiceType(placedOnPool(Boolean(access.here.poolName), reach)),
-        secrets,
-        ...(storage ? { storage } : {}),
-      });
-      console.log(`[DeployAppActivity] ${args.appType} deploying from a stored spec, not a construct`);
-    }
-  }
+  const { renderedSpec, storage } = await appToApply(steps, args, { deploymentId, namespace, reach });
+  const storageEnv = StorageAdapter.getStorageEnv(args.appType, args.strategy, storage);
 
   let bindingsJson = '';
   {
@@ -288,12 +243,10 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
   const onPool = placedOnPool(Boolean(access.here.poolName), reach);
   const tabbyMemoryLimit = args.tabbyMemoryLimit || (tabbyMemoryPlan ? `${Math.ceil(tabbyMemoryPlan.limitBytes / 1e9)}G` : undefined);
   const tabbyShmSize = args.tabbyShmSize || (tabbyMemoryPlan ? `${Math.ceil(tabbyMemoryPlan.shmBytes / 1024 ** 3)}Gi` : undefined);
-  const minioStorage = minioStorageFor(onPool, args.minioStorage);
   const env = buildAppEnv({
     ...envSettingsOf(args),
     ...(tabbyMemoryLimit ? { tabbyMemoryLimit } : {}),
     ...(tabbyShmSize ? { tabbyShmSize } : {}),
-    ...(minioStorage ? { minioStorage } : {}),
     hfToken: modelHfToken(args),
     modelPreDownloaded: args.modelPreDownloaded === true,
     modelImage: args.modelImage,
@@ -307,8 +260,8 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
     deploymentId,
     kubeconfigPath,
     appType: args.appType,
-    webRepo: finalOdooRepo,
-    webTag: finalOdooTag,
+    webRepo: renderedSpec ? args.odooRepo : finalOdooRepo,
+    webTag: renderedSpec ? args.odooTag : finalOdooTag,
     dbRepo: args.dbRepo,
     dbTag: args.dbTag,
     tabbyModelSizeBytes,
@@ -318,7 +271,7 @@ export async function DeployAppActivity(args: DeployAppArgs, steps: DeploySteps,
   });
 
   await monitoredFirst(args, reach, steps, logFile);
-  await applyWatched(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespaces: [namespace], signal });
+  await applyApp(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespace, signal });
 
   if (args.appType === 'gitapp') {
     const { gitea } = steps;

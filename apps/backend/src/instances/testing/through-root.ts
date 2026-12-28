@@ -70,6 +70,7 @@ export interface ThroughRoot {
   rootAuth: Auth;
   rootRevocations: AccessRevocations;
   signInAtRoot(person: { id: string; email: string }): Promise<Jar>;
+  koalaProcess(): { sessions: BrowserSessions; signIn: RootSignIn };
 }
 
 export async function servedThroughRoot(options: ThroughRootOptions): Promise<ThroughRoot> {
@@ -84,17 +85,23 @@ export async function servedThroughRoot(options: ThroughRootOptions): Promise<Th
   const registrationCode = await provider.registrationCode({ id: instanceId, ownerId });
   const clientKeys = identityKeysFrom(generateIdentityKey());
 
-  const sessions = browserSessionsFor('instance', instance.url, { store: instanceDb.platform, secret: INSTANCE_SESSION });
-  const signIn = new RootSignIn({
-    kind: 'instance',
-    clientId: instanceId,
-    rootUrl: root.url,
-    publicUrl: instance.url,
-    owner: ownerId,
-    clientKeys,
-    registrationCode,
-    dataKey: DATA_KEY,
-  }, { store: instanceDb, sessions, revocations: options.revocations, dependency: options.dependency }, options.now);
+  const koalaProcess = (): { sessions: BrowserSessions; signIn: RootSignIn } => {
+    const sessionsHere = browserSessionsFor('instance', instance.url, { store: instanceDb.platform, secret: INSTANCE_SESSION });
+    return {
+      sessions: sessionsHere,
+      signIn: new RootSignIn({
+        kind: 'instance',
+        clientId: instanceId,
+        rootUrl: root.url,
+        publicUrl: instance.url,
+        owner: ownerId,
+        clientKeys,
+        registrationCode,
+        dataKey: DATA_KEY,
+      }, { store: instanceDb, sessions: sessionsHere, revocations: options.revocations, dependency: options.dependency }, options.now),
+    };
+  };
+  const { sessions, signIn } = koalaProcess();
   const bearers = new RunBearers({ tokens: signIn, grantOfRun: (runId) => instanceDb.engine.getRunGrantOfRun(runId), accounts: instanceDb.accounts, claims: { role: 'instance', instanceOwnerId: ownerId } });
   const instanceAuth = createAuth({ db: instanceDb, publicUrl: instance.url, role: 'instance', open: openRoutesOf('instance'), instanceOwnerId: ownerId, throughRoot: { sessions, signIn }, bearer: (token) => bearers.signIn(token) });
   const identity = new IdentityService({ role: 'instance', trusted: trustedKeys([publicKeyPem(rootSigning.publicKey)]), instance: { id: instanceId, ownerId, rootUrl: root.url } }, instanceDb);
@@ -102,7 +109,22 @@ export async function servedThroughRoot(options: ThroughRootOptions): Promise<Th
   const confirmations = new AuthService(instanceDb, { codeKey: DATA_KEY, ...(options.now ? { now: options.now } : {}) });
   instance.app.use('/api/auth', signInRouter({ signIn, sessions, identity, publicUrl: instance.url, landing: '/chat', confirmations }));
 
-  return { provider, rootService, sessions, signIn, instanceAuth, clientKeys, registrationCode, rootAuth, rootRevocations, signInAtRoot };
+  return { provider, rootService, sessions, signIn, instanceAuth, clientKeys, registrationCode, rootAuth, rootRevocations, signInAtRoot, koalaProcess };
+}
+
+export async function walkedThroughRoot(appAt: string, start: string, stops: (at: string, next: string) => boolean, headers: Record<string, string> = {}): Promise<{ appJar: Jar; at: string }> {
+  const appJar: Jar = new Map();
+  const rootJar: Jar = new Map();
+  const follow = async (at: string): Promise<string> => {
+    const jar = at.startsWith(appAt) ? appJar : rootJar;
+    const res = await fetch(at, { redirect: 'manual', headers: { ...headers, ...(jar.size ? { cookie: cookieOf(jar) } : {}) } });
+    remember(jar, res);
+    const location = res.headers.get('location');
+    if (!location || ![302, 303].includes(res.status)) throw new Error(`${at} answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    const next = new URL(location, at).toString();
+    return stops(at, next) ? next : follow(next);
+  };
+  return { appJar, at: await follow(start) };
 }
 
 export async function signInThroughRoot(rootUrl: string, at: string, rootJar: Jar, from: Record<string, string> = {}): Promise<{ instanceJar: Jar; landed: Response }> {

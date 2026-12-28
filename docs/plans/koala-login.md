@@ -322,7 +322,7 @@ Sources are each app's documentation or source, read on 2026-12-19. "Adapter" is
 | Home Assistant | HACS `hass-oidc-auth` only ([repo](https://github.com/christiaangoossens/hass-oidc-auth)) | YAML → file adapter | roles only when the user is made | not found | 8 (low) |
 | MinIO (as an app) | native, but the community repository is archived since 2026-04-25 and its console lost administration ([repo](https://github.com/minio/minio)) | — | — | — | dropped as an app (step 10) |
 | Jellyfin | none in core; the SSO plugin `9p4/jellyfin-plugin-sso` is archived ([repo](https://github.com/9p4/jellyfin-plugin-sso)) | admin API → account adapter (6b) | the account's administrator flag | — | step 9 |
-| Navidrome | none; header auth only ([docs](https://www.navidrome.org/docs/usage/integration/authentication/)), which `apps-sign-in-through-root` rules out | admin API → account adapter (6b) | the account's admin flag (`role` admin or regular) | — | step 9 |
+| Navidrome | since 0.66.0 only through a plugin whose README asks for a new maintainer ([repo](https://github.com/navidrome/oidc-plugin)), not used; header auth ([docs](https://www.navidrome.org/docs/usage/integration/authentication/)) is ruled out by `apps-sign-in-through-root` | admin API → account adapter (6b) | the account's admin flag (`role` admin or regular) | — | step 9 |
 | Plex | none; every user is a plex.tv account | — | — | — | edge only |
 
 Each app's slice is: its image pinned and one deploy path (removing the chart or the native construct, item 21), its sign-in
@@ -334,25 +334,38 @@ shared person in with the normal role, and a project member in with the admin ro
 The owner, 2026-12-20: "koala should make the accounts and we should log them in if they passed the login on root, for jellyfin and navidrome we should be able to log them in if we have the passwords right".
 
 For Jellyfin, Navidrome and Hermes, sharing the app makes the person's account in it:
-- **The account.** Koala makes it through the app's own admin API, with the role the share names. The password is generated, sealed
-  in the app's Secret, and shown to nobody. A role change changes the account. A removal deletes it, and the edge refuses the
-  person at once.
-- **Signing in.** After root's sign-in, the edge sends the person to a small sign-in page Koala serves on the app's own address.
-  The page logs in to the app with the stored password and hands the app its session where the app's web client keeps it, so the
-  person lands signed in. Nothing is injected into the app's own pages.
+- **The account.** Koala makes it through the app's own admin API as the person first opens the app, with the role the share names.
+  The password is generated, sealed with the data key on the person's account row (the one `AppAccounts` keeps and retries), and
+  shown to nobody. A role change changes the account at the next opening. A removal ends the sessions, drops the password and leaves
+  the account; removal for good deletes it. The edge refuses the person at once either way.
+- **Signing in.** After root's sign-in, the edge's callback on the app's own address signs the person in to the app from Koala's
+  server and answers with a small page. The page puts the session where the app's web client keeps it, so the person lands signed
+  in. Nothing is injected into the app's own pages. When it cannot, the page says why and offers to try again, and they are let no
+  further, since an earlier person's session may be in that browser.
+- **An app that already has accounts** keeps them and its own login. Koala signs nobody in to it, and its page says so.
 - **Where each app keeps its session.**
   - Navidrome: the UI posts `{ username, password }` to `/auth/login` and keeps `token`, `userId`, `username`, `role`,
     `subsonic-salt`, `subsonic-token` and `is-authenticated` in `localStorage`
     ([authProvider.js](https://raw.githubusercontent.com/navidrome/navidrome/master/ui/src/authProvider.js)).
+    Seen on the real 0.66.0, 2026-12-27:
+    - Koala's server signs in with the stored password and the page carries only the session, so the password never reaches the
+      browser. A page that signed in from the browser would have to hold it.
+    - Each person's account is kept by its id, never matched by email: the email changes at root, and an account of that name may
+      be someone else's.
+    - The session ends 48 hours after its last use. Navidrome then shows its own password form, which `ND_HIDEPASSWORDLOGIN` does
+      not hide without a sign-in plugin. `ND_UIWELCOMEMESSAGE` puts a "Sign in with Koala" link on it, and one click signs them in.
+    - Five sign-ins in 20 seconds are taken from one address, and behind the edge everyone is one address, so
+      `ND_AUTHREQUESTLIMIT` has to be raised.
+    - Phone music apps cannot pass Koala's sign-in, so they do not work; the app's page says so.
   - Jellyfin: the client keeps its servers, each with `AccessToken` and `UserId`, under `jellyfin_credentials` in the app's
     storage ([credentials.js](https://raw.githubusercontent.com/jellyfin/jellyfin-apiclient-javascript/master/src/credentials.js);
     the key was agreed in [jellyfin-web#361](https://github.com/jellyfin/jellyfin-web/pull/361)). The token comes from
     `POST /Users/AuthenticateByName`. That the web client's storage is the browser's `localStorage` is read from the client
     library, not seen in jellyfin-web's own source. Jellyfin's contract test proves it before the step is called done.
   - Hermes: read from its own source when its slice starts.
-- **In the engine** this is a new kind of sign-in description, `method: 'account'`. Its data names the admin API calls (make,
-  set role, delete), the login call, and where the session goes. It is carried out by two new pieces of the engine: an account
-  adapter and the session sign-in page. Adding another such app is a description.
+- **In the engine** this is a new kind of sign-in description, `method: 'account'`, whose `accounts.admit` is `at-hand-over`. Its
+  data names the app's API and adapter, its roles, its settings and the note its page shows. Adding another such app is a
+  description and an adapter with `takeOver`, `handOver`, `endSessions`, `disable` and `removeForGood`.
 - **Rejected:** Navidrome's reverse-proxy header login (`ExtAuth.UserHeader`, default `Remote-User`,
   [docs](https://www.navidrome.org/docs/usage/integration/authentication/)). The register's `apps-sign-in-through-root` ("yes turn
   it off, use oidc where apps support it") means no app signs a person in from a trusted header.
@@ -459,7 +472,7 @@ Each app has one contract test against its real pinned image, at the dependency 
 | Audiobookshelf (8a) | typed: deactivate, re-activate, or `PATCH /api/users/:id`. Every request reloads the user and refuses an inactive one. Whether its one-hour tokens can be cut sooner is checked in its contract test | at sign-in: the group claim picks admin, user or guest each time; plus typed `DELETE /api/users/:id` on removal | yes | [OidcAuthStrategy.js](https://github.com/advplyr/audiobookshelf/blob/master/server/auth/OidcAuthStrategy.js), [ApiRouter.js](https://github.com/advplyr/audiobookshelf/blob/master/server/routers/ApiRouter.js) |
 | Immich (8b) | back-channel logout, `/api/oauth/backchannel-logout` | at sign-in (`immich_role`); typed `DELETE /api/admin/users/{id}` on removal | yes, synchronised at later sign-ins | [docs](https://docs.immich.app/administration/oauth) |
 | Nextcloud (8c) | back-channel logout, `/index.php/apps/user_oidc/backchannel-logout/{provider}`; typed `occ user:auth-tokens:delete` for app passwords | at sign-in (groups); typed OCS provisioning API `/ocs/v1.php/cloud/users` for role and removal, since refreshing groups at each sign-in is not documented | not stated: pushed | [user_oidc README](https://github.com/nextcloud/user_oidc/blob/main/README.md), [occ users](https://docs.nextcloud.com/server/stable/admin_manual/occ_users.html) |
-| Navidrome (8d) | typed: change the account's password (its tokens stop on a password change), then the Koala sign-in page logs in again | typed: `navidrome user create/edit/delete` command, or its admin REST API, whichever its contract test proves | n/a: Koala owns the account | [authentication](https://navidrome.org/docs/usage/integration/authentication/), [jellyfin-api](https://www.navidrome.org/docs/developers/jellyfin-api/) |
+| Navidrome (8d) | typed: change the account's password, which ends its browser sessions, and take back its app keys, which a password change leaves working; the Koala sign-in page gives a new password at the next sign-in | typed: its admin REST API, `/api/user`; the command asks for passwords on a terminal | n/a: Koala owns the account | [authentication](https://navidrome.org/docs/usage/integration/authentication/), [jellyfin-api](https://www.navidrome.org/docs/developers/jellyfin-api/) |
 | Plex (8e) | `edge` only | none: plex.tv accounts | n/a | — |
 
 Later apps take the same table: Open WebUI has back-channel logout and SCIM
@@ -471,7 +484,6 @@ its user endpoints are confirmed against its pinned image's OpenAPI when its sli
 Some claims above were not confirmed from a primary source:
 - that an Immich admin may delete another person's session;
 - what Audiobookshelf's `invalidateJwtSessionsForUser` is called by;
-- Navidrome's admin REST API;
 - Jellyfin's user endpoints.
 Each is a line of that app's contract test, not an assumption of the design.
 
@@ -494,7 +506,7 @@ The owner, 2026-12-20: "don't need an email, yeah kept until remove for good".
 | Audiobookshelf | `PATCH /api/users/:id` `isActive` false | `DELETE /api/users/:id` | [UserController.js](https://github.com/advplyr/audiobookshelf/blob/master/server/controllers/UserController.js) |
 | Immich | no disable flag found | `DELETE /api/admin/users/:id`, which can be undone by `POST /api/admin/users/:id/restore` | [user-admin.controller.ts](https://github.com/immich-app/immich/blob/main/server/src/controllers/user-admin.controller.ts) |
 | Nextcloud | `PUT /ocs/v1.php/cloud/users/{userid}/disable` | `DELETE /ocs/v1.php/cloud/users/{userid}` | [user provisioning API](https://docs.nextcloud.com/server/stable/admin_manual/configuration_user/instruction_set_for_users.html) |
-| Navidrome | no disable flag found | delete the user | [jellyfin-api](https://www.navidrome.org/docs/developers/jellyfin-api/) |
+| Navidrome | no disable flag: a password nobody holds, and its app keys taken back | `DELETE /api/user/:id` | seen on the real 0.66.0 |
 | Plex | none: Koala makes no Plex account | none | — |
 
 - **Where an app has no disable**, the plan does not guess. It names the substitute per app, and People shows it beside the
@@ -502,7 +514,8 @@ The owner, 2026-12-20: "don't need an email, yeah kept until remove for good".
   - **Immich:** removal is Immich's own soft delete, undone by its restore route. How long Immich keeps a soft-deleted user
     before purging it is Immich's setting; the contract test reads it, and People says it.
   - **Navidrome:** Koala holds the account's password, so disabling is setting a new password that nobody holds. Navidrome
-    stops its tokens on a password change, so this also ends the sessions. The account and its data stay.
+    stops its tokens on a password change, so this also ends the sessions; its app keys go on working, so Koala takes those back
+    too. The account and its data stay.
 - Audiobookshelf's `isActive` false does not end its tokens by itself (`UserController.js`: sessions are invalidated only on a
   username or password change). Its `endSessions` therefore runs alongside disabling, as section 6c says.
 
@@ -570,6 +583,41 @@ vouched for by the Koala's client authentication and the person's live sign-in),
 ### expose-app (`deployments.ts#exposeDeployment`)
 - Unchanged ends; `AppSignIn.syncHosts` already updates the client's hosts. Sharing reads the exposure only through the edge.
 
+### Apps are exposed through an instance's edge (expose-app, the address an app is told)
+Found by collaborators-live: Odoo sent a collaborator to `http://<ns>.apps.local/auth_oauth/signin`, which root refused, because
+the edge rewrote the request's host to a made-up name every app is routed by.
+- Before: each app construct makes an Ingress `app` on `<namespace>.apps.local` to its web Service
+  (`packages/cdktf-infra/lib/app-ingress.ts` `createAppIngress`, through `exposeApp`); the Odoo release chart makes its own on
+  `host` and `previewHost` (`releases/lib/odoo-chart-template.ts`, set by `releasePlace` and `helmSets`). The edge's site for an
+  exposed app proxies to the machine's Traefik with `header_up Host <namespace>.apps.local` (`instances/lib/edge-addresses.ts`
+  `edgeSite`, called from `AppExposureService.placeLocal`/`placePublic`), so an app that builds links from the request sends the
+  person to an address nothing answers. Nextcloud trusts `<namespace>.apps.local` (`nextcloud-native.ts`). Ends: Apps shows the
+  address; the app answers there; its own links and sign-in point elsewhere.
+- After: the edge passes the person's host unchanged. Exposure owns one Ingress per exposed app, `exposed`, and one for an Odoo
+  project's preview, `exposed-preview`, in the app's namespace, on exactly the addresses the person was given (on this computer and
+  public, flat and nested), applied through `ClusterAccess` when an app is exposed, re-placed, or its access changes, and removed
+  when it is taken away. A construct names its web Service and port in a ConfigMap `koala-web` (`exposeApp`) and makes no Ingress;
+  the Odoo chart names its `-live` Service, and a `-preview` Service on the idle slot while a preview waits, the same way, and takes
+  `preview` in place of `host` and `previewHost`. Nextcloud trusts the addresses it is exposed at, re-synced as sign-in hosts are.
+  `.apps.local` is gone. Ends: Apps shows the address; the app answers there and is told it, so its links and sign-in return there.
+- Changes: `AppExposureService.upstream`, `placeLocal`, `placePublic`, `unexposeLocal`, `unexposePublic`, `syncExposedApps`;
+  `edgeSite`; `createAppIngress` and `exposeApp` with each construct that calls them; `ODOO_CHART_FILES`, `releasePlace`, `helmSets`,
+  `slotStateFrom`, `SlotAdapter.sets`, the release handlers' `apply`, `ReleaseRunInput` and its persona schemas, `OdooRelease.host`
+  and `previewHost` with `OdooReleaseService` and the frontend's `Release`; `nextcloud-native.ts`; `tests/mesh-live.ts` and
+  `tests/odoo-release-live.ts`.
+- An app deployed before this keeps answering through an upgrade. The first time it is placed (every exposed app is, when the
+  upgraded Koala starts, and a machine that was off when it is next placed), Koala makes its `exposed` route, tells the app its new
+  address, writes the `koala-web` it lacks from the Ingress `app` it was deployed with, and only then changes the edge's site. If
+  any of that fails, the edge keeps the site it had and the old route still answers. The app's next deploy, settings change or
+  resize replaces that `koala-web` with the stack's own and removes the Ingress `app`.
+- Nextcloud and WordPress remember their address: a Nextcloud from before this is told each address it is given, and a WordPress
+  whose stored address is `<namespace>.apps.local` is moved to the one it is exposed at. What a WordPress post links to in its own
+  text is left as the person wrote it.
+- A project made before this keeps the old chart in its own repository. A release lays Koala's `web.yaml` over it when its
+  `ingress.yaml` is as Koala wrote it, and refuses, before touching the cluster, when the project changed that file.
+- An app applied again, or a release that goes to preview, goes live or ends, is placed again, so a web Service that changed is
+  followed at once.
+
 ### post-in-channel (the run token)
 - Today: ends "Everyone on the project sees Koala's run live, and the one who asked answers what it asks"; the run's token is the
   owner's (audit 9).
@@ -631,6 +679,11 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   `instances/testing/root-sign-in-behaviour.ts` (`:650-796` extended): a collaborator's run token carries their claims; a
   stranger's and a signed-out collaborator's are refused; the owner's is unchanged. Live: `collaborators-live` checks the run
   token's subject through the run's record.
+- Built (`eb6cbec41`). Its live check cannot hold as written: a channel run never mints a run token. Refs on
+  `RunTokens.bearerFor` and `RunTokens.bearerForRun` (2026-12-20) find one caller outside tests, the checks API
+  (`worker-engine.ts:490`), so only a check's run carries its bearer today, and no step below has a collaborator's run call the
+  Koala with one. The live proof moves to the first step that does; until one is planned (a machine agent working a
+  collaborator's run through Koala's tools is the likely one), the contract suite is the proof.
 
 **2. A widening reaches the Koala at once.**
 - Changes: `engine-host/temporal/stream-worker.ts:47-49` (people named), `instances/lib/instance-watch.ts:9`, `index.ts:191`,
@@ -643,6 +696,22 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
     sign-in (`root-sign-in-behaviour.ts`);
   - `machines/wiring/project-rooms.integration.test.ts` extended: the socket hears B's room;
   - live: `collaborators-live` adds a second project while signed in and sees it without signing in again.
+- Built on `login/2-widening`. Root names the people to the Koala with `project-people:changed`; the Koala renews each one's
+  held sessions through `RootSignIn.renew` (the refresh grant `fresh` already used, now also asked before the token runs out),
+  ends a session root no longer lets in, keeps one on its last claims while root cannot answer, moves the session's sockets
+  into the rooms the new claims give and tells them `session:changed`.
+  - One renewal per session at a time, in every process: a renewal claims the session in Mongo by the refresh token it
+    holds, and a request or root's word that loses reads the winner's renewal instead of spending a used token (which made
+    root end the grant). A holder that dies mid-renewal leaves its claim; that session keeps its claims, never renewed, until
+    the person signs in again. Nothing frees the claim yet: no clock may, and the backend keeps no record of its live
+    processes.
+  - A message from root this Koala cannot read shows root as refused under Needs attention. A renewal root could not answer
+    leaves the person on the claims they had, root shown down, and is asked again the moment root answers; one the sessions'
+    store could not read shows Mongo down and is asked again when Mongo answers. The browser asks who is signed in through
+    the shared backoff, and a refusal shows the page's "could not tell who is signed in" notice with Try again.
+  - Open: the flow map cannot show join-project's new ending: the map stops at the injected `ProjectPeopleDeps.changed`, so
+    it never reaches root's tell, the renewal or the socket. The ending is not in `tests/coupling/flows.json` until the map
+    follows injected calls.
 
 **3. Project roles and permissions** (the owner's user management; it carries collaborators step 3).
 - Changes:
@@ -706,6 +775,55 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
     user, and the owner as admin; lowered while signed in, the member's open session ends and comes back as an internal user;
     removed, the account is inactive;
   - live: in `collaborators-live`, the collaborator lands in the project's Odoo as admin, and once removed is refused at the edge.
+- Built on `login/4-apps-by-share`, in part:
+  - Root learns which project an app is on from the Koala: the app's sign-in client carries the project, sent when the
+    client is made and on every sign-in sync after. So the app client does have a project, against "app clients need no
+    project" above: root keeps no record of a project's apps, and until step 5's shares exist this is how root knows them.
+    Root derives each project member's app share from it (the app's admin role), so a removal from the project ends the
+    share with no second record to keep in step.
+  - The description's role mapping is `appRoles` (the permissions lint keeps `.roles` for a person's stored roles). Root
+    puts the role claim in the id_token under the `profile` scope: a claim outside every scope never reached the id_token,
+    which is also why `ownerClaimsForAppType` had never worked for an app that named claims.
+  - Odoo makes the account at the first sign-in from the id_token's role claim and sets its groups at every sign-in (the
+    `at-sign-in` capability of section 6c), in Koala's own addon. The owner stays bound to `base.user_admin` by the setup
+    script, so `KOALA_OWNER_*` stay.
+  - The description's `accounts` says how a person's sessions in the app end and how their account there is disabled:
+    a command in the app's own container (`AccountCommand`), or `edge` and `none` where the app has no way. Odoo's are
+    `koala-account end-sessions <subject>` and `koala-account disable <subject>`, a script in Koala's Odoo image that
+    calls the addon through `odoo shell`. Ending sessions deletes every session in Odoo's session store that belongs to
+    the person's account (Odoo's `res.device` log is written only at a session's first request after sign-in, so revoking
+    by it would miss a session that has made none). Disabling sets `active` false, the data kept; the next sign-in sets it
+    back. The Koala runs them through one path: a listener on its revocations (`AppSignIn.revoked`) works out what each
+    app gets (`accountWorkFor`), and runs the command in every running pod of the app that has the container
+    (`execInAppPods`, through `ClusterAccess`), so both slots of a project's release hear it. Removed from a project:
+    disabled and sessions ended in that project's apps. Account removed: the same in every app, but never the app owner's
+    own account. Signed out everywhere, or a password or two-factor change: sessions ended in every app. A project role
+    narrowed: nothing in the apps (project roles do not reach apps). An app that cannot be reached fails the revocation
+    with its name and why, so root keeps the logout token and delivers it again.
+  - `setRole` is not built, and needs no command for Odoo: the role comes from the claim at every sign-in, so a lowered
+    role is the role at the next sign-in plus ending the open session. Nothing lowers an app role before step 5's shares,
+    so the "lowered while signed in" line of the container test waits for step 5.
+  - The addon checks root's id_token with PyJWT (signature, issuer, audience, expiry, issued-at, subject; the nonce by
+    hand, which PyJWT does not know), pinned in `dependencies.pins.json` as kind `pypi` and installed by pip from
+    `docker/odoo/requirements.txt` with `--require-hashes`.
+  - `AppSignIn.projectDeployment` through `projectApps` is not built.
+  - The image change was built apart on `image/odoo-accounts` (`ecfb80d90`, `docker/odoo` folder `84ec12a2b2f4`) and
+    released the way every image of Koala's own is:
+    1. The signed tag `image-odoo-20.0-84ec12a2b2f4` (signed with `koala-release-2`) on that commit. The suffix is the
+       first 12 characters of `git rev-parse <commit>:docker/odoo`; the workflow refuses any other.
+    2. Pushing it ran the **Dependency image** workflow (`.github/workflows/dependency-image.yml`), which checked the
+       signature, built `docker/odoo`, published `ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4` at
+       `sha256:d4f8d483a2d849bbda8d82be77d520c9ddf3a179127f50f9aefa9f14f977f368`, attested it, and printed that digest under
+       "What to pin".
+    3. The `ghcr.io/luno89/nowrinkles/odoo` pin in `dependencies.pins.json` names that version and digest, and
+       `npm run pins:write` wrote them into `packages/cdktf-infra/constructs/odoo-native.ts` and
+       `apps/backend/src/projects/lib/project-templates.ts`.
+    4. Against that pinned image, pulled by digest, `odoo-sign-in.integration.test.ts` passes all 7, and `pins.test.ts`
+       passes. The soak's `collaborators-live`, whose `lands-in-odoo` step runs on it, is next.
+  - The image refuses a sign-in whose id_token names no `koala_role`, so it is pinned together with the root side that
+    sends one, never ahead of it.
+  - `deployment.see` and the sockets' deployment rooms stay the owner's: an app share lets someone into the app, not its
+    logs and status on the Koala.
 
 **5. One People model, and the launcher.**
 - Changes:
@@ -723,6 +841,17 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   - contract: the Koala's People route against root's;
   - live: `collaborators-live` grows People: invite to two projects, change one person's permissions, the person leaves one, and
     the launcher lists what is left.
+- Built on `login/5-people-shares`, not merged:
+  - `shares` holds one record per person and thing shared, keyed by Koala, thing and person; `to` is only a project
+    until step 6 stores app shares, so a project's app is listed from its sign-in client (step 4), with the role it gives.
+    The `project-members-become-shares` migration moves the old records once and empties `projectMembers`.
+  - `People` has `everyoneOn`, `sharedWith`, `removeEverywhere` (one email naming what they lost) and `leave` (no email,
+    section 6d). The Koala's People sit in Settings behind the `manage-people` permission, reached at `/api/koala-people`
+    on the Koala and `/api/instances/people` on root. Inviting picks one project; the role is given after joining.
+  - Root's page is the launcher: every project and app shared, grouped by the owner's Koala, each with Leave for a
+    project; with exactly one thing and no Koala of one's own it goes straight there.
+  - Not built here: `removeForGood` and `endSessions` (no app account is kept yet), a person's role on an app, Needs
+    attention saying who left what, and the launcher in the owner's Koala menu (the Koala does not know root's page).
 
 **6. Share an app on its own.**
 - Changes:
@@ -734,6 +863,20 @@ call sites. The exceptions: the four project-scoped sites that build the resourc
   - contract: the shared person signs in to the app and is refused another;
   - live: a new suite `sharing-live` on the gate list (`tests/lib/gates.ts`). The owner shares an app with an invited address;
     the person opens its address and lands in it; the owner unshares, and the next request is refused.
+- Built on `login/6-app-shares`, not merged:
+  - A share's `to` is a project or an app; an app's share carries its role (`as`). An invite to an app is its own `app` field
+    beside `project`, so stored invites need no migration; both are read through one shape.
+  - The owner shares from the app's page (People, the app's normal role picked by default) and changes the role or removes it
+    on the Koala's People, which list direct app shares with their role and app invites waiting. The Koala's People still
+    invite to projects only.
+  - An app share the owner made wins over the admin role a project gives on the same app.
+  - The edge needed no change: an `app` claim already lets the person through (step 4). A person who holds only apps and comes
+    to the Koala with no app to go back to is sent to root's launcher, which sends them straight to the one app.
+  - Removing an app share is `removed-from-app`: their sign-in to that app ends and the Koala forgets them if nothing else is
+    shared. No run is scoped to an app, so no run grant is revoked by it. A role change on an app sends no logout: the edge
+    reads only that the claim is there, and ending app sessions is step 7.
+  - Deleting an app removes its shares and invites at root.
+  - `sharing-live` was written, not run.
 
 **7. Ending sessions and managing accounts in apps** (section 6c): back-channel logout to apps, and the `accounts` capabilities with
 their typed operations; each app's operations land in its own slice (Odoo in step 4, the rest in step 8).
@@ -741,11 +884,112 @@ their typed operations; each app's operations land in its own slice (Odoo in ste
   (`sign-in-spec.ts:35-39`, wired); the delivery address comes from the client's hosts.
 - Tests: unit the delivery list; contract a logout token for an app client, verified by `jose` the way an app would; dependency:
   with Open WebUI's slice, its session ends.
+- Built on `login/7-app-logout`, not merged:
+  - The description decides, in one place: `accounts.endSessions` is a command in the app's container, `edge`, or
+    `{ backChannelPath }`. An app that hears back-channel logout gets no command from the Koala to end sessions, and one
+    with a command gets no logout token; `LogoutConfig.backChannelPath`, which nothing read, is gone.
+  - The Koala names the path when it registers the app's client and on every sign-in sync after; root keeps the address
+    (the client's first address and the path) on the client, as its `backchannel_logout_uri`.
+  - Root sends a logout token, signed with the key the app's id_tokens are signed with, to each such app when a share to it
+    or its project ends (not to a project's app the person also holds on its own), when their role on it is lowered,
+    and to each app they signed in to when they sign out everywhere, change their password or two-factor, or their account
+    is removed. It is the queue and the retry the Koala's own logouts already use; oidc-provider's own `backchannelLogout`
+    covers only a session root ends itself, which is not how a share narrows.
+  - A role lowered on an app is a narrowing (`app-role-lowered`): the Koala ends their sessions there and runs the app's
+    command to end sessions (Odoo's `koala-account end-sessions`), and root signs them back in with the lower role. Lowered
+    means losing admin, or normal for another role; between two roles that are neither, any change counts as lowered.
+    Raising sends nothing.
+  - A removal from an app shared on its own disables their account in it and ends its sessions (the same as a project's
+    removal); before this, `removed-from-app` ran nothing in the app.
+  - The edge lets a POST to the exact back-channel path through with no sign-in, since the app checks root's signature.
+  - A logout an app has not taken is listed for the Koala by root (`/api/instances/app-clients/logouts-waiting`) and shown
+    under Needs attention to the owner, with whom, why, since when and the last answer; root cannot be asked is said so.
+  - Root forgets at once, through oidc-provider's own models, the grant and the tokens an app holds for someone removed
+    from it or its project (not an app still shared with them on its own) or whose role on it is lowered, so the app's
+    next refresh is refused; signing out everywhere and the other revocations already forgot every grant of theirs.
+    Removing an app's client drops the logouts waiting for it.
+  - Not built: no built-in app hears back-channel logout yet (Open WebUI, Immich and Nextcloud do, in their own slices), so
+    no app's session is ended by it live.
+  - `sharing-live` gains the lowered role (their open Odoo session ends, they come back as a user, nothing waits under
+    Needs attention); written, not run.
 
 **8. App adapters, one of each kind, Audiobookshelf first** (owner, 2026-12-20: "lets do one of each kind, audiobookshelf first"):
 - **8a. Audiobookshelf.** OIDC set up through its own admin API; brings the `http-setup` adapter.
+  - Built on `login/8a-audiobookshelf`, not merged:
+    - Pinned at v3.0.0 by digest, its one deploy path the stored spec; its chart and native constructs and the chart's pin are
+      gone. v3, not v2.39: v2.39's sign-in through OpenID Connect hands the browser a token that never expires.
+    - The `http-setup` adapter is the delivery `api` and an `api` the description names (`adapter`, the Service, its port). Koala
+      reaches the app's Service through the cluster proxy, never a script in the pod. At first set-up it makes the app's
+      administrator, keeps that password and an API key sealed on the deployment, and turns the app's own password sign-in off
+      for root's alone; it refuses an app whose administrator it did not make.
+    - Audiobookshelf has no back-channel logout. Ending someone's sessions deactivates their account and changes its password
+      there, which refuses their access token and every refresh at once; removal deactivates it and keeps its data.
+    - The description's `accounts.admit` says how someone comes back: `api` lets them in again with their current role each
+      time the Koala admits them (a sign-in, or a renewal into other claims) before they reach the app; Odoo's is
+      `at-sign-in`. A failure shows on the app's page and does not stop the sign-in to the Koala.
+    - Audiobookshelf's account is found by the email this Koala knows the person by, since it never shows the `sub`.
+    - `sharing-live` gains the Audiobookshelf: shared, they land as a user, removed, their session ends; written, not run.
 - **8b. Immich.** OIDC from settings, through the file adapter (`IMMICH_CONFIG_FILE`).
+  - Built on `login/8b-immich`, not merged. Immich v3.4.2 (2026-11-18) is pinned by digest, with the database and cache images its
+    own compose file names, in one pod and answering only that pod.
+  - Set up through Immich's own API, not the file adapter: a config file turns password sign-in off before Koala has an
+    administrator, so Koala could hold no key for the typed delete. Koala makes Immich's first administrator, keeps its password
+    and an API key sealed on the deployment, then turns sign-in through root on and password sign-in off in Immich's settings.
+  - Removed from a share: root's back-channel logout ends every Immich session of theirs (Immich ends them all when the token
+    names no `sid`), the edge and root refuse them, and their Immich account stays active with its data. Immich's soft delete
+    is not used for this, as Immich purges a soft-deleted user after its own delay, which would not keep the account until
+    removed for good.
+  - Removed for good (their account removed): Koala deletes their Immich account through `DELETE /api/admin/users/:id` with
+    `force`, never the owner's.
+  - A lowered role: root's back-channel logout ends their session, and Immich reads `immich_role` again at the next sign-in.
+  - An Immich administrator cannot end another person's session (`DELETE /api/sessions/:id` checks the session is the caller's
+    own), so the back-channel logout is the only way a session ends.
+  - Not built: the Immich phone app (its sign-in returns through `/api/oauth/mobile-redirect`, which root's client for Immich
+    does not list).
+  - **Immich ML.** Built on `feat/immich-ml`. Immich's
+    machine learning runs at v3.4.2 in Immich's pod, answering only that pod on loopback, its models on a volume of its own. At
+    deploy, the machine's report picks its image once: CUDA on one NVIDIA GPU pods can be given, else ROCm on one AMD card, else
+    the CPU. The app's page says which, and why. Known gaps:
+    - The report names a GPU but not its architecture (an AMD card's gfx target, an NVIDIA card's compute capability), so a card
+      ROCm 7.2 or CUDA 12 does not support still gets the GPU image, and inference fails loudly rather than run on the CPU.
+      Closing it means the machine's agent reporting both.
+    - A GPU another app already holds is not seen: the decision reads what the machine has, not what is free, so Immich's pod
+      waits unscheduled. The model servers share this gap; it is its own step.
+    - The choice is made per deploy, and a sync applies the stored one again: a machine that gains or loses a GPU changes
+      Immich's machine learning only at its next deploy.
+  - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains an Immich share;
+    written, not run.
 - **8c. Nextcloud.** OIDC through its `user_oidc` app, pinned, built and tested apart, installed by the exec adapter.
+  - Built on `login/8c-nextcloud`, not merged. Nextcloud runs only through its own construct, on Koala's image built apart from
+    `docker/nextcloud` by the dependency image workflow: the pinned Nextcloud 35.0.3 (2026-11-12) with `user_oidc` v8.13.0
+    (2026-11-05) unpacked into `/usr/src/koala`, its tarball checked by its sha256 when the image is built. Its MariaDB 11.4.13
+    is pinned by digest. The chart path is gone.
+  - Nextcloud 35 only (owner, 2026-12-20: "ship 35 only, nobody runs 30"): there is no way up from 30. Nextcloud moves its files up
+    only one major version at a time, so Koala leaves any Nextcloud not on its own image, and its files, as they are: a deploy,
+    a settings change, a resize or a new sign-in set-up of one is refused saying why and how to move to a new one, and Koala's
+    own start leaves it running and says so on its page.
+  - It answers at each address the app has now as that address, with its own scheme, and at a name only the cluster knows as
+    the app's main one. The set-up writes the whole list of trusted addresses each time, so an address the app lost is refused
+    at the next set-up. While the edge rewrites every request to the app's cluster name, someone at a second address is
+    answered as the main one; once it passes the real address on, each address keeps its own.
+  - Koala's set-up, run with occ in the app's container after it is ready, copies `user_oidc` from the image into
+    `custom_apps` when the image holds another build of it than the one placed, and fetches nothing.
+  - Departure from section 6c, accepted: every Nextcloud operation is occ in its container, one path, in place of the typed OCS
+    provisioning API, so Koala holds no Nextcloud password of its own and removing an account is safe to repeat. The provider
+    takes its secret from the container's environment (`--clientsecret-env`), with the person's id as their Nextcloud account
+    (`--unique-uid=0`), and Nextcloud sends a person straight to root.
+  - Departure from section 6c, accepted: roles come at sign-in from the `groups` claim, which `user_oidc` syncs at every
+    sign-in (its group provisioning), so no role is pushed through OCS. Groups the owner makes inside Nextcloud are kept; only
+    `admin` follows root.
+  - A lowered role or removal from a share: root's back-channel logout ends every Nextcloud session of theirs (it ends them all
+    when the token names no `sid`), and `occ user:auth-tokens:delete` deletes their app passwords, which Nextcloud's web server
+    may answer from its cache for up to ten seconds more.
+  - Departure from the brief, accepted: a person removed from a share keeps an enabled account with its files, and the edge
+    and root refuse them. `user_oidc` never enables a disabled account again, so a disabled one could not sign in when shared
+    again.
+  - Removed for good: `occ user:delete`, never the owner's.
+  - Proven at the dependency layer against the pinned images and a real root on loopback. `sharing-live` gains a Nextcloud share;
+    written, not run.
 - **8d. Navidrome.** No OIDC: Koala makes the account, and Koala's sign-in page logs them in (section 6b); brings the account
   adapter and the page.
 - **8e. Plex.** Edge only: its page says its accounts are plex.tv's.
@@ -756,7 +1000,7 @@ one of each kind, each a description on an adapter that by then exists, in an or
 
 **9. The account adapter and the session sign-in page** (section 6b), built inside 8d for Navidrome; this lists its parts.
 - Changes: `sign-in-spec.ts` gains `method: 'account'`, the account adapter, the sign-in page served at the edge on the app's
-  address (`instances/routes/edge-auth.ts`), and the account's password sealed in the app's Secret; Navidrome's description in 8d,
+  address (`instances/routes/edge-auth.ts`), and the account's password sealed on its account row; Navidrome's description in 8d,
   Jellyfin's and Hermes's later.
 - Tests:
   - unit: the description's validation and the page's handing-on;
@@ -833,6 +1077,15 @@ this plan would do unless told otherwise.
       once-only Archive move, until no instance has one. It offers no new MinIO app. Apps bound to a MinIO app are listed on
       the person's Needs attention.
     - You may instead want existing MinIO apps removed outright, with their files moved to the Archive first.
+
+11. **Writing files and running commands in a project's workspace.**
+    - What the code does today, since step 3: a role can let someone work on a project's board and plans, and the tools an agent
+      uses on their behalf for that work follow the same permission.
+    - Writing a file into the project's workspace and running a command there (`write_file`, `run_command`) stay with changing
+      the project, which is yours alone. So someone on the project, whatever their role, has an agent that can read and plan
+      but not write files or run commands there.
+    - Unless you say otherwise, the plan keeps it that way. You may instead want writing and running in the workspace given
+      with working on the board, or made a permission of its own that a role can hold.
 
 ## Later, pinned by the owner
 

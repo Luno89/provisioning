@@ -7,7 +7,7 @@ import { projectSecretsFor } from '../services/ProjectSecretsService.js';
 
 const at = 'then';
 
-const shop: TreeTypeSpec = {
+export const shop: TreeTypeSpec = {
   id: 'shop-type', ownerId: 'bo', label: 'Shop', summary: 's', language: 'odoo', produces: 'service', doneMeans: 'd', files: [],
   secrets: [
     { key: 'POSTGRES_PASSWORD', source: 'generated', describe: 'The database password.' },
@@ -16,7 +16,7 @@ const shop: TreeTypeSpec = {
   ],
 };
 
-const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: 'bo', appType: 'gitapp', createdAt: at };
+export const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: 'bo', appType: 'gitapp', roles: [], createdAt: at };
 
 async function stored(make: () => Promise<Database>): Promise<Database> {
   const db = await make();

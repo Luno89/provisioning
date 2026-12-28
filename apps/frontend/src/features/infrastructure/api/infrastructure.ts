@@ -1,4 +1,4 @@
-import type { SignalView } from '../../engine'
+import type { RevokedBecause, SignalView } from '../../engine'
 import { api } from '../../../api/client'
 import { apiPath } from '@koala/engine-core/url-path'
 import type { HealthState, Overview } from '../../monitoring'
@@ -152,6 +152,34 @@ export interface InfrastructureOverview {
   egressBehind?: EgressBehind
   memoryKeepingDown?: MemoryKeepingDown
   signals: SignalView[]
+  boundToWithdrawn: WithdrawnBinding[]
+  appLogouts?: AppLogoutsView
+}
+
+/** ── DUPLICATED, KNOWINGLY ── `AppLogoutWaiting` in apps/backend/src/instances/lib/oidc.ts and `AppLogoutsView` in apps/backend/src/infrastructure/services/InfrastructureViewService.ts are the authority. */
+export interface AppLogoutWaiting {
+  app: string
+  name: string
+  email?: string
+  why: RevokedBecause
+  since: string
+  attempts: number
+  lastError: string
+  lastTriedAt: string
+}
+
+export interface AppLogoutsView {
+  waiting: AppLogoutWaiting[]
+  unread?: string
+}
+
+/** ── DUPLICATED, KNOWINGLY ── `WithdrawnBinding` in apps/backend/src/infrastructure/lib/withdrawn-apps.ts is the authority. */
+export interface WithdrawnBinding {
+  projectId: string
+  projectName: string
+  appId: string
+  appName: string
+  reason: string
 }
 
 /** ── DUPLICATED, KNOWINGLY ── `KeepingState` in apps/backend/src/memory/services/memory-keeping.ts is the authority. */

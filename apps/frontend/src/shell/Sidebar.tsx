@@ -6,6 +6,8 @@ import {
   Plus, Trash2, GitBranch, Layers, Bot, Wrench, Network, Puzzle, Server, Cpu, 
 } from 'lucide-react';
 import { Koala } from '../shared/components/Koala';
+import ReadFailed from '../shared/components/ReadFailed';
+import { unreadOf } from '../shared/lib/unread';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { listChatConversations, deleteChatConversation, createChatConversation, chatPackKeys, type ChatConversation } from '../features/engine';
 import { listLeaves, listTrees, groveKeys } from '../features/projects';
@@ -93,28 +95,35 @@ export default function Sidebar({ pages, onLogout }: {
 
   const qc = useQueryClient();
 
-  const { data: conversations = [] } = useQuery<ChatConversation[]>({
+  const conversationsRead = useQuery<ChatConversation[]>({
     queryKey: chatPackKeys.conversations(),
     queryFn: listChatConversations,
     staleTime: 30_000,
     enabled: uses,
   });
+  const conversations = conversationsRead.data ?? [];
 
-  const { data: trees = [] } = useQuery({
+  const treesRead = useQuery({
     queryKey: groveKeys.trees(),
     queryFn: listTrees,
     staleTime: 30_000,
   });
+  const trees = treesRead.data ?? [];
 
   const recent = conversations.slice(0, 6);
-  const { data: leaves = [] } = useQuery({
+  const leavesRead = useQuery({
     queryKey: groveKeys.leaves(),
     queryFn: listLeaves,
     staleTime: 30_000,
     enabled: recent.some((conversation) => conversation.kind === 'item' && Boolean(conversation.leafId)),
   });
+  const leaves = leavesRead.data ?? [];
+  const chatsUnread = unreadOf({ 'recent chats': conversationsRead, stories: leavesRead });
+  const treesUnread = unreadOf({ projects: treesRead });
+  const projectsOnUnread = unreadOf({ 'place of the projects you are on': projectsOn });
 
-  const running = useRunning({ enabled: uses }).data?.items.length ?? 0
+  const runningRead = useRunning({ enabled: uses })
+  const running = runningRead.data?.items.length ?? 0
 
   const navigateTo = (targetView: ViewName, hashOrPath?: string) => {
     startTransition(() => {
@@ -201,6 +210,7 @@ export default function Sidebar({ pages, onLogout }: {
             : <ChevronRight size={13} className="text-slate-400" />}
         </button>}
 
+        {uses && koalaOpen && chatsUnread && <ReadFailed unread={chatsUnread} className="ml-3 px-3 py-1 text-xs" />}
         {uses && koalaOpen && conversations.length > 0 && (
           <div className="ml-3 pl-3 border-l border-[var(--bark-600)] space-y-0.5 my-1.5 animate-in fade-in duration-200">
             <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
@@ -267,6 +277,7 @@ export default function Sidebar({ pages, onLogout }: {
             : <ChevronRight size={13} className="text-slate-400" />}
         </button>
 
+        {projectsOpen && treesUnread && <ReadFailed unread={treesUnread} className="ml-3 px-3 py-1 text-xs" />}
         {projectsOpen && trees.length > 0 && (
           <div className="ml-3 pl-3 border-l border-[var(--bark-600)] space-y-0.5">
             {trees.slice(0, 6).map((t) => {
@@ -327,6 +338,7 @@ export default function Sidebar({ pages, onLogout }: {
           <span className="flex-1 text-left">Infrastructure</span>
           {running > 0 && <span className="rounded-full bg-[var(--bark-600)] px-1.5 text-[10px] text-slate-200" aria-label={`${running} running`}>{running}</span>}
         </button>
+        {runningRead.unread && <ReadFailed unread={runningRead.unread} className="ml-3 px-3 py-1 text-xs" />}
 
         {pages.map((page) => (
           <button
@@ -343,6 +355,7 @@ export default function Sidebar({ pages, onLogout }: {
       </nav>
 
       <div className="pt-3 border-t border-[var(--bark-600)] space-y-2">
+        {projectsOnUnread && <ReadFailed unread={projectsOnUnread} className="px-3 py-1 text-xs" />}
         {projectsOn.data && (
           <a href={projectsOn.data} className="block px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-slate-100">Projects you&apos;re on</a>
         )}

@@ -59,7 +59,7 @@ export function chartEnv(root: string, chart = 'charts/instance', variants: read
     const out = execFileSync(HELM, ['template', 'coupling', join(root, chart), ...variant.flatMap((value) => ['--set', value])], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     for (const [name, at] of chartEnvSites(out, root, chart, ownImage)) if (!found.has(name)) found.set(name, at);
   }
-  return [...found].map(([name, at]) => ({ unit: { file: at.file, line: at.line, name: 'chart' }, kind: 'env', name, side: 'sends' }));
+  return [...found].map(([name, at]) => ({ unit: { file: at.file, line: at.line, name: 'chart', lines: [at.line] }, kind: 'env', name, side: 'sends' }));
 }
 
 export function envChannels(program: ts.Program): (call: ts.Node) => ChannelEnd[] | undefined {

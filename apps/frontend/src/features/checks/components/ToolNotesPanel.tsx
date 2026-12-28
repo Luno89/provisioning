@@ -1,5 +1,7 @@
 import type { ToolNote } from '../api'
 import { errorMessage } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { panelClass, primaryButton, quietButton, useDecideToolNote, useToolNotes } from '../shared'
 import { noteAbout, noteTrial, notesIn, type NoteScope } from '../lib/tool-notes'
 
@@ -13,13 +15,15 @@ export default function ToolNotesPanel({ scope }: { scope: NoteScope }) {
   const notes = useToolNotes()
   const { live, retire } = useDecideToolNote()
   const mine = notesIn(notes.data ?? [], scope)
-  const error = live.error ?? retire.error ?? notes.error
+  const error = live.error ?? retire.error
+  const unread = unreadOf({ 'tool notes': notes })
 
   return (
     <section className={`flex flex-col gap-3 ${panelClass}`}>
       <p className="text-xs text-slate-500">Notes the memory keeper learned from runs about using {'server' in scope ? `${scope.server}'s tools` : 'this tool'}. Each one is tried on the bench first and goes live only if it makes a check pass that failed before, and nothing gets worse. One kept for a model is shown only on that model, and is tried on it.</p>
+      {unread && <ReadFailed unread={unread} />}
       {error && <p className="text-xs text-rose-300">{errorMessage(error)}</p>}
-      {notes.isSuccess && mine.length === 0 && <p className="text-sm text-slate-400">Nothing learned yet.</p>}
+      {notes.data && mine.length === 0 && <p className="text-sm text-slate-400">Nothing learned yet.</p>}
       {GROUPS.map((group) => {
         const members = mine.filter((note) => (note.status ?? 'active') === group.status)
         if (members.length === 0) return null

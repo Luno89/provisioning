@@ -12,11 +12,12 @@ import { infrastructureRouter } from '../../../../../backend/src/infrastructure/
 import { RunningService } from '../../../../../backend/src/infrastructure/services/RunningService'
 import { WorkFailureService } from '../../../../../backend/src/infrastructure/services/WorkFailureService'
 import { ClusterContentsService } from '../../../../../backend/src/infrastructure/services/ClusterContentsService'
-import { InfrastructureViewService, type InfrastructureOverview as BackendOverview } from '../../../../../backend/src/infrastructure/services/InfrastructureViewService'
+import { InfrastructureViewService, withdrawnBindingsOf, type InfrastructureOverview as BackendOverview } from '../../../../../backend/src/infrastructure/services/InfrastructureViewService'
 import { TemporalBridge } from '../../../../../backend/src/infrastructure/services/TemporalBridge'
 import { PoisoningService } from '../../../../../backend/src/engine/services/PoisoningService'
 import { labelValue } from '../../../../../backend/src/engine-host/sandboxes/workspace'
 import { decryptValue } from '../../../../../backend/src/platform/lib/crypto'
+import { COLLABORATOR_ROLE } from '../../../../../backend/src/platform/lib/permissions'
 import type { WorkFailure as BackendWorkFailure } from '../../../../../backend/src/infrastructure/lib/work-failures'
 import type { ClusterContents as BackendClusterContents } from '../../../../../backend/src/infrastructure/services/ClusterContentsService'
 import type { AppHealthView as BackendAppHealth, ClusterHealthView as BackendClusterHealth, HistoryState as BackendHistoryState, KoalaView as BackendKoalaView, Overview as BackendMonitoringOverview } from '../../../../../backend/src/monitoring/services/MonitoringService'
@@ -54,7 +55,7 @@ const backend = await startBackend(async (site) => {
   })
   site.api.use('/monitoring', monitoringRouter({ monitoring }))
   site.api.use('/infrastructure', infrastructureRouter({
-    infrastructure: new InfrastructureViewService({ monitoring, contents, running, failures, memory: db.memory, signals: { open: (ownerId) => poisoning.list(ownerId, { open: true }) } }),
+    infrastructure: new InfrastructureViewService({ monitoring, contents, running, failures, memory: db.memory, withdrawn: withdrawnBindingsOf(db), signals: { open: (ownerId) => poisoning.list(ownerId, { open: true }) } }),
   }))
 })
 
@@ -86,6 +87,15 @@ describe('Infrastructure, with a machine that is stopped and no cluster that ans
     expect((await getInfrastructure()).memoryKeepingDown).toEqual({ since: '2026-11-18T09:00:00.000Z', reason })
     await backend.db.memory.saveKeepingState({ ownerId: owner.id, state: 'kept', at: '2026-11-18T11:00:00.000Z' })
     expect(await getInfrastructure()).not.toHaveProperty('memoryKeepingDown')
+  })
+
+  it('reads which of the person\'s projects are bound to a MinIO app Koala no longer deploys', async () => {
+    expect((await getInfrastructure()).boundToWithdrawn).toEqual([])
+    await backend.db.infrastructure.saveDeploymentInfo({ id: 'minio-1', name: 'files', appType: 'minio', clusterId: 'machine-desk', strategy: 'native', status: 'running', ownerId: owner.id })
+    await backend.db.projects.saveProject({ id: 'shop', name: 'Shop', ownerId: owner.id, appType: 'gitapp', needs: [{ service: 'files' }], roles: [COLLABORATOR_ROLE], createdAt: new Date().toISOString() })
+    expect((await getInfrastructure()).boundToWithdrawn).toEqual([{ projectId: 'shop', projectName: 'Shop', appId: 'minio-1', appName: 'files', reason: 'Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused' }])
+    await backend.db.infrastructure.deleteDeployment('minio-1')
+    expect((await getInfrastructure()).boundToWithdrawn).toEqual([])
   })
 
   it('reads the machine\'s contents as not reachable, saying it is stopped', async () => {

@@ -4,15 +4,23 @@ import { fileKeys, readStoredText, scopeKey, storedFileUrl } from '../api/files'
 import { previewKind } from '../lib/file-browser'
 import type { FileScope } from '../types'
 import ShareFile from './ShareFile'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const TEXT_LIMIT = 200_000
 
 function TextPreview({ scope, path }: { scope: FileScope; path: string }) {
   const text = useQuery({ queryKey: [...fileKeys.all, 'text', scopeKey(scope), path], queryFn: () => readStoredText(scope, path) })
-  if (text.isPending) return <p className="p-3 text-[12px] text-slate-500">Reading…</p>
-  if (text.isError) return <p className="p-3 text-[12px] text-red-300">It could not be read.</p>
+  const unread = unreadOf({ [`file ${path}`]: text })
+  if (nothingRead(unread)) return <ReadFailed unread={unread} className="p-3" />
+  if (text.data === undefined) return <p className="p-3 text-[12px] text-slate-500">Reading…</p>
   const shown = text.data.length > TEXT_LIMIT ? `${text.data.slice(0, TEXT_LIMIT)}\n…` : text.data
-  return <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-[12px] text-slate-200">{shown}</pre>
+  return (
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {unread && <ReadFailed unread={unread} className="p-3" />}
+      <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-[12px] text-slate-200">{shown}</pre>
+    </div>
+  )
 }
 
 export default function StoredFilePreview({ scope, path, onClose }: { scope: FileScope; path: string; onClose?: (() => void) | undefined }) {

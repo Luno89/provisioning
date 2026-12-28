@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { refuse, textArgument, type ToolHandler, type ToolOutcome } from '@koala/engine-core';
+import { GPU_VENDOR_LABELS, refuse, textArgument, type ToolHandler, type ToolOutcome } from '@koala/engine-core';
 import type { ActionKind, ActionProposal } from '../../engine/index.js';
 import { envChanges, parseEnv, pickStrategy, sameAction } from '../../engine/lib/action-proposals.js';
 import { deploymentForProject, rollupProjectStatus } from '../../projects/lib/project-status.js';
@@ -199,6 +199,7 @@ export function createProjectTools(options: {
       const revision = asString(parsed, 'revision');
       const gpuCount = typeof parsed.gpuCount === 'number' && Number.isInteger(parsed.gpuCount) && parsed.gpuCount > 0 ? parsed.gpuCount : undefined;
       const gpuVendor = asString(parsed, 'gpuVendor');
+      const immichGpu = gpuVendor === 'nvidia' || gpuVendor === 'amd' ? gpuVendor : undefined;
       const toolCallParser = asString(parsed, 'toolCallParser');
       const toolCallingEnabled = typeof parsed.toolCallingEnabled === 'boolean' ? parsed.toolCallingEnabled : undefined;
 
@@ -217,6 +218,11 @@ export function createProjectTools(options: {
       } else if (appType === 'radiance') {
         if (model) requestBody.radianceModel = model;
         if (gpuCount !== undefined) requestBody.radianceGpuCount = gpuCount;
+      } else if (appType === 'immich') {
+        if (gpuCount !== undefined && !gpuVendor) return refuse('say which GPU Immich\'s photo recognition runs on, as gpuVendor nvidia or amd; with none named it runs on the CPU');
+        if (gpuCount !== undefined && gpuCount > 1) return refuse(`Immich's photo recognition runs on one GPU, not ${gpuCount}`);
+        if (gpuVendor && !immichGpu) return refuse(`Immich's photo recognition runs on an nvidia or amd GPU, or on the CPU, not on "${gpuVendor}"`);
+        if (immichGpu) requestBody.immichGpu = immichGpu;
       }
 
       const checked = deployRequestFrom(requestBody);
@@ -239,6 +245,9 @@ export function createProjectTools(options: {
       } else if (appType === 'radiance') {
         if (model) proposalParams.radianceModel = model;
         if (gpuCount !== undefined) proposalParams.radianceGpuCount = String(gpuCount);
+      } else if (appType === 'immich') {
+        if (immichGpu) proposalParams.immichGpu = immichGpu;
+        cardFields.push(['Photo recognition', immichGpu ? `On one ${GPU_VENDOR_LABELS[immichGpu]} GPU` : 'On the CPU']);
       }
 
       if (stores.planDeploy && (appType === 'vllm' || appType === 'tabbyapi' || appType === 'radiance')) {

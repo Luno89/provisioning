@@ -72,7 +72,7 @@ afterAll(async () => {
 const ownedProject = (db: Database) => projectReachIn(db.projects);
 
 const release = (over: Partial<OdooRelease> & Pick<OdooRelease, 'id' | 'state'>): OdooRelease => ({
-  ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: after, image: 'reg/shop:two', host: 'shop-1a2b3c.apps.local', previewHost: 'shop-1a2b3c-preview.apps.local',
+  ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: after, image: 'reg/shop:two',
   startedAt: '2026-10-09T11:00:00Z', updatedAt: '2026-10-09T11:00:00Z', toldAt: '2026-10-09T11:00:00Z', ...over,
 });
 
@@ -135,10 +135,10 @@ function harness(state: keyof typeof worlds) {
     const { db } = h;
     await db.projects.saveGiteaAccount(account);
     await db.infrastructure.saveCluster({ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', ownerId: TEST_USER.id } as ClusterMetadata);
-    const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', giteaOwner: owner, giteaRepo: 'shop', targetClusterId: 'c1', releaseName: 'shop-1a2b3c', requiredSecrets: [{ key: 'ODOO_ADMIN_PASSWORD', source: 'generated' }], createdAt: 'then' };
+    const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', giteaOwner: owner, giteaRepo: 'shop', targetClusterId: 'c1', releaseName: 'shop-1a2b3c', requiredSecrets: [{ key: 'ODOO_ADMIN_PASSWORD', source: 'generated' }], roles: [], createdAt: 'then' };
     const world = worlds[state]!();
     await db.projects.saveProject({ ...project, ...world.project });
-    await db.projects.saveProject({ id: 'p2', name: 'Theirs', ownerId: 'someone-else', appType: 'gitapp', targetClusterId: 'c1', createdAt: 'then' });
+    await db.projects.saveProject({ id: 'p2', name: 'Theirs', ownerId: 'someone-else', appType: 'gitapp', targetClusterId: 'c1', roles: [], createdAt: 'then' });
     await db.infrastructure.saveDeploymentInfo({ id: 'odoo-p1', name: 'Shop', clusterId: 'c1', strategy: 'helm', appType: 'odoo-project', namespace: 'shop-1a2b3c', ownerId: TEST_USER.id, gitappProjectId: 'p1', status: 'running', localExposureUrl: 'http://shop.localhost:8000', previewLocalUrl: 'http://shop-preview.localhost:8000', createdAt: 'then' });
     await db.releases.savePipelineRunInfo({ id: 'b1', projectId: 'p1', commitSha: after, imageTag: 'reg/shop:two', status: 'succeeded', startedAt: 'then' } as PipelineRunMetadata);
     for (const entry of world.releases) await db.releases.saveOdooRelease(entry);
@@ -217,7 +217,7 @@ describe('a project\'s releases', () => {
     const again = await axios.post(h.url('/api/projects/p1/releases/r1/again'), {}, quiet);
     expect([again.status, again.data]).toEqual([202, { release: {
       id: 'r2', ownerId: TEST_USER.id, projectId: 'p1', pipelineRunId: 'b1', commit: after, image: 'reg/shop:two', state: 'preparing', again: 'r1',
-      host: 'shop-1a2b3c.apps.local', previewHost: 'shop-1a2b3c-preview.apps.local', startedAt: NOW, updatedAt: NOW, toldAt: NOW,
+      startedAt: NOW, updatedAt: NOW, toldAt: NOW,
     } }]);
     expect(temporal.started.map((run) => [run.agent, run.projectId, (run.inputs.build as { releaseId: string }).releaseId])).toEqual([['release', 'p1', 'r2']]);
     expect((await axios.post(h.url('/api/projects/p2/releases/r1/again'), {}, quiet)).status).toBe(404);

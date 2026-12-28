@@ -33,7 +33,6 @@ Before editing any production code:
    - If you add or move a wait/precondition in a startup, join, or setup chain, trace **who produces the thing waited on** and prove it can fire *before* that wait begins (no dependency cycles).
 2. **Find callers with coding tools, not grep**:
    - `npm run refs -- <file> <Symbol>` — run **one at a time** (each uses ~1.4 GB RAM).
-   - `graphify query "<question>"` when `graphify-out/graph.json` is helpful (note its mtime; `npm run refs` and `npm run flows` are authoritative for TypeScript symbols and flows).
    - Reserve `grep`/`rg` for string literals, logs, and plans only.
 3. **Owner decisions**:
    - Never restate a decision from memory. Look up exact owner quotes and timestamps with `npm run said -- <words>`.

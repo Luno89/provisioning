@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { act, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import CheckList from './CheckList'
@@ -96,6 +96,31 @@ beforeEach(() => {
   vi.clearAllMocks()
   vi.mocked(listScenarios).mockResolvedValue(SCENARIOS)
   vi.mocked(listLevel2Runs).mockResolvedValue([])
+})
+
+describe('the checks of one thing when Koala cannot read them', () => {
+  it.each([
+    ['checks', () => vi.mocked(listScenarios)],
+    ['check runs', () => vi.mocked(listLevel2Runs)],
+  ] as const)('says it could not read its %s rather than showing none, and shows them once Try again reads them', async (what, read) => {
+    read().mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 500`)
+    await userEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByText('The executor finishes a task in its sandbox')).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps the checks it last read when they could not be refreshed, and says since when', async () => {
+    vi.mocked(listScenarios).mockResolvedValueOnce(SCENARIOS).mockRejectedValue(new Error('Request failed with status code 500'))
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(<QueryClientProvider client={client}><CheckList scope={{ agent: 'executor' }} agents={['executor']} procedures={['do-one-task']} /></QueryClientProvider>)
+    await screen.findByText('The executor finishes a task in its sandbox')
+    await act(() => client.refetchQueries())
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Koala has not been able to refresh its checks since .+, so what is shown may be out of date: Request failed with status code 500/)
+    expect(screen.getByText('The executor finishes a task in its sandbox')).toBeInTheDocument()
+  })
 })
 
 describe('the checks of one thing', () => {

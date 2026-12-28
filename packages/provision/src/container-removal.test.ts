@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { pacedBy } from '@koala/engine-core/probed';
 import { fakeCommands, type Answer } from '../testing/fake-commands.js';
 import type { Command } from './commands.js';
 import type { ComposeProject } from './compose.js';
@@ -67,6 +68,29 @@ describe('removing a container', () => {
       'docker stop --signal KILL --timeout -1 web': { code: 1, stderr: 'Error response from daemon: cannot kill container: web: permission denied\n' },
     });
     await expect(removeDockerContainer(commands, 'web')).rejects.toThrow('docker stop --signal KILL --timeout -1 web failed and web is still there: Error response from daemon: cannot kill container: web: permission denied');
+  });
+
+  it('takes a removal another run already has under way as the removal, and is done once that one has removed the container', async () => {
+    const commands = answering({
+      'docker inspect -f {{.State.Status}} web': [THERE, { stdout: 'removing\n' }, NOT_THERE],
+      'docker stop --signal KILL --timeout -1 web': { stdout: 'web\n' },
+      'docker rm --volumes web': { code: 1, stderr: 'Error response from daemon: removal of container web is already in progress\n' },
+    });
+    await removeDockerContainer(commands, 'web', undefined, pacedBy(async () => undefined));
+    expect(commands.ran.map(argv).slice(2)).toEqual([
+      'docker rm --volumes web',
+      'docker inspect -f {{.State.Status}} web',
+      'docker inspect -f {{.State.Status}} web',
+    ]);
+  });
+
+  it('refuses when the removal another run had under way ended with the container still there, saying how it was left', async () => {
+    const commands = answering({
+      'docker inspect -f {{.State.Status}} web': [THERE, { stdout: 'dead\n' }],
+      'docker stop --signal KILL --timeout -1 web': { stdout: 'web\n' },
+      'docker rm --volumes web': { code: 1, stderr: 'Error response from daemon: removal of container web is already in progress\n' },
+    });
+    await expect(removeDockerContainer(commands, 'web', undefined, pacedBy(async () => undefined))).rejects.toThrow('another removal of web ended and left it dead');
   });
 
   it('refuses when Docker cannot say whether the container is there, never taking that as gone', async () => {

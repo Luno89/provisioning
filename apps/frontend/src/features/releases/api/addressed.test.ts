@@ -4,7 +4,7 @@ import { getImport, startFresh, uploadImport } from './client-import'
 import { getDrift, proposeAdoption } from './customizations'
 import { getProjectApp, openProjectApp } from './project-app'
 import { getProjectRelease, setProjectRelease } from './release-settings'
-import { decideRelease, getSignIn, releaseAgain, releaseFiles, retestRelease, rollBackRelease } from './releases'
+import { decideRelease, getSignIn, listReleases, releaseAgain, releaseFiles, retestRelease, rollBackRelease } from './releases'
 import { api } from '../../../api/client'
 import { itAddresses } from '../../../test/addressed'
 import { answeringApi } from '../../../test/answering-api'
@@ -28,6 +28,7 @@ describe('how a project is released, asked about by an id whatever it carries', 
 describe('a project\'s releases, its app and its import, reached by ids whatever they carry', () => {
   itAddresses(verbs, [
     { does: 'reads the sign-ins of the project it names', call: () => getSignIn(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/sign-in`], answer: { signIns: [{ password: 'p' }] }, gives: [{ password: 'p' }] },
+    { does: 'reads the releases of the project it names, with where its app answers', call: () => listReleases(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/releases`], answer: { releases: [], addresses: { live: APP.url } }, gives: { releases: [], addresses: { live: APP.url } } },
     { does: 'cuts over to the release it names', call: () => decideRelease(AWKWARD_ID, AWKWARD_ID, 'cut-over'), verb: 'post', sent: [`${RELEASE}/cut-over`, {}], gives: undefined },
     { does: 'discards the release it names once the person confirmed losing it', call: () => decideRelease(AWKWARD_ID, AWKWARD_ID, 'discard', true), verb: 'post', sent: [`${RELEASE}/discard`, { confirm: true }] },
     { does: 'rolls back the release it names', call: () => rollBackRelease(AWKWARD_ID, AWKWARD_ID), verb: 'post', sent: [`${RELEASE}/roll-back`, {}], gives: undefined },

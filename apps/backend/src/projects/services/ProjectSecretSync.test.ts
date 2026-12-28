@@ -32,7 +32,7 @@ function world(operatorInstalled: boolean | string, readerAlive = true) {
   return { infra, vault, projects, helm, applied, kubectl, saved };
 }
 
-const project: ProjectMetadata = { id: 'p1', name: 'billing', ownerId: 'u1', appType: 'gitapp', createdAt: 'now' };
+const project: ProjectMetadata = { id: 'p1', name: 'billing', ownerId: 'u1', appType: 'gitapp', roles: [], createdAt: 'now' };
 const reach = { clusterId: 'machine-dev1', kind: 'koala' as const };
 
 describe('syncProjectSecrets', () => {

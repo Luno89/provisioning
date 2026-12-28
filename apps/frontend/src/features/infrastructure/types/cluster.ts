@@ -25,6 +25,7 @@ export interface MachineGpu {
   memoryMiB: number
   count: number
   runtime: boolean
+  resource?: string
 }
 
 export interface ClusterPod {

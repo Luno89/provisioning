@@ -10,6 +10,8 @@ import { ReleaseFiles } from './ReleaseFiles'
 import { releaseKind, type ReleaseKind } from '../lib/release-kind'
 import { OpenApp } from './OpenApp'
 import { safeHref } from '../../../shared/lib/safe-href'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const STATE: Record<ReleaseState, { label: string; tone: string }> = {
   queued: { label: 'waiting its turn', tone: 'text-slate-300 bg-slate-500/10 border-slate-600/40' },
@@ -160,12 +162,16 @@ function FilesToggle({ projectId, releaseId }: { projectId: string; releaseId: s
 }
 
 export function ReleasesPanel({ projectId }: { projectId: string }) {
-  const { data } = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId) })
+  const listed = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId) })
+  const { data } = listed
+  const unread = unreadOf({ releases: listed })
   const releases = data?.releases ?? []
-  if (releases.length === 0) return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (releases.length === 0) return failed
 
   return (
     <div className="space-y-2">
+      {failed}
       <h4 className="flex items-center gap-1.5 text-[10px] font-black uppercase tracking-widest text-slate-500">
         <Layers size={11} /> Releases
         {data?.addresses.live && <a href={safeHref(data.addresses.live)} target="_blank" rel="noreferrer" className="ml-auto flex items-center gap-1 normal-case tracking-normal text-emerald-300 hover:underline"><ExternalLink size={10} /> Open live</a>}

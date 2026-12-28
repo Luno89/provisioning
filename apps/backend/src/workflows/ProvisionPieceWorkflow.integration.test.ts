@@ -82,6 +82,20 @@ const UNANSWERED_STATE = 'platform-egress  ╷\n│ Error: Failed to load state:
 
 const startOne = (args: ProvisionPieceInput, taskQueue: string) => env.client.workflow.start<typeof ProvisionPieceWorkflow>('ProvisionPieceWorkflow', provisionPieceStart(args, taskQueue));
 
+async function appliedAfter(firstFailure: string) {
+  const terraform = await terraformAnswering({ code: 1, stderr: firstFailure });
+  const args = piece('egress');
+  const store = new MemoryInfrastructureStore();
+  await store.openProvisioning(openedRecord({ ownerId: args.ownerId, target: args.target, revision: args.revision, reason: 'revision', runId: args.recordId, at: '2026-12-03T09:00:00.000Z' }));
+  const seen: { state: string; line?: string | undefined }[] = [];
+  const watching = store.watchProvisioning((record) => {
+    const egress = record.pieces.find((one) => one.key === 'egress');
+    if (egress) seen.push({ state: egress.state, line: egress.line });
+  });
+  const result = await running((run) => terraform.applying(run, store), async (taskQueue) => (await startOne(args, taskQueue)).result()).finally(async () => { await watching.close(); await terraform.gone(); });
+  return { result, deploys: terraform.deploys(), seen };
+}
+
 describe('one piece of a Koala\'s setup, applied on the cluster queue', () => {
   it('applies the piece on Koala\'s own cluster and ends ok, under the id its run and piece name, owned by the Koala\'s owner', async () => {
     const applied: ProvisionPieceRun[] = [];
@@ -107,20 +121,22 @@ describe('one piece of a Koala\'s setup, applied on the cluster queue', () => {
   });
 
   it('waits out a cluster whose API did not answer Terraform, its record saying so while it waits, and applies the piece again, ending ok', async () => {
-    const terraform = await terraformAnswering({ code: 1, stderr: UNANSWERED_STATE });
-    const args = piece('egress');
-    const store = new MemoryInfrastructureStore();
-    await store.openProvisioning(openedRecord({ ownerId: args.ownerId, target: args.target, revision: args.revision, reason: 'revision', runId: args.recordId, at: '2026-12-03T09:00:00.000Z' }));
-    const seen: { state: string; line?: string | undefined }[] = [];
-    const watching = store.watchProvisioning((record) => {
-      const egress = record.pieces.find((one) => one.key === 'egress');
-      if (egress) seen.push({ state: egress.state, line: egress.line });
-    });
-    const result = await running((run) => terraform.applying(run, store), async (taskQueue) => (await startOne(args, taskQueue)).result()).finally(async () => { await watching.close(); await terraform.gone(); });
+    const { result, deploys, seen } = await appliedAfter(UNANSWERED_STATE);
     expect(result).toEqual({ ok: true });
-    expect(terraform.deploys()).toBe(2);
+    expect(deploys).toBe(2);
     expect(seen).toEqual([
       { state: 'working', line: 'waiting for this machine\'s cluster to answer: │ Error: Failed to load state: Get "https://10.43.0.1:443/api/v1/namespaces/nowrinkles/secrets?labelSelector=app.kubernetes.io%2Fmanaged-by%3Dterraform%2Ctfstate%3Dtrue%2Ctfstate-key%3Dplatform-egress": net/http: TLS handshake timeout' },
+      { state: 'working', line: undefined },
+    ]);
+  });
+
+  it('waits out a chart\'s host that cannot be reached, its record saying so and never that the piece is set up, and ends ok by itself once it answers', async () => {
+    const offline = 'Error: could not download chart: looks like "https://charts.example/helm" is not a valid chart repository or cannot be reached: Get "https://charts.example/helm/index.yaml": dial tcp: lookup charts.example: no such host';
+    const { result, deploys, seen } = await appliedAfter(`platform-egress  ╷\n│ ${offline}\n╵\n`);
+    expect(result).toEqual({ ok: true });
+    expect(deploys).toBe(2);
+    expect(seen).toEqual([
+      { state: 'working', line: `waiting to try again: a chart of platform-egress could not be downloaded: │ ${offline}` },
       { state: 'working', line: undefined },
     ]);
   });

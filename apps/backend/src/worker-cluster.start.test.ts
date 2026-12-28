@@ -24,10 +24,12 @@ const world = vi.hoisted(() => ({
   checks: new Map<string, () => Promise<void>>(),
   activities: [] as string[],
   served: {} as Record<string, (args: unknown) => Promise<unknown>>,
+  temporal: undefined as unknown,
 }));
 
 vi.mock('./platform/index.js', async (actual) => ({
   ...(await actual<typeof import('./platform/index.js')>()),
+  getTemporalClient: async () => world.temporal,
   nodeProcesses: { run: async (run: { command: string; args: readonly string[] }) => { world.runs.push(run); return typeof world.answer === 'function' ? world.answer(run) : world.answer; } },
 }));
 
@@ -101,6 +103,43 @@ describe('the cluster worker as it starts', () => {
   });
 });
 
+describe('the cluster worker waiting on a deleted project\'s work', () => {
+  it('waits until Temporal says the work closed, then names the worker that held it without answering', async () => {
+    let close!: () => void;
+    const closed = new Promise<never>((_resolve, reject) => { close = () => reject(new Error('Workflow execution cancelled')); });
+    const asked: string[] = [];
+    const order: string[] = [];
+    world.temporal = {
+      options: { loadedDataConverter: { payloadCodecs: [], payloadConverter: {} } },
+      workflow: { getHandle: (workflowId: string) => {
+        asked.push(workflowId);
+        return {
+          result: () => closed,
+          fetchHistory: async () => {
+            order.push('read');
+            return { events: [
+              { eventId: 5, activityTaskScheduledEventAttributes: { taskQueue: { name: 'engine' } } },
+              { eventId: 6, activityTaskCancelRequestedEventAttributes: { scheduledEventId: 5 } },
+              { eventId: 7, activityTaskStartedEventAttributes: { scheduledEventId: 5, identity: 'worker-engine-7d9f' } },
+              { eventId: 8, activityTaskTimedOutEventAttributes: { scheduledEventId: 5, failure: { timeoutFailureInfo: { timeoutType: 'TIMEOUT_TYPE_HEARTBEAT' } } } },
+            ] };
+          },
+        };
+      } },
+    };
+    await startClusterWorker(instanceSettings());
+
+    const waiting = world.served.AwaitProjectWorkActivity!({ workflowId: 'agent-run-shop' });
+    await new Promise((done) => { setImmediate(done); });
+    order.push('closed');
+    close();
+
+    expect(await waiting).toEqual({ frozen: ['worker-engine-7d9f'], killed: [], machines: [] });
+    expect(order).toEqual(['closed', 'read']);
+    expect(new Set(asked)).toEqual(new Set(['agent-run-shop']));
+  });
+});
+
 describe('the cluster worker keeping what its work says in Koala\'s records', () => {
   const records = () => world.db as Database;
 
@@ -143,7 +182,7 @@ describe('the cluster worker keeping what its work says in Koala\'s records', ()
 describe('the cluster worker removing an app', () => {
   const root = rootSignInWorld<Served>({
     databases: { root: async () => memoryDatabase(), instance: async () => memoryDatabase() },
-    serve: async (name) => ({ url: `http://127.0.0.1:${name === 'root' ? 4101 : 4102}`, app: express() }),
+    serve: async (name) => ({ url: `http://127.0.0.1:${{ root: 4101, instance: 4102, app: 4103 }[name]}`, app: express() }),
     reach: () => new InstanceReach({ open: true }),
     alias: () => 'http://localhost:4101',
     revokedAt: () => new Date().toISOString(),

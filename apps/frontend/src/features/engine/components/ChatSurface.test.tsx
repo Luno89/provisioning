@@ -18,6 +18,11 @@ import * as filesApi from '../../files/api/files';
 import * as modelsApi from '../../models/api';
 import * as agentsApi from '../api/agents';
 import * as mcpApi from '../api/mcp';
+import { saysItCouldNotRead } from '../../../test/read-failed';
+import * as secretRequestsApi from '../../projects/api/secret-requests';
+import * as egressApi from '../../infrastructure/api/egress';
+import * as accessApi from '../../infrastructure/api/cluster-access';
+import * as actionsApi from '../api/actions';
 import { useShellStore } from '../../platform';
 
 vi.mock('../api/chat-pack', async (orig) => ({
@@ -37,6 +42,22 @@ vi.mock('../api/mcp', async (orig) => ({
   ...(await orig<typeof import('../api/mcp')>()),
   listMcpServers: vi.fn().mockResolvedValue([]),
   listMcpRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../projects/api/secret-requests', async (orig) => ({
+  ...(await orig<typeof secretRequestsApi>()),
+  listConversationSecretRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../infrastructure/api/egress', async (orig) => ({
+  ...(await orig<typeof egressApi>()),
+  listEgressRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../../infrastructure/api/cluster-access', async (orig) => ({
+  ...(await orig<typeof accessApi>()),
+  listAccessRequests: vi.fn().mockResolvedValue([]),
+}));
+vi.mock('../api/actions', async (orig) => ({
+  ...(await orig<typeof actionsApi>()),
+  listConversationActions: vi.fn().mockResolvedValue([]),
 }));
 vi.mock('../../files/api/files', async (orig) => ({
   ...(await orig<typeof filesApi>()),
@@ -69,7 +90,7 @@ vi.mock('../../models/api', async (orig) => ({
     { id: 'm1', name: 'First', source: 'endpoint', model: 'm1-model', sourceLabel: 'Primary' },
     { id: 'm2', name: 'Second', source: 'endpoint', model: 'm2-model', sourceLabel: 'Secondary' },
   ] as never),
-  useDefaultModel: () => ({ data: null }),
+  useDefaultModel: vi.fn(),
 }));
 
 vi.mock('../api/agents', async (orig) => ({
@@ -105,12 +126,6 @@ vi.mock('../../projects/api/grove', async (orig) => ({
   }]),
 }));
 
-/**
- * The chat turns ride an engine run: startRun POSTs /engine/runs, and the run's engine events
- * arrive on TURN_LOG_CHANNEL as turn log entries via the socket bridge. The mock below keeps a module-level
- * table of the registered handlers so a test can deliver a scripted event stream to the surface
- * exactly as the socket bridge would.
- */
 const { socketHandlers, turnLog } = vi.hoisted(() => ({
   socketHandlers: new Map<string, (event: unknown) => void>(),
   turnLog: [] as { turnId: string; seq: number; events: unknown[]; at: string }[],
@@ -128,13 +143,15 @@ vi.mock('../../platform/stores/socket.js', () => ({
   getSocket: () => ({ emit: () => undefined }),
 }));
 
-const { machineDevices } = vi.hoisted(() => ({ machineDevices: [] as unknown[] }));
+const { machineDevices, machinesRead } = vi.hoisted(() => ({ machineDevices: [] as unknown[], machinesRead: { error: undefined as Error | undefined, refetch: async (): Promise<unknown> => undefined } }));
 
 vi.mock('../../machines/api', async (orig) => {
   const { machineChoiceLabel } = await import('../../machines/lib/machine-rows');
   return {
     ...(await orig<typeof import('../../machines/api')>()),
-    useMachineChoiceLabel: (id: string | null | undefined) => machineChoiceLabel(id, machineDevices as never),
+    useMachineChoiceLabel: (id: string | null | undefined) => (machinesRead.error
+      ? { label: undefined, unread: id?.startsWith('machine:') ? { what: 'machines', error: machinesRead.error, retry: () => { void machinesRead.refetch(); } } : undefined }
+      : { label: machineChoiceLabel(id, machineDevices as never), unread: undefined }),
   };
 });
 
@@ -154,7 +171,6 @@ function renderWithProviders(ui: ReactNode) {
   return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>);
 }
 
-
 let runs = 0;
 let RUN_ID = 'run-1';
 const AT = '2025-01-01T00:00:00.000Z';
@@ -167,14 +183,12 @@ function deliver(turnId: string, event: EngineEvent, announce = true) {
   if (announce) socketHandlers.get(TURN_LOG_CHANNEL)?.(entry);
 }
 
-/** Deliver a scripted engine-event stream to the registered socket handler. */
 function emit(...seeds: EventSeed[]) {
   for (const seed of seeds) {
     deliver(RUN_ID, { runId: RUN_ID, at: AT, ...(seed as object) } as EngineEvent);
   }
 }
 
-/** Wait until sendConversationTurn has posted the /engine/runs start, so the event stream can land. */
 async function waitForRunStarted() {
   await waitFor(() => expect(engineApi.startRun).toHaveBeenCalledTimes(1));
 }
@@ -188,8 +202,10 @@ beforeEach(() => {
   queryClient.clear();
   useLiveTurnsStore.setState({ turns: {} });
   machineDevices.length = 0;
+  machinesRead.error = undefined;
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } });
   vi.mocked(engineApi.chatModelOf).mockImplementation(async (_agent: string, modelId?: string | null) => (modelId ? { modelId } : { problem: 'No models available.' }));
+  vi.mocked(modelsApi.useDefaultModel).mockReturnValue({ data: { defaultModelId: null, globalModelOverride: false }, isError: false, error: null, refetch: async () => undefined } as never);
   vi.mocked(engineApi.startRun).mockImplementation(async () => ({ runId: RUN_ID, agentSlug: 'koala', loopId: 'koala-chat' }) as never);
   vi.mocked(engineApi.cancelRun).mockResolvedValue({ ok: true } as never);
   vi.mocked(engineApi.approveRunCall).mockResolvedValue({ ok: true } as never);
@@ -201,7 +217,7 @@ beforeEach(() => {
   vi.mocked(chatPackApi.getConversationContext).mockResolvedValue({ given: {}, text: '' });
   vi.mocked(plansApi.listPlans).mockResolvedValue([]);
   vi.mocked(projectsApi.listProjects).mockResolvedValue([]);
-  try { localStorage.clear(); } catch { /* none */ }
+  localStorage.clear();
 });
 
 describe('ChatSurface in a channel', () => {
@@ -348,22 +364,42 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     await waitFor(() => expect(screen.getByText('Hello world')).toBeInTheDocument());
   });
 
-  it('keeps a file attached in a project\'s chat among that project\'s files, named for it on the message sent', async () => {
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop' }] as never);
+  it('keeps a file attached in a project\'s chat among that project\'s files, named for it on the message sent, holding the send while the project loads', async () => {
+    let projectsRead!: (projects: { id: string; name: string }[]) => void;
+    vi.mocked(projectsApi.listProjects).mockReturnValue(new Promise((resolve) => { projectsRead = resolve; }) as never);
     vi.mocked(filesApi.uploadStoredFile).mockResolvedValue({ id: 'f-1' } as never);
     renderWithProviders(<ChatSurface conversationId="c1" binding={{ projectId: 'p1' }} />);
     await waitFor(() => expect(projectsApi.listProjects).toHaveBeenCalled());
-    await act(async () => { await vi.mocked(projectsApi.listProjects).mock.results[0]!.value; });
 
     fireEvent.change(screen.getByLabelText('Files to attach'), { target: { files: [new File(['menu'], 'menu.txt', { type: 'text/plain' })] } });
     await waitFor(() => expect(filesApi.uploadStoredFile).toHaveBeenCalled());
     expect(vi.mocked(filesApi.uploadStoredFile).mock.calls[0]!.slice(0, 2)).toEqual([{ kind: 'project', projectId: 'p1' }, 'chats/c1/menu.txt']);
     fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'here is the menu' } });
+    expect(await screen.findByText('Loading the project these files are kept in')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /send/i })).toBeDisabled();
+
+    await act(async () => { projectsRead([{ id: 'p1', name: 'Shop' }]); });
     await waitFor(() => expect(screen.getByRole('button', { name: /send/i })).toBeEnabled());
+    expect(screen.queryByText('Loading the project these files are kept in')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /send/i }));
 
     await waitForRunStarted();
     expect(within(await screen.findByTestId('message-attachments')).getByRole('link', { name: /menu\.txt/ })).toHaveAttribute('title', 'chats/c1/menu.txt in Shop\'s files');
+  });
+
+  it('says why a file attached in a project\'s chat cannot be sent when the project cannot be read', async () => {
+    vi.mocked(projectsApi.listProjects).mockRejectedValue(Object.assign(new Error('500'), { response: { data: { error: 'Mongo is down.' } } }));
+    vi.mocked(filesApi.uploadStoredFile).mockResolvedValue({ id: 'f-1' } as never);
+    renderWithProviders(<ChatSurface conversationId="c1" binding={{ projectId: 'p1' }} />);
+    await waitFor(() => expect(projectsApi.listProjects).toHaveBeenCalled());
+
+    fireEvent.change(screen.getByLabelText('Files to attach'), { target: { files: [new File(['menu'], 'menu.txt', { type: 'text/plain' })] } });
+    await waitFor(() => expect(filesApi.uploadStoredFile).toHaveBeenCalled());
+    fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'here is the menu' } });
+
+    expect(await screen.findByText('The project these files are kept in could not be read: Mongo is down.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /send/i })).toBeDisabled();
+    expect(engineApi.startRun).not.toHaveBeenCalled();
   });
 
   it('keeps a streaming run alive across an unmount and remount (navigating away and back)', async () => {
@@ -375,10 +411,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     emit({ type: 'content', delta: 'Hello' });
     await waitFor(() => expect(screen.getByText('Hello')).toBeInTheDocument());
 
-    // The in-flight run and its reply accumulation live in module scope (live-turns store and
-    // the liveRuns table), so a real unmount — a view swap in App.tsx — drops the listener but
-    // not the turn. The remaining delta lands while nobody is subscribed, and on remount the
-    // surface picks up the still-streaming turn right where it left off.
     first.unmount();
     emit({ type: 'content', delta: ' world' });
 
@@ -393,8 +425,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'hi' } });
     fireEvent.click(screen.getByRole('button', { name: /send/i }));
 
-    // Same component instance, as clicking a different thread in the sidebar mid-turn — the
-    // in-flight run (still keyed by conversation c1) keeps painting in the background.
     rerender(<QueryClientProvider client={queryClient}><ChatSurface conversationId="c2" /></QueryClientProvider>);
     rerender(<QueryClientProvider client={queryClient}><ChatSurface conversationId="c1" /></QueryClientProvider>);
 
@@ -421,14 +451,11 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
 
     fireEvent.click(screen.getByTitle(/stop gen/i));
 
-    // Stop asks the engine to cancel the run and settles the bubble immediately — the partial
-    // must not be lost, and a late run.finished on its tail must not double-save it.
     expect(engineApi.cancelRun).toHaveBeenCalledWith(RUN_ID);
     expect(screen.getByText('run_command')).toBeInTheDocument();
     expect(screen.getByText(/interrupted/i)).toBeInTheDocument();
     expect(screen.getByText('Stopped')).toBeInTheDocument();
 
-    // A run.finished event coming afterwards must not double-append the partial.
     emit({ type: 'run.finished', outcome: 'interrupted' });
     await waitFor(() => expect(screen.getAllByText('Partial answer')).toHaveLength(1));
   });
@@ -516,6 +543,12 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     expect(await screen.findByTestId('conversation-context')).toBeInTheDocument();
   });
 
+  it('says it could not read the conversation rather than showing it empty, and shows its messages once Koala answers', async () => {
+    vi.mocked(chatPackApi.getChatConversation).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ id: 'c1', title: 'T', messages: [{ role: 'user', content: 'hello from user' }] } as never);
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    await saysItCouldNotRead('conversation', 'Request failed with status code 502', () => screen.findByText('hello from user'));
+  });
+
   it('shows the chat\'s files beside it once it exists, in a channel too', async () => {
     vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'c1', title: 'T', messages: [{ role: 'user', content: 'hello from user' }] } as never);
     renderWithProviders(<ChatSurface conversationId="c1" />);
@@ -563,7 +596,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
   it('renders starter prompt chips in empty state and sends when clicked', async () => {
     renderWithProviders(<ChatSurface conversationId="c1" />);
 
-    // The conversation fetches first — otherwise the hero flashes and gets replaced.
     expect(await screen.findByText('Propose Project Tree')).toBeInTheDocument();
     expect(screen.getByText('Inspect Infrastructure')).toBeInTheDocument();
     expect(screen.getByText('Propose App Spec')).toBeInTheDocument();
@@ -576,7 +608,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     expect(started?.message).toContain('Propose a new project architecture');
     expect(started?.inputs).toEqual({ conversationId: 'c1' });
 
-    // Drain the run so no half-finished turn leaks into the next test's surface.
     emit({ type: 'run.finished', outcome: 'ok' });
     await waitFor(() =>
       expect(useLiveTurnsStore.getState().turns[conversationTurnKey('c1')]?.status).toBe('done'),
@@ -707,8 +738,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     }) as never);
 
     renderWithProviders(<ChatSurface conversationId="c1" />);
-    // The stored doc's pinned model only reaches the pick state once the conversation has
-    // loaded — wait for that before sending, so the launch carries the doc's picks.
     await screen.findByRole('button', { name: /m1-model/ });
     fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'hello' } });
     fireEvent.click(screen.getByRole('button', { name: /send/i }));
@@ -720,7 +749,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
       conversationId: 'c1',
       modelId: 'm1',
     }));
-    // The picks already match the stored doc, so no re-patch goes out.
     expect(chatPackApi.patchChatConversation).not.toHaveBeenCalled();
   });
 
@@ -737,7 +765,6 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
 
     const modelButton = await screen.findByRole('button', { name: /m1-model/ });
     fireEvent.click(modelButton);
-    // Filter first: it expands every group/vendor, so the target row is always visible.
     fireEvent.change(screen.getByRole('textbox', { name: /filter models/i }), { target: { value: 'm2' } });
     fireEvent.click(await screen.findByRole('button', { name: /m2-model/ }));
 
@@ -768,14 +795,11 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     const chipTitle = 'Pick who answers in this conversation, and see its directives and tools';
 
     renderWithProviders(<ChatSurface conversationId="c1" />);
-    // The composer remounts once the conversation finishes loading, so re-query the chip each
-    // time instead of holding a node reference across that transition.
     await waitFor(() => expect(screen.getByTitle(chipTitle)).toHaveTextContent('Koala'));
     fireEvent.click(screen.getByTitle(chipTitle));
 
     const drawer = screen.getByText('Agent & Capabilities').closest('.fixed') as HTMLElement;
     fireEvent.click(within(drawer).getByRole('button', { name: /Heron/ }));
-    // Right pane shows the drafted agent's grants before anything is committed.
     expect(within(drawer).getByText('read')).toBeInTheDocument();
     fireEvent.click(await within(drawer).findByRole('button', { name: /use this agent/i }));
 
@@ -930,6 +954,46 @@ describe('ChatSurface cards', () => {
   });
 });
 
+describe('ChatSurface when the Koala cannot read what the chat shows', () => {
+  const reads: [string, () => { mockRejectedValueOnce: (error: Error) => unknown }][] = [
+    ['plans', () => vi.mocked(plansApi.listPlans)],
+    ['proposed changes', () => vi.mocked(actionsApi.listConversationActions)],
+    ['secret requests', () => vi.mocked(secretRequestsApi.listConversationSecretRequests)],
+    ['MCP server requests', () => vi.mocked(mcpApi.listMcpRequests)],
+    ['access requests', () => vi.mocked(accessApi.listAccessRequests)],
+    ['internet access requests', () => vi.mocked(egressApi.listEgressRequests)],
+    ['conversations', () => vi.mocked(chatPackApi.listChatConversations)],
+    ['agents', () => vi.mocked(agentsApi.listAgents)],
+    ['models', () => vi.mocked(modelsApi.listModels)],
+    ['chat model', () => vi.mocked(engineApi.chatModelOf)],
+  ];
+
+  it('says it could not read the default model rather than going on as if none were set', async () => {
+    const refetch = vi.fn(async () => undefined);
+    vi.mocked(modelsApi.useDefaultModel).mockReturnValue({ data: undefined, isError: true, error: new Error('Request failed with status code 500'), refetch } as never);
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('Koala could not read its default model: Request failed with status code 500');
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it.each(reads)('says it could not read its %s rather than showing none, and stops once it answers again', async (what, read) => {
+    read().mockRejectedValueOnce(new Error('Request failed with status code 500'));
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 500`);
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByRole('alert')).not.toBeInTheDocument());
+  });
+
+  it('says it could not read the MCP servers where the chat would offer them, rather than offering none', async () => {
+    vi.mocked(mcpApi.listMcpServers).mockRejectedValueOnce(new Error('Request failed with status code 503'));
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its MCP servers: Request failed with status code 503');
+  });
+});
+
 describe('ChatSurface naming the model a chat runs on', () => {
   it('names the agent on the person\'s machine the chat runs on when nothing is picked for it', async () => {
     machineDevices.push({ id: 'd1', name: 'studio', online: true, agents: [{ id: 'agy', title: 'Antigravity', state: 'ready', models: [{ id: 'gemini-3', name: 'Gemini 3' }] }], manualAgents: [] });
@@ -938,6 +1002,19 @@ describe('ChatSurface naming the model a chat runs on', () => {
     expect(await screen.findByRole('button', { name: /Antigravity · Gemini 3 · studio/ })).toBeInTheDocument();
     expect(engineApi.chatModelOf).toHaveBeenCalledWith('koala', null);
     expect(screen.queryByText('No model')).not.toBeInTheDocument();
+  });
+
+  it('says it could not read the machines rather than that the machine the chat runs on is gone', async () => {
+    machinesRead.error = new Error('Request failed with status code 500');
+    const refetch = vi.fn(async () => undefined);
+    machinesRead.refetch = refetch;
+    vi.mocked(engineApi.chatModelOf).mockResolvedValue({ modelId: 'machine:d1:agy:gemini-3' });
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    const failure = await screen.findByRole('alert');
+    expect(failure).toHaveTextContent('Koala could not read its machines: Request failed with status code 500');
+    expect(screen.queryByText(/a machine that is gone/)).not.toBeInTheDocument();
+    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }));
+    expect(refetch).toHaveBeenCalled();
   });
 
   it('names the model the chat\'s agent runs on when the person picked none', async () => {

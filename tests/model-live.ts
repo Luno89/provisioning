@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import axios, { type AxiosInstance } from 'axios';
 import type { MachineGpu } from '@koala/engine-core/machine-gpus';
 import { workflowOfRun } from '../apps/backend/src/engine-host/temporal/contracts.js';
+import type { LocalSearchAnswer } from '../apps/backend/src/models/lib/local-run.js';
 import { EMPTY_WIZARD_DATA, type WizardData } from '../apps/frontend/src/features/infrastructure/lib/wizard-defaults';
 import { deployPayloadOf } from '../apps/frontend/src/features/infrastructure/lib/deploy-payload';
 import { devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaTemporal, devOwner } from './lib/dev-stack.js';
@@ -95,6 +96,14 @@ async function main(): Promise<void> {
     const state = sharedModelState(shared, await listed(api), await defaultModel(api));
     assert.ok(state.ready, `the shared model is not ready: ${'why' in state ? state.why : ''}`);
     console.log(`    the default was ${before ?? 'none'} and is now ${SHARED_MODEL_NAME}; it is ready`);
+
+    const search = await api.get('/api/models/local-search', { params: { vendor: shared.gpuVendor, machineId, q: shared.model } });
+    assert.equal(search.status, 200, `searching what this machine can run answered ${search.status}: ${JSON.stringify(search.data)}`);
+    const { candidates, machineUnread } = search.data as LocalSearchAnswer;
+    assert.equal(machineUnread, undefined, `Run a model could not read this machine's downloaded models: ${machineUnread ?? ''}`);
+    const variant = shared.appType === 'radiance' ? shared.file : shared.revision;
+    assert.ok(candidates.some((entry) => entry.onMachine && entry.engine === shared.appType && entry.repo === shared.model && (entry.file ?? entry.revision) === variant), `Run a model does not list ${shared.model} (${variant}) as already on this machine: ${JSON.stringify(candidates.filter((entry) => entry.onMachine))}`);
+    console.log(`    Run a model lists ${shared.model} (${variant}) as already on this machine`);
 
     console.log(`[4] it answers: a Koala chat turn gets a reply, and ${shared.app} generated the tokens`);
     const counting = await sharedModelGenerated(shared, api, deploymentId, namespace, LOCAL_PORT);

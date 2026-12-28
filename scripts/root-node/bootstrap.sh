@@ -217,8 +217,15 @@ backend_settings() {
 headscale_settings() {
   local config="$REPO_DIR/headscale/config/config.yaml"
   step "Pointing Headscale at a reachable address"
-  sed -i "s|^server_url:.*|server_url: https://${MESH_DOMAIN}|" "$config"
-  ok "server_url: https://${MESH_DOMAIN}"
+  ok "machines join at https://${MESH_DOMAIN}, from MESH_DOMAIN in ${COMPOSE_ENV}"
+  . "$REPO_DIR/scripts/headscale-relay.sh"
+  if [ "${LAB:-0}" -eq 1 ]; then
+    headscale_own_relay "$COMPOSE_ENV" "$PUBLIC_IP"
+    ok "a lab's Headscale relays by itself (no internet required)"
+  else
+    headscale_public_relays "$COMPOSE_ENV"
+    ok "relays from Tailscale's public list"
+  fi
   grep -q "acl.hujson" "$config" || die "Headscale policy path is unset — tenants would not be isolated. See headscale/config/acl.hujson."
   ok "ACL policy is wired up"
 }

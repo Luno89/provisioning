@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
-import type { DeploymentMetadata, LocalAgentDeviceMetadata } from '../../platform/index.js';
-import { machineTokensCheckedBy, rootTokenOf, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
+import { describe, expect, it, vi } from 'vitest';
+import { AccessRevocations, generateKey, type DeploymentMetadata, type LocalAgentDeviceMetadata } from '../../platform/index.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { DEPLOYMENT_UPDATED } from '../../infrastructure/index.js';
+import type { PersonAdmitted } from '../services/AppAccounts.js';
+import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootTokenOf, SignInFollowing, type MeshAddressCheck } from './sign-in.js';
 
 const desk = { id: 'dev-1', name: 'desk' } as LocalAgentDeviceMetadata;
 
@@ -36,18 +39,82 @@ describe('the token a process shows root', () => {
   });
 });
 
+describe('a Koala keeping people\'s accounts in its apps', () => {
+  it('carries out a revocation and a sign-in in the app itself, through its own API on the machine it runs on, and tells its owner what could not be done', async () => {
+    const db = memoryDatabase();
+    const books = { id: 'dep-books', name: 'My Books', namespace: 'my-books-1a2b3c', appType: 'audiobookshelf', clusterId: 'machine-desk', ownerId: 'u1', strategy: 'native', status: 'running', appApiKey: 'held-key' } as DeploymentMetadata;
+    await db.infrastructure.saveDeployment(books);
+    await db.accounts.saveUser({ id: 'cy', email: 'cy@example.com' } as never);
+    const cys = { id: 'a1', username: 'cy@example.com', email: 'cy@example.com', hasOpenIDLink: true, isActive: true };
+    const asked: string[] = [];
+    let answers = true;
+    const revocations = new AccessRevocations();
+    let signedIn!: (person: PersonAdmitted) => Promise<void>;
+    const told: unknown[] = [];
+    const { signIn } = instanceAppSignIn({ rootUrl: 'https://root.example', instanceId: 'inst-1', token: async () => 't', db, dataKey: generateKey(), dependency: {} as never, io: { to: (room) => ({ emit: (event) => { told.push([room, event]); } }) } });
+    const keeper = await appAccountsKept({
+      signIn, db, revocations,
+      sessions: { onAdmitted: (listener) => { signedIn = listener as typeof signedIn; } },
+      reach: appReach({
+        exec: async () => undefined,
+        apiAt: async (clusterId, namespace, api) => async (path, init) => {
+          if (!answers) throw new Error('its machine is off');
+          asked.push(`${clusterId} ${namespace} ${api.service}:${api.port} ${init?.method ?? 'GET'} ${path}`);
+          if (init?.method === 'PATCH') Object.assign(cys, JSON.parse(init.body as string));
+          return new Response(JSON.stringify({ users: [cys] }));
+        },
+      }),
+    });
+    expect(await revocations.revoked({ personId: 'cy', because: 'removed-from-app', appId: 'dep-books', at: '2026-12-20T09:00:00.000Z' })).toEqual([]);
+    await vi.waitFor(() => { expect(asked).toHaveLength(4); });
+    expect(asked.slice(0, 2)).toEqual(['machine-desk my-books-1a2b3c audiobookshelf:80 GET /api/users', 'machine-desk my-books-1a2b3c audiobookshelf:80 PATCH /api/users/a1']);
+    expect(cys.isActive).toBe(false);
+    await signedIn({ sub: 'cy', claims: [{ role: 'app', app: 'dep-books', as: 'user' }] });
+    expect(cys.isActive).toBe(true);
+    expect(told).toEqual([]);
+    answers = false;
+    await signedIn({ sub: 'cy', claims: [{ role: 'app', app: 'dep-books', as: 'user' }] });
+    expect(told).toEqual([['user:u1', DEPLOYMENT_UPDATED]]);
+    await keeper.stop();
+  });
+});
+
+describe('a Koala signing someone in to an app as they open it', () => {
+  it('asks its sign-in for the session with a way to reach the app on the machine it runs on, and has none to ask without a client of root', async () => {
+    const asked: unknown[] = [];
+    const session = { set: { token: 't' }, clear: [] };
+    const exec = async () => undefined;
+    const handOver = handsOver({
+      handOver: async (deploymentId, person, run) => {
+        await (await run.at({ id: deploymentId, name: 'Music', namespace: 'music-1a2b3c', clusterId: 'machine-desk' } as DeploymentMetadata, { adapter: 'music', service: 'music', port: 4533 }))('/ping');
+        asked.push(deploymentId, person.sub, run.exec === exec);
+        return session;
+      },
+    }, appReach({ exec, apiAt: async (clusterId, namespace, api) => async (path) => { asked.push(`${clusterId} ${namespace} ${api.service} ${path}`); return new Response(); } }));
+    expect(await handOver!('dep-music', { sub: 'cy', email: 'cy@example.com', claims: [], claimsAt: 1 })).toBe(session);
+    expect(asked).toEqual(['machine-desk music-1a2b3c music /ping', 'dep-music', 'cy', true]);
+    expect(handsOver(undefined, appReach({ exec, apiAt: async () => async () => new Response() }))).toBeUndefined();
+  });
+});
+
 describe('sign-in following an app to its new address', () => {
   const shop = { id: 'dep-shop', name: 'shop', appType: 'odoo', clusterId: 'machine-desk', ownerId: 'u1', strategy: 'native', status: 'running' } as DeploymentMetadata;
   const project = { ...shop, id: 'dep-p', name: 'acme', appType: 'odoo-project', gitappProjectId: 'p1' } as DeploymentMetadata;
 
-  const following = (outcome: { started: true } | { waiting: string } = { started: true }, signIn = true) => {
+  const following = (outcome: { started: true } | { waiting: string } | Error = { started: true }, signIn = true) => {
     const done: string[] = [];
     const recorded: unknown[] = [];
     const follows = new SignInFollowing();
     follows.followWith({
       deployments: { getDeployments: async () => [shop, project, { ...shop, id: 'dep-lost', name: 'lost', appType: 'odoo-project' }] },
       signIn: signIn ? { recordApplied: async (id, state) => { recorded.push([id, state]); } } : undefined,
-      releases: { signInAgain: async (ownerId, projectId) => { done.push(`sign in again ${ownerId} ${projectId}`); return outcome; } },
+      releases: {
+        signInAgain: async (ownerId, projectId) => {
+          done.push(`sign in again ${ownerId} ${projectId}`);
+          if (outcome instanceof Error) throw outcome;
+          return outcome;
+        },
+      },
       configs: { syncConfig: async (id) => { done.push(`sync ${id}`); } },
     });
     return { follows, done, recorded };
@@ -59,14 +126,36 @@ describe('sign-in following an app to its new address', () => {
     expect(done).toEqual(['sync dep-shop']);
   });
 
-  it('has a project\'s Odoo released with its sign-in again, and shows on its page when that waits', async () => {
+  it('has a project\'s Odoo released with its sign-in again, shows it being set up from then on, and shows on its page when that waits', async () => {
     const started = following();
     await started.follows.changed('dep-p');
     expect(started.done).toEqual(['sign in again u1 p1']);
-    expect(started.recorded).toEqual([]);
+    expect(started.recorded).toEqual([['dep-p', { status: 'running' }]]);
     const waiting = following({ waiting: 'a release of acme is running' });
     await waiting.follows.changed('dep-p');
-    expect(waiting.recorded).toEqual([['dep-p', { status: 'waiting', why: 'a release of acme is running' }]]);
+    expect(waiting.recorded).toEqual([['dep-p', { status: 'running' }], ['dep-p', { status: 'waiting', why: 'a release of acme is running' }]]);
+  });
+
+  it('shows a project\'s Odoo being set up before its run starts, so a run that ends at once is never shown as still setting up', async () => {
+    const recorded: string[] = [];
+    const follows = new SignInFollowing();
+    follows.followWith({
+      deployments: { getDeployments: async () => [project] },
+      signIn: { recordApplied: async (_id, state) => { recorded.push(state.status); } },
+      releases: { signInAgain: async () => { recorded.push('the run applied it'); return { started: true }; } },
+      configs: { syncConfig: async () => undefined },
+    });
+    await follows.changed('dep-p');
+    expect(recorded).toEqual(['running', 'the run applied it']);
+  });
+
+  it('shows on a project\'s Odoo why its sign-in could not be started, and says so to whoever asked', async () => {
+    const refused = following(new Error('the project\'s cluster is gone, so sign-in cannot follow its address'));
+    await expect(refused.follows.changed('dep-p')).rejects.toThrow('the project\'s cluster is gone, so sign-in cannot follow its address');
+    expect(refused.recorded).toEqual([
+      ['dep-p', { status: 'running' }],
+      ['dep-p', { status: 'failed', error: 'the project\'s cluster is gone, so sign-in cannot follow its address' }],
+    ]);
   });
 
   it('does nothing for an app that is gone', async () => {

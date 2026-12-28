@@ -226,7 +226,6 @@ export {
   RUN_ABOUT_MEMO, RUN_AGENT_MEMO, RUN_CONVERSATION_MEMO, RUN_ID_MEMO, adoptionWorkflowId, groveRunId, groveRunWorkflowId, runStamp, treeOfGroveRun, workflowOfRun,
 } from '../../platform/lib/workflow-ids.js';
 
-
 export const DEFAULT_STREAM_TASK_QUEUE = QUEUES.stream;
 export const GROVE_CHANGED_PATCH = 'grove-changed';
 
@@ -269,7 +268,6 @@ export interface RunContinuation {
   segment: number;
 }
 
-/** The grove run: the tree-level loop that alternates work and judge passes until the tree is quiet. */
 export interface AdoptPlanArgs {
   ownerId: string;
   proposalId: string;
@@ -284,7 +282,6 @@ export interface AdoptPlanResult {
   growing?: { started: true } | { started: false; reason: string } | undefined;
 }
 
-/** The agent that runs each stage of a tree, resolved: what its type names, and the default where it names none. */
 export interface GroveRunResult {
   treeId: string;
   outcome: 'quiet' | 'stopped';

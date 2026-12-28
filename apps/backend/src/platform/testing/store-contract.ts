@@ -107,6 +107,58 @@ export function platformStoreContract(make: () => Promise<PlatformStore>): void 
       expect(await got(store, 'b1')).toMatchObject({ person: { sub: 'ann' } });
       expect(await got(store, 'r2')).toMatchObject({ person: { sub: 'bob' } });
     });
+
+    it('ends only the sessions of a person that began by a moment, counting one that does not say when it began as begun before it', async () => {
+      const store = await make();
+      const begun = (sub: string, begunAt: number) => ({ ...held(sub, 'root-1'), person: { ...held(sub, 'root-1').person, begunAt } });
+      await put(store, 'older', begun('ann', 1_000));
+      await put(store, 'then', begun('ann', 2_000));
+      await put(store, 'since', begun('ann', 2_001));
+      await put(store, 'unsaid', held('ann', 'root-1'));
+      await put(store, 'bobs', begun('bob', 1_000));
+      expect((await store.endBrowserSessions({ sub: 'ann', begunBy: 2_000 })).sort()).toEqual(['older', 'then', 'unsaid']);
+      expect(await got(store, 'since')).toMatchObject({ person: { sub: 'ann' } });
+      expect(await got(store, 'bobs')).toMatchObject({ person: { sub: 'bob' } });
+    });
+
+    it('lets one holder at a time renew a session, only from the refresh token the session holds', async () => {
+      const store = await make();
+      await put(store, 'b1', held('ann', 'root-1'));
+      expect(await store.claimSessionRenewal('b1', 'spent-elsewhere', 'here')).toBe(false);
+      expect(await store.claimSessionRenewal('b1', 'r', 'here')).toBe(true);
+      expect(await store.claimSessionRenewal('b1', 'r', 'there')).toBe(false);
+      expect(await store.claimSessionRenewal('never-made', 'r', 'there')).toBe(false);
+      expect(await store.renewingOf('b1')).toMatchObject({ person: { sub: 'ann', tokens: { refresh: 'r' } }, renewing: 'here' });
+      expect(await store.renewingOf('never-made')).toBeUndefined();
+      await put(store, 'b1', { ...held('ann', 'root-1'), signedInFrom: { device: 'Firefox on Linux', at: 3 } });
+      expect(await store.renewingOf('b1')).toMatchObject({ renewing: 'here' });
+      expect(await got(store, 'b1')).not.toHaveProperty('renewing');
+    });
+
+    it('keeps what the holder renewed and frees the session, and takes nothing from a holder that does not hold it', async () => {
+      const store = await make();
+      await put(store, 'b1', held('ann', 'root-1'));
+      await store.claimSessionRenewal('b1', 'r', 'here');
+      const renewed = { ...held('ann', 'root-1').person, claims: [{ role: 'person' }, { role: 'collaborator', project: 'p2' }], tokens: { access: 'a2', refresh: 'r2', id: 'i2' } };
+      await store.finishSessionRenewal('b1', 'there', { kept: false, person: { ...renewed, tokens: { access: 'x', refresh: 'x', id: 'x' } } as never });
+      expect(await store.renewingOf('b1')).toMatchObject({ person: { tokens: { refresh: 'r' } }, renewing: 'here' });
+      await store.finishSessionRenewal('b1', 'here', { kept: false, person: renewed as never });
+      expect(await store.renewingOf('b1')).toEqual({ person: renewed });
+      expect(await got(store, 'b1')).toMatchObject({ person: { tokens: { refresh: 'r2' } }, cookie: { path: '/' } });
+      expect(await store.claimSessionRenewal('b1', 'r2', 'there')).toBe(true);
+    });
+
+    it('frees a session root could not renew, keeping its person, and ends one root refused', async () => {
+      const store = await make();
+      await put(store, 'b1', held('ann', 'root-1'));
+      await put(store, 'b2', held('ann', 'root-2'));
+      await store.claimSessionRenewal('b1', 'r', 'here');
+      await store.claimSessionRenewal('b2', 'r', 'here');
+      await store.finishSessionRenewal('b1', 'here', { kept: true });
+      await store.finishSessionRenewal('b2', 'here', 'ended');
+      expect(await store.renewingOf('b1')).toEqual({ person: held('ann', 'root-1').person });
+      expect(await got(store, 'b2')).toBeUndefined();
+    });
   });
 
   describe('failed sign-in attempts', () => {

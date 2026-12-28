@@ -219,13 +219,14 @@ export async function mountCheckApi(): Promise<CheckApi> {
   app.use('/api/engine', engineRouter({
     runs,
     conversations: () => db.engine.getConversations(),
+    projects: () => db.projects.getProjects(),
     registry,
     approvals: new ApprovalService({ store: db.engine, runs }),
     tasks,
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
     endings: { list: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds) },
   }));
-  app.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) } }));
+  app.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }));
   app.use('/api/conversations', conversationsRouter({
     db,
     ownedConversations: async (userId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === userId),
@@ -239,7 +240,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
   app.use('/api/artifacts', artifactsRouter({ artifacts: ports.artifacts }));
   app.use('/api/checks', checksRouter({ scripted: ports.scripted }));
   app.use('/api/actions', actionsRouter({ actions: ports.actions }));
-  app.use('/api/plans', plansRouter({ plans }));
+  app.use('/api/plans', plansRouter({ plans, grove: db.projects }));
   app.use('/api/leaves', leavesRouter({ db: db.projects, runs: ports.groveRuns, deletion: ports.groveDeletion }));
   app.use('/api/branches', branchesRouter({ db: db.projects, deletion: ports.groveDeletion, order: ports.groveOrder }));
   app.use('/api/items', itemChatsRouter({ items: itemChats }));

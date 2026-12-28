@@ -1,5 +1,88 @@
 [
   {
+    "name": "change-project-roles",
+    "title": "A project's owner changes what its roles may do",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#saveProjectRoles"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Roles shows them saved, or says why not, naming who holds a role being removed",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#getProjectRoles"
+        ]
+      },
+      {
+        "title": "Whoever it moves sees it on the page they have open; a run of someone it narrowed is refused its next call on the project",
+        "entries": [
+          "apps/frontend/src/features/platform/api.ts#getMe",
+          "apps/backend/src/engine/services/RunGrantService.ts#RunGrantService.check"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "give-project-role",
+    "title": "A project's owner gives someone on it a role",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#setPersonRole"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "People show the role they hold, or why it was not given",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listProjectPeople"
+        ]
+      },
+      {
+        "title": "Widened, the page they have open may do more; narrowed, their session on the Koala ends and their runs on the project are revoked",
+        "entries": [
+          "apps/frontend/src/features/platform/api.ts#getMe",
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "work-board",
+    "title": "Someone whose role holds work works a project's board",
+    "entries": [
+      "apps/frontend/src/features/projects/api/grove.ts#runTree",
+      "apps/frontend/src/features/projects/api/grove.ts#stopTreeRun",
+      "apps/frontend/src/features/projects/api/grove.ts#retryLeaf",
+      "apps/frontend/src/features/projects/api/grove.ts#cancelLeaf",
+      "apps/frontend/src/features/projects/api/grove.ts#settleLeaf",
+      "apps/frontend/src/features/projects/api/grove.ts#orderStories",
+      "apps/frontend/src/features/projects/api/grove.ts#orderFeatures"
+    ],
+    "concepts": [
+      "store",
+      "work"
+    ],
+    "endings": [
+      {
+        "title": "The strip says whether the tree is worked, and on what",
+        "entries": [
+          "apps/frontend/src/features/projects/api/grove.ts#getTreeRun"
+        ]
+      },
+      {
+        "title": "The board shows each story where it now stands, in its new order",
+        "entries": [
+          "apps/frontend/src/features/projects/api/grove.ts#listLeaves"
+        ]
+      }
+    ]
+  },
+  {
     "name": "add-machine",
     "title": "Add a machine at root",
     "entries": [
@@ -504,6 +587,7 @@
     "concepts": [
       "work",
       "calls-out",
+      "cluster-command",
       "config",
       "store",
       "dependencies"
@@ -513,6 +597,12 @@
         "title": "Apps shows the app's address, or why it was refused",
         "entries": [
           "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+        ]
+      },
+      {
+        "title": "The app answers at that address and is told it, so its own links and sign-in return there",
+        "entries": [
+          "apps/backend/src/infrastructure/services/AppExposureService.ts#AppExposureService.syncExposedApps"
         ]
       }
     ]
@@ -591,7 +681,7 @@
         ]
       },
       {
-        "title": "The person lands in the app as its admin with no second login: root answers the app's own client",
+        "title": "The owner, everyone on the app's project and everyone it is shared with on its own lands in the app as themselves with their role on it and no second login, and anyone it is not shared with is refused: root answers the app's own client",
         "entries": [
           "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.ensure"
         ]
@@ -712,9 +802,117 @@
         ]
       },
       {
+        "title": "Their open session in each of the project's apps ends at once, and the account Koala made for them there is disabled with its data kept",
+        "entries": [
+          "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.revoked"
+        ]
+      },
+      {
         "title": "The People list no longer lists them or the invite",
         "entries": [
           "apps/frontend/src/features/projects/api/people.ts#listProjectPeople"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "remove-from-koala",
+    "title": "The owner removes someone from everything their Koala shares with them",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#removeFromKoala"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Their sessions on the owner's Koala end at once, and the Koala forgets them",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
+        ]
+      },
+      {
+        "title": "The Koala's People no longer list them, or say why they could not be removed",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"
+        ]
+      },
+      {
+        "title": "Their launcher at root no longer lists what they were removed from",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#listProjectsOn"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "share-app",
+    "title": "The owner shares an app with someone on its own, changes their role on it, or takes it away",
+    "entries": [
+      "apps/frontend/src/features/projects/api/people.ts#shareApp",
+      "apps/frontend/src/features/projects/api/people.ts#setAppRole",
+      "apps/frontend/src/features/projects/api/people.ts#removeFromApp",
+      "apps/frontend/src/features/projects/api/people.ts#withdrawAppInvite"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "People, and the app's own People, list them on the app with their role, the invite waiting, or say why root refused",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"
+        ]
+      },
+      {
+        "title": "The invite names the app, and joining it opens the app at its address",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#getInvitation"
+        ]
+      },
+      {
+        "title": "Taken away, their sign-in to the app ends and the app refuses them at their next request",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel"
+        ]
+      },
+      {
+        "title": "Lowered or taken away, their open session inside the app ends at once, by the command the app's description names",
+        "entries": [
+          "apps/backend/src/instances/services/AppSignIn.ts#AppSignIn.revoked"
+        ]
+      },
+      {
+        "title": "An app that has not taken root's logout of them shows under Needs attention, with since when and why, until it does",
+        "entries": [
+          "apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "leave-share",
+    "title": "Someone leaves a project or an app shared with them, from their launcher at root",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#leaveShare"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Their launcher no longer lists it, or says why it could not be left",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#listProjectsOn"
+        ]
+      },
+      {
+        "title": "Their sessions on the owner's Koala end, or their sign-in to the app ends, and the owner's People no longer list them on it",
+        "entries": [
+          "apps/backend/src/instances/services/RootSignIn.ts#RootSignIn.backchannel",
+          "apps/frontend/src/features/projects/api/people.ts#listKoalaPeople"
         ]
       }
     ]

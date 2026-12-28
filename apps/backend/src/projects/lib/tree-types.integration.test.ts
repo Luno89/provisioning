@@ -101,7 +101,6 @@ describe('resolving a type for a tree', () => {
 });
 
 describe('the types a person chooses from', () => {
-  // A shipped type has no owner, which TreeTypeSpec cannot say — the seeds are Omit<..., 'ownerId'>.
   const shipped = { id: 'freeform', label: 'Freeform project', summary: "Doesn't fit the other types." } as TreeTypeSpec;
   const mine = { ...shipped, ownerId: 'u1', label: 'Mine', agent: 'grove-careful' };
   const theirs = { ...shipped, ownerId: 'u2', label: 'Theirs', agent: 'their-grove' };
@@ -199,7 +198,6 @@ describe('seeding the shipped types', () => {
     const db = await testDatabase();
     await seedTreeTypes(db.projects);
 
-    // An install from before the type named its grove agent.
     const { agent: _agent, ...stale } = paper();
     await db.projects.saveTreeType(stale as TreeTypeSpec);
     expect(await shippedPaper(db)).not.toHaveProperty('agent');

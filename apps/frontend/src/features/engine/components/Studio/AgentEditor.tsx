@@ -9,6 +9,8 @@ import HandOffGrants from './HandOffGrants'
 import { ModelSelector } from '../../../models'
 import AutoModeSwitch from '../AutoModeSwitch'
 import { useAgentAutoMode } from '../../hooks/useAutoMode'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const field = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-200 outline-none focus:border-[var(--leaf-stem)]'
 
@@ -31,6 +33,9 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
   const grantable = useGrantableTools()
   const languages = grantable.data?.languages ?? []
   const procedures = useProcedureList()
+  const grantableUnread = unreadOf({ 'grantable tools': grantable })
+  const catalogueUnread = unreadOf({ 'MCP servers': catalogue })
+  const proceduresUnread = unreadOf({ procedures })
   const [saved, setSaved] = useState(false)
   const autoMode = useAgentAutoMode(agent.slug)
   const exists = agents.some((candidate) => candidate.slug === agent.slug)
@@ -89,14 +94,24 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
           <span className={label}>Name</span>
           <input className={field} value={draft.name} onChange={(event) => set('name', event.target.value)} />
         </label>}
-        {show('procedure') && <label className="space-y-1">
-          <span className={label}>Procedure it runs</span>
-          <select className={field} value={draft.procedure} onChange={(event) => runs(event.target.value)}>
-            {(procedures.data?.procedures ?? []).map((procedure) => (
-              <option key={procedure.id} value={procedure.id}>{procedure.id}</option>
-            ))}
-          </select>
-        </label>}
+        {show('procedure') && (nothingRead(proceduresUnread) ? (
+          <div className="space-y-1">
+            <span className={label}>Procedure it runs</span>
+            <ReadFailed unread={proceduresUnread} />
+          </div>
+        ) : (
+          <div className="space-y-1">
+            {proceduresUnread && <ReadFailed unread={proceduresUnread} />}
+            <label className="space-y-1">
+              <span className={label}>Procedure it runs</span>
+              <select className={field} value={draft.procedure} onChange={(event) => runs(event.target.value)}>
+                {(procedures.data?.procedures ?? []).map((procedure) => (
+                  <option key={procedure.id} value={procedure.id}>{procedure.id}</option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ))}
       </div>}
 
       {show('settings') && <label className="block space-y-1">
@@ -136,9 +151,12 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
             />
           </label>
         </div>
-        <p className="text-[11px] text-slate-500">
-          A workspace can ask for {languages.join(', ')}. The first one picks the image it starts from; the rest are installed into it, which is a build.
-        </p>
+        {grantableUnread && <ReadFailed unread={grantableUnread} />}
+        {!nothingRead(grantableUnread) && (
+          <p className="text-[11px] text-slate-500">
+            A workspace can ask for {languages.join(', ')}. The first one picks the image it starts from; the rest are installed into it, which is a build.
+          </p>
+        )}
       </div>}
 
       {show('procedure') && requires.length > 0 && (
@@ -174,6 +192,7 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
       {show('tools') && <div className="space-y-1">
         <span className={label}>Tools it is granted</span>
         {grantable.isPending && <p className="flex items-center gap-1 text-[11px] text-slate-500"><Loader2 size={11} className="animate-spin" /> Loading tools…</p>}
+        {grantableUnread && <ReadFailed unread={grantableUnread} />}
         {grantable.data && (
           <ToolGrants
             granted={draft.tools}
@@ -189,7 +208,8 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
 
       {show('workspace') && <div className="space-y-1">
         <span className={label}>Hosts it may reach from its workspace</span>
-        {egress.grants.length === 0 && <p className="text-[11px] text-slate-500">Only the package registries. It can ask for more with request_egress.</p>}
+        {egress.unread && <ReadFailed unread={egress.unread} />}
+        {!nothingRead(egress.unread) && egress.grants.length === 0 &&<p className="text-[11px] text-slate-500">Only the package registries. It can ask for more with request_egress.</p>}
         <ul className="flex flex-col gap-1 text-[11px] text-slate-300">
           {egress.grants.map((grant) => (
             <li key={grant.id} className="flex items-center gap-2">
@@ -203,7 +223,8 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
 
       {show('tools') && <div className="space-y-1">
         <span className={label}>MCP servers it holds</span>
-        {(catalogue.data?.servers ?? []).length === 0 && <p className="text-[11px] text-slate-500">There are no MCP servers in your catalogue yet. Add one under Studio → MCP Servers.</p>}
+        {catalogueUnread && <ReadFailed unread={catalogueUnread} />}
+        {!nothingRead(catalogueUnread) && (catalogue.data?.servers ?? []).length === 0 &&<p className="text-[11px] text-slate-500">There are no MCP servers in your catalogue yet. Add one under Studio → MCP Servers.</p>}
         <div className="flex flex-wrap gap-3 text-[11px] text-slate-300">
           {(catalogue.data?.servers ?? []).map((server) => (
             <label key={server.id} className="flex items-center gap-1.5">

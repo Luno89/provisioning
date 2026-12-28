@@ -7,6 +7,7 @@ import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/ht
 import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { CredentialService } from '../../infrastructure/index.js';
 import type { MachineService } from '../../machines/index.js';
+import type { LocalSearchAnswer } from '../lib/local-run.js';
 import { modelsRouter, type ModelsRouterDeps } from '../routes/models.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
 import { reportHuggingFaceTo } from '../../infrastructure/lib/huggingface.js';
@@ -14,7 +15,7 @@ import { MINICPM5_2B, QWEN3_8_27B_IQR_V4, QWEN_IMAGE_2_1, radianceModelsServing 
 
 const hf = interceptHttp();
 
-type Machines = Pick<MachineService, 'choiceProblem'>;
+type Machines = Pick<MachineService, 'choiceProblem' | 'listDownloadedModels'>;
 
 let db: Database;
 let listed: Array<{ id: string; name: string; chatProblem?: string }>;
@@ -219,6 +220,75 @@ export function modelsRoutesBehaviour(make: () => Promise<Database>): void {
         { id: 'turboderp/big', downloads: 9, likes: 0, tags: [] },
         { id: 'turboderp/small', downloads: 1, likes: 0, tags: [] },
       ]);
+    });
+
+    it('searches one local run: the formats an NVIDIA machine can run, each named with its engine', async () => {
+      hf.use(
+        http.get('https://huggingface.co/api/models', () => HttpResponse.json([{ id: 'org/a', downloads: 5, likes: 1, tags: [] }])),
+        http.get('https://huggingface.co/api/collections/turboderp/exl3-models', () => HttpResponse.json({ items: [
+          { repoType: 'model', id: 'turboderp/small', downloads: 1 },
+          { repoType: 'model', id: 'org/a', downloads: 9 },
+        ] })),
+      );
+      machines.listDownloadedModels.mockResolvedValue({ ok: true, value: { totalBytes: 0, models: [] } });
+      expect((await call('/local-search?vendor=nvidia&machineId=desk')).data).toEqual({
+        candidates: [
+          { repo: 'org/a', engine: 'tabbyapi', format: 'exl3', downloads: 9 },
+          { repo: 'turboderp/small', engine: 'tabbyapi', format: 'exl3', downloads: 1 },
+        ],
+        unnamed: [],
+        unsearched: [],
+      });
+      expect(await call('/local-search?vendor=intel&machineId=desk')).toMatchObject({ status: 400, data: { error: 'vendor must be nvidia or amd' } });
+      expect(await call('/local-search?vendor=nvidia')).toMatchObject({ status: 400, data: { error: 'machineId is required' } });
+    });
+
+    it('says why what the machine keeps could not be read, never that it keeps nothing, and still searches the catalogue', async () => {
+      hf.use(
+        http.get('https://huggingface.co/api/models', () => HttpResponse.json([{ id: 'org/a', downloads: 5, likes: 1, tags: [] }])),
+        http.get('https://huggingface.co/api/collections/turboderp/exl3-models', () => HttpResponse.json({ items: [] })),
+      );
+      const candidates = [{ repo: 'org/a', engine: 'vllm', format: 'safetensors', downloads: 5, likes: 1 }];
+      machines.listDownloadedModels.mockResolvedValue({ ok: false, status: 409, error: 'Desk is not connected, so its downloaded models cannot be read' });
+      expect(await call('/local-search?vendor=nvidia&machineId=desk')).toMatchObject({ status: 200, data: { candidates, machineUnread: 'Desk is not connected, so its downloaded models cannot be read' } });
+      expect(await call('/local-search?vendor=nvidia&machineId=desk', 'GET', undefined, { machines: undefined })).toMatchObject({ status: 200, data: { candidates, machineUnread: 'this server cannot reach people\'s machines' } });
+    });
+
+    it('says which engine\'s models could not be searched when only one search failed, and lists the other\'s', async () => {
+      machines.listDownloadedModels.mockResolvedValue({ ok: true, value: { totalBytes: 0, models: [] } });
+      hf.use(
+        http.get('https://huggingface.co/api/models', () => HttpResponse.json([{ id: 'org/a', downloads: 5, likes: 1, tags: [] }])),
+        http.get('https://huggingface.co/api/collections/turboderp/exl3-models', () => new HttpResponse(null, { status: 404 })),
+      );
+      const { data } = await call('/local-search?vendor=nvidia&machineId=desk') as { data: LocalSearchAnswer };
+      expect(data.candidates.map((found) => found.repo)).toEqual(['org/a']);
+      expect(data.unsearched.map((search) => search.engine)).toEqual(['tabbyapi']);
+      expect(data.unsearched[0]?.problem).not.toBe('');
+    });
+
+    it('lists what the machine keeps when Hugging Face is not answering, each under its own repository, and says the catalogue is not', async () => {
+      machines.listDownloadedModels.mockResolvedValue({ ok: true, value: { totalBytes: 41, models: [
+        { cache: 'vllm-model-cache', folder: 'qwen-qwen3-8b', sizeBytes: 16, complete: true, source: { repo: 'Qwen/Qwen3-8B' }, usedBy: [] },
+        { cache: 'vllm-model-cache', folder: 'llama-llama3-8b', sizeBytes: 17, complete: false, usedBy: [] },
+        { cache: 'vllm-model-cache', folder: 'from-before', sizeBytes: 3, complete: true, usedBy: [] },
+        { cache: 'tabbyapi-model-cache', folder: 'turboderp-qwen-exl3-6-0bpw', sizeBytes: 8, complete: true, source: { repo: 'turboderp/qwen-exl3', revision: '6.0bpw' }, usedBy: [] },
+      ] } });
+      hf.use(
+        http.get('https://huggingface.co/api/models', () => new HttpResponse(null, { status: 429, headers: { 'retry-after': '30' } })),
+        http.get('https://huggingface.co/api/collections/turboderp/exl3-models', () => new HttpResponse(null, { status: 503 })),
+      );
+      const answer = await call('/local-search?vendor=nvidia&machineId=desk');
+      expect(answer.status).toBe(200);
+      const found = answer.data as LocalSearchAnswer;
+      expect(found.unsearched.map((search) => search.engine)).toEqual(['tabbyapi', 'vllm']);
+      for (const { problem } of found.unsearched) expect(problem).toMatch(/^Hugging Face isn't answering since \d\d:\d\d UTC: /);
+      expect(found.candidates).toEqual([
+        { repo: 'Qwen/Qwen3-8B', engine: 'vllm', format: 'safetensors', sizeBytes: 16, onMachine: true },
+        { repo: 'turboderp/qwen-exl3', revision: '6.0bpw', engine: 'tabbyapi', format: 'exl3', sizeBytes: 8, onMachine: true },
+      ]);
+      expect(found.unnamed).toEqual([{ folder: 'from-before', engine: 'vllm', sizeBytes: 3 }]);
+      expect(found).not.toHaveProperty('machineUnread');
+      expect(machines.listDownloadedModels).toHaveBeenCalledWith(expect.anything(), 'desk');
     });
 
     it('answers a search that Hugging Face failed for now with its state, since when and why', async () => {

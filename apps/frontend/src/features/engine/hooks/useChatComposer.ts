@@ -9,11 +9,12 @@ import { postChannelMessage, channelAsksKoala, goesToKoala, rememberChannelAsks,
 import { canOn } from '../../platform';
 import { sentAttachment } from '../../files';
 import { errorMessage } from '../../../api/client.js';
+import { firstUnread, unreadOf } from '../../../shared/lib/unread.js';
 import { useConversationAutoMode } from './useAutoMode.js';
 import { useChatAttachments } from './useChatAttachments.js';
 import type { useConversationTurn } from './useConversationTurn.js';
 import type { ChatMessageRecord } from '../components/Chat/chat-stream.js';
-import { composerModelLabel, packOption, sendKind } from '../lib/chat-composer';
+import { chatProjectOf, composerModelLabel, packOption, sendKind } from '../lib/chat-composer';
 
 export interface ChatComposerState {
   conv: ReturnType<typeof useConversationTurn>;
@@ -33,30 +34,35 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
   const chatProject = chatProjectId ? projects.data?.find((project) => project.id === chatProjectId) : undefined;
   const asks = writes || canOn(chatProject, 'ask');
   const posts = writes || (channel ? canOn(chatProject, 'message') : asks);
-  const attachments = useChatAttachments(chatProjectId ? { id: chatProjectId, name: chatProject?.name ?? '' } : undefined, conv.ensureConversation);
+  const attachments = useChatAttachments(chatProjectId ? chatProjectOf(chatProjectId, chatProject, { pending: projects.isPending, failed: projects.isError ? errorMessage(projects.error) : undefined }) : undefined, conv.ensureConversation);
 
-  const { data: agents = [] } = useQuery<Agent[]>({
+  const agentsRead = useQuery<Agent[]>({
     queryKey: agentKeys.all,
     queryFn: listAgents,
     enabled: writes,
   });
-  const { data: defaultSetting } = useDefaultModel(writes);
-  const accountDefaultId = defaultSetting?.defaultModelId ?? null;
-  const { data: models = [] } = useQuery<ModelProvider[]>({
+  const agents = agentsRead.data ?? [];
+  const defaultRead = useDefaultModel(writes);
+  const accountDefaultId = defaultRead.data?.defaultModelId ?? null;
+  const modelsRead = useQuery<ModelProvider[]>({
     queryKey: providerKeys.list(),
     queryFn: listModels,
     staleTime: 5 * 60_000,
     enabled: writes,
   });
+  const models = modelsRead.data ?? [];
 
-  const { data: runsOn } = useQuery<ChatModel>({
+  const runsOnRead = useQuery<ChatModel>({
     queryKey: chatModelKeys.of(conv.selectedAgentSlug, conv.pinnedModelId, accountDefaultId),
     queryFn: () => chatModelOf(conv.selectedAgentSlug, conv.pinnedModelId),
     enabled: writes,
   });
+  const runsOn = runsOnRead.data;
   const runsOnId = runsOn && 'modelId' in runsOn ? runsOn.modelId : undefined;
   const cannotRun = runsOn && 'problem' in runsOn ? runsOn.problem : undefined;
-  const machineLabel = useMachineChoiceLabel(runsOnId);
+  const runsOnMachine = useMachineChoiceLabel(runsOnId);
+  const machineLabel = runsOnMachine.label;
+  const unread = firstUnread(unreadOf({ agents: agentsRead, models: modelsRead, 'default model': defaultRead, 'chat model': runsOnRead }), runsOnMachine.unread);
   const selectedAgent = agents.find((a) => a.slug === conv.selectedAgentSlug);
   const activePack = packOption(selectedAgent);
   const effectiveModel = models.find((m) => m.id === runsOnId);
@@ -85,6 +91,7 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
       attachments: ready.length,
       streaming,
       uploading: attachments.uploading,
+      held: attachments.held !== undefined,
       channel,
       conversationId: conv.selectedConvId,
       toKoala: goesToKoala(text, askingKoala),
@@ -131,5 +138,6 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
     handleSend,
     autoMode,
     switchAutoMode,
+    unread,
   };
 }

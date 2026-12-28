@@ -27,7 +27,7 @@ const STATUS_TONE: Record<TaskStatus, string> = {
 export function StoryTasks({ tasks }: { tasks: readonly EngineTask[] }) {
   const qc = useQueryClient()
   const source = useWorkSource()
-  const decides = source.can('change-work')
+  const decides = source.can('decide-tasks')
   const settled = () => { void qc.invalidateQueries({ queryKey: keyedBy(source, engineKeys.tasks()) }) }
   const accept = useMutation({ mutationFn: source.acceptTask, onSettled: settled })
   const drop = useMutation({ mutationFn: source.dropTask, onSettled: settled })

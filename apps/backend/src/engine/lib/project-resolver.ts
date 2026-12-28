@@ -1,7 +1,9 @@
+import { projectResource } from '../../platform/lib/permissions.js';
+import type { ProjectRole } from '../../platform/index.js';
 import type { ProjectResolution } from './tool-access.js';
 
 export interface ProjectWorld {
-  projects: () => Promise<readonly { id: string; ownerId?: string | undefined; name: string; giteaRepo?: string | undefined }[]>;
+  projects: () => Promise<readonly { id: string; ownerId?: string | undefined; name: string; giteaRepo?: string | undefined; roles: readonly ProjectRole[] }[]>;
   trees: () => Promise<readonly { id: string; ownerId?: string | undefined; projectIds?: string[] | undefined }[]>;
   branches: () => Promise<readonly { id: string; ownerId?: string | undefined; treeId: string }[]>;
   leaves: () => Promise<readonly { id: string; ownerId?: string | undefined; branchId: string }[]>;
@@ -22,7 +24,7 @@ export function projectResolver(world: ProjectWorld): ProjectResolver {
       const projects = owned(await world.projects());
       const found = (id: string | undefined): ProjectResolution | undefined => {
         const project = id ? projects.find((entry) => entry.id === id) : undefined;
-        return project ? { project: { id: project.id, ownerId } } : undefined;
+        return project ? { project: projectResource({ ...project, ownerId }) } : undefined;
       };
       const trees = async () => owned(await world.trees());
       const projectOfTree = async (treeId: string | undefined) => (await trees()).find((tree) => tree.id === treeId)?.projectIds?.[0];

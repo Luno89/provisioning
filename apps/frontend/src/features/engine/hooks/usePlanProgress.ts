@@ -5,10 +5,11 @@ import { groveKeys } from '../../projects'
 import { planKeys } from '../../projects'
 import { keyedBy, useWorkSource } from '../../projects'
 import { followedStories, planProgress, plansTree, type PlanProgress } from '../components/Chat/plan-progress'
+import { unreadOf, type Unread } from '../../../shared/lib/unread'
 
 const FOLLOW_MS = 5_000
 
-export function usePlanProgress(proposal: PlanProposal): { progress: PlanProgress | undefined; error: unknown } {
+export function usePlanProgress(proposal: PlanProposal): { progress: PlanProgress | undefined; unread: Unread | undefined } {
   const source = useWorkSource()
   const settled = useRef(false)
   const follow = { refetchInterval: () => (settled.current ? false as const : FOLLOW_MS), refetchIntervalInBackground: true }
@@ -27,5 +28,5 @@ export function usePlanProgress(proposal: PlanProposal): { progress: PlanProgres
   )
   useEffect(() => { settled.current = progress?.done === true }, [progress])
 
-  return { progress, error: leaves.error ?? run.error ?? plans.error }
+  return { progress, unread: unreadOf({ stories: leaves, features: branches, 'tree run': run, plans }) }
 }

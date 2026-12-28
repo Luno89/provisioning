@@ -25,6 +25,15 @@ export function k3sPlaceOf(place: Readonly<Record<string, string>>): K3sPlace {
 
 export const K3S_FOLDER_LABEL = 'koala.k3s-folder';
 
+const GIB = 1024 ** 3;
+
+export const K3S_IN_RAM: ReadonlyArray<{ path: string; bytes: number }> = [
+  { path: '/var/lib/rancher/k3s', bytes: 12 * GIB },
+  { path: '/var/lib/kubelet', bytes: 12 * GIB },
+  { path: '/var/lib/cni', bytes: GIB / 16 },
+  { path: '/var/log', bytes: GIB },
+];
+
 const LOG_LINES = 20;
 const LAST_SAID = 3;
 
@@ -75,6 +84,19 @@ export const k3sKubectl = (place: K3sPlace, commands: CommandRunner): Kubectl =>
   };
 };
 
+export interface K3sRoom { path: string; bytes: number; used: number }
+
+export async function k3sRoomInRam(place: K3sPlace, commands: CommandRunner): Promise<K3sRoom[]> {
+  const said = (await docker(commands, ['exec', place.name, 'df', '-P', '-k', ...K3S_IN_RAM.map(({ path }) => path)])).stdout;
+  const rows = new Map(said.split('\n').slice(1).map((line) => line.trim().split(/\s+/)).flatMap(([, blocks, used, , , at]) =>
+    (at && blocks && used ? [[at, { bytes: Number(blocks) * 1024, used: Number(used) * 1024 }] as const] : [])));
+  return K3S_IN_RAM.map(({ path }) => {
+    const row = rows.get(path);
+    if (!row) throw new Error(`df in k3s's container ${place.name} says nothing of ${path}: ${said.trim()}`);
+    return { path, ...row };
+  });
+}
+
 async function stateOf(place: K3sPlace, commands: CommandRunner): Promise<{ state: string; code: string; pid: string } | undefined> {
   const found = await docker(commands, ['inspect', '-f', '{{.State.Status}} {{.State.ExitCode}} {{.State.Pid}}', place.name], { accept: [0, 1] });
   if (found.code !== 0) return undefined;
@@ -104,6 +126,7 @@ const composedK3s = (place: K3sPlace, registries: string) => ({
       labels: { [K3S_FOLDER_LABEL]: place.folder, ...throwawayLabels() },
       ports: [`127.0.0.1:${place.port}:6443`],
       volumes: [`${registries}:/etc/rancher/k3s/registries.yaml:ro`],
+      tmpfs: K3S_IN_RAM.map(({ path, bytes }) => `${path}:rw,exec,suid,dev,size=${bytes}`),
       entrypoint: ['/bin/sh', '-c', SERVER],
     },
   },

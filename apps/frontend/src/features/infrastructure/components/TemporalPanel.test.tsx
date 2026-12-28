@@ -4,6 +4,7 @@ import { useShellStore } from '../../platform/stores/shell';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import TemporalPanel from './TemporalPanel';
 import * as temporalApi from '../api/temporal';
+import { saysItCouldNotRead } from '../../../test/read-failed';
 
 vi.mock('../api/temporal', async (importOriginal) => ({
   ...(await importOriginal<typeof temporalApi>()),
@@ -45,12 +46,28 @@ describe('TemporalPanel', () => {
     expect(screen.getByText(/cluster-provision-dev-456/)).toBeDefined();
   });
 
-  it('says the workflows could not be read rather than that there are none', async () => {
+  it('says the workflows could not be read rather than that there are none, and lists them once Try again reads them', async () => {
     vi.mocked(temporalApi.listWorkflows).mockRejectedValueOnce(new Error('Temporal is not reachable'));
     renderPanel([]);
-    await waitFor(() => expect(screen.getByText('The workflows could not be read')).toBeDefined());
-    expect(screen.getByText('Temporal is not reachable')).toBeDefined();
+    expect(await screen.findByRole('alert')).toBeDefined();
     expect(screen.queryByText('No workflow executions found')).toBeNull();
+    await saysItCouldNotRead('workflows', 'Temporal is not reachable', () => screen.findByText('No workflow executions found'));
+  });
+
+  it('says it could not read whether Temporal is connected rather than that it is not, and says so once Try again reads it', async () => {
+    vi.mocked(temporalApi.getTemporalStatus).mockRejectedValueOnce(new Error('Request failed with status code 502'));
+    renderPanel([]);
+    expect(await screen.findByRole('alert')).toBeDefined();
+    expect(screen.queryByText('Disconnected')).toBeNull();
+    await saysItCouldNotRead('Temporal connection', 'Request failed with status code 502', () => screen.findByText('Connected'));
+  });
+
+  it('says it could not read how many workflows there are rather than showing dashes, and shows them once Try again reads them', async () => {
+    vi.mocked(temporalApi.getWorkflowCount).mockRejectedValueOnce(new Error('Request failed with status code 503'));
+    renderPanel([]);
+    expect(await screen.findByRole('alert')).toBeDefined();
+    expect(screen.queryByText('—')).toBeNull();
+    await saysItCouldNotRead('workflow counts', 'Request failed with status code 503', () => screen.findByText('2'));
   });
 
   it('says Temporal is not connected, and why', async () => {
@@ -78,12 +95,12 @@ describe('TemporalPanel', () => {
     expect(screen.getByRole('button', { name: 'Everything' })).toHaveAttribute('aria-pressed', 'true');
   });
 
-  it('keeps the workflows it last read and says why reading them again failed', async () => {
+  it('keeps the workflows it last read and says since when it could not refresh them, and why', async () => {
     const { client } = renderPanel([{ workflowId: 'w1', status: 'RUNNING', owner: 'a' }]);
     await screen.findByText('w1');
     vi.mocked(temporalApi.listWorkflows).mockRejectedValue(new Error('Temporal is not reachable'));
     await act(() => client.refetchQueries({ queryKey: temporalApi.temporalKeys.workflows(undefined) }));
-    expect(await screen.findByText('Temporal is not reachable')).toBeDefined();
+    expect(await screen.findByText(/^Koala has not been able to refresh its workflows since .+, so what is shown may be out of date: Temporal is not reachable$/)).toBeDefined();
     expect(screen.getByText('w1')).toBeDefined();
     expect(screen.queryByText('The workflows could not be read')).toBeNull();
   });
@@ -101,6 +118,15 @@ describe('TemporalPanel', () => {
       renderPanel([running(owner)], undefined, access);
       fireEvent.click(await screen.findByText('run-1'));
     };
+
+    it('says it could not read a workflow\'s details, with Try again, and shows them once it reads them', async () => {
+      vi.mocked(temporalApi.getWorkflow).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue(running('bo'));
+      renderPanel([running('bo')]);
+      fireEvent.click(await screen.findByText('run-1'));
+      expect(await screen.findByRole('alert')).toBeDefined();
+      expect(screen.queryByText('Could not load workflow details.')).toBeNull();
+      await saysItCouldNotRead('workflow details', 'Request failed with status code 502', () => screen.findByText('r1'));
+    });
 
     it('asks first, then cancels the viewer\'s own workflow', async () => {
       useShellStore.setState({ user: { id: 'bo', email: 'bo@example.com' } as never });

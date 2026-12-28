@@ -106,10 +106,21 @@ describe('My Machines', () => {
   it('asks how an agent that signs in signs in on the machine, says it runs only once chosen, and keeps the choice', async () => {
     vi.mocked(localAgentsApi.setMachineAgentSignIn).mockResolvedValue(machine() as never);
     const signIn = [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }];
-    renderPanel([machine({ agentsAt: '2026-10-15T12:00:00Z', agentSignIns: {}, agents: [{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn }] })]);
+    renderPanel([machine({ agentsAt: '2026-10-15T12:00:00Z', agentSignIns: {}, agents: [{ id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn, noSession: 'Authentication required' }] })]);
     expect(await screen.findByText('Choose how Antigravity signs in on My Laptop: it runs nothing until you do.')).toBeDefined();
     fireEvent.change(screen.getByLabelText('How Antigravity signs in'), { target: { value: 'oauth-personal' } });
     await waitFor(() => expect(localAgentsApi.setMachineAgentSignIn).toHaveBeenCalledWith('dev-1', 'antigravity', 'oauth-personal'));
+  });
+
+  it('asks for no choice when an agent works as it is signed in already, and still lets the person pick another way', async () => {
+    vi.mocked(localAgentsApi.setMachineAgentSignIn).mockResolvedValue(machine() as never);
+    const signIn = [{ id: 'api-key', name: 'API Key' }, { id: 'chat-gpt', name: 'ChatGPT' }];
+    renderPanel([machine({ agentsAt: '2026-10-15T12:00:00Z', agentSignIns: {}, agents: [{ id: 'codex', title: 'Codex', state: 'ready', source: 'found', signIn }] })]);
+    const picker = await screen.findByLabelText('How Codex signs in');
+    expect(picker).toHaveDisplayValue('as it is signed in already');
+    expect(screen.queryByText(/Choose how Codex signs in/)).toBeNull();
+    fireEvent.change(picker, { target: { value: 'chat-gpt' } });
+    await waitFor(() => expect(localAgentsApi.setMachineAgentSignIn).toHaveBeenCalledWith('dev-1', 'codex', 'chat-gpt'));
   });
 
   it('shows the way an agent was chosen to sign in, and nothing to choose for an agent that needs no sign-in', async () => {
@@ -290,6 +301,33 @@ describe('My Machines', () => {
     });
     handlers.get(MACHINE_MODELS_CHANGED)!({});
     expect(await screen.findByText('second-model')).toBeDefined();
+  });
+
+  it('says it could not read the machines rather than showing none, and shows them once Try again reads them', async () => {
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockRejectedValueOnce(new Error('Request failed with status code 500')).mockResolvedValue([machine()] as never);
+    vi.mocked(localAgentsApi.listMachineModels).mockResolvedValue({ models: [], totalBytes: 0 });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MyMachines /></QueryClientProvider>);
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toBe('Koala could not read its machines: Request failed with status code 500Try again');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('My Laptop')).toBeDefined();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says it could not read a machine\'s downloaded models, and lists them once Try again reads them', async () => {
+    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([machine()] as never);
+    vi.mocked(localAgentsApi.listMachineModels).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({
+      totalBytes: 512,
+      models: [{ cache: 'tabbyapi-model-cache', folder: 'exl2-tiny', sizeBytes: 512, complete: true, usedBy: [] }],
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><MyMachines /></QueryClientProvider>);
+    const notice = await screen.findByRole('alert');
+    expect(notice.textContent).toBe('Koala could not read its downloaded models on My Laptop: Request failed with status code 502Try again');
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('exl2-tiny')).toBeDefined();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says downloaded models cannot be read when a machine is offline, and surfaces removal errors clearly', async () => {

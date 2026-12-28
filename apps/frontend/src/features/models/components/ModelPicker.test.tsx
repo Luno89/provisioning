@@ -95,9 +95,7 @@ describe('tiers', () => {
   it('shows a lone local model as one row naming its engine and cluster', async () => {
     setup();
     expect(await screen.findByText('turboderp/Qwen3.8-27B-exl3 · Tabbyapi-Production')).toBeInTheDocument();
-    // The cluster name arrives from its own query, so it lands a tick after the model.
     expect(await screen.findByText('TabbyAPI · koala · 32k')).toBeInTheDocument();
-    // No group to expand for a single model.
     expect(screen.queryByLabelText('Expand TabbyAPI')).not.toBeInTheDocument();
   });
 
@@ -184,7 +182,6 @@ describe('gateways that are not set up', () => {
   it('does not list a gateway that is already configured', async () => {
     setup();
     await screen.findByText('Not set up');
-    // OpenRouter appears once, as the provisioned source — not again as unconfigured.
     expect(screen.getAllByText('OpenRouter')).toHaveLength(1);
   });
 
@@ -238,7 +235,7 @@ describe('filtering and choosing', () => {
   it('says where a model comes from when there is none, by the pages\' own names', async () => {
     listLlmProviders.mockResolvedValue([]);
     setup({ models: [] });
-    expect(await screen.findByText('No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.')).toBeInTheDocument();
+    expect(await screen.findByText('No models yet: run a model on one of your machines, or connect a provider under Studio → Models.')).toBeInTheDocument();
   });
 
   it('says so when nothing matches', async () => {

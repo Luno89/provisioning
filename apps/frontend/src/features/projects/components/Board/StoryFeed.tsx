@@ -12,6 +12,8 @@ import type { TurnLogEntry } from '../../../engine'
 import type { Leaf } from '../../lib/leaf-types'
 import StoryRun from './StoryRun'
 import Reading from '../Reading'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { keptForStory, withInstanceEvents } from '../../../engine'
 import type { EngineEvent } from '../../../engine'
 
@@ -20,12 +22,15 @@ export function StoryFeed({ treeId, leaf }: { treeId: string; leaf: Pick<Leaf, '
   const source = useWorkSource()
   const run = useQuery({ queryKey: keyedBy(source, groveKeys.run(treeId)), queryFn: () => source.getTreeRun(treeId), refetchInterval: source.pushed ? 10_000 : 3_000 })
   const turnId = run.data && 'turnId' in run.data ? run.data.turnId : undefined
+  const unread = leaf.runId ? unreadOf({ 'tree\'s run': run }) : undefined
+  const failed = unread && <ReadFailed unread={unread} />
   if (leaf.runId && run.isPending) return <Reading label="Finding the run that works it…" />
-  if (!leaf.runId || !turnId) return null
+  if (!leaf.runId || !turnId) return failed
   const working = leaf.status === 'running'
 
   return (
     <section aria-label="How it is worked" className="space-y-2" data-testid="story-feed">
+      {failed}
       <button
         type="button"
         onClick={() => setOpen((shown) => !shown)}

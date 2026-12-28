@@ -16,6 +16,26 @@
     "./odoo-database": {
       "types": "./lib/odoo-database.ts",
       "default": "./lib/odoo-database.ts"
+    },
+    "./logging-values": {
+      "types": "./lib/logging-values.ts",
+      "default": "./lib/logging-values.ts"
+    },
+    "./app-stack-plan": {
+      "types": "./lib/app-stack-plan.ts",
+      "default": "./lib/app-stack-plan.ts"
+    },
+    "./volume-sizes": {
+      "types": "./lib/volume-sizes.ts",
+      "default": "./lib/volume-sizes.ts"
+    },
+    "./immich-images": {
+      "types": "./lib/immich-images.ts",
+      "default": "./lib/immich-images.ts"
+    },
+    "./nextcloud-images": {
+      "types": "./lib/nextcloud-images.ts",
+      "default": "./lib/nextcloud-images.ts"
     }
   },
   "license": "MPL-2.0",

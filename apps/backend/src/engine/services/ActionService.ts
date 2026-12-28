@@ -188,7 +188,7 @@ export class ActionService {
         const deployConfig: Record<string, unknown> = {
           appType: params.appType, name: params.name, clusterId: params.clusterId, strategy: params.strategy ?? 'native',
         };
-        for (const key of ['vllmModel', 'vllmGpuVendor', 'vllmToolCallParser', 'tabbyModel', 'tabbyRevision', 'tabbyToolFormat', 'radianceModel'] as const) {
+        for (const key of ['vllmModel', 'vllmGpuVendor', 'vllmToolCallParser', 'tabbyModel', 'tabbyRevision', 'tabbyToolFormat', 'radianceModel', 'immichGpu'] as const) {
           if (params[key]) deployConfig[key] = params[key];
         }
         for (const key of ['vllmGpuCount', 'tabbyGpuCount', 'radianceGpuCount'] as const) {

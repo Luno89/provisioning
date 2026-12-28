@@ -166,7 +166,7 @@ describe('what is open without a session, by role', () => {
     const db = await database();
     const call = at(path);
     const auth = role === 'instance'
-      ? createAuth({ db, publicUrl: 'http://localhost:3001', role, open: openRoutesOf(role), throughRoot: { sessions: new BrowserSessions({ store: db.platform, secret: 'k', securedFor: () => false }), signIn: { fresh: () => { throw new Error('no one is signed in here'); }, end: () => { throw new Error('no one is signed in here'); } } } })
+      ? createAuth({ db, publicUrl: 'http://localhost:3001', role, open: openRoutesOf(role), throughRoot: { sessions: new BrowserSessions({ store: db.platform, secret: 'k', securedFor: () => false }), signIn: { due: () => { throw new Error('no one is signed in here'); }, renew: () => { throw new Error('no one is signed in here'); }, end: () => { throw new Error('no one is signed in here'); } } } })
       : rootAuthOver(db, { open: openRoutesOf(role) }).auth;
     return (await guardedBy(auth.requireAuth, call.req)).nexted;
   };

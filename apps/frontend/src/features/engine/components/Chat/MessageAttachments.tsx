@@ -25,7 +25,7 @@ export default function MessageAttachments({ attachments, conversationId }: { at
           <a
             key={attachment.fileId ?? `${attachment.name}-${index}`}
             href={storedFileUrl(place.scope, place.path)}
-            title={`${place.path}${attachment.project ? ` in ${attachment.project.name || 'the project'}'s files` : ' in this chat\'s files'}`}
+            title={`${place.path}${attachment.project ? ` in ${attachment.project.name}'s files` : ' in this chat\'s files'}`}
             className={`${chip} text-slate-300 hover:text-white`}
           >
             <Paperclip size={10} className="shrink-0 text-emerald-400" />

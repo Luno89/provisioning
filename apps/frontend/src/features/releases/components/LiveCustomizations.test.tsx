@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { LiveCustomizations } from './LiveCustomizations'
 import * as api from '../api/customizations'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api/customizations', async (orig) => ({
   ...(await orig<typeof api>()),
@@ -18,6 +19,14 @@ const show = () => render(
 
 describe('what was made in the live app', () => {
   beforeEach(() => vi.clearAllMocks())
+
+  it('says it could not read what was made in the live app, with Try again, and lists it once Koala answers', async () => {
+    vi.mocked(api.getDrift).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ projectId: 'p1', project: 'Shop', state: 'held', module: 'shop_customizations', items: [
+      { kind: 'field', key: 'koala.probe.x_note', name: 'The field Note (x_note) on koala.probe, made in the app,' },
+    ] })
+    show()
+    await saysItCouldNotRead('customizations made in the live app', 'Request failed with status code 502', () => screen.findByText('The field Note (x_note) on koala.probe, made in the app'))
+  })
 
   it('lists it, and proposes bringing in what stays ticked', async () => {
     vi.mocked(api.getDrift).mockResolvedValue({ projectId: 'p1', project: 'Shop', state: 'held', module: 'shop_customizations', items: [

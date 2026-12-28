@@ -22,7 +22,6 @@ export interface EngineAgent {
   mine: boolean
 }
 
-/** What to call the one thing an agent needs to be given, and what to label the box. */
 export function primaryInput(agent: EngineAgent | undefined): { field: string; label: string } {
   const properties = agent?.inputs?.properties ?? {}
   const field = agent?.inputs?.required?.[0] ?? Object.keys(properties)[0] ?? 'message'
@@ -55,7 +54,6 @@ export type EngineEvent =
   | { type: 'notice'; runId: string; at: string; level: 'info' | 'warn'; message: string; nodeId?: string; choices?: string[]; callId?: string; tool?: string }
   | { type: 'node.traced'; runId: string; at: string; nodeId: string; trace: Record<string, unknown> }
   | { type: 'interrupted'; runId: string; at: string; reason: string }
-
 
 export type TaskStatus = 'proposed' | 'accepted' | 'running' | 'waiting' | 'done' | 'failed' | 'dropped'
 

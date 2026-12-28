@@ -3,7 +3,7 @@ import type { ActionProposal } from '../../engine/lib/action-proposals.js';
 import type { ClusterMetadata, DeploymentMetadata, PipelineRunMetadata, ProjectMetadata } from '../../platform/lib/types.js';
 import { createProjectTools, type ProjectToolStores } from './project-tools.js';
 
-const PROJECT: ProjectMetadata = { id: 'p1', name: 'billing', ownerId: 'u1', appType: 'gitapp', giteaOwner: 'koala-u1', giteaRepo: 'billing', targetClusterId: 'machine-koala', deployEnv: 'LOG_LEVEL=info', createdAt: 'x' };
+const PROJECT: ProjectMetadata = { id: 'p1', name: 'billing', ownerId: 'u1', appType: 'gitapp', giteaOwner: 'koala-u1', giteaRepo: 'billing', targetClusterId: 'machine-koala', deployEnv: 'LOG_LEVEL=info', roles: [], createdAt: 'x' };
 const RUNS = [
   { id: 'b2', projectId: 'p1', status: 'failed', startedAt: '2026-09-27T02:00:00Z', errorMessage: 'npm ci failed' },
   { id: 'b1', projectId: 'p1', status: 'succeeded', imageTag: 'reg/billing:abc', commitSha: 'abcdef123', startedAt: '2026-09-27T01:00:00Z' },
@@ -69,6 +69,20 @@ describe('proposing, never acting', () => {
     expect(await call('propose_deploy_app', { appType: 'vllm', name: 'llm' })).toMatchObject({ ok: false, digest: 'name the model vLLM serves: Koala deploys no model it was not told' });
     expect(await call('propose_deploy_app', { appType: 'tabbyapi', name: 'tabby' })).toMatchObject({ ok: false, digest: 'name the model TabbyAPI serves: Koala deploys no model it was not told' });
     expect(proposals).toHaveLength(1);
+  });
+
+  it('proposes Immich with its photo recognition on the CPU unless a GPU is named, says which on the card, and refuses a GPU it cannot tell or give', async () => {
+    const { call, proposals } = tools({ appTypes: async () => [{ id: 'immich', label: 'Immich', strategies: ['native'], builtIn: true }] });
+    await call('propose_deploy_app', { appType: 'immich', name: 'photos' });
+    expect(proposals[0]!.params).not.toHaveProperty('immichGpu');
+    expect(proposals[0]!.detail).toContain('Photo recognition: On the CPU');
+    await call('propose_deploy_app', { appType: 'immich', name: 'fast-photos', gpuVendor: 'amd', gpuCount: 1 });
+    expect(proposals[1]!.params).toMatchObject({ immichGpu: 'amd' });
+    expect(proposals[1]!.detail).toContain('Photo recognition: On one AMD GPU');
+    expect(await call('propose_deploy_app', { appType: 'immich', name: 'p', gpuCount: 1 })).toMatchObject({ ok: false, digest: 'say which GPU Immich\'s photo recognition runs on, as gpuVendor nvidia or amd; with none named it runs on the CPU' });
+    expect(await call('propose_deploy_app', { appType: 'immich', name: 'p', gpuCount: 2, gpuVendor: 'amd' })).toMatchObject({ ok: false, digest: 'Immich\'s photo recognition runs on one GPU, not 2' });
+    expect((await call('propose_deploy_app', { appType: 'immich', name: 'p', gpuVendor: 'intel' })).digest).toBe('Immich\'s photo recognition runs on an nvidia or amd GPU, or on the CPU, not on "intel"');
+    expect(proposals).toHaveLength(2);
   });
 
   it('plans a vLLM model server through the one deploy planner, includes the parser and its source on the card, and refuses when undecided', async () => {

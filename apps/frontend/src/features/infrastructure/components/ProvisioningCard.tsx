@@ -6,6 +6,8 @@ import { Section } from '../../monitoring'
 import { useProvisioning, useSetUpAgain } from '../hooks/useProvisioning'
 import { provisioningShown, type PieceShown, type SetupShown } from '../lib/provisioning'
 import { QuietButton } from './Parts'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 const TITLE = 'Setting Koala up'
 
@@ -67,14 +69,18 @@ export function ProvisioningCard() {
   const can = useCan()
 
   if (view.isPending) return <Section title={TITLE}><div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading how far Koala is with setting itself up…</div></Section>
-  if (view.isError) return <Section title={TITLE}><p className="text-[12px] text-rose-300">{errorMessage(view.error)}</p></Section>
+  const unread = unreadOf({ setup: view })
+  if (nothingRead(unread)) return <Section title={TITLE}><ReadFailed unread={unread} /></Section>
+  if (!view.data) return null
 
-  if (view.data.off !== undefined) return <Section title={TITLE}><p className="text-[12px] text-slate-400">{view.data.off}</p></Section>
+  const stale = unread && <ReadFailed unread={unread} />
+  if (view.data.off !== undefined) return <Section title={TITLE}>{stale}<p className="text-[12px] text-slate-400">{view.data.off}</p></Section>
 
   const shown = provisioningShown(view.data.setups, can('set-up-again', view.data))
 
   return (
     <Section title={TITLE}>
+      {stale}
       {shown.kind === 'not-started' && <p className="text-[12px] text-slate-400">{shown.line}</p>}
       {shown.kind === 'set-up' && <p className="flex items-center gap-2 text-[12px] text-emerald-300"><CheckCircle2 size={14} /> {shown.line}</p>}
       {shown.kind === 'setting-up' && (

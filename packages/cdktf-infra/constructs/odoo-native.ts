@@ -1,6 +1,7 @@
 import { Construct, Namespace, AppDeployment, appDeployment, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
 import { SignIn, type SignInBundle } from "../lib/sign-in.js";
 import { ODOO_ADMIN_PASSWORD_ENV, ODOO_DATABASE_SETUP, ODOO_FILESTORE } from "../lib/odoo-database.js";
+import { NATIVE_VOLUMES } from "../lib/volume-sizes.js";
 
 export interface OdooNativeConfig extends VpnConfig {
   readonly namespace?: string;
@@ -13,7 +14,7 @@ export interface OdooNativeConfig extends VpnConfig {
   readonly adminPassword: string;
 }
 
-export const ODOO_IMAGE = "ghcr.io/luno89/nowrinkles/odoo:20.0-a78d86b7a5be@sha256:4ffafc655d1ad098315083a9efd0bf36fc333c32017a6dcc07e4a8078b4086e0";
+export const ODOO_IMAGE = "ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4@sha256:d4f8d483a2d849bbda8d82be77d520c9ddf3a179127f50f9aefa9f14f977f368";
 export const ODOO_DB_IMAGE = "library/postgres:16.4@sha256:e62fbf9d3e2b49816a32c400ed2dba83e3b361e6833e624024309c35d334b412";
 
 export class OdooNativeApp extends Construct {
@@ -21,7 +22,7 @@ export class OdooNativeApp extends Construct {
     super(scope, id);
 
     const namespaceName = config.namespace || "odoo-native";
-    const dbSize = config.dbStorage || "2Gi";
+    const dbSize = config.dbStorage || NATIVE_VOLUMES.odoo.db.size;
 
     const serviceType = config.serviceType || defaultServiceType();
 
@@ -46,7 +47,7 @@ export class OdooNativeApp extends Construct {
 
     const pgPvc = new PersistentVolumeClaim(this, "pg-pvc", {
       metadata: {
-        name: "odoo-pg-pvc",
+        name: NATIVE_VOLUMES.odoo.db.claim,
         namespace: ns.metadata.name,
       },
       spec: {
@@ -60,7 +61,6 @@ export class OdooNativeApp extends Construct {
       waitUntilBound: false,
     });
 
-    // PostgreSQL Deployment
     new AppDeployment(this, "pg-deployment", {
       waitForRollout: false,
       metadata: {
@@ -228,7 +228,6 @@ export class OdooNativeApp extends Construct {
       namespace: ns,
       serviceName: "odoo",
       servicePort: 8069,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

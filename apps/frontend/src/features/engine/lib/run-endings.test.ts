@@ -15,6 +15,9 @@ describe('how a run ended, in words', () => {
   it('says a revoked run ended because its access was revoked, and why', () => {
     expect(endedLine({ how: 'revoked', revokedBecause: 'signed-out-everywhere', at })).toBe('Ended because the access it worked with was revoked: they signed out everywhere')
     expect(endedLine({ how: 'revoked', revokedBecause: 'account-removed', at })).toBe('Ended because the access it worked with was revoked: their account is being removed')
+    expect(endedLine({ how: 'revoked', revokedBecause: 'removed-from-project', at })).toBe('Ended because the access it worked with was revoked: they were removed from the project')
+    expect(endedLine({ how: 'revoked', revokedBecause: 'role-narrowed', at })).toBe('Ended because the access it worked with was revoked: what their role on the project lets them do was narrowed')
+    expect(endedLine({ how: 'revoked', revokedBecause: 'app-role-lowered', at })).toBe('Ended because the access it worked with was revoked: their role on the app was lowered')
     expect(endedTone({ how: 'revoked', at })).toBe('warn')
     expect(endedTone({ how: 'failed', at })).toBe('bad')
     expect(endedTone({ how: 'finished', at })).toBe('good')

@@ -29,7 +29,7 @@ const input = (piece: ProvisionPieceInput['piece'], target: ProvisionPieceInput[
 function world() {
   const access = mock<ClusterAccess>();
   access.own.mockReturnValue(OWN);
-  const steps = mock<ClusterSteps>({ access, machineMetricsUrl: SENDING });
+  const steps = mock<ClusterSteps>({ access, machineMetricsUrl: SENDING, edgeFrom: '100.64.0.7' });
   const heard: string[] = [];
   const lines: ProvisionLines = { heard: async (given, change) => { heard.push(`${given.piece} ${change.state}${'line' in change && change.line ? ` ${change.line}` : ''}`); } };
   return { steps, heard, lines };
@@ -84,7 +84,7 @@ describe('setting up one piece of a Koala', () => {
   it('installs another machine\'s collector on that machine\'s cluster, sending to this Koala', async () => {
     const { steps, lines } = world();
     await ProvisionPieceActivity({ ...input('monitoring', { kind: 'machine', clusterId: 'machine-desk-2', machine: 'desk-2', deviceId: 'device-desk-2' }), kubeconfig: 'apiVersion: v1' }, { steps, place: PLACE, gpuReports: REPORTS, lines });
-    expect(vi.mocked(installClusterMonitoring).mock.calls[0]![1]).toMatchObject({ physicalName: 'machine-desk-2', reach: { clusterId: 'machine-desk-2', kind: 'machine', kubeconfig: 'apiVersion: v1' }, pool: false, machine: SENDING });
+    expect(vi.mocked(installClusterMonitoring).mock.calls[0]![1]).toMatchObject({ physicalName: 'machine-desk-2', reach: { clusterId: 'machine-desk-2', kind: 'machine', kubeconfig: 'apiVersion: v1' }, pool: false, machine: SENDING, edgeFrom: '100.64.0.7' });
   });
 
   it('refuses another machine\'s collector when it was handed no way to reach that machine', async () => {
@@ -128,6 +128,14 @@ describe('setting up one piece of a Koala', () => {
     });
     await expect(ProvisionPieceActivity(input('egress'), { steps, place: PLACE, gpuReports: REPORTS, lines })).rejects.toMatchObject({ name: 'DependencyStillDown' });
     expect(heard).toEqual(['egress started the egress proxy: applying', `egress started waiting for this machine's cluster to answer: ${unanswered}`]);
+  });
+
+  it('says what is not on yet and why while a chart cannot be downloaded, and is temporary still', async () => {
+    const { heard, lines } = world();
+    const offline = 'Error: could not download chart: Get "https://grafana.github.io/helm-charts/index.yaml": dial tcp: lookup grafana.github.io: no such host';
+    const failed = Object.assign(stillDown(`Prometheus and Grafana are on; logs are not yet: ${offline}`), { cause: Object.assign(new Error('terraform deploy ended with 1'), { stdout: '', stderr: `${offline}\n` }) });
+    await expect(pieceAttempt(input('monitoring'), { lines, attempt: 1 }, async () => { throw failed; })).rejects.toBe(failed);
+    expect(heard).toEqual([`monitoring started waiting to try again: Prometheus and Grafana are on; logs are not yet: ${offline}`]);
   });
 
   it('says nothing more when it fails for a reason other than the cluster not answering', async () => {

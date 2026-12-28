@@ -103,7 +103,7 @@ describe('an upload into a project that is being deleted', () => {
 
   it('is refused at its final save once the project is marked, and keeps nothing of it', async () => {
     const db = await fresh();
-    await db.projects.saveProject({ id: 'going', name: 'going', ownerId: 'u1', appType: 'gitapp', createdAt: AT });
+    await db.projects.saveProject({ id: 'going', name: 'going', ownerId: 'u1', appType: 'gitapp', roles: [], createdAt: AT });
     await db.projects.markDeleting('going', { startedAt: AT, requestedBy: 'u1', mode: 'archive' });
     await db.files.beginStoredFile(upload('late', 'going'));
     expect(await db.files.commitStoredFiles([{ id: 'late', size: 1 }], { replace: false, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId) }, AT)).toEqual({ ok: false, status: 409, why: 'this project is being deleted' });
@@ -112,7 +112,7 @@ describe('an upload into a project that is being deleted', () => {
 
   it('is kept when its save holds the project open first, and the deletion\'s mark lands after it, never both and never neither', async () => {
     const db = await fresh();
-    await db.projects.saveProject({ id: 'racing', name: 'racing', ownerId: 'u1', appType: 'gitapp', createdAt: AT });
+    await db.projects.saveProject({ id: 'racing', name: 'racing', ownerId: 'u1', appType: 'gitapp', roles: [], createdAt: AT });
     await db.files.beginStoredFile(upload('first', 'racing'));
     let held!: () => void;
     const holding = new Promise<void>((done) => { held = done; });

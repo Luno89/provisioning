@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { allowed, asyncRoute, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
+import { allowed, asyncRoute, fieldsOf, principalFrom, projectActionsOf, projectResource, trimmedText } from '../../platform/index.js';
 import type { Database, LocalEgressRule, LocalAgentDeviceMetadata, PartialInfo, PipelineRunMetadata, ProjectMetadata } from '../../platform/index.js';
 import { isWorkspaceLanguage, WorkspaceImageService } from '../../engine/index.js';
 import { v4 as uuidv4 } from 'uuid';
@@ -41,7 +41,6 @@ const localTarget = (deviceId: string, path: string | undefined, egress: unknown
 });
 
 const BUILD_ACTIONS = ['build', 'promote'] as const;
-const PROJECT_ACTIONS = ['message', 'ask', 'propose', 'change', 'invite', 'build', 'promote', 'see-secrets', 'see-env'] as const;
 
 const idOf = (req: Request): string => String(req.params.id ?? '');
 
@@ -88,17 +87,17 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
   router.get('/', asyncRoute(async (req, res) => {
     const projects = await db.projects.getProjects();
     const principal = principalFrom(req);
-    const mine = projects.filter((p) => !p.removal && allowed(principal, 'see', { kind: 'project', id: p.id, ownerId: p.ownerId }));
+    const mine = projects.filter((p) => !p.removal && allowed(principal, 'see', projectResource(p)));
     const [runs, deployments] = await Promise.all([db.releases.getPipelineRuns(), db.infrastructure.getDeployments()]);
     res.json(mine.map((p) => ({
       ...p,
       ...rollupProjectStatus(p, runs, deploymentForProject(p, deployments)),
-      can: PROJECT_ACTIONS.filter((action) => allowed(principal, action, { kind: 'project', id: p.id, ownerId: p.ownerId })),
+      can: projectActionsOf(principal, projectResource(p)),
     })));
   }));
 
   router.get('/:id/runs', asyncRoute(async (req, res) => {
-    const project = await reached(req, res, 'see');
+    const project = await reached(req, res, 'see-builds');
     if (!project) return;
     const runs = (await db.releases.getPipelineRuns())
       .filter((r) => r.projectId === req.params.id)
@@ -117,7 +116,7 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
     }));
 
     const principal = principalFrom(req);
-    const can = BUILD_ACTIONS.filter((action) => allowed(principal, action, { kind: 'project', id: project.id, ownerId: project.ownerId }));
+    const can = BUILD_ACTIONS.filter((action) => allowed(principal, action, projectResource(project)));
     res.json(enriched.map((run) => ({ ...run, can })));
   }));
 

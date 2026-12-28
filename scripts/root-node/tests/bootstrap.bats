@@ -221,3 +221,45 @@ setup() {
   assert_failure
   assert_output --partial "Run as root — this installs packages and writes systemd units."
 }
+
+@test "a lab's Headscale is told to relay by itself with no internet, a real root's to use Tailscale's public relays, and either way the checkout stays as the release has it" {
+  local tracked="$BATS_TEST_DIRNAME/../../../headscale/config/config.yaml"
+  REPO_DIR="$BATS_TEST_TMPDIR/repo"
+  mkdir -p "$REPO_DIR/headscale/config" "$REPO_DIR/scripts"
+  cp "$tracked" "$REPO_DIR/headscale/config/config.yaml"
+  cp "$BATS_TEST_DIRNAME/../../headscale-relay.sh" "$REPO_DIR/scripts/"
+  printf 'MESH_DOMAIN=mesh.koala.internal\n' > "$COMPOSE_ENV"
+  MESH_DOMAIN=mesh.koala.internal
+  PUBLIC_IP=10.0.2.15
+  LAB=1
+  run headscale_settings
+  assert_success
+  cp "$COMPOSE_ENV" "$BATS_TEST_TMPDIR/lab-once"
+  run headscale_settings
+  assert_success
+  run diff "$BATS_TEST_TMPDIR/lab-once" "$COMPOSE_ENV"
+  assert_success
+  run cat "$COMPOSE_ENV"
+  assert_line 'HEADSCALE_DERP_SERVER_ENABLED=true'
+  assert_line 'HEADSCALE_DERP_SERVER_IPV4=10.0.2.15'
+  assert_line 'HEADSCALE_DERP_URLS=" "'
+  assert_line 'HEADSCALE_DERP_AUTO_UPDATE_ENABLED=false'
+
+  MESH_DOMAIN=mesh.nowrinkles.dev
+  PUBLIC_IP=203.0.113.10
+  LAB=0
+  run headscale_settings
+  assert_success
+  run headscale_settings
+  assert_success
+  run cat "$COMPOSE_ENV"
+  assert_output 'MESH_DOMAIN=mesh.koala.internal'
+  run diff "$tracked" "$REPO_DIR/headscale/config/config.yaml"
+  assert_success
+  run grep -A1 '^  server:' "$tracked"
+  assert_line '    enabled: false'
+  run grep -A1 '^  urls:' "$tracked"
+  assert_line '    - https://controlplane.tailscale.com/derpmap/default'
+  run grep '^  auto_update_enabled:' "$tracked"
+  assert_output '  auto_update_enabled: true'
+}

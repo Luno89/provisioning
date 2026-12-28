@@ -74,7 +74,7 @@ describe('the steps that delete a project', () => {
     await expect(steps().RemoveProjectWorkspacesActivity({ projectId: 'p1' })).rejects.toThrow('the project\'s workspaces could not be deleted: forbidden');
     kube.mockReset();
     kube.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
-    await db.projects.saveProject({ id: 'p3', name: 'bare', ownerId: 'bo', appType: 'gitapp', createdAt: at });
+    await db.projects.saveProject({ id: 'p3', name: 'bare', ownerId: 'bo', appType: 'gitapp', roles: [], createdAt: at });
     expect(await steps().RemoveProjectWorkspacesActivity({ projectId: 'p3' })).toBe(0);
     expect(await steps().RemoveProjectWorkspacesActivity({ projectId: 'nope' })).toBe(0);
     expect(kube).not.toHaveBeenCalled();
@@ -82,7 +82,7 @@ describe('the steps that delete a project', () => {
 
   it('deletes only the project\'s own repository when the person has no Gitea account', async () => {
     await db.projects.saveGiteaAccount({ ownerId: 'bo', username: 'koala-bo', passwordEnc: 'x', createdAt: at });
-    await db.projects.saveProject({ id: 'p4', name: 'solo', ownerId: 'cy', giteaOwner: 'koala-cy', giteaRepo: 'solo', appType: 'gitapp', createdAt: at });
+    await db.projects.saveProject({ id: 'p4', name: 'solo', ownerId: 'cy', giteaOwner: 'koala-cy', giteaRepo: 'solo', appType: 'gitapp', roles: [], createdAt: at });
     expect(await steps().RemoveProjectRepositoriesActivity({ projectId: 'p4' })).toEqual(['koala-cy/solo']);
   });
 
@@ -118,7 +118,7 @@ describe('the steps that delete a project', () => {
 
   it('removes what its releases\' browser tests kept, and nothing of another project\'s', async () => {
     for (const [id, projectId] of [['rel1', 'p1'], ['rel2', 'p2']] as const) {
-      await db.releases.saveOdooRelease({ id, ownerId: 'bo', projectId, pipelineRunId: 'x', commit: 'c', image: 'i:t', state: 'preview', host: 'h', startedAt: at, updatedAt: at });
+      await db.releases.saveOdooRelease({ id, ownerId: 'bo', projectId, pipelineRunId: 'x', commit: 'c', image: 'i:t', state: 'preview',startedAt: at, updatedAt: at });
     }
     artifacts.removeRun.mockResolvedValue(3);
     const removed = await steps({ artifacts }).RemoveProjectRecordsActivity({ projectId: 'p1' });
@@ -162,7 +162,7 @@ describe('the steps that delete a project', () => {
   });
 
   it('finds nothing to do for a project already gone', async () => {
-    await db.projects.saveProject({ id: 'p9', name: 'x', ownerId: 'bo', appType: 'gitapp', createdAt: at });
+    await db.projects.saveProject({ id: 'p9', name: 'x', ownerId: 'bo', appType: 'gitapp', roles: [], createdAt: at });
     expect(await steps().RemoveProjectRecordsActivity({ projectId: 'nope' })).toEqual({});
     expect(await steps().RemoveProjectRepositoriesActivity({ projectId: 'nope' })).toEqual([]);
     expect(await steps().RemoveProjectFilesActivity({ projectId: 'nope' })).toBe(0);

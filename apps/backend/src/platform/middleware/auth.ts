@@ -2,11 +2,12 @@ import express from 'express';
 import { parseCookie as cookiesIn } from 'cookie';
 import type { IncomingHttpHeaders, IncomingMessage, ServerResponse } from 'node:http';
 import { arrivedOverHttps, cookieNamed } from '../lib/auth.js';
-import { BROWSER_SESSION_COOKIE, type BrowserPerson, type PersonThroughRoot } from '../lib/browser-session.js';
+import { BROWSER_SESSION_COOKIE, sessionsRevokedBy, type BrowserPerson, type PersonThroughRoot } from '../lib/browser-session.js';
 import type { BrowserSessions } from '../services/BrowserSessions.js';
 import type { AccessRevocations } from '../services/AccessRevocations.js';
 import type { KeptSession } from '../lib/revocations.js';
 import { inviteCodeHash, inviteExpired } from '../lib/invite-codes.js';
+import { joinedBy, type PeopleChange } from '../lib/shared-invites.js';
 import { setupCodeProblem } from '../lib/first-admin.js';
 import type { Database } from '../lib/db-interface.js';
 import type { InviteMetadata, UserMetadata } from '../lib/types.js';
@@ -16,7 +17,7 @@ import { authorize, principalOf, type Actions, type BearerSignIn, type Principal
 
 export interface ThroughRoot {
   sessions: BrowserSessions;
-  signIn: PersonThroughRoot;
+  signIn: Pick<PersonThroughRoot, 'due' | 'renew' | 'end'>;
 }
 
 export const parseCookie = (cookieHeader: string | undefined, name: string): string | undefined =>
@@ -31,7 +32,7 @@ export interface AuthDeps {
   throughRoot: ThroughRoot;
   bearer?: ((token: string) => Promise<BearerSignIn>) | undefined;
   revocations?: Pick<AccessRevocations, 'listen'> | undefined;
-  peopleChanged?: ((change: { instanceId: string; projectId: string; people: readonly string[] }) => void) | undefined;
+  peopleChanged?: ((change: PeopleChange) => void) | undefined;
   open: readonly OpenMount[];
 }
 
@@ -57,6 +58,8 @@ export function principalFrom(req: express.Request): Principal {
   if (!principal) throw new Error(`${req.method} ${req.path} reached a route that needs a signed-in person without one`);
   return principal;
 }
+
+export const principalThroughRoot = (person: Pick<BrowserPerson, 'sub' | 'claims'>): Principal => ({ kind: 'person', id: person.sub, claims: person.claims });
 
 export type Asker = 'operator' | 'someone' | 'nobody';
 
@@ -136,7 +139,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   if (signsInThroughRoot(role) && revocations) throw new Error(`a ${role} hears revocations from root's back-channel, so it is given none to listen to`);
   if (!signsInThroughRoot(role) && !revocations) throw new Error(`a ${role} ends its own browser sessions when a person's access is revoked, so it is given the revocations to listen to`);
   const { sessions } = throughRoot;
-  revocations?.listen(async (revoked) => sessions.endOf({ sub: revoked.personId, except: revoked.kept?.session }));
+  revocations?.listen(async (revoked) => sessions.endOf(sessionsRevokedBy(revoked)));
   const opens = openedBy(open);
   const principalFor = (user: Pick<UserMetadata, 'id' | 'roles'>): Principal => principalOf(user, { role, instanceOwnerId });
   const getCookie = (req: express.Request, name: string) => parseCookie(req.headers.cookie, name);
@@ -152,7 +155,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   const personHeld = async (req: HeldRequest): Promise<BrowserPerson | undefined> => {
     const held = req.session?.person;
     if (!held) return undefined;
-    const fresh = await throughRoot.signIn.fresh(held);
+    const fresh = await sessions.fresh(req.sessionID, held, throughRoot.signIn);
     if (fresh === 'ended') {
       await sessions.end(req as express.Request);
       return undefined;
@@ -169,7 +172,7 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
   };
 
   const principalOfPerson = (person: BrowserPerson, user: UserMetadata): Principal =>
-    signsInThroughRoot(role) ? { kind: 'person', id: person.sub, claims: person.claims } : principalFor(user);
+    signsInThroughRoot(role) ? principalThroughRoot(person) : principalFor(user);
 
   async function signedInBy(req: HeldRequest): Promise<{ person: BrowserPerson; user: UserMetadata } | undefined> {
     const person = await personHeld(req);
@@ -259,8 +262,8 @@ export function createAuth({ db, publicUrl, role, instanceOwnerId, setupCode, th
     const refused = inviteRefusal(invite, email);
     if (refused) return refused;
     if (!(await db.accounts.claimInviteByHash(codeHash, newUserId, new Date().toISOString()))) return 'This invite code has already been used';
-    const project = invite?.project;
-    if (project && 'instanceId' in project && 'projectId' in project) peopleChanged?.({ instanceId: project.instanceId, projectId: project.projectId, people: [newUserId] });
+    const joined = joinedBy(invite!, newUserId);
+    if (joined) peopleChanged?.(joined);
     return null;
   }
 

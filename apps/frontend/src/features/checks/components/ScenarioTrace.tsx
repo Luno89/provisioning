@@ -8,6 +8,9 @@ import { nodeAtDepth, statesFromTraces } from '../../engine'
 import { groupPathIn } from '../../engine'
 import type { ScenarioResult } from '../api'
 import { useCheckProcedure } from '../shared'
+import { isMissing } from '../../../api/client'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 function Json({ value }: { value: unknown }) {
   if (value === undefined) return <span className="text-slate-600">nothing</span>
@@ -20,10 +23,15 @@ function Json({ value }: { value: unknown }) {
 
 export default function ScenarioTrace({ result }: { result: ScenarioResult }) {
   const stored = useProcedure(result.procedure.id)
-  const own = useCheckProcedure(result.scenarioId, stored.isError)
+  const storedGone = stored.isError && isMissing(stored.error)
+  const own = useCheckProcedure(result.scenarioId, storedGone)
   const loaded = stored.data ? stored : own
   const context = useStudioContextQuery()
   const traces = useRunTraces(result.runId, true)
+  const procedureName = `procedure ${result.procedure.id}`
+  const procedureUnread = storedGone ? (own.isError && !isMissing(own.error) ? unreadOf({ [procedureName]: own }) : undefined) : unreadOf({ [procedureName]: stored })
+  const contextUnread = unreadOf({ 'platform\'s operations': context })
+  const tracesUnread = unreadOf({ trace: traces })
   const [focusedAt, setFocusedAt] = useState<number>()
   const [path, setPath] = useState<string[]>([])
 
@@ -43,23 +51,20 @@ export default function ScenarioTrace({ result }: { result: ScenarioResult }) {
 
   return (
     <div className="flex min-h-[26rem] min-w-0 flex-col gap-2 lg:flex-row">
-      <div className="h-[26rem] min-w-0 flex-1 overflow-hidden rounded border border-[var(--bark-700)]">
-        {((stored.isPending || (stored.isError && own.isPending)) || context.isPending) && (
+      <div className="flex h-[26rem] min-w-0 flex-1 flex-col overflow-hidden rounded border border-[var(--bark-700)]">
+        {((stored.isPending || (storedGone && own.isPending)) || context.isPending) && (
           <p className="flex h-full items-center justify-center gap-2 text-xs text-slate-500">
             <Loader2 size={14} className="animate-spin" /> Opening {result.procedure.id}…
           </p>
         )}
-        {context.isError && (
-          <p className="flex h-full items-center justify-center text-xs text-rose-400">
-            The platform's operations could not be loaded, so the canvas cannot be drawn.
-          </p>
-        )}
-        {stored.isError && own.isError && (
+        {[contextUnread, procedureUnread].map((unread) => unread && <ReadFailed key={unread.what} unread={unread} className={nothingRead(unread) ? 'h-full justify-center' : 'p-2'} />)}
+        {storedGone && own.isError && isMissing(own.error) && (
           <p className="flex h-full items-center justify-center text-xs text-rose-400">
             The procedure "{result.procedure.id}" is not here any more, so its canvas cannot be shown.
           </p>
         )}
         {loaded.data && context.data && (
+          <div className="min-h-0 flex-1">
           <ReactFlowProvider>
             <ProcedureCanvas
               procedure={loaded.data.procedure}
@@ -74,6 +79,7 @@ export default function ScenarioTrace({ result }: { result: ScenarioResult }) {
               onRefused={() => undefined}
             />
           </ReactFlowProvider>
+          </div>
         )}
       </div>
 
@@ -87,7 +93,8 @@ export default function ScenarioTrace({ result }: { result: ScenarioResult }) {
             </li>
           )}
           {traces.isPending && <li className="p-2 text-slate-500">Loading the trace…</li>}
-          {!traces.isPending && steps.length === 0 && (
+          {tracesUnread && <li className="p-2"><ReadFailed unread={tracesUnread} /></li>}
+          {traces.data && steps.length === 0 && (
             <li className="p-2 text-slate-500">Nothing was recorded for this scenario.</li>
           )}
           {steps.map((trace) => (

@@ -1,8 +1,9 @@
 import { ignore } from '@koala/engine-core/failures';
 import type { RunningRecords, RunningWorkflow } from '../lib/running.js';
 import type { AccountsStore } from '../../accounts/index.js';
+import type { DeploymentMetadata } from '../../platform/index.js';
 import {
-  FAILURE_SHOWN_ON_RECORD, KEPT_FOR_MS, describeFailure, runFailureId, shownFailures, temporalFailureReason, workflowFailureId,
+  FAILURE_SHOWN_ON_RECORD, KEPT_FOR_MS, addressFailureId, describeFailure, runFailureId, shownFailures, temporalFailureReason, workflowFailureId,
   type WorkFailure,
 } from '../lib/work-failures.js';
 
@@ -96,6 +97,21 @@ export class WorkFailureService {
     );
     await this.record(failure);
     return failure;
+  }
+
+  async appNotPlaced(app: Pick<DeploymentMetadata, 'id' | 'name' | 'ownerId' | 'gitappProjectId' | 'temporalWorkflowId'>, reason: string): Promise<void> {
+    if (!app.ownerId || !(await this.isPerson(app.ownerId))) return;
+    const at = this.now().toISOString();
+    await this.record({
+      id: addressFailureId(app.id, app.temporalWorkflowId ?? at),
+      ownerId: app.ownerId,
+      workflowId: app.temporalWorkflowId ?? app.id,
+      kind: 'deploy',
+      title: `Routing ${app.name}'s addresses to it again`,
+      opens: app.gitappProjectId ? { kind: 'project', id: app.gitappProjectId } : { kind: 'temporal', id: app.temporalWorkflowId },
+      reason,
+      failedAt: at,
+    });
   }
 
   async shown(ownerId: string): Promise<WorkFailure[]> {

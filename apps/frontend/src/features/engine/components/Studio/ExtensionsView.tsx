@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import type { ExtensionSummary } from '../../api/engine'
 import { Loader2, Plus } from 'lucide-react'
-import { errorMessage, useCreateExtension, useExtensions, useSwitchExtension } from './shared'
+import { useCreateExtension, useExtensions, useSwitchExtension } from './shared'
 import AuthoredExtension from './AuthoredExtension'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const input = 'rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-200 outline-none focus:border-[var(--leaf-stem)]'
 
@@ -15,11 +17,13 @@ export default function ExtensionsView() {
   const create = useCreateExtension(setRefused)
   const [fresh, setFresh] = useState({ id: '', title: '', describe: '' })
 
-  if (extensions.isPending) return <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Loading extensions…</p>
-  if (extensions.isError) return <p role="alert" className="text-sm text-rose-400">{errorMessage(extensions.error)}</p>
+  const unread = unreadOf({ extensions })
+  if (nothingRead(unread)) return <ReadFailed unread={unread} />
+  if (!extensions.data) return <p className="flex items-center gap-2 text-sm text-slate-400"><Loader2 size={14} className="animate-spin" /> Loading extensions…</p>
 
   return (
     <div className="space-y-4">
+      {unread && <ReadFailed unread={unread} />}
       <p className="max-w-2xl text-sm text-slate-400">
         An extension brings nodes, agents, tools and procedures to the engine. Switching one off takes all of it out of your palette, your chats and your runs; a procedure that uses it stops saving until it is back on. Nothing you made is deleted.
       </p>

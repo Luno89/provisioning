@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { ExternalLink } from 'lucide-react';
 import { agentKeys, listAgents } from '../../../engine';
 import { field, label, type TreeType } from './shared.js';
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread.js';
+import ReadFailed from '../../../../shared/components/ReadFailed.js';
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
@@ -14,7 +16,9 @@ export function GroveAgent({ value, onChange }: {
   value: TreeType;
   onChange: (patch: Partial<TreeType>) => void;
 }) {
-  const { data: agents = [] } = useQuery({ queryKey: agentKeys.all, queryFn: listAgents });
+  const read = useQuery({ queryKey: agentKeys.all, queryFn: listAgents });
+  const agents = read.data ?? [];
+  const unread = unreadOf({ agents: read });
   const chosen = value.agent;
   const resolved = chosen ?? DEFAULT_GROVE_AGENT;
   const procedure = agents.find((agent) => agent.slug === resolved)?.procedure;
@@ -24,7 +28,8 @@ export function GroveAgent({ value, onChange }: {
       <label className={label} htmlFor="grove-agent">
         {chosen ?? `${DEFAULT_GROVE_AGENT}, the default`}
       </label>
-      <div className="flex flex-wrap items-center gap-2">
+      {unread && <ReadFailed unread={unread} />}
+      {!nothingRead(unread) && <div className="flex flex-wrap items-center gap-2">
         <select
           id="grove-agent"
           aria-label="Agent that grows trees of this type"
@@ -44,7 +49,7 @@ export function GroveAgent({ value, onChange }: {
             open {procedure} <ExternalLink size={11} />
           </a>
         )}
-      </div>
+      </div>}
       <p className="text-[11px] text-slate-500 mt-1">
         Its procedure is how a tree of this type grows: which agents work, judge and plan its leaves, and every limit
         on them. Copy it in the Studio to change any of that.

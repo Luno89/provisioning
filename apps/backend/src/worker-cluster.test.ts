@@ -105,6 +105,7 @@ describe('the activities the cluster worker serves', () => {
       lines: { heard: async (given, change) => { heard.push(`${given.piece} ${change.state}`); } },
       provisioner: mock(),
       appSignIn: mock(),
+      appHttp: mock(),
       startups: mock(),
     };
     const piece: ProvisionPieceRun = { ownerId: 'owner-1', recordId: 'provision-machine-desk~1', target: { kind: 'koala', clusterId: 'machine-desk' }, revision: 3, piece: 'gitea' };

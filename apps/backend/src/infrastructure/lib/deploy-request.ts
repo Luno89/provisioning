@@ -35,6 +35,7 @@ const CACHE_MODES = ['FP16', 'Q8', 'Q6', 'Q4'] as const satisfies readonly Field
 const TOOL_FORMATS = ['mistral', 'mistral_old', 'qwen3_coder', 'gemma4', 'glm4_5', 'minimax_m2', 'harmony'] as const satisfies readonly Field<'tabbyToolFormat'>[];
 const SEARCH_ENGINES = ['duckduckgo', 'tavily', 'brave', 'serper', 'bing'] as const satisfies readonly Field<'webuiWebSearchEngine'>[];
 const RADIANCE_KV_DTYPES = ['bf16', 'i8'] as const satisfies readonly Field<'radianceKvCacheDtype'>[];
+const IMMICH_GPUS = ['none', 'nvidia', 'amd'] as const satisfies readonly Field<'immichGpu'>[];
 
 const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } = {
   vllmModel: 'text', vllmGpuCount: 'number', vllmGpuVendor: GPU_VENDORS, vllmCachePvc: 'text', vllmHfToken: 'text',
@@ -47,14 +48,14 @@ const REQUESTED_SETTINGS: { [K in keyof Required<RequestedAppSettings>]: Kind } 
   tabbyMemoryLimit: 'text', tabbyShmSize: 'text', tabbyCpuLimit: 'text', tabbyExtraEnv: 'text',
   radianceModel: 'text', radianceFile: 'text', radianceGpuCount: 'number', radianceHfToken: 'text', radianceCachePvc: 'text', radianceMaxModelLen: 'number',
   radianceKvCacheDtype: RADIANCE_KV_DTYPES, radianceMaxNumSeqs: 'number',
+  immichGpu: IMMICH_GPUS,
   searxngSecretKey: 'text', searxngEngines: 'text', crawl4aiApiToken: 'text', crawl4aiMemoryLimit: 'text', crawl4aiShmSize: 'text',
   gitappEnv: 'text', webuiEnableWebSearch: 'flag', webuiWebSearchEngine: SEARCH_ENGINES, webuiWebSearchApiKey: 'text', appSettings: 'textRecord',
 };
 
 export const APP_SETTINGS: { [K in keyof Required<AppSettings>]: Kind } = {
   ...REQUESTED_SETTINGS,
-  minioRootUser: 'text', minioRootPassword: 'text', minioStorage: 'text',
-  nextcloudAdminPassword: 'text', nextcloudDbPassword: 'text', nextcloudDbRootPassword: 'text', odooDbPassword: 'text', odooAdminPassword: 'text', hermesDashboardPassword: 'text', radianceApiKey: 'text',
+  nextcloudAdminPassword: 'text', nextcloudDbPassword: 'text', nextcloudDbRootPassword: 'text', odooDbPassword: 'text', odooAdminPassword: 'text', wordpressDbPassword: 'text', wordpressDbRootPassword: 'text', hermesDashboardPassword: 'text', radianceApiKey: 'text',
   verdaccioUpstream: 'text', verdaccioStorage: 'text',
 };
 
@@ -125,7 +126,29 @@ export function pinnedBuildRefusal(appType: unknown, fields: Record<string, unkn
   return undefined;
 }
 
-const SERVED_MODEL: Record<string, { field: string; label: string; file?: string }> = { vllm: { field: 'vllmModel', label: 'vLLM' }, tabbyapi: { field: 'tabbyModel', label: 'TabbyAPI' }, radiance: { field: 'radianceModel', label: 'Radiance', file: 'radianceFile' } };
+const SERVED_MODEL: Record<string, { field: keyof AppSettings; label: string; file?: keyof AppSettings; revision?: keyof AppSettings }> = { vllm: { field: 'vllmModel', label: 'vLLM' }, tabbyapi: { field: 'tabbyModel', label: 'TabbyAPI', revision: 'tabbyRevision' }, radiance: { field: 'radianceModel', label: 'Radiance', file: 'radianceFile' } };
+
+function weightsNamedBy(appType: string, app: AppSettings): string | undefined {
+  const served = SERVED_MODEL[appType];
+  if (!served) return undefined;
+  const named = (field: keyof AppSettings | undefined): string => {
+    const value = field === undefined ? undefined : app[field];
+    return typeof value === 'string' ? value.trim() : '';
+  };
+  const model = named(served.field);
+  const variant = named(served.revision) || named(served.file);
+  return model ? `${model}${variant ? ` (${variant})` : ''}` : undefined;
+}
+
+export function otherAppRefusal(has: Pick<DeploymentMetadata, 'name' | 'appType'> & AppSettings, asked: DeployRequest, machine: string): string | undefined {
+  if (!has.appType || !asked.appType) return undefined;
+  const another = 'give the new app another name. Nothing was deployed.';
+  if (has.appType !== asked.appType) return `${has.name} on ${machine} is a ${has.appType} app, and this asks for ${asked.appType}: ${another}`;
+  const wanted = weightsNamedBy(asked.appType, asked);
+  const runs = weightsNamedBy(has.appType, has);
+  if (wanted === undefined || wanted === runs) return undefined;
+  return `${has.name} on ${machine} already runs ${runs ?? 'a model its record does not name'}, and this asks for ${wanted}: ${another}`;
+}
 
 export function unnamedModelRefusal(appType: unknown, fields: Record<string, unknown>): string | undefined {
   const served = typeof appType === 'string' ? SERVED_MODEL[appType] : undefined;

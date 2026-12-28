@@ -14,7 +14,7 @@ async function setUp() {
     saveProjectInfo: (entry) => db.projects.saveProjectInfo(entry),
     now: () => 'stamped',
   });
-  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'gitapp', createdAt: at });
+  await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'gitapp', roles: [], createdAt: at });
   return { db, service };
 }
 

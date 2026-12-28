@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-TRUSTED_SIGNERS="SHA256:KZVUsqr7MAHyZytVVIw9KgX8LJx2fVQHVvh/ctp6d+M"
+TRUSTED_SIGNERS="SHA256:KZVUsqr7MAHyZytVVIw9KgX8LJx2fVQHVvh/ctp6d+M SHA256:tRX6dJFQ0OlBZ7J3fjvu5POPZh6uCVDxb9P6LwntfAk"
 REPO_DIR="${REPO_DIR:-/opt/nowrinkles}"
 SIGNERS="${RELEASE_SIGNERS:-/etc/koala/release-signers}"
 

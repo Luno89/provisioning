@@ -42,7 +42,6 @@ interface ShellState {
   projectsOpen: boolean
   setProjectsOpen: (open: boolean | ((open: boolean) => boolean)) => void
 
-
   user: AppUser | null
   setUser: (user: AppUser | null) => void
   authLoading: boolean
@@ -64,6 +63,7 @@ interface ShellState {
 export interface AppDeployPreset {
   appType: string
   name?: string
+  [key: string]: unknown
 }
 
 let lastRoute: Route | undefined = parseHash(window.location.hash)
@@ -98,7 +98,6 @@ export const useShellStore = create<ShellState>((set) => ({
   setProjectsOpen: (open) => set((s) => ({
     projectsOpen: typeof open === 'function' ? open(s.projectsOpen) : open,
   })),
-
 
   user: null,
   setUser: (user) => set({ user }),

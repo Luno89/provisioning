@@ -14,6 +14,8 @@ import { ChangesPanel } from '../../../checks'
 import { useChanges, useLevel2Runs, usePractices, useProposals, useScenarios } from '../../../checks'
 import { useAgents, useEngineAgents, useProcedureList } from './shared'
 import { AGENT_FILES, type AgentFileId } from './agent-files'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import ImageContents from '../ImageContents'
 import { imageStateText } from '../../lib/image-contents'
 import { describeUsage } from '../../lib/agent-groups'
@@ -52,6 +54,19 @@ export default function AgentFile({ agent, file }: { agent: Agent; file: AgentFi
 }
 
 function Body({ agent, file }: { agent: Agent; file: AgentFileId }) {
+  const agents = useAgents()
+  const engineAgents = useEngineAgents()
+  const procedures = useProcedureList()
+  const unread = file === 'overview' ? undefined : unreadOf({ agents, procedures, ...(file === 'try' ? { 'agents that can run': engineAgents } : {}) })
+  return (
+    <>
+      {unread && <ReadFailed unread={unread} />}
+      <Content agent={agent} file={file} />
+    </>
+  )
+}
+
+function Content({ agent, file }: { agent: Agent; file: AgentFileId }) {
   const navigate = useNavigate()
   const agents = useAgents()
   const engineAgents = useEngineAgents()
@@ -103,6 +118,7 @@ function Body({ agent, file }: { agent: Agent; file: AgentFileId }) {
 
 function ProcedureFile({ agent }: { agent: Agent }) {
   const agents = useAgents()
+  const agentsUnread = unreadOf({ agents })
   const [choosing, setChoosing] = useState(false)
   return (
     <div className="flex h-full min-h-0 flex-col">
@@ -112,6 +128,7 @@ function ProcedureFile({ agent }: { agent: Agent }) {
       </div>
       {choosing && (
         <div className="shrink-0 border-b border-[var(--bark-700)] px-6 py-3">
+          {agentsUnread && <ReadFailed unread={agentsUnread} />}
           <AgentEditor agent={agent} agents={agents.data ?? []} only="procedure" onSaved={() => setChoosing(false)} />
         </div>
       )}
@@ -125,8 +142,10 @@ function ProcedureFile({ agent }: { agent: Agent }) {
 function ProposedNothing({ agent }: { agent: Agent }) {
   const proposals = useProposals()
   const changes = useChanges()
-  if (waitingFor(agent.slug, proposals.data ?? [], changes.data ?? []) > 0) return null
-  return <p className="text-sm text-slate-500">Nothing is waiting. The memory keeper proposes tests and changes for {agent.name} here when something it sees calls for one.</p>
+  const unread = unreadOf({ 'proposed checks': proposals, 'proposed agent changes': changes })
+  const failed = unread && <ReadFailed unread={unread} />
+  if (nothingRead(unread) || waitingFor(agent.slug, proposals.data ?? [], changes.data ?? []) > 0) return failed
+  return <>{failed}<p className="text-sm text-slate-500">Nothing is waiting. The memory keeper proposes tests and changes for {agent.name} here when something it sees calls for one.</p></>
 }
 
 function Overview({ agent }: { agent: Agent }) {
@@ -136,18 +155,21 @@ function Overview({ agent }: { agent: Agent }) {
   const proposals = useProposals()
   const changes = useChanges()
   const waiting = waitingFor(agent.slug, proposals.data ?? [], changes.data ?? [])
+  const notRead = { says: 'could not be read', tone: 'text-slate-500' }
 
   const facts: { file: AgentFileId; says: string; tone?: string }[] = [
     { file: 'procedure', says: `runs ${agent.procedure}` },
     { file: 'tools', says: `holds ${agent.tools.length} tool${agent.tools.length === 1 ? '' : 's'}${agent.maxEffect && agent.maxEffect !== 'write' ? `, ${agent.maxEffect === 'read' ? 'only to read' : 'only to propose'}` : ''}` },
     { file: 'hand-offs', says: (agent.agents ?? []).length ? `hands work to ${(agent.agents ?? []).join(', ')}` : 'hands work to nobody' },
-    { file: 'memories', says: `${describePractices(practices.data ?? [], agent.slug)} · ${agent.recallsMemories ? 'recalls the shared memories' : 'recalls no memories'}` },
-    { file: 'checks', says: describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { agent: agent.slug })) },
-    { file: 'changes', says: waiting === 0 ? 'nothing waiting for you' : `${waiting} waiting for you`, ...(waiting > 0 ? { tone: 'text-amber-300' } : {}) },
+    { file: 'memories', says: `${unreadOf({ practices }) ? 'practices could not be read' : describePractices(practices.data ?? [], agent.slug)} · ${agent.recallsMemories ? 'recalls the shared memories' : 'recalls no memories'}` },
+    unreadOf({ scenarios, runs }) ? { file: 'checks', ...notRead } : { file: 'checks', says: describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { agent: agent.slug })) },
+    unreadOf({ proposals, changes }) ? { file: 'changes', ...notRead } : { file: 'changes', says: waiting === 0 ? 'nothing waiting for you' : `${waiting} waiting for you`, ...(waiting > 0 ? { tone: 'text-amber-300' } : {}) },
   ]
+  const unread = unreadOf({ checks: scenarios, 'check runs': runs, practices, 'proposed checks': proposals, 'proposed agent changes': changes })
 
   return (
     <div className="space-y-6">
+      {unread && <ReadFailed unread={unread} />}
       <header className="space-y-1">
         <h1 className="flex flex-wrap items-center gap-2 text-xl font-semibold text-slate-100">
           {agent.name}

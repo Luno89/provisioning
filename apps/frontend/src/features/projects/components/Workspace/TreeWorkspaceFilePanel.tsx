@@ -4,6 +4,8 @@ import { AlertTriangle, Boxes, CheckCircle2, Hourglass, Loader2, Plus, X } from 
 import { getTreeWorkspaceFile, groveKeys, saveTreeWorkspaceFile, type TreeWorkspaceView } from '../../api/grove.js'
 import { errorMessage } from '../../../../api/client.js'
 import Reading from '../Reading'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread.js'
+import ReadFailed from '../../../../shared/components/ReadFailed.js'
 import { NeedsPicker } from '../../../engine'
 import { ImageContents } from '../../../engine'
 import { draftOf, fileOf, isEdited, newOnMain, type WorkspaceDraft } from './workspace-draft.js'
@@ -124,13 +126,16 @@ function Editor({ treeId, view, onSaved }: { treeId: string; view: TreeWorkspace
 export function TreeWorkspaceFilePanel({ treeId }: { treeId: string }) {
   const qc = useQueryClient()
   const [savedNote, setSavedNote] = useState<string | undefined>()
-  const { data: view, error } = useQuery({
+  const viewRead = useQuery({
     queryKey: groveKeys.workspaceFile(treeId),
     queryFn: () => getTreeWorkspaceFile(treeId),
     refetchInterval: (query) => (query.state.data?.next?.stage === 'building' || query.state.data?.next?.stage === 'waiting' ? UNDER_WAY_POLL_MS : false),
   })
+  const view = viewRead.data
+  const unread = unreadOf({ 'tree\'s workspace': viewRead })
 
-  if (!view) return error ? <p className="px-3 py-2 text-[12px] text-red-400">Could not read the tree's workspace: {errorMessage(error)}</p> : <Reading label="Reading the tree's workspace…" className="px-3 py-2" />
+  if (nothingRead(unread)) return <ReadFailed unread={unread} className="px-3 py-2" />
+  if (!view) return <Reading label="Reading the tree's workspace…" className="px-3 py-2" />
 
   const onSaved = (next: TreeWorkspaceView & { committed: boolean }) => {
     qc.setQueryData(groveKeys.workspaceFile(treeId), next)
@@ -139,6 +144,7 @@ export function TreeWorkspaceFilePanel({ treeId }: { treeId: string }) {
 
   return (
     <div className="px-3 py-2 text-[12px] text-slate-400 flex flex-col gap-3" data-testid="tree-workspace-file">
+      {unread && <ReadFailed unread={unread} />}
       <p className="flex items-start gap-2">
         <Boxes size={13} className="mt-0.5 shrink-0 text-slate-500" />
         <span>

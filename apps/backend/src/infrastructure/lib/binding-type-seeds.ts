@@ -13,8 +13,7 @@ export const BINDING_TYPE_SEEDS: BindingTypeRecord[] = [
   },
   {
     id: 's3',
-    appType: 'minio',
-    label: 'Object Storage (S3 / MinIO)',
+    label: 'Object Storage (S3)',
     protocol: 'http',
     defaultPort: 9000,
     description: 'S3-compatible object and artifact storage',

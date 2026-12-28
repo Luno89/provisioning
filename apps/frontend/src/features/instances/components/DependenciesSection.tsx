@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Loader2, RefreshCw } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import { useCheckDependencies, useDependencies, type ComponentKind, type DependencyFinding, type FindingState } from '../api/dependencies'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { ageOf, buildLine, findingPlace, goneLine, byWhatRuns, componentMatches, countsByState, findingMatches, sortedFindings, STATE_LABEL } from '../lib/dependency-view'
 
 const STATE_STYLE: Record<FindingState, string> = {
@@ -45,6 +47,7 @@ export function DependenciesSection() {
   const [kind, setKind] = useState<ComponentKind | 'all'>('all')
   const [withDev, setWithDev] = useState(false)
 
+  const unread = unreadOf({ dependencies })
   const view = dependencies.data
   const { runtime: findings, devOnly } = byWhatRuns(sortedFindings(view?.findings ?? []))
   const counts = countsByState(findings)
@@ -55,9 +58,11 @@ export function DependenciesSection() {
     <section id="dependencies" className="space-y-3" aria-labelledby="dependencies-heading">
       <div className="flex flex-wrap items-center gap-3">
         <h2 id="dependencies-heading" className="text-sm font-semibold">Koala's dependencies</h2>
-        <span className="text-xs text-slate-400">
-          {view?.check ? `Checked ${shown(view.check.checkedAt)} against OSV` : 'Not checked yet'}
-        </span>
+        {!nothingRead(unread) && (
+          <span className="text-xs text-slate-400">
+            {view?.check ? `Checked ${shown(view.check.checkedAt)} against OSV` : 'Not checked yet'}
+          </span>
+        )}
         <button
           type="button"
           onClick={() => check.mutate()}
@@ -70,7 +75,7 @@ export function DependenciesSection() {
       <p className="text-xs text-slate-400">
         Every package, image, chart, binary and action in each release that root or an instance runs. A fix is taken once it is two weeks old.
       </p>
-      {dependencies.isError && <p role="alert" className="text-xs text-red-300">{errorMessage(dependencies.error)}</p>}
+      {unread && <ReadFailed unread={unread} />}
       {check.isError && <p role="alert" className="text-xs text-red-300">{errorMessage(check.error)}</p>}
       {view?.check?.problems.map((problem) => <p key={problem} role="status" className="text-xs text-amber-300">{problem}</p>)}
 
@@ -99,7 +104,7 @@ export function DependenciesSection() {
         </ul>
       )}
 
-      <div className="flex flex-wrap items-center gap-2 text-xs">
+      {!nothingRead(unread) && <div className="flex flex-wrap items-center gap-2 text-xs">
         <span className="text-slate-300">{counts.due} due · {counts.waiting} waiting · {counts['no-fix']} without a fix</span>
         <label className="ml-auto flex items-center gap-1 text-slate-400">
           <span className="sr-only">Search advisories</span>
@@ -111,7 +116,7 @@ export function DependenciesSection() {
           <option value="waiting">{STATE_LABEL.waiting}</option>
           <option value="no-fix">{STATE_LABEL['no-fix']}</option>
         </select>
-      </div>
+      </div>}
       {findings.length === 0 && view?.check && <p className="text-xs text-slate-400">No known advisory affects a running release.</p>}
       <ul className="space-y-2">
         {findings.filter((finding) => findingMatches(finding, query, state)).map((finding) => <FindingRow key={finding.key} finding={finding} />)}

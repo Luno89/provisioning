@@ -3,14 +3,15 @@ import { noteOnSpan } from '@koala/engine-core/telemetry';
 
 vi.mock('@koala/engine-core/telemetry', async (actual) => ({ ...(await actual<object>()), noteOnSpan: vi.fn() }));
 import {
-  PERMISSIONS, allowed, authorize, claimsOf, clusterResource, principalOf,
-  type Principal, type Resource, sessionPermissions, sessionView,
+  COLLABORATOR_ROLE, GRANTABLE_PROJECT_ACTIONS, PERMISSIONS, PROJECT_ACTIONS, allowed, authorize, claimsOf, clusterResource, principalOf, projectActionsOf, projectResource,
+  type Claim, type Principal, type ProjectAction, type ProjectRole, type Resource, sessionPermissions, sessionView,
 } from './permissions.js';
 
 const person = (id: string, extra: Principal['claims'] = []): Principal => ({ kind: 'person', id, claims: [{ role: 'person' }, ...extra] });
 const operator = person('op', [{ role: 'operator' }]);
 const instanceOwner = person('owner', [{ role: 'operator' }, { role: 'instance-owner' }]);
 const someone = person('someone');
+const project = (id: string, ownerId: string | undefined, roles: readonly ProjectRole[] = [COLLABORATOR_ROLE]) => projectResource({ id, ownerId, roles });
 
 describe('claimsOf', () => {
   it('gives the operator claim from the operator role on root', () => {
@@ -62,6 +63,12 @@ describe('the permissions table', () => {
     expect(allowed(someone, 'change', { kind: 'instance-settings' })).toBe(false);
   });
 
+  it('lets only the instance owner manage the people it shares with, saying so to anyone else', () => {
+    expect(allowed(instanceOwner, 'manage-people', { kind: 'instance-settings' })).toBe(true);
+    expect(authorize(operator, 'manage-people', { kind: 'instance-settings' })).toEqual({ allowed: false, status: 403, error: 'Only the owner of this Koala manages the people on it.' });
+    expect(allowed(person('cy', [{ role: 'collaborator', project: 'p1' }]), 'manage-people', { kind: 'instance-settings' })).toBe(false);
+  });
+
   it('lets a person remove their own account, and only the operator anyone else\'s', () => {
     expect(allowed(someone, 'remove', { kind: 'account', id: 'someone' })).toBe(true);
     expect(authorize(someone, 'remove', { kind: 'account', id: 'other' })).toEqual({ allowed: false, status: 403, error: 'Only an admin can remove someone else\'s account' });
@@ -94,37 +101,49 @@ describe('the permissions table', () => {
       clusterResource({ id: 'c', ownerId: 'someone' }),
       { kind: 'deployment', ownerId: 'someone' },
       { kind: 'machine', ownerId: 'someone' },
-      { kind: 'project', ownerId: 'someone' },
+      project('p', 'someone'),
       { kind: 'record', noun: 'conversation', ownerId: 'someone' },
       { kind: 'koala', ownerId: 'someone' },
     ];
     for (const resource of owned) {
       for (const action of Object.keys(PERMISSIONS[resource.kind]) as never[]) {
         expect(allowed(someone, action, resource), `${resource.kind} ${action}`).toBe(true);
-        expect(authorize(person('other'), action, resource), `${resource.kind} ${action}`).toMatchObject({ allowed: false, status: (resource.kind === 'project' && !['see', 'message', 'ask'].includes(action)) || (resource.kind === 'deployment' && action === 'run') ? 403 : 404 });
+        expect(authorize(person('other'), action, resource), `${resource.kind} ${action}`).toMatchObject({ allowed: false, status: resource.kind === 'deployment' && action === 'run' ? 403 : 404 });
         expect(allowed(operator, action, resource), `${resource.kind} ${action}`).toBe(false);
       }
     }
   });
 
-  it('lets a collaborator see the project they are on and nothing else of it, and nothing of another project or the Koala', () => {
+  it('lets through to an app its owner and whoever holds an app claim on it, and keeps everything else of the app its owner\'s', () => {
+    const app = { kind: 'deployment', id: 'dep-shop', ownerId: 'owner' } as const;
+    const holder = person('cy', [{ role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }]);
+    expect(allowed(person('owner'), 'use', app)).toBe(true);
+    expect(allowed(holder, 'use', app)).toBe(true);
+    expect(allowed(person('cy', [{ role: 'app', app: 'dep-shop', as: 'user' }]), 'use', app)).toBe(true);
+    expect(authorize(person('cy', [{ role: 'app', app: 'dep-blog', as: 'admin' }]), 'use', app)).toEqual({ allowed: false, status: 404, error: 'Deployment not found' });
+    expect(authorize(person('cy', [{ role: 'collaborator', project: 'p1' }]), 'use', app)).toEqual({ allowed: false, status: 404, error: 'Deployment not found' });
+    expect(authorize(holder, 'use', { kind: 'deployment', ownerId: 'owner' })).toMatchObject({ allowed: false, status: 404 });
+    for (const action of ['see', 'change', 'run'] as const) expect(allowed(holder, action, app), action).toBe(false);
+  });
+
+  it('lets a collaborator in the default role see the project they are on, work on it and see its builds, and nothing of another project or the Koala', () => {
     const collaborator = person('cy', [{ role: 'collaborator', project: 'p1' }]);
-    const theirs = { kind: 'project', id: 'p1', ownerId: 'owner' } as const;
-    expect(allowed(collaborator, 'see', theirs)).toBe(true);
-    expect(allowed(instanceOwner, 'see', theirs)).toBe(true);
+    const theirs = project('p1', 'owner');
+    for (const action of ['see', 'message', 'ask', 'work', 'see-builds'] as const) expect(allowed(collaborator, action, theirs), action).toBe(true);
+    for (const action of PROJECT_ACTIONS) expect(allowed(instanceOwner, action, theirs), action).toBe(true);
     for (const action of ['propose', 'change', 'invite', 'build', 'promote', 'see-secrets', 'see-env'] as const) {
       expect(authorize(collaborator, action, theirs), action).toMatchObject({ allowed: false, status: 403 });
-      expect(allowed(instanceOwner, action, theirs), action).toBe(true);
     }
     expect(authorize(collaborator, 'invite', theirs)).toEqual({ allowed: false, status: 403, error: 'Only the owner invites people to this project.' });
-    expect(authorize(collaborator, 'see', { kind: 'project', id: 'p2', ownerId: 'owner' })).toMatchObject({ allowed: false, status: 404 });
-    expect(allowed(collaborator, 'see', { kind: 'project', ownerId: 'owner' })).toBe(false);
+    expect(authorize(collaborator, 'build', theirs)).toEqual({ allowed: false, status: 403, error: 'Your role on this project does not let you build it.' });
+    expect(authorize(collaborator, 'see', project('p2', 'owner'))).toMatchObject({ allowed: false, status: 404 });
     expect(authorize(person('stranger'), 'see', theirs)).toMatchObject({ allowed: false, status: 404 });
+    expect(authorize(person('stranger'), 'build', theirs)).toEqual({ allowed: false, status: 404, error: 'Project not found' });
     expect(authorize(collaborator, 'use', { kind: 'install' })).toEqual({ allowed: false, status: 403, error: 'Only the owner of this Koala uses it beyond the projects they share.' });
   });
 
   it('lets the owner and a collaborator on the project write in it and ask Koala there, and no one else', () => {
-    const theirs = { kind: 'project', id: 'p1', ownerId: 'owner' } as const;
+    const theirs = project('p1', 'owner');
     for (const action of ['message', 'ask'] as const) {
       expect(allowed(person('cy', [{ role: 'collaborator', project: 'p1' }]), action, theirs), action).toBe(true);
       expect(allowed(instanceOwner, action, theirs), action).toBe(true);
@@ -134,8 +153,8 @@ describe('the permissions table', () => {
   });
 
   it('gives a record with no owner to nobody', () => {
-    expect(allowed(operator, 'see', { kind: 'project' })).toBe(false);
-    expect(allowed(someone, 'see', { kind: 'project', ownerId: '' })).toBe(false);
+    expect(allowed(operator, 'see', project('p', undefined))).toBe(false);
+    expect(allowed(someone, 'see', project('p', ''))).toBe(false);
   });
 
   it('lets a workflow\'s owner and the operator see and cancel it', () => {
@@ -156,13 +175,71 @@ describe('the permissions table', () => {
   });
 });
 
+describe('a project\'s roles', () => {
+  const builder: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'build', 'promote'] };
+  const p1 = project('p1', 'owner', [COLLABORATOR_ROLE, builder]);
+  const member = (extra: { as?: string; plus?: readonly ProjectAction[]; minus?: readonly ProjectAction[] } = {}) => person('cy', [{ role: 'collaborator', project: 'p1', ...extra } as Claim]);
+  const IN_DEFAULT = ['see', 'message', 'ask', 'work', 'see-builds'];
+  const AS_BUILDER = ['see', 'message', 'ask', 'work', 'see-builds', 'build', 'promote'];
+  const OWNERS_ALONE = ['change', 'invite'];
+
+  it('starts every project with one role, Collaborator, the default, which may talk, ask Koala, work the board and see builds', () => {
+    expect(COLLABORATOR_ROLE).toEqual({ id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true });
+  });
+
+  it('lets a role give every project permission but changing the project and managing its people, which stay the owner\'s', () => {
+    expect([...GRANTABLE_PROJECT_ACTIONS].sort()).toEqual(['ask', 'build', 'message', 'promote', 'propose', 'see-builds', 'see-env', 'see-secrets', 'work']);
+    expect([...PROJECT_ACTIONS].sort()).toEqual(['ask', 'build', 'change', 'invite', 'message', 'promote', 'propose', 'see', 'see-builds', 'see-env', 'see-secrets', 'work']);
+  });
+
+  for (const action of PROJECT_ACTIONS) {
+    it(`decides ${action} for the owner, each kind of member, someone on another project and a stranger`, () => {
+      expect(allowed(person('owner'), action, p1), 'owner').toBe(true);
+      expect(allowed(member(), action, p1), 'default role').toBe(IN_DEFAULT.includes(action));
+      expect(allowed(member({ as: 'builder' }), action, p1), 'builder').toBe(AS_BUILDER.includes(action));
+      expect(allowed(member({ plus: [action] }), action, p1), 'added').toBe(!OWNERS_ALONE.includes(action));
+      expect(allowed(member({ as: 'builder', minus: [action] }), action, p1), 'taken away').toBe(action === 'see');
+      expect(allowed(member({ as: 'a-role-since-removed' }), action, p1), 'role gone').toBe(action === 'see');
+      expect(authorize(person('cy', [{ role: 'collaborator', project: 'p2' }]), action, p1), 'another project').toMatchObject({ allowed: false, status: 404, error: 'Project not found' });
+      expect(authorize(person('stranger'), action, p1), 'stranger').toMatchObject({ allowed: false, status: 404, error: 'Project not found' });
+    });
+  }
+
+  it('tells a member refused by their role what their role does not let them do, never hiding the project they can see', () => {
+    expect(authorize(member({ minus: ['work'] }), 'work', p1)).toEqual({ allowed: false, status: 403, error: 'Your role on this project does not let you work on its board and plans.' });
+    expect(authorize(member({ minus: ['message'] }), 'message', p1)).toEqual({ allowed: false, status: 403, error: 'Your role on this project does not let you write in it.' });
+    expect(authorize(member(), 'see-secrets', p1)).toEqual({ allowed: false, status: 403, error: 'Your role on this project does not let you see its secrets.' });
+  });
+
+  it('reads the role from the project at each decision, so editing a role changes what its holders may do at once', () => {
+    const narrowed = project('p1', 'owner', [{ ...COLLABORATOR_ROLE, actions: ['message'] }]);
+    expect(allowed(member(), 'work', p1)).toBe(true);
+    expect(allowed(member(), 'work', narrowed)).toBe(false);
+    expect(allowed(member(), 'see', narrowed)).toBe(true);
+  });
+
+  it('gives a member who names no role the role marked default, and only the project itself when none is', () => {
+    const builderDefault = project('p1', 'owner', [{ ...COLLABORATOR_ROLE, default: undefined }, { ...builder, default: true }]);
+    expect(allowed(member(), 'build', builderDefault)).toBe(true);
+    const noDefault = project('p1', 'owner', [{ ...COLLABORATOR_ROLE, default: undefined }]);
+    expect(projectActionsOf(member(), noDefault)).toEqual(['see']);
+  });
+
+  it('lists what a person may do on a project, the browser\'s answer, from the same decisions', () => {
+    for (const who of [person('owner'), member(), member({ as: 'builder', plus: ['see-env'], minus: ['promote'] }), person('stranger')]) {
+      expect(projectActionsOf(who, p1), who.id).toEqual(PROJECT_ACTIONS.filter((action) => allowed(who, action, p1)));
+    }
+    expect(projectActionsOf(member({ as: 'builder', plus: ['see-env'], minus: ['promote'] }), p1).sort()).toEqual(['ask', 'build', 'message', 'see', 'see-builds', 'see-env', 'work']);
+  });
+});
+
 describe('what the session says a person may do', () => {
   const on = (role: 'root' | 'instance', roles: ('operator')[] = []) =>
     principalOf({ id: 'me', roles }, { role, instanceOwnerId: role === 'instance' ? 'me' : undefined });
 
   it('gives an instance\'s owner its settings and the operator\'s powers there, but no accounts to manage', () => {
     expect(sessionPermissions(on('instance'), { holdsAccounts: false, instanceOwnerId: 'me' })).toEqual({
-      administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-own-account': false, 'set-up-again': true, use: true,
+      administer: true, 'manage-accounts': false, 'see-all-work': true, 'open-platform-namespaces': true, 'change-instance-settings': true, 'manage-people': true, 'manage-own-account': false, 'set-up-again': true, use: true,
     });
   });
 
@@ -174,7 +251,7 @@ describe('what the session says a person may do', () => {
   it('lets root\'s operator manage accounts and anyone remove their own account where accounts are held', () => {
     expect(sessionPermissions(on('root', ['operator']), { holdsAccounts: true, instanceOwnerId: undefined })['manage-accounts']).toBe(true);
     expect(sessionPermissions(on('root'), { holdsAccounts: true, instanceOwnerId: undefined })).toEqual({
-      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-own-account': true, 'set-up-again': false, use: false,
+      administer: false, 'manage-accounts': false, 'see-all-work': false, 'open-platform-namespaces': false, 'change-instance-settings': false, 'manage-people': false, 'manage-own-account': true, 'set-up-again': false, use: false,
     });
   });
 

@@ -1,18 +1,23 @@
 import { Loader2, Zap } from 'lucide-react'
 import { useGpuStatus } from '../api/clusters'
 import { Section } from '../../monitoring'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 export function GpuPanel({ clusterId }: { clusterId: string }) {
   const gpu = useGpuStatus(clusterId)
   if (gpu.isPending) return <Section title="GPUs"><Loader2 size={12} className="animate-spin text-slate-500" /></Section>
+  const unread = unreadOf({ 'GPU status': gpu })
+  if (nothingRead(unread)) return <Section title="GPUs"><ReadFailed unread={unread} /></Section>
   const status = gpu.data
-  if (status === null) return null
-  if (!status) return <Section title="GPUs"><p className="text-[11px] text-slate-500">GPU status could not be read.</p></Section>
+  if (!status) return null
   const total = status.totalCapacity ?? 0
-  if (!total) return <Section title="GPUs"><p className="text-[11px] text-slate-500">No GPU on its nodes.</p></Section>
+  const stale = unread && <ReadFailed unread={unread} />
+  if (!total) return <Section title="GPUs">{stale}<p className="text-[11px] text-slate-500">No GPU on its nodes.</p></Section>
 
   return (
     <Section title="GPUs">
+      {stale}
       <div className="space-y-2 rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)]/40 p-3 text-[12px]" data-testid="gpu-panel">
         <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-200"><Zap size={12} className="text-amber-400" /> {status.vendor !== 'none' ? `${status.vendor} GPUs` : 'GPUs'}</span>

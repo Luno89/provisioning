@@ -7,24 +7,27 @@ import { releaseNotice, toastOf, type ToastKind } from '../features/platform';
 import Sidebar from './Sidebar';
 import { SIDEBAR_PAGES, ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
-import { JoinProject, Login, ProjectsYoureOn, pendingJoin } from '../features/accounts';
+import { JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
 import { AppDeployWizard } from '../features/infrastructure';
 import { AppDashboard } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
 import { useCan, useShellStore, startHistorySync } from '../features/platform';
-import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSocketEvent } from '../features/platform';
-import { againAsked, getMe, logout, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
+import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSessionChanged, useSocketEvent } from '../features/platform';
+import { againAsked, getMe, logout, projectsOnPlace, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
 import { RootAdmin } from '../features/instances';
 import { RemoveAccountPage } from '../features/accounts';
-import { FirstModel } from '../features/models';
+import { FirstModel, defaultModelKeys, providerKeys } from '../features/models';
+import { infrastructureKeys, runningKeys } from '../features/infrastructure';
 import { listClusters, clusterKeys } from '../features/infrastructure';
 import { listDeployments, deploymentKeys, deployApp as deployAppApi, destroyResource as destroyResourceApi } from '../features/infrastructure';
 import { listProviders, credentialKeys } from '../features/infrastructure';
 import { useGroveChanges } from '../features/projects';
 import { safeHref } from '../shared/lib/safe-href';
+import { unreadOf } from '../shared/lib/unread';
+import ReadFailed from '../shared/components/ReadFailed';
 
 const TOAST_TONE: Record<ToastKind, { border: string; icon: string }> = {
   destroyed: { border: 'border-green-500', icon: 'text-green-500' },
@@ -72,6 +75,11 @@ export function RootLayout() {
 
   const [whoAsked, setWhoAsked] = useState(0);
   const [whoFailed, setWhoFailed] = useState<string | undefined>(undefined);
+
+  useSessionChanged({
+    signedIn: (data) => { setWhoFailed(undefined); setUser(data); },
+    failed: (err) => { setWhoFailed(errorMessage(err)); },
+  });
 
   useEffect(() => askWhoIsSignedIn(getMe, {
     answered: (data) => {
@@ -126,16 +134,27 @@ export function RootLayout() {
 
   const onKoala = Boolean(user) && placement.isSuccess && placement.data.servesTenants;
   const tenant = onKoala && can('use');
-  const projectsOnly = onKoala && !can('use');
+  const onlyApps = onKoala && !can('use') && user?.projects?.length === 0;
+  const sharedPlace = useQuery({ queryKey: ['auth', 'projects-on'], queryFn: projectsOnPlace, staleTime: Infinity, enabled: onlyApps });
+  const sentOn = onlyApps && sharedPlace.data !== null;
+  useEffect(() => {
+    const place = sentOn ? safeHref(sharedPlace.data) : undefined;
+    if (place) window.location.assign(place);
+  }, [sentOn, sharedPlace.data]);
+  const projectsOnly = onKoala && !can('use') && !sentOn;
   const inProjects = location.pathname === '/projects' || location.pathname.startsWith('/projects/');
   useEffect(() => {
     if (!projectsOnly || inProjects) return;
     if (location.pathname !== '/') pushNotification({ type: 'info', message: `${location.pathname} is only for this Koala's owner; here are the projects you are on.` });
     void navigate({ to: '/projects', replace: true });
   }, [projectsOnly, inProjects, navigate, location.pathname, pushNotification]);
-  const { data: clusters = [] } = useQuery({ queryKey: clusterKeys.list(), queryFn: listClusters, refetchInterval: 3000, enabled: tenant });
-  const { data: deployments = [] } = useQuery({ queryKey: deploymentKeys.list(), queryFn: listDeployments, enabled: tenant });
-  const { data: providers = [] } = useQuery({ queryKey: credentialKeys.list(), queryFn: listProviders, enabled: tenant });
+  const clustersRead = useQuery({ queryKey: clusterKeys.list(), queryFn: listClusters, refetchInterval: 3000, enabled: tenant });
+  const deploymentsRead = useQuery({ queryKey: deploymentKeys.list(), queryFn: listDeployments, enabled: tenant });
+  const providersRead = useQuery({ queryKey: credentialKeys.list(), queryFn: listProviders, enabled: tenant });
+  const clusters = clustersRead.data ?? [];
+  const deployments = deploymentsRead.data ?? [];
+  const providers = providersRead.data ?? [];
+  const shellUnread = unreadOf({ clusters: clustersRead, apps: deploymentsRead, 'cloud providers': providersRead });
 
   const currentDeployment = showLogModal?.type === 'app' ? deployments.find((d) => d.id === showLogModal.id) : null;
   const currentCluster = showLogModal?.type === 'cluster' ? clusters.find((c) => c.id === showLogModal.id) : null;
@@ -199,6 +218,10 @@ export function RootLayout() {
 
   useSocketEvent('deployment-updated', () => {
     void heardChange(queryClient, { queryKey: ['deployments'] });
+    void heardChange(queryClient, { queryKey: infrastructureKeys.overview() });
+    void heardChange(queryClient, { queryKey: runningKeys.view() });
+    void heardChange(queryClient, { queryKey: providerKeys.list() });
+    void heardChange(queryClient, { queryKey: defaultModelKeys.current() });
   });
 
   useSocketEvent(MACHINE_CLUSTER_CHANGED, () => {
@@ -313,6 +336,15 @@ export function RootLayout() {
     );
   }
 
+  if (sentOn) {
+    const unread = unreadOf({ 'way to what is shared with you': sharedPlace });
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
+        {unread ? <ReadFailed unread={unread} /> : <p role="status" className="text-sm text-slate-300">Opening what is shared with you…</p>}
+      </div>
+    );
+  }
+
   if (placement.data && !placement.data.servesTenants && joining && user) {
     return <JoinProject code={joining} user={user} onSignOut={() => void handleLogout()} />;
   }
@@ -321,7 +353,7 @@ export function RootLayout() {
     return (
       <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
         <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--bark-700)] bg-[var(--bark-800)] p-8">
-          <ProjectsYoureOn refused={turnedAway} />
+          <Launcher refused={turnedAway} />
           <a href={INSTANCE_GO_URL} className="inline-block text-xs font-semibold text-sky-300 hover:text-sky-200">Your own Koala</a>
         </div>
       </div>
@@ -337,7 +369,7 @@ export function RootLayout() {
   }
 
   if (placement.data && !placement.data.servesTenants) {
-    return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} projectsOn={<ProjectsYoureOn refused={turnedAway} />} />;
+    return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} projectsOn={<Launcher refused={turnedAway} goStraight={!placement.data.instance} />} />;
   }
 
   const isFullBleed = ['/chat', '/projects', '/studio/agents', '/studio/tools', '/studio/mcp-servers', '/studio/dependencies', '/studio/procedures', '/studio/tree-types'].some((prefix) => location.pathname.startsWith(prefix));
@@ -375,6 +407,7 @@ export function RootLayout() {
           })}
         </div>
 
+        {tenant && shellUnread && <ReadFailed unread={shellUnread} className="border-b border-[var(--bark-700)] px-4 py-2" />}
         {tenant && <FirstModel />}
         <ShellContextInstance.Provider value={shellContext}>
           <Outlet />

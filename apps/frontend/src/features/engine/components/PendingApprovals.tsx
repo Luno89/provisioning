@@ -3,25 +3,30 @@ import { ShieldAlert, Check, X } from 'lucide-react';
 import {
   listPendingApprovals, decideApproval, pendingApprovalKeys, type PendingApproval,
 } from '../api/pending-approvals';
+import { unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
 export function PendingApprovals() {
   const qc = useQueryClient();
 
-  const { data: approvals = [] } = useQuery<PendingApproval[]>({
+  const read = useQuery<PendingApproval[]>({
     queryKey: pendingApprovalKeys.list(),
     queryFn: listPendingApprovals,
     refetchInterval: 3000,
   });
+  const approvals = read.data ?? [];
+  const unread = unreadOf({ 'commands waiting for approval': read });
 
   const decide = useMutation({
     mutationFn: ({ id, decision }: { id: string; decision: 'approved' | 'denied' }) => decideApproval(id, decision),
     onSuccess: () => qc.invalidateQueries({ queryKey: pendingApprovalKeys.list() }),
   });
 
-  if (approvals.length === 0) return null;
+  if (!unread && approvals.length === 0) return null;
 
   return (
     <div className="fixed bottom-6 right-6 z-[70] space-y-3 w-full max-w-sm">
+      {unread && <ReadFailed unread={unread} className="bg-slate-900 border border-amber-500/40 rounded-lg shadow-2xl p-4" />}
       {approvals.map((a) => (
         <div key={a.id} className="bg-slate-900 border border-amber-500/40 rounded-lg shadow-2xl p-4 animate-in slide-in-from-bottom">
           <div className="flex items-center gap-2 mb-2">

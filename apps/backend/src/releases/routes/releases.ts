@@ -14,7 +14,7 @@ export function releasesRouter(deps: ReleasesRouterDeps): Router {
   const owned = reachedIn(deps.projectReach);
 
   router.get('/:id/releases', asyncRoute(async (req: Request, res: Response) => {
-    const project = await owned(req, res, 'build');
+    const project = await owned(req, res, 'see-builds');
     if (!project) return;
     const { ownerId } = project;
     const [releases, addresses, rollBack] = await Promise.all([deps.releases.list(ownerId, project.id), deps.releases.addresses(project.id), deps.releases.rollBackOffer(ownerId, project.id)]);
@@ -47,7 +47,7 @@ export function releasesRouter(deps: ReleasesRouterDeps): Router {
   }));
 
   router.get('/:id/releases/:releaseId/files', asyncRoute(async (req: Request, res: Response) => {
-    const project = await owned(req, res, 'build');
+    const project = await owned(req, res, 'see-builds');
     if (!project) return;
     const outcome = await deps.releases.files(project.ownerId, project, String(req.params.releaseId));
     if ('error' in outcome) return res.status(outcome.status).json({ error: outcome.error });

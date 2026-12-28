@@ -13,10 +13,13 @@ import { extensionServiceFor } from '../../../../../backend/src/engine/services/
 import { createRunStarter, type StartedRun as BackendStartedRun, type WorkflowStarter } from '../../../../../backend/src/engine-host/registries/run-starter'
 import { createStoredAgentRegistry } from '../../../../../backend/src/engine-host/registries/registry'
 import { directoryFromDatabase } from '../../../../../backend/src/engine-host/registries/agent-directory'
+import { notifyConversationMessage } from '../../../../../backend/src/engine-host/temporal/stream-worker'
 import { conversationBinding } from '../../../../../backend/src/engine-host/conversation-binding'
 import { accountDefaultOf } from '../../../../../backend/src/machines/lib/machine-runs'
 import type { Conversation } from '../../../../../backend/src/engine/lib/conversations'
 import type { Wire } from '../../../test/backend/wire'
+import type { RevokedBecause as BackendRevokedBecause } from '../../../../../backend/src/platform/lib/revocations'
+import type { RevokedBecause } from '../lib/run-endings'
 import { RUN_AGENT_MEMO, RUN_CONVERSATION_MEMO, RUN_ID_MEMO, workflowOfRun } from '../../../../../backend/src/engine-host/temporal/contracts'
 import { anyOf, containing, objectWith } from '../../../../../backend/src/platform/lib/test-matchers'
 import { runsActingAsTheirOwner } from '../../../../../backend/src/engine/testing/run-grants'
@@ -38,7 +41,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
     published: (ownerId) => extensions.groups(ownerId),
     accountDefault: async (ownerId) => accountDefaultOf(await db.accounts.getUserById(ownerId)),
   })
-  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true })
+  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(site.io) })
   const workflows: WorkflowStarter = {
     start: async (workflowType, options) => {
       started.push({ workflowType, ...options })
@@ -63,6 +66,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
     endings: { list: async () => [] },
     extensions,
+    projects: () => db.projects.getProjects(),
   }))
   api.use('/conversations', conversationsRouter({
     db,
@@ -79,6 +83,7 @@ const owner = await backend.signIn()
 
 expectTypeOf<Wire<Conversation>>().toExtend<ChatConversation>()
 expectTypeOf<Wire<BackendStartedRun>>().toExtend<StartedRun>()
+expectTypeOf<BackendRevokedBecause>().toEqualTypeOf<RevokedBecause>()
 
 describe('a chat, as the chat surface asks for it', () => {
   it('lists the agents a chat can run, Koala among them, in the shape the picker reads', async () => {

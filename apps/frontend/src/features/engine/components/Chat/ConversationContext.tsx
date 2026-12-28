@@ -2,17 +2,23 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Eye } from 'lucide-react'
 import Markdown from '../../../../shared/components/Markdown'
+import ReadFailed from '../../../../shared/components/ReadFailed'
+import { unreadOf } from '../../../../shared/lib/unread'
 import { chatPackKeys, getConversationContext } from '../../api/chat-pack'
 import { ID_INPUTS, INPUT_TITLES, outlineMarkdown, subjectOf } from '../../lib/outline-markdown'
 
 export function ConversationContext({ conversationId, channel = false }: { conversationId: string; channel?: boolean | undefined }) {
   const context = useQuery({ queryKey: chatPackKeys.context(conversationId), queryFn: () => getConversationContext(conversationId), refetchInterval: 10_000 })
   const [exact, setExact] = useState(false)
-  if (!context.data?.text) return null
+  const unread = unreadOf({ 'context for this conversation': context })
+  const failed = unread && <ReadFailed unread={unread} className="my-3" />
+  if (!context.data?.text) return failed
   const { given, text } = context.data
   const ids = Object.entries(given).filter(([name]) => ID_INPUTS.has(name))
   const parts = Object.entries(given).filter(([name]) => !ID_INPUTS.has(name))
   return (
+    <>
+    {failed}
     <details open className="my-3 rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] text-left group" data-testid="conversation-context">
       <summary className="flex items-center gap-2 px-3 py-2 cursor-pointer select-none text-[12px] text-slate-300">
         <Eye size={13} className="text-emerald-300 shrink-0" aria-hidden="true" />
@@ -45,6 +51,7 @@ export function ConversationContext({ conversationId, channel = false }: { conve
         </div>
       </div>
     </details>
+    </>
   )
 }
 

@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react'
-import { errorMessage } from '../../../../api/client'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { useActionProgress } from '../../hooks/useActionProgress'
 
 const ICONS = {
@@ -11,9 +12,10 @@ const ICONS = {
 
 export default function ProposalProgress({ id }: { id: string }) {
   const progress = useActionProgress(id, true)
-  if (progress.error) return <p className="text-rose-300">{errorMessage(progress.error)}</p>
+  const unread = unreadOf({ 'progress on this change': progress })
+  const failed = unread && <ReadFailed unread={unread} />
   const now = progress.data
-  if (!now) return null
+  if (!now) return failed
 
   const open = now.server && (
     <Link to="/studio/mcp-servers/$id" params={{ id: now.server.id }} className="text-sky-300 hover:text-sky-200">Open {now.server.name} ›</Link>
@@ -29,6 +31,7 @@ export default function ProposalProgress({ id }: { id: string }) {
   }
   return (
     <div className="flex flex-col gap-1" data-testid="proposal-progress">
+      {failed}
       <ul className="flex flex-col gap-1">
         {now.steps.map((step) => (
           <li key={step.label} className="flex items-start gap-2">

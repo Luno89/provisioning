@@ -2,12 +2,14 @@ import { useEffect } from 'react'
 import { SignalRow } from '../../engine'
 import { CheckCircle2, Hand, Loader2, XCircle } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { ago } from '../../projects'
 import { EpisodeList, FiringList, RuleList, Section, StateBadge } from '../../monitoring'
 import { useAlerts } from '../../monitoring'
 import { hashFor } from '../lib/opens'
 import { formatHash } from '../../platform'
-import { dependencyLines, dependencyTestId, egressBehindLine, memoryKeepingLine } from '../lib/dependency-lines'
+import { appLogoutLine, dependencyLines, dependencyTestId, egressBehindLine, memoryKeepingLine } from '../lib/dependency-lines'
 import { AppsSection } from './AppsSection'
 import { ClustersSection } from './ClustersSection'
 import { KoalaSection } from './KoalaSection'
@@ -27,14 +29,18 @@ function NeedsAttention() {
   const refresh = useRefreshInfrastructure()
 
   if (view.isPending) return <Section title="Needs attention"><div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading every cluster and what runs…</div></Section>
-  if (view.isError) return <Section title="Needs attention"><p className="text-[12px] text-rose-300">{errorMessage(view.error)}</p></Section>
+  const unread = unreadOf({ 'clusters and what runs': view })
+  if (nothingRead(unread)) return <Section title="Needs attention"><ReadFailed unread={unread} /></Section>
+  if (!view.data) return null
 
-  const { monitoring, workloads, unreadClusters, waiting, failures, runningProblem, dependencies, dependenciesUnread, egressBehind, memoryKeepingDown, signals = [] } = view.data
+  const { monitoring, workloads, unreadClusters, waiting, failures, runningProblem, dependencies, dependenciesUnread, egressBehind, memoryKeepingDown, signals = [], boundToWithdrawn, appLogouts } = view.data
   const notAnswering = dependencyLines(dependencies)
-  const nothing = !notAnswering.length && !dependenciesUnread && !egressBehind && !memoryKeepingDown && !signals.length && !waiting.length && !monitoring.attention.length && !workloads.length && !unreadClusters.length && !failures.length && !monitoring.firing.length
+  const logoutsWaiting = appLogouts?.waiting ?? []
+  const nothing = !notAnswering.length && !dependenciesUnread && !egressBehind && !memoryKeepingDown && !signals.length && !boundToWithdrawn.length && !logoutsWaiting.length && !appLogouts?.unread && !waiting.length && !monitoring.attention.length && !workloads.length && !unreadClusters.length && !failures.length && !monitoring.firing.length
 
   return (
     <Section title="Needs attention" right={<span className="text-[11px] text-slate-500">checked {ago(monitoring.checkedAt)}</span>}>
+      {unread && <ReadFailed unread={unread} className="mb-2" />}
       {nothing ? (
         <p className="flex items-center gap-2 text-[12px] text-emerald-300"><CheckCircle2 size={14} /> {runningProblem ? 'Everything is healthy.' : 'Everything is healthy, and nothing waits on you.'}</p>
       ) : (
@@ -68,6 +74,29 @@ function NeedsAttention() {
               <span className="text-slate-400">{memoryKeepingLine(memoryKeepingDown)}</span>
             </li>
           )}
+          {logoutsWaiting.map((logout) => (
+            <li key={`${logout.app}:${logout.since}:${logout.email ?? ''}`} className={row} data-testid="attention-app-logout">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-300"><XCircle size={11} /> Still signed in</span>
+              <span className="font-semibold text-slate-100">{logout.name}</span>
+              <span className="text-slate-400">{appLogoutLine(logout)}</span>
+            </li>
+          ))}
+          {appLogouts?.unread && (
+            <li className={row} data-testid="attention-app-logouts-unread">
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-300"><XCircle size={11} /> Not known</span>
+              <span className="font-semibold text-slate-100">Whether your apps took every logout</span>
+              <span className="text-slate-400">Root could not be asked, so an app still holding someone's session would not show here: {appLogouts.unread}</span>
+            </li>
+          )}
+          {boundToWithdrawn.map((bound) => (
+            <li key={`${bound.projectId}:${bound.appId}`}>
+              <a href={hashFor({ kind: 'project', id: bound.projectId })} className={`${row} hover:bg-[var(--bark-800)]`} data-testid="attention-bound-to-withdrawn">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-amber-300"><XCircle size={11} /> Store no longer offered</span>
+                <span className="font-semibold text-slate-100">{bound.projectName}</span>
+                <span className="text-slate-400">{bound.reason}</span>
+              </a>
+            </li>
+          ))}
           {signals.map((signal) => (
             <SignalRow key={signal.id} signal={signal} className={row} onChanged={refresh} />
           ))}
@@ -141,6 +170,7 @@ function NeedsAttention() {
 
 export function Overview({ focus }: { focus?: SectionId }) {
   const alerts = useAlerts()
+  const alertsUnread = unreadOf({ alerts })
   const loaded = Boolean(useInfrastructure().data)
 
   const settled = focus ? loaded : false
@@ -159,10 +189,11 @@ export function Overview({ focus }: { focus?: SectionId }) {
       <KoalaSection />
 
       <Section title="Alerts set">
-        {alerts.data ? <RuleList rules={alerts.data.rules} /> : <Loader2 size={12} className="animate-spin text-slate-500" />}
+        {alertsUnread && <ReadFailed unread={alertsUnread} />}
+        {alerts.data ? <RuleList rules={alerts.data.rules} /> : alertsUnread ? null : <Loader2 size={12} className="animate-spin text-slate-500" />}
       </Section>
       <Section title="Alert history">
-        {alerts.data ? <EpisodeList episodes={alerts.data.episodes} /> : <Loader2 size={12} className="animate-spin text-slate-500" />}
+        {alerts.data ? <EpisodeList episodes={alerts.data.episodes} /> : alertsUnread ? null : <Loader2 size={12} className="animate-spin text-slate-500" />}
       </Section>
     </div>
   )

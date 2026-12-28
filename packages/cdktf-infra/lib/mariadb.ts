@@ -3,11 +3,11 @@ import { PersistentVolumeClaim } from "../.gen/providers/kubernetes/persistent-v
 import { Service } from "../.gen/providers/kubernetes/service/index.js";
 import { AppDeployment } from "./app-deployment.js";
 
-export function mariadb(scope: Construct, app: { name: string; id: string; namespace: string; image: string; storage: string; secretName: string }): void {
+export function mariadb(scope: Construct, app: { name: string; id: string; namespace: string; image: string; claim: string; storage: string; secretName: string }): void {
   const label = `${app.name}-db-${app.id}`;
   const secretRef = (key: string) => ({ secretKeyRef: { name: app.secretName, key } });
   const dbPvc = new PersistentVolumeClaim(scope, "db-pvc", {
-    metadata: { name: `${app.name}-db-pvc`, namespace: app.namespace },
+    metadata: { name: app.claim, namespace: app.namespace },
     spec: { accessModes: ["ReadWriteOnce"], resources: { requests: { storage: app.storage } } },
     waitUntilBound: false,
   });

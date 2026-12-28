@@ -14,12 +14,15 @@ import { engineKeys } from '../../../engine'
 import { RunControls, StopRun } from '../../../engine'
 import { RunEnded, RunSignals, endingOf } from '../../../engine'
 import { keyedBy, useWorkSource } from '../../lib/work-source'
+import { isMissing } from '../../../../api/client'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const OUTCOME_TONE: Record<string, string> = { ok: 'text-emerald-300 bg-emerald-500/10' }
 
 export function StoryRun({ run, turnId, events }: { run: RunInstance; turnId: string; events: readonly EngineEvent[] }) {
   const source = useWorkSource()
-  const runs = source.can('run-work')
+  const runs = source.can('answer-runs')
   const endings = useQuery({
     queryKey: keyedBy(source, engineKeys.endings([run.runId])),
     queryFn: () => source.listRunEndings(turnId, [run.runId]),
@@ -58,6 +61,7 @@ function RunProcedure({ procedureId, turnId, current, events }: { procedureId: s
   const [chosen, setChosen] = useState<string[]>([])
   const [follow, setFollow] = useState(true)
   const procedure = stored.data?.procedure
+  const unread = unreadOf({ ...(stored.isError && isMissing(stored.error) ? {} : { [`procedure ${procedureId}`]: stored }), 'platform\'s operations': context })
 
   const followed = useMemo(() => {
     if (!current || !procedure || !context.data) return []
@@ -88,19 +92,18 @@ function RunProcedure({ procedureId, turnId, current, events }: { procedureId: s
           Follow the step it is on
         </label>
       </div>
-      <div className="h-[26rem] overflow-hidden rounded border border-[var(--bark-700)]" data-testid="story-run-procedure">
+      <div className="flex h-[26rem] flex-col overflow-hidden rounded border border-[var(--bark-700)]" data-testid="story-run-procedure">
         {(stored.isPending || context.isPending) && (
           <p className="flex h-full items-center justify-center gap-2 text-xs text-slate-500">
             <Loader2 size={14} className="animate-spin" aria-hidden="true" /> Opening {procedureId}…
           </p>
         )}
-        {stored.isError && (
+        {stored.isError && isMissing(stored.error) && (
           <p className="flex h-full items-center justify-center text-xs text-rose-400">The procedure "{procedureId}" is not here any more, so it cannot be drawn.</p>
         )}
-        {context.isError && (
-          <p className="flex h-full items-center justify-center text-xs text-rose-400">The platform's operations could not be loaded, so the procedure cannot be drawn.</p>
-        )}
+        {unread && <ReadFailed unread={unread} className={nothingRead(unread) ? 'h-full justify-center' : 'p-2'} />}
         {procedure && context.data && (
+          <div className="min-h-0 flex-1">
           <ReactFlowProvider>
             <ProcedureCanvas
               procedure={procedure}
@@ -116,6 +119,7 @@ function RunProcedure({ procedureId, turnId, current, events }: { procedureId: s
               focus={follow && current ? nodeAtDepth(current, path) : undefined}
             />
           </ReactFlowProvider>
+          </div>
         )}
       </div>
     </div>

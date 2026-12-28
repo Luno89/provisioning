@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Server as SocketServer } from 'socket.io';
 import { tryAgainAfterRefusal } from '@koala/engine-core/socket-again';
-import { principalOfSocket, signSocketsIn } from './socket-sign-in.js';
+import { allowed, COLLABORATOR_ROLE, projectResource } from '../lib/permissions.js';
+import { principalOfSocket, renewPrincipalOfSocket, signSocketsIn } from './socket-sign-in.js';
 
 type Middleware = (socket: unknown, next: (err?: Error) => void) => void;
 
@@ -78,6 +79,23 @@ describe('a backend that stops taking connections', () => {
     expect((await answerOf((_socket, next) => middleware(refused, next)))?.message).toBe('Unauthorized');
     expect(principalOfSocket(signed)).toEqual(principal);
     expect(principalOfSocket(refused)).toBeUndefined();
+  });
+
+  it('answers for a connection with the claims its session was renewed with, keeping who it is signed in as', async () => {
+    const { io, main } = socketServer();
+    const onP1 = { kind: 'person' as const, id: 'bo', claims: [{ role: 'person' as const }, { role: 'collaborator' as const, project: 'p1' }] };
+    const onNothing = { kind: 'person' as const, id: 'bo', claims: [{ role: 'person' as const }] };
+    const user = { id: 'bo', email: 'bo@example.com' };
+    signSocketsIn(io, { ...signedIn(), auth: { sessionOf: vi.fn(async () => ({ user, principal: onP1, sessionId: 's1', sessionAt: 1 })), sessionHandle: vi.fn() } as never });
+    const socket = { request: {}, data: {} };
+    await answerOf((_socket, next) => main.middlewares[0]!(socket, next));
+    const p1 = projectResource({ id: 'p1', ownerId: 'ann', roles: [COLLABORATOR_ROLE] });
+    expect(allowed(principalOfSocket(socket)!, 'see', p1)).toBe(true);
+
+    renewPrincipalOfSocket(socket, onNothing);
+
+    expect(allowed(principalOfSocket(socket)!, 'see', p1)).toBe(false);
+    expect(socket.data).toMatchObject({ user, session: { sessionId: 's1', personId: 'bo' } });
   });
 
   it('puts its stopping refusal ahead of existing namespace middleware so shutting down beats auth errors', async () => {

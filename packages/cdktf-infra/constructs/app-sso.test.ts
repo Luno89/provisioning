@@ -14,9 +14,7 @@ interface OdooContainer {
   volume_mount?: { name: string; mount_path: string }[];
 }
 import { OpenWebUiApp } from "./open-webui.js";
-import { NavidromeNativeApp } from "./navidrome-native.js";
 import { PrometheusApp } from "./prometheus.js";
-import { MinioNativeApp } from "./minio-native.js";
 
 const synth = (build: (stack: TerraformStack) => void): string => {
   const app = Testing.app();
@@ -104,35 +102,16 @@ describe("per-app SSO synthesis", () => {
     expect(() => synth((stack) => { new OdooNativeApp(stack, "odoo", { namespace: "erp", serviceType: "ClusterIP", dbPassword: PASSWORDS.dbPassword, adminPassword: "" }); })).toThrow("Odoo needs the administrator password its deploy generated");
   });
 
-  it("leaves sign-in to Open WebUI, Navidrome and Grafana themselves, with no trusted header whatever the stack is given", () => {
+  it("leaves sign-in to Open WebUI and Grafana themselves, with no trusted header whatever the stack is given", () => {
     const given = { serviceType: "ClusterIP", edgeAuthEnabled: true };
     const outs = [
       synth((stack) => { new OpenWebUiApp(stack, "w", given); }),
-      synth((stack) => { new NavidromeNativeApp(stack, "n", given); }),
       synth((stack) => { new PrometheusApp(stack, "p", given); }),
     ];
     for (const out of outs) {
       expect(out).not.toContain("X-Koala");
       expect(out).not.toContain("WEBUI_AUTH_TRUSTED");
-      expect(out).not.toContain("ND_EXTAUTH");
       expect(out).not.toContain("auth\\\\.proxy");
     }
-  });
-
-  it("configures OIDC in MinioNativeApp", () => {
-    const minioOidc = synth((stack) => {
-      new MinioNativeApp(stack, "m1", {
-        serviceType: "ClusterIP",
-        oidc: {
-          configUrl: "https://root.example.com/oidc/.well-known/openid-configuration",
-          clientId: "cid",
-          clientSecret: "csec",
-          redirectUri: "https://minio.example.com/oauth_callback",
-        },
-      });
-    });
-    expect(minioOidc).toContain("MINIO_IDENTITY_OPENID_CONFIG_URL");
-    expect(minioOidc).toContain("MINIO_IDENTITY_OPENID_CLIENT_ID");
-    expect(minioOidc).toContain("oidc_client_secret");
   });
 });

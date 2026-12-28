@@ -1,5 +1,5 @@
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -14,9 +14,11 @@ import { caddyStep } from '@koala/environments/caddy';
 import { EDGE_TEST_IMAGE } from '../../platform/testing/edge-caddy.js';
 import { generateKey, principalOf, type DeploymentMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { ACCOUNT_APP, saveAccountApp } from '../../infrastructure/testing/account-app.js';
 import { edgeSite, localHost } from '../lib/edge-addresses.js';
 import { edgeOwner, edgeClaims, signInOwnerSession } from '../testing/edge-people.js';
 import { EdgeAuthService } from './EdgeAuthService.js';
+import { adminEdge } from './InstanceAddresses.js';
 import { localKube } from '../../infrastructure/testing/cluster-access.js';
 import { edgeAuthRouter } from '../routes/edge-auth.js';
 
@@ -49,6 +51,7 @@ async function chartEdgeCaddyfile(httpPort: number, adminPort: number, localPort
 let edgePort = 0;
 let localPort = 0;
 let adminPort = 0;
+let edgeFolder = '';
 let authPort = 0;
 let upstreamPort = 0;
 let authServer: http.Server | undefined;
@@ -64,6 +67,20 @@ const askEdge = (host: string, path: string, headers: Record<string, string> = {
       res.setEncoding('utf8');
       res.on('data', (chunk: string) => { body += chunk; });
       res.on('end', () => done({ status: res.statusCode ?? 0, headers: res.headers, body }));
+    });
+    req.on('error', failed);
+    req.end();
+  });
+
+const openedLive = (host: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; said: string }> =>
+  new Promise((done, failed) => {
+    const req = http.request(`http://127.0.0.1:${edgePort}${path}`, {
+      headers: { Host: host, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers },
+    }, (res) => { res.resume(); done({ status: res.statusCode ?? 0, said: '' }); });
+    req.on('upgrade', (res, socket, head) => {
+      const hello = (chunk: Buffer): void => { socket.destroy(); done({ status: res.statusCode ?? 0, said: chunk.toString('utf8') }); };
+      if (head.length > 0) hello(head);
+      else socket.once('data', hello);
     });
     req.on('error', failed);
     req.end();
@@ -117,6 +134,8 @@ beforeAll(async () => {
     publicAccess: 'private',
     localExposureUrl: `http://chat.localhost:${localPort}`,
   };
+  await saveAccountApp(db);
+  await db.infrastructure.saveDeployment({ ...publicDep, id: 'dep-music', name: 'Music', appType: ACCOUNT_APP, namespace: 'music-444444', publicHostname: 'music-luno.koala.dev', publicExposureUrl: 'https://music-luno.koala.dev' });
   await db.accounts.saveUser(owner);
   await db.infrastructure.saveDeployment(privateDep);
   await db.infrastructure.saveDeployment(publicDep);
@@ -131,6 +150,7 @@ beforeAll(async () => {
     dataKey,
     publicUrl: 'https://luno.koala.dev',
     claims,
+    handOver: async (deploymentId, person) => ({ set: { token: `session of ${person.email} in ${deploymentId}` }, clear: [] }),
     appTokens: { checkAppToken: async (token, deploymentId) => {
       if ((token === 'valid-app-jwt' && deploymentId === privateDep.id) || (token === 'valid-local-jwt' && deploymentId === localDep.id)) {
         return {
@@ -156,6 +176,7 @@ beforeAll(async () => {
     },
   }));
   authServer = http.createServer(authApp);
+  authServer.on('upgrade', (_req, socket) => { socket.destroy(); });
   await new Promise<void>((done) => authServer!.listen(0, '127.0.0.1', done));
   authPort = (authServer.address() as AddressInfo).port;
 
@@ -163,6 +184,13 @@ beforeAll(async () => {
     upstreamCalls.push({ url: req.url ?? '', headers: req.headers });
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ url: req.url, headers: req.headers }));
+  });
+  upstreamServer.on('upgrade', (req, socket) => {
+    upstreamCalls.push({ url: req.url ?? '', headers: req.headers });
+    socket.on('error', () => undefined);
+    socket.on('end', () => { socket.destroy(); });
+    socket.resume();
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nlive');
   });
   await new Promise<void>((done) => upstreamServer!.listen(0, '127.0.0.1', done));
   upstreamPort = (upstreamServer.address() as AddressInfo).port;
@@ -174,6 +202,7 @@ beforeAll(async () => {
   await db.infrastructure.saveDeployment(localDep);
 
   const folder = mkdtempSync(join(tmpdir(), 'koala-edge-auth-caddy-'));
+  edgeFolder = folder;
   const sites = join(folder, 'apps');
   mkdirSync(sites);
   chmodSync(folder, 0o755);
@@ -181,15 +210,19 @@ beforeAll(async () => {
   writeFileSync(join(folder, 'Caddyfile'), await chartEdgeCaddyfile(edgePort, adminPort, localPort));
   writeFileSync(
     join(sites, 'erp.public.caddy'),
-    edgeSite([`erp-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'erp.apps.local', 'https', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
+    edgeSite([`erp-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'https', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
   );
   writeFileSync(
     join(sites, 'site.public.caddy'),
-    edgeSite([`site-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'site.apps.local', 'https', { auth: 'public' }),
+    edgeSite([`site-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'https', { auth: 'public' }),
+  );
+  writeFileSync(
+    join(sites, 'music.public.caddy'),
+    edgeSite([`music-luno.koala.dev:${edgePort}`], `127.0.0.1:${upstreamPort}`, 'https', { auth: 'public', authBackend: `127.0.0.1:${authPort}`, signsIn: true }),
   );
   writeFileSync(
     join(sites, 'chat.local.caddy'),
-    edgeSite([localHost('chat', localPort)], `127.0.0.1:${upstreamPort}`, 'chat.apps.local', 'http', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
+    edgeSite([localHost('chat', localPort)], `127.0.0.1:${upstreamPort}`, 'http', { auth: 'private', authBackend: `127.0.0.1:${authPort}` }),
   );
 
   const container = containerProvider({
@@ -215,6 +248,48 @@ afterAll(async () => {
 }, 60_000);
 
 describe('real instance edge Caddy enforcing Edge Identity', () => {
+  it('lets anyone open a public app Koala makes accounts in, and hands a session to whoever asks to sign in with Koala there', async () => {
+    upstreamCalls.length = 0;
+    expect((await askEdge('music-luno.koala.dev', '/app/', { Accept: 'text/html' })).status).toBe(200);
+    expect(upstreamCalls.map((call) => call.url)).toEqual(['/app/']);
+
+    const again = await askEdge('music-luno.koala.dev', '/.koala/auth/start?path=%2Fapp%2F');
+    expect([again.status, again.headers.location]).toEqual([302, 'https://luno.koala.dev/api/edge/start?host=music-luno.koala.dev&path=%2Fapp%2F']);
+    const start = new URL(String(again.headers.location));
+    const handoff = await fetch(`http://127.0.0.1:${authPort}${start.pathname}${start.search}`, { redirect: 'manual' });
+    const callback = new URL(handoff.headers.get('location') ?? '');
+    const page = await askEdge('music-luno.koala.dev', `${callback.pathname}${callback.search}`);
+    expect(page.status).toBe(200);
+    expect(page.headers['content-security-policy']).toMatch(/script-src 'nonce-/);
+    expect(page.body).toContain('session of alice@example.com in dep-music');
+    expect(upstreamCalls.map((call) => call.url)).toEqual(['/app/']);
+  });
+
+  it('opens an app\'s live connection for someone who may use it, as them, and refuses it to anyone else before the app hears of it', async () => {
+    upstreamCalls.length = 0;
+    expect(await openedLive('erp-luno.koala.dev', '/websocket')).toEqual({ status: 401, said: '' });
+    expect(await openedLive('erp-luno.koala.dev', '/websocket', { Authorization: 'Bearer nobody' })).toEqual({ status: 401, said: '' });
+    expect(upstreamCalls).toHaveLength(0);
+
+    expect(await openedLive('erp-luno.koala.dev', '/websocket', { Authorization: 'Bearer valid-app-jwt', 'X-Koala-Email': 'attacker@evil.example' })).toEqual({ status: 101, said: 'live' });
+    expect(upstreamCalls).toEqual([{ url: '/websocket', headers: expect.objectContaining({ upgrade: 'websocket', 'x-koala-email': 'alice@example.com' }) as unknown }]);
+  });
+
+  it('ends every live connection open now when asked, though nothing about its sites changed, and opens the next one', async () => {
+    const edge = adminEdge({ name: 'luno', localPort, sites: join(edgeFolder, 'apps'), adminUrl: `http://127.0.0.1:${adminPort}`, caddyfile: join(edgeFolder, 'Caddyfile') }, () => undefined);
+    await edge.reload();
+    const live = await new Promise<Socket>((done, failed) => {
+      const req = http.request(`http://127.0.0.1:${edgePort}/websocket`, { headers: { Host: 'erp-luno.koala.dev', Connection: 'Upgrade', Upgrade: 'websocket', Authorization: 'Bearer valid-app-jwt' } }, (res) => { failed(new Error(`the edge answered ${res.statusCode}`)); });
+      req.on('upgrade', (_res, socket) => { done(socket as Socket); });
+      req.on('error', failed);
+      req.end();
+    });
+    const ended = new Promise<string>((done) => { live.on('close', () => { done('ended'); }); live.on('error', () => undefined); live.resume(); });
+    await edge.endLive();
+    expect(await ended).toBe('ended');
+    expect(await openedLive('erp-luno.koala.dev', '/websocket', { Authorization: 'Bearer valid-app-jwt' })).toEqual({ status: 101, said: 'live' });
+  });
+
   it('blocks unauthenticated API and browser requests, completes /.koala/auth/callback, strips spoofed headers, and forwards verified identity', async () => {
     upstreamCalls.length = 0;
 
@@ -255,7 +330,7 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     const seenBrowser = JSON.parse(authedBrowser.body) as { headers: Record<string, string> };
     expect(seenBrowser.headers['x-koala-email']).toBe('alice@example.com');
     expect(seenBrowser.headers['x-koala-edge-token']).toBeUndefined();
-    expect(seenBrowser.headers.host).toBe('erp.apps.local');
+    expect(seenBrowser.headers.host).toBe('erp-luno.koala.dev');
 
     const authedBearer = await askEdge('erp-luno.koala.dev', '/jsonrpc', {
       Accept: 'application/json',
@@ -282,7 +357,7 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     expect(seen.headers['x-koala-edge-token']).toBeUndefined();
     expect(seen.headers['x-koala-user']).toBeUndefined();
     expect(seen.headers['x-forwarded-user']).toBeUndefined();
-    expect(seen.headers.host).toBe('site.apps.local');
+    expect(seen.headers.host).toBe('site-luno.koala.dev');
   });
 
   const forged = {
@@ -314,7 +389,7 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     const denied = await askEdge(localHost('chat', localPort), '/hello', { Accept: 'application/json', ...forged }, localPort);
     expect(denied.status).toBe(401);
     const seen = await seenOn(localHost('chat', localPort), { Authorization: 'Bearer valid-local-jwt' }, localPort);
-    expect(seen.host).toBe('chat.apps.local');
+    expect(seen.host).toBe(localHost('chat', localPort));
     expect(seen['x-koala-email']).toBe('alice@example.com');
     expect(seen['x-koala-admin']).toBeUndefined();
     expect(seen['x-koala-anything']).toBeUndefined();

@@ -50,8 +50,8 @@ beforeEach(async () => {
 
 describe('the steps that remove an account', () => {
   it('finds every project of its own to delete, and none of anyone else\'s', async () => {
-    await db.projects.saveProject({ id: 'bo-shop', name: 'shop', ownerId: 'bo', appType: 'gitapp', createdAt: 'then' });
-    await db.projects.saveProject({ id: 'ana-shop', name: 'shop', ownerId: 'ana', appType: 'gitapp', createdAt: 'then' });
+    await db.projects.saveProject({ id: 'bo-shop', name: 'shop', ownerId: 'bo', appType: 'gitapp', roles: [], createdAt: 'then' });
+    await db.projects.saveProject({ id: 'ana-shop', name: 'shop', ownerId: 'ana', appType: 'gitapp', roles: [], createdAt: 'then' });
     expect(await createAccountRemovalActivities(deps()).RemoveAccountProjectsActivity({ ownerId: 'bo' })).toEqual(['bo-shop']);
   });
 

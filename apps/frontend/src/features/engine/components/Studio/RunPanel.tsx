@@ -8,6 +8,8 @@ import RunCard from '../EngineRun/RunCard'
 import { errorMessage, useEngineAgents, useStudioContext } from './shared'
 import { stepCheckFrom } from '../../../checks'
 import { useChecksStore } from '../../../checks'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export interface StudioRun {
   runId: string
@@ -35,7 +37,9 @@ function Json({ value }: { value: unknown }) {
 }
 
 export default function RunPanel({ procedure, blockedBecause, runs, activeRunId, traces, replayAt, onStarted, onPickRun, onReplay, onCheckProposed }: RunPanelProps) {
-  const { data: agents = [] } = useEngineAgents()
+  const agentsRead = useEngineAgents()
+  const agents = agentsRead.data ?? []
+  const agentsUnread = unreadOf({ 'agents that can run': agentsRead })
   const [agentChoice, setAgentChoice] = useState<string>()
   const [modelId, setModelId] = useState('')
   const [message, setMessage] = useState('')
@@ -82,12 +86,15 @@ export default function RunPanel({ procedure, blockedBecause, runs, activeRunId,
     <div className="flex h-full min-h-0 overflow-x-auto">
       <div className="flex w-[24rem] min-w-[18rem] shrink flex-col gap-2 overflow-y-auto border-r border-[var(--bark-700)] p-2">
         <div className="flex flex-wrap items-center gap-2">
-          <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
-            As
-            <select aria-label="Run as agent" className={field} value={agent} onChange={(event) => setAgentChoice(event.target.value)}>
-              {agents.map((option) => <option key={option.slug} value={option.slug}>{option.name}</option>)}
-            </select>
-          </label>
+          {agentsUnread && <ReadFailed unread={agentsUnread} />}
+          {!nothingRead(agentsUnread) && (
+            <label className="flex items-center gap-1.5 text-[11px] text-slate-400">
+              As
+              <select aria-label="Run as agent" className={field} value={agent} onChange={(event) => setAgentChoice(event.target.value)}>
+                {agents.map((option) => <option key={option.slug} value={option.slug}>{option.name}</option>)}
+              </select>
+            </label>
+          )}
           <ModelSelector value={modelId} onChange={(id) => setModelId(id)} className="w-52" placeholder="Account default model" machines />
         </div>
         <div className="flex gap-1.5">

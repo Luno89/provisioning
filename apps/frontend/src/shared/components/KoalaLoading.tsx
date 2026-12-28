@@ -1,11 +1,5 @@
 import { KoalaSpot } from './Koala.js';
 
-/**
- * What a chat shows while it is fetching.
- *
- * Switching conversations used to render nothing at all — the thread emptied and stayed empty
- * until the fetch returned, which reads as a freeze rather than as loading.
- */
 export function KoalaLoading({
   label = 'Loading…',
   size = 56,

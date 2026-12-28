@@ -5,6 +5,8 @@ import { listModels, providerKeys, useDefaultModel, type ModelProvider } from '.
 import { isLocal, sourceOf } from '../../lib/model-groups'
 import { useMachineChoiceLabel, useLocalAgentDevices, machineRows } from '../../../machines'
 import { MachineChoices } from '../../../machines'
+import ReadFailed from '../../../../shared/components/ReadFailed'
+import { firstUnread, nothingRead, unreadOf } from '../../../../shared/lib/unread'
 
 export interface ModelSelectorProps {
   value: string | null | undefined
@@ -32,18 +34,23 @@ export default function ModelSelector({
   const containerRef = useRef<HTMLDivElement>(null)
   const searchInputRef = useRef<HTMLInputElement>(null)
 
-  const { data: models = [], isLoading } = useQuery<ModelProvider[]>({
+  const modelsRead = useQuery<ModelProvider[]>({
     queryKey: providerKeys.list(),
     queryFn: listModels,
   })
+  const models = useMemo(() => modelsRead.data ?? [], [modelsRead.data])
 
-  const { data: defaultSetting } = useDefaultModel(true)
+  const defaultRead = useDefaultModel(true)
+  const defaultSetting = defaultRead.data
   const defaultModelId = defaultSetting?.defaultModelId ?? null
   const defaultModel = models.find((m) => m.id === defaultModelId)
 
   const selectedModel = models.find((m) => m.id === value)
-  const machineLabel = useMachineChoiceLabel(value)
-  const defaultMachine = useMachineChoiceLabel(defaultModelId)
+  const valueOnMachine = useMachineChoiceLabel(value)
+  const defaultOnMachine = useMachineChoiceLabel(defaultModelId)
+  const machineLabel = valueOnMachine.label
+  const defaultMachine = defaultOnMachine.label
+  const unread = firstUnread(unreadOf({ models: modelsRead, 'default model': defaultRead }), valueOnMachine.unread, defaultOnMachine.unread)
 
   const close = () => {
     setOpen(false)
@@ -76,7 +83,6 @@ export default function ModelSelector({
     }
   }, [open])
 
-  // Filtered & grouped models
   const { localDeployments, gatewayModels } = useMemo(() => {
     const q = search.trim().toLowerCase()
     const matches = (m: ModelProvider) => {
@@ -96,7 +102,9 @@ export default function ModelSelector({
     }
   }, [models, search])
 
-  const { data: devices = [] } = useLocalAgentDevices(machines)
+  const devicesRead = useLocalAgentDevices(machines)
+  const devices = devicesRead.data ?? []
+  const devicesUnread = machines ? unreadOf({ machines: devicesRead }) : undefined
   const machineOffered = machines ? machineRows(devices).length : 0
   const machineMatches = machines ? machineRows(devices, search).length : 0
 
@@ -105,7 +113,6 @@ export default function ModelSelector({
     close()
   }
 
-  // Label to show on the closed trigger button
   const triggerLabel = useMemo(() => {
     if (!value) {
       if (showAccountDefault) {
@@ -165,12 +172,13 @@ export default function ModelSelector({
         <ChevronDown size={14} className={`shrink-0 text-slate-400 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>
 
+      {unread && <ReadFailed unread={unread} className="mt-1" />}
+
       {open && (
         <div
           role="listbox"
           className="absolute left-0 z-50 mt-1 max-h-96 w-80 sm:w-96 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-950 shadow-2xl shadow-black/80 animate-in fade-in zoom-in-95 duration-100"
         >
-          {/* Search Header */}
           <div className="border-b border-slate-800 p-2.5">
             <div className="relative flex items-center">
               <Search size={14} className="absolute left-2.5 text-slate-500" />
@@ -185,9 +193,7 @@ export default function ModelSelector({
             </div>
           </div>
 
-          {/* List content */}
           <div className="max-h-72 overflow-y-auto p-1.5 space-y-2">
-            {/* Option: Account Default */}
             {showAccountDefault && (
               <div className="space-y-0.5">
                 <button
@@ -224,7 +230,6 @@ export default function ModelSelector({
 
             {machines && <MachineChoices selectedId={value} onSelect={(id) => handleSelect(id, undefined)} query={search} />}
 
-            {/* Local & Cluster Deployments */}
             {localDeployments.length > 0 && (
               <div>
                 <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-emerald-400/90">
@@ -275,7 +280,6 @@ export default function ModelSelector({
               </div>
             )}
 
-            {/* Connected Gateways */}
             {gatewayModels.length > 0 && (
               <div>
                 <div className="flex items-center gap-1.5 px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider text-sky-400/90">
@@ -318,8 +322,7 @@ export default function ModelSelector({
               </div>
             )}
 
-            {/* Empty States */}
-            {models.length === 0 && machineOffered === 0 && !isLoading && (
+            {models.length === 0 && machineOffered === 0 && modelsRead.data && !nothingRead(unread) && !nothingRead(devicesUnread) && (
               <p className="p-4 text-center text-xs text-amber-400">
                 No models yet: deploy a vLLM or TabbyAPI app, or connect a provider under Studio → Models.
               </p>

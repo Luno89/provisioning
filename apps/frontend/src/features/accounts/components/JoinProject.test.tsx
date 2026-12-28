@@ -96,6 +96,24 @@ describe('joining a project at root, from the emailed link', () => {
     expect((await screen.findByRole('alert')).textContent).toBe('This invite has already been used; ask whoever sent it for a new one')
   })
 
+  it('names an app shared on its own and who shared it, takes it, and opens the app at its address', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue({ appName: 'Books', inviterEmail: 'ann@example.com', email: 'bo@example.com', state: 'open' })
+    vi.mocked(accountsApi.joinProject).mockResolvedValue({ instanceId: 'inst-ann', app: 'dep-books', appName: 'Books', address: 'https://books.ann.example' })
+    renderJoin({ user: BO })
+    expect(await screen.findByText('Open Books')).toBeDefined()
+    expect(screen.getByText('ann@example.com shared it with bo@example.com.')).toBeDefined()
+    fireEvent.click(screen.getByRole('button', { name: 'Take it' }))
+    expect((await screen.findByRole('link', { name: 'Open Books' })).getAttribute('href')).toBe('https://books.ann.example')
+  })
+
+  it('says when an app taken has no address yet', async () => {
+    vi.mocked(accountsApi.getInvitation).mockResolvedValue({ appName: 'Books', inviterEmail: 'ann@example.com', email: 'bo@example.com', state: 'open' })
+    vi.mocked(accountsApi.joinProject).mockResolvedValue({ instanceId: 'inst-ann', app: 'dep-books', appName: 'Books' })
+    renderJoin({ user: BO })
+    fireEvent.click(await screen.findByRole('button', { name: 'Take it' }))
+    expect(await screen.findByText('Books has no address yet; it opens from your home page once its owner exposes it.')).toBeDefined()
+  })
+
   it('says there is no such invite', async () => {
     vi.mocked(accountsApi.getInvitation).mockRejectedValue(Object.assign(new Error('x'), { isAxiosError: true, response: { status: 404, data: { error: 'There is no such invite' } } }))
     renderJoin({ user: BO })

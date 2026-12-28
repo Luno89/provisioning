@@ -55,7 +55,7 @@ describe('keeping a deleted project for its 90 days', () => {
     const client = testClient(env, { interceptors: { workflow: [namesItsWork] } });
     const db = await testDatabase();
     const project = uniqueName('kept');
-    await db.projects.saveProject({ id: project, name: 'kept', ownerId: 'owner-1', appType: 'gitapp', createdAt: '2026-11-21T00:00:00.000Z' });
+    await db.projects.saveProject({ id: project, name: 'kept', ownerId: 'owner-1', appType: 'gitapp', roles: [], createdAt: '2026-11-21T00:00:00.000Z' });
     await db.projects.markDeleting(project, { startedAt: '2026-11-21T00:00:00.000Z', requestedBy: 'owner-1', mode: 'archive' });
     const deletion = createProjectDeletionActivities({ work: temporalProjectWork(async () => client), removal: mock<ProjectRemovalSteps>(), archive: temporalProjectArchive(async () => client, db.projects, uniqueName('purges')), told: firstTry, people: noPeople });
     const first = await deletion.ArchiveProjectActivity({ projectId: project });

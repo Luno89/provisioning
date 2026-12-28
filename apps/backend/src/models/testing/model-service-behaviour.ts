@@ -139,11 +139,11 @@ export function modelServiceBehaviour(make: () => Promise<Database>): void {
     });
 
     it('says there are no models when nothing is deployed or registered', async () => {
-      await expect((await build([])).route('u1')).rejects.toThrow('No models available. Deploy a vLLM, TabbyAPI or Radiance app, or register an OpenAI-compatible endpoint.');
+      await expect((await build([])).route('u1')).rejects.toThrow('No models available. Run a model on one of your machines, or register an OpenAI-compatible endpoint.');
     });
 
     it('says what to do while a person has no model at all, and nothing once one is deployed or registered', async () => {
-      expect(await (await build([], { defaultModelId: 'machine:d1:claude-code' })).missing('u1')).toBe('No models available. Deploy a vLLM, TabbyAPI or Radiance app, or register an OpenAI-compatible endpoint.');
+      expect(await (await build([], { defaultModelId: 'machine:d1:claude-code' })).missing('u1')).toBe('No models available. Run a model on one of your machines, or register an OpenAI-compatible endpoint.');
       expect(await (await build(gatewayEndpoints('u1', 1))).missing('u1')).toBeUndefined();
       await db.models.deleteModelEndpoint('openrouter-0');
       apps.getAll.mockResolvedValue([deployment()]);

@@ -12,16 +12,10 @@ export const BUILD_NAMESPACE = 'pipeline-builds';
 
 export const BUILD_SERVICE_ACCOUNT = 'pipeline-build-sa';
 
-/** How often a run waiting for its image asks the cluster what the build is doing. */
 export const BUILD_POLL_MS = 5_000;
 
-/** How many times a build job that vanished is started again before that is taken as an answer. */
 export const BUILD_RESTARTS = 2;
 
-/**
- * Pinned. `latest` would tie every workspace image to whatever gcr.io serves that day — the one
- * part of an otherwise fingerprinted build that could change underneath a fingerprint that had not.
- */
 export const KANIKO_IMAGE = 'gcr.io/kaniko-project/executor:v1.24.0';
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms); });

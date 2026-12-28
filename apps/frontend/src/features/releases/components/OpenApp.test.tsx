@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { OpenApp } from './OpenApp'
 import * as appApi from '../api/project-app'
+import { useShellStore } from '../../platform'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api/project-app', async (orig) => ({
   ...(await orig<typeof appApi>()),
@@ -22,10 +24,26 @@ describe('opening a project\'s app', () => {
   let tab: { location: { href: string }; opener: unknown; close: ReturnType<typeof vi.fn> }
   beforeEach(() => {
     vi.clearAllMocks()
+    useShellStore.setState({ user: { id: 'u1', email: 'u@example.com', permissions: { use: true } } })
     tab = { location: { href: 'about:blank' }, opener: window, close: vi.fn() }
     vi.spyOn(window, 'open').mockImplementation(() => tab as unknown as Window)
   })
   afterEach(() => vi.restoreAllMocks())
+
+  it('is the owner\'s alone: a collaborator is offered nothing, and Koala is not asked what it would refuse them', async () => {
+    useShellStore.setState({ user: { id: 'cy', email: 'cy@example.com', permissions: { use: false }, projects: [{ id: 'p1' }] } })
+    vi.mocked(appApi.getProjectApp).mockResolvedValue(running())
+    const { container } = renderOpen()
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(appApi.getProjectApp).not.toHaveBeenCalled()
+    expect(container).toBeEmptyDOMElement()
+  })
+
+  it('says it could not read the app rather than offering nothing, and offers to open it once Koala answers', async () => {
+    vi.mocked(appApi.getProjectApp).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue(running())
+    renderOpen()
+    await saysItCouldNotRead('project\'s app', 'Request failed with status code 502', () => screen.findByRole('button', { name: /open app/i }))
+  })
 
   it('exposes it on this machine when it is not yet, and sends the tab it opened at the click there', async () => {
     vi.mocked(appApi.getProjectApp).mockResolvedValue(running())

@@ -35,7 +35,7 @@ let logged: string[];
 let mailFails: boolean;
 const clients: RootPresence[] = [];
 
-let tellInstance: (instanceId: string, event: string) => void = () => undefined;
+let tellInstance: (instanceId: string, event: string, said?: unknown) => void = () => undefined;
 let arrivals: string[] = [];
 let checked: string[] = [];
 let clock = 1_000_000;
@@ -84,7 +84,7 @@ async function stopRoot(): Promise<void> {
   await io.close();
 }
 
-function instanceDialing(instance: InstanceRecord, token: string | string[] = `good-${instance.id}`, heard: Record<string, () => void> = {}) {
+function instanceDialing(instance: InstanceRecord, token: string | string[] = `good-${instance.id}`, heard: Record<string, (said?: unknown) => void> = {}) {
   const pushed: string[] = [];
   const tokens = Array.isArray(token) ? [...token] : [token];
   const client = new RootPresence({
@@ -157,6 +157,19 @@ describe('the token an instance holds its connection with', () => {
     await until(() => (said.length === 2 ? true : undefined));
     expect(checked).toEqual([`good-${own.id}`, `fresh-${own.id}`]);
     expect(client.connected()).toBe(true);
+  });
+
+  it('tells the instance what root said with each event, on a live token and once it holds a fresh one', async () => {
+    runsOutAt.set(`good-${own.id}`, clock + 1000);
+    const said: unknown[] = [];
+    const { client } = instanceDialing(own, [`good-${own.id}`, `fresh-${own.id}`], { 'project-people:changed': (people?: unknown) => said.push(people) });
+    await until(() => client.connected());
+    tellInstance(own.id, 'project-people:changed', { people: ['bo'] });
+    await until(() => (said.length === 1 ? true : undefined));
+    clock += 2000;
+    tellInstance(own.id, 'project-people:changed', { people: ['cy'] });
+    await until(() => (said.length === 2 ? true : undefined));
+    expect(said).toEqual([{ people: ['bo'] }, { people: ['cy'] }]);
   });
 
   it('never dials root without a token, saying why once, and connects as soon as it has one', async () => {

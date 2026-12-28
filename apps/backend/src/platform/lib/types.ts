@@ -1,5 +1,6 @@
 import type { Router } from 'express';
 import type { DependencyId } from './dependencies.js';
+import type { ProjectRole, ProjectShare } from './permissions.js';
 import type { CacheOwner, GpuWithoutDriver, MachineGpu } from '@koala/engine-core';
 import type { ClientPublicJwk } from '@koala/engine-core/root-client';
 import { DNS_PROVIDER_NAMES, type DnsProviderName } from '../../infrastructure/lib/dns-providers.js';
@@ -72,6 +73,7 @@ export interface RequestedAppSettings {
   radianceMaxModelLen?: number;
   radianceKvCacheDtype?: 'bf16' | 'i8';
   radianceMaxNumSeqs?: number;
+  immichGpu?: 'none' | 'nvidia' | 'amd';
   searxngSecretKey?: string;
   searxngEngines?: string;
   crawl4aiApiToken?: string;
@@ -85,14 +87,13 @@ export interface RequestedAppSettings {
 }
 
 export interface AppSettings extends RequestedAppSettings {
-  minioRootUser?: string;
-  minioRootPassword?: string;
-  minioStorage?: string;
   nextcloudAdminPassword?: string;
   nextcloudDbPassword?: string;
   nextcloudDbRootPassword?: string;
   odooDbPassword?: string;
   odooAdminPassword?: string;
+  wordpressDbPassword?: string;
+  wordpressDbRootPassword?: string;
   hermesDashboardPassword?: string;
   radianceApiKey?: string;
   verdaccioUpstream?: string;
@@ -114,6 +115,7 @@ export interface AppJobAsk {
   at: string;
   logPath: string;
   newStorage?: Record<string, string> | undefined;
+  withSettings?: boolean | undefined;
   removeModel?: boolean | undefined;
   waiting?: AskWaiting | undefined;
   refused?: AskRefused | undefined;
@@ -146,12 +148,21 @@ export interface ModelStartup {
   load?: LoadProgressShown | undefined;
 }
 
+export interface ResizeRefused {
+  asked: Record<string, string>;
+  why: string;
+  at: string;
+}
+
 export interface DeploymentMetadata extends AppSettings {
   id: string;
+  minioRootUser?: string;
+  minioRootPassword?: string;
   radiancePipeline?: string;
   startup?: ModelStartup | undefined;
   serverStopped?: boolean | undefined;
   failure?: string | undefined;
+  resizeRefused?: ResizeRefused | undefined;
   name: string;
   deploymentId?: string;
   clusterId: string;
@@ -182,12 +193,16 @@ export interface DeploymentMetadata extends AppSettings {
   previewLocalUrl?: string;
   previewPublicUrl?: string;
   publicHostname?: string;
-  ssoMode?: 'oidc' | 'app-own' | 'edge-only';
+  ssoMode?: 'oidc' | 'account' | 'app-own' | 'edge-only';
   ssoClientId?: string;
   ssoClientSecret?: string;
+  appAdminPassword?: string;
+  appApiKey?: string;
+  keepsOwnLogin?: boolean;
   signInStatus?: 'running' | 'applied' | 'failed' | 'waiting';
   signInReason?: string;
   signInAppliedAt?: string;
+  accountsUndone?: string;
   lastLogPath?: string;
   modules?: string[];
   storage?: Record<string, string>;
@@ -196,7 +211,7 @@ export interface DeploymentMetadata extends AppSettings {
   vpnConfig?: string;
   vpnDedicatedIp?: string;
   temporalWorkflowId?: string;
-  followedFor?: { workflowId: string; action: AppJobAction; newStorage?: Record<string, string> | undefined; removeModel?: boolean | undefined } | undefined;
+  followedFor?: { workflowId: string; action: AppJobAction; newStorage?: Record<string, string> | undefined; withSettings?: boolean | undefined; removeModel?: boolean | undefined; statusBefore?: DeploymentMetadata['status'] | undefined } | undefined;
   generation?: number;
   asked?: AppJobAsk | undefined;
   lastSyncedAt?: string;
@@ -216,9 +231,7 @@ export interface ModelEndpointMetadata {
   apiKeyEnc?: string;
   isMesh?: boolean;
   contextTokens?: number;
-  /** Dollars per million tokens, as the gateway quoted them when the row was written. */
   pricing?: { promptPerMTok: number; completionPerMTok: number };
-  /** Artificial Analysis Intelligence Index, when their catalogue has a match for this model. */
   intelligence?: number;
   createdAt: string;
   lastCheckedAt?: string;
@@ -246,31 +259,18 @@ export interface ProjectMetadata {
   targetClusterId?: string;
   language?: string;
   appType: string;
-  autoDeployOnBuild?: boolean; // default false — see RunPipelineActivity's promote step
-  deployEnv?: string;
+  autoDeployOnBuild?: boolean;  deployEnv?: string;
   needs?: { service: string; as?: string }[];
-  webhookSecretEnc?: string; // AES-256-GCM encrypted (crypto.ts) — HMAC key for verifying Gitea's push webhook signature
-  lastBuildStatus?: 'queued' | 'running' | 'succeeded' | 'failed';
+  webhookSecretEnc?: string;  lastBuildStatus?: 'queued' | 'running' | 'succeeded' | 'failed';
   requiredSecrets?: { key: string; source: string }[];
   infisicalReaderEnc?: string;
   removal?: ProjectRemoval | undefined;
   releaseName?: string | undefined;
   release?: import('../../releases/index.js').ReleaseHow | undefined;
   channelId?: string | undefined;
+  roles: ProjectRole[];
   createdAt: string;
-  /**
-   * Where this project's leaves execute. Absent means the K8s sandbox (today's only behaviour).
-   * A local device's `egress` is enforced when the device is running its leaves in a Docker
-   * container (a local allowlist proxy — see `apps/local-agent/src/egress-proxy.ts`) and advisory
-   * only when it's falling back to raw host execution (no proxy exists to enforce it there). Which
-   * applies for a given run is decided by what the agent reports at connect time, not by this field.
-   */
   executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string; egress?: LocalEgressRule[] };
-  /**
-   * Whether a local-device command needs a human's sign-off before it runs. Only meaningful
-   * alongside `executionTarget.kind === 'local-device'` — the K8s sandbox has no plan mode.
-   * Absent means 'plan' for a local device (the safer default) and 'auto' otherwise.
-   */
   executionApproval?: 'plan' | 'auto';
   [key: string]: unknown;
 }
@@ -310,11 +310,6 @@ export interface LocalAgentDeviceMetadata {
   [key: string]: unknown;
 }
 
-/**
- * A hostname allowlist entry for a local execution target's egress proxy. Exact match, no
- * wildcards — a CIDR wouldn't usefully name most real destinations (they sit behind rotating IPs
- * on a CDN), so this names the thing the CONNECT proxy actually sees: a hostname.
- */
 export interface LocalEgressRule {
   host: string;
   ports?: number[];
@@ -368,7 +363,6 @@ export interface HuggingFaceCredentials {
   defaultModel?: string;
 }
 
-/** artificialanalysis.ai — the Intelligence Index shown beside a model. */
 export interface ArtificialAnalysisCredentials {
   apiKey: string;
 }
@@ -410,6 +404,8 @@ export interface SignInLink {
 export interface UserMetadata {
   id: string;
   email: string;
+  formerEmails?: string[] | undefined;
+  everyEmailKept?: true | undefined;
   passwordHash?: string;
   signInLinks?: SignInLink[] | undefined;
   twoFactorEnabled: boolean;
@@ -422,15 +418,7 @@ export interface UserMetadata {
   roles?: PlatformGrant[] | undefined;
   inviteAccounts?: number | undefined;
   extractionModelId?: string;
-  /** The account's default engine: what a pack naming no endpoint of its own runs on. */
   defaultModelId?: string;
-  /**
-   * Make `defaultModelId` beat a pack's own engine rather than only filling in for one.
-   *
-   * Off, a pack that names an engine keeps it. On, everything runs on the default — and because
-   * this is a flag rather than an edit to each pack, turning it off puts every pack back on what
-   * it named.
-   */
   globalModelOverride?: boolean;
   removal?: { startedAt: string; requestedBy: string } | undefined;
   space?: {
@@ -454,6 +442,7 @@ export interface InviteMetadata {
   usedAt?: string;
   email?: string | undefined;
   project?: CollaboratorInvite | HubProjectInvite | undefined;
+  app?: AppInvite | undefined;
   makesAccount?: boolean | undefined;
   withdrawnAt?: string | undefined;
 }
@@ -471,13 +460,28 @@ export interface HubProjectInvite {
   join: string;
 }
 
-export interface ProjectMember {
-  id: string;
+export interface AppInvite {
   instanceId: string;
-  projectId: string;
-  projectName: string;
-  ownerId: string;
+  app: string;
+  name: string;
+  as: string;
+}
+
+export interface SharedThing {
+  kind: 'project' | 'app';
+  id: string;
+}
+
+export interface ShareKey {
+  instanceId: string;
+  to: SharedThing;
   personId: string;
+}
+
+export interface Share extends ShareKey, ProjectShare {
+  id: string;
+  to: SharedThing & { name: string };
+  ownerId: string;
   email: string;
   joinedAt: string;
 }

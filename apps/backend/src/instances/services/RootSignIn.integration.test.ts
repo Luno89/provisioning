@@ -8,7 +8,7 @@ import { instancesRouter } from '../routes/instances.js';
 import { rootTokenOf } from '../wiring/sign-in.js';
 import { InstanceWatchSetting } from './InstanceWatchSetting.js';
 import { InstanceUpdates } from './InstanceUpdates.js';
-import { machinesThroughRoot, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
+import { appSignInThroughRoot, machinesThroughRoot, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
 
 const freshInstanceDb = await emptiedEachTime();
 const freshRootDb = await emptiedEachTime();
@@ -35,6 +35,7 @@ const world = rootSignInWorld<Listening>({
 afterEach(async () => {
   await new Promise((resolve) => world.root.server.close(resolve));
   await new Promise((resolve) => world.instance.server.close(resolve));
+  await new Promise((resolve) => world.app.server.close(resolve));
 });
 
 describe('signing in on an instance through root\'s OpenID provider', () => {
@@ -51,6 +52,10 @@ describe('signing in on an instance through root\'s OpenID provider', () => {
 
 describe('machines as clients of root', () => {
   machinesThroughRoot(world);
+});
+
+describe('signing in to an app through root, by who it is shared with', () => {
+  appSignInThroughRoot(world);
 });
 
 describe('what an instance asks root for with what root signed', () => {

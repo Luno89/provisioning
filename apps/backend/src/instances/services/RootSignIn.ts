@@ -1,19 +1,19 @@
 import * as client from 'openid-client';
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import {
-  decryptValue, encryptValue, refusedByServer, revocationShaped, type Reopening,
-  type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type PersonThroughRoot, type SecretKey, type SignInStarted,
+  decryptValue, encryptValue, refusedByServer, revocationShaped, sessionsRevokedBy, type Reopening,
+  type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type Freshened, type PersonThroughRoot, type SecretKey, type SignInStarted,
 } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import type { RunToken, RunTokenRoot } from '../../engine/index.js';
 import {
-  ACCESS_JWT_TYP, admittedTo, APP_SCOPE, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, INSTANCE_OF_ANOTHER, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
+  ACCESS_JWT_TYP, admittedTo, APP_SCOPE, holdsOnlyApps, appResourceOf, claimsShaped, confirmationProblem, CONFIRMING_MAX_AGE, INSTANCE_OF_ANOTHER, KOALA_CLAIMS, LOGOUT_EVENT, LOGOUT_TYP, OWNER_TOKEN_TYPE, ROOT_WEB_ID_TOKEN_CLAIMS, runResourceOf, safeNextPath, TOKEN_EXCHANGE,
   SIGN_IN_SCOPES, SIGNING_ALG, type ClientKind,
 } from '../lib/oidc.js';
 import { RootClient } from './RootClient.js';
 import { checkMachineAccess, checkMetricsAccess, rootKeySet, type MachineAccess } from '../lib/machine-access.js';
 
-type Store = Pick<Database, 'instances' | 'accounts'>;
+type Store = Pick<Database, 'instances' | 'accounts' | 'platform'>;
 
 export interface RootSignInSettings {
   kind: ClientKind;
@@ -40,10 +40,9 @@ export interface Started {
 }
 
 export type SignedIn =
-  | { ok: true; person: BrowserPerson; next?: string | undefined; confirming?: true | undefined }
+  | { ok: true; person: BrowserPerson; next?: string | undefined; confirming?: true | undefined; onlyApps?: true | undefined }
   | { ok: false; status: 400 | 401 | 403; error: string; notOnThisKoala?: true | undefined };
 
-export type Freshened = BrowserPerson | 'kept' | 'ended';
 
 export interface CheckedRunToken {
   personId: string;
@@ -146,6 +145,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
   private personOf(tokens: GrantedTokens, sessionAt: number, kept?: BrowserPerson): BrowserPerson | string {
     const payload = tokens.claims();
     if (!payload) return 'root sent no identity';
+    const begunAt = kept ? kept.begunAt : payload.iat * 1000;
     const claims = payload[KOALA_CLAIMS];
     if (typeof payload.sub !== 'string' || typeof payload.email !== 'string' || !claimsShaped(claims)) return 'root sent an identity this server cannot read';
     const refused = this.settings.kind === 'instance' ? admittedTo(this.settings.owner, payload.sub, claims) : undefined;
@@ -160,6 +160,8 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       email: payload.email,
       claims,
       sessionAt,
+      ...(begunAt === undefined ? {} : { begunAt }),
+      claimsAt: payload.iat * 1000,
       accessExp: this.now() + (tokens.expires_in ?? 0) * 1000,
       ...(rootSid ? { rootSid } : {}),
       tokens: { access: encryptValue(tokens.access_token, this.settings.dataKey), refresh, id },
@@ -190,18 +192,23 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     if (this.settings.kind === 'instance') {
       const existing = await this.store.accounts.getUserById(person.sub);
       await this.store.accounts.saveUser({
-        ...(existing ?? { twoFactorEnabled: false, createdAt: new Date(person.sessionAt).toISOString() }),
+        ...(existing ?? { twoFactorEnabled: false, everyEmailKept: true, createdAt: new Date(person.sessionAt).toISOString() }),
+        ...(existing && existing.email !== person.email ? { formerEmails: [existing.email, ...(existing.formerEmails ?? [])].filter((email) => email !== person.email) } : {}),
         id: person.sub,
         email: person.email,
         emailVerified: true,
       } as never);
     }
     const next = safeNextPath(started.next);
-    return { ok: true, person, ...(next ? { next } : {}) };
+    const onlyApps = this.settings.kind === 'instance' && holdsOnlyApps(this.settings.owner, person.sub, person.claims);
+    return { ok: true, person, ...(next ? { next } : {}), ...(onlyApps ? { onlyApps: true as const } : {}) };
   }
 
-  fresh(person: BrowserPerson): Promise<Freshened> {
-    if (this.now() < person.accessExp) return Promise.resolve(person);
+  due(person: BrowserPerson): boolean {
+    return this.now() >= person.accessExp;
+  }
+
+  renew(person: BrowserPerson): Promise<Freshened> {
     const running = this.refreshing.get(person.tokens.refresh);
     if (running) return running;
     const renewing = this.refresh(person).finally(() => this.refreshing.delete(person.tokens.refresh));
@@ -247,6 +254,8 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       at: String(payload.koala_revoked_at ?? ''),
       because: payload.koala_why as AccessRevoked['because'],
       ...(typeof payload.koala_project === 'string' ? { projectId: payload.koala_project } : {}),
+      ...(typeof payload.koala_app === 'string' ? { appId: payload.koala_app } : {}),
+      ...(payload.koala_left === true ? { left: true as const } : {}),
     };
     if (revoking && !revocationShaped(event)) return { ok: false, error: 'that is not a logout token' };
     if (!(await this.store.instances.takeLogoutToken(String(payload.jti), new Date(Number(payload.exp) * 1000)))) return { ok: false, error: 'that logout token was already taken' };
@@ -254,10 +263,11 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       await this.deps.sessions.endOf(typeof payload.sid === 'string' ? { rootSid: payload.sid } : { sub: payload.sub });
       return { ok: true };
     }
-    await this.deps.sessions.endOf({ sub: event.personId });
+    await this.deps.sessions.endOf(sessionsRevokedBy(event));
     const failed = await this.revocations.revoked(event);
     if (failed.length) return { ok: false, error: `not everything ${event.personId} held here could be revoked yet: ${failed.join('; ')}` };
-    if (this.settings.kind === 'instance' && event.personId !== this.settings.owner && (payload.koala_left === true || event.because === 'account-removed')) await this.store.accounts.deleteUser(event.personId);
+    const leaves = this.settings.kind === 'instance' && event.personId !== this.settings.owner && (event.left === true || event.because === 'account-removed');
+    if (leaves && (await this.store.platform.browserSessionsOf(event.personId)).length === 0) await this.store.accounts.deleteUser(event.personId);
     return { ok: true };
   }
 
@@ -266,10 +276,9 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     return { accessToken: tokens.access_token, refreshToken: tokens.refresh_token, expiresAt: this.now() + (tokens.expires_in ?? 0) * 1000 };
   }
 
-  async runToken(runId: string, space?: string): Promise<RunToken> {
-    if (!this.settings.owner) throw new Error(`this ${this.settings.kind} serves no owner to act for`);
+  async runToken(runId: string, personId: string, space?: string): Promise<RunToken> {
     const tokens = await client.genericGrantRequest(await this.config(), TOKEN_EXCHANGE, {
-      subject_token: this.settings.owner,
+      subject_token: personId,
       subject_token_type: OWNER_TOKEN_TYPE,
       resource: runResourceOf(this.settings.clientId),
       koala_run: runId,

@@ -80,8 +80,6 @@ const NODE_PACKAGE = (name: string) => `${JSON.stringify({
   private: true,
   type: 'module',
   main: 'src/server.js',
-  // The runtime's own runner. There is a package registry in the cluster, but a project that needs
-  // nothing installed to run its tests is one less thing that can fail.
   scripts: { test: 'node --test test/*.test.js', start: 'node src/server.js' },
 }, null, 2)}\n`;
 
@@ -730,11 +728,12 @@ data: make the records a test looks at, rather than counting on them being there
 Changes under \`deploy/chart/\` (the Helm chart this project deploys with) are checked with:
 
 \`\`\`
-helm lint deploy/chart && helm template check deploy/chart --set image.repository=check --set slots.a.tag=x --set host=check.local > /dev/null
+helm lint deploy/chart && helm template check deploy/chart --set image.repository=check --set slots.a.tag=x > /dev/null
 \`\`\`
 
 The chart keeps two slots, a and b, on one PostgreSQL; the platform decides which is live and which tag each runs, so
-leave \`live\`, \`slots\`, \`image\`, \`host\` and \`previewHost\` to it.
+leave \`live\`, \`slots\`, \`image\` and \`preview\` to it. It gives the project its address by reading the ConfigMap
+\`koala-web\` in \`templates/web.yaml\`, which names the Services to send people to, so keep that file and add no Ingress.
 
 A piece of work is done when:
 - \`odoo-check\` says PASSED for every module it touched, and \`odoo-e2e\` for its browser tests when it has any;
@@ -781,7 +780,7 @@ export const ODOO_18_VARS = {
 };
 
 export const ODOO_20_VARS = {
-  odooImage: 'ghcr.io/luno89/nowrinkles/odoo:20.0-a78d86b7a5be@sha256:4ffafc655d1ad098315083a9efd0bf36fc333c32017a6dcc07e4a8078b4086e0',
+  odooImage: 'ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4@sha256:d4f8d483a2d849bbda8d82be77d520c9ddf3a179127f50f9aefa9f14f977f368',
   accessFile: 'security/ir.access.csv',
   versionNotes: [
     'Odoo 20 changed things that Odoo 18 and older did differently; write it the Odoo 20 way:',

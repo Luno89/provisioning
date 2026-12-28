@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { ignore } from '@koala/engine-core/failures';
 import { WorkflowNotFoundError } from '@temporalio/client';
 import { revokeRunSignal } from './run-revocation.js';
+import { runningRecordsOf } from './running-records.js';
 import type { Server as SocketServer } from 'socket.io';
 import type { PersonaRecord } from '@koala/agent-engine';
 import {
@@ -91,6 +92,7 @@ export interface EngineCoreDeps {
   revocations?: AccessRevocations | undefined;
   runTokens: RunTokens;
   models: Pick<ModelService, 'missing' | 'route'>;
+  posted: (ownerId: string, conversationId: string, projectId?: string) => void;
 }
 
 export interface EngineCore {
@@ -163,6 +165,7 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
   const conversationTurns = new ConversationTurnService({
     store: db.engine,
     log: db.engine,
+    posted: deps.posted,
     running: async (runId) => {
       if (!temporalBridge.isReady()) throw new Error('the backend has not connected to Temporal yet');
       try {
@@ -236,21 +239,7 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
     void memoryKeeper.modelsChanged(ownerId).then(reportMemory('a model arrived')).catch((err: Error) => console.warn(`[memory] a model arrived, and what the keeper held is still held until it is resumed or the next model arrives: ${err.message}`));
     tellBench(bench, ownerId);
   };
-  const runningRecords = async (ownerId: string): Promise<RunningRecords> => {
-    const checks = deps.checks();
-    if (!checks) throw new Error('the checks are not wired yet');
-    const [trees, projects, conversations, checkRuns, releases, agents] = await Promise.all([
-      db.projects.getTrees(), db.projects.getProjects(), db.engine.getConversations(), checks.list(ownerId), db.releases.getOdooReleases(ownerId), agentDirectory.agents(ownerId),
-    ]);
-    return {
-      trees: trees.filter((entry) => entry.ownerId === ownerId),
-      projects: projects.filter((entry) => entry.ownerId === ownerId),
-      conversations: conversations.filter((entry) => entry.ownerId === ownerId),
-      checkRuns: checkRuns.map((run) => ({ id: run.id, trigger: run.trigger as { kind?: string; agents?: string[] } | undefined, finished: run.finished, scenarios: run.scenarios })),
-      releases,
-      agentName: (slug) => agents.find((agent) => agent.slug === slug)?.name,
-    };
-  };
+  const runningRecords = runningRecordsOf({ db, checks: deps.checks, agents: agentDirectory });
   return {
     extensions, dependencyFollowers, workspaceDependencies, dependenciesOf, agentDirectory, engineRegistry, conversationTurns, engineRuns, workspaceBuilds,
     bench, agentsHolder, workspaceRepos, workspaceConclusions, memoryKeeper, reportMemory, concluded, modelsChanged, runningRecords, runGrants, runTokens: deps.runTokens,
@@ -592,7 +581,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     read: (userId, repo, path, ref) => projectRepos.readDocument(userId, repo, path, ref),
   });
   tenant.use('/api/documents', documentsRouter({ documents: documentService }));
-  tenant.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) } }));
+  tenant.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }));
   tenant.use('/api/memories', memoriesRouter({ db, temporalBridge, indexing: memoryIndexing }));
   const poisoning = new PoisoningService({
     store: db.engine,

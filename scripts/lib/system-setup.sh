@@ -9,6 +9,8 @@ DOCKER_RPM_REPO=/etc/yum.repos.d/koala-docker.repo
 DOCKER_APT_KEY=/etc/apt/keyrings/koala-docker.asc
 DOCKER_APT_LIST=/etc/apt/sources.list.d/koala-docker.list
 DOCKER_INSTALL_DOCS=https://docs.docker.com/engine/install/
+PROGRAMS=(unzip lsof)
+PROGRAMS_WHY="unzip and lsof, which setup and the dev stack run"
 VM_TOOLS=(qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh)
 QEMU_KVM=/usr/libexec/qemu-kvm
 QEMU_LINK=/usr/local/bin/qemu-system-x86_64
@@ -105,7 +107,7 @@ sudo_asked() {
 
 sudo_kept_no_longer() {
   [ -n "${SUDO_KEEPER:-}" ] || return 0
-  kill "$SUDO_KEEPER"
+  kill "$SUDO_KEEPER" 2>/dev/null || true
   SUDO_KEEPER=""
 }
 
@@ -187,6 +189,22 @@ curl_wanted() {
       as_root_first "$why" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
       as_root_first "$why" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends curl ca-certificates ;;
     *) die "setup downloads with curl, which is not installed here, and setup installs it only with dnf (the Fedora and RedHat families) or apt (Debian and Ubuntu). Install curl on ${OS_ID:-this computer} yourself, then run npm run setup again." ;;
+  esac
+}
+
+programs_wanted() {
+  local family="$1" program missing=() why
+  for program in "${PROGRAMS[@]}"; do
+    found "$program" || missing+=("$program")
+  done
+  [ "${#missing[@]}" -gt 0 ] || return 0
+  why="${PROGRAMS_WHY} (${missing[*]} missing)"
+  case "$family" in
+    fedora|el) as_root "$why" dnf -y -q --setopt=install_weak_deps=False install "${missing[@]}" ;;
+    debian)
+      as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get update -qq
+      as_root "$why" env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends "${missing[@]}" ;;
+    *) die "Setup and the dev stack run ${missing[*]}, and setup installs them only with dnf (the Fedora and RedHat families) or apt (Debian and Ubuntu). Install ${missing[*]} on ${OS_ID:-this computer} yourself, then run npm run setup again." ;;
   esac
 }
 
@@ -399,6 +417,7 @@ system_set_up() {
   os_read
   root_plan_begun
   curl_wanted "$OS_FAMILY"
+  programs_wanted "$OS_FAMILY"
   node_wanted
   docker_engine_checked
   docker_installed_wanted "$OS_FAMILY" "$OS_ID" "$OS_NUMBER" "$OS_CODENAME"

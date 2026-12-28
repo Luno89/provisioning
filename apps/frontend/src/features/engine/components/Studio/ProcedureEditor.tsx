@@ -53,6 +53,9 @@ import {
 } from './shared'
 import { CheckList } from '../../../checks'
 import { useChecksStore } from '../../../checks'
+import { unreadOf, type Unread } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
+import { isMissing } from '../../../../api/client'
 
 const JsonView = lazy(() => import('./JsonView'))
 const CodeView = lazy(() => import('./CodeView'))
@@ -71,10 +74,11 @@ export default function ProcedureEditor({ procedureId }: { procedureId: string }
   if (loaded.isPending || context.isPending) {
     return <div className="flex h-full items-center justify-center text-sm text-slate-400"><Loader2 size={16} className="mr-2 animate-spin" /> Opening {procedureId}…</div>
   }
-  if (loaded.isError || !loaded.data || context.isError) {
+  const unread = loaded.isError && isMissing(loaded.error) ? undefined : unreadOf({ [`procedure ${procedureId}`]: loaded, 'platform\'s operations': context })
+  if (!loaded.data || !context.data) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-slate-400">
-        <p>{loaded.isError ? errorMessage(loaded.error) : context.isError ? `The platform's operations could not be loaded: ${errorMessage(context.error)}` : `There is no procedure called "${procedureId}".`}</p>
+        {unread ? <ReadFailed unread={unread} className="justify-center" /> : <p>There is no procedure called "{procedureId}".</p>}
         <Link to="/studio/procedures" className="text-[var(--leaf-light)] hover:underline">Back to all procedures</Link>
       </div>
     )
@@ -82,12 +86,12 @@ export default function ProcedureEditor({ procedureId }: { procedureId: string }
 
   return (
     <ReactFlowProvider>
-      <EditorBody key={procedureId} saved={loaded.data.procedure} mine={loaded.data.mine} />
+      <EditorBody key={procedureId} saved={loaded.data.procedure} mine={loaded.data.mine} savedUnread={unread} />
     </ReactFlowProvider>
   )
 }
 
-function EditorBody({ saved, mine }: { saved: Procedure; mine: boolean }) {
+function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: boolean; savedUnread: Unread | undefined }) {
   const readOnly = !mine
   const context = useStudioContext()
   const navigate = useNavigate()
@@ -157,6 +161,8 @@ function EditorBody({ saved, mine }: { saved: Procedure; mine: boolean }) {
     () => withStoredTraces(activeRun ? tracesFromEvents(activeRun.events) : [], stored.data ?? []),
     [stored.data, activeRun],
   )
+  const unread = unreadOf({ procedures: list, 'steps this run took': stored })
+  const agentsUnread = unreadOf({ 'agents that can run': agents })
 
   const states = useMemo(() => {
     if (replayAt !== undefined) return statesFromTraces(traces, path, replayAt)
@@ -373,6 +379,7 @@ function EditorBody({ saved, mine }: { saved: Procedure; mine: boolean }) {
         {view === 'canvas' && showPalette && !readOnly && <Palette procedure={draft} path={path} editable={editable} onAdd={addFromPalette} />}
 
         <div className="relative flex min-w-0 flex-1 flex-col">
+          {[savedUnread, unread].map((one) => one && <ReadFailed key={one.what} unread={one} className="border-b border-[var(--bark-700)] px-3 py-1.5" />)}
           {view === 'canvas' && (
             <nav className="flex items-center gap-1 border-b border-[var(--bark-700)] px-2 py-1.5 text-xs" aria-label="Where you are">
               <button type="button" onClick={() => setShowPalette(!showPalette)} aria-label={showPalette ? 'Hide the node list' : 'Show the node list'} title={showPalette ? 'Hide the node list' : 'Show the node list'} className="mr-1 text-slate-500 hover:text-slate-200">
@@ -414,6 +421,7 @@ function EditorBody({ saved, mine }: { saved: Procedure; mine: boolean }) {
               />
             ) : view === 'checks' ? (
               <div className="h-full overflow-auto p-4">
+                {agentsUnread && <ReadFailed unread={agentsUnread} />}
                 <CheckList scope={{ procedure: saved.id }} agents={(agents.data ?? []).map((entry) => entry.slug)} procedures={(list.data?.procedures ?? []).map((entry) => entry.id)} />
               </div>
             ) : (

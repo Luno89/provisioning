@@ -1,5 +1,5 @@
-export { listLocalAgentDevices, localAgentKeys, useLocalAgentDevices, useMachineChoiceLabel, useMachineChoiceLabels } from './api'
-export type { LocalAgentDevice } from './api'
+export { listLocalAgentDevices, listMachineModels, localAgentKeys, removeMachineModel, useLocalAgentDevices, useMachineChoiceLabel, useMachineChoiceLabels, useMachineModelsLive } from './api'
+export type { LocalAgentDevice, MachineDownloadedModel, MachineModelsList } from './api'
 export { MachineChoices } from './components/MachineChoices'
 export { default as AccountMachines } from './components/AccountMachines'
 export { default as MyMachines } from './components/MyMachines'

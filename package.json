@@ -52,6 +52,7 @@
     "test:integration": "tsx tests/tiers/room.ts && tsx tests/tiers/run-layer.ts integration",
     "test:integration:coupled": "tsx tests/coupling/gather.ts",
     "test:status": "tsx tests/lib/test-status.ts",
+    "worktrees:sweep": "tsx tests/lib/worktree-sweep.ts",
     "test:e2e": "tsx tests/e2e.ts",
     "test:coupling": "tsx tests/coupling/v2-cli.ts --prune",
     "coupling": "tsx tests/coupling/v2-cli.ts",
@@ -66,6 +67,7 @@
     "drift": "tsx tests/alignment/drift-cli.ts",
     "test:checks-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts checks-live",
     "test:collaborators-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts collaborators-live",
+    "test:sharing-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts sharing-live",
     "test:model-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts model-live",
     "test:odoo-release-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts odoo-release-live",
     "test:restore-live": "cd apps/backend && tsx ../../tests/lib/run-live.ts restore-live",
@@ -101,7 +103,7 @@
     "yaml": "^2.9.0"
   },
   "dependencies": {
-    "axios": "^1.17.0",
+    "axios": "^1.22.0",
     "decode-uri-component": "file:./vendor/decode-uri-component",
     "protobufjs": "^8.7.1"
   },

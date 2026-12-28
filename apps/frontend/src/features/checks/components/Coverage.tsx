@@ -1,6 +1,8 @@
 import type { CoverageGap } from '../api'
 import { toolReliability } from '../lib/check-history'
 import { panelClass, useCoverage, useLevel2Runs, useScenarios } from '../shared'
+import { unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 
 type CoverageScope = { tool: string } | { agent: string; heldTools: readonly string[] }
 
@@ -16,6 +18,8 @@ export default function Coverage({ scope }: { scope: CoverageScope }) {
   const gaps = (coverage.data ?? []).filter((gap) => belongs(gap, scope))
   const turnChecks = (scenarios.data ?? []).filter((scenario) => scenario.turn && ('tool' in scope ? scenario.expect.chooses?.tool === scope.tool : scenario.agent === scope.agent))
   const reliability = toolReliability(runs.data ?? [], turnChecks.map((scenario) => scenario.id))
+  const reliabilityUnread = unreadOf({ checks: scenarios, 'check runs': runs })
+  const coverageUnread = unreadOf({ coverage })
 
   return (
     <div className="space-y-4">
@@ -23,7 +27,8 @@ export default function Coverage({ scope }: { scope: CoverageScope }) {
         <h2 className="mb-2 text-sm font-semibold text-slate-300">
           {'tool' in scope ? 'How reliably a model chooses it' : 'How reliably it chooses its tools'}
         </h2>
-        {turnChecks.length === 0
+        {reliabilityUnread && <ReadFailed unread={reliabilityUnread} />}
+        {!scenarios.data || !runs.data ? null : turnChecks.length === 0
           ? <p className="text-sm text-slate-500">No turn check {'tool' in scope ? 'expects a model to choose it' : 'is of this agent'} yet.</p>
           : reliability
             ? (
@@ -37,7 +42,7 @@ export default function Coverage({ scope }: { scope: CoverageScope }) {
       <section className={panelClass}>
         <h2 className="mb-2 text-sm font-semibold text-slate-300">What no check covers yet</h2>
         {coverage.isPending && <p className="text-sm text-slate-500">Working out what is covered…</p>}
-        {coverage.isError && <p className="text-sm text-rose-400">Coverage could not be worked out.</p>}
+        {coverageUnread && <ReadFailed unread={coverageUnread} />}
         {coverage.data && gaps.length === 0 && <p className="text-sm text-slate-500">Nothing — every tool it touches is checked, and every failure it declares is provoked.</p>}
         {gaps.length > 0 && (
           <ul className="space-y-1">

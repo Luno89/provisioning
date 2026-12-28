@@ -3,6 +3,8 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Check, Copy, Globe, KeyRound, Loader2, Lock, Plus, RotateCw, ShieldCheck, Trash2, X } from 'lucide-react'
 import { errorMessage } from '../../../../api/client'
 import { useCopy, type CopyState } from '../../../../shared/lib/use-copy'
+import { unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import {
   createAppOAuthClient,
   deploymentKeys,
@@ -92,6 +94,7 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
   const clients = oauthQuery.data?.clients ?? []
   const supported = oauthQuery.data?.supported === true
   const automatic = sso?.automatic === true
+  const oauthUnread = unreadOf({ 'sign-in and API clients': oauthQuery })
 
   return (
     <div className="pt-4 border-t border-slate-800/80 flex flex-col gap-5">
@@ -163,9 +166,14 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
               {deployment.signInStatus === 'applied' && (
                 <div className="text-emerald-400 mt-1">Sign-in is set up.</div>
               )}
+              {deployment.accountsUndone && (
+                <div className="text-amber-300 mt-1">People's accounts in this app are not up to date: {deployment.accountsUndone}</div>
+              )}
               {deployment.signInStatus === 'failed' && (
                 <div className="mt-1 flex flex-col items-start gap-2">
-                  <div className="text-red-400">Sign-in setup failed: {deployment.signInReason}</div>
+                  {deployment.signInReason !== deployment.accountsUndone && (
+                    <div className="text-red-400">Sign-in setup failed: {deployment.signInReason}</div>
+                  )}
                   {automatic && (
                     <button
                       type="button"
@@ -184,7 +192,7 @@ export function AppAccessPanel({ deployment }: AppAccessPanelProps) {
               )}
             </div>
           </div>
-        ) : null}
+        ) : oauthUnread ? <ReadFailed unread={oauthUnread} /> : null}
 
         {problem && (
           <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-xl px-3 py-2">

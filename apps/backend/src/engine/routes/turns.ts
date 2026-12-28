@@ -1,5 +1,6 @@
 import { Router, type Request } from 'express';
-import { allowed, asyncRoute, principalFrom } from '../../platform/index.js';
+import { allowed, asyncRoute, principalFrom, projectResource } from '../../platform/index.js';
+import type { ConversationProject } from '../lib/conversations.js';
 import { runsUnder, type TurnLogEntry, type TurnPlace } from '../lib/turn-log.js';
 
 const userOf = (req: Request): { id: string } => (req as unknown as { user: { id: string } }).user;
@@ -13,6 +14,7 @@ export function turnsRouter(deps: {
     recent(ownerId: string, since: string, limit: number): Promise<TurnLogEntry[]>;
     place(turnId: string): Promise<TurnPlace | undefined>;
   };
+  projects: () => Promise<readonly ConversationProject[]>;
   now?: (() => Date) | undefined;
 }): Router {
   const router = Router();
@@ -35,7 +37,8 @@ export function turnsRouter(deps: {
     const turnId = String(req.params.turnId ?? '');
     const principal = principalFrom(req);
     const place = await deps.log.place(turnId);
-    const ownerId = place?.projectId && allowed(principal, 'see', { kind: 'project', id: place.projectId, ownerId: place.ownerId }) ? place.ownerId : principal.id;
+    const project = place?.projectId ? (await deps.projects()).find((held) => held.id === place.projectId && held.ownerId === place.ownerId) : undefined;
+    const ownerId = place && project && allowed(principal, 'see', projectResource(project)) ? place.ownerId : principal.id;
     const read = await deps.log.read(ownerId, turnId, after);
     const entries = read.map(({ ownerId: _ownerId, ...entry }) => entry);
     if (!under) return res.json({ entries });

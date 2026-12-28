@@ -1,15 +1,19 @@
 import { afterAll } from 'vitest'
 import type { Client, WorkflowHandle } from '@temporalio/client'
 import { projectPeopleRouter } from '../../../../backend/src/projects/routes/people'
-import { rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
-import { WorkflowNotFoundError } from '@temporalio/common'
+import { koalaPeopleRouter } from '../../../../backend/src/projects/routes/koala-people'
+import { BOOKS, rootServingPeople, type RootServingPeople } from '../../../../backend/src/projects/testing/root-people'
+import { heldOnProject } from '../../../../backend/src/projects/testing/held-on-project'
+import { WorkflowNotFoundError, type SearchAttributePair } from '@temporalio/common'
+import { OWNER_ATTRIBUTE, ownedQuery, ownerIn } from '../../../../backend/src/platform/lib/workflow-owner'
 import type { ProjectMetadata } from '../../../../backend/src/platform/lib/types'
 import { projectReachIn, type ProjectReach } from '../../../../backend/src/projects/lib/project-reach'
-import type { Site } from './site'
+import { startBackend, type Backend, type Site } from './site'
+import { COLLABORATOR_ROLE } from '../../../../backend/src/platform/lib/permissions'
 import { DATA_KEY, machinesOf, type Machines } from './machines'
 import { outsideThisTier } from './outside'
 import { projectsRouter } from '../../../../backend/src/projects/routes/projects'
-import { notifyGroveChanged } from '../../../../backend/src/engine-host/temporal/stream-worker'
+import { notifyConversationMessage, notifyGroveChanged } from '../../../../backend/src/engine-host/temporal/stream-worker'
 import { projectChannelRouter } from '../../../../backend/src/projects/routes/project-channel'
 import { itemChatsRouter } from '../../../../backend/src/projects/routes/item-chats'
 import { treesRouter } from '../../../../backend/src/projects/routes/trees'
@@ -77,10 +81,21 @@ import { DependencyStates } from '../../../../backend/src/platform/services/Depe
 export interface PaperWorkflow {
   workflowType: string
   workflowId: string
+  owner: string | undefined
   args: unknown[]
   memo: Record<string, unknown>
   status: 'RUNNING' | 'CANCELLED' | 'COMPLETED'
   signals: { name: string; args: unknown[] }[]
+}
+
+const PAPER_STARTED = new Date('2026-11-06T00:00:00Z')
+const LISTED = new RegExp(`^${OWNER_ATTRIBUTE.name} = "([^"]*)"( AND ExecutionStatus = "Running")?$`)
+
+const listedOn = (workflows: Map<string, PaperWorkflow>, query: string | undefined) => {
+  const asked = LISTED.exec(query ?? '')
+  if (!asked) throw new Error(`the paper Temporal lists one owner's workflows, running or all, as ${ownedQuery('<owner>')} with AND ExecutionStatus = "Running" or without; it was asked ${JSON.stringify(query)}`)
+  const [, owner, runningOnly] = asked
+  return [...workflows.values()].filter((found) => found.owner === owner && (!runningOnly || found.status === 'RUNNING'))
 }
 
 export interface PaperTemporal {
@@ -95,8 +110,8 @@ export function temporalOnPaper(): PaperTemporal {
   const ends = new Map<string, (err: Error) => void>()
   const completions = new Map<string, (result: unknown) => void>()
   const results = new Map<string, Promise<unknown>>()
-  const begin = (workflowType: string, workflowId: string, args: unknown[], memo: Record<string, unknown>) => {
-    workflows.set(workflowId, { workflowType, workflowId, args, memo, status: 'RUNNING', signals: [] })
+  const begin = (workflowType: string, workflowId: string, owner: string | undefined, args: unknown[], memo: Record<string, unknown>) => {
+    workflows.set(workflowId, { workflowType, workflowId, owner, args, memo, status: 'RUNNING', signals: [] })
     results.set(workflowId, new Promise<unknown>((resolve, reject) => { ends.set(workflowId, reject); completions.set(workflowId, resolve) }))
   }
   const missing = (workflowId: string) => new WorkflowNotFoundError(`workflow ${workflowId} not found`, workflowId, undefined)
@@ -109,7 +124,7 @@ export function temporalOnPaper(): PaperTemporal {
     workflowId,
     describe: async () => {
       const found = known(workflowId)
-      return { workflowId, status: { name: found.status }, startTime: new Date('2026-11-06T00:00:00Z'), memo: found.memo }
+      return { workflowId, status: { name: found.status }, startTime: PAPER_STARTED, memo: found.memo }
     },
     signal: async (name: string, ...args: unknown[]) => { known(workflowId).signals.push({ name, args }) },
     query: async () => [],
@@ -124,11 +139,17 @@ export function temporalOnPaper(): PaperTemporal {
     result: () => results.get(workflowId) ?? Promise.reject(missing(workflowId)),
   }) as unknown as WorkflowHandle
   const workflow = {
-    start: async (type: string | ((...args: never[]) => unknown), options: { workflowId: string; args?: unknown[]; memo?: Record<string, unknown> }) => {
-      begin(typeof type === 'string' ? type : type.name, options.workflowId, options.args ?? [], options.memo ?? {})
+    start: async (type: string | ((...args: never[]) => unknown), options: { workflowId: string; args?: unknown[]; memo?: Record<string, unknown>; typedSearchAttributes?: SearchAttributePair[] }) => {
+      begin(typeof type === 'string' ? type : type.name, options.workflowId, ownerIn(options.typedSearchAttributes), options.args ?? [], options.memo ?? {})
       return handle(options.workflowId)
     },
     getHandle: (workflowId: string) => handle(workflowId),
+    list: (options?: { query?: string }) => {
+      const found = listedOn(workflows, options?.query)
+      return (async function* listed() {
+        for (const each of found) yield { workflowId: each.workflowId, type: each.workflowType, status: { name: each.status }, startTime: PAPER_STARTED, memo: each.memo }
+      })()
+    },
     withAbortSignal: <R>(signal: AbortSignal, fn: () => Promise<R>): Promise<R> => new Promise<R>((resolve, reject) => {
       if (signal.aborted) { reject(signal.reason); return }
       signal.addEventListener('abort', () => { reject(signal.reason) }, { once: true })
@@ -137,7 +158,7 @@ export function temporalOnPaper(): PaperTemporal {
   }
   const starter: WorkflowStarter = {
     start: async (workflowType, options) => {
-      begin(workflowType, options.workflowId, options.args, options.memo)
+      begin(workflowType, options.workflowId, options.owner, options.args, options.memo)
       return { workflowId: options.workflowId }
     },
     signal: async (workflowId, name, payload) => { known(workflowId).signals.push({ name, args: payload === undefined ? [] : [payload] }) },
@@ -160,6 +181,27 @@ export interface ProjectsSide {
   channels: ProjectChannelService
   projectReach: ProjectReach
   root: RootServingPeople
+  models: ModelService
+  groveRuns: GroveRunService
+}
+
+export interface OwnersPeople {
+  backend: Backend
+  side: ProjectsSide
+  ownersProject(name: string): Promise<string>
+}
+
+export async function ownersPeople(options: Parameters<typeof startBackend>[1] = {}): Promise<OwnersPeople> {
+  let side: ProjectsSide | undefined
+  const backend = await startBackend(async (site) => { side = await projectsOf(site) }, options)
+  const owner = await backend.signIn()
+  await side!.root.ownerIs(owner)
+  const ownersProject = async (name: string): Promise<string> => {
+    const id = `p-${name.toLowerCase()}`
+    await backend.db.projects.saveProject({ id, name, ownerId: owner.id, roles: [COLLABORATOR_ROLE], createdAt: new Date().toISOString() } as ProjectMetadata)
+    return id
+  }
+  return { backend, side: side!, ownersProject }
 }
 
 export async function projectsOf(site: Site, given: { attachable?: ConversationsRouterDeps['attachable'] } = {}): Promise<ProjectsSide> {
@@ -179,7 +221,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     published: (ownerId) => extensions.groups(ownerId),
     accountDefault: async (ownerId) => accountDefaultOf(await db.accounts.getUserById(ownerId)),
   })
-  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true })
+  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(site.io) })
   const runs = createRunStarter({
     ...runsActingAsTheirOwner(),
     registry,
@@ -222,9 +264,10 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   const projectRepos = outsideThisTier<ProjectRepoService>('Gitea')
   api.use('/projects', projectsRouter({ db, projectRepoService: projectRepos, temporalBridge: bridge, projectReach, giteaService: gitea, clusterService: clusters, removal, channels, changed: notifyGroveChanged(site.io) }))
   api.use('/items', itemChatsRouter({ items: itemChats }))
-  const root = await rootServingPeople()
+  const root = await rootServingPeople(undefined, [BOOKS])
   afterAll(() => root.close())
-  api.use('/projects', projectPeopleRouter({ db, people: root.koala() }))
+  api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held }))
+  api.use('/koala-people', koalaPeopleRouter({ db, people: root.koala() }))
   api.use('/projects', projectChannelRouter({
     channels,
     conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),
@@ -267,7 +310,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     adopter: bridge,
     stories: async (ownerId) => (await db.projects.getLeaves()).filter((leaf) => leaf.ownerId === ownerId).map((leaf) => ({ id: leaf.id, title: leaf.title, status: leaf.status })),
   })
-  api.use('/plans', plansRouter({ plans }))
+  api.use('/plans', plansRouter({ plans, grove: db.projects }))
   api.use('/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder }))
   api.use('/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }))
   api.use('/tree-types', treeTypesRouter({
@@ -276,7 +319,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     ownNamespaces: ownNamespacesFrom(db.infrastructure),
   }))
   api.use('/secret-requests', secretRequestsRouter({ secrets: new SecretRequestService({ store: db.projects, vault: outsideThisTier('Infisical') }) }))
-  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, projectReach, root }
+  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, projectReach, root, models, groveRuns }
 }
 
 export interface ReleasesSide {

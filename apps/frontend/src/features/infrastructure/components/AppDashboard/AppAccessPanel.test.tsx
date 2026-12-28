@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { AppAccessPanel } from './AppAccessPanel'
 import type { Deployment } from '../../types/deployment'
 import { refused } from '../../../../test/refused'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 const getMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
 const postMock = vi.fn<(...args: unknown[]) => Promise<unknown>>()
@@ -23,12 +24,12 @@ vi.mock('../../../../api/client', async (original) => ({
 const renderPanel = (dep: Deployment) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const invalidate = vi.spyOn(client, 'invalidateQueries')
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={client}>
       <AppAccessPanel deployment={dep} />
     </QueryClientProvider>,
   )
-  return { invalidate }
+  return { invalidate, unmount }
 }
 
 const OIDC_SSO = {
@@ -101,6 +102,12 @@ describe('AppAccessPanel', () => {
     deleteMock.mockResolvedValue({ data: { revoked: true } })
   })
 
+  it('says it could not read the app\'s sign-in and API clients rather than offering none, and shows them once Try again reads them', async () => {
+    getMock.mockRejectedValueOnce(new Error('Request failed with status code 503'))
+    renderPanel(odooDep)
+    await saysItCouldNotRead('sign-in and API clients', 'Request failed with status code 503', () => screen.findByText('Existing Bot'))
+  })
+
   describe('an app Koala signs you in to itself', () => {
     it('shows private-by-default access, its sign-in, and toggles to public', async () => {
       renderPanel(odooDep)
@@ -133,6 +140,25 @@ describe('AppAccessPanel', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Set it up again' }))
       await waitFor(() => expect(postMock).toHaveBeenCalledWith('/deployments/dep-1/sign-in/again'))
       await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['deployments', 'list'] }))
+    })
+
+    it('says whose account could not be brought up to date in the app and why, apart from its set-up, and offers to set sign-in up again', async () => {
+      const undone = 'cy@example.com\'s account could not be disabled in erp: Koala holds no key to erp\'s API yet'
+      renderPanel({ ...odooDep, signInStatus: 'failed', signInReason: undone, accountsUndone: undone })
+      await waitFor(() => expect(screen.getByText(`People's accounts in this app are not up to date: ${undone}`)).toBeTruthy())
+      expect(screen.queryByText(/Sign-in setup failed/)).toBeNull()
+      expect(screen.getAllByRole('button', { name: 'Set it up again' })).toHaveLength(1)
+    })
+
+    it('says both when the set-up failed too, and says the accounts beside a set-up that is running', async () => {
+      const both = renderPanel({ ...odooDep, signInStatus: 'failed', signInReason: 'Name or service not known', accountsUndone: 'its machine is off' })
+      await waitFor(() => expect(screen.getByText('Sign-in setup failed: Name or service not known')).toBeTruthy())
+      expect(screen.getByText('People\'s accounts in this app are not up to date: its machine is off')).toBeTruthy()
+      expect(screen.getAllByRole('button', { name: 'Set it up again' })).toHaveLength(1)
+      both.unmount()
+      renderPanel({ ...odooDep, signInStatus: 'running', signInReason: '', accountsUndone: 'its machine is off' })
+      await waitFor(() => expect(screen.getByText('People\'s accounts in this app are not up to date: its machine is off')).toBeTruthy())
+      expect(screen.queryByRole('button', { name: 'Set it up again' })).toBeNull()
     })
 
     it('says why sign-in could not be set up again, in the server\'s words', async () => {

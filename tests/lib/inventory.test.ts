@@ -67,6 +67,12 @@ describe('the inventory of a release', () => {
     expect(props(tailscale)).toMatchObject({ 'koala:kind': 'unpinned', 'koala:how': 'curl | sh' });
   });
 
+  it('names a pinned Python package by its PyPI purl, lowercased as the purl spec asks, so an advisory against it is found', () => {
+    const [pyjwt] = pinComponents({ components: [{ kind: 'pypi', name: 'PyJWT', version: '2.15.1', sha256: 'd'.repeat(64), source: 'https://pypi.org/project/PyJWT/2.15.1/', osv: { ecosystem: 'PyPI', name: 'PyJWT' } }], unpinned: [] });
+    expect(pyjwt).toMatchObject({ type: 'library', purl: 'pkg:pypi/pyjwt@2.15.1', hashes: [{ alg: 'SHA-256', content: 'd'.repeat(64) }] });
+    expect(props(pyjwt)).toMatchObject({ 'koala:osv-ecosystem': 'PyPI', 'koala:osv-name': 'PyJWT' });
+  });
+
   it('is a CycloneDX 1.5 document naming the release', () => {
     const bom = inventory({ lock, machineLock: undefined, pins, release: 'v2026.10.29', now: new Date('2026-10-29T00:00:00Z'), serial: '00000000-0000-4000-8000-000000000000' });
     expect(bom).toMatchObject({ bomFormat: 'CycloneDX', specVersion: '1.5', serialNumber: 'urn:uuid:00000000-0000-4000-8000-000000000000', metadata: { timestamp: '2026-10-29T00:00:00.000Z', component: { name: 'koala', version: 'v2026.10.29' } } });

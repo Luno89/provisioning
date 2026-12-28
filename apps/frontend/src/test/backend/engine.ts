@@ -40,6 +40,7 @@ import { createStoredToolCatalogue } from '../../../../backend/src/engine-host/r
 import { createProcedureStore } from '../../../../backend/src/engine-host/registries/procedure-store'
 import { createWorkspaceRepoResolver } from '../../../../backend/src/engine-host/sandboxes/workspace-repos'
 import { conversationBinding } from '../../../../backend/src/engine-host/conversation-binding'
+import { notifyConversationMessage } from '../../../../backend/src/engine-host/temporal/stream-worker'
 import { MCP_SERVER_TEMPLATES } from '../../../../backend/src/extensions/mcp/templates'
 import type { TemporalBridge } from '../../../../backend/src/infrastructure/services/TemporalBridge'
 import type { ProjectRepoService } from '../../../../backend/src/projects/services/ProjectRepoService'
@@ -59,7 +60,7 @@ export interface EngineSite {
   started: StartedEngineWorkflow[]
 }
 
-export function mountEngine({ api, db }: Site, files?: Pick<FileService, 'attachable'>): EngineSite {
+export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'attachable'>): EngineSite {
   const started: StartedEngineWorkflow[] = []
   const indexing = standInMemoryIndex()
   const extensions = extensionServiceFor(db)
@@ -89,7 +90,7 @@ export function mountEngine({ api, db }: Site, files?: Pick<FileService, 'attach
     },
     signal: async () => undefined,
   }
-  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true })
+  const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(io) })
   const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry, turns, workflows: () => workflows, binding: conversationBinding(db) })
   const autoMode = new AutoModeService({ store: db, agentExists: async (ownerId, slug) => Boolean(await registry.agent(ownerId, slug)) })
   const toolNotes = new PracticeService({ store: db.memory, indexing, category: 'tool_note' })
@@ -128,7 +129,8 @@ export function mountEngine({ api, db }: Site, files?: Pick<FileService, 'attach
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
     tasks: { list: (ownerId) => db.projects.getTasks(ownerId), save: (task) => db.projects.saveTask(task) },
     extensions,
-    ...(files ? { attachable: (ownerId: string, fileId: string) => files.attachable(ownerId, fileId), projects: () => db.projects.getProjects() } : {}),
+    projects: () => db.projects.getProjects(),
+    ...(files ? { attachable: (ownerId: string, fileId: string) => files.attachable(ownerId, fileId) } : {}),
   }))
   api.use('/procedures', proceduresRouter({
     procedures: new ProcedureService({
@@ -175,7 +177,7 @@ export function mountEngine({ api, db }: Site, files?: Pick<FileService, 'attach
       unseal: (sealed) => decryptValue(sealed, DATA_KEY),
     }),
   }))
-  api.use('/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) } }))
+  api.use('/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }))
   api.use('/documents', documentsRouter({
     documents: new DocumentService({
       repoFor: createWorkspaceRepoResolver({ trees: () => db.projects.getTrees(), projects: () => db.projects.getProjects(), accountOf: async (ownerId) => (await db.projects.getGiteaAccount(ownerId))?.username }),

@@ -14,9 +14,13 @@ export const DEPLOYMENT_SECRET_FIELDS = [
   'nextcloudDbRootPassword',
   'odooDbPassword',
   'odooAdminPassword',
+  'wordpressDbPassword',
+  'wordpressDbRootPassword',
   'hermesDashboardPassword',
   'webuiWebSearchApiKey',
   'ssoClientSecret',
+  'appAdminPassword',
+  'appApiKey',
 ] as const satisfies readonly (keyof DeploymentMetadata)[];
 
 export type DeploymentSecretField = (typeof DEPLOYMENT_SECRET_FIELDS)[number];

@@ -45,8 +45,11 @@ export const site = axios.create({
 export const serverError = (err: unknown): string | undefined =>
   (err as { response?: { data?: { error?: string } } } | undefined)?.response?.data?.error
 
+export const isMissing = (err: unknown): boolean =>
+  (err as { response?: { status?: number } } | undefined)?.response?.status === 404
+
 export const noneWhenMissing = (err: unknown): null => {
-  if ((err as { response?: { status?: number } } | undefined)?.response?.status === 404) return null
+  if (isMissing(err)) return null
   throw err
 }
 

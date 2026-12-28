@@ -6,13 +6,15 @@ PUBLISHED_IMAGE="${PUBLISHED_IMAGE:-ghcr.io/luno89/nowrinkles/app}"
 RELEASE_REPO="${RELEASE_REPO:-Luno89/provisioning}"
 ISSUER=https://token.actions.githubusercontent.com
 NAMED=scripts/root-node/release-signers
+PINNED_SIGNERS='koala-release namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIObarGAxlMDfBDgERS4QqqG0x32NMulymqMcMekO6B6D koala release signing
+koala-release-2 namespaces="git" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMfdqBjCeyAX06pfCtUDuu6VjGKxONcxPyf3YN2WWNPF koala-release-2'
 
 usage() {
   cat <<EOF >&2
 verify-release.sh tag <repo dir> <tag>       the tag is signed by a key in ${SIGNERS}; prints the commit it names
 verify-release.sh adopt <repo dir> <tag>     the same, then ${SIGNERS} becomes the signers the tag's release names
-verify-release.sh after <repo dir> <tag>     the tag is signed by a key the release before it names, never one its own
-                                             commit adds; prints the commit it names
+verify-release.sh after <repo dir> <tag>     the tag is signed by a key this script pins or the release before it names,
+                                             never only by one its own release-signers adds; prints the commit it names
 verify-release.sh fingerprints <file>        the fingerprint of each key in an allowed signers file
 verify-release.sh image <tag> <commit>       the image the Release workflow published for that commit was built by
                                              release.yml at that tag; pulls it and prints it by digest
@@ -69,7 +71,8 @@ after() {
   file="$(mktemp)"
   git -C "$repo" show "refs/tags/${previous}:${NAMED}" > "$file" 2>/dev/null \
     || { rm -f "$file"; echo "${previous}, the release before ${name}, names no release signers in ${NAMED}" >&2; exit 1; }
-  ( signed_by "$repo" "$name" "$file" "${previous}'s ${NAMED}" ) || { rm -f "$file"; exit 1; }
+  printf '%s\n' "$PINNED_SIGNERS" >> "$file"
+  ( signed_by "$repo" "$name" "$file" "${previous}'s ${NAMED} or pinned in verify-release.sh" ) || { rm -f "$file"; exit 1; }
   rm -f "$file"
 }
 

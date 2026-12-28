@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Processes } from '@koala/engine-core/processes';
 import { decryptValue, encryptValue } from '../../platform/lib/crypto.js';
@@ -149,7 +149,7 @@ describe('a project with no repository', () => {
 
   it('is refused past the limit of projects a person may have', async () => {
     const { db, repos } = setUp();
-    for (let index = 0; index < 50; index += 1) await db.projects.saveProject({ id: `p${index}`, name: `p${index}`, ownerId: 'ann', appType: 'local', createdAt: 't' });
+    for (let index = 0; index < 50; index += 1) await db.projects.saveProject({ id: `p${index}`, name: `p${index}`, ownerId: 'ann', appType: 'local', roles: [], createdAt: 't' });
     await expect(repos.register('ann', 'one more')).rejects.toThrow('You already have 50 projects (limit 50).');
     await expect(repos.register('bo', 'fine')).resolves.toMatchObject({ ownerId: 'bo' });
   });
@@ -157,10 +157,10 @@ describe('a project with no repository', () => {
   it('is removed with its records, and unlinked from its trees, when its machine is removed', async () => {
     const { db, repos } = setUp();
     const target = { kind: 'local-device' as const, deviceId: 'dev-1' };
-    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'ann', appType: 'local', executionTarget: target, createdAt: 't' });
-    await db.projects.saveProject({ id: 'other-device', name: 'O', ownerId: 'ann', appType: 'local', executionTarget: { kind: 'local-device', deviceId: 'dev-2' }, createdAt: 't' });
-    await db.projects.saveProject({ id: 'theirs', name: 'T', ownerId: 'bo', appType: 'local', executionTarget: target, createdAt: 't' });
-    await db.projects.saveProject({ id: 'repo-backed', name: 'R', ownerId: 'ann', appType: 'gitapp', giteaOwner: 'o', giteaRepo: 'r', executionTarget: target, createdAt: 't' });
+    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'ann', appType: 'local', executionTarget: target, roles: [], createdAt: 't' });
+    await db.projects.saveProject({ id: 'other-device', name: 'O', ownerId: 'ann', appType: 'local', executionTarget: { kind: 'local-device', deviceId: 'dev-2' }, roles: [], createdAt: 't' });
+    await db.projects.saveProject({ id: 'theirs', name: 'T', ownerId: 'bo', appType: 'local', executionTarget: target, roles: [], createdAt: 't' });
+    await db.projects.saveProject({ id: 'repo-backed', name: 'R', ownerId: 'ann', appType: 'gitapp', giteaOwner: 'o', giteaRepo: 'r', executionTarget: target, roles: [], createdAt: 't' });
     await db.projects.saveTree({ id: 't1', ownerId: 'ann', name: 'T', type: 'api-service', projectIds: ['local', 'other-device'], createdAt: 't', updatedAt: 't' });
     await repos.removeFor('ann', 'dev-1');
     expect((await db.projects.getProjects()).map((entry) => entry.id).sort()).toEqual(['other-device', 'repo-backed', 'theirs']);
@@ -169,7 +169,7 @@ describe('a project with no repository', () => {
 
   it('is nothing to remove when the machine made none', async () => {
     const { db, repos } = setUp();
-    await db.projects.saveProject({ id: 'kept', name: 'K', ownerId: 'ann', appType: 'local', createdAt: 't' });
+    await db.projects.saveProject({ id: 'kept', name: 'K', ownerId: 'ann', appType: 'local', roles: [], createdAt: 't' });
     await repos.removeFor('ann', 'dev-1');
     expect(await db.projects.getProjects()).toHaveLength(1);
   });
@@ -180,7 +180,7 @@ describe('pointing every project\'s build webhook at where Gitea reaches Koala n
     const { db, gitea, repos } = setUp();
     gitea.findRepo.mockResolvedValue(null);
     const made = await repos.createProject('u1', { id: 'p1', name: 'Shop', repo: 'shop', autoDeployOnBuild: true });
-    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', createdAt: 't' });
+    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', roles: [], createdAt: 't' });
     await db.projects.saveProjectInfo({ ...made, id: 'going', giteaRepo: 'going' });
     await db.projects.markDeleting('going', { startedAt: 't', requestedBy: 'u1', mode: 'permanent' });
     gitea.replaceWebhook.mockClear();
@@ -211,14 +211,14 @@ describe('pointing every project\'s build webhook at where Gitea reaches Koala n
 
   it('has no webhook to remove for a project with no repository', async () => {
     const { db, gitea, repos } = setUp();
-    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', createdAt: 't' });
+    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', roles: [], createdAt: 't' });
     expect(await repos.unhook('local')).toBe(0);
     expect(gitea.removeWebhook).not.toHaveBeenCalled();
   });
 
   it('makes no webhook for a project with no repository', async () => {
     const { db, gitea, repos } = setUp();
-    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', createdAt: 't' });
+    await db.projects.saveProject({ id: 'local', name: 'L', ownerId: 'u1', appType: 'local', roles: [], createdAt: 't' });
     await repos.rehook('local');
     expect(gitea.replaceWebhook).not.toHaveBeenCalled();
   });
@@ -309,13 +309,13 @@ describe('making a project with a repository', () => {
 
   it('refuses a project id that is someone else\'s', async () => {
     const { db, repos } = setUp();
-    await db.projects.saveProject({ id: 'p1', name: 'Theirs', ownerId: 'bo', giteaOwner: 'koala-bo', giteaRepo: 'theirs', appType: 'gitapp', createdAt: 't' });
+    await db.projects.saveProject({ id: 'p1', name: 'Theirs', ownerId: 'bo', giteaOwner: 'koala-bo', giteaRepo: 'theirs', appType: 'gitapp', roles: [], createdAt: 't' });
     await expect(repos.createProject('ann', { id: 'p1', name: 'Mine', repo: 'mine', autoDeployOnBuild: true })).rejects.toThrow('project p1 belongs to someone else');
   });
 
   it('is refused past the limit of projects a person may have', async () => {
     const { db, gitea, repos } = setUp();
-    for (let index = 0; index < 50; index += 1) await db.projects.saveProject({ id: `p${index}`, name: `p${index}`, ownerId: 'ann', appType: 'local', createdAt: 't' });
+    for (let index = 0; index < 50; index += 1) await db.projects.saveProject({ id: `p${index}`, name: `p${index}`, ownerId: 'ann', appType: 'local', roles: [], createdAt: 't' });
     await expect(repos.createProject('ann', { name: 'one more', repo: 'more', autoDeployOnBuild: true })).rejects.toThrow('limit 50');
     expect(gitea.createUserAccount).not.toHaveBeenCalled();
   });
@@ -340,6 +340,53 @@ describe('the other things done through a person\'s Gitea account', () => {
     expect(await repos.readDocument('u1', 'shop', 'gone.md', 'main')).toBeNull();
     expect(await repos.readDocument('u1', 'missing', 'docs/PLAN.md', 'main')).toBeNull();
     expect(gitea.getRawFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts a document on the branch asked in a person\'s own repository, handing back its commit, and refuses one they lack', async () => {
+    const { gitea, repos } = setUp();
+    gitea.findRepo.calledWith('koala-u1', 'shop').mockResolvedValue({ owner: 'koala-u1', name: 'shop' });
+    gitea.findRepo.calledWith('koala-u1', 'missing').mockResolvedValue(null);
+    gitea.putFile.calledWith('koala-u1', 'shop', 'docs/PLAN.md', '# plan', 'Plan it', 'draft').mockResolvedValue({ changed: true, commit: 'c1' });
+
+    expect(await repos.putDocument('u1', 'shop', 'docs/PLAN.md', '# plan', 'Plan it', 'draft')).toEqual({ changed: true, commit: 'c1' });
+    await expect(repos.putDocument('u1', 'missing', 'docs/PLAN.md', '# plan', 'Plan it', 'main')).rejects.toThrow('There is no repository "missing" to write docs/PLAN.md to.');
+    expect(gitea.putFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('merges a branch in a person\'s own repository under the title and words given, and says how it went', async () => {
+    const { gitea, repos } = setUp();
+    gitea.mergeBranch.mockResolvedValueOnce('merged').mockResolvedValueOnce('conflict');
+    const asked = { ownerId: 'u1', repo: 'shop', head: 'draft', base: 'main', title: 'Land the draft', body: 'Its story is done.' };
+    expect([await repos.mergeDocuments(asked), await repos.mergeDocuments(asked)]).toEqual(['merged', 'conflict']);
+    expect(gitea.mergeBranch).toHaveBeenCalledWith('koala-u1', 'shop', 'draft', 'main', { title: 'Land the draft', body: 'Its story is done.' });
+  });
+
+  it('deletes a branch of a person\'s own repository, passing on why Gitea would not', async () => {
+    const { gitea, repos } = setUp();
+    await repos.deleteBranch({ ownerId: 'u1', repo: 'shop', branch: 'draft' });
+    expect(gitea.deleteBranch.mock.calls).toEqual([['koala-u1', 'shop', 'draft']]);
+    gitea.deleteBranch.mockRejectedValueOnce(new Error('the branch is protected'));
+    await expect(repos.deleteBranch({ ownerId: 'u1', repo: 'shop', branch: 'main' })).rejects.toThrow('the branch is protected');
+  });
+});
+
+describe('the token a person\'s files are read and written with', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is each person\'s own, used again for half an hour, then made anew', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-01T09:00:00.000Z') });
+    const { db, gitea, repos } = setUp();
+    const HALF_AN_HOUR = 30 * 60_000;
+    let made = 0;
+    gitea.createPushToken.mockImplementation(async (username) => { made += 1; return { name: `push-${made}`, token: `${username}-token-${made}` }; });
+
+    expect(await repos.editorCredential('u1')).toEqual({ token: 'koala-u1-token-1', username: 'koala-u1' });
+    expect(gitea.createPushToken).toHaveBeenCalledWith('koala-u1', decryptValue((await db.projects.getGiteaAccount('u1'))!.passwordEnc, KEY));
+    expect(await repos.editorCredential('u2')).toEqual({ token: 'koala-u2-token-2', username: 'koala-u2' });
+    vi.setSystemTime(Date.now() + HALF_AN_HOUR - 1);
+    expect(await repos.editorCredential('u1')).toEqual({ token: 'koala-u1-token-1', username: 'koala-u1' });
+    vi.setSystemTime(Date.now() + 1);
+    expect(await repos.editorCredential('u1')).toEqual({ token: 'koala-u1-token-3', username: 'koala-u1' });
   });
 });
 

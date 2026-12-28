@@ -12,6 +12,7 @@ import type { AppHealthView, ClusterRow, Overview } from '../../monitoring/api/m
 import type { ClusterContents, InfrastructureOverview } from '../api/infrastructure'
 import { ShellContextInstance, type ShellContext } from '../hooks/shell-context'
 import { useShellStore } from '../../platform/stores/shell'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 const params: { tab?: string; kind?: string; id?: string } = {}
 vi.mock('@tanstack/react-router', () => ({ useParams: () => params }))
@@ -40,6 +41,11 @@ vi.mock('../../engine/api/poisoning', async (orig) => ({
   dismissSignal: vi.fn(async () => ({})),
   retireFromSignal: vi.fn(async () => ({ retired: 2, signal: {} })),
 }))
+vi.mock('../../checks/api', async (orig) => ({
+  ...(await orig<typeof import('../../checks/api')>()),
+  getBench: vi.fn(async () => ({ settings: { enabled: false, idleMinutes: 15, fullEveryHours: 24 }, state: { benched: {} } })),
+}))
+vi.mock('../../models/api', async (orig) => (await import('../../../test/mocked-module')).withResolved(orig as () => Promise<typeof import('../../models/api')>, { getModelTraffic: [] }))
 vi.mock('../api/provisioning', async (orig) => ({
   ...(await orig<typeof provisioningApi>()),
   getProvisioning: vi.fn(async () => ({ setups: [{ id: 'provision-machine-koala~1', target: { kind: 'koala', clusterId: 'machine-koala' }, revision: 4, reason: 'revision', state: 'up', pieces: [], startedAt: '2026-11-18T10:00:00.000Z', endedAt: '2026-11-18T10:20:00.000Z' }], can: ['set-up-again'] })),
@@ -112,6 +118,7 @@ const overview: InfrastructureOverview = {
   ],
   dependencies: [],
   signals: [],
+  boundToWithdrawn: [],
 }
 
 const contents: ClusterContents = {
@@ -257,6 +264,45 @@ describe('the Infrastructure page', () => {
     expect(screen.queryByText(/Everything is healthy/)).toBeNull()
   })
 
+  it('names each project bound to a MinIO app Koala no longer deploys, opening the project, rather than calling everything healthy', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
+      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [],
+      dependencies: [], boundToWithdrawn: [{ projectId: 'p1', projectName: 'Shop', appId: 'd1', appName: 'files', reason: 'Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused' }],
+    })
+    show()
+    const item = await screen.findByTestId('attention-bound-to-withdrawn')
+    expect(item).toHaveTextContent('Store no longer offered')
+    expect(item).toHaveTextContent('Shop')
+    expect(item).toHaveTextContent('Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused')
+    expect(item.closest('a')).toHaveAttribute('href', '#/projects/project/p1')
+    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
+  })
+
+  it('names each app that has not taken root\'s logout of someone, since when and why, and says so when root could not be asked, rather than calling everything healthy', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
+      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [], dependencies: [], boundToWithdrawn: [],
+      appLogouts: { waiting: [{ app: 'dep-chat', name: 'chat sign-in', email: 'cy@example.com', why: 'app-role-lowered', since: '2026-12-20T09:00:00.000Z', attempts: 3, lastError: 'answered 502', lastTriedAt: '2026-12-20T09:05:00.000Z' }] },
+    })
+    show()
+    const item = await screen.findByTestId('attention-app-logout')
+    expect(item).toHaveTextContent('Still signed in')
+    expect(item).toHaveTextContent('chat sign-in')
+    expect(item).toHaveTextContent(/cy@example\.com may still be signed in to chat sign-in: their role on the app was lowered .*2026.*\. Root has tried 3 times and keeps trying\. Last try: answered 502/)
+    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
+  })
+
+  it('says when the apps\' logouts could not be read from root, rather than calling everything healthy', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
+      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [], dependencies: [], boundToWithdrawn: [],
+      appLogouts: { waiting: [], unread: 'root answered 503' },
+    })
+    show()
+    const item = await screen.findByTestId('attention-app-logouts-unread')
+    expect(item).toHaveTextContent('Whether your apps took every logout')
+    expect(item).toHaveTextContent('Root could not be asked, so an app still holding someone\'s session would not show here: root answered 503')
+    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
+  })
+
   it('scrolls to the section an old address names', async () => {
     const scrolled = vi.fn()
     HTMLElement.prototype.scrollIntoView = scrolled
@@ -364,7 +410,7 @@ describe('the Infrastructure page', () => {
       const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
       show(refusedDeploy(['run']))
       const said = await ask()
-      expect(said).toHaveTextContent('The deploy was refused: the cluster worker is not set up. Withdraw it, or ask again once Koala is fixed.')
+      expect(said).toHaveTextContent('The deploy was refused: the cluster worker is not set up. Withdraw it, or ask again once that is put right.')
       fireEvent.click(within(said).getByRole('button', { name: 'Ask again' }))
       await waitFor(() => expect(post).toHaveBeenCalledWith('/deployments/shop/ask'))
     })
@@ -415,6 +461,33 @@ describe('the Infrastructure page', () => {
     const edge = screen.getAllByTestId('cluster-card')[1]!
     for (const label of ['CPU', 'Memory', 'Disk']) expect(within(edge).getByRole('meter', { name: label }).parentElement).toHaveTextContent(`${label}not measured`)
     expect(edge).not.toHaveTextContent('—')
+  })
+
+  it('says it could not read what needs attention and the clusters\' measurements, rather than that nothing is measured, and shows them once Try again reads them', async () => {
+    vi.mocked(infrastructureApi.getInfrastructure).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    show()
+    const notices = await screen.findAllByRole('alert')
+    expect(notices.map((shown) => shown.textContent)).toEqual([
+      'Koala could not read its clusters and what runs: Request failed with status code 502Try again',
+      'Koala could not read its report about itself: Request failed with status code 502Try again',
+    ])
+    const notice = notices[0]!
+    for (const card of screen.getAllByTestId('cluster-card')) {
+      expect(within(card).queryByRole('meter')).toBeNull()
+      expect(card).not.toHaveTextContent('not measured')
+    }
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    expect(await screen.findByRole('list', { name: 'Needs attention' })).toBeInTheDocument()
+    expect(within(screen.getAllByTestId('cluster-card')[0]!).getAllByRole('meter')).toHaveLength(3)
+  })
+
+  it('says it could not read the alerts rather than reading them for ever, and shows them once Try again reads them', async () => {
+    vi.mocked(monitoringApi.getAlerts).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show()
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('Koala could not read its alerts: Request failed with status code 500')
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByText(/Koala could not read its alerts/)).toBeNull())
   })
 
   it('says a cluster\'s measurements are being read while they are, rather than showing them empty', async () => {
@@ -569,6 +642,20 @@ describe('the Infrastructure page', () => {
     expect(screen.getAllByTestId('attention-failure')).toHaveLength(2)
   })
 
+  it('shows each app\'s own status and, beside it, what its monitoring says, each under its own heading, never one in place of the other', async () => {
+    show()
+    await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('Shop'))
+    const headings = screen.getAllByRole('columnheader').map((heading) => heading.textContent)
+    expect(headings.slice(0, 3)).toEqual(['App', 'Status', 'Health'])
+    const [shop, books, fresh] = screen.getAllByTestId('app-row')
+    expect(within(shop!).getByTestId('app-status')).toHaveTextContent(/^running$/)
+    expect(within(shop!).getByTestId('app-health')).toHaveTextContent(/^Downit does not answer$/)
+    expect(within(books!).getByTestId('app-status')).toHaveTextContent(/^running$/)
+    expect(within(books!).getByTestId('app-health')).toHaveTextContent(/^Healthy$/)
+    expect(within(fresh!).getByTestId('app-status')).toHaveTextContent(/^deploying$/)
+    expect(within(fresh!).getByTestId('app-health')).toHaveTextContent(/^Not checked yet$/)
+  })
+
   it('links an app put on the internet to the address it is at', async () => {
     const exposed = { ...shell, deployments: [{ id: 'books', name: 'Books', appType: 'audiobookshelf', clusterId: 'machine-koala', status: 'running', isExposed: true, exposureUrl: 'https://books.example.com', exposurePath: '/library', listing: { checked: true, onCluster: true } }] } as unknown as ShellContext
     show(exposed)
@@ -595,22 +682,44 @@ describe('the Infrastructure page', () => {
     expect(shell.openDashboard).toHaveBeenCalledWith('cluster', 'c2')
   })
 
-  it('says why what is on a cluster could not be read, rather than showing it empty', async () => {
+  it('says why what is on a cluster could not be read, rather than showing it empty, and shows it once Try again reads it', async () => {
     params.kind = 'cluster'
     params.id = cluster.id
-    vi.mocked(infrastructureApi.getClusterContents).mockRejectedValue(refused('machine-koala is stopped until something runs on it'))
+    vi.mocked(infrastructureApi.getClusterContents).mockRejectedValueOnce(refused('machine-koala is stopped until something runs on it'))
     show()
-    expect(await screen.findByText('machine-koala is stopped until something runs on it')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByTestId('workload-group-apps')).toBeNull()
+    await saysItCouldNotRead('cluster contents', 'machine-koala is stopped until something runs on it', () => screen.findByTestId('workload-group-apps'))
   })
 
-  it('says why a cluster\'s monitoring could not be read', async () => {
+  it('says why a cluster\'s monitoring could not be read, and shows it once Try again reads it', async () => {
     params.kind = 'cluster'
     params.id = cluster.id
-    vi.mocked(monitoringApi.getClusterHealth).mockRejectedValue(refused('Prometheus on machine-koala is not answering since 09:00: its pod is not ready'))
+    vi.mocked(monitoringApi.getClusterHealth).mockRejectedValueOnce(refused('Prometheus on machine-koala is not answering since 09:00: its pod is not ready'))
     show()
-    expect(await screen.findByText('Prometheus on machine-koala is not answering since 09:00: its pod is not ready')).toBeInTheDocument()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByTestId('cluster-health')).toBeNull()
+    await saysItCouldNotRead('monitoring', 'Prometheus on machine-koala is not answering since 09:00: its pod is not ready', () => screen.findByTestId('cluster-health'))
+  })
+
+  it('says why an app\'s monitoring could not be read, and shows it once Try again reads it', async () => {
+    params.kind = 'app'
+    params.id = 'books'
+    vi.mocked(monitoringApi.getAppHealth).mockRejectedValueOnce(refused('Prometheus on machine-koala is not answering since 09:00: its pod is not ready'))
+    show()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByTestId('app-health')).toBeNull()
+    await saysItCouldNotRead('monitoring', 'Prometheus on machine-koala is not answering since 09:00: its pod is not ready', () => screen.findByTestId('app-health'))
+  })
+
+  it('says it could not read the clusters on a cluster\'s page rather than leaving out its logs and how it goes, and offers them once Try again reads them', async () => {
+    const edge: ClusterRow = { ...cluster, id: 'c2', name: 'edge', own: false }
+    vi.mocked(infrastructureApi.getInfrastructure).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ ...overview, monitoring: { ...monitoring, clusters: [cluster, edge] } })
+    params.kind = 'cluster'
+    params.id = 'c2'
+    show()
+    await screen.findByTestId('cluster-health')
+    await saysItCouldNotRead('clusters and what runs', 'Request failed with status code 502', () => screen.findByRole('link', { name: 'Goes when its machine is removed under My Machines' }))
   })
 
   it('says why a new length of history was not kept', async () => {

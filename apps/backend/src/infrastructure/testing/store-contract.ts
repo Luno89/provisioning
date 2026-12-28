@@ -44,6 +44,7 @@ const order = (id: string, extra: Partial<ServerOrder> = {}): ServerOrder => ({
 const SECRET_FIELDS = {
   vllmHfToken: 'hf-1', tabbyHfToken: 'hf-2', searxngSecretKey: 'sx', crawl4aiApiToken: 'c4', minioRootPassword: 'minio-pw', nextcloudAdminPassword: 'nc-admin',
   nextcloudDbPassword: 'nc-db', nextcloudDbRootPassword: 'nc-root', odooDbPassword: 'odoo-db', odooAdminPassword: 'odoo-admin', hermesDashboardPassword: 'hermes-pw', webuiWebSearchApiKey: 'web',
+  wordpressDbPassword: 'wp-db', wordpressDbRootPassword: 'wp-root',
 } satisfies Partial<DeploymentMetadata>;
 
 const run = (stamp: string, clusterId = 'machine-desk', at = '2026-11-18T10:00:00.000Z'): ProvisioningRecord =>
@@ -228,6 +229,14 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
       const merged = await store.saveDeploymentInfo({ id: 'a', searxngSecretKey: 'sx', url: undefined, status: 'failed' });
       expect(merged).toEqual(deployment('a', { nextcloudAdminPassword: 'admin-pw', searxngSecretKey: 'sx', url: 'http://a', status: 'failed' }));
       expect(await store.getDeployments()).toEqual([merged]);
+    });
+
+    it('keeps the GPU picked for an app, and lets it go when the pick becomes the CPU', async () => {
+      const store = await make();
+      await store.saveDeployment(deployment('a', { appType: 'immich', immichGpu: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' }));
+      expect((await store.getDeployments())[0]).toMatchObject({ immichGpu: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' });
+      await store.saveDeploymentInfo({ id: 'a', immichGpu: 'none', gpuResource: '' });
+      expect((await store.getDeployments())[0]).toMatchObject({ immichGpu: 'none', gpuResource: '' });
     });
 
     it('removes every deployment of a cluster and says how many', async () => {

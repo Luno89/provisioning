@@ -1,5 +1,7 @@
 import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import type { EmailChoice } from '../../monitoring'
 import { dangerPanel, quietButton, useNotifications, useSendTestEmail, useSetEmailChoice } from '../shared'
 import { PushDevices } from './PushDevices'
@@ -14,12 +16,22 @@ export function Notifications({ reach = 'Alerts reach you as a notice in the cha
   const notifications = useNotifications()
   const choose = useSetEmailChoice()
   const test = useSendTestEmail()
+  const unread = unreadOf({ 'notification settings': notifications })
   const view = notifications.data
+  if (nothingRead(unread)) {
+    return (
+      <div className={dangerPanel}>
+        <h4 className="text-lg font-bold text-white mb-1">Notifications</h4>
+        <ReadFailed unread={unread} />
+      </div>
+    )
+  }
   if (!view) return null
 
   return (
     <div className={dangerPanel} data-testid="notifications">
       <h4 className="text-lg font-bold text-white mb-1">Notifications</h4>
+      {unread && <ReadFailed unread={unread} className="mb-2" />}
       <p className="text-xs text-slate-400">
         {reach}
         {view.address ? <> They can also be emailed to <span className="font-mono text-slate-200">{view.address}</span>.</> : ' They can also be emailed to your account\'s address.'}

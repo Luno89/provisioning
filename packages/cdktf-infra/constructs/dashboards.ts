@@ -1,32 +1,10 @@
 import { Construct } from "constructs";
 import { ConfigMapV1 } from "../.gen/providers/kubernetes/config-map-v1/index.js";
 
-// Grafana's dashboard sidecar (grafana-sc-dashboard container, part of the kube-prometheus-stack
-// chart's Grafana subchart) watches ConfigMaps carrying this exact label across ALL namespaces
-// and POSTs their contents to Grafana's provisioning-reload API. Confirmed live against the
-// running deployment (kubectl get deploy kube-prometheus-stack-grafana -o yaml): LABEL=
-// grafana_dashboard, LABEL_VALUE=1, NAMESPACE=ALL — chart default, identical on every cluster.
 const DASHBOARD_LABEL = { grafana_dashboard: "1" };
 
-// Sibling sidecar container (grafana-sc-datasources, same Grafana pod) watching for a different
-// label — confirmed live via the same `kubectl get deploy ... -o yaml` check: LABEL=
-// grafana_datasource, LABEL_VALUE=1, FOLDER=/etc/grafana/provisioning/datasources, NAMESPACE=
-// ALL. Unlike the dashboard sidecar (which POSTs raw dashboard JSON), Grafana's datasource
-// provisioning format is YAML, not JSON.
 const DATASOURCE_LABEL = { grafana_datasource: "1" };
 
-// Traefik's Kubernetes Ingress provider names each internal "service" `<namespace>-<k8s-service-
-// name>-<port>@kubernetes` — confirmed live by generating real traffic through a test Ingress and
-// reading Traefik's raw /metrics: `traefik_service_requests_total{service="metrics-verify-open-
-// webui-8080@kubernetes"}`. By the time this reaches Prometheus, though, the label comes through
-// as `exported_service`, not `service` — Prometheus Operator relabels a scraped metric's own
-// `service` (and `namespace`/`pod`/`instance`/`job`) to `exported_<name>` whenever it collides
-// with the label the ServiceMonitor itself injects to identify the scrape target (Traefik's own
-// Service/pod, not the app being routed to). Confirmed live via Grafana's datasource proxy — the
-// dashboard queries below use `exported_service`, the raw scrape used plain `service`. Every
-// app's Ingress lives in a namespace unique to that deployment (see lib/app-ingress.ts), so
-// `exported_service=~"$namespace-.*"` isolates one app's traffic without needing to know its
-// exact Service name/port.
 function appOverviewDashboard(): object {
   return {
     title: "App Overview",
@@ -146,9 +124,6 @@ function appOverviewDashboard(): object {
         type: "stat",
         datasource: { type: "prometheus", uid: "prometheus" },
         gridPos: { h: 8, w: 12, x: 0, y: 24 },
-        // blackbox-exporter probing the app's own Service directly (lib/app-probe.ts) — an
-        // independent signal from the Traefik-traffic panels above, since it fires on a fixed
-        // interval regardless of whether any real user request has happened recently.
         fieldConfig: {
           defaults: {
             mappings: [
@@ -170,16 +145,6 @@ function appOverviewDashboard(): object {
   };
 }
 
-// Workflow/activity execution counters (temporal_workflow_completed, _failed,
-// temporal_activity_execution_failed, temporal_workflow_endtoend_latency, etc.) come from the
-// shared Rust temporal-sdk-core the same way the poller/request metrics already confirmed live
-// in worker-cluster.ts/worker-host.ts do — but unlike everything else in this plan, these
-// specific names were NOT captured from a live scrape: they only register after a real workflow/
-// activity actually executes on a metrics-instrumented worker, and forcing that would have meant
-// restarting the live dev-stack worker processes (disruptive to a running `npm run dev`, and
-// `concurrently --kill-others` means killing just the worker kills the whole dev stack). These
-// names are the documented, stable Temporal SDK core metric surface — spot-check this dashboard
-// against real data next time the worker processes restart naturally.
 function temporalHealthDashboard(): object {
   return {
     title: "Temporal Workflow Health",
@@ -283,11 +248,6 @@ export class DashboardsStack extends Construct {
       },
     });
 
-    // "loki" Service, port 3100 — the SingleBinary-mode Service constructs/logging.ts's Loki
-    // Release creates (confirmed live via `helm template ... single-binary-values.yaml`).
-    // Queried directly, not through the chart's nginx "loki-gateway" — that gateway exists to
-    // fan out between separate read/write/backend components in SimpleScalable/Distributed mode,
-    // which don't exist here (one process handles everything in SingleBinary mode).
     new ConfigMapV1(this, "loki-datasource", {
       metadata: {
         name: "datasource-loki",

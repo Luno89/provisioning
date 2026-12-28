@@ -5,10 +5,6 @@ export interface SpecProblem {
   problem: string;
 }
 
-// securityContext itself is NOT banned — AppSpec.securityContext only ever exposes
-// runAsUser/runAsGroup/fsGroup (pod-level UID/GID, harmless), and every field that would actually
-// escape the namespace or reach the node (hostNetwork, hostPID, hostIPC, privileged, capabilities)
-// is still caught below regardless of what object it's nested inside.
 const FORBIDDEN_FIELDS = [
   'hostPath', 'hostNetwork', 'hostPID', 'hostIPC', 'privileged', 'capabilities',
   'serviceAccount', 'serviceAccountName',
@@ -65,10 +61,6 @@ export function validateSpec(raw: unknown): SpecProblem[] {
     }
   }
 
-  // Whitelist, not just the FORBIDDEN_FIELDS blacklist below — this validates raw, unknown JSON
-  // (a custom spec someone proposed via chat), so a field the TS type never mentions (
-  // allowPrivilegeEscalation, seLinuxOptions, seccompProfile, ...) would otherwise pass through
-  // unchecked. Only pod-level UID/GID, which cannot escape the namespace, is allowed.
   const SAFE_SECURITY_CONTEXT_KEYS = new Set(['runAsUser', 'runAsGroup', 'fsGroup']);
   if (spec.securityContext !== undefined) {
     if (typeof spec.securityContext !== 'object' || spec.securityContext === null || Array.isArray(spec.securityContext)) {
@@ -102,9 +94,6 @@ export function validateSpec(raw: unknown): SpecProblem[] {
     if (v?.medium !== undefined && v.medium !== 'Memory') {
       say(`volumes[${i}].medium`, 'must be "Memory".');
     }
-    // Required for a persistent volume (real PVC size) and for a Memory-backed ephemeral one
-    // (sizeLimit — an unbounded RAM-backed emptyDir can take a node down same as no memory
-    // limit can). A plain ephemeral volume (no medium) has no size concept at all.
     const needsSize = v?.type !== 'ephemeral' || v?.medium === 'Memory';
     if (needsSize && (!v || !QUANTITY.test(String(v.size)))) {
       say(`volumes[${i}].size`, 'must be a size like 10Gi.');

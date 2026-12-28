@@ -1,7 +1,7 @@
-import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
+import { ActivityFailure, ApplicationFailure, RetryState, WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
 import { landingStarts } from '../testing/landing-starts.js';
 import { workFor } from '@koala/engine-core/work-for';
-import { WorkflowNotFoundError, type Client, type WorkflowClient, type WorkflowExecutionDescription, type WorkflowExecutionInfo, type WorkflowHandle } from '@temporalio/client';
+import { WorkflowFailedError, WorkflowNotFoundError, type Client, type WorkflowClient, type WorkflowExecutionDescription, type WorkflowExecutionInfo, type WorkflowHandle } from '@temporalio/client';
 import { containing, matching } from '../../platform/lib/test-matchers.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
@@ -39,6 +39,16 @@ function bridge(options: { io?: SocketServer; clusterService?: ClusterService; m
   const instance = new TemporalBridge(db, testDataDir(), options.io, KEY, options.clusterService, { connect, memoryIndex: options.memoryIndex, dependencies: options.dependencies });
   return { db, workflow, client, connect, instance, ready: () => { instance.client = client; return instance; } };
 }
+
+const onShared = async () => {
+  const access = mock<ClusterAccess>();
+  access.handOver.mockResolvedValue({ clusterId: 'c1', reach: { clusterId: 'c1', kind: 'koala' } });
+  const clusterService = mock<ClusterService>();
+  Object.assign(clusterService, { access });
+  const made = bridge({ clusterService });
+  await made.db.infrastructure.saveCluster({ id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy' });
+  return made;
+};
 
 const startedWith = (workflow: ReturnType<typeof mock<WorkflowClient>>) => {
   const [, options] = workflow.start.mock.calls.at(-1) ?? [];
@@ -127,7 +137,7 @@ describe('reading workflows for the Temporal page', () => {
 
   it('lists fifty at a time with no query unless told otherwise', async () => {
     const { workflow, ready } = bridge();
-    workflow.list.mockImplementation((() => (async function* () { /* none */ })()) as never);
+    workflow.list.mockImplementation((() => (async function* () { })()) as never);
     await ready().listWorkflows();
     expect(workflow.list).toHaveBeenCalledWith({ pageSize: 50 });
   });
@@ -374,20 +384,68 @@ describe('changing an app\'s config', () => {
     await expect(ready().updateConfigAndSync('nope', {})).rejects.toThrow('DeploymentMetadata not found (updateConfigAndSync)');
   });
 
-  it('saves the patch with storage and settings merged into what the app had, then starts the sync workflow as its owner', async () => {
-    const access = mock<ClusterAccess>();
-    access.handOver.mockResolvedValue({ clusterId: 'c1', reach: { clusterId: 'c1', kind: 'koala' } });
-    const clusterService = mock<ClusterService>();
-    Object.assign(clusterService, { access });
-    const { ready, db, workflow } = bridge({ clusterService });
-    await db.infrastructure.saveCluster({ id: 'c1', name: 'shared', machineId: 'shared', status: 'healthy' });
+  it('saves the settings merged into what the app had, then starts the sync workflow as its owner', async () => {
+    const { ready, db, workflow } = await onShared();
     await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi', cache: '5Gi' }, appSettings: { a: '1', b: '2' }, tabbyMaxSeqLen: 4096 }));
-    const deal = await ready().updateConfigAndSync('d1', { storage: { data: '20Gi' }, appSettings: { b: '3' }, tabbyMaxSeqLen: 8192 });
+    const deal = await ready().updateConfigAndSync('d1', { appSettings: { b: '3' }, tabbyMaxSeqLen: 8192 });
     expect(deal.event).toBe('config-sync');
     expect(deal.id).toBe('app-d1-1');
     const [saved] = await db.infrastructure.getDeployments();
-    expect(saved).toMatchObject({ storage: { data: '20Gi', cache: '5Gi' }, appSettings: { a: '1', b: '3' }, tabbyMaxSeqLen: 8192, status: 'deploying', temporalWorkflowId: deal.id });
-    expect(startedWith(workflow)).toMatchObject({ workflowId: deal.id, taskQueue: 'cluster-ops-queue', args: [{ name: 'model', clusterName: 'shared', reach: { clusterId: 'c1', kind: 'koala' }, tabbyMaxSeqLen: 8192, storage: { data: '20Gi', cache: '5Gi' } }], typedSearchAttributes: startedFor('ann').typedSearchAttributes });
+    expect(saved).toMatchObject({ storage: { data: '10Gi', cache: '5Gi' }, appSettings: { a: '1', b: '3' }, tabbyMaxSeqLen: 8192, status: 'deploying', temporalWorkflowId: deal.id });
+    expect(startedWith(workflow)).toMatchObject({ workflowId: deal.id, taskQueue: 'cluster-ops-queue', args: [{ name: 'model', clusterName: 'shared', reach: { clusterId: 'c1', kind: 'koala' }, tabbyMaxSeqLen: 8192, storage: { data: '10Gi', cache: '5Gi' } }], typedSearchAttributes: startedFor('ann').typedSearchAttributes });
+  });
+
+  it('keeps a size asked with the settings as asked, applying it with them, so the app\'s size is still the one it had until the apply succeeds', async () => {
+    const { ready, db, workflow } = await onShared();
+    await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi', cache: '5Gi' }, tabbyMaxSeqLen: 4096 }));
+    const deal = await ready().updateConfigAndSync('d1', { storage: { data: '20Gi' }, tabbyMaxSeqLen: 8192 });
+    expect(deal.event).toBe('disk-resize');
+    const [saved] = await db.infrastructure.getDeployments();
+    expect(saved).toMatchObject({ storage: { data: '10Gi', cache: '5Gi' }, tabbyMaxSeqLen: 8192, followedFor: { action: 'app-resize', newStorage: { data: '20Gi' } } });
+    expect(startedWith(workflow)).toMatchObject({ workflowId: deal.id, args: [{ tabbyMaxSeqLen: 8192, storage: { data: '20Gi', cache: '5Gi' } }] });
+  });
+
+  it('is the one way a resize asked on its own goes too', async () => {
+    const { ready, db, workflow } = await onShared();
+    await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi' } }));
+    const deal = await ready().resizeDisk('d1', { data: '20Gi' });
+    expect(deal.event).toBe('disk-resize');
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ storage: { data: '10Gi' }, followedFor: { action: 'app-resize', newStorage: { data: '20Gi' } } });
+    expect(startedWith(workflow)).toMatchObject({ args: [{ storage: { data: '20Gi' }, growing: { data: '20Gi' } }] });
+  });
+
+  it('tells the apply which disk was asked to grow only when one was, so a change of settings grows none', async () => {
+    const { ready, db, workflow } = await onShared();
+    await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi' } }));
+    await ready().updateConfigAndSync('d1', { tabbyMaxSeqLen: 8192 });
+    expect(startedWith(workflow)?.args[0]).not.toHaveProperty('growing');
+  });
+
+  it('applies the settings asked with a resize even when the resize is refused, and starts nothing after a refused resize that changed no setting', async () => {
+    const why = 'data of model stays 10Gi: shared keeps it on the storage class local-path, which does not let a volume grow';
+    const refused = () => {
+      const run = mock<WorkflowHandle>();
+      run.result.mockImplementation(async () => { throw new WorkflowFailedError('Workflow execution failed', new ActivityFailure('Activity task failed', 'SyncConfigActivity', '1', RetryState.NON_RETRYABLE_FAILURE, 'worker', ApplicationFailure.nonRetryable(why, 'VolumeCannotChange')), RetryState.NON_RETRYABLE_FAILURE); });
+      run.describe.mockResolvedValue({ status: { name: 'FAILED' } } as WorkflowExecutionDescription);
+      return run;
+    };
+    const underway = () => mock<WorkflowHandle>({ result: () => new Promise(() => undefined) });
+    for (const [patch, started] of [
+      [{ storage: { data: '20Gi' }, tabbyMaxSeqLen: 8192 }, ['app-d1-1', 'app-d1-2']],
+      [{ storage: { data: '20Gi' }, tabbyMaxSeqLen: 4096 }, ['app-d1-1']],
+    ] as const) {
+      const { ready, db, workflow } = await onShared();
+      await db.infrastructure.saveDeploymentInfo(stored({ storage: { data: '10Gi' }, tabbyMaxSeqLen: 4096 }));
+      workflow.getHandle.mockImplementation((id) => (id === 'app-d1-1' ? refused() : underway()) as never);
+      const instance = ready();
+      await instance.updateConfigAndSync('d1', patch);
+      const resizing = (await db.infrastructure.getDeployments())[0]!;
+      await instance.follow('app-d1-1', 'app-resize', 'd1', 'model', resizing);
+      expect(workflow.start.mock.calls.map(([, options]) => options.workflowId)).toEqual(started);
+      const [after] = await db.infrastructure.getDeployments();
+      expect(after).toMatchObject({ status: started.length === 2 ? 'deploying' : 'running', storage: { data: '10Gi' }, resizeRefused: { asked: { data: '20Gi' }, why } });
+      if (started.length === 2) expect(startedWith(workflow)?.args[0]).toMatchObject({ tabbyMaxSeqLen: 8192, storage: { data: '10Gi' } });
+    }
   });
 });
 
@@ -439,6 +497,154 @@ describe('following work to its end', () => {
     expect(io.emit).not.toHaveBeenCalledWith('deployment-updated');
   });
 
+  it('says an app was put on its cluster once its deploy, resize or settings change completed, so its address is placed again, and never when one failed', async () => {
+    for (const action of ['app-deploy', 'app-resize', 'app-sync-config'] as const) {
+      for (const [ends, closed, heard] of [[async () => ({}), 'COMPLETED', ['d1 running']], [async () => { throw new Error('the disk is full'); }, 'FAILED', []]] as const) {
+        const { db, workflow, ready } = bridge();
+        await db.infrastructure.saveDeployment(deploying);
+        workflow.getHandle.mockReturnValue(closing(ends, closed) as never);
+        const following = ready();
+        const applied: string[] = [];
+        const read: Promise<void>[] = [];
+        following.onAppApplied = (id) => { read.push(statusOf(db, id).then((status) => { applied.push(`${id} ${status}`); })); };
+        await following.follow('wf-1', action, 'd1', 'shop', deploying);
+        await Promise.all(read);
+        expect(applied, `${action} ${closed}`).toEqual(heard);
+      }
+    }
+  });
+
+  it('keeps what was written about the app while its job ran, its sign-in set up and its address with it, however the job ended', async () => {
+    const began = { ...deploying, signInStatus: 'waiting', signInReason: 'sign-in through Koala is set up once the app has an address', localExposureUrl: 'http://shop.localhost:8000', isExposedLocally: true, storage: { '/media': '20Gi' }, webuiEnableWebSearch: false } as DeploymentMetadata;
+    const meanwhile = { signInStatus: 'applied', signInReason: '', localExposureUrl: 'http://shop-2.localhost:8000', webuiEnableWebSearch: true } as const;
+    const refused = async () => { throw new WorkflowFailedError('Workflow execution failed', new ActivityFailure('Activity task failed', 'SyncConfigActivity', '1', RetryState.NON_RETRYABLE_FAILURE, 'w', ApplicationFailure.nonRetryable('its disk would be lost', 'DiskWouldBeLost')), RetryState.NON_RETRYABLE_FAILURE); };
+    for (const action of ['app-deploy', 'app-resize', 'app-sync-config'] as const) {
+      for (const [ends, closed, status] of [
+        [async () => ({ workload: 'healthy', workloadReason: '' }), 'COMPLETED', 'running'],
+        [async () => { throw new Error('the disk is full'); }, 'FAILED', 'failed'],
+        [refused, 'FAILED', 'unhealthy'],
+        [async () => ({}), 'TERMINATED', 'failed'],
+      ] as const) {
+        const { db, workflow, ready } = bridge();
+        const followed = { ...began, followedFor: { workflowId: 'wf-1', action, statusBefore: 'unhealthy', ...(action === 'app-resize' ? { newStorage: { '/media': '50Gi' } } : {}) } } as DeploymentMetadata;
+        await db.infrastructure.saveDeployment({ ...followed, ...meanwhile });
+        workflow.getHandle.mockReturnValue(closing(ends, closed) as never);
+        await ready().follow('wf-1', action, 'd1', 'shop', followed);
+        expect((await db.infrastructure.getDeployments())[0], `${action} ${closed} ${status}`).toMatchObject({ ...meanwhile, status });
+      }
+    }
+  });
+
+  it('brings back no app that was removed while its job ran', async () => {
+    const { db, workflow, ready } = bridge();
+    workflow.getHandle.mockReturnValue(closing(async () => ({}), 'COMPLETED') as never);
+    await ready().follow('wf-1', 'app-deploy', 'd1', 'shop', deploying);
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
+  describe('a resize', () => {
+    const resizing = { ...deploying, storage: { '/media': '20Gi' }, followedFor: { workflowId: 'wf-1', action: 'app-resize', newStorage: { '/media': '50Gi' }, statusBefore: 'running' } } as DeploymentMetadata;
+    const ended = (failure: ApplicationFailure) => async () => { throw new WorkflowFailedError('Workflow execution failed', new ActivityFailure('Activity task failed', 'SyncConfigActivity', '1', RetryState.NON_RETRYABLE_FAILURE, 'worker', failure), RetryState.NON_RETRYABLE_FAILURE); };
+    const stored = async (db: ReturnType<typeof bridge>['db']) => (await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1');
+
+    it('refused leaves the app as it was, at the size it had, with the refusal as the resize\'s own outcome', async () => {
+      const why = '/media of shop stays 20Gi: desk keeps it on the storage class local-path, which does not let a volume grow';
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment(resizing);
+      workflow.getHandle.mockReturnValue(closing(ended(ApplicationFailure.nonRetryable(why, 'VolumeCannotChange')), 'FAILED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', resizing);
+      const after = await stored(db);
+      expect(after).toMatchObject({ status: 'running', storage: { '/media': '20Gi' }, resizeRefused: { asked: { '/media': '50Gi' }, why } });
+      expect(after).not.toHaveProperty('failure');
+    });
+
+    it('refused because applying it would delete a disk leaves the app running too', async () => {
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment(resizing);
+      workflow.getHandle.mockReturnValue(closing(ended(ApplicationFailure.nonRetryable('shop keeps jellyfin-media-pvc on desk', 'DiskWouldBeLost')), 'FAILED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', resizing);
+      expect(await stored(db)).toMatchObject({ status: 'running', resizeRefused: { why: 'shop keeps jellyfin-media-pvc on desk' } });
+    });
+
+    it('refused because the Nextcloud is from before Koala signed people in to it leaves the app running too', async () => {
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment(resizing);
+      workflow.getHandle.mockReturnValue(closing(ended(ApplicationFailure.nonRetryable('shop runs an earlier Nextcloud', 'NextcloudBeforeRoot')), 'FAILED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', resizing);
+      expect(await stored(db)).toMatchObject({ status: 'running', resizeRefused: { why: 'shop runs an earlier Nextcloud' } });
+    });
+
+    it('that grows the disk drops a refusal from before', async () => {
+      const { db, workflow, ready } = bridge();
+      const refusedBefore = { ...resizing, resizeRefused: { asked: { '/media': '30Gi' }, why: 'no', at: 't0' } } as DeploymentMetadata;
+      await db.infrastructure.saveDeployment(refusedBefore);
+      workflow.getHandle.mockReturnValue(closing(async () => ({ workload: 'healthy', workloadReason: '' }), 'COMPLETED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', refusedBefore);
+      const after = await stored(db);
+      expect(after).toMatchObject({ status: 'running', storage: { '/media': '50Gi' } });
+      expect(after).not.toHaveProperty('resizeRefused');
+    });
+
+    it('that failed on its way says the app failed, with why', async () => {
+      const { db, workflow, ready } = bridge();
+      await db.infrastructure.saveDeployment(resizing);
+      workflow.getHandle.mockReturnValue(closing(ended(ApplicationFailure.nonRetryable('terraform could not reach the cluster', 'TerraformFailed')), 'FAILED') as never);
+      await ready().follow('wf-1', 'app-resize', 'd1', 'shop', resizing);
+      expect(await stored(db)).toMatchObject({ status: 'failed', failure: 'terraform could not reach the cluster', storage: { '/media': '20Gi' } });
+    });
+  });
+
+  describe('a deploy or a settings change Koala refused before it touched the app', () => {
+    const NAMED_JOBS = [['app-deploy', 'DiskWouldBeLost'], ['app-sync-config', 'DiskWouldBeLost'], ['app-sync-config', 'NextcloudBeforeRoot']] as const;
+    const why = 'shop keeps jellyfin-media-pvc on desk, so nothing was changed';
+    const refusing = async (action: 'app-deploy' | 'app-sync-config', type: string, statusBefore: DeploymentMetadata['status'], over: Partial<DeploymentMetadata> = {}) => {
+      const { db, workflow, ready } = await onShared();
+      const job: DeploymentMetadata = { ...deploying, appType: 'jellyfin', deploymentId: 'd1-stack', generation: 4, temporalWorkflowId: 'app-d1-4', followedFor: { workflowId: 'app-d1-4', action, statusBefore } };
+      await db.infrastructure.saveDeployment({ ...job, ...over });
+      const failure = new ActivityFailure('Activity task failed', action, '1', RetryState.NON_RETRYABLE_FAILURE, 'worker', ApplicationFailure.nonRetryable(why, type));
+      workflow.getHandle.mockReturnValue(closing(async () => { throw new WorkflowFailedError('Workflow execution failed', failure, RetryState.NON_RETRYABLE_FAILURE); }, 'FAILED') as never);
+      const instance = ready();
+      await instance.follow('app-d1-4', action, 'd1', 'shop', job);
+      return { instance, workflow, after: async () => (await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1') };
+    };
+
+    it.each(NAMED_JOBS)('leaves the app running and shows the %s refused with why, for %s', async (action, type) => {
+      const { after } = await refusing(action, type, 'running');
+      expect(await after()).toMatchObject({ status: 'running', asked: { action, refused: { why } } });
+      expect(await after()).not.toHaveProperty('failure');
+    });
+
+    it('starts a new job when it is asked again, not the one that ended', async () => {
+      const { instance, workflow, after } = await refusing('app-sync-config', 'DiskWouldBeLost', 'running');
+      workflow.getHandle.mockReturnValue(mock<WorkflowHandle>({ result: () => new Promise(() => undefined) }) as never);
+      await instance.askAgain('d1');
+      expect(workflow.start.mock.calls.map(([, options]) => options.workflowId)).toEqual(['app-d1-5']);
+      expect(await after()).toMatchObject({ status: 'deploying', temporalWorkflowId: 'app-d1-5', followedFor: { action: 'app-sync-config', statusBefore: 'running' } });
+      expect(await after()).not.toHaveProperty('asked');
+    });
+
+    it('can be withdrawn, which leaves the app running with nothing asked', async () => {
+      const { instance, workflow, after } = await refusing('app-sync-config', 'DiskWouldBeLost', 'running');
+      workflow.getHandle.mockReturnValue({ cancel: async () => { throw new WorkflowNotFoundError('not found', 'app-d1-5', undefined); } } as never);
+      expect(await instance.withdrawAsk('d1')).toBe('withdrawn');
+      expect(await after()).toMatchObject({ status: 'running' });
+      expect(await after()).not.toHaveProperty('asked');
+    });
+
+    it('keeps a removal asked for meanwhile, rather than putting the refusal in its place', async () => {
+      const removal = { action: 'app-destroy', generation: 5, at: 't', logPath: '/l' } as const;
+      const { after } = await refusing('app-sync-config', 'DiskWouldBeLost', 'running', { asked: removal });
+      expect(await after()).toMatchObject({ status: 'running', asked: removal });
+    });
+
+    it('still says an app failed that was never up, or whose work failed on its way', async () => {
+      expect(await (await refusing('app-deploy', 'DiskWouldBeLost', 'deploying')).after()).toMatchObject({ status: 'failed', failure: why });
+      const failed = await (await refusing('app-sync-config', 'TerraformFailed', 'running')).after();
+      expect(failed).toMatchObject({ status: 'failed', failure: why });
+      expect(failed).not.toHaveProperty('asked');
+    });
+  });
+
   it('keeps why an app failed on it, and clears it when a later deploy of it succeeds', async () => {
     const { db, workflow, ready } = bridge();
     await db.infrastructure.saveDeployment({ ...deploying, failure: 'the GPUs could not be readied' });
@@ -463,6 +669,14 @@ describe('following work to its end', () => {
     await db.infrastructure.saveDeployment({ ...deploying, temporalWorkflowId: 'wf-2' });
     await ready().follow('wf-2', 'app-deploy', 'd1', 'shop', { ...deploying, temporalWorkflowId: 'wf-2' });
     expect((await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1')).toMatchObject({ status: 'running', serverStopped: false });
+  });
+
+  it('keeps an app running, with why a part of it does not run yet, once its deploy ended so', async () => {
+    const { db, workflow, ready } = bridge();
+    await db.infrastructure.saveDeployment(deploying);
+    workflow.getHandle.mockReturnValue(closing(async () => ({ workload: 'healthy', workloadReason: 'photo recognition is still starting: containers not ready yet' }), 'COMPLETED') as never);
+    await ready().follow('wf-1', 'app-deploy', 'd1', 'shop', deploying);
+    expect((await db.infrastructure.getDeployments()).find((entry) => entry.id === 'd1')).toMatchObject({ status: 'running', healthReason: 'photo recognition is still starting: containers not ready yet' });
   });
 
   it('shows no more of a model server\'s start once its deploy ended, running or failed', async () => {
@@ -667,6 +881,22 @@ describe('checking each app on its cluster', () => {
     expect(access.kubectl.mock.calls.filter(([, args]) => args[1] === 'namespaces')).toHaveLength(1);
     expect(io.to).toHaveBeenCalledWith('user:u1');
     expect(told.emit).toHaveBeenCalledWith('deployment-updated');
+  });
+
+  it('keeps an app running while a part it runs without waits for a GPU, says why once, and clears it when the part runs', async () => {
+    const { db, instance, access, told } = checking([]);
+    const part = (status: object) => ({ kind: 'Pod', metadata: { name: 'recognition-a', labels: { 'koala.app/runs-without': 'photo-recognition' } }, status });
+    let recognition = part({ phase: 'Pending', conditions: [{ type: 'PodScheduled', status: 'False', message: '0/1 nodes are available: 1 Insufficient nvidia.com/gpu.' }] });
+    access.kubectl.mockImplementation(async (_reach, args) => (args[1] === 'namespaces' ? listOf([{ metadata: { name: 'photos-1a2b3c' } }]) : listOf([readyPod, recognition])));
+    await db.infrastructure.saveDeploymentInfo(running({ id: 'photos', name: 'Photos', appType: 'immich', namespace: 'photos-1a2b3c' }));
+    await instance.checkApps();
+    await instance.checkApps();
+    expect((await db.infrastructure.getDeployments())[0]).toMatchObject({ status: 'running', healthReason: 'photo recognition is not running: recognition-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.' });
+    expect(told.emit).toHaveBeenCalledTimes(1);
+    recognition = part(readyPod.status);
+    await instance.checkApps();
+    expect((await db.infrastructure.getDeployments())[0]?.healthReason ?? '').toBe('');
+    expect(told.emit).toHaveBeenCalledTimes(2);
   });
 
   it('says nothing again for an app already marked missing, and judges it by its pods once its namespace is back', async () => {

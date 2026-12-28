@@ -23,6 +23,16 @@ describe('what a person\'s project invites count against', () => {
     ], 'ann', now)).toBe(2);
   });
 
+  it('counts an app\'s invites as a project\'s, waiting or sent within the hour', () => {
+    const books = { instanceId: 'inst-ann', app: 'odoo-2', name: 'Books', as: 'user' };
+    const apps = [
+      invite('w', { project: undefined, app: books, createdAt: '2026-12-18T11:30:00.000Z' }),
+      invite('m', { project: undefined, app: books, createdAt: '2026-12-18T11:30:00.000Z', usedBy: 'cy', makesAccount: true }),
+    ];
+    expect(accountsMadeBy(apps, 'ann', now)).toBe(2);
+    expect(projectInviteRefusal(apps, ann, { accounts: 10, perHour: 2 }, now)).toBe('You have sent 2 project invites in the last hour, the most an hour allows; try again in 30 minutes.');
+  });
+
   it('refuses one more invite once what counts reaches the allowance, the same for any address', () => {
     const invites = [invite('a'), invite('b')];
     const limits = { ...DEFAULT_INVITE_LIMITS, accounts: 2 };

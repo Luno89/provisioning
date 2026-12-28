@@ -7,6 +7,8 @@ import { useChecksStore } from '../stores/checks'
 import { LEVEL_LABELS, MODEL_LABELS, checkKind, matchesFilter, type CheckLevel, type CheckModel } from '../lib/check-kind'
 import { scenarioSubjects, scopeLabel, within, type Scope } from '../lib/check-subjects'
 import { historyOf } from '../lib/check-history'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
+import ReadFailed from '../../../shared/components/ReadFailed'
 import { scopedDraft } from '../lib/scenario-draft'
 import {
   fieldClass,
@@ -54,6 +56,7 @@ export default function CheckList({ scope, agents, procedures }: CheckListProps)
   const shown = inScope.filter((scenario) => matchesFilter(checkKind(scenario), { level, model: player }))
   const selection = useSelection(shown.map((scenario) => scenario.id))
   const allRuns = runs.data ?? []
+  const unread = unreadOf({ checks: scenarios, 'check runs': runs })
   const running = allRuns.find((run) => run.state === 'running' && run.scenarios.some((id) => inScope.some((scenario) => scenario.id === id)))
   const editingScenario = editing?.seed ?? (editing?.id ? inScope.find((scenario) => scenario.id === editing.id) : undefined)
 
@@ -125,11 +128,11 @@ export default function CheckList({ scope, agents, procedures }: CheckListProps)
       </section>
 
       {scenarios.isLoading && <p className="text-sm text-slate-500">Loading checks…</p>}
-      {scenarios.isError && <p className="text-sm text-rose-400">Could not load the checks.</p>}
-      {scenarios.data && inScope.length === 0 && <p className="text-sm text-slate-500">No check covers {scopeLabel(scope)} yet.</p>}
+      {unread && <ReadFailed unread={unread} />}
+      {scenarios.data && !nothingRead(unread) && inScope.length === 0 && <p className="text-sm text-slate-500">No check covers {scopeLabel(scope)} yet.</p>}
 
       <ul className="divide-y divide-[var(--bark-800)] rounded border border-[var(--bark-700)]">
-        {shown.map((scenario) => {
+        {(nothingRead(unread) ? [] : shown).map((scenario) => {
           const history = historyOf(allRuns, scenario.id)
           const latest = history[0]
           const kind = checkKind(scenario)

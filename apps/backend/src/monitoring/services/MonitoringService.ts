@@ -440,10 +440,14 @@ export class MonitoringService {
     if (dep.status === 'deploying') return { ...base, state: 'installing', reasons: ['it is being deployed'], numbers: {} };
     if (dep.status === 'failed') return { ...base, state: 'down', reasons: ['its deploy failed'], numbers: {} };
     if (dep.status === 'destroying' && dep.healthReason) return { ...base, state: 'warning', reasons: [dep.healthReason], numbers: {} };
-    if (!reached.metrics) return { ...base, state: reached.state, reasons: reached.reason ? [`its cluster ${reached.reason}`] : [], numbers: {} };
+    if (!reached.metrics) {
+      const unmeasured = reached.reason ? [`its cluster ${reached.reason}`] : [];
+      if (dep.status === 'unhealthy') return { ...base, state: 'down', reasons: [...(dep.healthReason ? [dep.healthReason] : []), ...unmeasured], numbers: {} };
+      return { ...base, state: reached.state, reasons: [...(dep.healthReason ? [dep.healthReason] : []), ...unmeasured], numbers: {} };
+    }
     const namespace = namespaceOf(dep);
     const numbers = await this.appNumbers(reached.metrics, { namespace, services: await this.servicesOf(reached.metrics, namespace) }, kept);
-    const verdict = appVerdict(numbers, firing.filter((alert) => alert.about.kind === 'app' && alert.about.deploymentId === dep.id).map((alert) => alert.summary));
+    const verdict = appVerdict(numbers, firing.filter((alert) => alert.about.kind === 'app' && alert.about.deploymentId === dep.id).map((alert) => alert.summary), dep.status === 'running' ? dep.healthReason : '');
     const judged = dep.status === 'unhealthy' ? { state: 'down' as const, reasons: [...(dep.healthReason ? [dep.healthReason] : []), ...verdict.reasons] } : verdict;
     return { ...base, ...judged, numbers, memoryShare: share(numbers.memoryBytes, numbers.memoryLimitBytes), cpuShare: share(numbers.cpuCores, numbers.cpuLimitCores) };
   }

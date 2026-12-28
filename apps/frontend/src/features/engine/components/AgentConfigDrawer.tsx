@@ -6,14 +6,9 @@ import { listModels, providerKeys, type ModelProvider } from '../../models';
 import { modelOptionLabel } from '../../models';
 import { useMachineChoiceLabel } from '../../machines';
 import { useShellStore } from '../../platform';
+import { nothingRead, unreadOf } from '../../../shared/lib/unread';
+import ReadFailed from '../../../shared/components/ReadFailed';
 
-/**
- * Drawer that picks which engine agent answers in a normal (non-branch) conversation, and shows
- * what that agent is allowed to do. The pick is applied straight away via `onSelectAgent` — the
- * conversation hook persists it to the conversation document, so the next turn runs on that agent.
- * Deep editing of an agent (prompt, procedure, grants) deliberately stays in the Studio; this
- * drawer only selects and explains.
- */
 export function AgentConfigDrawer({
   isOpen,
   onClose,
@@ -35,22 +30,28 @@ export function AgentConfigDrawer({
     if (isOpen) setDraftSlug(selectedAgentSlug);
   }
 
-  const { data: agents = [], isPending, isError, refetch } = useQuery<Agent[]>({
+  const agentsRead = useQuery<Agent[]>({
     queryKey: agentKeys.all,
     queryFn: listAgents,
     enabled: isOpen,
   });
-  const { data: models = [] } = useQuery<ModelProvider[]>({
+  const { data: agents = [], isPending } = agentsRead;
+  const agentsUnread = unreadOf({ agents: agentsRead });
+  const modelsRead = useQuery<ModelProvider[]>({
     queryKey: providerKeys.list(),
     queryFn: listModels,
     enabled: isOpen,
   });
+  const models = modelsRead.data ?? [];
+  const modelsUnread = unreadOf({ models: modelsRead });
 
   const currentAgent =
     agents.find((a) => a.slug === draftSlug)
     ?? agents.find((a) => a.slug === selectedAgentSlug);
 
-  const agentMachine = useMachineChoiceLabel(currentAgent?.model?.endpointId);
+  const onMachine = useMachineChoiceLabel(currentAgent?.model?.endpointId);
+  const agentMachine = onMachine.label;
+  const machinesUnread = onMachine.unread;
   const agentModel = currentAgent?.model?.endpointId
     ? models.find((m) => m.id === currentAgent.model?.endpointId)
     : undefined;
@@ -114,15 +115,7 @@ export function AgentConfigDrawer({
                 Loading agents…
               </div>
             )}
-            {isError && (
-              <button
-                type="button"
-                onClick={() => refetch()}
-                className="w-full text-left p-2 text-[11px] text-red-300 rounded-md border border-red-900/60 hover:bg-red-950/40 cursor-pointer"
-              >
-                Could not load agents — retry
-              </button>
-            )}
+            {agentsUnread && <ReadFailed unread={agentsUnread} className="px-1 py-2" />}
 
             <div className="space-y-1">
               {agents.map((a) => {
@@ -190,9 +183,14 @@ export function AgentConfigDrawer({
                     <span className="text-slate-400">Model</span>{' '}
                     {agentMachine
                       ? <span className="font-mono text-amber-200">{agentMachine}</span>
+                      : nothingRead(machinesUnread)
+                      ? <ReadFailed unread={machinesUnread} className="inline-flex" />
+                      : nothingRead(modelsUnread) && currentAgent.model?.endpointId
+                      ? <ReadFailed unread={modelsUnread} className="inline-flex" />
                       : agentModel
                       ? <span className="font-mono text-slate-200">{modelOptionLabel(agentModel)}</span>
                       : <span className="text-slate-400">follows this conversation's model pick</span>}
+                    {[machinesUnread, modelsUnread].map((unread) => unread?.since && <ReadFailed key={unread.what} unread={unread} />)}
                     {currentAgent.model?.reasoningEffort && (
                       <span className="ml-2 text-[10px] text-slate-500 font-mono">effort: {currentAgent.model.reasoningEffort}</span>
                     )}

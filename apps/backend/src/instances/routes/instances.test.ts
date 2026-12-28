@@ -12,7 +12,8 @@ import type { Outcome } from '../services/InstanceService.js';
 import type { DependencyWatch } from '../services/DependencyWatch.js';
 import type { InstanceMailLimit } from '../services/InstanceMailLimit.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { peopleAtRoot } from '../../accounts/testing/project-people.js';
+import { joinCodeIn, peopleAtRoot } from '../../accounts/testing/people.js';
+import { inviteCodeHash } from '../../platform/lib/invite-codes.js';
 
 type Instances = Parameters<typeof instancesRouter>[0]['instances'];
 
@@ -338,9 +339,10 @@ describe('app OAuth clients on root', () => {
       createAppClient: vi.fn(),
       listAppClients: vi.fn(),
       getAppClientForInstance: vi.fn(),
-      updateAppClientRedirects: vi.fn(),
+      updateAppSignInClient: vi.fn(),
       revokeAppClient: vi.fn(),
       revokeDeploymentAppClients: vi.fn(),
+      appLogoutsWaiting: vi.fn(),
     };
     const { instances, router } = route({ appClients });
     instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'bo', name: 'bo', domain: 'koala.app' }));
@@ -352,14 +354,20 @@ describe('app OAuth clients on root', () => {
     appClients.createAppClient.mockResolvedValue({ clientId: 'app-1', clientSecret: 'sec', kind: 'app-sso', appType: 'odoo', redirectUris: ['https://odoo-bo.koala.app/auth_oauth/signin'] });
     const created = await (await on(router)).post(`${prefix}/app-clients`, {
       deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo', appType: 'odoo',
-      hosts: ['https://odoo-bo.koala.app', 'http://odoo.localhost:8080'],
+      hosts: ['https://odoo-bo.koala.app', 'http://odoo.localhost:8080'], projectId: 'p-shop',
     }, { headers: asInstance });
     expect(created.status).toBe(201);
     expect(appClients.createAppClient).toHaveBeenCalledWith({
       instanceId: 'inst-1', ownerId: 'bo', deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo',
-      appType: 'odoo', authMethod: 'client_secret_basic',
+      appType: 'odoo', authMethod: 'client_secret_basic', projectId: 'p-shop',
       redirectUris: ['https://odoo-bo.koala.app/auth_oauth/signin', 'http://odoo.localhost:8080/auth_oauth/signin'],
     });
+
+    const unnamedProject = await (await on(router)).post(`${prefix}/app-clients`, {
+      deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo', appType: 'odoo', hosts: ['https://odoo-bo.koala.app'], projectId: 7,
+    }, { headers: asInstance });
+    expect([unnamedProject.status, unnamedProject.data]).toEqual([400, { error: 'send "projectId" as the id of the project the app is on, or leave it out' }]);
+    expect(appClients.createAppClient).toHaveBeenCalledTimes(1);
 
     const foreign = await (await on(router)).post(`${prefix}/app-clients`, {
       deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo', appType: 'odoo',
@@ -375,24 +383,77 @@ describe('app OAuth clients on root', () => {
     expect(unsupported.status).toBe(400);
   });
 
+  it('registers an app Koala makes accounts in under the edge\'s own callback, so it is shared and its roles are kept as any other', async () => {
+    const { appClients, router } = withClients();
+    appClients.createAppClient.mockResolvedValue({ clientId: 'app-1', clientSecret: 'sec', kind: 'app-sso', appType: 'navidrome' });
+    const created = await (await on(router)).post(`${prefix}/app-clients`, { deploymentId: 'dep-1', kind: 'app-sso', name: 'Music', appType: 'navidrome', hosts: ['https://music-bo.koala.app'] }, { headers: asInstance });
+    expect(created.status).toBe(201);
+    expect(appClients.createAppClient).toHaveBeenCalledWith(expect.objectContaining({ appType: 'navidrome', redirectUris: ['https://music-bo.koala.app/.koala/auth/callback'] }));
+  });
+
+  it('tells the Koala that everyone on a project holds its app once the app\'s sign-in names the project, and names no one for an app on no project', async () => {
+    const db = memoryDatabase();
+    const atRoot = peopleAtRoot(db);
+    const appClients = { createAppClient: vi.fn(), listAppClients: vi.fn(), getAppClientForInstance: vi.fn(), updateAppSignInClient: vi.fn(), revokeAppClient: vi.fn(), revokeDeploymentAppClients: vi.fn(), appLogoutsWaiting: vi.fn() };
+    const { instances, router } = route({ appClients, people: atRoot.people });
+    instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'ann', name: 'ann', domain: 'koala.app' }));
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    const client = await on(router);
+    await client.post(`${prefix}/projects/p-shop/people`, { email: 'bo@example.com', projectName: 'Shop' }, { headers: asInstance });
+    expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(atRoot.sent[0]!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    const told = atRoot.changes.length;
+    appClients.createAppClient.mockResolvedValue({ clientId: 'app-1', clientSecret: 'sec', kind: 'app-sso', appType: 'odoo' });
+    appClients.getAppClientForInstance.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo', deploymentId: 'dep-1', name: 'Odoo', createdAt: '2026-10-01T00:00:00.000Z' });
+    appClients.updateAppSignInClient.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo' });
+
+    expect((await client.post(`${prefix}/app-clients`, { deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo', appType: 'odoo', hosts: ['https://odoo-ann.koala.app'] }, { headers: asInstance })).status).toBe(201);
+    expect(atRoot.changes.length).toBe(told);
+    expect((await client.post(`${prefix}/app-clients`, { deploymentId: 'dep-1', kind: 'app-sso', name: 'Odoo', appType: 'odoo', hosts: ['https://odoo-ann.koala.app'], projectId: 'p-shop' }, { headers: asInstance })).status).toBe(201);
+    expect(atRoot.changes.slice(told)).toEqual([{ instanceId: 'inst-1', projectId: 'p-shop', people: ['bo'] }]);
+    expect((await client.put(`${prefix}/app-clients/app-1/hosts`, { hosts: ['https://odoo-ann.koala.app'], projectId: 'p-shop' }, { headers: asInstance })).status).toBe(200);
+    expect(atRoot.changes.slice(told)).toEqual([{ instanceId: 'inst-1', projectId: 'p-shop', people: ['bo'] }, { instanceId: 'inst-1', projectId: 'p-shop', people: ['bo'] }]);
+    expect((await client.put(`${prefix}/app-clients/app-1/hosts`, { hosts: ['https://odoo-ann.koala.app'] }, { headers: asInstance })).status).toBe(200);
+    expect(atRoot.changes.length).toBe(told + 2);
+  });
+
   it('updates redirect URIs on PUT /app-clients/:clientId/hosts and refuses foreign hosts or unknown clients', async () => {
     const { appClients, router } = withClients();
     appClients.getAppClientForInstance.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo', deploymentId: 'dep-1', name: 'Odoo', createdAt: '2026-10-01T00:00:00.000Z' });
-    appClients.updateAppClientRedirects.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo', redirectUris: ['https://odoo.bo.koala.app/auth_oauth/signin'] });
+    appClients.updateAppSignInClient.mockResolvedValue({ clientId: 'app-1', kind: 'app-sso', appType: 'odoo', redirectUris: ['https://odoo.bo.koala.app/auth_oauth/signin'] });
     const updated = await (await on(router)).put(`${prefix}/app-clients/app-1/hosts`, {
-      hosts: ['https://odoo.bo.koala.app'],
+      hosts: ['https://odoo.bo.koala.app'], projectId: 'p-shop',
     }, { headers: asInstance });
     expect(updated.status).toBe(200);
-    expect(appClients.updateAppClientRedirects).toHaveBeenCalledWith('inst-1', 'app-1', ['https://odoo.bo.koala.app/auth_oauth/signin']);
+    expect(appClients.updateAppSignInClient).toHaveBeenCalledWith('inst-1', 'app-1', { redirectUris: ['https://odoo.bo.koala.app/auth_oauth/signin'], projectId: 'p-shop' });
+    await (await on(router)).put(`${prefix}/app-clients/app-1/hosts`, { hosts: ['https://odoo.bo.koala.app'] }, { headers: asInstance });
+    expect(appClients.updateAppSignInClient).toHaveBeenLastCalledWith('inst-1', 'app-1', { redirectUris: ['https://odoo.bo.koala.app/auth_oauth/signin'], projectId: undefined });
 
     const bad = await (await on(router)).put(`${prefix}/app-clients/app-1/hosts`, {
       hosts: ['https://attacker.example'],
     }, { headers: asInstance });
     expect(bad.status).toBe(400);
-    expect(appClients.updateAppClientRedirects).toHaveBeenCalledTimes(1);
+    expect(appClients.updateAppSignInClient).toHaveBeenCalledTimes(2);
 
     appClients.getAppClientForInstance.mockResolvedValue(undefined);
     expect((await (await on(router)).put(`${prefix}/app-clients/missing/hosts`, { hosts: ['https://odoo.bo.koala.app'] }, { headers: asInstance })).status).toBe(404);
+  });
+
+  it('ends every share of a deleted app and withdraws its invites as it forgets the app\'s clients', async () => {
+    const db = memoryDatabase();
+    const books = { app: 'dep-books', name: 'Books', normal: 'user', admin: 'admin', choices: ['user', 'admin'] };
+    const atRoot = peopleAtRoot(db, { apps: { 'inst-1': [books] } });
+    const appClients = { createAppClient: vi.fn(), listAppClients: vi.fn(), getAppClientForInstance: vi.fn(), updateAppSignInClient: vi.fn(), revokeAppClient: vi.fn(), revokeDeploymentAppClients: vi.fn().mockResolvedValue(1), appLogoutsWaiting: vi.fn() };
+    const { instances, router } = route({ appClients, people: atRoot.people });
+    instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'ann' }));
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    await atRoot.people.shareApp({ instanceId: 'inst-1', ownerId: 'ann', app: 'dep-books', email: 'bo@example.com' });
+    expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(atRoot.sent.at(-1)!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    await atRoot.people.shareApp({ instanceId: 'inst-1', ownerId: 'ann', app: 'dep-books', email: 'cy@example.com' });
+    const client = await on(router);
+    const deleted = await client.delete(`${prefix}/app-clients/deployment/dep-books`, { headers: asInstance });
+    expect([deleted.status, deleted.data]).toEqual([200, { deleted: 1 }]);
+    expect(atRoot.removed.map((entry) => [entry.share.personId, entry.share.to.id])).toEqual([['bo', 'dep-books']]);
+    expect(await atRoot.people.everyoneOn('inst-1')).toMatchObject({ people: [], invites: [] });
   });
 });
 
@@ -426,10 +487,86 @@ describe('an instance asking root about the people on one of its projects', () =
     expect((await client.post(`${prefix}/projects/p1/deleted`, {}, { headers: asInstance })).data).toEqual({ removed: 0 });
   });
 
+  it('sets the role a person holds on its project and their own additions and removals, refusing a shape it could not issue', async () => {
+    const { db, router, sent } = peopleRoute();
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    const client = await on(router);
+    await client.post(`${prefix}/projects/p1/people`, { email: 'bo@example.com', projectName: 'Shop' }, { headers: asInstance });
+    expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(sent[0]!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    const set = await client.put(`${prefix}/projects/p1/people/bo`, { as: 'builder', plus: ['see-env'], narrowed: false }, { headers: asInstance });
+    expect([set.status, set.data]).toEqual([200, { personId: 'bo', email: 'bo@example.com', joinedAt: '2026-12-18T10:00:00.000Z', as: 'builder', plus: ['see-env'] }]);
+    expect((await client.get(`${prefix}/projects/p1/people`, { headers: asInstance })).data).toMatchObject({ members: [{ personId: 'bo', as: 'builder', plus: ['see-env'] }] });
+    for (const body of [{ as: 7, narrowed: false }, { plus: ['rule-everything'], narrowed: false }, { minus: 'work', narrowed: false }, { as: 'builder' }]) {
+      expect((await client.put(`${prefix}/projects/p1/people/bo`, body, { headers: asInstance })).status).toBe(400);
+    }
+    expect((await client.put(`${prefix}/projects/p1/people/cy`, { narrowed: false }, { headers: asInstance })).status).toBe(404);
+    expect((await client.put(`${prefix}/projects/p1/people/bo`, { narrowed: false }, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
+  });
+
+  it('lists everyone its projects are shared with, and removes one person from all of them, as itself only', async () => {
+    const { db, router, sent } = peopleRoute();
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    const client = await on(router);
+    for (const [projectId, projectName] of [['p1', 'Shop'], ['p2', 'Blog']] as const) {
+      await client.post(`${prefix}/projects/${projectId}/people`, { email: 'bo@example.com', projectName }, { headers: asInstance });
+      expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(sent.at(-1)!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    }
+    const everyone = await client.get(`${prefix}/people`, { headers: asInstance });
+    expect([everyone.status, everyone.data]).toEqual([200, {
+      people: [{ personId: 'bo', email: 'bo@example.com', apps: [], projects: [
+        { projectId: 'p1', name: 'Shop', joinedAt: '2026-12-18T10:00:00.000Z' },
+        { projectId: 'p2', name: 'Blog', joinedAt: '2026-12-18T10:00:00.000Z' },
+      ] }],
+      invites: [],
+      apps: [],
+    }]);
+    expect((await client.get(`${prefix}/people`, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
+    expect((await client.delete(`${prefix}/people/bo`, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
+    const removed = await client.delete(`${prefix}/people/bo`, { headers: asInstance });
+    expect([removed.status, removed.data]).toEqual([200, { removed: 2 }]);
+    expect((await client.get(`${prefix}/people`, { headers: asInstance })).data).toEqual({ people: [], invites: [], apps: [] });
+    expect((await client.delete(`${prefix}/people/bo`, { headers: asInstance })).status).toBe(404);
+  });
+
+  it('shares one of its apps by email for its owner with the app\'s normal role or one picked, changes it, withdraws an invite and removes the person, as itself only', async () => {
+    const db = memoryDatabase();
+    const books = { app: 'dep-books', name: 'Books', normal: 'user', admin: 'admin', choices: ['user', 'admin'], address: 'https://books.ann.example' };
+    const atRoot = peopleAtRoot(db, { apps: { 'inst-1': [books] } });
+    const { instances, router } = route({ people: atRoot.people });
+    instances.ownerOf.calledWith('inst-1', 'secret').mockResolvedValue(ok({ ownerId: 'ann' }));
+    instances.ownerOf.calledWith('inst-1', 'wrong').mockResolvedValue(no(401, 'unknown instance or credential'));
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    const client = await on(router);
+
+    const invited = await client.post(`${prefix}/apps/dep-books/people`, { email: 'bo@example.com' }, { headers: asInstance });
+    expect([invited.status, invited.data]).toEqual([201, expect.objectContaining({ emailed: true, invite: expect.objectContaining({ email: 'bo@example.com' }) as unknown })]);
+    expect(await db.accounts.joinByInvite(inviteCodeHash(joinCodeIn(atRoot.sent.at(-1)!.message.text)), 'bo', '2026-12-18T10:00:00.000Z')).toBe(true);
+    expect((await client.get(`${prefix}/people`, { headers: asInstance })).data).toMatchObject({ people: [{ personId: 'bo', apps: [{ app: 'dep-books', as: 'user' }] }] });
+
+    const set = await client.put(`${prefix}/apps/dep-books/people/bo`, { as: 'admin' }, { headers: asInstance });
+    expect([set.status, set.data]).toEqual([200, { app: 'dep-books', name: 'Books', as: 'admin', joinedAt: '2026-12-18T10:00:00.000Z' }]);
+    expect((await client.put(`${prefix}/apps/dep-books/people/bo`, { as: 'owner' }, { headers: asInstance })).status).toBe(400);
+    expect((await client.put(`${prefix}/apps/dep-books/people/bo`, {}, { headers: asInstance })).status).toBe(400);
+
+    const picked = await client.post(`${prefix}/apps/dep-books/people`, { email: 'cy@example.com', as: 'admin' }, { headers: asInstance });
+    expect((await client.get(`${prefix}/people`, { headers: asInstance })).data).toMatchObject({ invites: [{ email: 'cy@example.com', app: 'dep-books', as: 'admin' }] });
+    const inviteId = (picked.data as { invite: { id: string } }).invite.id;
+    expect((await client.delete(`${prefix}/apps/dep-books/invites/${inviteId}`, { headers: asInstance })).status).toBe(200);
+    expect((await client.delete(`${prefix}/apps/dep-books/invites/${inviteId}`, { headers: asInstance })).status).toBe(404);
+    expect((await client.post(`${prefix}/apps/dep-other/people`, { email: 'cy@example.com' }, { headers: asInstance })).status).toBe(404);
+    expect((await client.post(`${prefix}/apps/dep-books/people`, { email: 'cy@example.com' }, { headers: { ...asInstance, authorization: 'Bearer wrong' } })).status).toBe(401);
+
+    expect((await client.delete(`${prefix}/apps/dep-books/people/bo`, { headers: asInstance })).status).toBe(200);
+    expect(atRoot.removed.map((entry) => entry.share.to)).toEqual([{ kind: 'app', id: 'dep-books', name: 'Books' }]);
+    expect((await client.delete(`${prefix}/apps/dep-books/people/bo`, { headers: asInstance })).status).toBe(404);
+  });
+
   it('says root keeps no people when it holds no accounts', async () => {
     const { instances, router } = route();
     instances.ownerOf.mockResolvedValue(ok({ ownerId: 'ann' }));
     expect((await (await on(router)).get(`${prefix}/projects/p1/people`, { headers: asInstance })).status).toBe(404);
+    expect((await (await on(router)).get(`${prefix}/people`, { headers: asInstance })).status).toBe(404);
+    expect((await (await on(router)).post(`${prefix}/apps/dep-books/people`, { email: 'bo@example.com' }, { headers: asInstance })).status).toBe(404);
   });
 });
 

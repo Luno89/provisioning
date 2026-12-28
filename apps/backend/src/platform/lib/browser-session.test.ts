@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { sessionsListed } from './browser-session.js';
+import { sameClaims, sessionsListed } from './browser-session.js';
+
+describe('whether a renewal changed what a person may do here', () => {
+  it('sees the same claims in any order as unchanged, and one more, one fewer or another project as changed', () => {
+    const onP1 = [{ role: 'person' as const }, { role: 'collaborator' as const, project: 'p1' }];
+    expect(sameClaims(onP1, [...onP1].reverse())).toBe(true);
+    expect(sameClaims(onP1, [...onP1, { role: 'collaborator', project: 'p2' }])).toBe(false);
+    expect(sameClaims(onP1, [{ role: 'person' }])).toBe(false);
+    expect(sameClaims(onP1, [{ role: 'person' }, { role: 'collaborator', project: 'p2' }])).toBe(false);
+  });
+});
 
 describe('a person\'s sessions as they see them', () => {
   it('puts the asking session first, then the newest, and the ones that recorded nothing last, showing no id', () => {

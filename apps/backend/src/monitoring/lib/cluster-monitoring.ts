@@ -1,4 +1,5 @@
 import { METRICS_CLIENT_SECRET } from '@koala/engine-core/root-client';
+import { LOKI_STORE } from 'cdktf-infra/logging-values';
 import type { Reach } from '../../infrastructure/index.js';
 import { appServiceType, placedOnPool } from '../../infrastructure/lib/cluster-places.js';
 
@@ -19,6 +20,7 @@ export interface MonitoringSeen {
   ingressClasses: string;
   telemetry?: TelemetrySeen | undefined;
   charts?: Record<string, string> | undefined;
+  lokiStore?: string | undefined;
 }
 
 export interface TelemetrySeen {
@@ -69,9 +71,14 @@ export function monitoringPlan(seen: MonitoringSeen, pool = false, machine = fal
   if (machine) return { stacks: operator && seen.blackbox && !stackBehind && !blackboxBehind ? [] : ['cluster'], keepIngress, crdsFirst: stackBehind };
   const stacks: MonitoringStackPart[] = [];
   if (!operator || stackBehind) stacks.push('cluster');
-  if (!operator || !seen.blackbox || blackboxBehind || !telemetryPresent(seen.telemetry)) stacks.push('observability');
+  if (!operator || !seen.blackbox || blackboxBehind || !telemetryPresent(seen.telemetry) || seen.lokiStore !== LOKI_STORE.image) stacks.push('observability');
   return { stacks, keepIngress, crdsFirst: stackBehind };
 }
+
+export const lokiStoreSecretManifest = (signIn: { user: string; password: string }): Record<string, unknown> => ({
+  apiVersion: 'v1', kind: 'Secret', metadata: { name: LOKI_STORE.secret, namespace: MONITORING_CHARTS.namespace }, type: 'Opaque',
+  stringData: { rootUser: signIn.user, rootPassword: signIn.password },
+});
 
 export interface MetricsSending {
   url: string;
@@ -82,12 +89,13 @@ export interface MetricsSending {
 export const METRICS_SECRET_MISSING = (machine: string): string =>
   `${machine} holds no Secret ${METRICS_CLIENT_SECRET.name} in ${METRICS_CLIENT_SECRET.namespace}, which its Prometheus signs in to root with, so its monitoring is not applied: the machine's agent puts it there each time the cluster starts, so run the command from My Machines again`;
 
-export function monitoringStackEnv(cluster: { physicalName: string; kubeconfigPath: string; pool?: boolean | undefined; machine?: MetricsSending | undefined; koala?: boolean | undefined }, keepIngress: boolean, existing: readonly string[]): Record<string, string> {
+export function monitoringStackEnv(cluster: { physicalName: string; kubeconfigPath: string; pool?: boolean | undefined; machine?: MetricsSending | undefined; koala?: boolean | undefined }, keepIngress: boolean, existing: readonly string[], trustedProxies: readonly string[]): Record<string, string> {
   return {
     STACK_TYPE: 'cluster',
     CLUSTER_NAME: cluster.physicalName,
     KUBECONFIG_PATH: cluster.kubeconfigPath,
     INGRESS_SERVICE: appServiceType(Boolean(cluster.pool)),
+    INGRESS_TRUSTED_IPS: JSON.stringify(trustedProxies),
     ...(keepIngress ? { CLUSTER_INGRESS: 'existing' } : {}),
     ...(cluster.pool ? { CLUSTER_MONITORING: 'crds' } : {}),
     ...(cluster.machine ? { CLUSTER_MONITORING: 'agent', REMOTE_WRITE_URL: cluster.machine.url, METRICS_TOKEN_URL: cluster.machine.tokenUrl, METRICS_RESOURCE: cluster.machine.resource } : {}),

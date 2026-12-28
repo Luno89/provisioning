@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { PartialInfo, ProjectMetadata } from '../../platform/index.js';
+import { COLLABORATOR_ROLE, type PartialInfo, type ProjectMetadata, type ProjectRole } from '../../platform/index.js';
 import type { Branch, Leaf } from '../lib/leaves.js';
 import type { PlanProposal } from '../lib/plan-proposals.js';
 import type { SecretRequest } from '../lib/secret-requests.js';
@@ -18,6 +18,7 @@ const project = (id: string, extra: Partial<ProjectMetadata> = {}): ProjectMetad
   giteaOwner: `org-${id}`,
   giteaRepo: `repo-${id}`,
   appType: 'gitapp',
+  roles: [COLLABORATOR_ROLE],
   createdAt: at(0),
   ...extra,
 });
@@ -79,9 +80,9 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
       await store.saveProject(project('b', { ownerId: 'owner-2' }));
       expect(ids(await store.getProjects())).toEqual(['a', 'b']);
       expect((await store.getProjects()).find((stored) => stored.id === 'a')).toEqual(project('a', { needs: [{ service: 'db', as: 'DB' }] }));
-      await store.saveProject({ id: 'a', name: 'renamed', appType: 'odoo-project', createdAt: at(1) });
+      await store.saveProject({ id: 'a', name: 'renamed', appType: 'odoo-project', roles: [], createdAt: at(1) });
       const replaced = (await store.getProjects()).find((stored) => stored.id === 'a');
-      expect(replaced).toEqual({ id: 'a', name: 'renamed', appType: 'odoo-project', createdAt: at(1) });
+      expect(replaced).toEqual({ id: 'a', name: 'renamed', appType: 'odoo-project', roles: [], createdAt: at(1) });
       expect(replaced).not.toHaveProperty('giteaOwner');
       expect(await store.getProjects()).toHaveLength(2);
     });
@@ -188,8 +189,8 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
       const store = await make();
       await store.saveProject(project('a', { giteaOwner: '', giteaRepo: '' }));
       await store.saveProject(project('b', { giteaOwner: '', giteaRepo: '' }));
-      await store.saveProject({ id: 'c', name: 'c', appType: 'gitapp', createdAt: at(0) });
-      await store.saveProject({ id: 'd', name: 'd', appType: 'gitapp', createdAt: at(0) });
+      await store.saveProject({ id: 'c', name: 'c', appType: 'gitapp', roles: [], createdAt: at(0) });
+      await store.saveProject({ id: 'd', name: 'd', appType: 'gitapp', roles: [], createdAt: at(0) });
       expect(ids(await store.getProjects())).toEqual(['a', 'b', 'c', 'd']);
     });
 
@@ -223,7 +224,30 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
     it('makes a project with the id it was given when there is none yet', async () => {
       const store = await make();
       const made = await store.saveProjectInfo({ id: 'chosen', name: 'chosen', createdAt: at(5) });
-      expect(made).toEqual({ id: 'chosen', name: 'chosen', giteaOwner: '', giteaRepo: '', appType: 'gitapp', createdAt: at(5) });
+      expect(made).toEqual({ id: 'chosen', name: 'chosen', giteaOwner: '', giteaRepo: '', appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: at(5) });
+    });
+
+    it('gives each project kept from before roles the one role, Collaborator, counting them, and leaves the roles of every other project as they are', async () => {
+      const store = await make();
+      const builder: ProjectRole = { id: 'builder', name: 'Builder', actions: ['build'] };
+      const { roles: _none, ...older } = project('old');
+      await store.saveProject(older as ProjectMetadata);
+      await store.saveProject(project('set', { roles: [builder] }));
+      expect(await store.giveProjectsRoles()).toEqual({ projects: 1 });
+      expect(await store.getProjects()).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: 'old', roles: [COLLABORATOR_ROLE] }),
+        expect.objectContaining({ id: 'set', roles: [builder] }),
+      ]));
+      expect(await store.giveProjectsRoles()).toEqual({ projects: 0 });
+    });
+
+    it('makes every project with one role, Collaborator, the default, and keeps the roles its owner set when it merges', async () => {
+      const store = await make();
+      expect(await store.saveProjectInfo({ name: 'fresh' })).toMatchObject({ roles: [COLLABORATOR_ROLE] });
+      const builder: ProjectRole = { id: 'builder', name: 'Builder', actions: ['build'] };
+      await store.saveProject(project('a', { roles: [COLLABORATOR_ROLE, builder] }));
+      expect(await store.saveProjectInfo({ id: 'a', name: 'renamed' })).toMatchObject({ roles: [COLLABORATOR_ROLE, builder] });
+      expect((await store.getProjects()).find((held) => held.id === 'a')).toMatchObject({ roles: [COLLABORATOR_ROLE, builder] });
     });
 
     it('refuses to give a project a repository another already has', async () => {

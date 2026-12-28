@@ -7,6 +7,26 @@ export type AppListing = { checked: true; onCluster: boolean } | { checked: fals
  */
 export type AppJobAction = 'app-deploy' | 'app-resize' | 'app-sync-config' | 'app-destroy'
 
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `AppVolume` in apps/backend/src/infrastructure/lib/app-volumes.ts.
+ */
+export interface AppVolume {
+  key: string
+  size?: string
+  growingTo?: string
+}
+
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `ResizeRefused` in apps/backend/src/platform/lib/types.ts.
+ */
+export interface ResizeRefused {
+  asked: Record<string, string>
+  why: string
+  at: string
+}
+
 export interface DependencyWait {
   dependency: string
   name: string
@@ -64,8 +84,11 @@ export interface Deployment {
   clusterId: string
   status: string
   failure?: string
+  resizeRefused?: ResizeRefused
   healthReason?: string
   deployNotes?: string[]
+  immichGpu?: string
+  gpuResource?: string
   listing?: AppListing
   strategy?: string
   modules?: string[]
@@ -81,6 +104,7 @@ export interface Deployment {
   signInStatus?: 'running' | 'applied' | 'failed' | 'waiting'
   signInReason?: string
   signInAppliedAt?: string
+  accountsUndone?: string
   url?: string
 
   webRepo?: string
@@ -94,6 +118,7 @@ export interface Deployment {
   waitsFor?: MachineWait
   can?: ('run')[]
   storage?: Record<string, unknown>
+  volumes?: AppVolume[]
 
   vllmModel?: string
   tabbyModel?: string

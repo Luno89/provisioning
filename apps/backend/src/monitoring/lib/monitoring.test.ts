@@ -70,6 +70,13 @@ describe('the verdicts', () => {
     expect(appVerdict({ podsRunning: 2, podsBroken: 0 }, []).state).toBe('ok');
   });
 
+  it('warns, saying why, about an app that answers while a part it runs without does not, even one whose container keeps failing', () => {
+    const why = 'photo recognition is not running: recognition-a: CrashLoopBackOff';
+    expect(appVerdict({ probed: 1, up: 1, podsRunning: 1, podsBroken: 1 }, [], why)).toEqual({ state: 'warning', reasons: [why, 'a container keeps failing to start'] });
+    expect(appVerdict({ probed: 1, up: 0, podsBroken: 1 }, [], why).state).toBe('down');
+    expect(appVerdict({ probed: 1, up: 1, podsBroken: 1 }, []).state).toBe('down');
+  });
+
   it('warns about memory near its limit, failing requests and restarts', () => {
     expect(appVerdict({ probed: 1, up: 1, memoryBytes: 95, memoryLimitBytes: 100, errorShare: 0.2, restartsDay: 2 }, [])).toEqual({
       state: 'warning',

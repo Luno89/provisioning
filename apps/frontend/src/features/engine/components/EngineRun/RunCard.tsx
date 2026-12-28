@@ -5,12 +5,15 @@ import RunEnded from './RunEnded'
 import { RunSignals } from './PoisoningSignals'
 import { useRunEndings } from '../../hooks/useRunEndings'
 import { endingOf } from '../../lib/run-endings'
+import ReadFailed from '../../../../shared/components/ReadFailed'
+import { nothingRead } from '../../../../shared/lib/unread'
 
 export default function RunCard({ run }: { run: EngineRunState }) {
   const endings = useRunEndings(run.finished ? [run.runId] : [])
   return (
     <section className="border border-[var(--bark-800)] rounded-lg bg-[var(--bark-900)]/40 p-4 space-y-3 shadow-sm">
-      <RunEnded ending={endingOf(endings.data, run.runId)} />
+      {endings.unread && <ReadFailed unread={endings.unread} />}
+      {!nothingRead(endings.unread) && <RunEnded ending={endingOf(endings.endings, run.runId)} />}
       <RunSignals runId={run.runId} />
       <div className="flex items-center gap-2 flex-wrap">
         <span className="font-mono text-xs text-slate-400">{run.runId}</span>

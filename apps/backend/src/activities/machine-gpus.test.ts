@@ -261,6 +261,24 @@ describe('a deploy checking the GPUs it asks for are advertised', () => {
     ]);
   });
 
+  it('has Koala set the machine up for an app that starts without its GPU, and lets the app go on at once', async () => {
+    const provisioner = setup({ state: 'failed', why: 'never waited on' });
+    const log = logFile();
+    await VerifyGpuRuntimeActivity({ ...DEPLOY, app: 'photos', startsWithout: true, logFile: log }, { access, provisioner });
+    expect(provisioner.ensure).toHaveBeenCalledWith({ kind: 'machine', clusterId: 'machine-desk', machine: 'desk', deviceId: 'device-desk' }, 'missing');
+    expect(provisioner.settled).not.toHaveBeenCalled();
+    expect(access.chartCluster).not.toHaveBeenCalled();
+    expect(readFileSync(log, 'utf8')).toBe('[gpus] the NVIDIA device plugin is not on desk yet: Koala sets desk up, which readies its GPUs, while photos starts\n');
+  });
+
+  it('leaves a machine whose plugin is there alone for an app that starts without its GPU, though none is free', async () => {
+    pluginThere();
+    const provisioner = setup({ state: 'up' });
+    await VerifyGpuRuntimeActivity({ ...DEPLOY, startsWithout: true }, { access, provisioner });
+    expect(provisioner.ensure).not.toHaveBeenCalled();
+    expect(access.chartCluster).not.toHaveBeenCalled();
+  });
+
   it('fails with the setup\'s reason when Koala could not set the machine up', async () => {
     const provisioner = setup({ state: 'failed', why: 'desk\'s GPUs: the NVIDIA device plugin cannot run on desk' });
     await expect(VerifyGpuRuntimeActivity(DEPLOY, { access, provisioner }))

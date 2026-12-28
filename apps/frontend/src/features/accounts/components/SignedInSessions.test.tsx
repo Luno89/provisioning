@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { SignedInSessions } from './SignedInSessions'
 import * as api from '../api'
 import { refused } from '../../../test/refused'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../api', async (original) => ({ ...(await original<typeof import('../api')>()), listSessions: vi.fn() }))
 
@@ -29,9 +30,9 @@ describe('the sessions signed in as you', () => {
     ])
   })
 
-  it('says why the sessions could not be listed', async () => {
-    vi.mocked(api.listSessions).mockRejectedValue(refused(401, { error: 'This sign-in has expired; sign in again' }))
+  it('says why the sessions could not be listed, and lists them once Try again reads them', async () => {
+    vi.mocked(api.listSessions).mockRejectedValueOnce(refused(401, { error: 'This sign-in has expired; sign in again' })).mockResolvedValue([{ current: true, address: '203.0.113.4', device: 'Firefox on Linux', signedInAt: Date.now() - 2 * HOUR }])
     show()
-    expect(await screen.findByText('This sign-in has expired; sign in again')).toBeInTheDocument()
+    await saysItCouldNotRead('signed-in sessions', 'This sign-in has expired; sign in again', () => screen.findByText(/Firefox on Linux/))
   })
 })

@@ -3,11 +3,9 @@ import { render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { DependenciesSection } from './DependenciesSection'
 import { api } from '../../../api/client'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
-vi.mock('../../../api/client', async (importOriginal) => {
-  const original = await importOriginal<typeof import('../../../api/client')>()
-  return { ...original, api: { get: vi.fn(), post: vi.fn() } }
-})
+vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post'))
 
 const renderSection = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -28,6 +26,15 @@ describe('Koala\'s dependencies, for root\'s operator', () => {
       },
       findings: [],
     } })
+  })
+
+  it('says it could not read the dependencies rather than that they were not checked or carry no advisory, and shows them once Try again reads them', async () => {
+    vi.mocked(api.get).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    renderSection()
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.queryByText('Not checked yet')).toBeNull()
+    expect(screen.queryByText(/0 due/)).toBeNull()
+    await saysItCouldNotRead('dependencies', 'Request failed with status code 500', () => screen.findByRole('list', { name: 'Newer builds of a moving tag' }))
   })
 
   it('lists a newer build of a moving tag with when it can be taken', async () => {

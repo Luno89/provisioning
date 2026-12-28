@@ -1959,27 +1959,6 @@
     },
     {
       "kind": "chart",
-      "name": "audiobookshelf",
-      "version": "2.5.5",
-      "where": "the Audiobookshelf app a person deploys through its chart",
-      "source": "https://charts.christianhuth.de",
-      "github": "christianhuth/helm-charts",
-      "uses": [
-        {
-          "file": "packages/cdktf-infra/constructs/audiobookshelf.ts",
-          "pattern": "chart: \"audiobookshelf\",\\s+version: \"([0-9.]+)\""
-        }
-      ],
-      "released": "2026-11-04T08:04:25Z",
-      "sourceUses": [
-        {
-          "file": "packages/cdktf-infra/constructs/audiobookshelf.ts",
-          "pattern": "repository: chartRepository\\(\"([^\"]+)\"\\),\\s+chart: \"audiobookshelf\""
-        }
-      ]
-    },
-    {
-      "kind": "chart",
       "name": "wordpress",
       "version": "34.2.6",
       "where": "the WordPress app a person deploys through Bitnami's chart",
@@ -2325,31 +2304,35 @@
     {
       "kind": "image",
       "name": "minio",
-      "version": "RELEASE.2026-03-14T12-00-00Z",
-      "sha256": "72e9a7386b009a5d068c12775bc4ebcc4a0e1f58022cf06da9f26b6955fb56d3",
-      "source": "docker.io/pgsty/minio:RELEASE.2026-03-14T12-00-00Z",
-      "github": "pgsty/minio",
+      "version": "RELEASE.2026-12-16T00-00-00Z",
+      "sha256": "e4c99e238f95c277084ff4ea3d1767cda5cd53739d1405d86f5bb6cfa5022d8f",
+      "source": "docker.io/pgsty/silo:RELEASE.2026-12-16T00-00-00Z",
+      "github": "pgsty/silo",
       "uses": [
         {
-          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
-          "pattern": "pgsty/minio:(RELEASE\\.[0-9TZ-]+)"
-        },
-        {
-          "file": "apps/backend/src/activities/DeployAppActivity.ts",
-          "pattern": "tag: .(RELEASE\\.[0-9TZ-]+)."
-        },
-        {
           "file": "charts/instance/values.yaml",
-          "pattern": "pgsty/minio:(RELEASE\\.[0-9TZ-]+)@sha256"
+          "pattern": "pgsty/silo:(RELEASE\\.[0-9TZ-]+)@sha256"
+        },
+        {
+          "file": "tests/restore-live.ts",
+          "pattern": "pgsty/silo:(RELEASE\\.[0-9TZ-]+)"
+        },
+        {
+          "file": "packages/cdktf-infra/lib/logging-values.ts",
+          "pattern": "pgsty/silo\", tag: \"(RELEASE\\.[0-9TZ-]+)@sha256"
         }
       ],
       "shaUses": [
         {
           "file": "charts/instance/values.yaml",
-          "pattern": "pgsty/minio:RELEASE\\.[0-9TZ-]+@sha256:([0-9a-f]{64})"
+          "pattern": "pgsty/silo:RELEASE\\.[0-9TZ-]+@sha256:([0-9a-f]{64})"
+        },
+        {
+          "file": "packages/cdktf-infra/lib/logging-values.ts",
+          "pattern": "pgsty/silo\", tag: \"RELEASE\\.[0-9TZ-]+@sha256:([0-9a-f]{64})"
         }
       ],
-      "released": "2026-03-14T09:39:57Z"
+      "released": "2026-12-15T21:22:28Z"
     },
     {
       "kind": "image",
@@ -2809,6 +2792,141 @@
     },
     {
       "kind": "image",
+      "name": "ghcr.io/immich-app/immich-server",
+      "version": "v3.4.2",
+      "where": "the Immich app's server",
+      "source": "ghcr.io/immich-app/immich-server:v3.4.2@sha256:fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd",
+      "github": "immich-app/immich",
+      "released": "2026-11-18T20:18:05Z",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_SERVER_IMAGE = \"ghcr\\.io/immich-app/immich-server:(v[0-9.]+)@sha256"
+        },
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "pinned: 'Immich (v[0-9.]+)'"
+        }
+      ],
+      "sha256": "fc880c1bf665b4aab1e74c15e56ab871225989cd546536e6b77e771869af06bd",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_SERVER_IMAGE = \"ghcr\\.io/immich-app/immich-server:v[0-9.]+@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/immich-app/postgres",
+      "version": "14-vectorchord0.4.3-pgvectors0.2.0",
+      "where": "the Immich app's database, the one Immich v3.4.2's own compose file names",
+      "source": "ghcr.io/immich-app/postgres:14-vectorchord0.4.3-pgvectors0.2.0@sha256:bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23",
+      "released": "2025-10-07T12:09:13Z",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_DATABASE_IMAGE = \"ghcr\\.io/immich-app/postgres:([\\w.-]+)@sha256"
+        }
+      ],
+      "sha256": "bcf63357191b76a916ae5eb93464d65c07511da41e3bf7a8416db519b40b1c23",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_DATABASE_IMAGE = \"ghcr\\.io/immich-app/postgres:[\\w.-]+@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "docker.io/valkey/valkey",
+      "version": "9.1.2",
+      "where": "the Immich app's cache, the one Immich v3.4.2's own compose file names",
+      "source": "docker.io/valkey/valkey:9.1.2@sha256:418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd",
+      "github": "valkey-io/valkey",
+      "released": "2026-09-21T07:41:09Z",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_CACHE_IMAGE = \"docker\\.io/valkey/valkey:([0-9.]+)@sha256"
+        }
+      ],
+      "sha256": "418652cfb58ef879d4978c33553735d7147016032d5aefaa14c828e611eb9dfd",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_CACHE_IMAGE = \"docker\\.io/valkey/valkey:[0-9.]+@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/immich-app/immich-machine-learning",
+      "version": "v3.4.2",
+      "where": "the Immich app's machine learning on the CPU, the image Immich v3.4.2's own compose file names",
+      "source": "ghcr.io/immich-app/immich-machine-learning:v3.4.2@sha256:739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91",
+      "github": "immich-app/immich",
+      "released": "2026-11-18T20:18:05Z",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_ML_CPU_IMAGE = \"ghcr\\.io/immich-app/immich-machine-learning:(v[0-9.]+)@sha256"
+        }
+      ],
+      "sha256": "739405742a79bd7447227c553bb62ed5491aa36acf00bc667af7f9c93b6fae91",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_ML_CPU_IMAGE = \"ghcr\\.io/immich-app/immich-machine-learning:v[0-9.]+@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/immich-app/immich-machine-learning",
+      "version": "v3.4.2-cuda",
+      "where": "the Immich app's machine learning on an NVIDIA GPU, Immich v3.4.2's CUDA build",
+      "source": "ghcr.io/immich-app/immich-machine-learning:v3.4.2-cuda@sha256:0a8aeaeb6771da78c4f54bc00b429b113267db50aa121aa6e30f78ef86a31e33",
+      "github": "immich-app/immich",
+      "released": "2026-11-18T20:18:05Z",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_ML_CUDA_IMAGE = \"ghcr\\.io/immich-app/immich-machine-learning:(v[0-9.]+-cuda)@sha256"
+        }
+      ],
+      "sha256": "0a8aeaeb6771da78c4f54bc00b429b113267db50aa121aa6e30f78ef86a31e33",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_ML_CUDA_IMAGE = \"ghcr\\.io/immich-app/immich-machine-learning:v[0-9.]+-cuda@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/immich-app/immich-machine-learning",
+      "version": "v3.4.2-rocm",
+      "where": "the Immich app's machine learning on an AMD GPU, Immich v3.4.2's ROCm build (ROCm 7.2, MIGraphX)",
+      "source": "ghcr.io/immich-app/immich-machine-learning:v3.4.2-rocm@sha256:d6910817cb774b1211b2475eb5844af783386eaed00106dea1f0fee9d6184042",
+      "github": "immich-app/immich",
+      "released": "2026-11-18T20:18:05Z",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_ML_ROCM_IMAGE = \"ghcr\\.io/immich-app/immich-machine-learning:(v[0-9.]+-rocm)@sha256"
+        }
+      ],
+      "sha256": "d6910817cb774b1211b2475eb5844af783386eaed00106dea1f0fee9d6184042",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/immich-images.ts",
+          "pattern": "IMMICH_ML_ROCM_IMAGE = \"ghcr\\.io/immich-app/immich-machine-learning:v[0-9.]+-rocm@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "image",
       "name": "mariadb",
       "version": "11",
       "floating": true,
@@ -2825,13 +2943,9 @@
       "kind": "image",
       "name": "library/mariadb",
       "version": "11.4",
-      "where": "the native WordPress and Nextcloud apps' database",
+      "where": "the native WordPress app's database",
       "source": "docker.io/library/mariadb:11.4",
       "uses": [
-        {
-          "file": "packages/cdktf-infra/constructs/nextcloud-native.ts",
-          "pattern": "config.dbTag \\|\\| \"([0-9.]+)\""
-        },
         {
           "file": "packages/cdktf-infra/constructs/wordpress-native.ts",
           "pattern": "config.dbTag \\|\\| \"([0-9.]+)\""
@@ -2885,10 +2999,10 @@
     {
       "kind": "image",
       "name": "ghcr.io/luno89/nowrinkles/odoo",
-      "version": "20.0-a78d86b7a5be",
-      "sha256": "4ffafc655d1ad098315083a9efd0bf36fc333c32017a6dcc07e4a8078b4086e0",
+      "version": "20.0-84ec12a2b2f4",
+      "sha256": "d4f8d483a2d849bbda8d82be77d520c9ddf3a179127f50f9aefa9f14f977f368",
       "where": "the Odoo app, and Odoo 20 projects' image base",
-      "source": "ghcr.io/luno89/nowrinkles/odoo:20.0-a78d86b7a5be, published by the dependency image workflow from docker/odoo (Odoo 20.0 with the koala_oidc addon and koala-sign-in-setup)",
+      "source": "ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4, published by the dependency image workflow from docker/odoo (Odoo 20.0 with the koala_oidc addon, koala-sign-in-setup, koala-account and PyJWT)",
       "uses": [
         {
           "file": "packages/cdktf-infra/constructs/odoo-native.ts",
@@ -2911,15 +3025,118 @@
       ]
     },
     {
-      "kind": "image",
-      "name": "library/nextcloud",
-      "version": "30.0",
-      "where": "the native Nextcloud app",
-      "source": "docker.io/library/nextcloud:30.0-apache",
+      "kind": "pypi",
+      "name": "PyJWT",
+      "version": "2.15.1",
+      "sha256": "42d59d631f7768a1028a64c7ff581a9bf7519804daf91fc5b6c56e30eec5e193",
+      "where": "Koala's Odoo image (docker/odoo): the koala_oidc addon checks root's id_token with it",
+      "source": "https://files.pythonhosted.org/packages/50/ca/44de4e75f8aadc457f0634be3b542815078ded46dca30efb960edeecad6e/pyjwt-2.15.1-py3-none-any.whl",
+      "github": "jpadilla/pyjwt",
+      "released": "2026-09-28T18:40:41Z",
+      "osv": {
+        "ecosystem": "PyPI",
+        "name": "PyJWT"
+      },
       "uses": [
         {
-          "file": "packages/cdktf-infra/constructs/nextcloud-native.ts",
-          "pattern": "config.webTag \\|\\| \"([0-9.]+)-apache\""
+          "file": "docker/odoo/requirements.txt",
+          "pattern": "^PyJWT==([0-9.]+) "
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "docker/odoo/requirements.txt",
+          "pattern": "^PyJWT==[0-9.]+ --hash=sha256:([0-9a-f]{64})$"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "library/nextcloud",
+      "version": "35.0.3",
+      "where": "the base of Koala's Nextcloud image (docker/nextcloud), which the Nextcloud app runs",
+      "source": "docker.io/library/nextcloud:35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f",
+      "github": "nextcloud/server",
+      "released": "2026-11-12T13:14:08Z",
+      "uses": [
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "^FROM nextcloud:([0-9.]+)-apache@sha256"
+        },
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "pinned: 'Nextcloud ([0-9.]+)'"
+        }
+      ],
+      "sha256": "8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f",
+      "shaUses": [
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "^FROM nextcloud:[0-9.]+-apache@sha256:([0-9a-f]{64})$"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/luno89/nowrinkles/nextcloud",
+      "version": "35.0.3-fa2867d2750c",
+      "sha256": "f1e7b36376ecf5cfc15b6eaed8b2f84c9cf47e33f31ff9bc4d10cc38a32ce954",
+      "where": "the Nextcloud app",
+      "source": "ghcr.io/luno89/nowrinkles/nextcloud:35.0.3-fa2867d2750c, published by the dependency image workflow from docker/nextcloud (Nextcloud 35.0.3 with user_oidc 8.13.0 in /usr/src/koala)",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/nextcloud-images.ts",
+          "pattern": "NEXTCLOUD_IMAGE = \"ghcr\\.io/luno89/nowrinkles/nextcloud:([\\w.-]+)@sha256"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "docker.io/library/mariadb",
+      "version": "11.4.13",
+      "where": "the Nextcloud app's database",
+      "source": "docker.io/library/mariadb:11.4.13@sha256:a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/nextcloud-images.ts",
+          "pattern": "NEXTCLOUD_DATABASE_IMAGE = \"docker\\.io/library/mariadb:([0-9.]+)@sha256"
+        }
+      ],
+      "sha256": "a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/nextcloud-images.ts",
+          "pattern": "NEXTCLOUD_DATABASE_IMAGE = \"docker\\.io/library/mariadb:[0-9.]+@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "data",
+      "name": "user_oidc",
+      "version": "8.13.0",
+      "where": "Koala's Nextcloud image (docker/nextcloud): the Nextcloud app that signs people in through root, its tarball checked by its sha256 when the image is built",
+      "source": "https://github.com/nextcloud-releases/user_oidc/releases/download/v8.13.0/user_oidc-v8.13.0.tar.gz",
+      "github": "nextcloud-releases/user_oidc",
+      "released": "2026-11-05T10:44:57Z",
+      "uses": [
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "/download/v([0-9.]+)/user_oidc-v[0-9.]+\\.tar\\.gz"
+        },
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "<version>([0-9.]+)</version>"
+        }
+      ],
+      "sha256": "6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775",
+      "shaUses": [
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "^ADD --checksum=sha256:([0-9a-f]{64}) "
+        },
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "&& echo ([0-9a-f]{64}) > /usr/src/koala/user_oidc\\.sha256$"
         }
       ]
     },
@@ -3005,6 +3222,54 @@
         {
           "file": "k8s/searxng/searxng.yaml",
           "pattern": "image: searxng/searxng:[a-z0-9.-]+@sha256:([0-9a-f]{64})"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/advplyr/audiobookshelf",
+      "version": "3.0.0",
+      "sha256": "fa87af8f53744247b52ccefbfa7a99e825eb561acad2012e41fe562387db97ef",
+      "where": "the Audiobookshelf app a person deploys, signed in through root by its own OpenID Connect",
+      "source": "ghcr.io/advplyr/audiobookshelf:3.0.0@sha256:fa87af8f53744247b52ccefbfa7a99e825eb561acad2012e41fe562387db97ef, the image index Audiobookshelf's maker published for v3.0.0",
+      "uses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "image: 'ghcr\\.io/advplyr/audiobookshelf:([0-9.]+)@sha256:"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "image: 'ghcr\\.io/advplyr/audiobookshelf:[0-9.]+@sha256:([0-9a-f]{64})'"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "navidrome/navidrome",
+      "version": "0.66.0",
+      "sha256": "3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f",
+      "where": "the Navidrome app a person deploys, where Koala makes each person's account and signs them in; taken before its 14 days were over on the owner's yes of 2026-12-27, for the nine vulnerabilities it fixes",
+      "source": "docker.io/navidrome/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f, the image index Navidrome's maker published for v0.66.0",
+      "uses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "image: 'navidrome/navidrome:([0-9.]+)@sha256:"
+        },
+        {
+          "file": "apps/backend/src/instances/services/navidrome-sign-in.dependency.test.ts",
+          "pattern": "const IMAGE = 'navidrome/navidrome:([0-9.]+)@sha256:"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "image: 'navidrome/navidrome:[0-9.]+@sha256:([0-9a-f]{64})'"
+        },
+        {
+          "file": "apps/backend/src/instances/services/navidrome-sign-in.dependency.test.ts",
+          "pattern": "const IMAGE = 'navidrome/navidrome:[0-9.]+@sha256:([0-9a-f]{64})'"
         }
       ]
     },
@@ -3343,27 +3608,11 @@
       ]
     },
     {
-      "name": "deluan/navidrome",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "apps/backend/src/infrastructure/lib/app-spec.ts",
-        "packages/cdktf-infra/constructs/navidrome-native.ts"
-      ]
-    },
-    {
       "name": "ghcr.io/kareadita/kavita",
       "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
       "usedIn": [
         "apps/backend/src/infrastructure/lib/app-spec.ts",
         "packages/cdktf-infra/constructs/kavita-native.ts"
-      ]
-    },
-    {
-      "name": "ghcr.io/immich-app/immich-server",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "apps/backend/src/infrastructure/lib/app-spec.ts",
-        "packages/cdktf-infra/constructs/immich-native.ts"
       ]
     },
     {
@@ -3380,14 +3629,6 @@
       "usedIn": [
         "apps/backend/src/infrastructure/lib/app-spec.ts",
         "packages/cdktf-infra/constructs/papra-native.ts"
-      ]
-    },
-    {
-      "name": "ghcr.io/advplyr/audiobookshelf",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "apps/backend/src/infrastructure/lib/app-spec.ts",
-        "packages/cdktf-infra/constructs/audiobookshelf-native.ts"
       ]
     },
     {
@@ -3428,13 +3669,6 @@
       ]
     },
     {
-      "name": "minio/minio",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "packages/cdktf-infra/constructs/minio-native.ts"
-      ]
-    },
-    {
       "name": "bitnamilegacy/",
       "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
       "usedIn": [
@@ -3457,13 +3691,6 @@
     },
     {
       "name": "library/mariadb",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "apps/backend/src/infrastructure/lib/app-spec.ts"
-      ]
-    },
-    {
-      "name": "library/nextcloud",
       "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
       "usedIn": [
         "apps/backend/src/infrastructure/lib/app-spec.ts"

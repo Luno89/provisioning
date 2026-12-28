@@ -7,6 +7,7 @@ import { ProjectList } from './ProjectList.js'
 import { ProjectDeletions } from './ProjectDeletions.js'
 import { DeletedProjects } from './DeletedProjects.js'
 import { RestoredNotice } from './RestoredNotice.js'
+import { ProjectWork } from './ProjectWork'
 import { parseHash, formatHash, useCan } from '../../platform'
 import { pageOf, type ProjectPage } from '../hooks/useRouteSync.js'
 import { useChatPanel } from '../hooks/useChatPanel.js'
@@ -234,6 +235,7 @@ export function Projects({ clusters }: {
         {open.kind === 'project' && <RestoredNotice projectId={open.id} />}
         <WorkspaceErrorBoundary onBack={closeEntity}>
           <Suspense fallback={<div className="text-slate-400 text-sm py-10 text-center">Loading…</div>}>
+            <ProjectWork {...scope}>
             <ProjectStrip key={`strip-${open.kind}-${open.id}`} {...scope} {...(!page ? { channel: { open: chat.open, onToggle: chat.toggle } } : {})} />
             {page === 'settings' ? (
               <ProjectSettings key={`settings-${open.kind}-${open.id}`} {...scope} onDeleted={closeEntity} />
@@ -251,6 +253,7 @@ export function Projects({ clusters }: {
                 onTreeReady={(treeId) => openEntity({ kind: 'tree', id: treeId })}
               />
             )}
+            </ProjectWork>
           </Suspense>
         </WorkspaceErrorBoundary>
       </div>

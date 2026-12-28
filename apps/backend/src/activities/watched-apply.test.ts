@@ -140,6 +140,23 @@ describe('applying a stack while watching what it makes', () => {
     expect(signal?.aborted).toBe(true);
   });
 
+  it('lets the apply finish though a part the app runs without can never run', async () => {
+    const labels = { 'koala.app/runs-without': 'photo-recognition' };
+    const part = pulling('shop').map((item) => ({ ...item, metadata: { ...item.metadata, labels } }));
+    let applied: () => void = () => undefined;
+    let stopped = false;
+    const cluster = scriptedRollout([[items(...part)]]);
+    const steps = on(cluster, (_stack, options) => new Promise((done) => {
+      options?.signal?.addEventListener('abort', () => { stopped = true; done({ stdout: '', logFile: '' }); });
+      applied = () => done({ stdout: '', logFile: '' });
+    }));
+    const ended = applyWatched(steps, 'shop', { env: {} }, { what: 'shop', reach: DESK, namespaces: ['shop'] });
+    await new Promise((done) => { setImmediate(done); });
+    applied();
+    await ended;
+    expect(stopped).toBe(false);
+  });
+
   it('fails with the warning that says why what it made can never run, under the reason', async () => {
     const pullFailed = warning('shop', 'Failed', 'Failed to pull image "registry.invalid/shop:1": dial tcp: lookup registry.invalid: no such host');
     const steps = on(scriptedRollout([[items(...starting('shop'), pullFailed), items(...pulling('shop'), pullFailed)]]), (_stack, options) => new Promise((_done, failed) => {

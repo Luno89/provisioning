@@ -50,10 +50,6 @@ export function adoptionStoryScript(story: { module: string; refs: readonly stri
         when: { asked: 'Does this verdict say the work meets what was expected\\?.*Text:\\s*\\{\\s*"result": "The work is met:' },
         reply: { say: 'yes\nThe verdict says the work is met: the judge ran odoo-check itself and it passed.' },
       },
-      {
-        when: { offered: ['save_memory', 'forget_memory'] },
-        reply: { say: 'Nothing here needs remembering beyond what the project already holds.' },
-      },
     ],
   };
 }

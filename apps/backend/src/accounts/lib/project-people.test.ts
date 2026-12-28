@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import type { InviteMetadata } from '../../platform/index.js';
-import { collaboratorInviteOf, invitationState, joinRefusal, joinLink, peopleView, projectInviteMail, removedMail, deletedMail } from './project-people.js';
+import { collaboratorInviteOf, sharedInviteOf, type InviteMetadata } from '../../platform/index.js';
+import { appInviteMail, appRoleLowered, invitationState, joinRefusal, joinLink, peopleView, projectInviteMail, removedMail, deletedMail, removedEverywhereMail } from './project-people.js';
 
 const now = new Date('2026-12-18T12:00:00.000Z');
 const project = { instanceId: 'inst-ann', projectId: 'p1', name: 'Shop', role: 'collaborator' as const };
@@ -13,6 +13,13 @@ describe('a project invite', () => {
     expect(collaboratorInviteOf(invite())).toEqual(project);
     expect(collaboratorInviteOf(invite({ project: { name: 'Shop', role: 'client', join: 'j' } }))).toBeUndefined();
     expect(collaboratorInviteOf(invite({ project: undefined }))).toBeUndefined();
+  });
+
+  it('names what it shares: a project, or an app with the role it gives', () => {
+    expect(sharedInviteOf(invite())).toEqual({ instanceId: 'inst-ann', to: { kind: 'project', id: 'p1', name: 'Shop' } });
+    expect(sharedInviteOf(invite({ project: undefined, app: { instanceId: 'inst-ann', app: 'odoo-2', name: 'Books', as: 'user' } }))).toEqual({ instanceId: 'inst-ann', to: { kind: 'app', id: 'odoo-2', name: 'Books' }, as: 'user' });
+    expect(sharedInviteOf(invite({ project: { name: 'Shop', role: 'client', join: 'j' } }))).toBeUndefined();
+    expect(invitationState(invite({ project: undefined, app: { instanceId: 'inst-ann', app: 'odoo-2', name: 'Books', as: 'user' } }), now)).toBe('open');
   });
 
   it('says whether it is open, used, expired, withdrawn, or the hub\'s', () => {
@@ -34,7 +41,10 @@ describe('a project invite', () => {
   });
 
   it('lists who is on a project and the invites still waiting there, and nothing of another project', () => {
-    const members = [{ id: 'm1', instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop', ownerId: 'ann', personId: 'cy', email: 'cy@example.com', joinedAt: '2026-12-18T10:00:00.000Z' }];
+    const members = [
+      { id: 'm1', instanceId: 'inst-ann', to: { kind: 'project' as const, id: 'p1', name: 'Shop' }, ownerId: 'ann', personId: 'cy', email: 'cy@example.com', joinedAt: '2026-12-18T10:00:00.000Z' },
+      { id: 'm2', instanceId: 'inst-ann', to: { kind: 'project' as const, id: 'p2', name: 'Blog' }, ownerId: 'ann', personId: 'eve', email: 'eve@example.com', joinedAt: '2026-12-18T10:00:00.000Z' },
+    ];
     const invites = [
       invite({ id: 'w', email: 'dee@example.com' }),
       invite({ id: 'u', usedBy: 'cy' }),
@@ -58,7 +68,38 @@ describe('what root writes to a collaborator', () => {
   });
 
   it('tells them when they were removed, or the project was deleted', () => {
-    expect(removedMail('Shop')).toEqual({ subject: 'You were removed from Shop on Koala', text: 'You are no longer a collaborator on the project "Shop" on Koala; it no longer opens for you.' });
-    expect(deletedMail('Shop')).toEqual({ subject: 'Shop was deleted on Koala', text: 'The project "Shop" you were a collaborator on was deleted by its owner; it no longer opens for you.' });
+    expect(removedMail({ kind: 'project', id: 'p1', name: 'Shop' })).toEqual({ subject: 'You were removed from Shop on Koala', text: 'You are no longer a collaborator on the project "Shop" on Koala; it no longer opens for you.' });
+    expect(deletedMail({ kind: 'project', id: 'p1', name: 'Shop' })).toEqual({ subject: 'Shop was deleted on Koala', text: 'The project "Shop" you were a collaborator on was deleted by its owner; it no longer opens for you.' });
+  });
+
+  it('tells them an app was shared with them, that it no longer is, or that it was deleted', () => {
+    const mail = appInviteMail({ inviterEmail: 'ann@example.com', appName: 'Books\r\nBcc: x', link: 'https://koala.example.com/#/join?code=c0de' });
+    expect(mail.subject).toBe('ann@example.com shared Books Bcc: x with you on Koala');
+    expect(mail.text).toContain('shared the app "Books Bcc: x" with you on Koala');
+    expect(mail.text).toContain('https://koala.example.com/#/join?code=c0de');
+    expect(removedMail({ kind: 'app', id: 'odoo-2', name: 'Books' })).toEqual({ subject: 'You were removed from Books on Koala', text: 'The app "Books" on Koala is no longer shared with you; it no longer opens for you.' });
+    expect(deletedMail({ kind: 'app', id: 'odoo-2', name: 'Books' })).toEqual({ subject: 'Books was deleted on Koala', text: 'The app "Books" shared with you was deleted by its owner; it no longer opens for you.' });
+  });
+
+  it('tells them once when they were removed from everything on someone\'s Koala, naming each thing', () => {
+    expect(removedEverywhereMail('ann@example.com', ['Shop'])).toEqual({ subject: 'You were removed from ann@example.com\'s Koala', text: 'You are no longer on Shop on ann@example.com\'s Koala; it no longer opens for you.' });
+    expect(removedEverywhereMail('ann@example.com', ['Shop', 'Blog\nBcc: x', 'Archive'])).toEqual({ subject: 'You were removed from ann@example.com\'s Koala', text: 'You are no longer on Archive, Blog Bcc: x and Shop on ann@example.com\'s Koala; they no longer open for you.' });
+  });
+});
+
+describe('whether a new role on an app lowers someone there', () => {
+  const books = { normal: 'user', admin: 'admin', choices: ['guest', 'user', 'admin', 'reader'] };
+
+  it('lowers them when they lose the admin role, or the normal one for another, and not when they are raised or keep it', () => {
+    expect(appRoleLowered(books, 'admin', 'user')).toBe(true);
+    expect(appRoleLowered(books, 'user', 'guest')).toBe(true);
+    expect(appRoleLowered(books, 'admin', 'guest')).toBe(true);
+    expect(appRoleLowered(books, 'user', 'admin')).toBe(false);
+    expect(appRoleLowered(books, 'guest', 'user')).toBe(false);
+    expect(appRoleLowered(books, 'user', 'user')).toBe(false);
+  });
+
+  it('counts a move between two roles that are neither normal nor admin as lowering, since which gives less cannot be told', () => {
+    expect(appRoleLowered(books, 'guest', 'reader')).toBe(true);
   });
 });

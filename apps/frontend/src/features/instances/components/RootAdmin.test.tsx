@@ -3,6 +3,7 @@ import { render, screen, fireEvent, waitFor, within } from '@testing-library/rea
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import RootAdmin from './RootAdmin'
 import { api } from '../../../api/client'
+import { saysItCouldNotRead } from '../../../test/read-failed'
 
 vi.mock('../../../api/client', async (importOriginal) => {
   const original = await importOriginal<typeof import('../../../api/client')>()
@@ -46,6 +47,24 @@ const MAIL = {
   },
 }
 
+const MONITORING = { attention: [], apps: [], clusters: [], firing: [], checkedAt: '2026-10-30T03:00:00.000Z' }
+
+const KOALA = {
+  state: 'ok', reasons: [], numbers: {}, services: ['koala-backend'], lines: ['Root is healthy.'],
+  telemetry: { collector: true, tempo: true }, checkedAt: '2026-10-30T03:00:00.000Z',
+}
+
+const failingOnce = (failing: string, error: Error) => {
+  const answers = vi.mocked(api.get).getMockImplementation()!
+  vi.mocked(api.get).mockImplementation(async (url: string, ...rest: unknown[]) => {
+    if (url === failing) {
+      vi.mocked(api.get).mockImplementation(answers)
+      throw error
+    }
+    return answers(url, ...rest as [])
+  })
+}
+
 const renderPage = () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(<QueryClientProvider client={client}><RootAdmin onLogout={() => {}} /></QueryClientProvider>)
@@ -60,6 +79,11 @@ describe('root\'s admin area', () => {
       if (url === '/admin/invites') return { data: [{ id: 'c1', createdBy: 'ana', createdAt: '2026-10-01T00:00:00.000Z', expiresAt: '2026-10-15T00:00:00.000Z', expired: true }] }
       if (url === '/instances/dependencies') return { data: DEPENDENCIES }
       if (url === '/instances/mail-reputation') return { data: MAIL }
+      if (url === '/admin/project-invites') return { data: { accounts: 5, perHour: 10, people: [] } }
+      if (url === '/monitoring') return { data: MONITORING }
+      if (url === '/monitoring/koala') return { data: KOALA }
+      if (url === '/notifications') return { data: { email: 'all', available: { ok: true }, address: 'ana@example.com' } }
+      if (url === '/notifications/push') return { data: { publicKey: 'BAEC_w', devices: [] } }
       throw new Error(`unexpected ${url}`)
     })
     vi.mocked(api.post).mockResolvedValue({ data: { id: 'c2', code: 'efgh5678', createdBy: 'ana', createdAt: '2026-10-20T00:00:00.000Z', expiresAt: '2026-11-03T00:00:00.000Z', expired: false } })
@@ -122,5 +146,17 @@ describe('root\'s admin area', () => {
     fireEvent.click(within(section).getByRole('button', { name: /Check now/ }))
     await waitFor(() => expect(api.post).toHaveBeenCalledWith('/instances/mail-reputation/check', {}))
     expect(await within(section).findByText('Checking…')).toBeInTheDocument()
+  })
+
+  it('says it could not read root\'s clusters, with Try again, rather than only the error, and reads them again on asking', async () => {
+    failingOnce('/monitoring', new Error('Request failed with status code 502'))
+    renderPage()
+    await saysItCouldNotRead('clusters', 'Request failed with status code 502', () => screen.findByText('Root\'s cluster is not answering, so its health cannot be read.'))
+  })
+
+  it('says it could not read what root reports about itself, with Try again, and shows it once it reads it', async () => {
+    failingOnce('/monitoring/koala', new Error('Request failed with status code 503'))
+    renderPage()
+    await saysItCouldNotRead('report about itself', 'Request failed with status code 503', () => screen.findByTestId('koala-state'))
   })
 })

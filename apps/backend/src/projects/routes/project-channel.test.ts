@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Conversation } from '../../engine/index.js';
-import type { ProjectMetadata } from '../../platform/index.js';
+import { COLLABORATOR_ROLE, type ProjectMetadata } from '../../platform/index.js';
 import { TEST_USER, type HarnessUser } from '../../platform/routes/test-harness.js';
 import { projectReachIn } from '../lib/project-reach.js';
 import { routesInProcess, type RouteAnswer } from '../../platform/testing/routes.js';
 import type { ProjectChannelService } from '../services/ProjectChannelService.js';
 import { projectChannelRouter } from './project-channel.js';
 
-const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', createdAt: 't' };
+const project: ProjectMetadata = { id: 'p1', name: 'Shop', ownerId: TEST_USER.id, appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: 't' };
 const conversation = (over: Partial<Conversation>): Conversation => ({ id: 'c', ownerId: TEST_USER.id, title: 'chat', messages: [], createdAt: 't', updatedAt: 't', ...over });
 
 const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });

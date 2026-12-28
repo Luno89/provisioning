@@ -1,3 +1,4 @@
+import { ignore } from '@koala/engine-core/failures';
 import { markFailing } from './lib/failure-evidence.js';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
@@ -23,7 +24,7 @@ import { liveSteps } from './lib/live-steps.js';
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const DOMAIN = LAB_DOMAIN;
 const REPO_DIR = ROOT_REPO;
-const MINIO_IMAGE = 'pgsty/minio:RELEASE.2026-03-14T12-00-00Z';
+const MINIO_IMAGE = 'pgsty/silo:RELEASE.2026-12-16T00-00-00Z';
 const TAILSCALE_IMAGE = 'tailscale/tailscale:v1.88.2';
 const NAMES = restoreRunNames(restoreRunStamp(Date.now(), randomBytes(3).toString('hex')));
 const MINIO = NAMES.minio;
@@ -123,7 +124,7 @@ async function teardown(): Promise<void> {
   issuerProcess?.kill('SIGTERM');
   for (const vm of rootVms) await vm.destroy().catch(() => undefined);
   if (mirror) await (await mirror).close();
-  try { run('docker', ['rm', '-f', '-v', MINIO]); } catch { /* gone */ }
+  try { run('docker', ['rm', '-f', '-v', MINIO]); } catch (err) { ignore('a store that is already gone needs no removing')(err); }
   if (work) rmSync(work, { recursive: true, force: true });
 }
 

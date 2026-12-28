@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { Loader2, Trash2 } from 'lucide-react'
 import type { ExtensionSummary } from '../../api/engine'
 import { publishedName } from '../../lib/published-groups'
+import { nothingRead, unreadOf, type Unread } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 import { useAgents, useDeleteExtension, useEngineTools, useProcedureList, useRemoveOperation, useUpdateExtension } from './shared'
 
 const chip = 'flex items-center gap-1 rounded border border-[var(--bark-600)] px-1.5 py-0.5 text-[11px]'
@@ -10,6 +12,7 @@ interface Choices {
   label: string
   field: 'personas' | 'tools' | 'procedures'
   mine: string[]
+  unread: Unread | undefined
 }
 
 export interface AuthoredExtensionProps {
@@ -28,9 +31,9 @@ export default function AuthoredExtension({ extension, onRefused }: AuthoredExte
 
   const latest = (extension.latest ?? []).map((id) => ({ id, name: publishedName(id), group: extension.groups.find((group) => group.id === id) }))
   const choices: Choices[] = [
-    { label: 'Agents', field: 'personas', mine: (agents.data ?? []).filter((agent) => agent.ownerId).map((agent) => agent.slug) },
-    { label: 'Tools', field: 'tools', mine: (tools.data ?? []).filter((tool) => tool.ownerId).map((tool) => tool.name) },
-    { label: 'Procedures', field: 'procedures', mine: (procedures.data?.procedures ?? []).filter((procedure) => procedure.mine && !procedure.ofBuiltIn).map((procedure) => procedure.id) },
+    { label: 'Agents', field: 'personas', mine: (agents.data ?? []).filter((agent) => agent.ownerId).map((agent) => agent.slug), unread: unreadOf({ agents }) },
+    { label: 'Tools', field: 'tools', mine: (tools.data ?? []).filter((tool) => tool.ownerId).map((tool) => tool.name), unread: unreadOf({ tools }) },
+    { label: 'Procedures', field: 'procedures', mine: (procedures.data?.procedures ?? []).filter((procedure) => procedure.mine && !procedure.ofBuiltIn).map((procedure) => procedure.id), unread: unreadOf({ procedures }) },
   ]
 
   const toggle = (field: Choices['field'], item: string, on: boolean) => {
@@ -63,10 +66,11 @@ export default function AuthoredExtension({ extension, onRefused }: AuthoredExte
         </ul>
       </div>
 
-      {choices.map(({ label, field, mine }) => (
+      {choices.map(({ label, field, mine, unread }) => (
         <div key={field}>
           <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
-          {mine.length === 0 && extension[field].length === 0 && <p className="mt-1 text-[11px] text-slate-500">You have none of your own to bundle.</p>}
+          {unread && <ReadFailed unread={unread} className="mt-1" />}
+          {!nothingRead(unread) && mine.length === 0 &&extension[field].length === 0 && <p className="mt-1 text-[11px] text-slate-500">You have none of your own to bundle.</p>}
           <div className="mt-1 flex flex-wrap gap-1">
             {[...new Set([...mine, ...extension[field]])].sort().map((item) => (
               <label key={item} className={`${chip} ${extension[field].includes(item) ? 'border-[var(--leaf-stem)] text-slate-100' : 'text-slate-400'}`}>

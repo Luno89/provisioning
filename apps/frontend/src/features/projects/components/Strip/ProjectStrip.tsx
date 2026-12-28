@@ -26,6 +26,8 @@ import { useWorkSource } from '../../lib/work-source'
 import { canOn } from '../../../platform'
 import { runsOnLine, workingOn } from './shared'
 import { useRemembered } from '../../hooks/useChatPanel'
+import { firstUnread, nothingRead, unreadOf } from '../../../../shared/lib/unread'
+import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const chip = 'flex items-center gap-1.5 px-2 py-0.5 rounded border border-[var(--bark-700)] bg-[var(--bark-950,#090d0b)] text-[12px] cursor-pointer hover:bg-[var(--bark-800)]'
 
@@ -33,9 +35,12 @@ function LiveNow({ projectId }: { projectId: string }) {
   const releases = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId), refetchInterval: 10_000 })
   const runs = useQuery<PipelineRun[]>({ queryKey: ['project-runs', projectId], queryFn: () => listProjectRuns<PipelineRun>(projectId) })
   const status = projectStatus(releases.data?.releases ?? [], runs.data ?? [])
+  const unread = unreadOf({ releases, builds: runs })
+  if (nothingRead(unread)) return <ReadFailed unread={unread} />
   if (releases.isPending) return null
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12px]" data-testid="strip-live">
+      {unread && <ReadFailed unread={unread} />}
       {status.live ? (
         <span className="flex items-center gap-1.5 text-slate-300">
           <CircleDot size={13} className="text-emerald-400" aria-hidden="true" />
@@ -66,20 +71,23 @@ function lastRun(status: TreeRunStatus): string {
   }
 }
 
-function RunningNow({ tree, leaves, named }: { tree: WorkTree; leaves: readonly Leaf[]; named: boolean }) {
+function RunningNow({ tree, leaves, named, works }: { tree: WorkTree; leaves: readonly Leaf[]; named: boolean; works: boolean }) {
   const qc = useQueryClient()
-  const { data: status } = useQuery({
+  const statusRead = useQuery({
     queryKey: groveKeys.run(tree.id),
     queryFn: () => getTreeRun(tree.id),
     refetchInterval: (query) => (query.state.data?.state === 'running' ? 5_000 : 15_000),
   })
+  const status = statusRead.data
   const settled = () => {
     void qc.invalidateQueries({ queryKey: groveKeys.run(tree.id) })
     void qc.invalidateQueries({ queryKey: groveKeys.leaves() })
   }
   const run = useMutation({ mutationFn: () => runTree(tree.id), onSuccess: settled })
   const stop = useMutation({ mutationFn: () => stopTreeRun(tree.id), onSuccess: settled })
-  if (!status) return null
+  const unread = unreadOf({ [`run of ${tree.name}`]: statusRead })
+  const failed = unread && <ReadFailed unread={unread} />
+  if (!status) return failed
 
   const ready = leaves.filter((leaf) => leaf.status === 'pending').length
   const working = workingOn(leaves)
@@ -87,20 +95,23 @@ function RunningNow({ tree, leaves, named }: { tree: WorkTree; leaves: readonly 
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12px]" data-testid="strip-running">
+      {failed}
       {status.state === 'running' ? (
         <>
           <span className="flex items-center gap-1.5 text-emerald-300">
             <Loader2 size={12} className="animate-spin" aria-hidden="true" />
             {prefix}{working.length ? `Working on ${working.map((title) => `“${title}”`).join(', ')}` : 'Starting the next story'}
           </span>
-          <button type="button" onClick={() => stop.mutate()} disabled={stop.isPending} className={`${chip} text-rose-300`}>
-            <Square size={11} /> Stop
-          </button>
+          {works && (
+            <button type="button" onClick={() => stop.mutate()} disabled={stop.isPending} className={`${chip} text-rose-300`}>
+              <Square size={11} /> Stop
+            </button>
+          )}
         </>
       ) : (
         <>
           <span className="text-slate-400">{prefix}{lastRun(status)}{ready > 0 ? ` · ${ready} ${ready === 1 ? 'story is' : 'stories are'} ready` : ''}</span>
-          {ready > 0 && status.state !== 'unavailable' && (
+          {works && ready > 0 && status.state !== 'unavailable' && (
             <button type="button" onClick={() => run.mutate()} disabled={run.isPending} className={`${chip} text-emerald-300`}>
               {run.isPending ? <Loader2 size={11} className="animate-spin" /> : <Play size={11} />} Work them
             </button>
@@ -115,12 +126,14 @@ function RunningNow({ tree, leaves, named }: { tree: WorkTree; leaves: readonly 
 function RunsOn({ tree, named, open, onToggle }: { tree: WorkTree; named: boolean; open: boolean; onToggle: () => void }) {
   const rows = useQuery({ queryKey: groveKeys.models(tree.id), queryFn: () => getTreeModels(tree.id) })
   const models = useQuery({ queryKey: providerKeys.list(), queryFn: listModels })
-  const machines = useMachineChoiceLabels()
+  const machines = useMachineChoiceLabels((rows.data ?? []).flatMap((row) => (row.chosen && !row.chosen.gone ? [row.chosen.modelId] : [])))
   const auto = useTreeAutoMode(tree.id)
-  if (!rows.data || rows.data.length === 0) return null
+  const unread = firstUnread(unreadOf({ 'agents\' models': rows, models }), machines.unread)
+  const failed = unread && <ReadFailed unread={unread} />
+  if (nothingRead(unread) || !rows.data || rows.data.length === 0) return failed
 
   const nameOf = (modelId: string): string => {
-    const machine = machines(modelId)
+    const machine = machines.labelOf(modelId)
     if (machine) return machine
     const found = (models.data ?? []).find((model) => model.id === modelId)
     return found ? modelOptionLabel(found) : modelId
@@ -128,6 +141,8 @@ function RunsOn({ tree, named, open, onToggle }: { tree: WorkTree; named: boolea
   const line = runsOnLine(rows.data, nameOf)
 
   return (
+    <>
+    {failed}
     <button type="button" onClick={onToggle} aria-expanded={open} className={chip} title="Which model or machine each agent in this tree works on, and whether it asks before it acts" data-testid="strip-runs-on">
       <Cpu size={12} className="text-emerald-400" aria-hidden="true" />
       <span className="text-slate-300 truncate max-w-[28rem]">{named ? `${tree.name}: ` : ''}{line.label}</span>
@@ -137,6 +152,7 @@ function RunsOn({ tree, named, open, onToggle }: { tree: WorkTree; named: boolea
         </span>
       )}
     </button>
+    </>
   )
 }
 
@@ -155,12 +171,15 @@ function RunsOnPanel({ tree }: { tree: WorkTree }) {
 
 function TreeWaiting({ tree, named }: { tree: WorkTree; named: boolean }) {
   const cards = useTreeCards(tree.id)
-  const { data: status } = useQuery({ queryKey: groveKeys.run(tree.id), queryFn: () => getTreeRun(tree.id) })
+  const statusRead = useQuery({ queryKey: groveKeys.run(tree.id), queryFn: () => getTreeRun(tree.id) })
+  const status = statusRead.data
+  const statusUnread = unreadOf({ [`run of ${tree.name}`]: statusRead })
   const asks = status?.state === 'running' ? status.asking ?? [] : []
-  if (cards.open.length === 0 && cards.waiting.length === 0 && cards.pending.length === 0 && cards.asking.length === 0 && asks.length === 0) return null
+  if (!statusUnread && cards.unreads.length === 0 && cards.open.length === 0 && cards.waiting.length === 0 && cards.pending.length === 0 && cards.asking.length === 0 && asks.length === 0) return null
   return (
     <div className="space-y-2" data-testid="strip-waiting-tree">
       {named && <div className="text-[11px] text-slate-500">{tree.name}</div>}
+      {statusUnread && <ReadFailed unread={statusUnread} />}
       <TreeAsks asks={asks} />
       <div className="max-h-[40vh] overflow-y-auto rounded-md">
         <TreeProposalsPanel treeId={tree.id} quietWhenEmpty />
@@ -172,8 +191,13 @@ function TreeWaiting({ tree, named }: { tree: WorkTree; named: boolean }) {
 function PreviewWaiting({ projectId }: { projectId: string }) {
   const releases = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId), refetchInterval: 10_000 })
   const preview = projectStatus(releases.data?.releases ?? [], []).preview
-  if (!preview) return null
-  return <Decision projectId={projectId} release={preview} preview={releases.data?.addresses.preview} />
+  const unread = unreadOf({ releases })
+  return (
+    <>
+      {unread && <ReadFailed unread={unread} />}
+      {preview && <Decision projectId={projectId} release={preview} preview={releases.data?.addresses.preview} />}
+    </>
+  )
 }
 
 function WaitingCount({ trees, projectId }: { trees: readonly WorkTree[]; projectId: string | undefined }) {
@@ -187,14 +211,15 @@ function WaitingCount({ trees, projectId }: { trees: readonly WorkTree[]; projec
 
 function TreeCount({ treeId }: { treeId: string }) {
   const cards = useTreeCards(treeId)
-  const { data: status } = useQuery({ queryKey: groveKeys.run(treeId), queryFn: () => getTreeRun(treeId) })
+  const statusRead = useQuery({ queryKey: groveKeys.run(treeId), queryFn: () => getTreeRun(treeId) })
+  const status = statusRead.data
   const asks = status?.state === 'running' ? status.asking?.length ?? 0 : 0
-  return <Counted n={cards.count + asks} />
+  return <Counted n={cards.count + asks + cards.unreads.length + (unreadOf({ run: statusRead }) ? 1 : 0)} />
 }
 
 function PreviewCount({ projectId }: { projectId: string }) {
   const releases = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId), refetchInterval: 10_000 })
-  return <Counted n={projectStatus(releases.data?.releases ?? [], []).preview ? 1 : 0} />
+  return <Counted n={projectStatus(releases.data?.releases ?? [], []).preview || unreadOf({ releases }) ? 1 : 0} />
 }
 
 const Counted = ({ n }: { n: number }) => (n > 0 ? <span data-waiting={n} hidden /> : null)
@@ -214,8 +239,11 @@ export default function ProjectStrip({ treeId, projectId, channel }: { treeId?: 
     const own = new Set(branches.filter((branch) => branch.treeId === id).map((branch) => branch.id))
     return leaves.filter((leaf) => own.has(leaf.branchId))
   }
-  const owners = useWorkSource().can('see-owners-records')
-  const releases = canOn(project, 'build')
+  const source = useWorkSource()
+  const owners = source.can('see-owners-records')
+  const works = source.can('run-work')
+  const builds = canOn(project, 'see-builds')
+  const decides = canOn(project, 'promote')
   const ownersTrees = owners ? projectTrees : []
   const openTree = ownersTrees.find((entry) => entry.id === modelsOpen)
 
@@ -223,8 +251,8 @@ export default function ProjectStrip({ treeId, projectId, channel }: { treeId?: 
     <section className="shrink-0 mb-3 rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-3 space-y-2" aria-label="What is going on" data-testid="project-strip">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         {title && <h1 className="text-[15px] font-semibold text-slate-100 break-words mr-1">{title}</h1>}
-        {project && releases && <LiveNow projectId={project.id} />}
-        {ownersTrees.map((entry) => <RunningNow key={entry.id} tree={entry} leaves={leavesOf(entry.id)} named={named} />)}
+        {project && builds && <LiveNow projectId={project.id} />}
+        {projectTrees.map((entry) => <RunningNow key={entry.id} tree={entry} leaves={leavesOf(entry.id)} named={named} works={works} />)}
         {ownersTrees.map((entry) => (
           <RunsOn key={entry.id} tree={entry} named={named} open={modelsOpen === entry.id} onToggle={() => setModelsOpen(modelsOpen === entry.id ? undefined : entry.id)} />
         ))}
@@ -239,8 +267,8 @@ export default function ProjectStrip({ treeId, projectId, channel }: { treeId?: 
         <button type="button" onClick={waiting.toggle} aria-expanded={waiting.open} className="flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider text-amber-300 cursor-pointer">
           {waiting.open ? <ChevronDown size={12} aria-hidden="true" /> : <ChevronRight size={12} aria-hidden="true" />} Waiting on you
         </button>
-        <WaitingCount trees={ownersTrees} projectId={releases ? project?.id : undefined} />
-        {waiting.open && project && releases && <PreviewWaiting projectId={project.id} />}
+        <WaitingCount trees={ownersTrees} projectId={decides ? project?.id : undefined} />
+        {waiting.open && project && decides && <PreviewWaiting projectId={project.id} />}
         {waiting.open && ownersTrees.map((entry) => <TreeWaiting key={entry.id} tree={entry} named={named} />)}
       </div>
     </section>

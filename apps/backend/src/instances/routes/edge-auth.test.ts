@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { generateKey, principalOf, type DeploymentMetadata, type UserMetadata } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
-import { EdgeAuthService } from '../services/EdgeAuthService.js';
+import { ACCOUNT_APP, saveAccountApp } from '../../infrastructure/testing/account-app.js';
+import { EdgeAuthService, type HandOver } from '../services/EdgeAuthService.js';
 import { edgeOwner, edgeClaims, signInOwnerSession } from '../testing/edge-people.js';
 import { edgeAuthRouter } from './edge-auth.js';
 
@@ -39,12 +40,13 @@ const expectAllowedAsOwner = (allowed: { status: number; headers: Record<string,
   expect(allowed.headers['x-koala-edge-token']).toBeUndefined();
 };
 
-const makeRig = async (signedInUser?: { user: UserMetadata; sid: string }) => {
+const makeRig = async (signedInUser?: { user: UserMetadata; sid: string }, opening: { appType?: string; handOver?: HandOver } = {}) => {
   const sessionSecret = generateKey();
   const dataKey = generateKey();
   const db = memoryDatabase();
   await db.accounts.saveUser(owner);
-  await db.infrastructure.saveDeployment(privateApp);
+  await saveAccountApp(db);
+  await db.infrastructure.saveDeployment({ ...privateApp, ...(opening.appType ? { appType: opening.appType } : {}) });
 
   const ownerPrincipal = principalOf(owner, claims);
   if (signedInUser) {
@@ -57,6 +59,7 @@ const makeRig = async (signedInUser?: { user: UserMetadata; sid: string }) => {
     dataKey,
     publicUrl: 'https://koala.example.com',
     claims,
+    handOver: opening.handOver,
     appTokens: { checkAppToken: async (token, deploymentId) => {
       if (token === 'valid-jwt' && deploymentId === privateApp.id) {
         return {
@@ -94,6 +97,15 @@ const firstCookie = (headers: Record<string, unknown>): string => {
 };
 
 describe('edgeAuthRouter', () => {
+  it('refuses an app\'s own request in plain words, never in JSON the app would read as an answer of its own', async () => {
+    const client = await makeRig();
+    const signedOut = await client.post('/api/edge/auth', {}, { headers: jsonRpcHeaders });
+    const noApp = await client.post('/api/edge/auth', {}, { headers: { ...jsonRpcHeaders, 'x-forwarded-host': 'nothing.koala.example.com' } });
+    expect([signedOut.status, signedOut.headers['content-type'], signedOut.text]).toEqual([401, 'text/plain; charset=utf-8', 'Sign in through Koala or pass an OAuth Bearer token.']);
+    expect(signedOut.headers['www-authenticate']).toBe('Bearer');
+    expect([noApp.status, noApp.headers['content-type'], noApp.text]).toEqual([403, 'text/plain; charset=utf-8', 'No exposed app at this host.']);
+  });
+
   it('redirects unauthenticated browser requests, runs handoff, sets cookie, and allows forward_auth', async () => {
     const client = await makeRig({ user: owner, sid: 'sid-1' });
 
@@ -155,6 +167,31 @@ describe('edgeAuthRouter', () => {
       },
     });
     expectAllowedAsOwner(allowed);
+  });
+
+  it('answers an app\'s own address with the page that hands the session over, with its headers and the edge cookie, and with why when it cannot, without one', async () => {
+    const reached = { 'x-forwarded-host': 'erp.koala.example.com', 'x-forwarded-proto': 'https' };
+    const arrived = async (handOver: HandOver) => {
+      const client = await makeRig({ user: owner, sid: 'sid-1' }, { appType: ACCOUNT_APP, handOver });
+      const again = await client.get('/api/edge/again?path=%2Fapp%2F', { headers: reached });
+      expect(again.status).toBe(302);
+      const start = new URL(String(again.headers.location));
+      expect(`${start.origin}${start.pathname}`).toBe('https://koala.example.com/api/edge/start');
+      const started = await client.get(`${start.pathname}${start.search}`);
+      return client.get(`/api/edge/callback${new URL(String(started.headers.location)).search}`, { headers: reached });
+    };
+    const page = await arrived(async () => ({ set: { token: 'a-session' }, clear: [] }));
+    expect(page.status).toBe(200);
+    expect(page.headers['content-type']).toBe('text/html; charset=utf-8');
+    expect(page.headers['content-security-policy']).toMatch(/^default-src 'none'; script-src 'nonce-/);
+    expect(page.headers['cache-control']).toBe('no-store');
+    expect(firstCookie(page.headers)).toMatch(/^__Host-koala_edge=/);
+    expect(page.text).toContain('a-session');
+
+    const refused = await arrived(async () => { throw new Error('its machine is off'); });
+    expect(refused.status).toBe(503);
+    expect(refused.headers['set-cookie']).toBeUndefined();
+    expect(refused.text).toContain('its machine is off');
   });
 
   it('redirects signed-out browsers from /api/edge/start to root OIDC sign-in with next', async () => {

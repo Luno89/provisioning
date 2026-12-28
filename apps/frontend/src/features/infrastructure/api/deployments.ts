@@ -1,5 +1,6 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../../../api/client'
+import { unreadOf } from '../../../shared/lib/unread'
 import { apiPath } from '@koala/engine-core/url-path'
 import type { Deployment } from '../types/deployment'
 import type { ClusterPod } from '../types/cluster'
@@ -48,13 +49,11 @@ export interface AppUiDefaults {
   pinned?: string
 }
 
-/** A catalogue entry — a stored AppSpec (built-in or a user's own), the one source koala and the deploy wizard both read from. */
 export interface CatalogueEntry {
   id: string
   label?: string
   is?: string
   provides?: string[]
-  /** True when this entry deploys via the generic renderApp() path and can skip the wizard's bespoke config steps; false for a construct-backed app (Odoo, WordPress, vLLM, ...) that still needs them. */
   deploysFromSpec?: boolean
   uiDefaults?: AppUiDefaults
 }
@@ -88,8 +87,9 @@ export function useDeploymentPods(id: string | undefined, enabled: boolean) {
   })
   return {
     pods: query.data?.pods ?? [],
-    namespace: query.data?.namespace ?? 'odoo',
+    namespace: query.data?.namespace,
     checkedAt: query.dataUpdatedAt,
+    unread: unreadOf({ pods: query }),
   }
 }
 
@@ -229,7 +229,7 @@ export const setExposurePath = (id: string, path: string): Promise<void> =>
 export type PublicAccess = 'private' | 'public'
 
 export interface AppSsoDescriptor {
-  mode: 'oidc' | 'edge-only' | 'app-own' | 'none'
+  mode: 'oidc' | 'account' | 'edge-only' | 'app-own' | 'none'
   label: string
   description: string
   automatic: boolean

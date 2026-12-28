@@ -5,7 +5,7 @@ import { createEventBus, type EngineEvent, type EventBus } from '@koala/agent-en
 import { createStreamActivities, type StreamServices } from './activities.js';
 import { DEFAULT_STREAM_TASK_QUEUE } from './contracts.js';
 import { sharedPayloadBlobs } from '../../platform/lib/db-interface.js';
-import type { PlatformKeys } from '../../platform/index.js';
+import { collaboratingOn, type PlatformKeys, type Principal } from '../../platform/index.js';
 import { connectTemporalWorker } from '../../platform/lib/temporal-connection.js';
 import type { TemporalPlace } from '@koala/engine-core/temporal-dial';
 import { givenDeletingMarks } from '../../platform/lib/temporal-client.js';
@@ -44,8 +44,17 @@ export const notifyPeopleChanged = (io: SocketLike) => (ownerId: string): void =
   io.to(userRoom(ownerId)).emit(PROJECT_PEOPLE_CHANGED, {});
 };
 
-export const peopleChangedAtRoot = (io: SocketLike, tellInstance: (instanceId: string, event: string) => void) => (change: { instanceId: string; projectId: string; people: readonly string[] }): void => {
-  tellInstance(change.instanceId, PROJECT_PEOPLE_CHANGED);
+export const roomsOf = (principal: Principal, instanceOwnerId: string | undefined): string[] => {
+  const projects = collaboratingOn(principal);
+  return [
+    userRoom(principal.id),
+    ...projects.map(projectRoom),
+    ...(projects.length > 0 && instanceOwnerId ? [collaboratorsRoom(instanceOwnerId)] : []),
+  ];
+};
+
+export const peopleChangedAtRoot = (io: SocketLike, tellInstance: (instanceId: string, event: string, said: { people: readonly string[] }) => void) => (change: { instanceId: string; projectId?: string | undefined; app?: string | undefined; people: readonly string[] }): void => {
+  tellInstance(change.instanceId, PROJECT_PEOPLE_CHANGED, { people: change.people });
   for (const person of change.people) io.to(userRoom(person)).emit(PROJECT_PEOPLE_CHANGED, {});
 };
 

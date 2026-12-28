@@ -1,5 +1,6 @@
 import { apiPath } from '@koala/engine-core/url-path';
 import { rootAnswer } from '../../instances/index.js';
+import type { ProjectShare } from '../../platform/index.js';
 
 export type AtRoot<T> = { ok: true; value: T } | { ok: false; status: number; error: string };
 
@@ -22,10 +23,10 @@ export class ProjectPeopleAtRoot {
     private readonly fetchImpl: typeof fetch = globalThis.fetch,
   ) {}
 
-  private async root<T>(method: 'GET' | 'POST' | 'DELETE', path: string, body?: unknown): Promise<AtRoot<T>> {
+  private async root<T>(method: 'GET' | 'POST' | 'PUT' | 'DELETE', under: '/projects' | '/people' | '/apps', path: string, body?: unknown): Promise<AtRoot<T>> {
     let response: Response;
     try {
-      response = await this.fetchImpl(`${this.place.rootUrl.replace(/\/+$/, '')}/api/instances/projects${path}`, {
+      response = await this.fetchImpl(`${this.place.rootUrl.replace(/\/+$/, '')}/api/instances${under}${path}`, {
         method,
         headers: { 'x-instance-id': this.place.instanceId, authorization: `Bearer ${await this.place.token()}`, ...(body ? { 'content-type': 'application/json' } : {}) },
         ...(body ? { body: JSON.stringify(body) } : {}),
@@ -39,23 +40,51 @@ export class ProjectPeopleAtRoot {
     return { ok: true, value: answer.body as T };
   }
 
+  everyone<T>(): Promise<AtRoot<T>> {
+    return this.root('GET', '/people', '');
+  }
+
+  removeEverywhere<T>(personId: string): Promise<AtRoot<T>> {
+    return this.root('DELETE', '/people', apiPath`/${personId}`);
+  }
+
+  shareApp<T>(app: string, email: unknown, as: unknown): Promise<AtRoot<T>> {
+    return this.root('POST', '/apps', apiPath`/${app}/people`, { email, ...(as === undefined ? {} : { as }) });
+  }
+
+  setAppRole<T>(app: string, personId: string, as: unknown): Promise<AtRoot<T>> {
+    return this.root('PUT', '/apps', apiPath`/${app}/people/${personId}`, { as });
+  }
+
+  removeFromApp<T>(app: string, personId: string): Promise<AtRoot<T>> {
+    return this.root('DELETE', '/apps', apiPath`/${app}/people/${personId}`);
+  }
+
+  withdrawAppInvite<T>(app: string, inviteId: string): Promise<AtRoot<T>> {
+    return this.root('DELETE', '/apps', apiPath`/${app}/invites/${inviteId}`);
+  }
+
   list<T>(projectId: string): Promise<AtRoot<T>> {
-    return this.root('GET', apiPath`/${projectId}/people`);
+    return this.root('GET', '/projects', apiPath`/${projectId}/people`);
   }
 
   invite<T>(projectId: string, projectName: string, email: unknown): Promise<AtRoot<T>> {
-    return this.root('POST', apiPath`/${projectId}/people`, { email, projectName });
+    return this.root('POST', '/projects', apiPath`/${projectId}/people`, { email, projectName });
   }
 
   withdraw<T>(projectId: string, inviteId: string): Promise<AtRoot<T>> {
-    return this.root('DELETE', apiPath`/${projectId}/invites/${inviteId}`);
+    return this.root('DELETE', '/projects', apiPath`/${projectId}/invites/${inviteId}`);
+  }
+
+  setShare<T>(projectId: string, personId: string, change: ProjectShare & { narrowed: boolean }): Promise<AtRoot<T>> {
+    return this.root('PUT', '/projects', apiPath`/${projectId}/people/${personId}`, change);
   }
 
   remove<T>(projectId: string, personId: string): Promise<AtRoot<T>> {
-    return this.root('DELETE', apiPath`/${projectId}/people/${personId}`);
+    return this.root('DELETE', '/projects', apiPath`/${projectId}/people/${personId}`);
   }
 
   deleted<T>(projectId: string): Promise<AtRoot<T>> {
-    return this.root('POST', apiPath`/${projectId}/deleted`, {});
+    return this.root('POST', '/projects', apiPath`/${projectId}/deleted`, {});
   }
 }

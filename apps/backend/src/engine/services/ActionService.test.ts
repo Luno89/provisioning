@@ -39,7 +39,7 @@ beforeEach(async () => {
   db = memoryDatabase();
   deployer = mock<ActionDeployer>();
   settled = [];
-  await db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: OWNER, appType: 'gitapp', deployEnv: 'A=1', createdAt: 'x' });
+  await db.projects.saveProject({ id: 'p1', name: 'billing', ownerId: OWNER, appType: 'gitapp', deployEnv: 'A=1', roles: [], createdAt: 'x' });
 });
 
 describe('cards the person decides on', () => {
@@ -91,6 +91,13 @@ describe('cards the person decides on', () => {
       vllmToolCallingEnabled: true,
       vllmToolCallParser: 'qwen3_coder',
     }, OWNER);
+  });
+
+  it('deploys Immich with the GPU its card named', async () => {
+    deployer.deployApp.mockResolvedValue({ id: 'wf-3' });
+    await db.engine.saveActionProposal(proposal({ params: { appType: 'immich', name: 'photos', clusterId: 'k', strategy: 'native', immichGpu: 'amd' } }));
+    await service().apply(OWNER, 'a1');
+    expect(deployer.deployApp).toHaveBeenCalledWith({ appType: 'immich', name: 'photos', clusterId: 'k', strategy: 'native', immichGpu: 'amd' }, OWNER);
   });
 
   it('carries out a card applied twice at once only once, refusing the second', async () => {

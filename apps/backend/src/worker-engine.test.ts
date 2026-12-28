@@ -85,6 +85,25 @@ describe('building the engine worker\'s activities', () => {
   });
 });
 
+describe('a tree\'s run that never started, as the engine worker ends it', () => {
+  it('leaves the run nothing it may do, and every other run its own', async () => {
+    const settings = onAnInstance();
+    const states = dependencyStatesFor(settings);
+    made.push(states);
+    const db = memoryDatabase();
+    const grants = grantsOver(db.engine);
+    const never = await grants.issue({ ownerId: 'owner-1', runId: 'grove-run-t1~a', principal: asPerson('owner-1'), startedBy: 'person' });
+    const other = await grants.issue({ ownerId: 'owner-1', runId: 'grove-run-t2~a', principal: asPerson('owner-1'), startedBy: 'person' });
+
+    const activities = await buildActivities(settings, states, db) as unknown as { GroveRunNeverStartedActivity(args: { runId: string }): Promise<void> };
+    await new MockActivityEnvironment().run(activities.GroveRunNeverStartedActivity, { runId: 'grove-run-t1~a' });
+
+    const now = grantsOver(db.engine);
+    expect(await now.check(never.id, 'read_file', undefined)).toEqual({ problem: 'This run has ended, so it may not use read_file.' });
+    expect(await now.check(other.id, 'read_file', undefined)).toEqual({ principal: asPerson('owner-1') });
+  });
+});
+
 describe('taking a deleted project\'s apps down, as the engine worker plans it', () => {
   it('hands over the machine each app runs on, so the destroy starts that machine\'s cluster', async () => {
     const settings = onAnInstance();

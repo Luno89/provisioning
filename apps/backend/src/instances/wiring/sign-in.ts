@@ -1,6 +1,11 @@
 import crypto from 'crypto';
-import type { AccessRevocations, Database, DependencyReporter, InstanceClient, LocalAgentDeviceMetadata, Off, PlatformKeys, RoleConfig, SecretKey } from '../../platform/index.js';
+import type { AccessRevocations, BrowserSessions, Database, DependencyReporter, InstanceClient, LocalAgentDeviceMetadata, Off, PlatformKeys, RoleConfig, SecretKey } from '../../platform/index.js';
 import { ODOO_PROJECT_APP } from '../../releases/index.js';
+import { namespaceOf, tellDeploymentChanged, type AppApi } from '../../infrastructure/index.js';
+import { APP_APIS, type AppHttp } from '../services/app-apis.js';
+import { AppAccountKeeper } from '../services/AppAccountKeeper.js';
+import type { AppExec, AppRunners } from '../services/AppAccounts.js';
+import type { HandOver } from '../services/EdgeAuthService.js';
 import { AppOAuthClients } from '../services/AppOAuthClients.js';
 import { AppSignIn } from '../services/AppSignIn.js';
 import { EdgeRevocations } from '../services/EdgeRevocations.js';
@@ -120,9 +125,34 @@ export function workerAppSignIn(deps: { role: RoleConfig; root: Pick<RootClient,
   return instanceAppSignIn({ rootUrl: instance.rootUrl, instanceId: instance.id, token: rootTokenOf(deps.root), db: deps.db, dataKey: deps.dataKey, dependency: deps.dependency }).signIn;
 }
 
-export function instanceAppSignIn(deps: { rootUrl: string; instanceId: string; token: () => Promise<string>; db: Database; dataKey: SecretKey; dependency: DependencyReporter }): { clients: AppOAuthClients; signIn: AppSignIn } {
+export function instanceAppSignIn(deps: { rootUrl: string; instanceId: string; token: () => Promise<string>; db: Database; dataKey: SecretKey; dependency: DependencyReporter; io?: Parameters<typeof tellDeploymentChanged>[0] }): { clients: AppOAuthClients; signIn: AppSignIn } {
   const clients = new AppOAuthClients({ rootUrl: deps.rootUrl, instanceId: deps.instanceId, token: deps.token, dependency: deps.dependency }, new EdgeRevocations(deps.db));
-  return { clients, signIn: new AppSignIn({ db: deps.db, clients, rootUrl: deps.rootUrl, dataKey: deps.dataKey }) };
+  return { clients, signIn: new AppSignIn({ db: deps.db, clients, rootUrl: deps.rootUrl, dataKey: deps.dataKey, apis: APP_APIS, told: (ownerId) => tellDeploymentChanged(deps.io, ownerId) }) };
+}
+
+export const appReach = (deps: { exec: AppExec; apiAt: (clusterId: string, namespace: string, api: AppApi) => Promise<AppHttp> }): AppRunners =>
+  ({ exec: deps.exec, at: (dep, api) => deps.apiAt(dep.clusterId, namespaceOf(dep), api) });
+
+export const handsOver = (signIn: Pick<AppSignIn, 'handOver'> | undefined, reach: AppRunners): HandOver | undefined =>
+  (signIn ? (deploymentId, person) => signIn.handOver(deploymentId, person, reach) : undefined);
+
+export async function appAccountsKept(deps: {
+  signIn: AppSignIn;
+  db: Pick<Database, 'instances'>;
+  revocations: Pick<AccessRevocations, 'listen'>;
+  sessions: Pick<BrowserSessions, 'onAdmitted'>;
+  reach: AppRunners;
+}): Promise<AppAccountKeeper> {
+  const keeper = new AppAccountKeeper({
+    signIn: deps.signIn,
+    reach: deps.reach,
+    watch: (on) => deps.db.instances.watchAppAccounts(on),
+    problem: (what) => { console.warn(`[app-accounts] ${what}`); },
+  });
+  deps.revocations.listen(keeper.revoked);
+  deps.sessions.onAdmitted(keeper.admitted);
+  await keeper.start();
+  return keeper;
 }
 
 export interface SignInFollows {
@@ -146,9 +176,14 @@ export class SignInFollowing {
     if (!dep) return;
     if (dep.appType === ODOO_PROJECT_APP) {
       if (!dep.gitappProjectId || !dep.ownerId) throw new Error(`${dep.name} is a project's app with no project or owner recorded, so sign-in cannot follow its address`);
-      if (!follows.signIn) throw new Error('this Koala holds no client of root, so it cannot sign anyone in to an app');
-      const outcome = await follows.releases.signInAgain(dep.ownerId, dep.gitappProjectId);
-      if ('waiting' in outcome) await follows.signIn.recordApplied(dep.id, { status: 'waiting', why: outcome.waiting });
+      const { signIn } = follows;
+      if (!signIn) throw new Error('this Koala holds no client of root, so it cannot sign anyone in to an app');
+      await signIn.recordApplied(dep.id, { status: 'running' });
+      const outcome = await follows.releases.signInAgain(dep.ownerId, dep.gitappProjectId).catch(async (err: unknown) => {
+        await signIn.recordApplied(dep.id, { status: 'failed', error: (err as Error).message });
+        throw err;
+      });
+      if ('waiting' in outcome) await signIn.recordApplied(dep.id, { status: 'waiting', why: outcome.waiting });
       return;
     }
     await follows.configs.syncConfig(deploymentId);

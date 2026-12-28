@@ -14,11 +14,6 @@ export function imageForLanguage(rows: readonly WorkspaceImageSpec[], language?:
   return (asked ?? fallback)?.image ?? '';
 }
 
-/**
- * The image asked for, unless the work needs something it does not have — then the first image that
- * does. A leaf that asks for `base` and needs git gets an image with git rather than failing in the
- * sandbox on the first checkout.
- */
 export function capableImage(
   rows: readonly WorkspaceImageSpec[],
   language: string | undefined,

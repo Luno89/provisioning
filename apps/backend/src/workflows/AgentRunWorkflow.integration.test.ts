@@ -1386,7 +1386,6 @@ describe('when the model call fails', () => {
   });
 });
 
-
 const EXTERNAL: Procedure = {
   schema: PROCEDURE_SCHEMA,
   id: 'external',
@@ -1748,7 +1747,7 @@ describe('an external agent working on someone\'s machine', () => {
             git(bare, 'bundle', 'create', '-q', bundle, `refs/heads/${branch}`);
             return true;
           },
-          deleteBranch: async ({ branch }) => { try { git(bare, 'branch', '-D', '-q', branch); } catch { /* already gone */ } },
+          deleteBranch: async ({ branch }) => { git(bare, 'update-ref', '-d', `refs/heads/${branch}`); },
         },
       });
       const real = createEngineActivities({

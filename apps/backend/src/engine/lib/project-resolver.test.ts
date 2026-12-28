@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
+import { COLLABORATOR_ROLE } from '../../platform/index.js';
 import { projectResolver } from './project-resolver.js';
 
 const resolver = projectResolver({
-  projects: async () => [{ id: 'p1', ownerId: 'o', name: 'Shop', giteaRepo: 'shop-repo' }, { id: 'p2', ownerId: 'o', name: 'Secret Plans' }, { id: 'p3', ownerId: 'someone-else', name: 'Theirs' }],
+  projects: async () => [{ id: 'p1', ownerId: 'o', name: 'Shop', giteaRepo: 'shop-repo', roles: [COLLABORATOR_ROLE] }, { id: 'p2', ownerId: 'o', name: 'Secret Plans', roles: [] }, { id: 'p3', ownerId: 'someone-else', name: 'Theirs', roles: [] }],
   trees: async () => [{ id: 't1', ownerId: 'o', projectIds: ['p1'] }, { id: 't2', ownerId: 'o', projectIds: ['p2'] }],
   branches: async () => [{ id: 'b1', ownerId: 'o', treeId: 't1' }, { id: 'b2', ownerId: 'o', treeId: 't2' }],
   leaves: async () => [{ id: 'l1', ownerId: 'o', branchId: 'b1' }, { id: 'l2', ownerId: 'o', branchId: 'b2' }],
@@ -10,17 +11,20 @@ const resolver = projectResolver({
   conversation: async (_owner, id) => (id === 'c1' ? { projectId: 'p1' } : id === 'c2' ? { treeId: 't2' } : undefined),
 });
 
+const shop = { project: { kind: 'project', id: 'p1', ownerId: 'o', roles: [COLLABORATOR_ROLE] } };
+const plans = { project: { kind: 'project', id: 'p2', ownerId: 'o', roles: [] } };
+
 describe('which project a call reaches', () => {
-  it('follows an argument naming the project, a tree, a feature, a story, stories or a task to its project', async () => {
-    expect(await resolver.project('o', { project: 'shop' }, {})).toEqual({ project: { id: 'p1', ownerId: 'o' } });
-    expect(await resolver.project('o', { project: 'SHOP-REPO' }, {})).toEqual({ project: { id: 'p1', ownerId: 'o' } });
-    expect(await resolver.project('o', { projectId: 'p2' }, {})).toEqual({ project: { id: 'p2', ownerId: 'o' } });
-    expect(await resolver.project('o', { treeId: 't1' }, {})).toEqual({ project: { id: 'p1', ownerId: 'o' } });
-    expect(await resolver.project('o', { branchId: 'b2' }, {})).toEqual({ project: { id: 'p2', ownerId: 'o' } });
-    expect(await resolver.project('o', { leafId: 'l1' }, {})).toEqual({ project: { id: 'p1', ownerId: 'o' } });
-    expect(await resolver.project('o', { leafIds: ['l1'] }, {})).toEqual({ project: { id: 'p1', ownerId: 'o' } });
-    expect(await resolver.project('o', { taskId: 'k3' }, {})).toEqual({ project: { id: 'p1', ownerId: 'o' } });
-    expect(await resolver.project('o', { taskId: 'k2' }, {})).toEqual({ project: { id: 'p2', ownerId: 'o' } });
+  it('follows an argument naming the project, a tree, a feature, a story, stories or a task to its project, with the project\'s own roles', async () => {
+    expect(await resolver.project('o', { project: 'shop' }, {})).toEqual(shop);
+    expect(await resolver.project('o', { project: 'SHOP-REPO' }, {})).toEqual(shop);
+    expect(await resolver.project('o', { projectId: 'p2' }, {})).toEqual(plans);
+    expect(await resolver.project('o', { treeId: 't1' }, {})).toEqual(shop);
+    expect(await resolver.project('o', { branchId: 'b2' }, {})).toEqual(plans);
+    expect(await resolver.project('o', { leafId: 'l1' }, {})).toEqual(shop);
+    expect(await resolver.project('o', { leafIds: ['l1'] }, {})).toEqual(shop);
+    expect(await resolver.project('o', { taskId: 'k3' }, {})).toEqual(shop);
+    expect(await resolver.project('o', { taskId: 'k2' }, {})).toEqual(plans);
   });
 
   it('says which argument named something that is not the owner\'s, and stories of two projects at once', async () => {
@@ -38,10 +42,10 @@ describe('which project a call reaches', () => {
   });
 
   it('falls back to the run\'s project, its tree, then its conversation, and otherwise names none', async () => {
-    expect(await resolver.project('o', {}, { projectId: 'p1' })).toEqual({ project: { id: 'p1', ownerId: 'o' } });
-    expect(await resolver.project('o', {}, { treeId: 't2' })).toEqual({ project: { id: 'p2', ownerId: 'o' } });
-    expect(await resolver.project('o', {}, { conversationId: 'c1' })).toEqual({ project: { id: 'p1', ownerId: 'o' } });
-    expect(await resolver.project('o', {}, { conversationId: 'c2' })).toEqual({ project: { id: 'p2', ownerId: 'o' } });
+    expect(await resolver.project('o', {}, { projectId: 'p1' })).toEqual(shop);
+    expect(await resolver.project('o', {}, { treeId: 't2' })).toEqual(plans);
+    expect(await resolver.project('o', {}, { conversationId: 'c1' })).toEqual(shop);
+    expect(await resolver.project('o', {}, { conversationId: 'c2' })).toEqual(plans);
     expect(await resolver.project('o', {}, { conversationId: 'c9' })).toEqual({});
     expect(await resolver.project('o', {}, {})).toEqual({});
   });

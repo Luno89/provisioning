@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { specsToSeed, BUILT_IN_SPECS, MINIO_SPEC, APP_CATALOGUE_META, type StoredAppSpec, type AppSpec } from './app-spec.js';
+import { specsToSeed, BUILT_IN_SPECS, JELLYFIN_SPEC, APP_CATALOGUE_META, type StoredAppSpec, type AppSpec } from './app-spec.js';
 import { builtInSignInOf } from './sign-in-spec.js';
 import { validateSpec } from './app-spec-validate.js';
 
@@ -21,20 +21,20 @@ describe('what gets written', () => {
   });
 
   it('ships a changed default', () => {
-    const old = stored('minio', { ...MINIO_SPEC, image: 'minio/minio:old' });
-    expect(specsToSeed([old], [MINIO_SPEC]).map((s) => s.id)).toEqual(['minio']);
+    const old = stored('jellyfin', { ...JELLYFIN_SPEC, image: 'jellyfin/jellyfin:old' });
+    expect(specsToSeed([old], [JELLYFIN_SPEC]).map((s) => s.id)).toEqual(['jellyfin']);
   });
 });
 
 describe('what it must never overwrite', () => {
   it('leaves a built-in someone has EDITED alone', () => {
-    const edited = stored('minio', { ...MINIO_SPEC, image: 'mine:1' }, { editedAt: 'yesterday' });
-    expect(specsToSeed([edited], [MINIO_SPEC])).toEqual([]);
+    const edited = stored('jellyfin', { ...JELLYFIN_SPEC, image: 'mine:1' }, { editedAt: 'yesterday' });
+    expect(specsToSeed([edited], [JELLYFIN_SPEC])).toEqual([]);
   });
 
   it('never touches a spec that is not built in', () => {
-    const mine = stored('mongo', { ...MINIO_SPEC, id: 'mongo' }, { builtIn: false, ownerId: 'u1' });
-    expect(specsToSeed([mine], [MINIO_SPEC]).map((s) => s.id)).toEqual(['minio']);
+    const mine = stored('mongo', { ...JELLYFIN_SPEC, id: 'mongo' }, { builtIn: false, ownerId: 'u1' });
+    expect(specsToSeed([mine], [JELLYFIN_SPEC]).map((s) => s.id)).toEqual(['jellyfin']);
   });
 });
 
@@ -52,7 +52,7 @@ describe('the seeds themselves', () => {
 
   it('only contains specs verified against their construct', () => {
     expect(BUILT_IN_SPECS.map((s) => s.id)).toEqual([
-      'minio', 'jellyfin', 'plex', 'navidrome', 'kavita', 'immich',
+      'jellyfin', 'plex', 'navidrome', 'kavita',
       'homeassistant', 'papra', 'audiobookshelf', 'mariadb', 'postgres',
       'searxng', 'verdaccio', 'crawl4ai',
     ]);
