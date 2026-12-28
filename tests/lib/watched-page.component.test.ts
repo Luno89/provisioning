@@ -110,8 +110,9 @@ const PROMPT = '<div role="dialog" aria-label="Give Koala a model" style="positi
 function people(): Server {
   return createServer((request, response) => {
     response.setHeader('content-type', 'text/html');
-    const prompt = request.url === '/prompted' ? PROMPT : '';
-    response.end(`<html><body><form onsubmit="event.preventDefault(); document.body.insertAdjacentHTML('beforeend', '<p>invited</p>')"><label>Email address to invite <input></label><button type="submit">Invite</button></form>${prompt}</body></html>`);
+    const prompt = request.url === '/' ? '' : PROMPT;
+    const above = request.url === '/scrolled' ? '<div style="height:3000px"></div><script>addEventListener("load", () => scrollTo(0, document.body.scrollHeight))</script>' : '';
+    response.end(`<html><body><form onsubmit="event.preventDefault(); document.body.insertAdjacentHTML('beforeend', '<p>invited</p>')"><label>Email address to invite <input></label><button type="submit">Invite</button></form>${above}${prompt}</body></html>`);
   });
 }
 
@@ -159,6 +160,20 @@ describe('pressing what a browser shows', () => {
         .rejects.toThrow('Invite: a dialog covers the page: Give Koala a model');
       expect(said.some((line) => line.startsWith('    still waiting for Invite (covered by dialog "Give Koala a model";')), said.join('\n')).toBe(true);
       expect(await watching.page.getByText('invited', { exact: true }).count()).toBe(0);
+    } finally {
+      await closed(server, browser);
+    }
+  });
+
+  it('says what covers a button the page has scrolled past, instead of pressing at it without a word', async () => {
+    const { watching, server, browser } = await opened('/scrolled');
+    try {
+      watching.page.context().setDefaultTimeout(2000);
+      const invite = watching.page.getByRole('button', { name: 'Invite' });
+      await until('the button scrolled past', async () => ((await invite.boundingBox())!.y < 0 ? true : waiting('it is still in view')));
+      let asked = 0;
+      await expect(pressed(watching, 'Invite', invite, async () => { asked += 1; return asked > 1 ? 'a dialog covers the page' : undefined; })).rejects.toThrow('Invite: a dialog covers the page');
+      expect(said.some((line) => line.startsWith('    still waiting for Invite (covered by dialog "Give Koala a model";')), said.join('\n')).toBe(true);
     } finally {
       await closed(server, browser);
     }

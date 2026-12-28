@@ -7,6 +7,7 @@ import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, pressed, reached, refusedBy, returning, seen, sessionOver, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
+import { firstModelPutOff } from './lib/first-model.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
 const NAME = `share-${Date.now().toString(36)}`;
@@ -231,6 +232,7 @@ async function main(): Promise<void> {
       await page.getByLabel('Password').fill(password);
       await pressed(pages().owners, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), settled(pages().owners));
       await reached(pages().owners, 'the owner\'s Koala', (url) => url.origin === KOALA, settled(pages().owners));
+      console.log(`  ${await firstModelPutOff(pages().owners, json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId, settled(pages().owners))}`);
       await page.goto(`${devKoalaPage}/#/settings`);
       await seen(pages().owners, `the invite to ${EMAIL} on ${NAME} waiting in People`, page.getByText(`invited to ${NAME} as user`), settled(pages().owners));
       nothingWentWrong(pages().owners, 'sharing the app');

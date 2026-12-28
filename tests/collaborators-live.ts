@@ -14,6 +14,7 @@ import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
+import { firstModelPutOff } from './lib/first-model.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
 const NAME = `collaborators-check-${Date.now().toString(36)}`;
@@ -46,8 +47,6 @@ const FOR_GOOD: readonly (readonly [string, string])[] = [
   ['Koala could not sign you in', 'the Koala refused the sign-in'],
 ];
 
-const FIRST_MODEL = 'Give Koala a model';
-
 const settledBeneath = (watching: Watched): Ended => async () => {
   const down = (await koalaDown()) ?? (await rootDown());
   if (down) return down;
@@ -63,15 +62,6 @@ const settled = (watching: Watched): Ended => async () => {
   if (beneath) return beneath;
   const dialog = watching.page.getByRole('dialog').first();
   return (await dialog.isVisible()) ? `a dialog the suite does not expect covers the page: ${(await dialog.getAttribute('aria-label')) ?? (await dialog.innerText()).slice(0, 160)}` : undefined;
-};
-
-const putOffFirstModel = async (watching: Watched, asOwner: Side): Promise<string> => {
-  const { defaultModelId } = json<{ defaultModelId: string | null }>(await asOwner('/api/models/default'));
-  if (defaultModelId) return `the owner's default model is ${defaultModelId}, so nothing asks them for one`;
-  const prompt = watching.page.getByRole('dialog', { name: FIRST_MODEL });
-  await pressed(watching, 'Later on the prompt to give Koala a model', prompt.getByRole('button', { name: 'Later' }), settledBeneath(watching));
-  await until('the prompt to give Koala a model gone', async () => ((await prompt.count()) === 0 ? true : waiting('the prompt is still open')), settledBeneath(watching));
-  return 'the owner has no default model, was asked for one and put it off with Later, as a person does';
 };
 
 const either = (...ends: Ended[]): Ended => async () => {
@@ -120,7 +110,7 @@ async function main(): Promise<void> {
       await page.getByLabel('Password').fill(password);
       await pressed(pages().owners, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), settled(pages().owners));
       await reached(pages().owners, 'the owner\'s Koala', (url) => url.origin === KOALA, settledBeneath(pages().owners));
-      const prompted = await putOffFirstModel(pages().owners, asOwner);
+      const prompted = await firstModelPutOff(pages().owners, json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId, settledBeneath(pages().owners));
       nothingWentWrong(pages().owners, 'signing the owner in');
       console.log(`  ${prompted}`);
     });
