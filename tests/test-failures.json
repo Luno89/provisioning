@@ -887,6 +887,10 @@
   {
    "at": "2026-12-18T03:05:41.775Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-18T02-24-13-234Z"
+  },
+  {
+   "at": "2026-12-28T18:01:33.949Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-28T17-45-40-397Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -1855,6 +1859,12 @@
   {
    "at": "2026-12-28T04:15:00.570Z",
    "why": "the owner removes them from the app in People; their next request at the app is refused, and root lists nothing for them: locator.click: Target page, context or browser has been closed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T04-06-33-411Z/run.log"
+  }
+ ],
+ "tests/release-live.ts#root-on-previous": [
+  {
+   "at": "2026-12-28T18:01:33.952Z",
+   "why": "root's registry is given the v2026.12.18 image, and release-watch.sh, as npm run release runs it over SSH, moves root onto v2026.12.18 with the real update.sh: Error: exited 1 running: sudo bash /opt/nowrinkles/scripts/root-node/release-watch.sh v2026.12.18; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-28T17-45-40-397Z/run.log"
   }
  ]
 }
