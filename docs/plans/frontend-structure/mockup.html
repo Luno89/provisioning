@@ -198,6 +198,19 @@ main{flex:1;min-width:0;overflow-y:auto}
 .shot .bd{flex:1;padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start}
 .shot .bd i{display:block;height:9px;border-radius:3px;background:#cfd4cc}
 .shot .bd i.cta{height:16px;grid-column:1/2}
+.view{flex:1;min-height:0;overflow:auto;background:#0f110f;padding:18px;display:flex;justify-content:center;align-items:flex-start}
+.pagem{width:100%;max-width:760px;background:#f4f5f2;color:#1d241a;border-radius:8px;overflow:hidden;font-size:14px}
+.pagem.narrow{max-width:340px}
+.pagem .ptop{display:flex;gap:18px;align-items:center;padding:12px 18px;background:#fff;border-bottom:1px solid #d5d9d2}
+.pagem .ptop b{color:#2f4a0f}
+.pagem .pw{padding:18px}
+.pagem h2{margin:0 0 12px;font-size:20px}
+.pagem .ord{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #d5d9d2;border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.pagem .ord small{display:block;color:#5b6657;margin-top:3px}
+.pagem .go{background:#1f3309;color:#fff;border-radius:7px;padding:7px 12px;font-size:13px}
+.pagem .sel{outline:2px solid #3b97e3;outline-offset:2px}
+.pagem .tb{position:absolute;right:-2px;top:-26px;background:#3b97e3;color:#fff;border-radius:4px 4px 0 0;display:flex;gap:9px;padding:2px 8px;font-size:12px}
+.pagem .drop{height:3px;background:#3b97e3;border-radius:2px;margin:-4px 0 6px}
 .design .ft{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;font-size:12.5px;color:var(--soft)}
 
 /* phone width: the sidebar becomes a bottom bar; everything stacks */
@@ -241,9 +254,9 @@ main{flex:1;min-width:0;overflow-y:auto}
 <div class="stage" id="stage"><div class="app" id="app"></div></div>
 <script>
 'use strict';
-const S = { who: 'owner', width: 'desktop', state: 'lived', page: 'home', tab: {}, more: false, room: 'general', plan: 'Board' };
+const S = { who: 'owner', width: 'desktop', state: 'lived', page: 'home', tab: {}, more: false, room: 'general', plan: 'Board', design: '' };
 const q = new URLSearchParams(location.search);
-for (const k of ['who', 'width', 'state', 'page', 'rig', 'room', 'plan']) if (q.get(k)) S[k] = q.get(k);
+for (const k of ['who', 'width', 'state', 'page', 'rig', 'room', 'plan', 'design']) if (q.get(k)) S[k] = q.get(k);
 if (q.get('tab')) S.tab[S.page] = q.get('tab');
 
 const koala = (size, happy) => `<svg width="${size}" height="${size}" viewBox="0 0 100 100" role="img" aria-label="Koala">
@@ -441,7 +454,7 @@ const roomTalk = (room, owner) => {
     line: `${epic('b')} <span class="pill warn">Design to choose</span> <span class="pts">2 points</span>`,
     acts: '',
     log: `${said('Dana', '09:20', '<span class="at">@koala</span> show us what the portal could look like in the shop’s colours before you build it.')}
-      ${said('Koala', '09:24', 'Two mockups, made from the logo Sam added. Both are click-through: the sign-in page, the order list and one order. Nothing is built yet.', `<div class="design"><div class="opts"><div class="opt"><b>A · Green header</b><div class="shot"><div class="bar2" style="background:#3f6212"></div><div class="bd"><i></i><i></i><i style="width:70%"></i><i style="width:50%"></i><i class="cta" style="background:#3f6212"></i></div></div></div><div class="opt"><b>B · White header, green buttons</b><div class="shot"><div class="bar2" style="background:#ffffff;border-bottom:1px solid #d5d9d2"></div><div class="bd"><i></i><i></i><i style="width:70%"></i><i style="width:50%"></i><i class="cta" style="background:#2f4a0f"></i></div></div></div></div><div class="ft"><button class="btn small">Open A</button><button class="btn small">Open B</button><button class="btn small">Phone width</button><span style="margin-left:auto">mockup 2 of 2 · sample content</span></div></div>${rx(['🅰️', 1, false], ['🅱️', 2, true])}`, 'agent')}
+      ${said('Koala', '09:24', 'Two mockups, made from the logo Sam added. Both are click-through: the sign-in page, the order list and one order. Nothing is built yet.', `<div class="design"><div class="opts"><div class="opt"><b>A · Green header</b><div class="shot"><div class="bar2" style="background:#3f6212"></div><div class="bd"><i></i><i></i><i style="width:70%"></i><i style="width:50%"></i><i class="cta" style="background:#3f6212"></i></div></div></div><div class="opt"><b>B · White header, green buttons</b><div class="shot"><div class="bar2" style="background:#ffffff;border-bottom:1px solid #d5d9d2"></div><div class="bd"><i></i><i></i><i style="width:70%"></i><i style="width:50%"></i><i class="cta" style="background:#2f4a0f"></i></div></div></div></div><div class="ft"><button class="btn small" data-set="design" data-val="view">Open A</button><button class="btn small" data-set="design" data-val="view">Open B</button><button class="btn small" data-set="design" data-val="phone">Phone width</button><span style="margin-left:auto">mockup 2 of 2 · sample content</span></div></div>${rx(['🅰️', 1, false], ['🅱️', 2, true])}`, 'agent')}
       ${said('Sam', '09:31', 'B, but the buttons a bit darker? Our customers are mostly on phones.', rx(['👍', 1, true]))}
       ${said('Koala', '09:33', 'Darker buttons on B, checked at phone width. If this is the one, approving it makes it the design for this story and I build to it.', `<div class="propose"><div class="t">Build “Customer portal colours” to mockup B, darker buttons</div><div class="d">The mockup is kept with the story, and the finished page is checked against it</div><div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn small primary">Approve this design</button><button class="btn small">Ask for a change</button></div></div>`, 'agent')}`,
     typing: '',
@@ -458,10 +471,40 @@ const roomTalk = (room, owner) => {
   };
 };
 
+
+const designView = (owner) => {
+  const edit = S.design === 'edit';
+  const ord = (n, line, cta, sel = false) => `<div class="ord${sel ? ' sel' : ''}">${sel ? '<span class="tb" aria-label="Move, copy or delete this block"><span title="Move">✥</span><span title="Copy">⧉</span><span title="Delete">🗑</span></span>' : ''}<div><b>Order ${n}</b><small>${line}</small></div><span class="go">${cta}</span></div>`;
+  const seg = (val, label) => `<button aria-pressed="${S.design === val || (val === 'view' && S.design === 'edit')}" data-set="design" data-val="${val}">${label}</button>`;
+  return `<section class="talk">
+    <div class="rhead"><span class="t">Customer portal · option B, darker buttons</span><span class="d">page 2 of 3: the order list · ${edit ? 'your changes are not saved yet' : 'made by Koala today 09:33'}</span>
+      <span style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${edit ? '' : `<span class="seg2">${seg('view', 'Desktop')}${seg('phone', 'Phone')}</span>`}
+      ${edit ? `<button class="btn small" data-set="design" data-val="view">Discard</button><button class="btn small primary" data-set="design" data-val="">Save as a new version</button>` : `<button class="btn small" data-set="design" data-val="edit">Edit</button><button class="btn small" data-set="design" data-val="">Back to the talk</button>`}</span></div>
+    <div class="view"><div class="pagem${S.design === 'phone' ? ' narrow' : ''}">
+      <div class="ptop"><b>Shop</b><span>Orders</span><span>Invoices</span><span>Account</span></div>
+      <div class="pw"><h2>Your orders</h2>
+        ${edit ? '<div class="drop"></div>' : ''}${ord(1042, '3 items · delivered 12 Dec', 'View invoice')}${ord(1038, '1 item · on its way', 'Track delivery', edit)}${ord(1031, '5 items · delivered 2 Dec', 'View invoice')}
+      </div></div></div>
+    <div class="foot"><div class="d" style="padding-top:8px">${edit ? 'Drag a block to move it, double-click text to change it. Saving keeps Koala’s version too, and tells the room what you changed.' : 'Sample content in a locked frame: this page cannot sign in, send anything or reach your Koala.'}</div></div>
+  </section>${edit ? `<aside class="here" aria-label="The selected block">
+      <h3>Selected: an order</h3>
+      <div class="rows" style="padding:0 2px">
+        <div class="row"><div class="grow"><div class="t">Text</div><div class="d">Double-click it on the page</div></div></div>
+        <div class="row"><div class="grow"><div class="t">Button colour</div><div class="d">Changes every button of this kind</div></div><span style="width:22px;height:22px;border-radius:5px;background:#1f3309;border:1px solid var(--bark-600)"></span></div>
+        <div class="row"><div class="grow"><div class="t">Space around it</div><div class="d">12 px</div></div><button class="btn small">Change</button></div>
+        <div class="row"><div class="grow"><div class="t">Show on phones</div><div class="d">Yes, stacked</div></div><button class="btn small">Change</button></div>
+      </div>
+      <h3>Or just say it</h3>
+      <div style="padding:0 2px" class="d">“Koala, put the newest order first and make the buttons full width on phones.” Koala edits the same page.</div>
+      <p class="note">The editing here would be GrapesJS (open source, BSD 3-clause), cut down to moving, text, colour and spacing. Tried on a page like this one: a block dragged to a new place, text changed and a colour changed, and the page came back as clean HTML.</p>
+    </aside>` : ''}`;
+};
+
 const projectTalk = (owner) => {
   const room = roomTalk(S.room, owner);
   const rooms = ROOM_GROUPS.map(([group, done, list]) => `<h3>${group}${done ? `<span>${done}</span>` : ''}</h3>${list.map(([id, label, tone, unread]) => `<button aria-current="${S.room === id}" data-set="room" data-val="${id}">${tone === 'none' ? '' : `<span class="dot ${tone}"></span>`}<span class="nm">${label}</span>${unread && S.room !== id ? `<span class="unread" aria-label="${unread} unread">${unread}</span>` : ''}</button>`).join('')}`).join('');
   const person = (who, line, on = true, me = false) => `<div class="p"><span class="pres">${face(who, 28)}<i class="${on ? '' : 'off'}"></i></span><div class="grow"><div class="t">${who}${me ? ' (you)' : ''}</div><div class="d">${line}</div></div></div>`;
+  if (S.design && S.room === 'colours') return `<div class="place" style="${S.design === 'edit' ? '' : 'grid-template-columns:216px minmax(0,1fr)'}"><nav class="rooms" aria-label="Rooms">${rooms}</nav>${designView(owner)}</div>`;
   return `<div class="place">
     <nav class="rooms" aria-label="Rooms">${rooms}</nav>
     <section class="talk">
@@ -817,6 +860,7 @@ document.addEventListener('click', (event) => {
   if (set) {
     S[set.dataset.set] = set.dataset.val;
     if (set.dataset.set === 'who') S.tab.project = undefined;
+    if (set.dataset.set === 'room') S.design = '';
     if (set.dataset.set === 'who') S.page = S.who === 'owner' ? 'home' : 'project';
     if (set.dataset.set === 'state') S.page = 'home';
     if (set.dataset.go) { S.page = set.dataset.go; if (set.dataset.tab) S.tab[S.page] = set.dataset.tab; }
