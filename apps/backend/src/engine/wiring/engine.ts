@@ -21,6 +21,7 @@ import { providerServing, type ModelService, type TreeModelsService } from '../.
 import { restoringApp, type wireReleases } from '../../releases/index.js';
 import type { RegistryHosts } from '../../instances/index.js';
 import { hostedMcpUrl } from '../lib/mcp-hosted-url.js';
+import { conversationWorkspacesOf, documentReposOf } from '../lib/workspace-access.js';
 import { mcpReachFrom } from '../services/McpReach.js';
 import {
   treeTypeChoices, treeLanguageFrom, treeExtrasFrom, dependencyNamespaceFrom, ownNamespacesFrom, TreeTypeDescriptions,
@@ -341,7 +342,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     treeExtras: treeExtrasFrom(db.projects, dependencyNamespaceFrom(db.infrastructure), ownNamespacesFrom(db.infrastructure)),
     ...(keptArtifacts ? { artifacts: { keep: (ownerId: string, runId: string, files: { name: string; bytes: Buffer }[]) => keptArtifacts.put(ownerId, runId, files) } } : {}),
     checks: httpCheckAccess(async (who) => bearerApi(`http://localhost:${deps.port}/api`, () => core.runTokens.bearerFor(who.grantId))),
-    documents: { push: (request) => projectRepos.pushDocuments(request), pull: (request) => projectRepos.pullDocuments(request), merge: (request) => projectRepos.mergeDocuments(request), pushBranch: (request) => projectRepos.pushBranch(request), pullBranch: (request) => projectRepos.pullBranch(request), deleteBranch: (request) => projectRepos.deleteBranch(request) },
+    documents: documentReposOf(projectRepos),
     repoFor: workspaceRepos,
     hidden: (ownerId: string) => extensions.hidden(ownerId),
     published: (ownerId: string) => extensions.groups(ownerId),
@@ -560,10 +561,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
 
   tenant.use('/api/conversations', conversationsRouter({
     db,
-    workspaces: {
-      conclude: (ownerId: string, conversationId: string) => workspaceConclusions.conclude(ownerId, { kind: 'conversation', id: conversationId }),
-      ...(evalHost.conversationWorkspaces ? { state: (conversationId: string) => evalHost.conversationWorkspaces!.state(conversationId) } : {}),
-    },
+    workspaces: conversationWorkspacesOf(workspaceConclusions, evalHost.conversationWorkspaces),
     turns: conversationTurns,
     posted: notifyConversationMessage(io),
     binding: conversationBinding(db),
