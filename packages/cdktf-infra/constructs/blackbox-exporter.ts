@@ -3,6 +3,8 @@ import { Release } from "../.gen/providers/helm/release/index.js";
 import { HELM_CEILING_SECONDS } from "../lib/helm-ceiling.js";
 import { chartRepository } from "../lib/chart-source.js";
 
+const ANSWERS = [200, 201, 202, 203, 204, 206, 301, 302, 303, 307, 308];
+
 export class BlackboxExporterStack extends Construct {
   constructor(scope: Construct, id: string) {
     super(scope, id);
@@ -31,7 +33,8 @@ export class BlackboxExporterStack extends Construct {
           "      timeout: 5s",
           "      http:",
           "        valid_http_versions: [\"HTTP/1.1\", \"HTTP/2.0\"]",
-          "        follow_redirects: true",
+          "        follow_redirects: false",
+          `        valid_status_codes: [${ANSWERS.join(", ")}]`,
           "        preferred_ip_protocol: ip4",
           "    tcp_connect:",
           "      prober: tcp",

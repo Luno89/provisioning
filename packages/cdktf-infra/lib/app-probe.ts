@@ -12,8 +12,10 @@ export interface AppProbeConfig {
 
 export function probeTarget(config: Pick<AppProbeConfig, "serviceName" | "servicePort" | "path"> & { readonly namespace: string }): string {
   const path = config.path ? (config.path.startsWith("/") ? config.path : `/${config.path}`) : "";
-  return `${config.serviceName}.${config.namespace}.svc.cluster.local:${config.servicePort}${path}`;
+  return `${probedHost(config.serviceName, config.namespace)}:${config.servicePort}${path}`;
 }
+
+export const probedHost = (serviceName: string, namespace: string): string => `${serviceName}.${namespace}.svc.cluster.local`;
 
 export function createAppProbe(scope: Construct, id: string, config: AppProbeConfig): Manifest {
   const namespace = config.namespace.metadata.name;
