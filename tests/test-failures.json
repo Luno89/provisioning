@@ -1169,6 +1169,10 @@
   {
    "at": "2026-12-15T21:25:31.629Z",
    "why": "Koala setting itself up after a new chart revision, on real Mongo and Temporal > starts the setup the cluster worker asks for on another machine by opening its record, and the cluster worker hears how it ended: expected { …(9) } to match object { reason: 'missing', …(2) }\n    (10 matching properties omitted from actual)\n    at apps/backend/src/infrastructure/wiring/provisioning.integration.test.ts:222:19\n    222| expect(asked).toMatchObject({ reason: 'missing', state: 'running', pieces: [{ key: 'monitoring', title: 'lab\\'s collector', state: 'waiting' }] });"
+  },
+  {
+   "at": "2026-12-28T14:05:23.917Z",
+   "why": "Koala setting itself up after a new chart revision, on real Mongo and Temporal > sets itself up again for its owner asking at root, whether root says so while connected or it was asked while the two were apart: workflow execution already completed\n    at async ended (apps/backend/src/infrastructure/wiring/provisioning.integration.test.ts:188:7)\n    188| await env.client.workflow.getHandle(`provision-${clusterId}`).signal('cancelRun');"
   }
  ],
  "apps/backend/src/machines/wiring/agent-updates.integration.test.ts": [
@@ -1769,6 +1773,10 @@
   {
    "at": "2026-12-28T04:59:23.153Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T04-57-09-579Z"
+  },
+  {
+   "at": "2026-12-28T14:59:27.689Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T14-52-21-545Z"
   }
  ],
  "tests/sharing-live.ts#straight-to-it": [
