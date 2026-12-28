@@ -25,6 +25,6 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `restore-live` | 2026-12-18 03:19 | 2026-12-17 06:39 |
 | `root-metrics-live` | 2026-12-18 02:13 | 2026-12-05 15:59 |
 | `routing-live` | 2026-12-18 02:11 | 2026-12-05 21:15 |
-| `sharing-live` | 2026-12-28 04:27 | 2026-12-28 04:59 |
+| `sharing-live` | 2026-12-28 05:09 | 2026-12-28 04:59 |
 | `v1-live` | 2026-12-28 03:17 | 2026-12-28 00:32 |
 | `world-builder-live` | — | 2026-12-15 04:51 |
