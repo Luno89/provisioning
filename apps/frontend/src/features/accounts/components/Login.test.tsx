@@ -54,7 +54,10 @@ describe('Login Component', () => {
   it('renders login form by default', () => {
     showLogin();
 
-    expect(screen.getByRole('heading', { name: /no wrinkles/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Koala' })).toBeInTheDocument();
+    expect(screen.getByRole('img', { name: /^Koala/ })).toBeInTheDocument();
+    expect(screen.queryByText(/no wrinkles/i)).toBeNull();
+    expect(screen.queryByText(/Infrastructure Aggregator/)).toBeNull();
     expect(screen.getByPlaceholderText('you@example.com')).toBeInTheDocument();
     expect(screen.getByPlaceholderText('••••••••')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /sign in/i })).toBeInTheDocument();

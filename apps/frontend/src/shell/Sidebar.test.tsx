@@ -139,7 +139,7 @@ describe('what a collaborator\'s nav offers', () => {
     setup({ uses: false, view: 'projects' });
     expect(await screen.findByRole('button', { name: /Shop/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Projects/ })).toBeInTheDocument();
-    for (const owners of [/Koala/, /Studio/, /Infrastructure/, /My Machines/, /Cloud providers/]) expect(screen.queryByRole('button', { name: owners })).toBeNull();
+    for (const owners of [/^Chat/, /Studio/, /Infrastructure/, /My Machines/, /Cloud providers/]) expect(screen.queryByRole('button', { name: owners })).toBeNull();
     expect(chatPackApi.listChatConversations).not.toHaveBeenCalled();
     expect(fetchedRunning).not.toHaveBeenCalled();
     vi.mocked(groveApi.listTrees).mockResolvedValue([]);
@@ -147,9 +147,16 @@ describe('what a collaborator\'s nav offers', () => {
 });
 
 describe('what the nav offers', () => {
+  it('is titled Koala, and says nothing of an older name', () => {
+    setup();
+    expect(screen.getByRole('heading', { name: 'Koala' })).toBeInTheDocument();
+    expect(screen.queryByText(/no wrinkles/i)).toBeNull();
+    expect(screen.queryByText('Platform Operations')).toBeNull();
+  });
+
   it('renders the Koala entries', () => {
     setup();
-    for (const label of ['Koala', 'Projects', 'Studio', 'Agents', 'Tools', 'Procedures', 'Tree Types', 'Extensions', 'Models', 'Infrastructure', 'My Machines', 'Cloud providers']) {
+    for (const label of ['Chat', 'Projects', 'Studio', 'Agents', 'Tools', 'Procedures', 'Tree Types', 'Extensions', 'Models', 'Infrastructure', 'My Machines', 'Cloud providers']) {
       expect(screen.getByText(label), label).toBeInTheDocument();
     }
   });
@@ -165,7 +172,7 @@ describe('what the nav offers', () => {
     for (const gone of ['Forest', 'VPS Catalog', 'Nginx Router', 'Temporal', 'Cloud Accounts', 'Security']) expect(screen.queryByText(gone), gone).toBeNull();
   });
 
-  it('keeps Recent Chats hidden when Koala is collapsed, but leaves Studio\'s entries visible — they are not nested under Koala', async () => {
+  it('keeps Recent Chats hidden when Chat is collapsed, but leaves Studio\'s entries visible — they are not nested under Chat', async () => {
     vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([
       { id: 'c-1', title: 'Some Chat', messageCount: 1, updatedAt: '2026-08-26T00:00:00Z', messages: [] },
     ]);
@@ -210,19 +217,19 @@ describe('what clicking does', () => {
     expect(onLogout).toHaveBeenCalled();
   });
 
-  it('navigating into Koala from elsewhere lands on chat with the group open', () => {
+  it('navigating into Chat from elsewhere lands on chat with the group open', () => {
     const { view, koalaOpen } = setup({ view: 'accounts', koalaOpen: false });
-    fireEvent.click(screen.getByText('Koala'));
+    fireEvent.click(screen.getByText('Chat'));
     expect(view()).toBe('chat');
     expect(koalaOpen()).toBe(true);
   });
 
-  it('clicking Koala again while already on chat collapses the group instead of re-navigating', () => {
+  it('clicking Chat again while already on chat collapses the group instead of re-navigating', () => {
     const { view, koalaOpen } = setup({ view: 'chat', koalaOpen: true });
-    fireEvent.click(screen.getByText('Koala'));
+    fireEvent.click(screen.getByText('Chat'));
     expect(view()).toBe('chat');
     expect(koalaOpen()).toBe(false);
-    fireEvent.click(screen.getByText('Koala'));
+    fireEvent.click(screen.getByText('Chat'));
     expect(koalaOpen()).toBe(true);
   });
 
@@ -263,7 +270,7 @@ describe('what the current view looks like', () => {
     expect(screen.getByText('My Machines').closest('button')?.className).not.toMatch(/bg-\[var\(--leaf-stem\)\]/);
   });
 
-  it('renders recent chat conversations under Koala when on chat view', async () => {
+  it('renders recent chat conversations under Chat when on chat view', async () => {
     vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([
       { id: 'c-1', title: 'Production Cluster Migration', messageCount: 4, updatedAt: '2026-08-26T00:00:00Z', messages: [] },
       { id: 'c-2', title: 'Spec Configuration', messageCount: 2, updatedAt: '2026-08-26T01:00:00Z', messages: [] },

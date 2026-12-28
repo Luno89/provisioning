@@ -3,6 +3,7 @@ import { Mail, Lock, LogIn, UserPlus, Github, Chrome, KeyRound, ShieldAlert, Arr
 import { errorMessage } from '../../../api/client';
 import { confirmSecondFactor, providerSignInUrl, register, resendSignUpCode, signIn, verifySignUp, type InteractionPath, type SignInAnswer } from '../../platform';
 import { safeHref } from '../../../shared/lib/safe-href';
+import { Koala } from '../../../shared/components/Koala';
 import { useSignInProviders } from '../hooks/useSignInProviders';
 import ForgotPassword from './ForgotPassword';
 
@@ -153,11 +154,8 @@ export default function Login({ resume, start, invite }: LoginProps) {
       <div className="w-full max-w-md bg-[#161a22]/60 backdrop-blur-xl border border-white/5 rounded-3xl p-8 shadow-2xl relative z-10">
         
         <div className="text-center mb-8">
-          <div className="inline-flex items-center justify-center w-12 h-12 rounded-2xl bg-gradient-to-tr from-violet-600 to-cyan-500 mb-4 shadow-lg shadow-violet-600/20">
-            <ShieldCheck className="w-6 h-6 text-white" />
-          </div>
-          <h2 className="text-3xl font-extrabold text-white tracking-tight">NO WRINKLES</h2>
-          <p className="text-[#8c94a6] text-sm mt-1">Infrastructure Aggregator and Node Tool for Homelab Environments</p>
+          <Koala size={56} mood="idle" className="mx-auto mb-3" />
+          <h2 className="text-3xl font-extrabold text-white tracking-tight">Koala</h2>
         </div>
 
         {error && (

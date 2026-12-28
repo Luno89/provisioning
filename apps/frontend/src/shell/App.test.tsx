@@ -50,7 +50,8 @@ describe('App Dashboard', () => {
   it('renders the sidebar with one Infrastructure entry', async () => {
     render(<App />, { wrapper });
     await waitFor(() => {
-      expect(screen.getByText('NO WRINKLES')).toBeInTheDocument();
+      expect(screen.getByRole('heading', { name: 'Koala' })).toBeInTheDocument();
+      expect(screen.queryByText(/no wrinkles/i)).toBeNull();
       expect(screen.getByText('Infrastructure')).toBeInTheDocument();
     });
     expect(screen.queryByText('Clusters')).toBeNull();

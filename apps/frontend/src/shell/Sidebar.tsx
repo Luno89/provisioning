@@ -163,10 +163,7 @@ export default function Sidebar({ pages, onLogout }: {
     <aside className="w-60 bg-[var(--bark-800)] border-r border-[var(--bark-600)] p-4 flex flex-col z-20 font-sans select-none">
       <div className="flex items-center gap-2.5 mb-6">
         <Koala size={34} mood="idle" />
-        <div className="leading-none">
-          <h1 className="text-base font-bold tracking-tight text-slate-100">NO WRINKLES</h1>
-          <p className="text-[11px] text-[var(--leaf)] font-medium mt-1">Platform Operations</p>
-        </div>
+        <h1 className="text-base font-bold leading-none tracking-tight text-slate-100">Koala</h1>
       </div>
 
       <nav className="space-y-1 flex-1 overflow-y-auto">
@@ -183,7 +180,7 @@ export default function Sidebar({ pages, onLogout }: {
           className={groupHeader(isCurrentView('chat'))}
         >
           <Koala size={18} mood={isCurrentView('chat') ? 'happy' : 'idle'} />
-          <span className="flex-1 text-left">Koala</span>
+          <span className="flex-1 text-left">Chat</span>
           {isCurrentView('chat') && (
             <span
               role="button"
