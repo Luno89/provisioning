@@ -41,18 +41,35 @@ export function proofsIn(store: string, of?: readonly string[]): KeptProof[] {
   return readdirSync(store).filter((name) => name.endsWith('.json') && (named === undefined || named.some((start) => name.startsWith(start)))).map((name) => JSON.parse(readFileSync(join(store, name), 'utf8')) as KeptProof);
 }
 
-export function keepProofs(store: string, proofs: readonly KeptProof[], keep = KEPT_PER_TEST): void {
-  mkdirSync(store, { recursive: true });
-  for (const proof of proofs) writeWhole(join(store, `${recordName(proof.test)}.${digestOf(proof)}.json`), proof);
-  const tests = new Set(proofs.map((proof) => proof.test));
+export const KEPT_BY = 'kept-by';
+
+interface KeptBy { by: string; records: Record<string, { test: string; at: string }> }
+
+const keptByFile = (store: string, by: string): string => join(store, KEPT_BY, `${createHash('sha256').update(by).digest('hex').slice(0, 16)}.json`);
+
+function keepers(store: string): KeptBy[] {
+  const folder = join(store, KEPT_BY);
+  return existsSync(folder) ? readdirSync(folder).filter((name) => name.endsWith('.json')).map((name) => JSON.parse(readFileSync(join(folder, name), 'utf8')) as KeptBy) : [];
+}
+
+export function keepProofs(store: string, proofs: readonly KeptProof[], by: string, keep = KEPT_PER_TEST): void {
+  mkdirSync(join(store, KEPT_BY), { recursive: true });
+  const others = keepers(store).filter((one) => one.by !== by);
+  const mine: KeptBy = keepers(store).find((one) => one.by === by) ?? { by, records: {} };
+  for (const proof of proofs) {
+    const name = `${recordName(proof.test)}.${digestOf(proof)}.json`;
+    writeWhole(join(store, name), proof);
+    mine.records[name] = { test: proof.test, at: proof.at };
+  }
   const byTest = new Map<string, Array<{ name: string; at: string }>>();
-  for (const name of readdirSync(store).filter((one) => one.endsWith('.json'))) {
-    const proof = JSON.parse(readFileSync(join(store, name), 'utf8')) as KeptProof;
-    if (tests.has(proof.test)) byTest.set(proof.test, [...(byTest.get(proof.test) ?? []), { name, at: proof.at }]);
-  }
+  for (const [name, { test, at }] of Object.entries(mine.records)) byTest.set(test, [...(byTest.get(test) ?? []), { name, at }]);
   for (const kept of byTest.values()) {
-    for (const old of kept.sort((a, b) => b.at.localeCompare(a.at)).slice(keep)) rmSync(join(store, old.name), { force: true });
+    for (const old of kept.sort((a, b) => b.at.localeCompare(a.at)).slice(keep)) {
+      delete mine.records[old.name];
+      if (!others.some((one) => one.records[old.name] !== undefined)) rmSync(join(store, old.name), { force: true });
+    }
   }
+  writeWhole(keptByFile(store, by), mine);
 }
 
 export interface NeverEnded { folder: string; pid?: number }
