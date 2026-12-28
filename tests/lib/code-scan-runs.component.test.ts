@@ -1,17 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { scratchFolder } from '@koala/engine-core/files';
+import { describe, expect, it } from 'vitest';
 import { exportCommit, rulesAt } from './code-scan-runs.js';
 
-const folders: string[] = [];
-const folder = (): string => {
-  const made = mkdtempSync(join(tmpdir(), 'code-scan-'));
-  folders.push(made);
-  return made;
-};
-afterEach(() => { for (const made of folders.splice(0)) rmSync(made, { recursive: true, force: true }); });
+const folder = (): string => scratchFolder('code-scan-test');
 
 const git = (repo: string, ...args: string[]): string => execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', ...args], { cwd: repo, encoding: 'utf8' }).trim();
 
