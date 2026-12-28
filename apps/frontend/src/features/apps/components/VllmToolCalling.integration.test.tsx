@@ -7,7 +7,7 @@ import { startBackend } from '../../../test/backend/site'
 import { toolCallParsersRouter } from '../../../../../backend/src/models/routes/tool-call-parsers'
 import { deploymentsRouter } from '../../../../../backend/src/infrastructure/routes/deployments'
 import AppDeployWizard from './AppDeployWizard'
-import type { Cluster } from '../types/cluster'
+import type { Cluster } from '../../infrastructure'
 
 const backend = await startBackend(async (site) => {
   const { parsers } = await toolCallParsersOn(site, { 'Qwen/Qwen3.6-27B': { fixture: 'Qwen/Qwen3.6-27B' } })

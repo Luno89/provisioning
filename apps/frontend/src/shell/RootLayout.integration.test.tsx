@@ -9,9 +9,9 @@ import App from '../App'
 import { createProvisioningRouter } from './router'
 import { getSocket, useShellStore } from '../features/platform'
 import { api } from '../api/client'
-import { deployApp, destroyResource, patchDeploymentConfig } from '../features/infrastructure/api/deployments'
-import { EMPTY_WIZARD_DATA } from '../features/infrastructure/lib/wizard-defaults'
-import { deployPayloadOf } from '../features/infrastructure/lib/deploy-payload'
+import { deployApp, destroyResource, patchDeploymentConfig } from '../features/apps/api/deployments'
+import { EMPTY_WIZARD_DATA } from '../features/apps/lib/wizard-defaults'
+import { deployPayloadOf } from '../features/apps/lib/deploy-payload'
 import { SESSION_KEY, startBackend } from '../test/backend/site'
 import { mountEngine } from '../test/backend/engine'
 import { projectsOf } from '../test/backend/projects'
@@ -188,7 +188,7 @@ async function seen(page: ShownPage, shows: Shows, act: () => Promise<unknown>):
 
 const openApps = async (): Promise<ShownPage> => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const router = createProvisioningRouter(createMemoryHistory({ initialEntries: ['/infrastructure/apps'] }))
+  const router = createProvisioningRouter(createMemoryHistory({ initialEntries: ['/apps'] }))
   render(<QueryClientProvider client={client}><App router={router} /></QueryClientProvider>)
   const page: ShownPage = { client, followsSocket: true }
   const sessionRead = () => new Promise<void>((resolve) => {
@@ -217,15 +217,17 @@ describe('the apps a person has open follow their machines, told by the backend'
 })
 
 describe('deploying an app from the apps page', () => {
-  it('closes the wizard and opens the new app\'s dashboard once the backend took the deploy', async () => {
+  it('leaves the app\'s form and opens the new app\'s page on its logs once the backend took the deploy', async () => {
     const page = await openApps()
     const user = userEvent.setup()
-    await user.click(screen.getByRole('button', { name: /Deploy an app/ }))
+    await user.click(screen.getByRole('link', { name: 'Add an app' }))
+    await user.click(await screen.findByRole('link', { name: /^WordPress/ }))
+    expect((await screen.findByRole('heading', { level: 1, name: 'Set up WordPress' })).textContent).toBe('Set up WordPress')
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'machine-rack')
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress')
     for (let next = screen.queryByRole('button', { name: /^Next/ }); next; next = screen.queryByRole('button', { name: /^Next/ })) await user.click(next)
-    const close = await shown(() => (screen.queryByText('Deployment Wizard') ? null : screen.queryByRole('button', { name: 'Close dashboard' })), page, () => user.click(screen.getByRole('button', { name: /Initiate Deployment/ })))
-    expect(close.getAttribute('aria-label')).toBe('Close dashboard')
+    const logs = await shown(() => (screen.queryByRole('heading', { level: 1, name: /^Set up/ }) ? null : screen.queryByRole('tab', { name: 'Logs' })), page, () => user.click(screen.getByRole('button', { name: /Initiate Deployment/ })))
+    expect(logs.getAttribute('aria-selected')).toBe('true')
+    expect(screen.getByRole('heading', { level: 1, name: 'Wordpress-Production' }).textContent).toBe('Wordpress-Production')
     expect((await db.infrastructure.getDeployments()).some((dep) => dep.name === 'Wordpress-Production' && dep.clusterId === 'machine-rack')).toBe(true)
   })
 })
