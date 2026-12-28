@@ -164,6 +164,27 @@ describe('updating an Odoo app\'s modules', () => {
     expect(builder.buildCustomImage).toHaveBeenCalledWith('library/odoo:18.0', ['sale'], 'odoo', expect.anything());
   });
 
+  it('hands the stack the settings a deploy does, the app\'s own passwords among them, so it is applied again as it was', async () => {
+    const { db, infra, apps, access } = setup();
+    access.kubectl.mockResolvedValue(JSON.stringify({ items: [] }));
+    const builder = mock<BuilderService>();
+    builder.buildCustomImage.mockResolvedValue('registry/shop:mods');
+    const updating = new AppService(db, infra, (apps as unknown as { clusters: ClusterService }).clusters, builder);
+    const applied = Promise.withResolvers<Record<string, string>>();
+    infra.deploy.mockImplementation(async (_stack, options) => { applied.resolve(options?.env ?? {}); return { stdout: '', logFile: '' }; });
+    await db.infrastructure.saveDeploymentInfo({ ...odoo, strategy: 'native', odooDbPassword: 'pg', odooAdminPassword: 'admin' });
+    await updating.updateModules('d1', ['sale'], 'bo', toldTo([]));
+    expect(await applied.promise).toMatchObject({ ODOO_DB_PASSWORD: 'pg', ODOO_ADMIN_PASSWORD: 'admin', WEB_IMAGE_REPO: 'registry/shop', WEB_IMAGE_TAG: 'mods', DB_IMAGE_REPO: 'library/postgres' });
+  });
+
+  it('refuses Immich, which takes no modules, changing nothing', async () => {
+    const { db, infra, apps } = setup();
+    await db.infrastructure.saveDeploymentInfo({ ...odoo, name: 'photos', appType: 'immich' });
+    await expect(apps.updateModules('d1', ['facial_recognition_pack'], 'bo', toldTo([]))).rejects.toMatchObject({ status: 400, message: 'photos runs immich, which takes no modules. Nothing was changed.' });
+    expect((await apps.getById('d1', 'bo'))?.status).toBe('running');
+    expect(infra.deploy).not.toHaveBeenCalled();
+  });
+
   it('refuses an app recorded without its stack id, changing nothing', async () => {
     const { db, infra, apps } = setup();
     const { deploymentId: _stack, ...unrecorded } = odoo;

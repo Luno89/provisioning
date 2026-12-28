@@ -83,6 +83,12 @@ describe('BuilderService.buildCustomImage', () => {
     expect(lines.at(-1)).toMatch(/BUILD COMPLETE/);
   });
 
+  it('builds nothing for an app that takes no modules', async () => {
+    const { infra, service } = builder();
+    await expect(service.buildCustomImage('immich-server:2', ['m'], 'immich')).rejects.toThrow('immich takes no modules');
+    expect(infra.buildImage).not.toHaveBeenCalled();
+  });
+
   it('lets a failed image build fail the build', async () => {
     const { infra, service } = builder();
     infra.buildImage.mockRejectedValue(new Error('docker build failed'));

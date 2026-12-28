@@ -17,7 +17,7 @@ import { deployPayloadOf } from '../../lib/deploy-payload';
 import { errorMessage } from '../../../../api/client';
 import { nothingRead, unreadOf, type Unread } from '../../../../shared/lib/unread';
 import ReadFailed from '../../../../shared/components/ReadFailed';
-import { chosenGpus, gpuChoicesOf, type GpuChoices, type GpuVendor } from '../../lib/gpu-choices';
+import { chosenGpus, serverChoicesOf, type GpuChoices, type GpuVendor, type ModelServer } from '../../lib/gpu-choices';
 import { recognitionPicks, recognitionPlace } from '../../lib/photo-recognition';
 import { nextStep, prevStep, isModelApp, unnamedModel } from './steps';
 import type { Cluster } from '../../types/cluster';
@@ -53,9 +53,10 @@ export default function AppDeployWizard({
   const [modelSearchQuery, setModelSearchQuery] = useState('');
 
   const targetCluster = clusters.find((c) => c.id === wizardData.clusterId);
-  const vllmChoices = useMemo<GpuChoices>(() => (targetCluster ? gpuChoicesOf(targetCluster) : { vendors: [], problem: 'Pick the machine it runs on first.' }), [targetCluster]);
-  const tabbyChoices = useMemo<GpuChoices>(() => (targetCluster ? gpuChoicesOf(targetCluster, { runsOn: ['nvidia'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }, { label: 'Radiance', runsOn: ['amd'] }] }) : { vendors: [], problem: 'Pick the machine it runs on first.' }), [targetCluster]);
-  const radianceChoices = useMemo<GpuChoices>(() => (targetCluster ? gpuChoicesOf(targetCluster, { runsOn: ['amd'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }, { label: 'TabbyAPI', runsOn: ['nvidia'] }] }) : { vendors: [], problem: 'Pick the machine it runs on first.' }), [targetCluster]);
+  const { vllm: vllmChoices, tabbyapi: tabbyChoices, radiance: radianceChoices } = useMemo(() => {
+    const on = (server: ModelServer): GpuChoices => (targetCluster ? serverChoicesOf(server, targetCluster) : { vendors: [], problem: 'Pick the machine it runs on first.' });
+    return { vllm: on('vllm'), tabbyapi: on('tabbyapi'), radiance: on('radiance') };
+  }, [targetCluster]);
   const vllmGpus = chosenGpus(vllmChoices, { vendor: wizardData.vllmGpuVendor, count: wizardData.vllmGpuCount });
   const tabbyGpus = chosenGpus(tabbyChoices, { vendor: 'nvidia', count: wizardData.tabbyGpuCount });
   const recognition = wizardData.appType === 'immich' && targetCluster ? recognitionPicks(targetCluster, wizardData.immichGpu) : undefined;

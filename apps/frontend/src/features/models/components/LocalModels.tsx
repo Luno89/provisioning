@@ -25,7 +25,7 @@ export function OnYourMachines() {
   const local = (modelsRead.data ?? []).filter(isLocal)
   const where = (m: ModelProvider) => {
     if (m.source === 'deployment') return clustersRead.data?.find((c) => c.id === m.clusterId)?.name ?? m.name
-    return m.isMesh ? 'on your mesh' : m.baseUrl ?? 'endpoint'
+    return 'on your mesh'
   }
   return (
     <section className="space-y-2">

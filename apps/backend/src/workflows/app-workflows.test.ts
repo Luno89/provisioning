@@ -124,6 +124,34 @@ describe('an Immich whose owner picked a GPU', () => {
   });
 });
 
+describe('changing the settings of a model server', () => {
+  const CHANGED = { ...DEPLOY, appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 2, vllmGpuVendor: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' } as unknown as SyncConfigArgs;
+
+  it('checks that the machine advertises the GPUs asked for as a deploy does, before it changes anything', async () => {
+    temporal.answers.VerifyGpuRuntimeActivity = () => undefined;
+    await executeDeployAppWorkflow(CHANGED as unknown as DeployAppArgs);
+    const onDeploy = argsOf('VerifyGpuRuntimeActivity');
+    temporal.called = [];
+    await executeSyncConfigWorkflow(CHANGED);
+    expect(ran()).toEqual(['EnsureAppSignInActivity', 'VerifyGpuRuntimeActivity', 'SyncConfigActivity', 'CheckWorkloadActivity', 'ApplyAppSignInActivity']);
+    expect(argsOf('VerifyGpuRuntimeActivity')).toEqual(onDeploy);
+    expect(onDeploy).toMatchObject({ vendor: 'amd', resource: 'amd.com/gpu-ai-pro-r9700', count: 2, machine: 'desk', app: 'shop' });
+  });
+
+  it('leaves the running server as it is when the machine cannot give them, saying why', async () => {
+    temporal.answers.VerifyGpuRuntimeActivity = () => { throw activityFailed('the AMD device plugin cannot run on desk'); };
+    await expect(executeSyncConfigWorkflow(CHANGED)).rejects.toThrow();
+    expect(ran()).toContain('VerifyGpuRuntimeActivity');
+    expect(ran()).not.toContain('SyncConfigActivity');
+  });
+
+  it('carries on a change begun before Koala checked them, without the check', async () => {
+    temporal.unpatched = new Set(['gpus-readied-on-sync']);
+    await executeSyncConfigWorkflow(CHANGED);
+    expect(ran()).toEqual(['EnsureAppSignInActivity', 'SyncConfigActivity', 'CheckWorkloadActivity', 'ApplyAppSignInActivity']);
+  });
+});
+
 describe('syncing an app\'s config', () => {
   it('makes its sign-in again and sets it up in the namespace named from the app when none was recorded', async () => {
     const sync = { name: 'My  Shop!', deploymentRecordId: 'dep-1', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'odoo', reach: REACH } as unknown as SyncConfigArgs;
@@ -136,7 +164,8 @@ describe('syncing an app\'s config', () => {
 
   it('passes modelCacheOwner into DownloadModelActivity when syncing a model server', async () => {
     temporal.answers.DownloadModelActivity = () => ({ skipped: false, modelDir: '/var/lib/rancher/vllm-model-cache/org-model' });
-    const sync = { name: 'llm', namespace: 'llm-1a2b3c', deploymentRecordId: 'dep-1', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'vllm', vllmModel: 'org/model', modelCacheHostPath: '/var/lib/rancher/vllm-model-cache', modelCacheOwner: { uid: 1000, gid: 1001 }, modelImage: 'vllm/vllm-openai:v1', reach: REACH } as unknown as SyncConfigArgs;
+    temporal.answers.VerifyGpuRuntimeActivity = () => undefined;
+    const sync = { name: 'llm', namespace: 'llm-1a2b3c', deploymentRecordId: 'dep-1', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'nvidia', gpuResource: 'nvidia.com/gpu', modelCacheHostPath: '/var/lib/rancher/vllm-model-cache', modelCacheOwner: { uid: 1000, gid: 1001 }, modelImage: 'vllm/vllm-openai:v1', reach: REACH } as unknown as SyncConfigArgs;
     await executeSyncConfigWorkflow(sync);
     expect(argsOf('DownloadModelActivity')).toMatchObject({ modelRepo: 'org/model', cacheOwner: { uid: 1000, gid: 1001 } });
   });

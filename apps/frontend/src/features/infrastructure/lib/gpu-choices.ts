@@ -69,6 +69,44 @@ export function gpuChoicesOf(cluster: GpuReport, { runsOn = ['nvidia', 'amd'], i
   return refused(missing)
 }
 
+const MODEL_SERVERS = {
+  vllm: { label: 'vLLM', runsOn: ['nvidia', 'amd'] },
+  tabbyapi: { label: 'TabbyAPI', runsOn: ['nvidia'] },
+  radiance: { label: 'Radiance', runsOn: ['amd'] },
+} as const satisfies Record<string, { label: string; runsOn: readonly GpuVendor[] }>
+
+export type ModelServer = keyof typeof MODEL_SERVERS
+
+export const serverChoicesOf = (server: ModelServer, machine: GpuReport): GpuChoices =>
+  gpuChoicesOf(machine, {
+    runsOn: MODEL_SERVERS[server].runsOn,
+    instead: Object.entries(MODEL_SERVERS).filter(([other]) => other !== server).map(([, needs]) => needs),
+  })
+
+interface Pick { value: string; label: string }
+
+export interface GpuPicks { vendors: Pick[]; counts: Pick[]; problem?: string }
+
+const withGiven = (offered: Pick[], given: Pick, machine: GpuReport | undefined): Pick[] =>
+  offered.some((pick) => pick.value === given.value) ? offered : [...offered, machine ? { ...given, label: `${given.label}, which ${machine.name} cannot give now` } : given]
+
+const countPick = (count: string): Pick => ({ value: count, label: `${count} GPU${count === '1' ? '' : 's'}` })
+
+export function gpuPicksOf(server: ModelServer, machine: GpuReport | undefined, given: { vendor: GpuVendor; count: string }): GpuPicks {
+  const { vendors, problem } = machine ? serverChoicesOf(server, machine) : { vendors: [], problem: 'Koala does not know the machine this app runs on, so it cannot say which GPUs it has.' }
+  const label = VENDORS.find((entry) => entry.vendor === given.vendor)!.label
+  return {
+    vendors: withGiven(vendors.map((choice) => ({ value: choice.vendor, label: choice.label })), { value: given.vendor, label }, machine),
+    counts: withGiven((vendors.find((choice) => choice.vendor === given.vendor)?.counts ?? []).map(countPick), countPick(given.count), machine),
+    ...(problem ? { problem } : {}),
+  }
+}
+
+export function countOnVendor(server: ModelServer, machine: GpuReport | undefined, asked: { vendor: GpuVendor; count: string }): string {
+  const counts = (machine ? serverChoicesOf(server, machine).vendors : []).find((choice) => choice.vendor === asked.vendor)?.counts ?? []
+  return counts.includes(asked.count) ? asked.count : counts[0] ?? asked.count
+}
+
 export function chosenGpus(choices: GpuChoices, asked: { vendor: GpuVendor; count: string }): { vendor: GpuVendor; count: string } {
   const vendor = choices.vendors.find((choice) => choice.vendor === asked.vendor) ?? choices.vendors[0]
   if (vendor?.counts.includes(asked.count)) return { vendor: vendor.vendor, count: asked.count }

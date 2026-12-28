@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronDown, ChevronRight, CircleDot, Cpu, Loader2, MessageSquare, Play, Square, Zap } from 'lucide-react'
 import { listReleases, releaseKeys } from '../../../releases'
 import { listProjectRuns } from '../../api/projects'
-import { getTreeModels, getTreeRun, groveKeys, runTree, stopTreeRun, type TreeRunStatus } from '../../api/grove'
+import { getTreeModels, groveKeys, runTree, stopTreeRun, type TreeRunStatus } from '../../api/grove'
 import { listModels, providerKeys } from '../../../models'
 import { useMachineChoiceLabels } from '../../../machines'
 import { errorMessage } from '../../../../api/client'
@@ -22,6 +22,7 @@ import { TreeProposalsPanel } from '../Workspace/TreeProposalsPanel'
 import { useTreeCards } from '../Workspace/useTreeCards'
 import { projectStatus } from '../Board/board'
 import { useProjectWork, type WorkTree } from '../../hooks/useProjectWork'
+import { useTreeRun } from '../../hooks/useTreeRun'
 import { useWorkSource } from '../../lib/work-source'
 import { canOn } from '../../../platform'
 import { runsOnLine, workingOn } from './shared'
@@ -73,19 +74,13 @@ function lastRun(status: TreeRunStatus): string {
 
 function RunningNow({ tree, leaves, named, works }: { tree: WorkTree; leaves: readonly Leaf[]; named: boolean; works: boolean }) {
   const qc = useQueryClient()
-  const statusRead = useQuery({
-    queryKey: groveKeys.run(tree.id),
-    queryFn: () => getTreeRun(tree.id),
-    refetchInterval: (query) => (query.state.data?.state === 'running' ? 5_000 : 15_000),
-  })
-  const status = statusRead.data
+  const { status, unread } = useTreeRun(tree)
   const settled = () => {
     void qc.invalidateQueries({ queryKey: groveKeys.run(tree.id) })
     void qc.invalidateQueries({ queryKey: groveKeys.leaves() })
   }
   const run = useMutation({ mutationFn: () => runTree(tree.id), onSuccess: settled })
   const stop = useMutation({ mutationFn: () => stopTreeRun(tree.id), onSuccess: settled })
-  const unread = unreadOf({ [`run of ${tree.name}`]: statusRead })
   const failed = unread && <ReadFailed unread={unread} />
   if (!status) return failed
 
@@ -171,15 +166,12 @@ function RunsOnPanel({ tree }: { tree: WorkTree }) {
 
 function TreeWaiting({ tree, named }: { tree: WorkTree; named: boolean }) {
   const cards = useTreeCards(tree.id)
-  const statusRead = useQuery({ queryKey: groveKeys.run(tree.id), queryFn: () => getTreeRun(tree.id) })
-  const status = statusRead.data
-  const statusUnread = unreadOf({ [`run of ${tree.name}`]: statusRead })
-  const asks = status?.state === 'running' ? status.asking ?? [] : []
-  if (!statusUnread && cards.unreads.length === 0 && cards.open.length === 0 && cards.waiting.length === 0 && cards.pending.length === 0 && cards.asking.length === 0 && asks.length === 0) return null
+  const { asks, unread } = useTreeRun(tree)
+  if (!unread && cards.unreads.length === 0 && cards.open.length === 0 && cards.waiting.length === 0 && cards.pending.length === 0 && cards.asking.length === 0 && asks.length === 0) return null
   return (
     <div className="space-y-2" data-testid="strip-waiting-tree">
       {named && <div className="text-[11px] text-slate-500">{tree.name}</div>}
-      {statusUnread && <ReadFailed unread={statusUnread} />}
+      {unread && <ReadFailed unread={unread} />}
       <TreeAsks asks={asks} />
       <div className="max-h-[40vh] overflow-y-auto rounded-md">
         <TreeProposalsPanel treeId={tree.id} quietWhenEmpty />
@@ -203,18 +195,16 @@ function PreviewWaiting({ projectId }: { projectId: string }) {
 function WaitingCount({ trees, projectId }: { trees: readonly WorkTree[]; projectId: string | undefined }) {
   return (
     <>
-      {trees.map((tree) => <TreeCount key={tree.id} treeId={tree.id} />)}
+      {trees.map((tree) => <TreeCount key={tree.id} tree={tree} />)}
       {projectId && <PreviewCount projectId={projectId} />}
     </>
   )
 }
 
-function TreeCount({ treeId }: { treeId: string }) {
-  const cards = useTreeCards(treeId)
-  const statusRead = useQuery({ queryKey: groveKeys.run(treeId), queryFn: () => getTreeRun(treeId) })
-  const status = statusRead.data
-  const asks = status?.state === 'running' ? status.asking?.length ?? 0 : 0
-  return <Counted n={cards.count + asks + cards.unreads.length + (unreadOf({ run: statusRead }) ? 1 : 0)} />
+function TreeCount({ tree }: { tree: WorkTree }) {
+  const cards = useTreeCards(tree.id)
+  const { asks, unread } = useTreeRun(tree)
+  return <Counted n={cards.count + asks.length + cards.unreads.length + (unread ? 1 : 0)} />
 }
 
 function PreviewCount({ projectId }: { projectId: string }) {
