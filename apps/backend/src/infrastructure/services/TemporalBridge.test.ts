@@ -514,6 +514,34 @@ describe('following work to its end', () => {
     }
   });
 
+  it('keeps what was written about the app while its job ran, its sign-in set up and its address with it, however the job ended', async () => {
+    const began = { ...deploying, signInStatus: 'waiting', signInReason: 'sign-in through Koala is set up once the app has an address', localExposureUrl: 'http://shop.localhost:8000', isExposedLocally: true, storage: { '/media': '20Gi' }, webuiEnableWebSearch: false } as DeploymentMetadata;
+    const meanwhile = { signInStatus: 'applied', signInReason: '', localExposureUrl: 'http://shop-2.localhost:8000', webuiEnableWebSearch: true } as const;
+    const refused = async () => { throw new WorkflowFailedError('Workflow execution failed', new ActivityFailure('Activity task failed', 'SyncConfigActivity', '1', RetryState.NON_RETRYABLE_FAILURE, 'w', ApplicationFailure.nonRetryable('its disk would be lost', 'DiskWouldBeLost')), RetryState.NON_RETRYABLE_FAILURE); };
+    for (const action of ['app-deploy', 'app-resize', 'app-sync-config'] as const) {
+      for (const [ends, closed, status] of [
+        [async () => ({ workload: 'healthy', workloadReason: '' }), 'COMPLETED', 'running'],
+        [async () => { throw new Error('the disk is full'); }, 'FAILED', 'failed'],
+        [refused, 'FAILED', 'unhealthy'],
+        [async () => ({}), 'TERMINATED', 'failed'],
+      ] as const) {
+        const { db, workflow, ready } = bridge();
+        const followed = { ...began, followedFor: { workflowId: 'wf-1', action, statusBefore: 'unhealthy', ...(action === 'app-resize' ? { newStorage: { '/media': '50Gi' } } : {}) } } as DeploymentMetadata;
+        await db.infrastructure.saveDeployment({ ...followed, ...meanwhile });
+        workflow.getHandle.mockReturnValue(closing(ends, closed) as never);
+        await ready().follow('wf-1', action, 'd1', 'shop', followed);
+        expect((await db.infrastructure.getDeployments())[0], `${action} ${closed} ${status}`).toMatchObject({ ...meanwhile, status });
+      }
+    }
+  });
+
+  it('brings back no app that was removed while its job ran', async () => {
+    const { db, workflow, ready } = bridge();
+    workflow.getHandle.mockReturnValue(closing(async () => ({}), 'COMPLETED') as never);
+    await ready().follow('wf-1', 'app-deploy', 'd1', 'shop', deploying);
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
   describe('a resize', () => {
     const resizing = { ...deploying, storage: { '/media': '20Gi' }, followedFor: { workflowId: 'wf-1', action: 'app-resize', newStorage: { '/media': '50Gi' }, statusBefore: 'running' } } as DeploymentMetadata;
     const ended = (failure: ApplicationFailure) => async () => { throw new WorkflowFailedError('Workflow execution failed', new ActivityFailure('Activity task failed', 'SyncConfigActivity', '1', RetryState.NON_RETRYABLE_FAILURE, 'worker', failure), RetryState.NON_RETRYABLE_FAILURE); };

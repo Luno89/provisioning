@@ -211,6 +211,20 @@ describe('exposing an app on this computer, through the instance\'s edge', () =>
     expect(edge?.reloads).toBe(1);
   });
 
+  it('keeps what a job wrote about the app while its address was being placed or taken away', async () => {
+    const written = { status: 'unhealthy', healthReason: 'its database is down', signInStatus: 'applied', signInReason: '' } as const;
+    const { service, store, stored, edge } = await setUp([app({ status: 'deploying', signInStatus: 'waiting', signInReason: 'no address yet' })]);
+    const reload = edge!.reload;
+    edge!.reload = async () => { await store.saveDeploymentInfo({ id: 'd1abcdef', ...written }); await reload(); };
+    expect(await service.exposeLocal('d1abcdef')).toMatchObject({ ...written, isExposedLocally: true, localExposureUrl: 'http://shop.localhost:8000' });
+    expect(await stored()).toMatchObject({ ...written, isExposed: true, localExposureUrl: 'http://shop.localhost:8000' });
+    await store.saveDeploymentInfo({ id: 'd1abcdef', status: 'deploying', signInStatus: 'waiting' });
+    await service.unexposeLocal('d1abcdef');
+    expect(await stored()).toMatchObject({ ...written, isExposed: false, isExposedLocally: false });
+    expect(await stored()).not.toHaveProperty('localExposureUrl');
+    expect(await stored()).not.toHaveProperty('exposureUrl');
+  });
+
   it('keeps the address an app already had, so a saved link keeps working', async () => {
     const { service, site } = await setUp([app({ localExposureUrl: 'http://tabbyapi-production.localhost:8000' })]);
     expect((await service.exposeLocal('d1abcdef')).localExposureUrl).toBe('http://tabbyapi-production.localhost:8000');
