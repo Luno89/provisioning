@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { runSteps } from './gate-runs.js';
-import type { GateStep, StepFailed, StepPassed } from './gates.js';
+import { commitLedger, runSteps } from './gate-runs.js';
+import { ledgerMessage, RUN_LOG_FILES, SHIP_LEDGER_FILES, type GateStep, type StepFailed, type StepPassed } from './gates.js';
 
 const repos: string[] = [];
 const git = (repo: string, ...args: string[]): string => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
@@ -90,5 +90,42 @@ describe('what a gate step says while it runs', () => {
     expect(said.join('\n')).toContain('src/c.test.ts: holds: expected 1 to be 2');
     expect(said.join('\n')).not.toContain('passing-');
     expect(readFileSync(join(logs, 'named.log'), 'utf8').split('\n').filter((line) => line.includes('passing-'))).toHaveLength(400);
+  });
+});
+
+describe('the ledger a gate commits at its end', () => {
+  const LEDGER = { 'tests/last-passed.json': '{}\n', 'tests/LAST-PASSED.md': 'none\n', 'tests/test-failures.json': '{}\n', 'tests/coupling/untested.json': '{\n "a.ts#save": 3\n}\n', 'tests/copies/baseline.json': '{}\n', 'tests/vulnerabilities.json': '{}\n' };
+  const wrote = (repo: string, files: readonly string[]): void => { for (const path of files) writeFileSync(join(repo, path), 'what this run found\n'); };
+  const committed = (repo: string): string[] => git(repo, 'show', '--name-only', '--format=', 'HEAD').split('\n').sort();
+  const asSomeone = (): void => { vi.stubEnv('GIT_AUTHOR_NAME', 't'); vi.stubEnv('GIT_AUTHOR_EMAIL', 't@t'); vi.stubEnv('GIT_COMMITTER_NAME', 't'); vi.stubEnv('GIT_COMMITTER_EMAIL', 't@t'); };
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('is the soak\'s own run log and nothing else: the untested list a person pruned meanwhile stays out of the commit', () => {
+    asSomeone();
+    const { repo } = repoWith({}, LEDGER);
+    wrote(repo, Object.keys(LEDGER));
+    expect(commitLedger(repo, ledgerMessage('0123456789abcdef', 'soak', ['test:v1-live']), RUN_LOG_FILES)).toBe(true);
+    expect(git(repo, 'log', '-1', '--format=%s')).toBe('The live ledger records 0123456789ab failing v1-live in the soak');
+    expect(committed(repo)).toEqual(['tests/LAST-PASSED.md', 'tests/last-passed.json', 'tests/test-failures.json']);
+    expect(git(repo, 'status', '--porcelain')).toBe('M tests/copies/baseline.json\n M tests/coupling/untested.json\n M tests/vulnerabilities.json');
+  });
+
+  it('never carries the untested list from ship either, which commits the rest of what its steps keep', () => {
+    asSomeone();
+    const { repo } = repoWith({}, LEDGER);
+    wrote(repo, Object.keys(LEDGER));
+    expect(commitLedger(repo, ledgerMessage('0123456789abcdef', 'ship', []), SHIP_LEDGER_FILES)).toBe(true);
+    expect(git(repo, 'log', '-1', '--format=%s')).toBe('The live ledger records 0123456789ab passing ship');
+    expect(committed(repo)).toEqual(['tests/LAST-PASSED.md', 'tests/copies/baseline.json', 'tests/last-passed.json', 'tests/test-failures.json', 'tests/vulnerabilities.json']);
+    expect(git(repo, 'status', '--porcelain')).toBe('M tests/coupling/untested.json');
+  });
+
+  it('is no commit when the run changed none of it', () => {
+    asSomeone();
+    const { repo, commit } = repoWith({}, LEDGER);
+    wrote(repo, ['tests/coupling/untested.json']);
+    expect(commitLedger(repo, ledgerMessage(commit, 'soak', []), RUN_LOG_FILES)).toBe(false);
+    expect(git(repo, 'rev-parse', 'HEAD')).toBe(commit);
   });
 });

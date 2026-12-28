@@ -455,11 +455,11 @@ export async function runRounds(repo: string, commit: string, rounds: readonly R
   return results;
 }
 
-export function commitLedger(repo: string, message: string): boolean {
-  const status = git(repo, ['status', '--porcelain', '--', ...LEDGER_FILES]);
+export function commitLedger(repo: string, message: string, files: readonly string[]): boolean {
+  const status = git(repo, ['status', '--porcelain', '--', ...files]);
   if (!status) return false;
-  git(repo, ['add', '--', ...LEDGER_FILES]);
-  git(repo, ['commit', '-q', '-m', message, '--', ...LEDGER_FILES]);
+  git(repo, ['add', '--', ...files]);
+  git(repo, ['commit', '-q', '-m', message, '--', ...files]);
   return true;
 }
 

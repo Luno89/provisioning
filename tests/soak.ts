@@ -1,14 +1,14 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { hostContainers } from './lib/dead-states.js';
-import { argsOfStep, bookingHooks, CHECKS_STEP, checkedThrough, checksToRun, LOWER_STEPS, passedUnchanged, roundEntriesOf, roundsOf, roundsSaid, scopeSaid, shortName, soakedThrough, soakRun, SOAK_STEPS, stillToRun, type GateStep, type StepBook, type StepPassed } from './lib/gates.js';
+import { argsOfStep, bookingHooks, CHECKS_STEP, checkedThrough, checksToRun, ledgerMessage, LOWER_STEPS, passedUnchanged, roundEntriesOf, roundsOf, roundsSaid, RUN_LOG_FILES, scopeSaid, shortName, soakedThrough, soakRun, SOAK_STEPS, stillToRun, type GateStep, type StepBook, type StepPassed } from './lib/gates.js';
 import { vmSuitesBeside } from './tiers/room.js';
 import { soakPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { memoryNow } from './lib/memory.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
 import { foldStagedIn } from './coupling/judging.js';
 import { e2eEnv, shipChecks } from './lib/e2e-env.js';
-import { auditsOwed, changedNow, codeCommitOf, DEV_STACK_LOG, devStackProblem, freshDevStack, gateLogsOf, git, pushedGates, readRecord, runRounds, runSteps, timingOf, VM_LOGS, writeRecord } from './lib/gate-runs.js';
+import { auditsOwed, changedNow, codeCommitOf, commitLedger, DEV_STACK_LOG, devStackProblem, freshDevStack, gateLogsOf, git, pushedGates, readRecord, runRounds, runSteps, timingOf, VM_LOGS, writeRecord } from './lib/gate-runs.js';
 import { roundFailed, summarising, summaryRows, summarySaid, withSummary } from './lib/run-summary.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
@@ -120,11 +120,13 @@ async function main(): Promise<void> {
     if (owed) console.log(`\n${owed}`);
     if (stopped) console.log(`\n${stopped}; the live and VM suites did not run`);
     if (unsoaked.length > 0) console.log(`\nnot passed on this commit: ${unsoaked.map((step) => shortName(step.script)).join(', ')}`);
+    if (commitLedger(REPO, ledgerMessage(commit, 'soak', book.failed.length > 0 ? book.failed.map((failed) => failed.script) : undefined), RUN_LOG_FILES)) console.log('the live ledger is committed on top');
     throw new Error(`${commit.slice(0, 12)} has not soaked: every failure in the summary above is fixed forward on main, each fix proven at the cheapest layer that catches it; the next soak reruns what failed and what the fixes reach`);
   }
   const steps = SOAK_STEPS.map((step) => book.kept.find((passed) => passed.script === step.script)!);
   writeRecord(REPO, { ...(readRecord(REPO, code) ?? codeRecord), checked: book.kept, checks: checksKept, soaked: { at: new Date().toISOString(), steps } });
   console.log(`\n✓ ${commit.slice(0, 12)} soaked: ${steps.length} suites in ${minutesSince(started)} min; \`npm run release\` can cut a release from it once it has shipped`);
+  if (commitLedger(REPO, ledgerMessage(commit, 'soak', []), RUN_LOG_FILES)) console.log('the live ledger is committed on top');
 }
 
 main().catch((err: Error) => {

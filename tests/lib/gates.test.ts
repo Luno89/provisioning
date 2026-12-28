@@ -1,6 +1,6 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { hotfixFromRecord, newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
+import { hotfixFromRecord, ledgerMessage, LEDGER_FILES, RUN_LOG_FILES, SHIP_LEDGER_FILES, newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
 import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, suitesBeside, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, pinnedSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
@@ -904,6 +904,25 @@ describe('marking an earlier commit on main shipped from its own record', () => 
     const without = all.filter((step) => step.script !== missing.script);
     expect(shippedByRecord(without, [], '2026-12-14T15:00:00.000Z')).toEqual({ refused: `it has not passed ${shortName(missing.script)} on this commit; ship it from main's head, which runs what it lacks` });
     expect(shippedByRecord(all, [{ name: missing.name, script: missing.script, at: '2026-12-14T06:00:00.000Z', why: ['red'] }], '2026-12-14T15:00:00.000Z')).toEqual({ refused: `it has not passed ${shortName(missing.script)} on this commit; ship it from main's head, which runs what it lacks` });
+  });
+});
+
+describe('what a gate commits of its ledger', () => {
+  it('is, for the soak, only the log of runs, and for ship everything its steps keep but the untested list, which only a person\'s prune changes', () => {
+    expect(RUN_LOG_FILES).toEqual(['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/test-failures.json']);
+    expect(SHIP_LEDGER_FILES).toEqual(LEDGER_FILES.filter((path) => path !== 'tests/coupling/untested.json'));
+    expect(RUN_LOG_FILES.every((path) => SHIP_LEDGER_FILES.includes(path))).toBe(true);
+    expect(LEDGER_FILES).toContain('tests/coupling/untested.json');
+  });
+
+  it('says in one style what the commit passed or failed, for ship as it always has and for the soak by name', () => {
+    expect(ledgerMessage('0123456789abcdef', 'ship', [])).toBe('The live ledger records 0123456789ab passing ship');
+    expect(ledgerMessage('0123456789abcdef', 'ship', [], ['test:unit', 'test:coupling'])).toBe('The live ledger records 0123456789ab passing unit, coupling');
+    expect(ledgerMessage('0123456789abcdef', 'ship', ['test:unit', 'lint'])).toBe('The live ledger records 0123456789ab failing unit, lint');
+    expect(ledgerMessage('0123456789abcdef', 'ship', undefined)).toBe('The live ledger records 0123456789ab failing before its steps ran');
+    expect(ledgerMessage('0123456789abcdef', 'soak', [])).toBe('The live ledger records 0123456789ab passing soak');
+    expect(ledgerMessage('0123456789abcdef', 'soak', ['test:v1-live', 'test:release-live'])).toBe('The live ledger records 0123456789ab failing v1-live, release-live in the soak');
+    expect(ledgerMessage('0123456789abcdef', 'soak', undefined)).toBe('The live ledger records 0123456789ab not yet soaked, with no suite failing');
   });
 });
 

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { resolve } from 'node:path';
-import { argsOfStep, bookingHooks, shippedByRecord, failedThrough, HOTFIX, HOTFIX_STEPS, SHIP_STEPS, checkedThrough, failuresSaid, passedUnchanged, scopeSaid, shipRun, type GateStep, type StepBook, type StepFailed, shortName, stillToRun, ignoredRefusal, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
+import { argsOfStep, bookingHooks, shippedByRecord, failedThrough, HOTFIX, HOTFIX_STEPS, ledgerMessage, SHIP_LEDGER_FILES, SHIP_STEPS, checkedThrough, failuresSaid, passedUnchanged, scopeSaid, shipRun, type GateStep, type StepBook, type StepFailed, shortName, stillToRun, ignoredRefusal, leaksRefusal, shippedThrough, takeNowLines, waitingLines } from './lib/gates.js';
 import { shipPlanSince, tierPlannerOf } from './lib/gate-since.js';
 import { ANSWERS } from './alignment/answers.js';
 import { currentDrift } from './alignment/drift-run.js';
@@ -106,13 +106,13 @@ async function main(): Promise<void> {
     }, summary, console.log);
     if (failures.length > 0 || stopped) {
       if (stopped) console.log(`\n${stopped}; ${run.steps.filter((step) => !kept.some((passed) => passed.script === step.script) && !failures.some((failed) => failed.script === step.script)).map((step) => shortName(step.script)).join(', ')} did not run`);
-      if (commitLedger(REPO, `The live ledger records ${commit.slice(0, 12)} failing ${failures.map((failed) => shortName(failed.script)).join(', ') || 'before its steps ran'}`)) console.log('the live ledger is committed on top');
+      if (commitLedger(REPO, ledgerMessage(commit, 'ship', failures.length > 0 ? failures.map((failed) => failed.script) : undefined), SHIP_LEDGER_FILES)) console.log('the live ledger is committed on top');
       throw new Error(`${commit.slice(0, 12)} does not ship: fix every failure above, commit, and ship again; what failed runs again in full and only what the fix reaches runs besides`);
     }
     const left = stillToRun(SHIP_STEPS, kept);
     if (left.length > 0) {
       console.log(`\n✓ ${run.steps.map((step) => shortName(step.script)).join(', ')} passed on ${commit.slice(0, 12)} in ${minutesSince(started)} min; ship still needs ${left.map((step) => shortName(step.script)).join(', ')}`);
-      if (commitLedger(REPO, `The live ledger records ${commit.slice(0, 12)} passing ${run.steps.map((step) => shortName(step.script)).join(', ')}`)) console.log('the live ledger is committed on top');
+      if (commitLedger(REPO, ledgerMessage(commit, 'ship', [], run.steps.map((step) => step.script)), SHIP_LEDGER_FILES)) console.log('the live ledger is committed on top');
       return;
     }
     const steps = SHIP_STEPS.map((step) => kept.find((passed) => passed.script === step.script)!);
@@ -122,7 +122,7 @@ async function main(): Promise<void> {
     for (const step of steps) console.log(`  ${shortName(step.script)}: ${step.scope ? scopeSaid(step.scope) : 'ran in full'}`);
   }
 
-  if (commitLedger(REPO, `The live ledger records ${commit.slice(0, 12)} passing ship`)) console.log('the live ledger is committed on top');
+  if (commitLedger(REPO, ledgerMessage(commit, 'ship', []), SHIP_LEDGER_FILES)) console.log('the live ledger is committed on top');
   if (!PUSH) {
     console.log('not pushed (--no-push)');
     return;
