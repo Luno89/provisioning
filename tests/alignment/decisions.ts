@@ -1561,4 +1561,13 @@ export const DECISIONS: Decision[] = [
     words: [{ at: '2026-12-27T20:21', text: 'yeah, those are all minor questions' }],
     reading: 'Asked whether Koala may keep the email of someone who was removed until their account in the app, or the app itself, is gone, and agreed: it is kept only to finish closing that account, and deleted then.',
   },
+  {
+    id: 'marketing-landing-page',
+    subject: 'A public page for people who are signed out',
+    terms: ['landing page', 'marketing', 'seo', 'signed out'],
+    words: [
+      { at: '2026-12-28T16:38', text: 'We should just do the full mock up refactor, I don\'t see a reason to delay, we also need a marketing landing page for users who are signed out and for seo and marketing reasons' },
+    ],
+    reading: 'A landing page for visitors who are signed out is wanted, for search engines and marketing. Its plan, docs/plans/landing-page.md, is a proposal until the owner\'s yes: where it is served, what it says and what it asks a visitor to do are all still to be asked.',
+  },
 ];
