@@ -62,6 +62,13 @@ describe('the order routes are mounted in bootstrap', () => {
   });
 });
 
+describe('an app that cannot be placed again as the backend starts', () => {
+  it('can be told to its owner before any app is placed again', () => {
+    expect(at('onNotPlaced: notPlacedApps.notPlaced,')).toBeLessThan(at('notPlacedApps.keepIn(workFailures);'));
+    expect(at('notPlacedApps.keepIn(workFailures);')).toBeLessThan(at('appExposureService.syncExposedApps()'));
+  });
+});
+
 describe('a backend that cannot start', () => {
   it('exits, so whatever runs it starts it again, rather than staying up without serving', () => {
     const start = bootstrap.slice(at('bootstrap().catch('));

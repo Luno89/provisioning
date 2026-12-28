@@ -40,7 +40,7 @@ import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engin
 import { RunTokens } from './engine/index.js';
 import { wireSockets } from './machines/wiring/sockets.js';
 import { ignore } from '@koala/engine-core/failures';
-import { workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
+import { NotPlacedApps, workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
 import { koalaRolloutWaitFor, wireProvisioning, wireSetupAgain } from './infrastructure/wiring/provisioning.js';
 import { wireActions } from './engine/wiring/actions.js';
 import { PRUNE_FIRST_DELAY_MS, PRUNE_INTERVAL_MS } from './engine-host/sandboxes/prune-images.js';
@@ -200,6 +200,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   let appOAuthClients: AppOAuthClients | undefined;
   let appSignIn: AppSignIn | undefined;
   const signInFollowing = new SignInFollowing();
+  const notPlacedApps = new NotPlacedApps();
   const appExposureService = new AppExposureService(db, clusterService, io, {
     edge: instanceSide.edge,
     groupOf: async (dep) => (dep.gitappProjectId ? db.projects.getProjectGroup(dep.gitappProjectId) : undefined),
@@ -207,7 +208,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     authBackend: `127.0.0.1:${port}`,
     signIn: () => appSignIn,
     onSignInChanged: signInFollowing.changed,
-    onNotPlaced: (dep, why) => workFailures.appNotPlaced(dep, why),
+    onNotPlaced: notPlacedApps.notPlaced,
   });
   const clusterProxyService = sharedClusterProxy(clusterAccess);
   const telemetrySink = collectorSink({
@@ -288,6 +289,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   };
   temporalBridge.onRemoveAppModel = appModelRemover({ db, clusters: clusterService, koalaMachineId: settings.clusters.here.koalaMachineId, machines: machineService });
   const workFailures = workFailuresFor({ db, temporalBridge, metrics, records: runningRecords });
+  notPlacedApps.keepIn(workFailures);
 
   const engineStream = startEngineStream({ role, push, io, db, connection: settings, core: engine, models: modelService, notices, postNotice, workFailures, machineClusters, storedFiles: instanceFiles?.activities, dependencies, ownerRemovalToRoot: instanceReporter, stopsNaming });
   if (instanceFiles) keepStoredFilesSwept({ workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue, stopsNaming });
