@@ -44,11 +44,17 @@ let working: Promise<void>;
 const taskQueue = `provision-${Math.random().toString(36).slice(2, 8)}`;
 const started: StartRunRequest[] = [];
 const closing: (() => Promise<void>)[] = [];
+const launched = new Set<string>();
+const launching: { runId: string; done: () => void }[] = [];
+const whenLaunched = (runId: string): Promise<void> =>
+  launched.has(runId) ? Promise.resolve() : new Promise<void>((done) => { launching.push({ runId, done }); });
 
 const runs: Pick<RunStarter, 'start'> = {
   start: async (request) => {
     started.push(request);
     await env.client.workflow.start('provisionStandIn', { taskQueue, workflowId: workflowOfRun(request.runId!), memo: { [RUN_ID_MEMO]: request.runId }, ...startedFor(request.ownerId) });
+    launched.add(request.runId!);
+    for (const wait of launching.filter((one) => one.runId === request.runId)) wait.done();
     return { runId: request.runId!, agentSlug: request.agentSlug, loopId: 'provision' };
   },
 };
@@ -185,6 +191,7 @@ describe('Koala setting itself up after a new chart revision, on real Mongo and 
     const root = { asked: undefined as { at: string; revision: number } | undefined };
     const { owner, provisioning } = await koalaAt(clusterId, { setup: async () => ({ ok: true }), setupAsked: async () => root.asked });
     const ended = async (id: string) => {
+      await whenLaunched(id);
       await env.client.workflow.getHandle(`provision-${clusterId}`).signal('cancelRun');
       await owner.when((view) => view.id === id && view.state === 'failed');
     };
