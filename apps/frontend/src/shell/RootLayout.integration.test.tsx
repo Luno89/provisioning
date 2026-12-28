@@ -4,7 +4,7 @@ import { huggingFaceServing, QWEN3_8_27B_MXFP4, servedAs } from '../../../backen
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { createMemoryHistory } from '@tanstack/react-router'
+import { createHashHistory, createMemoryHistory, type RouterHistory } from '@tanstack/react-router'
 import App from '../App'
 import { createProvisioningRouter } from './router'
 import { getSocket, useShellStore } from '../features/platform'
@@ -186,9 +186,14 @@ async function seen(page: ShownPage, shows: Shows, act: () => Promise<unknown>):
   if (shows.failure !== undefined) expect(within(rowOf(shows.app)!).getByTestId('app-failure').textContent).toBe(shows.failure)
 }
 
-const openApps = async (): Promise<ShownPage> => {
+const atAddress = (): RouterHistory => {
+  window.location.hash = '#/apps'
+  return createHashHistory()
+}
+
+const openApps = async (history: RouterHistory = createMemoryHistory({ initialEntries: ['/apps'] })): Promise<ShownPage> => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const router = createProvisioningRouter(createMemoryHistory({ initialEntries: ['/apps'] }))
+  const router = createProvisioningRouter(history)
   render(<QueryClientProvider client={client}><App router={router} /></QueryClientProvider>)
   const page: ShownPage = { client, followsSocket: true }
   const sessionRead = () => new Promise<void>((resolve) => {
@@ -218,7 +223,7 @@ describe('the apps a person has open follow their machines, told by the backend'
 
 describe('deploying an app from the apps page', () => {
   it('leaves the app\'s form and opens the new app\'s page on its logs once the backend took the deploy', async () => {
-    const page = await openApps()
+    const page = await openApps(atAddress())
     const user = userEvent.setup()
     await user.click(screen.getByRole('link', { name: 'Add an app' }))
     await user.click(await screen.findByRole('link', { name: /^WordPress/ }))
