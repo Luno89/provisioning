@@ -1655,4 +1655,32 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Koala gets a marketing landing page for signed-out visitors, made to be found by search engines. A visitor can ask for an invite and the owner chooses who gets one; sign-up itself stays by invite. The page has a section on building together: social development and building for a client. It says nothing about price or hosting for now, since Koala cannot yet allocate resources dynamically. It is shown at the bare domain already owned and at root\'s address when signed out; no Koala domain is sought. It ships in the same pass as the redesign, with real screenshots of the new app. The assistant settled, to be overruled if wrong: no analytics or outside requests, English first, plain tone.',
   },
+  {
+    id: 'untested-functions-get-tests',
+    subject: 'Functions the coverage check finds untested after entries left its list',
+    terms: ['untested', 'coverage', 'benchIdle'],
+    words: [
+      { at: '2026-12-28T19:14', answering: 'May I put those three entries back on the allowed-untested list?', text: 'we should write the tests, I\'m not sure what put all three back now means? like you deleted them?' },
+    ],
+    reading: 'Three entries had left the allowed-untested list by mistake and the check then refused their functions. They are not put back: the functions get tests.',
+  },
+  {
+    id: 'rollback-across-a-data-change',
+    subject: 'Rolling root back across a release that changed its data',
+    terms: ['rollback', 'index', 'previous release'],
+    words: [
+      { at: '2026-12-28T19:30', answering: 'Should I fix the name clash and add the up-front refusal for the one-way case?', text: 'Yeah those sound like reasonable takes' },
+    ],
+    reading: 'The release rehearsal found that the previous release could not start on a database the new one had touched. The narrowed email rule gets its own name so the previous release can make its own beside it; and where going back is truly impossible, once two accounts have no email, a rollback checks first and refuses before any code is swapped, saying why.',
+  },
+  {
+    id: 'gates-audit-2026-12-28',
+    subject: 'What changes in ship and the soak after their audit',
+    terms: ['soak', 'ship', 'images', 'flaky', 'noisy'],
+    words: [
+      { at: '2026-12-28T19:33', text: 'do you want to audit the effiacy of the whole soak and ship as a whole? they\'ve been super flaking and noisy, altho I do think they have uncovered bugs' },
+      { at: '2026-12-28T19:46', answering: 'Six decisions from the audit: run the long suites on their own by what a change touches; keep images across the dev wipe; narrow the clean-checkout rule to what each step reads; stop the coverage check rewriting its own list mid-run and move run logs out of the tracked files; stop running the unit tests twice; and whether the coverage check keeps blocking merges or becomes a report.', text: 'yeah we keep those images from downloading over and over, your other recomendations sounds ok' },
+    ],
+    reading: 'A fresh dev stack keeps its container images: a wipe empties data, it does not make Koala download the same images again. The other recommendations are agreed: a cheap real-database test that the previous release can start on this code\'s database, one summary at the end of every run with tokens redacted, each live suite leaving the stack as it found it, long suites runnable on their own and chosen by what a change touches, the clean-checkout rule narrowed to what each step reads, the coverage check no longer pruning its own list inside a gate run with run logs out of the tracked files, and the unit tier run once. Two things were put as open questions with no recommendation and are still to be asked: whether the coverage check keeps blocking merges, and whether a nightly run is installed.',
+  },
 ];
