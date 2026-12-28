@@ -421,6 +421,18 @@ describe('the GPUs a model server\'s settings offer', () => {
     expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ vllmGpuVendor: 'amd', vllmGpuCount: 1 }));
   });
 
+  it.each([
+    ['vllm', { vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'nvidia' }, card('nvidia', 3), 'vllmGpuCount'],
+    ['tabbyapi', { tabbyModel: 'org/model', tabbyGpuCount: 1 }, card('nvidia', 3), 'tabbyGpuCount'],
+    ['radiance', { radianceModel: 'org/model', radianceFile: 'm.rad', radianceGpuCount: 1 }, card('amd', 3), 'radianceGpuCount'],
+  ] as const)('save the count picked for %s', async (appType, settings, gpu, saved) => {
+    const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
+    const { user } = setup(deployment({ appType, ...settings } as Partial<Deployment>), 'storage', [machine(gpu)]);
+    await user.selectOptions(screen.getByLabelText('GPU Count'), '2 GPUs');
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ [saved]: 2 }));
+  });
+
   it('say why there are none to give, still showing what the app was given', () => {
     setup(deployment({ appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 2, vllmGpuVendor: 'nvidia' } as Partial<Deployment>), 'storage', [{ ...machine(), gpuProblems: ['nvidia-smi does not answer'] }]);
     expect(offered('GPU Count')).toEqual(['2 GPUs, which rig cannot give now']);
@@ -433,6 +445,16 @@ describe('the modules of an app that takes none', () => {
     setup(deployment({ name: 'photos', appType: 'immich' }), 'modules');
     expect(screen.getByText('Koala has no modules for this app.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Apply Changes/ })).toBeDisabled();
+  });
+});
+
+describe('the modules of an app that takes some', () => {
+  it('are applied as they are chosen', async () => {
+    vi.mocked(deploymentsApi.useAvailableModules).mockReturnValue({ data: [{ id: 'sale', name: 'Sales', summary: '', author: '', version: '1' }], isLoading: false } as never);
+    const applied = vi.spyOn(deploymentsApi, 'setDeploymentModules').mockResolvedValue({} as never);
+    const { user } = setup(deployment({ modules: ['sale'] }), 'modules');
+    await user.click(screen.getByRole('button', { name: /Apply Changes/ }));
+    await waitFor(() => expect(applied).toHaveBeenCalledWith('d1', ['sale']));
   });
 });
 

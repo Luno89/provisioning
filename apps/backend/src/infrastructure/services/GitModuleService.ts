@@ -1,5 +1,5 @@
 import { ignore } from '@koala/engine-core/failures';
-import { BaseService, textAt } from '../../platform/index.js';
+import { BaseService, textAt, type Database } from '../../platform/index.js';
 import { moduleFoldersOf } from '../lib/app-modules.js';
 import fs from 'fs/promises';
 import path from 'path';
@@ -78,14 +78,14 @@ const MOCK_MODULES: Record<string, OdooModule[]> = {
 };
 
 export class GitModuleService extends BaseService {
-  private getRepoPath(appType: string): string {
-    return path.join(PROJECT_ROOT, '..', customModulesFolder(appType));
+  constructor(db: Database, private readonly sourceRoot: string = path.join(PROJECT_ROOT, '..')) {
+    super(db);
   }
 
   async listAvailableModules(appType: string = 'odoo'): Promise<OdooModule[]> {
     const sanitizedAppType = appType ? appType.toLowerCase() : 'odoo';
     if (!moduleFoldersOf(sanitizedAppType)) return [];
-    const repoPath = this.getRepoPath(sanitizedAppType);
+    const repoPath = path.join(this.sourceRoot, customModulesFolder(sanitizedAppType));
 
     try {
       await fs.access(repoPath);
