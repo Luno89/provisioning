@@ -10,7 +10,8 @@ import { Section } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
 import { GpuPanel } from './GpuPanel'
 import { ClusterModels } from './ClusterModels'
-import { QuietButton, WorkloadBadge } from './Parts'
+import { Button } from '../../../shared/components/Button'
+import { WorkloadBadge } from './Parts'
 import { GROUPS, aboutLink, bytes, useClusterContents, useInfrastructure } from '../shared'
 
 function WorkloadRow({ workload }: { workload: Workload }) {
@@ -137,7 +138,7 @@ function Releases({ contents }: { contents: ClusterContents }) {
   if (!contents.releases?.length) return null
   const failing = contents.releases.filter((release) => release.status !== 'deployed')
   return (
-    <Section title="Helm releases" right={<QuietButton onClick={() => setOpen(!open)}>{open ? 'Hide' : `Show all ${contents.releases.length}`}</QuietButton>}>
+    <Section title="Helm releases" right={<Button small onClick={() => setOpen(!open)}>{open ? 'Hide' : `Show all ${contents.releases.length}`}</Button>}>
       {failing.length > 0 && <p className="text-[12px] text-amber-300">{failing.map((release) => `${release.name} is ${release.status}`).join('; ')}</p>}
       {open && (
         <ul className="grid gap-1 text-[12px] sm:grid-cols-2" data-testid="helm-releases">
@@ -164,7 +165,7 @@ export function ClusterPage({ clusterId }: { clusterId: string }) {
   const health = infrastructure.data?.monitoring.clusters.find((row) => row.id === clusterId)
   const actions = cluster && nothingRead(infrastructureUnread) ? <ReadFailed unread={infrastructureUnread} /> : cluster && health && !health.own && ctx ? (
     <>
-      <QuietButton onClick={() => ctx.openDashboard('cluster', cluster.id)}><FileText size={11} /> Logs</QuietButton>
+      <Button small onClick={() => ctx.openDashboard('cluster', cluster.id)}><FileText size={11} /> Logs</Button>
       <a href={formatHash('mesh')} className="text-[11px] text-blue-300 hover:underline">Goes when its machine is removed under My Machines</a>
     </>
   ) : undefined

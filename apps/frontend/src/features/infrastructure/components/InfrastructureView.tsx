@@ -6,7 +6,7 @@ import { AppHealth } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
 import { ClusterPage } from './ClusterPage'
 import { Overview } from './Overview'
-import { QuietButton } from './Parts'
+import { Button } from '../../../shared/components/Button'
 import { isSection } from '../shared'
 
 function AppPage({ deploymentId }: { deploymentId: string }) {
@@ -15,8 +15,8 @@ function AppPage({ deploymentId }: { deploymentId: string }) {
   const app = ctx?.deployments.find((entry) => entry.id === deploymentId)
   const actions = app && ctx ? (
     <>
-      <QuietButton onClick={() => ctx.openDashboard('app', app.id)}><Settings2 size={11} /> Manage</QuietButton>
-      <QuietButton danger onClick={() => setConfirmDestroy({ type: 'app', id: app.id, name: app.name, isAbort: app.status === 'deploying' })}><Trash2 size={11} /> {app.status === 'deploying' ? 'Abort' : 'Destroy'}</QuietButton>
+      <Button small onClick={() => ctx.openDashboard('app', app.id)}><Settings2 size={11} /> Manage</Button>
+      <Button small look="danger"onClick={() => setConfirmDestroy({ type: 'app', id: app.id, name: app.name, isAbort: app.status === 'deploying' })}><Trash2 size={11} /> {app.status === 'deploying' ? 'Abort' : 'Destroy'}</Button>
     </>
   ) : undefined
   return <AppHealth deploymentId={deploymentId} standalone actions={actions} />

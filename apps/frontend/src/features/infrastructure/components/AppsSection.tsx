@@ -4,7 +4,7 @@ import { NO_WEB_UI_APP_TYPES } from '../lib/app-ui'
 import { useCan, useShellStore } from '../../platform'
 import { Section, StateBadge } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
-import { QuietButton } from './Parts'
+import { Button } from '../../../shared/components/Button'
 import { appRows, bytes, healthHash, percent, rate, seconds, useInfrastructure } from '../shared'
 import { safeHref } from '../../../shared/lib/safe-href'
 import { errorMessage } from '../../../api/client'
@@ -95,8 +95,8 @@ export function AppsSection() {
                   <td className="px-3 py-2 text-slate-300">{percent(health?.cpuShare)}</td>
                   <td className="px-3 py-2">
                     <div className="flex justify-end gap-1.5">
-                      <QuietButton onClick={() => ctx.openDashboard('app', app.id)} label={`Manage ${app.name}`}><Settings2 size={11} /> Manage</QuietButton>
-                      <QuietButton danger onClick={() => setConfirmDestroy({ type: 'app', id: app.id, name: app.name, isAbort: app.status === 'deploying' })} label={`Destroy ${app.name}`}><Trash2 size={11} /> {app.status === 'deploying' ? 'Abort' : 'Destroy'}</QuietButton>
+                      <Button small onClick={() => ctx.openDashboard('app', app.id)} label={`Manage ${app.name}`}><Settings2 size={11} /> Manage</Button>
+                      <Button small look="danger"onClick={() => setConfirmDestroy({ type: 'app', id: app.id, name: app.name, isAbort: app.status === 'deploying' })} label={`Destroy ${app.name}`}><Trash2 size={11} /> {app.status === 'deploying' ? 'Abort' : 'Destroy'}</Button>
                     </div>
                   </td>
                 </tr>

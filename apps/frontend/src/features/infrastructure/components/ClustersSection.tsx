@@ -2,7 +2,7 @@ import { Cloud, FileText, Network, Server, Shield } from 'lucide-react'
 import { formatHash, useCan } from '../../platform'
 import { Bar, Section, StateBadge } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
-import { QuietButton } from './Parts'
+import { Button } from '../../../shared/components/Button'
 import { clusterCards, healthHash, useInfrastructure } from '../shared'
 import { gpuLines } from '../../../shared/lib/gpu-lines'
 
@@ -59,7 +59,7 @@ export function ClustersSection() {
               <span>{health ? `${health.apps} app${health.apps === 1 ? '' : 's'} · ${health.history.kept ?? health.history.days} days kept` : ''}</span>
               {!health?.own && (
                 <span className="flex gap-1.5">
-                  <QuietButton onClick={() => ctx.openDashboard('cluster', cluster.id)} label={`Logs of ${cluster.name}`}><FileText size={11} /> Logs</QuietButton>
+                  <Button small onClick={() => ctx.openDashboard('cluster', cluster.id)} label={`Logs of ${cluster.name}`}><FileText size={11} /> Logs</Button>
                 </span>
               )}
             </div>

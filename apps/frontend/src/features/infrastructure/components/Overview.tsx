@@ -15,7 +15,8 @@ import { ClustersSection } from './ClustersSection'
 import { KoalaSection } from './KoalaSection'
 import { ModelTrafficSection } from './ModelTrafficSection'
 import { ProvisioningCard } from './ProvisioningCard'
-import { QuietButton, WorkloadBadge } from './Parts'
+import { Button } from '../../../shared/components/Button'
+import { WorkloadBadge } from './Parts'
 import RunningSection from './RunningSection'
 import { aboutLink, healthHash, sectionAnchor, useClearFailures, useInfrastructure, useRefreshInfrastructure, waitingText, type SectionId } from '../shared'
 
@@ -145,7 +146,7 @@ function NeedsAttention() {
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-300"><XCircle size={11} /> Failed {ago(failure.failedAt)}</span>
               <a href={hashFor(failure.opens)} className="font-semibold text-slate-100 hover:underline">{failure.title}</a>
               <span className="flex-1 text-slate-400">{failure.reason}</span>
-              <QuietButton onClick={() => clear.mutate([failure.id])} disabled={clear.isPending} label={`Clear ${failure.title}`}>Clear</QuietButton>
+              <Button small onClick={() => clear.mutate([failure.id])} disabled={clear.isPending} label={`Clear ${failure.title}`}>Clear</Button>
               {failure.handover && (
                 <details className="basis-full text-[11px]" data-testid="failure-handover">
                   <summary className="cursor-pointer text-slate-400">Handover note, written after its access was revoked</summary>
@@ -158,7 +159,7 @@ function NeedsAttention() {
       )}
       {failures.length > 1 && (
         <div className="flex justify-end">
-          <QuietButton onClick={() => clear.mutate(undefined)} disabled={clear.isPending}>Clear all {failures.length} failures</QuietButton>
+          <Button small onClick={() => clear.mutate(undefined)} disabled={clear.isPending}>Clear all {failures.length} failures</Button>
         </div>
       )}
       {clear.isError && <p className="text-[11px] text-rose-300">{errorMessage(clear.error)}</p>}

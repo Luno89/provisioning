@@ -13,7 +13,7 @@ import { useBuyServer, useCancelServerOrder, useDnsProviders, useKeyInstalled, u
 import { signInAsks, withValue, type SignInValues } from '../lib/root-sign-in'
 import { useDebounce } from '../../../shared/lib/use-debounce'
 import type { ZoneView } from '../api/server-orders'
-import { QuietButton } from './Parts'
+import { Button } from '../../../shared/components/Button'
 import { ServerOrderMail } from './ServerOrderMail'
 import { RecoveryKit, ServerOrderBackups } from './RecoveryKit'
 
@@ -70,7 +70,7 @@ export function QuoteCard({ order, onBought }: { order: ServerOrder; onBought: (
         >
           {buy.isPending ? 'Buying…' : `Buy for ${money(quote.withTax, quote.currency)}`}
         </button>
-        <QuietButton onClick={() => cancel.mutate(order.id)} disabled={cancel.isPending || buy.isPending}>Cancel</QuietButton>
+        <Button small onClick={() => cancel.mutate(order.id)} disabled={cancel.isPending || buy.isPending}>Cancel</Button>
         {buy.isError && <span className="text-[12px] text-rose-300">{errorMessage(buy.error)}</span>}
         {cancel.isError && <span className="text-[12px] text-rose-300">{errorMessage(cancel.error)}</span>}
       </div>
@@ -84,7 +84,7 @@ function Reveal({ label, load }: { label: string; load: () => Promise<string> })
   if (shown) return <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--bark-950)] p-2 text-[11px] text-emerald-200">{shown}</pre>
   return (
     <span className="inline-flex items-center gap-2">
-      <QuietButton onClick={() => { load().then(setShown, (error: unknown) => setProblem(errorMessage(error))) }}><KeyRound size={11} /> {label}</QuietButton>
+      <Button small onClick={() => { load().then(setShown, (error: unknown) => setProblem(errorMessage(error))) }}><KeyRound size={11} /> {label}</Button>
       {problem && <span className="text-[11px] text-rose-300">{problem}</span>}
     </span>
   )
@@ -140,7 +140,7 @@ export function OrderDetail({ id }: { id: string }) {
         )}
         {current.hasSetupCode && <Reveal label="Show the setup code (once)" load={() => revealSetupCode(current.id)} />}
         {current.hasSshKey && <Reveal label="Show the server's SSH key" load={() => revealSshKey(current.id).then((key) => `root@${key.host ?? current.ip ?? ''}\n\n${key.privateKey}`)} />}
-        {following && <QuietButton danger onClick={() => cancel.mutate(current.id)} disabled={cancel.isPending}>Stop following</QuietButton>}
+        {following && <Button small look="danger"onClick={() => cancel.mutate(current.id)} disabled={cancel.isPending}>Stop following</Button>}
       </div>
       {current.hasSetupCode && <p className="text-[11px] text-slate-500">Sign up at root with the setup code in the invite field; that account becomes root's operator.</p>}
       <ServerOrderBackups order={current} />
