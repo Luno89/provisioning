@@ -86,6 +86,17 @@ describe('mark_waiting', () => {
     expect(tasks[0]).toMatchObject({ status: 'waiting', evidence: 'waits for the workspace to get dnf wkhtmltopdf: wkhtmltopdf renders the invoice', updatedAt: 't1' });
   });
 
+  it('says when the task began waiting from the clock when no time is given', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-01T09:30:00.000Z') });
+    try {
+      const { wait, tasks } = world({ now: undefined });
+      await wait({ taskId: 'task-1', waitsFor: 'wkhtmltopdf renders the invoice' });
+      expect(tasks[0]).toMatchObject({ status: 'waiting', updatedAt: '2026-12-01T09:30:00.000Z' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('refuses when there is nothing to wait for, so a task never waits forever', async () => {
     const { wait, tasks } = world({ pending: async () => [] });
     expect(await wait({ taskId: 'task-1', waitsFor: 'x' })).toMatchObject({ ok: false, content: containing('nothing to wait for') });

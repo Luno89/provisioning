@@ -13,6 +13,7 @@ import * as accountsApi from '../features/accounts/api';
 import { forgetJoin, pendingJoin, rememberJoin } from '../features/accounts/lib/pending-join';
 import * as instancesApi from '../features/instances/api/instances';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
+import { SESSION_CHANGED } from '@koala/engine-core/socket-again';
 import { INSTANCE_GO_URL } from '../features/instances';
 import { replacedLocation } from '../test/location';
 import { router } from './router';
@@ -346,6 +347,30 @@ describe('signing out of a Koala', () => {
     await vi.mocked(authApi.getMe).mock.results.at(-1)?.value;
     expect(screen.getByRole('button', { name: 'Log Out' })).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('is told why when Koala could not say who is signed in after the sign-in changed in another tab, and has its page back once it can', async () => {
+    const emit = captureSocket();
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    vi.mocked(authApi.getMe).mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 500'), { response: { status: 500, data: { error: 'the session store did not answer' } } }));
+    act(() => { emit(SESSION_CHANGED); });
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not tell who is signed in: the session store did not answer');
+    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+    act(() => { emit(SESSION_CHANGED); });
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(screen.queryByText(/could not tell who is signed in/)).toBeNull();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('goes to sign in once the sign-in ended in another tab', async () => {
+    const emit = captureSocket();
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    vi.mocked(authApi.getMe).mockResolvedValue(null);
+    act(() => { emit(SESSION_CHANGED); });
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/api/auth/oidc/start'));
+    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
   });
 });
 

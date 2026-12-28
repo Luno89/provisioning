@@ -250,6 +250,27 @@ describe('the disks of an app deployed from its spec', () => {
   });
 });
 
+describe('the sign-in an app deployed from its spec keeps for itself', () => {
+  const secretsMade = async (): Promise<Record<string, string>> => {
+    infra.deploy.mockClear();
+    await DeployAppActivity(await deployed(await placed(FILMS)) as unknown as DeployAppArgs, steps());
+    return (JSON.parse(stackInputs().APP_SPEC_JSON!) as RenderedApp).secret!.data;
+  };
+
+  it('is the user koala, with passwords of its own nobody could guess', async () => {
+    await records.db!.infrastructure.saveAppSpec({ ...JELLYFIN, spec: { ...JELLYFIN_SPEC, env: [
+      { name: 'DB_USER', fromSecret: 'db_user', generate: 'username' },
+      { name: 'DB_PASSWORD', fromSecret: 'db_password', generate: 'password' },
+      { name: 'ADMIN_PASSWORD', fromSecret: 'admin_password', generate: 'password' },
+    ] } });
+    const [first, second] = [await secretsMade(), await secretsMade()];
+    expect([first.db_user, second.db_user]).toEqual(['koala', 'koala']);
+    const passwords = [first, second].flatMap((made) => [made.db_password, made.admin_password]);
+    for (const password of passwords) expect(password).toMatch(/^[0-9a-f]{48}$/);
+    expect(new Set(passwords).size, 'no two are the same').toBe(4);
+  });
+});
+
 describe('the disks of an app Koala deploys natively with its own construct', () => {
   const app = (id: string, appType: string, storage: Record<string, string>): DeploymentMetadata => ({
     id, name: id, namespace: `${id}-1a2b3c`, clusterId: 'machine-desk', ownerId: 'ann', strategy: 'native', appType, status: 'running', deploymentId: `${id}1a2b`, storage,
