@@ -361,10 +361,10 @@ export class MemoryEngineStore implements EngineStore {
   }
 
   async whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined> {
-    const turn = this.turnRows.find((entry) => entry.turnId === runId || (entry.events ?? []).some((event) => event.runId === runId));
-    if (!turn) return undefined;
-    const grant = this.runGrants.all().find((held) => held.runId === turn.turnId && held.ownerId === turn.ownerId);
-    return grant ? { ownerId: turn.ownerId, askerId: grant.personId } : undefined;
+    const turn = this.turnRows.find((entry) => (entry.events ?? []).some((event) => event.runId === runId));
+    const grants = this.runGrants.all();
+    const grant = grants.find((held) => held.runId === runId) ?? grants.find((held) => held.runId === turn?.turnId && held.ownerId === turn.ownerId);
+    return grant ? { ownerId: grant.ownerId, askerId: grant.personId } : undefined;
   }
 
   async runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined> {

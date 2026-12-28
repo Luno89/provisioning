@@ -265,6 +265,13 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.whoseRun('never')).toBeUndefined();
     });
 
+    it('knows whose a run is from its start, before anything it did is recorded, so an answer given at once is taken', async () => {
+      const store = await make();
+      await store.saveRunGrant(grant('g1', { runId: 'turn-1', personId: 'cy', principal: { kind: 'person', id: 'cy', claims: [] } }));
+      expect(await store.whoseRun('turn-1')).toEqual({ ownerId: 'owner-1', askerId: 'cy' });
+      expect(await store.whoseRun('turn-2')).toBeUndefined();
+    });
+
     it('knows where a turn happens: whose it is, its conversation, and the project that conversation belongs to', async () => {
       const store = await make();
       await store.saveConversation({ id: 'channel-p1', ownerId: 'owner-1', projectId: 'p1', kind: 'channel', title: 'Shop', messages: [], createdAt: at(0), updatedAt: at(0) });

@@ -424,10 +424,15 @@ export class MongoEngineStore implements EngineStore {
   }
 
   async whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined> {
-    const turn = await this.turnLogs.findOne({ $or: [{ turnId: runId }, { 'events.runId': runId }] }, { projection: { ownerId: 1, turnId: 1 } }) as { ownerId?: string; turnId?: string } | null;
-    if (!turn?.ownerId || !turn.turnId) return undefined;
-    const grant = await this.runGrants.findOne({ runId: turn.turnId, ownerId: turn.ownerId }, { projection: { personId: 1 } }) as { personId?: string } | null;
-    return grant?.personId ? { ownerId: turn.ownerId, askerId: grant.personId } : undefined;
+    const own = await this.askerOf({ runId });
+    if (own) return own;
+    const turn = await this.turnLogs.findOne({ 'events.runId': runId }, { projection: { ownerId: 1, turnId: 1 } }) as { ownerId?: string; turnId?: string } | null;
+    return turn?.ownerId && turn.turnId ? this.askerOf({ runId: turn.turnId, ownerId: turn.ownerId }) : undefined;
+  }
+
+  private async askerOf(turn: { runId: string; ownerId?: string }): Promise<{ ownerId: string; askerId: string } | undefined> {
+    const grant = await this.runGrants.findOne(turn, { projection: { ownerId: 1, personId: 1 } }) as { ownerId?: string; personId?: string } | null;
+    return grant?.ownerId && grant.personId ? { ownerId: grant.ownerId, askerId: grant.personId } : undefined;
   }
 
   async runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined> {
