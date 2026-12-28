@@ -82,6 +82,8 @@ describe('what the model wizard asks the backend', () => {
       const { result } = renderHook(() => useTabbyImageTags(true), { wrapper: held })
       await waitFor(() => { expect(client.getQueryState(['tags', TABBY_IMAGE_REPO, { pageSize: 100 }])?.status).toBe('error') })
       expect(result.current.unread).toBeUndefined()
+      expect(result.current.stale?.what).toBe('TabbyAPI image tags')
+      expect(result.current.stale?.since).toBeInstanceOf(Date)
       expect(result.current.options.map((option) => option.tag)).toEqual(['', 'latest', 'cu13'])
     })
 

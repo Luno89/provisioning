@@ -12,12 +12,6 @@ export interface WorkspaceImageSpec {
   summary: string;
   available: string[];
   absent: string[];
-  /**
-   * What a package manager in this image needs to reach its registry — the env that points it
-   * somewhere reachable, and the egress that lets it get there. Without both, `npm install` and
-   * `pip install` fail inside the sandbox, which is why it travels with the image rather than
-   * being decided at the call site.
-   */
   packageAccess: { env: { name: string; value: string }[]; egress: EgressRule[] };
 }
 
@@ -128,10 +122,5 @@ export async function seedWorkspaceImages(store: WorkspaceImageStore): Promise<n
   return seeded;
 }
 
-/**
- * The shipped rows keyed by language. For tests and for anything that legitimately wants the
- * catalogue as shipped rather than as a user sees it — a user's own row shadows a seed, so
- * anything serving a request must read the database instead.
- */
 export const seedsByLanguage: Record<WorkspaceLanguage, WorkspaceImageSpec> =
   Object.fromEntries(WORKSPACE_IMAGE_SEEDS.map((s) => [s.id, s])) as Record<WorkspaceLanguage, WorkspaceImageSpec>;

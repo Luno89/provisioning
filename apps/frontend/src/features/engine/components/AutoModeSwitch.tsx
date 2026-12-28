@@ -2,11 +2,14 @@ import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
 import type { AutoModeState } from '../hooks/useAutoMode'
 import ReadFailed from '../../../shared/components/ReadFailed'
+import { nothingRead } from '../../../shared/lib/unread'
 
 export default function AutoModeSwitch({ state, label, explain }: { state: AutoModeState; label: string; explain: string }) {
-  if (state.unread) return <ReadFailed unread={state.unread} />
+  const failed = state.unread && <ReadFailed unread={state.unread} />
+  if (nothingRead(state.unread)) return failed
   return (
     <div className="flex flex-col gap-1" data-testid="auto-mode">
+      {failed}
       <label className="flex items-center gap-2 text-[12px] text-slate-300 cursor-pointer">
         <input
           type="checkbox"

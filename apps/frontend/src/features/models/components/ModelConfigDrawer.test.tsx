@@ -69,7 +69,6 @@ describe('ModelConfigDrawer', () => {
 
   it('pins a model and closes', async () => {
     const { onSelectModel, onClose } = setup(null);
-    // Source, then vendor, then the model — each collapsed until asked for.
     fireEvent.click(await screen.findByLabelText('Expand OpenRouter'));
     fireEvent.click(screen.getByLabelText('Expand google'));
     fireEvent.click(screen.getByText('gemini'));
@@ -80,7 +79,6 @@ describe('ModelConfigDrawer', () => {
   it('hands the conversation back to the account default', async () => {
     const { onSelectModel } = setup('m2');
     fireEvent.click(await screen.findByText(/Follow the account default/));
-    // null is the choice "follow the default", not an absence of one.
     expect(onSelectModel).toHaveBeenCalledWith(null);
   });
 

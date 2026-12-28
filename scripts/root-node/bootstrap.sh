@@ -217,19 +217,14 @@ backend_settings() {
 headscale_settings() {
   local config="$REPO_DIR/headscale/config/config.yaml"
   step "Pointing Headscale at a reachable address"
-  sed -i "s|^server_url:.*|server_url: https://${MESH_DOMAIN}|" "$config"
-  ok "server_url: https://${MESH_DOMAIN}"
+  ok "machines join at https://${MESH_DOMAIN}, from MESH_DOMAIN in ${COMPOSE_ENV}"
+  . "$REPO_DIR/scripts/headscale-relay.sh"
   if [ "${LAB:-0}" -eq 1 ]; then
-    sed -i "s|^    enabled:.*|    enabled: true|" "$config"
-    [ -n "${PUBLIC_IP:-}" ] && sed -i "s|^    ipv4:.*|    ipv4: ${PUBLIC_IP}|" "$config"
-    sed -i "s|^  urls:.*|  urls: []|" "$config"
-    sed -i "s|^  auto_update_enabled:.*|  auto_update_enabled: false|" "$config"
-    ok "lab Headscale uses its embedded DERP (no internet required)"
+    headscale_own_relay "$COMPOSE_ENV" "$PUBLIC_IP"
+    ok "a lab's Headscale relays by itself (no internet required)"
   else
-    sed -i "s|^    enabled:.*|    enabled: false|" "$config"
-    sed -i 's|^  urls:.*|  urls: ["https://controlplane.tailscale.com/derpmap/default"]|' "$config"
-    sed -i "s|^  auto_update_enabled:.*|  auto_update_enabled: true|" "$config"
-    ok "DERP map from controlplane.tailscale.com"
+    headscale_public_relays "$COMPOSE_ENV"
+    ok "relays from Tailscale's public list"
   fi
   grep -q "acl.hujson" "$config" || die "Headscale policy path is unset — tenants would not be isolated. See headscale/config/acl.hujson."
   ok "ACL policy is wired up"

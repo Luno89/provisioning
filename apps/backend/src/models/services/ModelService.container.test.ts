@@ -12,11 +12,6 @@ import { KUBE_TOOLS } from '@koala/provision';
 import { testNamespaces } from '../../infrastructure/testing/test-namespaces.js';
 import { untilRolledOut } from '../../infrastructure/testing/rolled-out.js';
 
-/**
- * An account that registers a gateway gets one endpoint row PER MODEL — an OpenRouter key is
- * several hundred. That is the case the account default exists for: with more than one endpoint
- * `resolveBaseUrl` has nothing to fall back on, so every pack naming no engine fails outright.
- */
 const gatewayEndpoints = (ownerId: string, count: number): ModelEndpointMetadata[] =>
   Array.from({ length: count }, (_, i) => ({
     id: `openrouter-${i}`,

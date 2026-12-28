@@ -12,8 +12,9 @@ import { ODOO_TREE_TYPE, TREE_TYPE_SEEDS } from '../apps/backend/src/projects/li
 import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
-import { nothingWentWrong, pressed, reached, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
+import { firstModelPutOff } from './lib/first-model.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
 const NAME = `collaborators-check-${Date.now().toString(36)}`;
@@ -46,8 +47,6 @@ const FOR_GOOD: readonly (readonly [string, string])[] = [
   ['Koala could not sign you in', 'the Koala refused the sign-in'],
 ];
 
-const FIRST_MODEL = 'Give Koala a model';
-
 const settledBeneath = (watching: Watched): Ended => async () => {
   const down = (await koalaDown()) ?? (await rootDown());
   if (down) return down;
@@ -55,8 +54,7 @@ const settledBeneath = (watching: Watched): Ended => async () => {
     const said = await shown(watching, text);
     if (said) return `${what}: ${said}`;
   }
-  const refusal = watching.page.getByRole('alert').first();
-  return (await refusal.isVisible()) ? `the page says no: ${await refusal.innerText()}` : undefined;
+  return refusedBy(watching);
 };
 
 const settled = (watching: Watched): Ended => async () => {
@@ -64,15 +62,6 @@ const settled = (watching: Watched): Ended => async () => {
   if (beneath) return beneath;
   const dialog = watching.page.getByRole('dialog').first();
   return (await dialog.isVisible()) ? `a dialog the suite does not expect covers the page: ${(await dialog.getAttribute('aria-label')) ?? (await dialog.innerText()).slice(0, 160)}` : undefined;
-};
-
-const putOffFirstModel = async (watching: Watched, asOwner: Side): Promise<string> => {
-  const { defaultModelId } = json<{ defaultModelId: string | null }>(await asOwner('/api/models/default'));
-  if (defaultModelId) return `the owner's default model is ${defaultModelId}, so nothing asks them for one`;
-  const prompt = watching.page.getByRole('dialog', { name: FIRST_MODEL });
-  await pressed(watching, 'Later on the prompt to give Koala a model', prompt.getByRole('button', { name: 'Later' }), settledBeneath(watching));
-  await until('the prompt to give Koala a model gone', async () => ((await prompt.count()) === 0 ? true : waiting('the prompt is still open')), settledBeneath(watching));
-  return 'the owner has no default model, was asked for one and put it off with Later, as a person does';
 };
 
 const either = (...ends: Ended[]): Ended => async () => {
@@ -95,6 +84,7 @@ async function main(): Promise<void> {
   let secondId: string | undefined;
   let link: string | undefined;
   let odooAt: string | undefined;
+  const appAddresses = new Set<string>();
   const pages = () => ({ owners: got(owners, 'the owner\'s page'), theirs: got(theirs, 'the invited person\'s page') });
   const steps = liveSteps('collaborators-live', {
     whenFailed: async () => {
@@ -109,8 +99,8 @@ async function main(): Promise<void> {
   });
   try {
     browser = await chromium.launch();
-    owners = await watched(await browser.newContext());
-    theirs = await watched(await browser.newContext());
+    owners = await watched(await browser.newContext(), process.env, appAddresses);
+    theirs = await watched(await browser.newContext(), process.env, appAddresses);
 
     steps.dependent('owner-signs-in', 'the owner signs in on root\'s page and lands on their own Koala', async () => {
       const { page } = pages().owners;
@@ -120,7 +110,7 @@ async function main(): Promise<void> {
       await page.getByLabel('Password').fill(password);
       await pressed(pages().owners, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), settled(pages().owners));
       await reached(pages().owners, 'the owner\'s Koala', (url) => url.origin === KOALA, settledBeneath(pages().owners));
-      const prompted = await putOffFirstModel(pages().owners, asOwner);
+      const prompted = await firstModelPutOff(pages().owners, json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId, settledBeneath(pages().owners));
       nothingWentWrong(pages().owners, 'signing the owner in');
       console.log(`  ${prompted}`);
     });
@@ -345,7 +335,7 @@ async function main(): Promise<void> {
       const koalaPage = watching.page;
       const sessionBefore = (await koalaPage.context().cookies(KOALA)).find((cookie) => cookie.name.endsWith('koala_sid'))?.value;
       assert.ok(sessionBefore, 'their browser holds no session on the Koala');
-      const joining = await watched(koalaPage.context());
+      const joining = await watched(koalaPage.context(), process.env, appAddresses);
       try {
         await joining.page.goto(secondLink);
         await seen(joining, 'the second invite naming its project', joining.page.getByText(`Join ${SECOND}`), settled(joining));
@@ -414,6 +404,7 @@ async function main(): Promise<void> {
         const address = app?.publicExposureUrl ?? app?.localExposureUrl;
         return live && address && app?.signInStatus === 'applied' ? new URL(address).origin : waiting(`live: ${live}, the app: ${JSON.stringify(app ?? null)}`);
       }, either(releaseFailed, signInNeverFollowed, settled(owners)));
+      appAddresses.add(odooAt);
       console.log(`  the project's Odoo is live at ${odooAt} with its sign-in through root applied`);
     });
 
@@ -439,8 +430,18 @@ async function main(): Promise<void> {
       const koala = await seen(watching, 'the owner\'s Koala on the launcher', page.getByRole('group', { name: `${devOwnerSignIn().email}'s Koala` }), settled(watching));
       for (const name of [NAME, SECOND]) await seen(watching, `the way into ${name}`, koala.getByRole('link', { name: `Open ${name}` }), settled(watching));
       const hrefs = (await Promise.all((await koala.getByRole('link').all()).map((link) => link.getAttribute('href')))).filter((href): href is string => href !== null);
-      assert.equal(hrefs.filter((href) => new URL(href).origin === at).length, 1, `the launcher offers no single way into the project's Odoo at ${at}: ${hrefs.join(', ')}`);
-      assert.equal(hrefs.filter((href) => new URL(href).origin === KOALA).length, 2, `the launcher does not open both projects on the owner's Koala: ${hrefs.join(', ')}`);
+      const leads = await Promise.all(hrefs.map(async (href) => {
+        const link = new URL(href, page.url());
+        if (link.origin !== ROOT) return link;
+        const sent = await page.request.get(link.href, { maxRedirects: 0 });
+        assert.equal(sent.status(), 302, `root does not send them on from ${href}: ${sent.status()} ${await sent.text()}`);
+        return new URL(sent.headers().location!, link);
+      }));
+      const said = leads.map((lead) => lead.href).join(', ');
+      assert.equal(leads.filter((lead) => lead.origin === at).length, 1, `the launcher offers no single way into the project's Odoo at ${at}: ${said}`);
+      const opened = leads.filter((lead) => lead.origin === KOALA).map((lead) => lead.searchParams.get('next') ?? '');
+      assert.equal(opened.length, 2, `the launcher does not open both projects on the owner's Koala: ${said}`);
+      for (const id of [got(projectId, 'the project'), got(secondId, 'the second project')]) assert.ok(opened.some((next) => next.includes(id)), `no way on the launcher leads to project ${id}: ${said}`);
       assert.equal(new URL(page.url()).origin, ROOT, 'root sent them on though more than one thing is shared with them');
       nothingWentWrong(watching, 'the launcher');
       console.log(`  root lists ${NAME}, ${SECOND} and the Odoo at ${at} under the owner's Koala`);
@@ -448,6 +449,8 @@ async function main(): Promise<void> {
 
     steps.dependent('removed', 'the owner removes them in People from both projects; the page they have open on the Koala loses its session, and root lists nothing for them', async () => {
       const { page } = pages().owners;
+      await pages().theirs.page.goto(`${devKoalaPage}/#/projects/project/${got(projectId, 'the project')}`);
+      await seen(pages().theirs, 'the project open on their page', pages().theirs.page.getByPlaceholder(CHANNEL_BOX), settled(pages().theirs));
       for (const id of [got(secondId, 'the second project'), got(projectId, 'the project')]) {
         await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
         await pressed(pages().owners, `${EMAIL} among the project's people`, page.getByRole('button', { name: `Remove ${EMAIL}` }), settled(pages().owners));

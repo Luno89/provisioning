@@ -93,6 +93,13 @@ describe('cards the person decides on', () => {
     }, OWNER);
   });
 
+  it('deploys Immich with the GPU its card named', async () => {
+    deployer.deployApp.mockResolvedValue({ id: 'wf-3' });
+    await db.engine.saveActionProposal(proposal({ params: { appType: 'immich', name: 'photos', clusterId: 'k', strategy: 'native', immichGpu: 'amd' } }));
+    await service().apply(OWNER, 'a1');
+    expect(deployer.deployApp).toHaveBeenCalledWith({ appType: 'immich', name: 'photos', clusterId: 'k', strategy: 'native', immichGpu: 'amd' }, OWNER);
+  });
+
   it('carries out a card applied twice at once only once, refusing the second', async () => {
     deployer.deployApp.mockResolvedValue({ id: 'wf-1' });
     await db.engine.saveActionProposal(proposal({ params: { appType: 'qdrant', name: 'vectors', clusterId: 'k' } }));

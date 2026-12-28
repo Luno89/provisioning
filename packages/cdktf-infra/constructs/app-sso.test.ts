@@ -14,7 +14,6 @@ interface OdooContainer {
   volume_mount?: { name: string; mount_path: string }[];
 }
 import { OpenWebUiApp } from "./open-webui.js";
-import { NavidromeNativeApp } from "./navidrome-native.js";
 import { PrometheusApp } from "./prometheus.js";
 
 const synth = (build: (stack: TerraformStack) => void): string => {
@@ -103,17 +102,15 @@ describe("per-app SSO synthesis", () => {
     expect(() => synth((stack) => { new OdooNativeApp(stack, "odoo", { namespace: "erp", serviceType: "ClusterIP", dbPassword: PASSWORDS.dbPassword, adminPassword: "" }); })).toThrow("Odoo needs the administrator password its deploy generated");
   });
 
-  it("leaves sign-in to Open WebUI, Navidrome and Grafana themselves, with no trusted header whatever the stack is given", () => {
+  it("leaves sign-in to Open WebUI and Grafana themselves, with no trusted header whatever the stack is given", () => {
     const given = { serviceType: "ClusterIP", edgeAuthEnabled: true };
     const outs = [
       synth((stack) => { new OpenWebUiApp(stack, "w", given); }),
-      synth((stack) => { new NavidromeNativeApp(stack, "n", given); }),
       synth((stack) => { new PrometheusApp(stack, "p", given); }),
     ];
     for (const out of outs) {
       expect(out).not.toContain("X-Koala");
       expect(out).not.toContain("WEBUI_AUTH_TRUSTED");
-      expect(out).not.toContain("ND_EXTAUTH");
       expect(out).not.toContain("auth\\\\.proxy");
     }
   });

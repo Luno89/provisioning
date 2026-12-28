@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { accountRow, type AppAccountRow } from '../lib/app-account-rows.js';
 import type { InstanceRecord } from '../lib/instances.js';
 import type { DependencyFinding } from '../lib/dependency-findings.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
@@ -27,6 +28,47 @@ const finding = (key: string, more: Partial<DependencyFinding> = {}): Dependency
 const release = (imageTag: string, more: Record<string, unknown> = {}) => ({ imageTag, version: `v-${imageTag}`, servedAt: '2026-10-10T00:00:00.000Z', ...more });
 
 export function instancesStoreContract(make: () => Promise<InstancesStore>): void {
+
+  describe('people\'s accounts in the apps', () => {
+    const inApp = (deploymentId: string, personId: string, more: Partial<AppAccountRow> = {}): AppAccountRow =>
+      ({ ...accountRow({ id: deploymentId, ownerId: 'owner-1' }, personId), ...more });
+
+    it('are kept by app and person, a write made from an older reading refused', async () => {
+      const store = await make();
+      expect(await store.saveAppAccount(inApp('books', 'cy', { emails: ['cy@example.com'] }))).toBe(true);
+      expect(await store.saveAppAccount(inApp('books', 'cy', { emails: ['late@example.com'] }))).toBe(false);
+      const [held] = await store.getAppAccounts();
+      expect(held).toMatchObject({ deploymentId: 'books', personId: 'cy', ownerId: 'owner-1', emails: ['cy@example.com'] });
+      expect(await store.saveAppAccount({ ...held!, account: 'a7' })).toBe(true);
+      expect(await store.saveAppAccount({ ...held!, account: 'a8' })).toBe(false);
+      expect((await store.getAppAccounts())[0]).toMatchObject({ emails: ['cy@example.com'], account: 'a7' });
+    });
+
+    it('go with their app and leave the other apps\' alone', async () => {
+      const store = await make();
+      await store.saveAppAccount(inApp('books', 'cy'));
+      await store.saveAppAccount(inApp('books', 'dee'));
+      await store.saveAppAccount(inApp('shop', 'cy'));
+      expect(await store.deleteAppAccounts('books')).toBe(2);
+      expect((await store.getAppAccounts()).map((row) => row.id)).toEqual(['shop:cy']);
+    });
+
+    it('are heard of when something is left to do in one, and not when nothing is or it failed', async () => {
+      const store = await make();
+      const heard: string[] = [];
+      let finish!: () => void;
+      const done = new Promise<void>((resolve) => { finish = resolve; });
+      const watching = store.watchAppAccounts((deploymentId) => { heard.push(deploymentId); if (deploymentId === 'last') finish(); });
+      await watching.ready;
+      await store.saveAppAccount(inApp('idle', 'cy'));
+      await store.saveAppAccount(inApp('failed', 'cy', { owed: { disable: 5 }, failed: { said: 's', why: 'w', at: 'x' } }));
+      await store.saveAppAccount(inApp('owed', 'cy', { owed: { disable: 5 } }));
+      await store.saveAppAccount(inApp('last', 'cy', { admission: { as: 'user', claimsAt: 5 }, admitting: true }));
+      await done;
+      await watching.close();
+      expect(heard).toEqual(['owed', 'last']);
+    });
+  });
 
   describe('the instance registry', () => {
     it('keeps an instance as saved, replaces it whole when saved again and forgets it when deleted', async () => {
@@ -358,6 +400,25 @@ export function instancesStoreContract(make: () => Promise<InstancesStore>): voi
       expect(consumed?.consumed).toBeGreaterThanOrEqual(before);
       expect(consumed?.consumed).toBeLessThanOrEqual(Math.floor(Date.now() / 1000));
       expect(await store.oidcFind('AuthorizationCode', 'never')).toBeUndefined();
+    });
+
+    it('extends an artifact that is still good from now, keeping the rest of it, and never one that ran out or is gone', async () => {
+      const store = await make();
+      const now = Math.floor(Date.now() / 1000);
+      await store.oidcUpsert('Grant', 'g1', { accountId: 'p1', clientId: 'c1', exp: now + 60 }, 60);
+      await store.oidcUpsert('KoalaRun', 'g1', { grantId: 'g1', runId: 'run-1' }, 60);
+      await store.oidcUpsert('Grant', 'over', { accountId: 'p1', clientId: 'c1', exp: now - 1 }, 60);
+      expect(await store.oidcExtend('Grant', 'g1', 600)).toBe(true);
+      expect(await store.oidcExtend('KoalaRun', 'g1', 600)).toBe(true);
+      expect(await store.oidcExtend('Grant', 'over', 600)).toBe(false);
+      expect(await store.oidcExtend('Grant', 'never', 600)).toBe(false);
+      const extended = await store.oidcFind('Grant', 'g1');
+      expect(extended).toMatchObject({ accountId: 'p1', clientId: 'c1' });
+      expect(extended?.exp).toBeGreaterThanOrEqual(now + 600);
+      expect(await store.oidcFind('KoalaRun', 'g1')).toEqual({ grantId: 'g1', runId: 'run-1' });
+      expect(await store.oidcFind('Grant', 'over')).toMatchObject({ exp: now - 1 });
+      expect(await store.oidcFind('Grant', 'never')).toBeUndefined();
+      expect(await store.oidcGrantsOf('p1')).toHaveLength(2);
     });
 
     it('revokes a grant with everything issued under it and nothing else', async () => {

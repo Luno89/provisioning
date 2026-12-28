@@ -3,7 +3,7 @@ import { DEBOUNCE_MS } from '../../../../shared/lib/use-debounce';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import AppDeployWizard from './index';
+import AppDeployWizard, { type AppDeployWizardProps } from './index';
 import * as modelsApi from '../../../models/api';
 import * as deploymentsApi from '../../api/deployments';
 import * as credentialsApi from '../../api/credentials';
@@ -48,6 +48,7 @@ const catalogueFixture: CatalogueEntry[] = [
   modelServerEntry('vllm', { native: { webRepo: 'vllm/vllm-openai', webTag: 'v0.32.0', dbRepo: '', dbTag: '' } }),
   modelServerEntry('tabbyapi'),
   modelServerEntry('radiance', { pinned: 'Radiance 2.10.0' }),
+  modelServerEntry('immich', { gpuOnly: false, pinned: 'Immich 3.4.2' }),
   {
     id: 'openwebui',
     deploysFromSpec: false,
@@ -90,13 +91,13 @@ const clusters: Cluster[] = [
   { id: 'gpu1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] },
 ];
 
-const setup = (given: Cluster[] = clusters, existing: Deployment[] = []) => {
+const setup = (given: Cluster[] = clusters, existing: Deployment[] = [], preset?: AppDeployWizardProps['preset']) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   const onDeploy = vi.fn();
   render(
     <QueryClientProvider client={qc}>
-      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} />
+      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} preset={preset} />
     </QueryClientProvider>,
   );
   return { onClose, onDeploy, user: userEvent.setup() };
@@ -269,11 +270,73 @@ describe('the GPUs a model server is offered', () => {
     expect(options(/^GPU Count/)).toEqual(['1', '2']);
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct');
     await user.selectOptions(screen.getByLabelText(/^GPU Count/), '2');
+    await user.type(screen.getByLabelText(/^Hugging Face Access Token/), 'hf_vllm_tok');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     const payload = onDeploy.mock.calls[0]![0] as Record<string, unknown>;
-    expect(payload).toMatchObject({ appType: 'vllm', clusterId: 'rig', vllmGpuCount: 2, vllmGpuVendor: 'nvidia', vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct' });
+    expect(payload).toMatchObject({ appType: 'vllm', clusterId: 'rig', vllmGpuCount: 2, vllmGpuVendor: 'nvidia', vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct', vllmHfToken: 'hf_vllm_tok' });
     expect(payload).not.toHaveProperty('odooTag');
+  });
+
+  it('sends TabbyAPI the model, the token for a private one, and the tool call format picked', async () => {
+    const { user, onDeploy } = setup();
+    await walkToGpus(user, 'tabbyapi');
+    await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
+    await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'me/private-exl3');
+    await user.type(screen.getByLabelText(/^Hugging Face Access Token/), 'hf_tabby_tok');
+    await user.click(screen.getByRole('button', { name: /Advanced TabbyAPI/ }));
+    const format = screen.getByLabelText('Tool Call Format');
+    expect(format).toHaveValue('qwen3_coder');
+    await user.selectOptions(format, 'mistral');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'tabbyapi', tabbyModel: 'me/private-exl3', tabbyHfToken: 'hf_tabby_tok', tabbyToolFormat: 'mistral' });
+  });
+
+  const RIG: Cluster = { id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] };
+  async function walkToRecognition(user: ReturnType<typeof userEvent.setup>, cluster: string) {
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'immich');
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), cluster);
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+  }
+
+  it('puts Immich\'s photo recognition on the CPU of a machine with a free GPU unless the person picks the GPU, and says which before it deploys', async () => {
+    const { user, onDeploy } = setup([RIG]);
+    await walkToRecognition(user, 'rig');
+    expect(options(/^Photo recognition runs on/i)).toEqual(['none', 'nvidia']);
+    expect(screen.getByLabelText(/^Photo recognition runs on/i)).toHaveValue('none');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText('the CPU')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'immich', clusterId: 'rig', immichGpu: 'none' });
+    await user.click(screen.getByRole('button', { name: /Back/ }));
+    await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'nvidia');
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByText('one of rig\'s NVIDIA GeForce RTX 3090 GPUs')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
+    expect(onDeploy.mock.calls[1]![0]).toMatchObject({ appType: 'immich', immichGpu: 'nvidia' });
+  });
+
+  it('goes on with Immich on a machine that has no GPU to give, saying why there is only the CPU', async () => {
+    const { user } = setup([{ ...RIG, gpus: [] }]);
+    await walkToRecognition(user, 'rig');
+    expect(options(/^Photo recognition runs on/i)).toEqual(['none']);
+    expect(screen.getByText(/^rig shows no GPU: .* Photo recognition runs on the CPU there until then\.$/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled();
+  });
+
+  it('goes no further with a GPU picked for another machine until the person picks again, never putting Immich on the CPU by itself', async () => {
+    const { user } = setup([RIG, { id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', gpus: [] }]);
+    await walkToRecognition(user, 'rig');
+    await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'nvidia');
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /Back/ }));
+    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/^Photo recognition runs on/i)).toHaveValue('nvidia');
+    expect(screen.getByRole('option', { name: 'One NVIDIA GPU, which dev cannot give now' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'none');
+    expect(screen.getByRole('button', { name: /^Next/ })).toBeEnabled();
   });
 
   it('offers no count and goes no further, saying why, when the machine cannot pass its GPUs to a pod', async () => {
@@ -731,6 +794,20 @@ describe('what the wizard offers when Koala cannot read it', () => {
     expect(screen.queryByText(/No matches/)).toBeNull();
     await user.click(within(notice).getByRole('button', { name: 'Try again' }));
     expect(refetch).toHaveBeenCalled();
+  });
+
+  it('keeps a TabbyAPI model a machine holds from no named branch on none, so it is not downloaded again as another variant, and picks the first branch for any other', async () => {
+    const branches: Record<string, string[]> = { 'turboderp/qwen': ['6.0bpw', 'main'], 'turboderp/other': ['4.0bpw'] };
+    vi.mocked(modelsApi.useHfBranches).mockImplementation((repo) => ({ data: branches[repo], isFetching: false }) as unknown as ReturnType<typeof modelsApi.useHfBranches>);
+    vi.mocked(modelsApi.useModelSearch).mockReturnValue({ data: [{ id: 'turboderp/other', downloads: 1 }], isFetching: false } as unknown as ReturnType<typeof modelsApi.useModelSearch>);
+    const { user } = setup(clusters, [], { appType: 'tabbyapi', clusterId: 'gpu1', tabbyModel: 'turboderp/qwen', tabbyRevision: '' });
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/revision/i)).toHaveValue('');
+    await user.click(screen.getByRole('button', { name: /^Back/ }));
+    await user.click(screen.getByRole('button', { name: /turboderp\/other/ }));
+    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    expect(screen.getByLabelText(/revision/i)).toHaveValue('4.0bpw');
   });
 
   it('says it could not read a TabbyAPI model\'s quantization branches rather than that it has none', async () => {

@@ -118,11 +118,18 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>, fromBe
       const store = await make();
       const at = '2026-12-27T00:00:00.000Z';
       await store.savePersonFromRoot({ id: 'alice', email: 'alice@example.com' }, at);
-      expect(await store.getUserById('alice')).toEqual({ id: 'alice', email: 'alice@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: at });
+      expect(await store.getUserById('alice')).toEqual({ id: 'alice', email: 'alice@example.com', emailVerified: true, twoFactorEnabled: false, everyEmailKept: true, createdAt: at });
       const removal = { startedAt: '2026-12-27T01:00:00.000Z', requestedBy: 'alice' };
       await store.saveUser({ ...person('alice'), defaultModelId: 'm1', removal });
       await store.savePersonFromRoot({ id: 'alice', email: 'new@example.com' }, at);
-      expect(await store.getUserById('alice')).toEqual({ ...person('alice', 'new@example.com'), defaultModelId: 'm1', removal });
+      expect(await store.getUserById('alice')).toEqual({ ...person('alice', 'new@example.com'), formerEmails: ['alice@example.com'], defaultModelId: 'm1', removal });
+    });
+
+    it('keeps every email root signed someone in with, each once and the latest first, and never the one they have now', async () => {
+      const store = await make();
+      const at = '2026-12-27T00:00:00.000Z';
+      for (const email of ['a@example.com', 'a@example.com', 'b@example.com', 'a@example.com', 'c@example.com']) await store.savePersonFromRoot({ id: 'alice', email }, at);
+      expect(await store.getUserById('alice')).toEqual({ id: 'alice', email: 'c@example.com', formerEmails: ['a@example.com', 'b@example.com'], emailVerified: true, twoFactorEnabled: false, everyEmailKept: true, createdAt: at });
     });
 
     it('hands back a copy, so changing what it read changes nothing stored', async () => {

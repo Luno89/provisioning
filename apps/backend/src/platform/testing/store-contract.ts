@@ -108,6 +108,19 @@ export function platformStoreContract(make: () => Promise<PlatformStore>): void 
       expect(await got(store, 'r2')).toMatchObject({ person: { sub: 'bob' } });
     });
 
+    it('ends only the sessions of a person that began by a moment, counting one that does not say when it began as begun before it', async () => {
+      const store = await make();
+      const begun = (sub: string, begunAt: number) => ({ ...held(sub, 'root-1'), person: { ...held(sub, 'root-1').person, begunAt } });
+      await put(store, 'older', begun('ann', 1_000));
+      await put(store, 'then', begun('ann', 2_000));
+      await put(store, 'since', begun('ann', 2_001));
+      await put(store, 'unsaid', held('ann', 'root-1'));
+      await put(store, 'bobs', begun('bob', 1_000));
+      expect((await store.endBrowserSessions({ sub: 'ann', begunBy: 2_000 })).sort()).toEqual(['older', 'then', 'unsaid']);
+      expect(await got(store, 'since')).toMatchObject({ person: { sub: 'ann' } });
+      expect(await got(store, 'bobs')).toMatchObject({ person: { sub: 'bob' } });
+    });
+
     it('lets one holder at a time renew a session, only from the refresh token the session holds', async () => {
       const store = await make();
       await put(store, 'b1', held('ann', 'root-1'));

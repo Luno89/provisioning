@@ -1,3 +1,4 @@
+import type { DownloadedModel } from '@koala/engine-core/downloaded-models';
 import { describe, expect, it } from 'vitest';
 import type { DeploymentMetadata } from '../../platform/index.js';
 import {
@@ -32,11 +33,13 @@ describe('machine model cache helpers', () => {
       cache: 'fast-cache',
       folder: 'amd-qwen3-8-27b-quark-awq-mxfp4-v2',
       model: 'amd/Qwen3.8-27B-Quark-AWQ-MXFP4',
+      revision: 'v2',
     });
     expect(deploymentModelCache({ ...dep(), appType: 'tabbyapi', vllmModel: '', tabbyModel: 'org/exl2-70b', tabbyRevision: '6bpw' })).toEqual({
       cache: 'tabbyapi-model-cache',
       folder: 'org-exl2-70b-6bpw',
       model: 'org/exl2-70b',
+      revision: '6bpw',
     });
     expect(deploymentModelCache({ ...dep(), appType: 'radiance', vllmModel: '', radianceModel: 'Qwen/Qwen3-32B-FP8' })).toEqual({
       cache: 'radiance-model-cache',
@@ -105,6 +108,7 @@ describe('machine model cache helpers', () => {
           sizeBytes: 19_000,
           complete: true,
           modifiedAt: '2026-12-15T17:41:47Z',
+          source: { repo: 'amd/Qwen3.8-27B-Quark-AWQ-MXFP4' },
           usedBy: [{ id: 'd1', name: 'qwen-main', appType: 'vllm', model: 'amd/Qwen3.8-27B-Quark-AWQ-MXFP4' }],
         },
         {
@@ -116,6 +120,38 @@ describe('machine model cache helpers', () => {
         },
       ],
     });
+  });
+
+  describe('which model a folder holds', () => {
+    const kept = (over: Partial<DownloadedModel>): DownloadedModel => ({ cache: 'vllm-model-cache', folder: 'qwen-qwen3-8b', sizeBytes: 1, complete: true, ...over });
+    const sourceOf = (model: DownloadedModel, deployments: DeploymentMetadata[] = []) => annotateDownloadedModels([model], deployments, 'desk').models[0]?.source;
+
+    it('is what the machine wrote down when it downloaded it', () => {
+      expect(sourceOf(kept({ source: { repo: 'Qwen/Qwen3-8B' } }))).toEqual({ repo: 'Qwen/Qwen3-8B' });
+    });
+
+    it('is, for weights from before that was written down, what an app of that machine downloaded there, its revision and file too, even one gone from its cluster', () => {
+      expect(sourceOf(kept({}), [dep({ vllmModel: 'Qwen/Qwen3-8B', goneFromCluster: '2026-12-15T00:00:00Z' })])).toEqual({ repo: 'Qwen/Qwen3-8B' });
+      expect(sourceOf(kept({ cache: 'tabbyapi-model-cache', folder: 'turboderp-qwen-exl3-6-0bpw' }), [
+        dep({ appType: 'tabbyapi', tabbyModel: 'turboderp/Qwen-exl3', tabbyRevision: '6.0bpw' }),
+      ])).toEqual({ repo: 'turboderp/Qwen-exl3', revision: '6.0bpw' });
+      expect(sourceOf(kept({ cache: 'radiance-model-cache', folder: 'stilldeadcode-minicpm-minicpm-iq8r-rad' }), [
+        dep({ appType: 'radiance', radianceModel: 'StillDeadcode/minicpm', radianceFile: 'minicpm-iq8r.rad' }),
+      ])).toEqual({ repo: 'StillDeadcode/minicpm', file: 'minicpm-iq8r.rad' });
+    });
+
+    it('is not known when nothing recorded it, when only another machine or another cache holds it, or when what was written down does not name this folder', () => {
+      expect(sourceOf(kept({}))).toBeUndefined();
+      expect(sourceOf(kept({}), [dep({ vllmModel: 'Qwen/Qwen3-8B', clusterId: 'machine-other' })])).toBeUndefined();
+      expect(sourceOf(kept({}), [dep({ vllmModel: 'Qwen/Qwen3-8B', vllmCachePvc: 'fast-cache' })])).toBeUndefined();
+      expect(sourceOf(kept({ source: { repo: 'someone/else' } }))).toBeUndefined();
+    });
+  });
+
+  it('takes which model a folder holds from the machine agent, and refuses a list that says it unreadably', () => {
+    const entry = { cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 128, complete: true };
+    expect(parsedModelsListAnswer({ ok: true, models: [{ ...entry, source: { repo: 'acme/tiny' } }] })).toEqual({ ok: true, models: [{ ...entry, source: { repo: 'acme/tiny' } }] });
+    expect(parsedModelsListAnswer({ ok: true, models: [{ ...entry, source: { repo: 7 } }] })).toMatchObject({ ok: false });
   });
 
   it('validates wire answers from the machine agent strictly', () => {

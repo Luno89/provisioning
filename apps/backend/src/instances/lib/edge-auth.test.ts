@@ -55,6 +55,13 @@ describe('edge identity helpers', () => {
     expect(normalizeHost('bad host')).toBeUndefined();
   });
 
+  it('sends no one to another site however a browser would read the path, and keeps every path of the app', () => {
+    for (const path of ['/\t/evil.example', '/\t\\evil.example', '\t//evil.example', '/\\evil.example', '///evil.example', '/\t/[', '/\r\nSet-Cookie: a=b', '', 7, undefined]) {
+      expect(safeAppPath(path), JSON.stringify(path)).toBe('/');
+    }
+    for (const path of ['/', '/web?next=//evil.example', '/a//b', '/%09/evil.example', '/web?db=main#action=1']) expect(safeAppPath(path)).toBe(path);
+  });
+
   it('builds verified identity headers with no shared edge token', () => {
     expect(identityHeadersOf({ id: 'u1', email: 'alice@example.com', claims: [{ role: 'person' }, { role: 'instance-owner' }] })).toEqual({
       'X-Koala-User': 'u1',

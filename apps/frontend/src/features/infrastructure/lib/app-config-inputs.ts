@@ -11,6 +11,7 @@ export const EMPTY_CONFIG_INPUTS = {
   tabbyReasoning: false, tabbyToolFormat: '', tabbyInlineModelLoading: false,
   tabbyDisableAuth: true, tabbyMemoryLimit: '', tabbyShmSize: '', tabbyCpuLimit: '', tabbyExtraEnv: '',
   radianceModel: '', radianceFile: '', radianceGpuCount: '1', radianceHfToken: '', radianceMaxModelLen: '', radianceKvCacheDtype: 'bf16', radianceMaxNumSeqs: '',
+  immichGpu: 'none',
   openWebuiTargetId: '',
   hermesTargetId: '',
   webuiEnableWebSearch: true, webuiWebSearchEngine: 'duckduckgo', webuiWebSearchApiKey: '',

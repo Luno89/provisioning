@@ -26,7 +26,7 @@ import { useWorkSource } from '../../lib/work-source'
 import { canOn } from '../../../platform'
 import { runsOnLine, workingOn } from './shared'
 import { useRemembered } from '../../hooks/useChatPanel'
-import { unreadOf } from '../../../../shared/lib/unread'
+import { firstUnread, nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const chip = 'flex items-center gap-1.5 px-2 py-0.5 rounded border border-[var(--bark-700)] bg-[var(--bark-950,#090d0b)] text-[12px] cursor-pointer hover:bg-[var(--bark-800)]'
@@ -36,10 +36,11 @@ function LiveNow({ projectId }: { projectId: string }) {
   const runs = useQuery<PipelineRun[]>({ queryKey: ['project-runs', projectId], queryFn: () => listProjectRuns<PipelineRun>(projectId) })
   const status = projectStatus(releases.data?.releases ?? [], runs.data ?? [])
   const unread = unreadOf({ releases, builds: runs })
-  if (unread) return <ReadFailed unread={unread} />
+  if (nothingRead(unread)) return <ReadFailed unread={unread} />
   if (releases.isPending) return null
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12px]" data-testid="strip-live">
+      {unread && <ReadFailed unread={unread} />}
       {status.live ? (
         <span className="flex items-center gap-1.5 text-slate-300">
           <CircleDot size={13} className="text-emerald-400" aria-hidden="true" />
@@ -85,8 +86,8 @@ function RunningNow({ tree, leaves, named, works }: { tree: WorkTree; leaves: re
   const run = useMutation({ mutationFn: () => runTree(tree.id), onSuccess: settled })
   const stop = useMutation({ mutationFn: () => stopTreeRun(tree.id), onSuccess: settled })
   const unread = unreadOf({ [`run of ${tree.name}`]: statusRead })
-  if (unread) return <ReadFailed unread={unread} />
-  if (!status) return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (!status) return failed
 
   const ready = leaves.filter((leaf) => leaf.status === 'pending').length
   const working = workingOn(leaves)
@@ -94,6 +95,7 @@ function RunningNow({ tree, leaves, named, works }: { tree: WorkTree; leaves: re
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-[12px]" data-testid="strip-running">
+      {failed}
       {status.state === 'running' ? (
         <>
           <span className="flex items-center gap-1.5 text-emerald-300">
@@ -126,9 +128,9 @@ function RunsOn({ tree, named, open, onToggle }: { tree: WorkTree; named: boolea
   const models = useQuery({ queryKey: providerKeys.list(), queryFn: listModels })
   const machines = useMachineChoiceLabels((rows.data ?? []).flatMap((row) => (row.chosen && !row.chosen.gone ? [row.chosen.modelId] : [])))
   const auto = useTreeAutoMode(tree.id)
-  const unread = unreadOf({ 'agents\' models': rows, models }) ?? machines.unread
-  if (unread) return <ReadFailed unread={unread} />
-  if (!rows.data || rows.data.length === 0) return null
+  const unread = firstUnread(unreadOf({ 'agents\' models': rows, models }), machines.unread)
+  const failed = unread && <ReadFailed unread={unread} />
+  if (nothingRead(unread) || !rows.data || rows.data.length === 0) return failed
 
   const nameOf = (modelId: string): string => {
     const machine = machines.labelOf(modelId)
@@ -139,6 +141,8 @@ function RunsOn({ tree, named, open, onToggle }: { tree: WorkTree; named: boolea
   const line = runsOnLine(rows.data, nameOf)
 
   return (
+    <>
+    {failed}
     <button type="button" onClick={onToggle} aria-expanded={open} className={chip} title="Which model or machine each agent in this tree works on, and whether it asks before it acts" data-testid="strip-runs-on">
       <Cpu size={12} className="text-emerald-400" aria-hidden="true" />
       <span className="text-slate-300 truncate max-w-[28rem]">{named ? `${tree.name}: ` : ''}{line.label}</span>
@@ -148,6 +152,7 @@ function RunsOn({ tree, named, open, onToggle }: { tree: WorkTree; named: boolea
         </span>
       )}
     </button>
+    </>
   )
 }
 
@@ -187,9 +192,12 @@ function PreviewWaiting({ projectId }: { projectId: string }) {
   const releases = useQuery({ queryKey: releaseKeys.list(projectId), queryFn: () => listReleases(projectId), refetchInterval: 10_000 })
   const preview = projectStatus(releases.data?.releases ?? [], []).preview
   const unread = unreadOf({ releases })
-  if (unread) return <ReadFailed unread={unread} />
-  if (!preview) return null
-  return <Decision projectId={projectId} release={preview} preview={releases.data?.addresses.preview} />
+  return (
+    <>
+      {unread && <ReadFailed unread={unread} />}
+      {preview && <Decision projectId={projectId} release={preview} preview={releases.data?.addresses.preview} />}
+    </>
+  )
 }
 
 function WaitingCount({ trees, projectId }: { trees: readonly WorkTree[]; projectId: string | undefined }) {

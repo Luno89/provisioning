@@ -1,5 +1,5 @@
 import { Loader2 } from 'lucide-react'
-import { unreadOf, type Unread } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf, type Unread } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import { ago } from '../../projects'
 import { Section, StateBadge } from '../../monitoring'
@@ -11,7 +11,7 @@ type KoalaRead = { isPending: boolean; unread: Unread | undefined; koala: KoalaV
 
 function KoalaPanel({ read, about }: { read: KoalaRead; about: string }) {
   if (read.isPending) return <Section id={sectionAnchor('koala')} title="Koala"><div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading what Koala reports about itself…</div></Section>
-  if (read.unread) return <Section id={sectionAnchor('koala')} title="Koala"><ReadFailed unread={read.unread} /></Section>
+  if (nothingRead(read.unread)) return <Section id={sectionAnchor('koala')} title="Koala"><ReadFailed unread={read.unread} /></Section>
   if (!read.koala) return null
 
   const { koala } = read
@@ -20,6 +20,7 @@ function KoalaPanel({ read, about }: { read: KoalaRead; about: string }) {
 
   return (
     <Section id={sectionAnchor('koala')} title="Koala" right={<span className="text-[11px] text-slate-500">checked {ago(koala.checkedAt)}</span>}>
+      {read.unread && <ReadFailed unread={read.unread} />}
       <p className="text-[11px] text-slate-500">{about}</p>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]" data-testid="koala-state">
         <StateBadge state={koala.state} />

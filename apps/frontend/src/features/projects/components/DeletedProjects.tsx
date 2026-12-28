@@ -66,11 +66,12 @@ function DeletedProjectRow({ project, onOpenProject }: { project: DeletedProject
 export function DeletedProjects({ onOpenProject }: { onOpenProject: (id: string) => void }) {
   const deleted = useQuery({ queryKey: projectKeys.deleted(), queryFn: listDeletedProjects })
   const unread = unreadOf({ 'deleted projects': deleted })
-  if (unread) return <ReadFailed unread={unread} className="px-3" />
-  if (!deleted.data?.length) return null
+  const failed = unread && <ReadFailed unread={unread} className="px-3" />
+  if (!deleted.data?.length) return failed
   return (
     <section className="px-3 pb-6 space-y-2" aria-label="Deleted projects">
       <h3 className="text-[10px] font-black uppercase tracking-widest text-slate-500">Deleted projects</h3>
+      {failed}
       <ul className="space-y-2">{deleted.data.map((project) => <DeletedProjectRow key={project.id} project={project} onOpenProject={onOpenProject} />)}</ul>
     </section>
   )

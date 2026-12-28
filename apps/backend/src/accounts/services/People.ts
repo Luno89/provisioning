@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { appRoleOf, holds, inviteCodeHash, inviteExpiry, newInviteCode, type InviteMetadata, type MailMessage, type Principal, type ProjectShare, type Share, type SharedThing, type UserMetadata } from '../../platform/index.js';
+import { appRoleOf, changeOn, holds, inviteCodeHash, inviteExpiry, joinedBy, newInviteCode, sharedInviteOf, type InviteMetadata, type MailMessage, type PeopleChange, type Principal, type ProjectShare, type Share, type SharedThing, type UserMetadata } from '../../platform/index.js';
 import { DEFAULT_INVITE_LIMITS, projectInviteRefusal, type InviteLimits } from '../lib/project-invite-limits.js';
-import { appInviteMail, appRoleLowered, deletedMail, invitationState, joinLink, joinRefusal, koalaPeopleView, memberView, peopleView, projectInviteMail, removedEverywhereMail, removedMail, sharedInviteOf, sharedWithView, waitingOn, type AppOnKoala, type InvitationState, type KoalaPeopleView, type ProjectPeopleView, type SharedWithPerson } from '../lib/project-people.js';
+import { appInviteMail, appRoleLowered, deletedMail, invitationState, joinLink, joinRefusal, koalaPeopleView, memberView, peopleView, projectInviteMail, removedEverywhereMail, removedMail, sharedWithView, waitingOn, type AppOnKoala, type InvitationState, type KoalaPeopleView, type ProjectPeopleView, type SharedWithPerson } from '../lib/project-people.js';
 import { appThing, projectThing } from '../lib/shares.js';
 import { emailProblem, normalEmail } from '../lib/sign-up.js';
 import type { AccountsStore } from '../store.js';
@@ -9,16 +9,6 @@ import type { AccountsStore } from '../store.js';
 export type { AppOnKoala, AppRoleChoice, KoalaPeopleView, SharedWithPerson } from '../lib/project-people.js';
 
 export type PeopleOutcome<T> = { ok: true; value: T } | { ok: false; status: 400 | 403 | 404 | 409 | 410 | 429; error: string };
-
-export interface PeopleChange {
-  instanceId: string;
-  projectId?: string | undefined;
-  app?: string | undefined;
-  people: readonly string[];
-}
-
-const changeOn = (instanceId: string, to: SharedThing, people: readonly string[]): PeopleChange =>
-  (to.kind === 'project' ? { instanceId, projectId: to.id, people } : { instanceId, app: to.id, people });
 
 const NOT_HELD: Readonly<Record<SharedThing['kind'], { owner: string; person: string; invite: string }>> = {
   project: { owner: 'That person is not on this project', person: 'You are not on that project', invite: 'There is no invite waiting with that id on this project' },
@@ -49,10 +39,12 @@ export interface PeopleDeps {
   store: Pick<AccountsStore, 'getUserById' | 'getInvites' | 'getInviteByCode' | 'saveInvite' | 'getInviteLimits' | 'joinByInvite' | 'withdrawInvite' | 'shares' | 'removeShare' | 'removeSharesTo' | 'removeSharesOf' | 'setShareRole'>;
   principalFor(user: Pick<UserMetadata, 'id' | 'roles'>): Principal;
   mail?: { available(): { ok: true } | { ok: false; why: string }; toAddress(to: string, message: MailMessage): Promise<void> } | undefined;
-  removed(share: Share, at: string): Promise<void>;
-  narrowed(share: Share, at: string): Promise<void>;
+  provider: {
+    removedFrom(share: Share, at: string): Promise<void>;
+    narrowed(share: Share, at: string): Promise<void>;
+    appsOn(instanceId: string): Promise<AppOnKoala[]>;
+  };
   changed(change: PeopleChange): void;
-  appsOn(instanceId: string): Promise<AppOnKoala[]>;
   rootUrl: string;
   now?: (() => Date) | undefined;
 }
@@ -107,7 +99,7 @@ export class People {
   }
 
   async everyoneOn(instanceId: string): Promise<KoalaPeopleView> {
-    const [shares, apps, invites] = await Promise.all([this.deps.store.shares({ instanceId }), this.deps.appsOn(instanceId), this.deps.store.getInvites()]);
+    const [shares, apps, invites] = await Promise.all([this.deps.store.shares({ instanceId }), this.deps.provider.appsOn(instanceId), this.deps.store.getInvites()]);
     return koalaPeopleView(shares, apps, invites, instanceId, this.now());
   }
 
@@ -119,7 +111,7 @@ export class People {
     const shares = await this.sharesOf(personId);
     const instances = [...new Set(shares.map((share) => share.instanceId))];
     const owners = [...new Set(shares.map((share) => share.ownerId))];
-    const appsOn = new Map(await Promise.all(instances.map(async (instanceId) => [instanceId, await this.deps.appsOn(instanceId)] as const)));
+    const appsOn = new Map(await Promise.all(instances.map(async (instanceId) => [instanceId, await this.deps.provider.appsOn(instanceId)] as const)));
     const emails = new Map((await Promise.all(owners.map(async (ownerId) => [ownerId, (await this.deps.store.getUserById(ownerId))?.email] as const)))
       .flatMap(([ownerId, email]) => (email ? [[ownerId, email] as const] : [])));
     return sharedWithView(shares, appsOn, emails);
@@ -176,7 +168,7 @@ export class People {
   }
 
   private async appOn(instanceId: string, app: string): Promise<AppOnKoala | undefined> {
-    return (await this.deps.appsOn(instanceId)).find((held) => held.app === app);
+    return (await this.deps.provider.appsOn(instanceId)).find((held) => held.app === app);
   }
 
   async shareApp(request: AppOfKoala & { email: unknown; as?: unknown }): Promise<PeopleOutcome<InviteSent>> {
@@ -201,7 +193,7 @@ export class People {
     const held = (await this.deps.store.shares({ instanceId, to: appThing(appId) })).find((share) => share.personId === personId);
     const share = held && await this.deps.store.setShareRole({ instanceId, to: appThing(appId), personId }, { as: as as string });
     if (!held || !share) return { ok: false, status: 404, error: NOT_HELD.app.owner };
-    if (appRoleLowered(app, appRoleOf(held), appRoleOf(share))) await this.deps.narrowed(share, this.now().toISOString());
+    if (appRoleLowered(app, appRoleOf(held), appRoleOf(share))) await this.deps.provider.narrowed(share, this.now().toISOString());
     this.deps.changed(changeOn(instanceId, share.to, [personId]));
     return { ok: true, value: { app: share.to.id, name: share.to.name, as: appRoleOf(share), joinedAt: share.joinedAt } };
   }
@@ -233,7 +225,7 @@ export class People {
     if (!(await this.deps.store.joinByInvite(inviteCodeHash(code), person.id, at.toISOString()))) {
       return { ok: false, status: 410, error: 'This invite has already been used; ask whoever sent it for a new one' };
     }
-    this.deps.changed(changeOn(shared.instanceId, shared.to, [person.id]));
+    this.deps.changed(joinedBy(invite!, person.id)!);
     return { ok: true, value: await this.joinedOn(shared.instanceId, shared.to) };
   }
 
@@ -246,14 +238,14 @@ export class People {
   }
 
   private async ended(share: Share): Promise<void> {
-    await this.deps.removed(share, this.now().toISOString());
+    await this.deps.provider.removedFrom(share, this.now().toISOString());
     this.deps.changed(changeOn(share.instanceId, share.to, [share.personId]));
   }
 
   async setShare(instanceId: string, projectId: string, personId: string, change: { share: ProjectShare; narrowed: boolean }): Promise<PeopleOutcome<ProjectPeopleView['members'][number]>> {
     const share = await this.deps.store.setShareRole({ instanceId, to: projectThing(projectId), personId }, change.share);
     if (!share) return { ok: false, status: 404, error: 'That person is not on this project' };
-    if (change.narrowed) await this.deps.narrowed(share, this.now().toISOString());
+    if (change.narrowed) await this.deps.provider.narrowed(share, this.now().toISOString());
     this.deps.changed({ instanceId, projectId, people: [personId] });
     return { ok: true, value: memberView(share) };
   }
@@ -266,7 +258,7 @@ export class People {
   async remove(instanceId: string, to: SharedThing, personId: string): Promise<PeopleOutcome<Record<string, never>>> {
     const share = await this.deps.store.removeShare({ instanceId, to, personId });
     if (!share) return { ok: false, status: 404, error: NOT_HELD[to.kind].owner };
-    await this.deps.removed(share, this.now().toISOString());
+    await this.deps.provider.removedFrom(share, this.now().toISOString());
     await this.send(share.email, removedMail(share.to));
     this.deps.changed(changeOn(instanceId, to, [personId]));
     return { ok: true, value: {} };
@@ -292,7 +284,7 @@ export class People {
     for (const waiting of waitingOn(await this.deps.store.getInvites(), instanceId, to, at)) await this.deps.store.withdrawInvite(waiting.id, instanceId, to, at.toISOString());
     const shares = await this.deps.store.removeSharesTo(instanceId, to);
     for (const share of shares) {
-      await this.deps.removed(share, at.toISOString());
+      await this.deps.provider.removedFrom(share, at.toISOString());
       await this.send(share.email, deletedMail(share.to));
     }
     this.deps.changed(changeOn(instanceId, to, shares.map((share) => share.personId)));

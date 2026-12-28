@@ -25,7 +25,6 @@ const gitOut = (repo: string, args: string[]): string =>
 
 export const git = (repo: string, args: string[]): string => gitOut(repo, args).trim();
 
-
 export function timingsFileOf(repo: string): string {
   mkdirSync(gatesDir(repo), { recursive: true });
   return join(gatesDir(repo), TIMINGS_FILE);
@@ -106,11 +105,23 @@ const VULN_LEDGER = 'tests/vulnerabilities.json';
 
 export interface JudgedAdvisories { due: readonly JudgedVulnerability[]; waiting: readonly JudgedVulnerability[] }
 
-export interface VulnCheck { advisories: JudgedAdvisories; carriedFrom?: { commit: string; at: string } | undefined }
+export interface CarriedRead { commit: string; at: string }
 
-/** The signatures of a scanner that reached for the network and could not: the OSV API host, a resolver that refused, or a dial that never connected. Anything else is a real scanner problem and still fails. */
-export const noNetworkOf = (error: unknown): boolean =>
-  error instanceof Error && /api\.osv\.dev|ENOTFOUND|EAI_AGAIN|server misbehaving|dial tcp/i.test(error.message);
+export interface VulnCheck { advisories: JudgedAdvisories; carriedFrom?: CarriedRead | undefined }
+
+export const noNetworkOf = (error: unknown): boolean => error instanceof Error && /\bdial tcp\b/.test(error.message);
+
+const HOUR_MS = 3_600_000;
+
+function ago(at: string, now: Date): string {
+  const hours = Math.floor((now.getTime() - Date.parse(at)) / HOUR_MS);
+  if (hours < 1) return 'less than an hour ago';
+  if (hours < 48) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+  return `${Math.floor(hours / 24)} days ago`;
+}
+
+export const carriedLine = (carried: CarriedRead, now: Date): string =>
+  `OSV could not be reached, so these are the advisories it named ${ago(carried.at, now)} (${carried.at}, on ${carried.commit.slice(0, 12)}): any published since are not here`;
 
 export function lockfileFingerprint(repo: string): string {
   const file = join(repo, 'package-lock.json');
@@ -131,7 +142,6 @@ function writeVulnerabilityLedger(repo: string, now: Date, advisories: JudgedAdv
   writeFileSync(file, `${JSON.stringify(ledger, null, 2)}\n`);
 }
 
-/** The lane's read of the packages' known vulnerabilities. With network it asks OSV and records what it was told; with none it carries the last recorded read when package-lock.json is byte-for-byte the one it was read on, and refuses to guess otherwise — a changed lockfile is exactly when a new answer is needed. */
 export function vulnerabilityCheck(repo: string, now: Date = new Date()): VulnCheck | { refused: string } {
   let found: Vulnerability[];
   try {
@@ -282,7 +292,6 @@ export function checkoutProblem(repo: string, commit: string): string | undefine
   if (changed.length > 0) return `the checkout has changes the commit does not: ${changed.slice(0, 8).join(', ')}${changed.length > 8 ? ', …' : ''}`;
   return undefined;
 }
-
 
 const LIVE_SCRIPT = resolve(import.meta.dirname, '..', 'coupling', 'live.ts');
 function failuresIn(repo: string): Failures {

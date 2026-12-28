@@ -96,6 +96,15 @@ describe('what ship runs on a commit, each step from the nearest commit it passe
     expect(found['test:integration:coupled']).toEqual({ ran: 'reaching', since: failed, files: 3, of: 5, failed: files });
   });
 
+  it('opens only the kept proofs of the suites it places, which on a store of every test\'s are few, so planning never holds them all beside the graph', () => {
+    const { repo, commit, proof } = aRepo();
+    keepProofs(proofStore(repo), [proof({})]);
+    writeFileSync(join(proofStore(repo), 'apps_backend_src_a.test.ts.0123456789abcdef.json'), 'opened');
+    const head = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code the suite never ran');
+    expect(plan(repo, head)['test:v1-live']).toMatchObject({ ran: 'nothing' });
+    expect(Object.keys(shipPlanSince(repo, head, () => TIERS))).toContain('test:integration:coupled');
+  });
+
   it('reruns in full a step whose last run failed, and one no ancestor passed, saying which', () => {
     const { repo, commit } = aRepo();
     const failed = commit({ 'apps/backend/src/never.ts': 'export const never = () => 2;\n' }, 'code');

@@ -2,11 +2,11 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PassThrough } from 'node:stream';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Item, Listed } from '@koala/provision';
 import type { Listener, Source } from '@koala/engine-core/until';
 import type { Followed, ProcessResult } from '../platform/index.js';
-import { followDevKoalaLogs, followKoalaLogs, koalaLogFollows, KOALA_PODS } from './dev-koala-logs.js';
+import { followDevKoalaLogs, followKoalaLogs, koalaLogFollows, KOALA_PODS, whyLogsEnded } from './dev-koala-logs.js';
 
 const cluster = vi.hoisted(() => ({
   kubeconfigs: [] as string[],
@@ -14,6 +14,7 @@ const cluster = vi.hoisted(() => ({
   watched: [] as string[],
   followed: [] as (readonly string[])[],
   pods: [] as unknown[],
+  refuses: undefined as string | undefined,
   heardFollow: () => undefined as void,
 }));
 
@@ -27,7 +28,7 @@ vi.mock('../infrastructure/index.js', async (actual) => ({
       target,
       access: {
         chartCluster: () => ({
-          kubectl: async (args: readonly string[]) => { cluster.listed.push(args.join(' ')); return JSON.stringify({ metadata: { resourceVersion: '7' }, items: cluster.pods }); },
+          kubectl: async (args: readonly string[]) => { if (cluster.refuses) throw new Error(cluster.refuses); cluster.listed.push(args.join(' ')); return JSON.stringify({ metadata: { resourceVersion: '7' }, items: cluster.pods }); },
           watch: async (path: string) => { cluster.watched.push(path); return { stop: () => undefined, ended: never.then(({ code, stderr }) => ({ code, stderr })) }; },
           helm: async () => '',
         }),
@@ -148,6 +149,26 @@ describe('following your Koala\'s logs in dev', () => {
     expect(follows.started).toHaveLength(2);
   });
 
+  it('says why a container\'s follow could not start, and follows it the next time its pod changes', async () => {
+    const pods = fakePods();
+    const follows = fakeFollows();
+    const written: string[] = [];
+    let kubectl = false;
+    void followKoalaLogs({
+      pods: pods.source,
+      follow: async (args, hear) => { if (!kubectl) throw new Error('spawn kubectl ENOENT'); return follows.follow(args, hear); },
+      write: (text) => written.push(text),
+    });
+    const backend = [pod('instance-backend-new', 'Running', ['backend'])];
+    pods.change(backend);
+    await settle();
+    expect(written).toEqual(['stopped following instance-backend-new/backend: spawn kubectl ENOENT\n']);
+    kubectl = true;
+    pods.change(backend);
+    await settle();
+    expect(follows.started.map((one) => one.args[3])).toEqual(['instance-backend-new']);
+  });
+
   it('stops a follow whose container is no longer running', async () => {
     const { pods, follows } = following();
     pods.change([pod('instance-backend-old', 'Running', ['backend'])]);
@@ -173,6 +194,19 @@ describe('following your Koala\'s logs in dev', () => {
     expect(cluster.listed[0]).toContain('--raw=/api/v1/namespaces/nowrinkles/pods?labelSelector=');
     expect(cluster.followed.map((args) => `${args[3]}/${args[5]}`)).toEqual(koalaLogFollows(DEV_AFTER_UPGRADES).map((follow) => follow.name));
     expect(heard.join('')).toContain('[pod/instance-backend-new/edge] up\n');
+  });
+
+  it('tells whoever runs npm run dev why your Koala\'s logs stopped: no kubeconfig given, one that cannot be read, or a k3s that refuses', async () => {
+    const out = new PassThrough();
+    const folder = mkdtempSync(join(tmpdir(), 'dev-koala-logs-'));
+    expect(await whyLogsEnded([], out)).toBe('dev-koala-logs needs the kubeconfig of the k3s your Koala runs on');
+    expect(await whyLogsEnded([join(folder, 'missing.yaml')], out)).toMatch(/^your Koala's logs could not be followed: ENOENT: no such file or directory, open '.*missing\.yaml'$/);
+
+    const kubeconfig = join(folder, 'k3s.yaml');
+    writeFileSync(kubeconfig, 'apiVersion: v1\nkind: Config\n');
+    cluster.refuses = 'Error from server (Forbidden): pods is forbidden: User "person" cannot list resource "pods"';
+    onTestFinished(() => { cluster.refuses = undefined; });
+    expect(await whyLogsEnded([kubeconfig], out)).toMatch(/^your Koala's pods could not be watched: .*pods is forbidden/);
   });
 
   it('ends naming why when your Koala\'s pods can no longer be watched, stopping every follow', async () => {

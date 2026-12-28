@@ -9,8 +9,8 @@ export interface SlotClusterWorld {
   source: ReleaseSource;
 }
 
-const sets = (state: Parameters<typeof helmSets>[0]['state'], previewHost?: string) =>
-  helmSets({ repository: 'reg/bo/shop', state, host: 'shop.apps.local', signIn: 'c1', previewHost });
+const sets = (state: Parameters<typeof helmSets>[0]['state'], preview?: boolean) =>
+  helmSets({ repository: 'reg/bo/shop', state, signIn: 'c1', preview });
 
 export function slotClusterContract(make: () => Promise<SlotClusterWorld>): void {
   describe('which slot is live, and which build each holds, as the cluster says', () => {
@@ -19,15 +19,15 @@ export function slotClusterContract(make: () => Promise<SlotClusterWorld>): void
       expect(await cluster.state(target)).toEqual(NOTHING_INSTALLED);
     });
 
-    it('reads back the live slot, each slot\'s build and the preview address the release was applied with', async () => {
+    it('reads back the live slot, each slot\'s build and whether a preview waits, as the release was applied', async () => {
       const { cluster, target, source } = await make();
-      await cluster.apply(target, source, sets({ installed: true, live: 'b', tags: { a: 'one', b: 'two' } }, 'shop-preview.apps.local'));
-      expect(await cluster.state(target)).toEqual({ installed: true, live: 'b', tags: { a: 'one', b: 'two' }, previewHost: 'shop-preview.apps.local' });
+      await cluster.apply(target, source, sets({ installed: true, live: 'b', tags: { a: 'one', b: 'two' } }, true));
+      expect(await cluster.state(target)).toEqual({ installed: true, live: 'b', tags: { a: 'one', b: 'two' }, preview: true });
     });
 
     it('keeps only what the latest apply says, so a cleared slot and a gone preview read back as gone', async () => {
       const { cluster, target, source } = await make();
-      await cluster.apply(target, source, sets({ installed: true, live: 'a', tags: { a: 'one', b: 'two' } }, 'shop-preview.apps.local'));
+      await cluster.apply(target, source, sets({ installed: true, live: 'a', tags: { a: 'one', b: 'two' } }, true));
       await cluster.apply(target, source, sets({ installed: true, live: 'a', tags: { a: 'one', b: undefined } }));
       expect(await cluster.state(target)).toEqual({ installed: true, live: 'a', tags: { a: 'one', b: undefined } });
     });

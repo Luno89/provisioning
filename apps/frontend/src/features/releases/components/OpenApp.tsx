@@ -4,6 +4,7 @@ import { ChevronDown, ExternalLink, Globe, Monitor } from 'lucide-react'
 import { getProjectApp, openProjectApp, projectAppKeys, type ExposureMode } from '../api/project-app.js'
 import { releaseKeys } from '../api/releases.js'
 import { errorMessage } from '../../../api/client.js'
+import { useCan } from '../../platform'
 import { safeHref } from '../../../shared/lib/safe-href'
 import { unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
@@ -19,7 +20,8 @@ const hostOf = (address: string): string => {
 export function OpenApp({ projectId, which = 'app' }: { projectId: string; which?: 'app' | 'preview' | undefined }) {
   const qc = useQueryClient()
   const [menu, setMenu] = useState(false)
-  const app = useQuery({ queryKey: projectAppKeys.of(projectId), queryFn: () => getProjectApp(projectId) })
+  const opens = useCan()('use')
+  const app = useQuery({ queryKey: projectAppKeys.of(projectId), queryFn: () => getProjectApp(projectId), enabled: opens })
   const open = useMutation({
     mutationFn: ({ mode }: { mode: ExposureMode; tab: Window | null }) => openProjectApp(projectId, mode),
     onSuccess: (opened, { mode, tab }) => {
@@ -32,10 +34,11 @@ export function OpenApp({ projectId, which = 'app' }: { projectId: string; which
     onError: (_err, { tab }) => { tab?.close() },
   })
 
+  if (!opens) return null
   const current = app.data
   const unread = unreadOf({ 'project\'s app': app })
-  if (unread) return <ReadFailed unread={unread} />
-  if (!current || current.status !== 'running') return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (!current || current.status !== 'running') return failed
 
   const choose = (mode: ExposureMode) => {
     setMenu(false)
@@ -81,6 +84,7 @@ export function OpenApp({ projectId, which = 'app' }: { projectId: string; which
           {option('public', Globe, 'Publicly', 'Anyone with the address can reach it, from anywhere.')}
         </div>
       )}
+      {failed}
       {open.isError && <p className="mt-1 text-[11px] text-rose-300">{errorMessage(open.error)}</p>}
     </div>
   )

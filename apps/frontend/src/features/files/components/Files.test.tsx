@@ -34,9 +34,9 @@ vi.mock('../../projects/api/project-files', async (orig) => ({
   dropIntoRepository: vi.fn(async (_id: string, _settings: unknown, files: readonly { path: string }[]) => ({ ok: true, paths: files.map((file) => file.path), commit: 'c1' })),
 }))
 
-const show = (node: ReactNode) => render(
-  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>{node}</QueryClientProvider>,
-)
+const aClient = () => new QueryClient({ defaultOptions: { queries: { retry: false } } })
+
+const show = (node: ReactNode, client = aClient()) => render(<QueryClientProvider client={client}>{node}</QueryClientProvider>)
 
 const dropOn = (target: HTMLElement, files: File[]) => {
   const dataTransfer = { types: ['Files'], items: [], files, dropEffect: 'none' }
@@ -346,8 +346,10 @@ describe('a chat\'s files', () => {
 })
 
 describe('the person\'s shared links', () => {
+  const threeDaysLeft = () => ({ id: 'share-1', token: 'b'.repeat(32), ownerId: 'u1', path: 'docs/a.pdf', name: 'a.pdf', createdAt: 't', expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString() })
+
   it('lists each with how long it has left, opening by its token, and revokes one by its id', async () => {
-    vi.mocked(filesApi.listFileShares).mockResolvedValue([{ id: 'share-1', token: 'b'.repeat(32), ownerId: 'u1', path: 'docs/a.pdf', name: 'a.pdf', createdAt: 't', expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString() }])
+    vi.mocked(filesApi.listFileShares).mockResolvedValue([threeDaysLeft()])
     show(<FileShares />)
     expect(await screen.findByText('3 days left')).toBeInTheDocument()
     expect(screen.getByTitle('docs/a.pdf').getAttribute('href')).toContain(`/share/${'b'.repeat(32)}`)
@@ -356,15 +358,25 @@ describe('the person\'s shared links', () => {
   })
 
   it('says it could not read the shared links rather than that no file is shared, and lists them once Koala answers', async () => {
-    vi.mocked(filesApi.listFileShares).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue([{ id: 'share-1', token: 'b'.repeat(32), ownerId: 'u1', path: 'docs/a.pdf', name: 'a.pdf', createdAt: 't', expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString() }])
+    vi.mocked(filesApi.listFileShares).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue([threeDaysLeft()])
     show(<FileShares />)
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByText('No file is shared by a link.')).toBeNull()
     await saysItCouldNotRead('shared links', 'Request failed with status code 502', () => screen.findByText('3 days left'))
   })
 
+  it('keeps the links it last read when they could not be refreshed, and says since when', async () => {
+    vi.mocked(filesApi.listFileShares).mockResolvedValueOnce([threeDaysLeft()]).mockRejectedValue(new Error('Request failed with status code 502'))
+    const client = aClient()
+    show(<FileShares />, client)
+    await screen.findByText('3 days left')
+    await act(() => client.refetchQueries({ queryKey: filesApi.fileKeys.shares }))
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Koala has not been able to refresh its shared links since .+, so what is shown may be out of date: Request failed with status code 502/)
+    expect(screen.getByText('3 days left')).toBeInTheDocument()
+  })
+
   it('says why a link could not be stopped, and keeps it listed', async () => {
-    vi.mocked(filesApi.listFileShares).mockResolvedValue([{ id: 'share-1', token: 'b'.repeat(32), ownerId: 'u1', path: 'docs/a.pdf', name: 'a.pdf', createdAt: 't', expiresAt: new Date(Date.now() + 3 * 86_400_000).toISOString() }])
+    vi.mocked(filesApi.listFileShares).mockResolvedValue([threeDaysLeft()])
     vi.mocked(filesApi.revokeFileShare).mockRejectedValueOnce(refused(404, { error: 'Not found' }))
     show(<FileShares />)
     fireEvent.click(await screen.findByRole('button', { name: 'Stop sharing a.pdf' }))

@@ -36,6 +36,7 @@ describe('a deployment\'s secrets at rest', () => {
     expect([...DEPLOYMENT_SECRET_FIELDS].sort()).toEqual([
       'appAdminPassword', 'appApiKey', 'crawl4aiApiToken', 'hermesDashboardPassword', 'minioRootPassword', 'nextcloudAdminPassword', 'nextcloudDbPassword', 'nextcloudDbRootPassword',
       'odooAdminPassword', 'odooDbPassword', 'radianceApiKey', 'radianceHfToken', 'searxngSecretKey', 'ssoClientSecret', 'tabbyHfToken', 'vllmHfToken', 'webuiWebSearchApiKey',
+      'wordpressDbPassword', 'wordpressDbRootPassword',
     ]);
   });
 

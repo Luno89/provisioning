@@ -1,6 +1,6 @@
 import { useMcpCatalogue, useSaveMcpServer, errorMessage } from './Studio/shared'
 import type { McpServer } from '../api/mcp'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 function ServerRow({ server, projectId }: { server: McpServer; projectId: string }) {
@@ -24,10 +24,11 @@ export default function ProjectMcpServers({ projectId }: { projectId: string }) 
   const hosted = (catalogue.data?.servers ?? []).filter((server) => server.runs.where === 'hosted')
   const inWorkspace = (catalogue.data?.servers ?? []).filter((server) => server.runs.where === 'workspace')
   const unread = unreadOf({ 'MCP servers': catalogue })
-  if (unread) return <ReadFailed unread={unread} />
+  if (nothingRead(unread)) return <ReadFailed unread={unread} />
   if (catalogue.isPending) return <p className="text-[12px] text-slate-500">Reading your MCP servers…</p>
   return (
     <div className="space-y-2">
+      {unread && <ReadFailed unread={unread} />}
       <p className="text-[12px] text-slate-400">The people on this project, once it is shared, reach the MCP servers attached here at their role's level. Your other servers stay yours.</p>
       {hosted.length === 0
         ? <p className="text-[12px] text-slate-500">You have no hosted MCP servers to attach.</p>

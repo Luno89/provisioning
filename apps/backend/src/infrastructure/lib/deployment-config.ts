@@ -17,6 +17,7 @@ const CONFIGURABLE: Readonly<Record<string, Kind>> = {
   tabbyExtraEnv: 'text',
   radianceModel: 'text', radianceFile: 'text', radianceGpuCount: 'number', radianceHfToken: 'text', radianceCachePvc: 'text',
   radianceMaxModelLen: 'number', radianceKvCacheDtype: 'text', radianceMaxNumSeqs: 'number',
+  immichGpu: 'text',
   webuiEnableWebSearch: 'flag', webuiWebSearchEngine: 'text', webuiWebSearchApiKey: 'text',
 };
 

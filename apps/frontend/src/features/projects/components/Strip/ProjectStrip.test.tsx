@@ -1,5 +1,5 @@
-import { render, screen, fireEvent, within } from '@testing-library/react'
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import ProjectStrip from './ProjectStrip'
 import { ProjectWork } from '../ProjectWork'
@@ -19,7 +19,7 @@ vi.mock('../../api/grove', async (orig) => ({
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn(), listProjectRuns: vi.fn(async () => []) }))
 vi.mock('../../../releases/api/releases', async (orig) => ({ ...(await orig<typeof releasesApi>()), listReleases: vi.fn() }))
 vi.mock('../../../models/api', async (orig) => ({ ...(await orig<typeof modelsApi>()), listModels: vi.fn(async () => []) }))
-const { machines } = vi.hoisted(() => ({ machines: { read: { data: [] as unknown, isError: false, error: null as unknown, refetch: async (): Promise<unknown> => undefined } } }))
+const { machines } = vi.hoisted(() => ({ machines: { read: { data: [] as unknown, isError: false, error: null as unknown, dataUpdatedAt: 0, refetch: async (): Promise<unknown> => undefined } } }))
 vi.mock('../../../machines/api', async (orig) => ({
   ...(await orig<typeof agentsApi>()),
   useMachineChoiceLabels: (ids: readonly string[]) => {
@@ -41,6 +41,7 @@ vi.mock('../../../releases/components/SignInReveal', () => ({ SignInReveal: () =
 
 const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['see-builds', 'build', 'promote'] }
 const tree = { id: 't1', name: 'Delivery Labels', projectIds: ['p1'], autoMode: true }
+const asking: groveApi.TreeRunStatus = { state: 'running', startedAt: '2026-10-19T15:00:00Z', asking: [{ runId: 'r9', callId: 'c1', tool: 'delete_file', message: 'May I delete the old labels?' }] }
 
 const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -50,9 +51,21 @@ const renderStrip = (channel?: { open: boolean; onToggle: () => void }) => rende
   </QueryClientProvider>,
 )
 
+const stripAsking = async (): Promise<HTMLElement> => {
+  vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
+  vi.mocked(groveApi.getTreeRun).mockResolvedValue(asking)
+  renderStrip()
+  return screen.findByTestId('project-strip')
+}
+
+const stopTheRun = (strip: HTMLElement): void => {
+  vi.mocked(groveApi.getTreeRun).mockResolvedValue({ state: 'finished', startedAt: 'x', result: { outcome: 'stopped', awaitingReview: [] } } as never)
+  fireEvent.click(within(strip).getByRole('button', { name: 'Stop' }))
+}
+
 beforeEach(() => {
   cardsUnreads.length = 0
-  machines.read = { data: [], isError: false, error: null, refetch: async () => undefined }
+  machines.read = { data: [], isError: false, error: null, dataUpdatedAt: 1, refetch: async () => undefined }
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
   vi.mocked(groveApi.listTrees).mockResolvedValue([tree] as never)
   vi.mocked(groveApi.listBranches).mockResolvedValue([{ id: 'b1', title: 'Labels', treeId: 't1' }] as never)
@@ -73,6 +86,11 @@ beforeEach(() => {
     ],
     addresses: {},
   } as never)
+})
+
+afterEach(() => {
+  localStorage.clear()
+  vi.mocked(groveApi.stopTreeRun).mockClear()
 })
 
 describe('the strip across the top of a project', () => {
@@ -127,6 +145,30 @@ describe('the strip across the top of a project', () => {
     fireEvent.click(screen.getByRole('button', { name: /Hide the channel/ }))
     expect(onToggle).toHaveBeenCalled()
   })
+
+  it('stops the run when asked, and then neither shows it working nor waits on what it was asking', async () => {
+    const strip = await stripAsking()
+    expect(await within(strip).findByTestId('tree-asks')).toHaveTextContent('May I delete the old labels?')
+    expect(strip.querySelector('[data-waiting]')).not.toBeNull()
+
+    stopTheRun(strip)
+
+    expect(await within(strip).findByText('You stopped the last run · 1 story is ready')).toBeInTheDocument()
+    expect(vi.mocked(groveApi.stopTreeRun).mock.calls).toEqual([['t1']])
+    expect(screen.queryByTestId('tree-asks')).toBeNull()
+    expect(strip.querySelector('[data-waiting]')).toBeNull()
+  })
+
+  it('still says something waits while it is folded away, until the run that asked is stopped', async () => {
+    const strip = await stripAsking()
+    await within(strip).findByTestId('tree-asks')
+    fireEvent.click(within(strip).getByRole('button', { name: 'Waiting on you' }))
+    expect(screen.queryByTestId('tree-asks')).toBeNull()
+    expect(strip.querySelector('[data-waiting]')).not.toBeNull()
+
+    stopTheRun(strip)
+    await waitFor(() => expect(strip.querySelector('[data-waiting]')).toBeNull())
+  })
 })
 
 describe('the strip when the Koala cannot read what it shows', () => {
@@ -163,13 +205,21 @@ describe('the strip when the Koala cannot read what it shows', () => {
 
   it('says it could not read the machines an agent was put on rather than naming it by its id, asking only for the machines the tree\'s agents use', async () => {
     const refetch = vi.fn(async () => undefined)
-    machines.read = { data: undefined, isError: true, error: failure, refetch }
+    machines.read = { data: undefined, isError: true, error: failure, dataUpdatedAt: 0, refetch }
     renderStrip()
     const notice = await within(await screen.findByTestId('project-strip')).findByRole('alert')
     expect(notice).toHaveTextContent('Koala could not read its machines: Request failed with status code 500')
     expect(screen.queryByTestId('strip-runs-on')).toBeNull()
     fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
     expect(refetch).toHaveBeenCalled()
+  })
+
+  it('keeps what each agent runs on when the machines could not be refreshed, and says since when', async () => {
+    machines.read = { data: [], isError: true, error: failure, dataUpdatedAt: Date.now(), refetch: vi.fn(async () => undefined) }
+    renderStrip()
+    const strip = await screen.findByTestId('project-strip')
+    expect(await within(strip).findByTestId('strip-runs-on')).toHaveTextContent('Antigravity · Desk')
+    expect(within(strip).getByRole('alert')).toHaveTextContent(/^Koala has not been able to refresh its machines since .+, so what is shown may be out of date: Request failed with status code 500/)
   })
 
   it('opens what waits on the person when whether the tree asks anything could not be read, saying so there', async () => {
@@ -180,6 +230,17 @@ describe('the strip when the Koala cannot read what it shows', () => {
     const waiting = await within(strip).findByTestId('strip-waiting-tree')
     expect(within(waiting).getByRole('alert')).toHaveTextContent('Koala could not read its run of Delivery Labels: Request failed with status code 500')
     expect(strip.querySelector('[data-waiting]')).not.toBeNull()
+  })
+
+  it('shows what the run is asking once Try again beside what waits reads it', async () => {
+    vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
+    vi.mocked(groveApi.getTreeRun).mockRejectedValue(failure)
+    renderStrip()
+    const waiting = await screen.findByTestId('strip-waiting-tree')
+    vi.mocked(groveApi.getTreeRun).mockResolvedValue(asking)
+    fireEvent.click(within(waiting).getByRole('button', { name: 'Try again' }))
+    expect(await within(await screen.findByTestId('tree-asks')).findByText(/May I delete the old labels\?/)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).toBeNull()
   })
 
   it('opens what waits on the person when what waits could not be read', async () => {

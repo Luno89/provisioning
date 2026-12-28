@@ -3,7 +3,7 @@ import { Loader2, PackagePlus } from 'lucide-react'
 import type { GroupDefinition, Procedure } from '@koala/agent-engine/procedure'
 import { adoptPublished, draftOf, operationName } from '../../lib/published-groups'
 import { errorMessage, useCreateExtension, useExtensions, usePublishOperation } from './shared'
-import { unreadOf } from '../../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 
 const input = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-200 outline-none focus:border-[var(--leaf-stem)] disabled:opacity-60'
@@ -66,7 +66,8 @@ export default function PublishGroup({ procedure, group, onChange, onShowGroup, 
 
   return (
     <div className="space-y-2 rounded-md border border-[var(--bark-700)] bg-[var(--bark-800)] p-2">
-      {extensionsUnread ? <ReadFailed unread={extensionsUnread} /> : (
+      {extensionsUnread && <ReadFailed unread={extensionsUnread} />}
+      {!nothingRead(extensionsUnread) && (
         <label className="block text-[11px] text-slate-400">
           Extension
           <select aria-label="Extension to publish into" className={`${input} mt-0.5`} value={target} disabled={busy} onChange={(event) => setChosen(event.target.value)}>
@@ -75,7 +76,7 @@ export default function PublishGroup({ procedure, group, onChange, onShowGroup, 
           </select>
         </label>
       )}
-      {!extensionsUnread && target === NEW && (
+      {!nothingRead(extensionsUnread) && target === NEW && (
         <div className="grid grid-cols-2 gap-1.5">
           <input aria-label="New extension's id" placeholder="id, e.g. my-tools" className={input} value={fresh.id} disabled={busy} onChange={(event) => setFresh({ ...fresh, id: event.target.value })} />
           <input aria-label="New extension's title" placeholder="Title" className={input} value={fresh.title} disabled={busy} onChange={(event) => setFresh({ ...fresh, title: event.target.value })} />

@@ -31,7 +31,7 @@ async function aRepo() {
     await git(dir, 'commit', '-qm', path);
   };
   await git(repo, 'init', '-q', '-b', 'main');
-  await commit(repo, '.gitignore', 'node_modules/\n');
+  await commit(repo, '.gitignore', 'node_modules/\n.env\ndata/\n');
   const tree = async (name: string, merged: boolean) => {
     const dir = join(place, name);
     await git(repo, 'worktree', 'add', '-q', '-b', name, dir, 'main');
@@ -57,11 +57,15 @@ describe('the worktree sweep', () => {
     const untracked = await tree('untracked', true);
     const locked = await tree('locked', true);
     const busy = await tree('busy', true);
+    const holding = await tree('holding', true);
     const fresh = await tree('fresh', false);
     const ahead = await tree('ahead', false);
     await commit(ahead, 'ahead.txt', 'mine');
     writeFileSync(join(dirty, 'dirty.txt'), 'changed');
     writeFileSync(join(untracked, 'notes.txt'), 'mine');
+    writeFileSync(join(holding, '.env'), 'mine');
+    mkdirSync(join(holding, 'data'));
+    writeFileSync(join(holding, 'data', 'kept.db'), 'mine');
     await git(repo, 'worktree', 'lock', '--reason', 'kept by hand', locked);
     const sleeping = here.start({ command: 'sleep', args: ['infinity'], cwd: busy });
     started.push(sleeping);
@@ -69,13 +73,14 @@ describe('the worktree sweep', () => {
     const swept = await sweepWorktrees(repo, 'main');
 
     expect(existsSync(done)).toBe(false);
-    for (const kept of [dirty, untracked, locked, busy, fresh, ahead]) expect(existsSync(kept)).toBe(true);
+    for (const kept of [dirty, untracked, holding, locked, busy, fresh, ahead]) expect(existsSync(kept)).toBe(true);
     expect(swept.removed.map((one) => one.path)).toEqual([done]);
     expect(swept.branches).toEqual([{ name: 'done', deleted: true }]);
-    expect(await branches(git, repo)).toEqual(['ahead', 'busy', 'dirty', 'fresh', 'locked', 'main', 'untracked']);
+    expect(await branches(git, repo)).toEqual(['ahead', 'busy', 'dirty', 'fresh', 'holding', 'locked', 'main', 'untracked']);
     expect(Object.fromEntries(swept.kept.map((one) => [one.path, one.why]))).toEqual({
       [dirty]: 'it has changes to tracked files',
       [untracked]: 'it has untracked files that are not ignored',
+      [holding]: 'it holds ignored files nothing rebuilds: .env, data/',
       [locked]: 'it is locked: kept by hand',
       [busy]: `a running process is in it: ${sleeping.pid} sleep`,
       [fresh]: 'its HEAD is on main\'s own line, so it was branched from main and nothing of it was merged yet',
@@ -132,6 +137,6 @@ describe('the worktree sweep', () => {
 
     expect(existsSync(side)).toBe(false);
     expect(said).toContain(`removed ${side}: merged into main and clean; branch side deleted`);
-    expect(readFileSync(join(place, 'docker-calls'), 'utf8').split('\n').filter(Boolean)).toEqual(['builder prune -f', 'volume prune -f', 'image prune -a -f --filter until=72h']);
+    expect(readFileSync(join(place, 'docker-calls'), 'utf8').split('\n').filter(Boolean)).toEqual(['builder prune -f']);
   });
 });

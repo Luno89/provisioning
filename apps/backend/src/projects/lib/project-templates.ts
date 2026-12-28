@@ -80,8 +80,6 @@ const NODE_PACKAGE = (name: string) => `${JSON.stringify({
   private: true,
   type: 'module',
   main: 'src/server.js',
-  // The runtime's own runner. There is a package registry in the cluster, but a project that needs
-  // nothing installed to run its tests is one less thing that can fail.
   scripts: { test: 'node --test test/*.test.js', start: 'node src/server.js' },
 }, null, 2)}\n`;
 
@@ -730,11 +728,12 @@ data: make the records a test looks at, rather than counting on them being there
 Changes under \`deploy/chart/\` (the Helm chart this project deploys with) are checked with:
 
 \`\`\`
-helm lint deploy/chart && helm template check deploy/chart --set image.repository=check --set slots.a.tag=x --set host=check.local > /dev/null
+helm lint deploy/chart && helm template check deploy/chart --set image.repository=check --set slots.a.tag=x > /dev/null
 \`\`\`
 
 The chart keeps two slots, a and b, on one PostgreSQL; the platform decides which is live and which tag each runs, so
-leave \`live\`, \`slots\`, \`image\`, \`host\` and \`previewHost\` to it.
+leave \`live\`, \`slots\`, \`image\` and \`preview\` to it. It gives the project its address by reading the ConfigMap
+\`koala-web\` in \`templates/web.yaml\`, which names the Services to send people to, so keep that file and add no Ingress.
 
 A piece of work is done when:
 - \`odoo-check\` says PASSED for every module it touched, and \`odoo-e2e\` for its browser tests when it has any;

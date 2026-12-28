@@ -85,6 +85,49 @@ describe('getting workspace images built before a run needs them', () => {
   });
 });
 
+describe('the workspace images something still plans, which are kept', () => {
+  const needing = (needs: Record<string, string[]>, ownerId = 'ann'): Persona[] =>
+    personas().map((persona) => ({ ...persona, ownerId, ...(needs[persona.slug] ? { needs: needs[persona.slug] } : {}) }));
+  const wantedBy = (agents: Persona[], over: Partial<Parameters<typeof createWorkspaceImages>[0]> = {}) =>
+    createWorkspaceImages({ images: builder().images, personas: async (ownerId) => (ownerId ? agents.filter((persona) => persona.ownerId === ownerId) : agents), tools: async () => tools(), ...over }).wanted();
+  const who = (images: { who: string }[]) => images.map((image) => image.who);
+
+  it('are the one each agent that needs something installed runs in, and the one its trees share', async () => {
+    const ann = needing({ executor: ['playwright'], judge: ['jq'] });
+    const { images, started } = builder();
+    await createWorkspaceImages({ images, personas: async () => ann.filter((persona) => persona.slug === 'executor'), tools: async () => tools() }).warm();
+    const wanted = await wantedBy(ann);
+    expect(who(wanted)).toHaveLength(3);
+    expect(new Set(who(wanted))).toEqual(new Set(['executor', 'judge', 'tree workspaces']));
+    expect(wanted).toContainEqual({ fingerprint: started[0], who: 'executor' });
+  });
+
+  it('are none for agents that run on a base image as it is, since nothing was built for them', async () => {
+    expect(await wantedBy(needing({}))).toEqual([]);
+  });
+
+  it('are each listed once when two people\'s agents run in the same one, beside what only one of them needs', async () => {
+    const ann = needing({ executor: ['playwright'] });
+    const alone = await wantedBy(ann);
+    expect(alone.length).toBeGreaterThan(0);
+    expect(await wantedBy([...ann, ...needing({ executor: ['playwright'] }, 'bo')])).toEqual(alone);
+    const differing = await wantedBy([...ann, ...needing({ executor: ['jq'] }, 'bo')]);
+    expect(differing.slice(0, alone.length)).toEqual(alone);
+    expect(differing.length).toBeGreaterThan(alone.length);
+  });
+
+  it('include those of a person who keeps no agent of their own', async () => {
+    const theirs = needing({ executor: ['playwright'] }, 'cy');
+    const onlyWhenAsked = async (ownerId?: string) => (ownerId === 'cy' ? theirs : []);
+    expect(await wantedBy([], { personas: onlyWhenAsked })).toEqual([]);
+    expect(who(await wantedBy([], { personas: onlyWhenAsked, owners: async () => ['cy'] }))).toContain('executor');
+  });
+
+  it('leave out an agent whose workspace cannot be planned, and keep the rest', async () => {
+    expect(who(await wantedBy(needing({ executor: ['playwright'], judge: ['no-such-dependency'] })))).toEqual(['executor']);
+  });
+});
+
 describe('what a run is told while it waits', () => {
   it('says an image is building, and for whom', () => {
     expect(sayWaiting({ agent: 'executor', fingerprint: 'abc', state: 'building', reference: 'r' }))

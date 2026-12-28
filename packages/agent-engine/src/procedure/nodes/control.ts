@@ -269,7 +269,6 @@ export const fanOut: BuiltInNode = {
     check: (settings, known) => {
       const problems = [...agentCheck(settings, known)];
       const written = textOf(settings, 'items');
-      // A bare whole reference ({{values.ready}}) is the idiom for a list that lives elsewhere.
       if (written && !/^\s*\{\{\s*[\w.]+\s*\}\}\s*$/.test(written)) {
         problems.push(...templateProblems(settings, 'items', 'its items reference'));
       }

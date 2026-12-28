@@ -1,6 +1,6 @@
 import { asStored } from '../../platform/testing/as-stored.js';
 import type { InviteMetadata, ProjectShare, Share, SharedThing, ShareKey, UserMetadata } from '../../platform/index.js';
-import { sharedInviteOf } from '../lib/project-people.js';
+import { sharedInviteOf } from '../../platform/lib/shared-invites.js';
 import { shareFromMember, shareId, shareOf, type ProjectMemberBefore } from '../lib/shares.js';
 import { SHARE_FIELDS, shareKept } from '../../platform/lib/permissions.js';
 import { collectionIn, copied, keysWhere, MemoryRecords, ownedKeys, removeKeys, removeWhere, type Collections } from '../../platform/testing/memory-records.js';
@@ -57,7 +57,12 @@ export class MemoryAccountsStore implements AccountsStore {
   }
 
   async savePersonFromRoot(person: Pick<UserMetadata, 'id' | 'email'>, at: string): Promise<void> {
-    this.putUser({ ...(this.users.get(person.id) ?? { twoFactorEnabled: false, createdAt: at }), id: person.id, email: person.email, emailVerified: true });
+    const held = this.users.get(person.id);
+    this.putUser({
+      ...(held ?? { twoFactorEnabled: false, everyEmailKept: true, createdAt: at }),
+      ...(held && held.email !== person.email ? { formerEmails: [held.email, ...(held.formerEmails ?? [])].filter((email) => email !== person.email) } : {}),
+      id: person.id, email: person.email, emailVerified: true,
+    });
   }
 
   async saveUserList(users: UserMetadata[]): Promise<void> {

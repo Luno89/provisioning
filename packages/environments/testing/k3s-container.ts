@@ -29,7 +29,7 @@ const GIB = 1024 ** 3;
 
 export const K3S_IN_RAM: ReadonlyArray<{ path: string; bytes: number }> = [
   { path: '/var/lib/rancher/k3s', bytes: 12 * GIB },
-  { path: '/var/lib/kubelet', bytes: 2 * GIB },
+  { path: '/var/lib/kubelet', bytes: 12 * GIB },
   { path: '/var/lib/cni', bytes: GIB / 16 },
   { path: '/var/log', bytes: GIB },
 ];

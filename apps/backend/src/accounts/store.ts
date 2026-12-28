@@ -68,7 +68,7 @@ export interface AccountsStore extends AreaStore {
 
 export type SharesOf = { instanceId: string; to?: SharedThing | undefined } | { personId: string };
 
-const sharesFilter = (of: SharesOf): Record<string, string> =>
+export const sharesFilter = (of: SharesOf): Record<string, string> =>
   'personId' in of ? { personId: of.personId } : { instanceId: of.instanceId, ...(of.to ? { 'to.kind': of.to.kind, 'to.id': of.to.id } : {}) };
 
 export const shareMatches = (of: SharesOf) => (share: Share): boolean =>
@@ -422,7 +422,20 @@ export class MongoAccountsStore implements AccountsStore {
   }
 
   async savePersonFromRoot(person: Pick<UserMetadata, 'id' | 'email'>, at: string): Promise<void> {
-    await this.users.updateOne({ _id: person.id }, { $set: { email: person.email, emailVerified: true }, $setOnInsert: { twoFactorEnabled: false, createdAt: at } }, { upsert: true });
+    const email = { $literal: person.email };
+    const heldEmail = { $ifNull: ['$email', null] };
+    const asHeldOr = (field: string, first: unknown) => ({ $cond: [{ $eq: [heldEmail, null] }, first, `$${field}`] });
+    const emailsBefore = { $filter: { input: { $concatArrays: [['$email'], { $ifNull: ['$formerEmails', []] }] }, cond: { $ne: ['$$this', email] } } };
+    await this.users.updateOne({ _id: person.id }, [{
+      $set: {
+        email,
+        emailVerified: true,
+        formerEmails: { $cond: [{ $in: [heldEmail, [null, email]] }, '$formerEmails', emailsBefore] },
+        everyEmailKept: asHeldOr('everyEmailKept', true),
+        twoFactorEnabled: asHeldOr('twoFactorEnabled', false),
+        createdAt: asHeldOr('createdAt', { $literal: at }),
+      },
+    }], { upsert: true });
   }
 
   async saveUserList(users: UserMetadata[]): Promise<void> {

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { AppAccounts } from '../../infrastructure/index.js';
 import type { AccessRevoked } from '../../platform/index.js';
-import { accountWorkFor, admissionsFor, type AccountWork, type AppWithAccounts } from './app-accounts.js';
+import { admissionsFor, reachesApp, stepsFor, workOf, type AccountWork, type AppWithAccounts } from './app-accounts.js';
+
+const accountWorkFor = (event: AccessRevoked, all: readonly AppWithAccounts[]): AccountWork[] =>
+  all.flatMap((app) => stepsFor(event, app).map((step) => workOf(app, step, event.personId)));
 
 const ODOO: AppAccounts = {
   endSessions: { container: 'odoo', command: ['koala-account', 'end-sessions'] },
@@ -49,6 +52,17 @@ describe('what a narrowing of someone\'s access does to their accounts in the ap
     expect(accountWorkFor(event({ personId: 'owner-1', because: 'removed-from-project', projectId: 'p1' }), apps)).toEqual([]);
   });
 
+  it('disables their account in every app once they have left the Koala, whichever share\'s removal says so first, but never the app owner\'s own', () => {
+    const everywhere = ['shop disable', 'shop end-sessions', 'books disable', 'books end-sessions'];
+    expect(accountWorkFor(event({ because: 'removed-from-app', appId: 'books', left: true }), apps).map(commandOf)).toEqual(everywhere);
+    expect(accountWorkFor(event({ because: 'removed-from-project', projectId: 'elsewhere', left: true }), apps).map(commandOf)).toEqual(everywhere);
+    expect(accountWorkFor(event({ personId: 'owner-1', because: 'removed-from-app', appId: 'books', left: true }), apps)).toEqual([]);
+  });
+
+  it('asks nothing of an app Koala has no way into', () => {
+    expect(stepsFor(event({ because: 'account-removed' }), apps[2]!)).toEqual([]);
+  });
+
   it('leaves the apps alone when only what their project role lets them do on the Koala narrowed', () => {
     expect(accountWorkFor(event({ because: 'role-narrowed', projectId: 'p1' }), apps)).toEqual([]);
   });
@@ -77,6 +91,32 @@ describe('what a narrowing of someone\'s access does to their accounts in the ap
   it('keeps someone\'s account, data and all, in an app that has no way to disable it when they are removed from it, root ending their sessions there', () => {
     expect(accountWorkFor(event({ because: 'removed-from-app', appId: 'photos' }), [PHOTOS])).toEqual([]);
     expect(accountWorkFor(event({ because: 'removed-from-project', projectId: 'p1' }), [{ ...PHOTOS, gitappProjectId: 'p1' }])).toEqual([]);
+  });
+
+  it('runs the command that ends the tokens root\'s back-channel logout does not reach, on every narrowing of someone other than the owner, keeping their account', () => {
+    const tokens = { container: 'nextcloud', command: ['occ', 'user:auth-tokens:delete'] };
+    const cloud: AppWithAccounts = { id: 'cloud', ownerId: 'owner-1', gitappProjectId: 'p1', accounts: { endSessions: { backChannelPath: '/backchannel-logout/koala', tokens }, disable: 'none', admit: 'at-sign-in', removeForGood: 'none' } };
+    const ended = [{ deploymentId: 'cloud', container: 'nextcloud', command: ['occ', 'user:auth-tokens:delete', 'cy'] }];
+    for (const narrowing of [
+      event({ because: 'signed-out-everywhere' }),
+      event({ because: 'password-or-2fa' }),
+      event({ because: 'app-role-lowered', appId: 'cloud' }),
+      event({ because: 'removed-from-app', appId: 'cloud' }),
+      event({ because: 'removed-from-project', projectId: 'p1' }),
+      event({ because: 'account-removed' }),
+    ]) expect(accountWorkFor(narrowing, [cloud])).toEqual(ended);
+    expect(accountWorkFor(event({ personId: 'owner-1', because: 'removed-from-app', appId: 'cloud' }), [cloud])).toEqual([]);
+  });
+
+  it('deletes someone\'s account by a command in the app\'s container once their account is removed for good, but never the app owner\'s own', () => {
+    const cloud: AppWithAccounts = {
+      id: 'cloud', ownerId: 'owner-1',
+      accounts: { endSessions: { backChannelPath: '/backchannel-logout/koala', tokens: { container: 'nextcloud', command: ['occ', 'user:auth-tokens:delete'] } }, disable: 'none', admit: 'at-sign-in', removeForGood: { container: 'nextcloud', command: ['occ', 'user:delete'] } },
+    };
+    expect(accountWorkFor(event({ because: 'account-removed' }), [cloud])).toEqual([{ deploymentId: 'cloud', container: 'nextcloud', command: ['occ', 'user:delete', 'cy'] }]);
+    expect(accountWorkFor(event({ personId: 'owner-1', because: 'account-removed' }), [cloud])).toEqual([
+      { deploymentId: 'cloud', container: 'nextcloud', command: ['occ', 'user:auth-tokens:delete', 'owner-1'] },
+    ]);
   });
 
   it('deletes someone\'s account through the app\'s own API in an app that can, once their account is removed for good, but never the app owner\'s own', () => {
@@ -125,5 +165,14 @@ describe('who an app lets back in, and as what, when someone signs in to the Koa
       { deploymentId: 'films', as: 'user' },
     ]);
     expect(admissionsFor({ sub: 'cy', claims: [{ role: 'person' }] }, [library, shop, films], () => 'admin')).toEqual([]);
+  });
+
+  it('counts someone as let into an app they own, one shared with them and one of a project they are on, however that app lets people in', () => {
+    const onProject: AppWithAccounts = { ...shop, gitappProjectId: 'p1' };
+    expect(reachesApp({ sub: 'owner-1', claims: [] }, shop)).toBe(true);
+    expect(reachesApp({ sub: 'cy', claims: [{ role: 'app', app: 'shop', as: 'user' }] }, shop)).toBe(true);
+    expect(reachesApp({ sub: 'cy', claims: [{ role: 'collaborator', project: 'p1' }] }, onProject)).toBe(true);
+    expect(reachesApp({ sub: 'cy', claims: [{ role: 'collaborator', project: 'p2' }, { role: 'app', app: 'films', as: 'user' }] }, onProject)).toBe(false);
+    expect(reachesApp({ sub: 'cy', claims: [{ role: 'collaborator', project: 'p1' }] }, shop)).toBe(false);
   });
 });

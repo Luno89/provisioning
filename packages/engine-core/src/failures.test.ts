@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { clusterNotAnswered, clusterUnanswered, failureOf, grpcConnectionClosed, ignore, retryAfterMs, retryAfterMsOf, stillDown, tokenAlreadyGone } from './failures.js';
+import { chartHostNotAnswered, chartHostUnanswered, clusterNotAnswered, clusterUnanswered, failureOf, grpcConnectionClosed, ignore, retryAfterMs, retryAfterMsOf, stillDown, tokenAlreadyGone } from './failures.js';
 import { refusedForNow } from './socket-again.js';
 
 describe('a service that listens on a socket file', () => {
@@ -52,6 +52,55 @@ describe('what a cluster\'s client said when its API did not answer', () => {
   it('is nothing when the API answered and refused or the request was wrong', () => {
     expect(clusterUnanswered('Error from server (Forbidden): secrets is forbidden', 'cluster-command')).toBeUndefined();
     expect(clusterUnanswered('Error: Unsupported argument\nAn argument named "replicas" is not expected here.', 'another-program')).toBeUndefined();
+  });
+});
+
+describe('a chart Helm could not download', () => {
+  const REPO = 'https://prometheus-community.github.io/helm-charts';
+  const unreached = (why: string) => `Error: could not download chart: looks like "${REPO}" is not a valid chart repository or cannot be reached: ${why}`;
+  const helmSaid = (stderr: string) => Object.assign(new Error(stderr), { name: 'ClusterCommandFailed', result: { code: 1, stdout: '', stderr } });
+  const notNow = [
+    `Get "${REPO}/index.yaml": dial tcp: lookup prometheus-community.github.io on 192.0.2.53:53: no such host`,
+    `Get "${REPO}/index.yaml": dial tcp: lookup prometheus-community.github.io on 127.0.0.53:53: server misbehaving`,
+    `Get "${REPO}/index.yaml": dial tcp 192.0.2.1:443: connect: network is unreachable`,
+    `Get "${REPO}/index.yaml": dial tcp 192.0.2.1:443: connect: no route to host`,
+    `Get "${REPO}/index.yaml": dial tcp 192.0.2.1:443: connect: connection refused`,
+    `Get "${REPO}/index.yaml": net/http: TLS handshake timeout`,
+    `failed to fetch ${REPO}/index.yaml : 503 Service Unavailable`,
+    `failed to fetch ${REPO}/index.yaml : 429 Too Many Requests`,
+  ];
+
+  it('is waited for while its host cannot be reached or refuses only for now, and is never blamed on the cluster', () => {
+    for (const why of notNow) {
+      const line = unreached(why);
+      expect(chartHostUnanswered(`Initializing the backend...\n│ ${line}\n`), why).toBe(`│ ${line}`);
+      expect(clusterUnanswered(line, 'another-program'), why).toBeUndefined();
+      expect(clusterNotAnswered(helmSaid(line)), why).toBeUndefined();
+      expect(failureOf(helmSaid(line)), why).toEqual({ kind: 'temporary', reason: `a chart could not be downloaded: ${line}` });
+    }
+  });
+
+  it('is waited for when the repository answered and the chart\'s own file could not be fetched', () => {
+    const line = 'Error: could not download chart: Get "https://github.com/prometheus-community/helm-charts/releases/download/x/x.tgz": dial tcp: lookup github.com: no such host';
+    expect(chartHostUnanswered(line)).toBe(line);
+  });
+
+  it('is final when its host answered that it has no such chart, or with something that is no repository', () => {
+    for (const line of [
+      unreached(`failed to fetch ${REPO}/index.yaml : 404 Not Found`),
+      unreached('error unmarshaling JSON: while decoding JSON: json: cannot unmarshal string into Go value of type repo.IndexFile'),
+      `Error: could not download chart: chart "prometheus-blackbox-exporter" version "999.0.0" not found in ${REPO} repository`,
+    ]) {
+      expect(chartHostUnanswered(line), line).toBeUndefined();
+      expect(failureOf(helmSaid(line)).kind, line).toBe('final');
+    }
+  });
+
+  it('is found behind another failure by the line that said so', () => {
+    const line = unreached(notNow[0]!);
+    const terraform = Object.assign(new Error('terraform deploy ended with 1'), { stdout: `│ ${line}\n`, stderr: '' });
+    expect(chartHostNotAnswered(Object.assign(stillDown('a chart could not be downloaded'), { cause: terraform }))).toBe(`│ ${line}`);
+    expect(chartHostNotAnswered(new Error('something else'))).toBeUndefined();
   });
 });
 

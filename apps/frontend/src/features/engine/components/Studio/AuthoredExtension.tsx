@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Loader2, Trash2 } from 'lucide-react'
 import type { ExtensionSummary } from '../../api/engine'
 import { publishedName } from '../../lib/published-groups'
-import { unreadOf, type Unread } from '../../../../shared/lib/unread'
+import { nothingRead, unreadOf, type Unread } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 import { useAgents, useDeleteExtension, useEngineTools, useProcedureList, useRemoveOperation, useUpdateExtension } from './shared'
 
@@ -69,8 +69,8 @@ export default function AuthoredExtension({ extension, onRefused }: AuthoredExte
       {choices.map(({ label, field, mine, unread }) => (
         <div key={field}>
           <p className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">{label}</p>
-          {unread ? <ReadFailed unread={unread} className="mt-1" />
-            : mine.length === 0 && extension[field].length === 0 && <p className="mt-1 text-[11px] text-slate-500">You have none of your own to bundle.</p>}
+          {unread && <ReadFailed unread={unread} className="mt-1" />}
+          {!nothingRead(unread) && mine.length === 0 &&extension[field].length === 0 && <p className="mt-1 text-[11px] text-slate-500">You have none of your own to bundle.</p>}
           <div className="mt-1 flex flex-wrap gap-1">
             {[...new Set([...mine, ...extension[field]])].sort().map((item) => (
               <label key={item} className={`${chip} ${extension[field].includes(item) ? 'border-[var(--leaf-stem)] text-slate-100' : 'text-slate-400'}`}>

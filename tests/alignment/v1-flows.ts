@@ -198,14 +198,14 @@ export const V1_FLOWS: Flow[] = [
         id: 'E6',
         does: 'The app runs and answers; its page shows its health and address.',
         screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDashboard/index.tsx#AppDashboard` },
-        decisions: ['monitoring-per-person', 'exposing-apps', 'cluster-on-demand'],
+        decisions: ['monitoring-per-person', 'exposing-apps', 'cluster-on-demand', 'immich-cpu-unless-picked'],
       },
       {
         id: 'E7',
         does: 'Apps reads each cluster as it lists. An app on a cluster just read shows what was read, its namespace there or not; an app on a stopped or unreachable machine stays listed, marked as not checked with why. Reading never deletes or marks synced.',
         screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/AppsSection.tsx#AppsSection` },
         code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments'],
-        decisions: ['what-apps-show', 'saved-only-when-true', 'cluster-on-demand', 'agents-on-the-host'],
+        decisions: ['what-apps-show', 'saved-only-when-true', 'cluster-on-demand', 'agents-on-the-host', 'immich-cpu-unless-picked'],
       },
       {
         id: 'E8',

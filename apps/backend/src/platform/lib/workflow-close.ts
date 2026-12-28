@@ -9,14 +9,16 @@ const named = (err: unknown, ...names: string[]): boolean => names.includes((err
 
 export const NOT_IN_TEMPORAL = 'Temporal no longer has its workflow, so how it ended cannot be read';
 
-const innermost = (err: unknown): string => {
-  let at = err as { message?: string; cause?: unknown } | undefined;
+const innermost = (err: unknown): { said: string; type?: string | undefined } => {
+  let at = err as { message?: string; cause?: unknown; type?: string | null } | undefined;
   let said = at?.message ?? String(err);
+  let type: string | undefined;
   while (at?.cause) {
-    at = at.cause as { message?: string; cause?: unknown };
+    at = at.cause as { message?: string; cause?: unknown; type?: string | null };
     if (at.message) said = at.message;
+    if (at.type) type = at.type;
   }
-  return said;
+  return { said, type };
 };
 
 export async function workflowResult<T = unknown>(run: Pick<WorkflowRun, 'result'>, signal?: AbortSignal): Promise<T> {
@@ -28,17 +30,18 @@ export async function workflowResult<T = unknown>(run: Pick<WorkflowRun, 'result
   }
 }
 
-export async function closedWith(run: Pick<WorkflowRun, 'result' | 'describe'>, signal?: AbortSignal): Promise<{ as: ClosedAs; why?: string | undefined }> {
+export async function closedWith(run: Pick<WorkflowRun, 'result' | 'describe'>, signal?: AbortSignal): Promise<{ as: ClosedAs; why?: string | undefined; whyType?: string | undefined }> {
   let why: string | undefined;
+  let whyType: string | undefined;
   try {
     await workflowResult(run, signal);
   } catch (err) {
     if (named(err, 'WorkflowNotFoundError')) return { as: 'NOT_FOUND', why: NOT_IN_TEMPORAL };
     if (!named(err, 'WorkflowFailedError', 'WorkflowContinuedAsNewError')) throw err;
-    if (named(err, 'WorkflowFailedError')) why = innermost(err);
+    if (named(err, 'WorkflowFailedError')) ({ said: why, type: whyType } = innermost(err));
   }
   try {
-    return { as: (await run.describe()).status.name as ClosedAs, ...(why ? { why } : {}) };
+    return { as: (await run.describe()).status.name as ClosedAs, ...(why ? { why } : {}), ...(whyType ? { whyType } : {}) };
   } catch (err) {
     if (named(err, 'WorkflowNotFoundError')) return { as: 'NOT_FOUND', why: NOT_IN_TEMPORAL };
     throw err;

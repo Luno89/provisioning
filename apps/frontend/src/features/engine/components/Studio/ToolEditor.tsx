@@ -10,8 +10,6 @@ const field = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-
 const label = 'text-[10px] font-semibold uppercase tracking-wider text-slate-400'
 
 export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineTool; onClose?: (() => void) | undefined; onDeleted?: (() => void) | undefined }) {
-  // A tool stored before these two were required carries neither, and an unticked box sends nothing
-  // at all — so without this the tool could never be saved again except by ticking a box that lies.
   const [draft, setDraft] = useState<EngineTool>({
     ...tool,
     idempotent: tool.idempotent ?? false,
@@ -21,8 +19,6 @@ export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineT
   const [rebuilding, setRebuilding] = useState<string[]>([])
   const [failed, setFailed] = useState<WorkspaceBuildFailure[]>([])
   const [saved, setSaved] = useState(false)
-  // A workspace that could not start building keeps the editor open: the tool is saved, and every
-  // agent granted it now waits on an image that is not coming.
   const save = useSaveEngineTool((outcome) => {
     setRebuilding(outcome.rebuilding)
     setFailed(outcome.failed)

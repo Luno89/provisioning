@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReleasesPanel } from './ReleasesPanel'
 import type { OdooRelease } from '../api/releases'
 import { saysItCouldNotRead } from '../../../test/read-failed'
+import { useShellStore } from '../../platform'
 
 vi.mock('../api/releases', async (original) => ({
   ...(await original<typeof import('../api/releases')>()),
@@ -23,7 +24,7 @@ const { listReleases, decideRelease, retestRelease, rollBackRelease, releaseFile
 const { artifactUrl } = await import('../../files/api/artifacts')
 
 const release = (id: string, state: OdooRelease['state'], over: Partial<OdooRelease> = {}): OdooRelease => ({
-  id, projectId: 'p1', pipelineRunId: 'b', commit: `${id}c0ffee00`, image: 'i:t', state, host: 'shop.apps.local', startedAt: '2026-10-08T12:00:00Z', updatedAt: '2026-10-08T12:00:00Z', ...over,
+  id, projectId: 'p1', pipelineRunId: 'b', commit: `${id}c0ffee00`, image: 'i:t', state, startedAt: '2026-10-08T12:00:00Z', updatedAt: '2026-10-08T12:00:00Z', ...over,
 })
 
 const show = () => render(
@@ -33,6 +34,7 @@ const show = () => render(
 )
 
 beforeEach(() => {
+  useShellStore.setState({ user: { id: 'u1', email: 'u@example.com', permissions: { use: true } } })
   vi.clearAllMocks()
   vi.mocked(releaseFiles).mockResolvedValue({ files: [], note: 'Nothing is live yet to compare it with.' })
 })

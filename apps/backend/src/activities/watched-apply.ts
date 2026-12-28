@@ -1,7 +1,7 @@
 import { ApplicationFailure } from '@temporalio/common';
 import { Hopeless, until, type Judged, type Source } from '@koala/engine-core/until';
 import { apiPath } from '@koala/engine-core/url-path';
-import { informers, podsWhy, previousLogs, rolledOut, rolloutAcross, rolloutOfOne, stuckHook, withWhy, workloadResources, type CrashTries, type Item, type Listed, type Resource, type Rollout } from '@koala/provision';
+import { informers, podsWhy, previousLogs, rolledOut, rolloutAcross, rolloutOfOne, stuckHook, withoutParts, withWhy, workloadResources, type CrashTries, type Item, type Listed, type Resource, type Rollout } from '@koala/provision';
 import type { ClusterAccess, ExecuteOptions, Target } from '../infrastructure/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
 
@@ -88,12 +88,13 @@ export async function applyWatched(
     if (seen.applied) return { done: true };
     if (seen.unwatched) return { waiting: `what ${watched.what} made could not be watched while it applies: ${seen.unwatched}` };
     if (!seen.listed) return { waiting: '' };
-    const lists = byNamespace(seen.listed);
+    const listed = withoutParts(seen.listed);
+    const lists = byNamespace(listed);
     const rollout = rolloutAcross(lists, tries);
-    const found = lists.map((listed) => stuckHook(listed, since, tries)).find((reason) => reason !== undefined)
+    const found = lists.map((one) => stuckHook(one, since, tries)).find((reason) => reason !== undefined)
       ?? (rollout.state === 'hopeless' ? rollout.reason : undefined);
     if (!found) return { waiting: '' };
-    return explained(found, podsWhy(seen.listed.items, found, logOf), (told): Judged<true> => {
+    return explained(found, podsWhy(listed.items, found, logOf), (told): Judged<true> => {
       stuck = told;
       return { hopeless: told };
     });

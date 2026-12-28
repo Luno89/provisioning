@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { chooseEngine, localModelsSource, localSearchSources, localRunPreset, mergeLocalCandidates } from './local-run.js';
+import { chooseEngine, localModelsSource, localSearchSources, mergeLocalCandidates } from './local-run.js';
 
 describe('chooseEngine', () => {
   const problemOf = (choice: ReturnType<typeof chooseEngine>): string => ('problem' in choice ? choice.problem : `<runs as ${choice.engine}>`);
@@ -51,67 +51,67 @@ describe('mergeLocalCandidates', () => {
     ])).toEqual([{ repo: 'org/a', engine: 'radiance', format: 'rad', likes: 4, pipeline: 'text-generation' }]);
   });
 
-  it('counts the same weights once, by their on-disk folder: what is on the machine wins over its catalogue name', () => {
+  it('counts the same weights once: what is on the machine wins over the catalogue listing it, under its own name', () => {
     expect(mergeLocalCandidates([
-      { format: 'safetensors', engine: 'vllm', results: [{ id: 'qwen-qwen3-8b', sizeBytes: 16 }], onMachine: true },
+      { format: 'safetensors', engine: 'vllm', results: [{ id: 'Qwen/Qwen3-8B', sizeBytes: 16 }], onMachine: true },
       { format: 'safetensors', engine: 'vllm', results: [{ id: 'Qwen/Qwen3-8B', downloads: 9000 }] },
     ])).toEqual([
-      { repo: 'qwen-qwen3-8b', engine: 'vllm', format: 'safetensors', sizeBytes: 16, onMachine: true },
+      { repo: 'Qwen/Qwen3-8B', engine: 'vllm', format: 'safetensors', sizeBytes: 16, onMachine: true },
+    ]);
+  });
+
+  it('offers a kept variant beside its repository, whose other variants still can be picked', () => {
+    expect(mergeLocalCandidates([
+      { format: 'exl3', engine: 'tabbyapi', results: [{ id: 'turboderp/qwen', revision: '6.0bpw', sizeBytes: 8 }], onMachine: true },
+      { format: 'rad', engine: 'radiance', results: [{ id: 'StillDeadcode/minicpm', file: 'iq8r.rad', sizeBytes: 4 }], onMachine: true },
+      { format: 'exl3', engine: 'tabbyapi', results: [{ id: 'turboderp/qwen', downloads: 9 }] },
+    ])).toEqual([
+      { repo: 'turboderp/qwen', revision: '6.0bpw', engine: 'tabbyapi', format: 'exl3', sizeBytes: 8, onMachine: true },
+      { repo: 'StillDeadcode/minicpm', file: 'iq8r.rad', engine: 'radiance', format: 'rad', sizeBytes: 4, onMachine: true },
+      { repo: 'turboderp/qwen', engine: 'tabbyapi', format: 'exl3', downloads: 9 },
     ]);
   });
 });
 
 describe('localModelsSource', () => {
+  const qwen = { cache: 'vllm-model-cache', folder: 'qwen-qwen3-8b', sizeBytes: 16, complete: true, source: { repo: 'Qwen/Qwen3-8B' } };
   const models = [
-    { cache: 'vllm-model-cache', folder: 'qwen-qwen3-8b', sizeBytes: 16, complete: true },
-    { cache: 'vllm-model-cache', folder: 'llama-llama3-8b', sizeBytes: 17, complete: false },
-    { cache: 'tabbyapi-model-cache', folder: 'turboderp-qwen-exl3', sizeBytes: 8, complete: true },
-    { cache: 'radiance-model-cache', folder: 'stilldeadcode-minicpm-rad', sizeBytes: 4, complete: true },
-    { cache: 'some-other-cache', folder: 'orphan-model', sizeBytes: 1, complete: true },
+    qwen,
+    { cache: 'vllm-model-cache', folder: 'llama-llama3-8b', sizeBytes: 17, complete: false, source: { repo: 'llama/llama3-8b' } },
+    { cache: 'tabbyapi-model-cache', folder: 'turboderp-qwen-exl3-6-0bpw', sizeBytes: 8, complete: true, source: { repo: 'turboderp/qwen-exl3', revision: '6.0bpw' } },
+    { cache: 'radiance-model-cache', folder: 'stilldeadcode-minicpm-iq8r-rad', sizeBytes: 4, complete: true, source: { repo: 'StillDeadcode/minicpm', file: 'iq8r.rad' } },
+    { cache: 'some-other-cache', folder: 'orphan-model', sizeBytes: 1, complete: true, source: { repo: 'orphan/model' } },
   ];
+  const onVllm = { format: 'safetensors', engine: 'vllm', results: [{ id: 'Qwen/Qwen3-8B', sizeBytes: 16 }], onMachine: true };
+  const onTabby = { format: 'exl3', engine: 'tabbyapi', results: [{ id: 'turboderp/qwen-exl3', revision: '6.0bpw', sizeBytes: 8 }], onMachine: true };
 
-  it('lists the complete weights in caches an NVIDIA GPU runs, one source per engine, marked on the machine', () => {
-    expect(localModelsSource(models, 'nvidia', '')).toEqual([
-      { format: 'safetensors', engine: 'vllm', results: [{ id: 'qwen-qwen3-8b', sizeBytes: 16 }], onMachine: true },
-      { format: 'exl3', engine: 'tabbyapi', results: [{ id: 'turboderp-qwen-exl3', sizeBytes: 8 }], onMachine: true },
-    ]);
+  it('lists the complete weights in caches an NVIDIA GPU runs, one source per engine, each under its repository with its revision', () => {
+    expect(localModelsSource(models, 'nvidia', '', [])).toEqual({ sources: [onVllm, onTabby], unnamed: [] });
   });
 
-  it('lists the complete weights in caches an AMD GPU runs', () => {
-    expect(localModelsSource(models, 'amd', '')).toEqual([
-      { format: 'safetensors', engine: 'vllm', results: [{ id: 'qwen-qwen3-8b', sizeBytes: 16 }], onMachine: true },
-      { format: 'rad', engine: 'radiance', results: [{ id: 'stilldeadcode-minicpm-rad', sizeBytes: 4 }], onMachine: true },
-    ]);
-  });
-
-  it('drops incomplete weights, unknown caches, and whatever the name does not match', () => {
-    expect(localModelsSource(models, 'nvidia', 'qwen')).toEqual([
-      { format: 'safetensors', engine: 'vllm', results: [{ id: 'qwen-qwen3-8b', sizeBytes: 16 }], onMachine: true },
-      { format: 'exl3', engine: 'tabbyapi', results: [{ id: 'turboderp-qwen-exl3', sizeBytes: 8 }], onMachine: true },
-    ]);
-    expect(localModelsSource(models, 'nvidia', 'nobody')).toEqual([]);
-  });
-});
-
-describe('localRunPreset', () => {
-  it('names a vLLM run with its GPU vendor and tool calling on', () => {
-    expect(localRunPreset({ clusterId: 'desk', name: 'Qwen', repo: 'org/qwen', engine: 'vllm', vendor: 'amd' })).toEqual({
-      appType: 'vllm', strategy: 'native', clusterId: 'desk', name: 'Qwen',
-      vllmModel: 'org/qwen', vllmGpuVendor: 'amd', vllmGpuCount: '1', vllmToolCallingEnabled: true,
+  it('lists the complete weights in caches an AMD GPU runs, a .rad model with its file', () => {
+    expect(localModelsSource(models, 'amd', '', [])).toEqual({
+      sources: [onVllm, { format: 'rad', engine: 'radiance', results: [{ id: 'StillDeadcode/minicpm', file: 'iq8r.rad', sizeBytes: 4 }], onMachine: true }],
+      unnamed: [],
     });
   });
 
-  it('names a TabbyAPI run and leaves its variant for the wizard to pick', () => {
-    expect(localRunPreset({ clusterId: 'desk', name: 'Qwen', repo: 'turboderp/qwen-exl3', engine: 'tabbyapi', vendor: 'nvidia' })).toEqual({
-      appType: 'tabbyapi', strategy: 'native', clusterId: 'desk', name: 'Qwen',
-      tabbyModel: 'turboderp/qwen-exl3', tabbyGpuCount: '1',
-    });
+  it('drops incomplete weights, unknown caches, and whatever the name does not match, however the name is typed', () => {
+    expect(localModelsSource(models, 'nvidia', 'qwen', [])).toEqual({ sources: [onVllm, onTabby], unnamed: [] });
+    expect(localModelsSource(models, 'nvidia', 'Qwen/Qwen3-8B', [])).toEqual({ sources: [onVllm], unnamed: [] });
+    expect(localModelsSource(models, 'nvidia', 'nobody', [])).toEqual({ sources: [], unnamed: [] });
   });
 
-  it('names a Radiance run and leaves its .rad file for the wizard to pick', () => {
-    expect(localRunPreset({ clusterId: 'desk', name: 'MiniCPM', repo: 'StillDeadcode/minicpm', engine: 'radiance', vendor: 'amd' })).toEqual({
-      appType: 'radiance', strategy: 'native', clusterId: 'desk', name: 'MiniCPM',
-      radianceModel: 'StillDeadcode/minicpm', radianceGpuCount: '1',
-    });
+  it('never offers weights whose model nothing recorded under their folder\'s name: it lists them apart', () => {
+    const { source: _unrecorded, ...unknown } = qwen;
+    expect(localModelsSource([unknown], 'nvidia', '', [])).toEqual({ sources: [], unnamed: [{ folder: 'qwen-qwen3-8b', engine: 'vllm', sizeBytes: 16 }] });
+    expect(localModelsSource([unknown], 'nvidia', 'llama', [])).toEqual({ sources: [], unnamed: [] });
+  });
+
+  it('names such weights by the model the catalogue lists that would be kept in that very folder for that engine', () => {
+    const { source: _unrecorded, ...unknown } = qwen;
+    const listed = { results: [{ id: 'unsloth/Qwen3-8B' }, { id: 'Qwen/Qwen3-8B', downloads: 9 }] };
+    expect(localModelsSource([unknown], 'nvidia', '', [{ format: 'safetensors', engine: 'vllm', ...listed }])).toEqual({ sources: [onVllm], unnamed: [] });
+    expect(localModelsSource([unknown], 'nvidia', '', [{ format: 'exl3', engine: 'tabbyapi', ...listed }]).unnamed).toHaveLength(1);
   });
 });

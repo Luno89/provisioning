@@ -10,12 +10,11 @@ import {
 } from '../../platform/index.js';
 import { CapacityError, checkCapacity } from '../lib/cluster-capacity.js';
 import { gpuAskOf, gpuDeployRefusal } from '../lib/cluster-gpus.js';
-import { immichMlOf } from '../lib/immich-ml.js';
 import { contextFitOf, planContext } from './context-plan.js';
 import type { ContextFit } from '../lib/context-fit.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { withSettingDefaults } from './app-job-args.js';
-import { definedFields, DeployRequestProblem, requestedSettingsOf, type DeployRequest } from '../lib/deploy-request.js';
+import { definedFields, DeployRequestProblem, otherAppRefusal, requestedSettingsOf, type DeployRequest } from '../lib/deploy-request.js';
 import { withdrawnAppRefusal } from '../lib/withdrawn-apps.js';
 import type { ParserPick, ToolCallParsers } from '../../models/index.js';
 
@@ -50,6 +49,10 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
     const withdrawn = withdrawnAppRefusal(dep?.appType ?? config.appType)
     if (withdrawn) throw new DeployRequestProblem(withdrawn)
     const newApp = !dep
+    if (dep && dep.id !== config.id) {
+      const other = otherAppRefusal(dep, config, (await deps.clusterById(dep.clusterId))?.name ?? dep.clusterId)
+      if (other) throw new DeployRequestProblem(other)
+    }
     const joined = dep && joinedDeployOf(dep, config)
     if (joined) return joined
     if (!dep) {
@@ -105,6 +108,7 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
       }
     }
     if (config.gitappEnv) dep.gitappEnv = config.gitappEnv
+    if (dep.appType === 'immich' && config.immichGpu) dep.immichGpu = config.immichGpu
 
     await giveSavedToken(deps, dep, userId, servesModel(dep.appType) || servesModel(config.appType))
 
@@ -119,13 +123,8 @@ export async function startAppDeploy(deps: AppDeployDeps, config: DeployRequest,
     if (dep.appType === 'vllm') dep.vllmGpuVendor = decided.vendor
     dep.gpuResource = decided.resource
     await planContext(dep as DeploymentMetadata, targetCluster, decided.resource)
-  }
-  if (dep.appType === 'immich') {
-    if (!targetCluster) throw new CapacityError(`Immich decides from its machine's report where its machine learning runs, and the cluster ${dep.clusterId} is not known here.`)
-    const ml = immichMlOf(targetCluster)
-    dep.immichMl = ml
-    if (ml.resource) dep.gpuResource = ml.resource
-    else delete dep.gpuResource
+  } else {
+    delete dep.gpuResource
   }
   if (dep.appType === 'vllm') {
     const tools = await deps.toolCalling.decide(dep, { newApp, ownerId: userId ?? dep.ownerId })

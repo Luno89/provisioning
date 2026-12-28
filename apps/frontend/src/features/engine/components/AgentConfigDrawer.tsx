@@ -6,16 +6,9 @@ import { listModels, providerKeys, type ModelProvider } from '../../models';
 import { modelOptionLabel } from '../../models';
 import { useMachineChoiceLabel } from '../../machines';
 import { useShellStore } from '../../platform';
-import { unreadOf } from '../../../shared/lib/unread';
+import { nothingRead, unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 
-/**
- * Drawer that picks which engine agent answers in a normal (non-branch) conversation, and shows
- * what that agent is allowed to do. The pick is applied straight away via `onSelectAgent` — the
- * conversation hook persists it to the conversation document, so the next turn runs on that agent.
- * Deep editing of an agent (prompt, procedure, grants) deliberately stays in the Studio; this
- * drawer only selects and explains.
- */
 export function AgentConfigDrawer({
   isOpen,
   onClose,
@@ -190,13 +183,14 @@ export function AgentConfigDrawer({
                     <span className="text-slate-400">Model</span>{' '}
                     {agentMachine
                       ? <span className="font-mono text-amber-200">{agentMachine}</span>
-                      : machinesUnread
+                      : nothingRead(machinesUnread)
                       ? <ReadFailed unread={machinesUnread} className="inline-flex" />
-                      : modelsUnread && currentAgent.model?.endpointId
+                      : nothingRead(modelsUnread) && currentAgent.model?.endpointId
                       ? <ReadFailed unread={modelsUnread} className="inline-flex" />
                       : agentModel
                       ? <span className="font-mono text-slate-200">{modelOptionLabel(agentModel)}</span>
                       : <span className="text-slate-400">follows this conversation's model pick</span>}
+                    {[machinesUnread, modelsUnread].map((unread) => unread?.since && <ReadFailed key={unread.what} unread={unread} />)}
                     {currentAgent.model?.reasoningEffort && (
                       <span className="ml-2 text-[10px] text-slate-500 font-mono">effort: {currentAgent.model.reasoningEffort}</span>
                     )}

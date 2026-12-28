@@ -8,13 +8,14 @@ describe('which GPUs a deploy waits to see advertised before it applies the app'
     expect(gpusToCheck({ appType: 'radiance', radianceGpuCount: 1 })).toEqual({ vendor: 'amd', count: 1 });
   });
 
-  it('checks the one GPU Immich\'s machine learning was given, NVIDIA\'s for CUDA and AMD\'s for ROCm', () => {
-    expect(gpusToCheck({ appType: 'immich', immichMlDevice: 'cuda' })).toEqual({ vendor: 'nvidia', count: 1 });
-    expect(gpusToCheck({ appType: 'immich', immichMlDevice: 'rocm' })).toEqual({ vendor: 'amd', count: 1 });
+  it('checks the one GPU picked for Immich as one it can start without, so its photos never wait on it', () => {
+    expect(gpusToCheck({ appType: 'immich', immichGpu: 'nvidia' })).toEqual({ vendor: 'nvidia', count: 1, startsWithout: true });
+    expect(gpusToCheck({ appType: 'immich', immichGpu: 'amd' })).toEqual({ vendor: 'amd', count: 1, startsWithout: true });
   });
 
   it('checks none for Immich on the CPU, an app that uses no GPU, or a model server told 0', () => {
-    expect(gpusToCheck({ appType: 'immich', immichMlDevice: 'cpu' })).toBeUndefined();
+    expect(gpusToCheck({ appType: 'immich', immichGpu: 'none' })).toBeUndefined();
+    expect(gpusToCheck({ appType: 'immich' })).toBeUndefined();
     expect(gpusToCheck({ appType: 'wordpress' })).toBeUndefined();
     expect(gpusToCheck({ appType: 'vllm', vllmGpuCount: 0 })).toBeUndefined();
   });

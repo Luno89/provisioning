@@ -354,9 +354,6 @@ describe('saving a turn onto a conversation', () => {
   });
 
   it('preserves chat-owned fields the run does not rewrite (pinned model, agent slug)', async () => {
-    // The conversation doc belongs to chat: modelId / agentSlug ride on it, and the save node
-    // re-attaches the doc it loaded rather than writing a bare {id, title, messages} — so a turn
-    // must not wipe the picks that ride on the doc.
     const { rows, kept } = store([{
       id: 'c-picks', ownerId: 'user-1', title: 'Picked', createdAt: 'x', updatedAt: 'x',
       modelId: 'heron-70b', agentSlug: 'heron',
@@ -512,7 +509,6 @@ describe('the store a run reads conversations from', () => {
     expect(listed).not.toHaveBeenCalled();
   });
 });
-
 
 describe('a conversation that outgrew its window, across turns', () => {
   const stored = [

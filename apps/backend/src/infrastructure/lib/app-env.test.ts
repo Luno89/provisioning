@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { buildAppEnv, resolveNextcloudDefaults, resolveOdooDefaults, type AppEnvArgs } from './app-env.js';
+import { buildAppEnv, resolveNextcloudDefaults, resolveOdooDefaults, resolveWordPressDefaults, type AppEnvArgs } from './app-env.js';
 import { appTypeFromName } from './app-spec.js';
 import type { DeploymentMetadata } from '../../platform/lib/types.js';
 
@@ -48,6 +48,19 @@ describe('the environment a deploy hands its stack', () => {
     expect(buildAppEnv({ ...base, odooDbPassword: 'pg', odooAdminPassword: 'admin' })).toMatchObject({ ODOO_DB_PASSWORD: 'pg', ODOO_ADMIN_PASSWORD: 'admin' });
   });
 
+  it('gives a new WordPress its own database passwords, never a fixed one, keeps them once set, and hands them to its stack', () => {
+    const first = resolveWordPressDefaults(dep({ appType: 'wordpress', strategy: 'native' }));
+    const second = resolveWordPressDefaults(dep({ appType: 'wordpress', strategy: 'native' }));
+    expect(first.wordpressDbPassword).toMatch(/^[0-9a-f]{48}$/);
+    expect(first.wordpressDbRootPassword).toMatch(/^[0-9a-f]{48}$/);
+    expect(first.wordpressDbPassword).not.toBe(second.wordpressDbPassword);
+    expect(first.wordpressDbPassword).not.toBe(first.wordpressDbRootPassword);
+    expect(resolveWordPressDefaults(first)).toEqual(first);
+    expect(resolveWordPressDefaults(dep({ appType: 'odoo', strategy: 'native' })).wordpressDbPassword).toBeUndefined();
+    expect(resolveWordPressDefaults(dep({ appType: 'wordpress', strategy: 'helm' })), 'the chart makes its own').not.toHaveProperty('wordpressDbPassword');
+    expect(buildAppEnv({ ...base, appType: 'wordpress', wordpressDbPassword: 'db', wordpressDbRootPassword: 'root' })).toMatchObject({ WORDPRESS_DB_PASSWORD: 'db', WORDPRESS_DB_ROOT_PASSWORD: 'root' });
+  });
+
   it('names the app, where it goes and how, under the names the stack reads', () => {
     expect(buildAppEnv(base)).toMatchObject({ STACK_TYPE: 'app', CLUSTER_NAME: 'desk', DEPLOYMENT_STRATEGY: 'helm', DEPLOYMENT_NAME: 'shop-1a2b', DEPLOYMENT_ID: 'd1', KUBECONFIG: '/k/config', APP_SERVICE_TYPE: 'ClusterIP', APP_TYPE: 'odoo' });
   });
@@ -68,9 +81,9 @@ describe('the environment a deploy hands its stack', () => {
     });
   });
 
-  it('hands over the machine-learning device and GPU an Immich deploy decided, as the stack reads them', () => {
-    expect(buildAppEnv({ ...base, appType: 'immich', immichMlDevice: 'rocm', gpuResource: 'amd.com/gpu-ai-pro-r9700' })).toMatchObject({ IMMICH_ML_DEVICE: 'rocm', IMMICH_ML_GPU_RESOURCE: 'amd.com/gpu-ai-pro-r9700' });
-    expect(buildAppEnv({ ...base, appType: 'immich', immichMlDevice: 'cpu' })).toMatchObject({ IMMICH_ML_DEVICE: 'cpu', IMMICH_ML_GPU_RESOURCE: '' });
+  it('hands over the GPU picked for Immich and the resource it is offered under, or that none was, as the stack reads them', () => {
+    expect(buildAppEnv({ ...base, appType: 'immich', immichGpu: 'amd', gpuResource: 'amd.com/gpu-ai-pro-r9700' })).toMatchObject({ IMMICH_GPU: 'amd', IMMICH_GPU_RESOURCE: 'amd.com/gpu-ai-pro-r9700' });
+    expect(buildAppEnv({ ...base, appType: 'immich', immichGpu: 'none' })).toMatchObject({ IMMICH_GPU: 'none', IMMICH_GPU_RESOURCE: '' });
   });
 
   it('hands over every TabbyAPI setting a deploy asked for, as the stack reads it', () => {
@@ -118,7 +131,7 @@ describe('the defaults a deploy fills in, held to their exact values', () => {
     const left = Object.entries(buildAppEnv({ serviceType: 'ClusterIP', physicalName: 'desk', strategy: 'helm', namespace: 'shop-1a2b', deploymentId: 'd1', kubeconfigPath: '/k/config', appType: 'odoo', storageEnv: {} })).filter(([name]) => !asked.has(name));
     expect(left.map(([name]) => name).sort()).toEqual([
       'APP_SIGN_IN_JSON', 'APP_SPEC_JSON', 'BINDINGS_JSON', 'CRAWL4AI_API_TOKEN', 'CRAWL4AI_MEMORY_LIMIT', 'CRAWL4AI_SHM_SIZE', 'DB_IMAGE_REPO', 'DB_IMAGE_TAG', 'GITAPP_ENV',
-      'HERMES_DASHBOARD_PASSWORD', 'HF_TOKEN', 'IMMICH_ML_DEVICE', 'IMMICH_ML_GPU_RESOURCE', 'MODEL_IMAGE', 'NEXTCLOUD_ADMIN_PASSWORD',
+      'HERMES_DASHBOARD_PASSWORD', 'HF_TOKEN', 'IMMICH_GPU', 'IMMICH_GPU_RESOURCE', 'MODEL_IMAGE', 'NEXTCLOUD_ADMIN_PASSWORD',
       'NEXTCLOUD_DB_PASSWORD', 'NEXTCLOUD_DB_ROOT_PASSWORD', 'ODOO_ADMIN_PASSWORD', 'ODOO_DB_PASSWORD', 'ODOO_IMAGE_REPO', 'ODOO_IMAGE_TAG', 'OPENAI_API_BASE_URL', 'POSTGRES_IMAGE_REPO', 'POSTGRES_IMAGE_TAG',
       'RADIANCE_API_KEY', 'RADIANCE_CACHE_PVC', 'RADIANCE_FILE', 'RADIANCE_GPU_RESOURCE', 'RADIANCE_KV_CACHE_DTYPE', 'RADIANCE_MAX_MODEL_LEN', 'RADIANCE_MAX_NUM_SEQS', 'RADIANCE_MODEL',
       'SEARXNG_ENGINES', 'SEARXNG_SECRET_KEY',
@@ -127,6 +140,7 @@ describe('the defaults a deploy fills in, held to their exact values', () => {
       'VERDACCIO_STORAGE', 'VERDACCIO_UPSTREAM', 'VLLM_CACHE_PVC', 'VLLM_DTYPE', 'VLLM_EXTRA_ARGS', 'VLLM_GPU_MEM_UTIL', 'VLLM_GPU_RESOURCE', 'VLLM_GPU_VENDOR', 'VLLM_MAX_MODEL_LEN',
       'VLLM_MAX_NUM_SEQS', 'VLLM_MODEL', 'VLLM_SERVED_MODEL_NAME', 'VLLM_TOOL_CALL_PARSER', 'VPN_CONFIG', 'VPN_DEDICATED_IP', 'WEBUI_ENABLE_WEB_SEARCH',
       'WEBUI_WEB_SEARCH_API_KEY', 'WEBUI_WEB_SEARCH_ENGINE', 'WEB_IMAGE_REPO', 'WEB_IMAGE_TAG',
+      'WORDPRESS_DB_PASSWORD', 'WORDPRESS_DB_ROOT_PASSWORD',
     ]);
     expect(left.filter(([, value]) => value !== '')).toEqual([]);
   });

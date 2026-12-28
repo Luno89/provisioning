@@ -14,7 +14,8 @@ dynamic DNS.
   native k3s, which can use its GPUs, or k3d in Docker without them. It starts when something runs on it and stops when idle. Its
   agent also runs coding agents you have there (Claude Code, Codex, Gemini, Antigravity, Goose).
 - **Your Koala** (an instance) is a set of pods on one of your machines, signed in through root.
-- **Sharing a project** with other people, and the hub that held shared projects, are tabled; `docs/archive-ledger.md` says where their code is.
+- **Sharing:** you can invite people to a project, or share one app with them. They sign in through root and reach only what you
+  shared. The old hub is archived; `docs/archive-ledger.md` says where its code is.
 - **The pool** (trying Koala on Koala's servers) is tabled until the hosted version is out; `docs/archive-ledger.md` says where its code is.
 
 | Part | What |

@@ -9,7 +9,7 @@ import { postChannelMessage, channelAsksKoala, goesToKoala, rememberChannelAsks,
 import { canOn } from '../../platform';
 import { sentAttachment } from '../../files';
 import { errorMessage } from '../../../api/client.js';
-import { unreadOf } from '../../../shared/lib/unread.js';
+import { firstUnread, unreadOf } from '../../../shared/lib/unread.js';
 import { useConversationAutoMode } from './useAutoMode.js';
 import { useChatAttachments } from './useChatAttachments.js';
 import type { useConversationTurn } from './useConversationTurn.js';
@@ -62,7 +62,7 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
   const cannotRun = runsOn && 'problem' in runsOn ? runsOn.problem : undefined;
   const runsOnMachine = useMachineChoiceLabel(runsOnId);
   const machineLabel = runsOnMachine.label;
-  const unread = unreadOf({ agents: agentsRead, models: modelsRead, 'default model': defaultRead, 'chat model': runsOnRead }) ?? runsOnMachine.unread;
+  const unread = firstUnread(unreadOf({ agents: agentsRead, models: modelsRead, 'default model': defaultRead, 'chat model': runsOnRead }), runsOnMachine.unread);
   const selectedAgent = agents.find((a) => a.slug === conv.selectedAgentSlug);
   const activePack = packOption(selectedAgent);
   const effectiveModel = models.find((m) => m.id === runsOnId);

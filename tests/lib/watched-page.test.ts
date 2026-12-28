@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Locator, Page } from '@playwright/test';
-import { reached, seen, type PageReader, type Watched } from './watched-page.js';
+import { type PageReader, type Watched, reached, refusedBy, seen, sessionOver } from './watched-page.js';
 
 const pageAt = (at: () => string, closed = () => false): Page => ({ url: at, isClosed: closed }) as unknown as Page;
 const reading = (says = ''): PageReader => ({ send: async () => ({ result: { type: 'object', value: { readyState: 'complete', text: says } } }) }) as unknown as PageReader;
@@ -52,5 +52,58 @@ describe('a wait on what a browser shows', () => {
     const going = await withFakeTimers(() => reached(watching, 'root', (url) => url.origin === 'http://root.test', async () => { at = 'http://root.test/oidc/session/end'; return undefined; }));
     expect(going.origin).toBe('http://root.test');
     await expect(reached({ page: pageAt(() => 'http://instance.test/#/chat'), problems: [], reader: reading() }, 'root', (url) => url.origin === 'http://root.test', async () => 'the browser is back on the instance, signed in')).rejects.toThrow('root: the browser is back on the instance, signed in');
+  });
+});
+
+describe('what a page refuses', () => {
+  const alerting = (text: string | undefined): Page => {
+    const alert = { isVisible: async () => text !== undefined, innerText: async () => text ?? '' };
+    return { getByRole: () => ({ first: () => alert }) } as unknown as Page;
+  };
+
+  it('is what its alert says, with each request the browser lost and why', async () => {
+    const responses = ['404 GET /api/icon', 'failed DELETE /api/projects/p1/people/u1: net::ERR_NETWORK_CHANGED'];
+    expect(await refusedBy({ page: alerting('Network Error'), problems: [], reader: reading(), recent: { console: [], responses } }))
+      .toBe('the page says no: Network Error (failed DELETE /api/projects/p1/people/u1: net::ERR_NETWORK_CHANGED)');
+  });
+
+  it('is the alert alone when no request was lost, and nothing without an alert', async () => {
+    expect(await refusedBy({ page: alerting('That email is taken.'), problems: [], reader: reading(), recent: { console: [], responses: ['409 POST /api/people'] } })).toBe('the page says no: That email is taken.');
+    expect(await refusedBy({ page: alerting(undefined), problems: [], reader: reading() })).toBeUndefined();
+  });
+});
+
+describe('a tab whose session was ended while it was open', () => {
+  const tab = (problems: string[]) => {
+    const went: string[] = [];
+    return { went, watching: { page: { goto: async (url: string) => { went.push(url); } }, problems } as unknown as Watched };
+  };
+
+  it('is left, and what it was refused is not held against what its person does next', async () => {
+    const { went, watching } = tab([
+      '401 GET /_app/version.json',
+      'console: TypeError: Failed to fetch dynamically imported module: http://photos.localhost:8000/_app/immutable/nodes/72.js',
+      "console: WebSocket connection to 'ws://photos.localhost:8000/api/socket.io/' failed: Error during WebSocket handshake: Unexpected response code: 401",
+    ]);
+    await sessionOver(watching, 'their Immich session');
+    expect(went).toEqual(['about:blank']);
+    expect(watching.problems).toEqual([]);
+  });
+
+  it('takes a script the app refused them as the refusal it is, and one it served badly as the fault it is', async () => {
+    const said = (script: string) => `console: Refused to execute script from 'http://shop.localhost:8000${script}' because its MIME type ('text/plain') is not executable, and strict MIME type checking is enabled.`;
+    const leaving = (problems: string[]): Watched => ({ page: { goto: async () => null } as unknown as Page, problems, reader: reading() });
+    const refused = leaving(['401 GET /web/assets/emoji.min.js', said('/web/assets/emoji.min.js')]);
+    await sessionOver(refused, 'their session');
+    expect(refused.problems).toEqual([]);
+    await expect(sessionOver(leaving(['401 GET /web/assets/emoji.min.js', said('/web/assets/web.min.js')]), 'their session')).rejects.toThrow('the page reported more than being refused once their session ended');
+  });
+
+  it('still fails for anything but a refusal', async () => {
+    for (const problem of ['500 GET /api/albums', '403 GET /api/albums', 'uncaught: x is not a function', "console: WebSocket connection to 'ws://a/' failed: Error during WebSocket handshake: Unexpected response code: 502"]) {
+      const { watching } = tab(['401 GET /api/albums', problem]);
+      await expect(sessionOver(watching, 'their Immich session'), problem).rejects.toThrow('the page reported more than being refused once their Immich session ended');
+      expect(watching.problems).toContain(problem);
+    }
   });
 });

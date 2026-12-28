@@ -110,6 +110,16 @@ describe('a test run\'s folder', () => {
     expect(readFileSync(join(checkoutFolder(run.root, run.checkout), CHECKOUT_FILE), 'utf8')).toBe('/a/checkout');
   });
 
+  it('is not taken over from a gone run that had the same process id, and says whose things are in it', async () => {
+    const run = await runIn();
+    const theirs = JSON.stringify({ pid: 4242, started: '986' });
+    await writeFile(join(runFolder(run), RECORD), theirs);
+    const left = `${runFolder(run)} holds what gone test run 4242 left`;
+    expect(await runFolderStep(run).check(ctx, quiet)).toEqual({ done: false, why: left });
+    await expect(runFolderStep(run).apply(ctx, quiet)).rejects.toThrow(`${left}: the sweep of what gone test runs left removes it before this run's folder is made`);
+    expect(readFileSync(join(runFolder(run), RECORD), 'utf8')).toBe(theirs);
+  });
+
   it('records no parent for a run that has none', async () => {
     const run = await unmade();
     await runFolderStep(run).apply(ctx, quiet);

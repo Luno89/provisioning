@@ -49,6 +49,17 @@ describe('the projects a workspace gets', () => {
     expect([files[0], files.at(-1)]).toEqual(['setup-limit-start.ts', 'setup-limit-end.ts']);
   });
 
+  it('take the clusters\' turn before the setup limit starts counting in a layer that starts clusters, and in no other', () => {
+    const k3s = { optional: { k3s: { globalSetup: './k3s-setup.ts', clusters: true } } };
+    const firstOf = (options: Parameters<typeof tiers>[0]) => Object.fromEntries(tiers(options).map((one) => [one.test?.name, String((one.test?.globalSetup as string[])[0]).split('/').pop()]));
+    vi.stubEnv('KOALA_SETUPS', undefined);
+    const include = ['src/**/*.test.ts'];
+    const limit = 'setup-limit-start.ts';
+    expect(firstOf({ include, dependency: { clusters: true }, container: k3s, integration: k3s })).toEqual({ unit: limit, component: limit, contract: limit, dependency: 'cluster-turn-setup.ts', container: 'cluster-turn-setup.ts', integration: 'cluster-turn-setup.ts' });
+    vi.stubEnv('KOALA_SETUPS', '');
+    expect(firstOf({ include, container: k3s, integration: k3s })).toMatchObject({ container: limit, integration: limit });
+  });
+
   it('give a plain *.test file to unit alone', () => {
     const owners = projects.filter((one) => matches(one.test?.include ?? [], pattern('unit').replace('.unit', '')) && !matches(one.test?.exclude ?? [], pattern('unit').replace('.unit', ''))).map((one) => one.test?.name);
     expect(owners).toEqual(['unit']);

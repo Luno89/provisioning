@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DependencyDownError, type DeploymentMetadata } from '../../platform/index.js';
-import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, pipelineRunIdOf, pipelineWorkflowIdOf, startedRecord, waitingOn } from './app-jobs.js';
+import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, pipelineRunIdOf, pipelineWorkflowIdOf, resizeAskedOf, startedRecord, waitingOn, whatWasAsked } from './app-jobs.js';
 
 const app = (extra: Partial<DeploymentMetadata> = {}): DeploymentMetadata => ({ id: 'shop1', name: 'shop', clusterId: 'c1', strategy: 'helm', status: 'running', ...extra });
 
@@ -42,12 +42,40 @@ describe('whether a job for an app is already under way', () => {
   });
 });
 
+describe('what an ask carries from being asked to its job\'s record', () => {
+  it('is the sizes asked, that settings came with them, and that the model goes too, and nothing that was not asked', () => {
+    expect(whatWasAsked({ newStorage: { db: '20Gi' }, withSettings: true, removeModel: true })).toEqual({ newStorage: { db: '20Gi' }, withSettings: true, removeModel: true });
+    expect(whatWasAsked({ withSettings: false, removeModel: undefined })).toEqual({});
+  });
+});
+
+describe('the sizes an app is being grown to', () => {
+  it('are those its resize asked while the resize is asked or running, and none once it ended', () => {
+    expect(resizeAskedOf(app({ asked: { action: 'app-resize', generation: 2, at: 't', logPath: '/l', newStorage: { data: '2Gi' } } }))).toEqual({ data: '2Gi' });
+    expect(resizeAskedOf(app({ status: 'deploying', temporalWorkflowId: 'app-shop1-2', followedFor: { workflowId: 'app-shop1-2', action: 'app-resize', newStorage: { data: '3Gi' } } }))).toEqual({ data: '3Gi' });
+    expect(resizeAskedOf(app({ status: 'running', temporalWorkflowId: 'app-shop1-2', followedFor: { workflowId: 'app-shop1-2', action: 'app-resize', newStorage: { data: '3Gi' } } }))).toEqual({});
+    expect(resizeAskedOf(app({ status: 'deploying', temporalWorkflowId: 'app-shop1-2', followedFor: { workflowId: 'app-shop1-2', action: 'app-sync-config' } }))).toEqual({});
+  });
+});
+
 describe('the record once its job has started', () => {
   it('names the workflow, says what it is for, keeps the generation and drops the ask', () => {
     const asked = app({ asked: { action: 'app-resize', generation: 2, at: 't', logPath: '/logs/2.log', newStorage: { data: '2Gi' } }, healthReason: 'slow', deployNotes: ['x'] });
     const started = startedRecord(asked, asked.asked!);
     expect(started).toMatchObject({ status: 'deploying', temporalWorkflowId: 'app-shop1-2', generation: 2, lastLogPath: '/logs/2.log', healthReason: '', deployNotes: [], followedFor: { workflowId: 'app-shop1-2', action: 'app-resize', newStorage: { data: '2Gi' } } });
     expect(started).not.toHaveProperty('asked');
+  });
+
+  it('keeps, for a resize, the state the app was in, so a refusal can leave it there, and forgets a resize refused before', () => {
+    const asked = app({ status: 'unhealthy', resizeRefused: { asked: { data: '1Gi' }, why: 'a volume can only grow', at: 't0' }, asked: { action: 'app-resize', generation: 2, at: 't', logPath: '/logs/2.log', newStorage: { data: '2Gi' } } });
+    const started = startedRecord(asked, asked.asked!);
+    expect(started.followedFor).toEqual({ workflowId: 'app-shop1-2', action: 'app-resize', newStorage: { data: '2Gi' }, statusBefore: 'unhealthy' });
+    expect(started).not.toHaveProperty('resizeRefused');
+  });
+
+  it('keeps the state the app was in for a deploy and a settings change too, and none for a removal, which leaves nothing behind', () => {
+    const before = (action: 'app-deploy' | 'app-sync-config' | 'app-destroy') => startedRecord(app({ status: 'running' }), { action, generation: 2, at: 't', logPath: '/l' }).followedFor?.statusBefore;
+    expect([before('app-deploy'), before('app-sync-config'), before('app-destroy')]).toEqual(['running', 'running', undefined]);
   });
 
   it('marks a removal destroying, carrying removeModel only when requested', () => {

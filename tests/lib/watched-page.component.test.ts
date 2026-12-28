@@ -6,7 +6,7 @@ import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { freshPlaces } from './fresh-places.js';
 import { onLoopback } from './loopback.js';
 import { until, waiting } from './until.js';
-import { pressed, reached, seen, watched, type Watched } from './watched-page.js';
+import { pressed, reached, returning, seen, watched, type Watched } from './watched-page.js';
 
 const aPlace = freshPlaces('watched-page-');
 
@@ -110,8 +110,9 @@ const PROMPT = '<div role="dialog" aria-label="Give Koala a model" style="positi
 function people(): Server {
   return createServer((request, response) => {
     response.setHeader('content-type', 'text/html');
-    const prompt = request.url === '/prompted' ? PROMPT : '';
-    response.end(`<html><body><form onsubmit="event.preventDefault(); document.body.insertAdjacentHTML('beforeend', '<p>invited</p>')"><label>Email address to invite <input></label><button type="submit">Invite</button></form>${prompt}</body></html>`);
+    const prompt = request.url === '/' ? '' : PROMPT;
+    const above = request.url === '/scrolled' ? '<div style="height:3000px"></div><script>addEventListener("load", () => scrollTo(0, document.body.scrollHeight))</script>' : '';
+    response.end(`<html><body><form onsubmit="event.preventDefault(); document.body.insertAdjacentHTML('beforeend', '<p>invited</p>')"><label>Email address to invite <input></label><button type="submit">Invite</button></form>${above}${prompt}</body></html>`);
   });
 }
 
@@ -162,5 +163,99 @@ describe('pressing what a browser shows', () => {
     } finally {
       await closed(server, browser);
     }
+  });
+
+  it('says what covers a button the page has scrolled past, instead of pressing at it without a word', async () => {
+    const { watching, server, browser } = await opened('/scrolled');
+    try {
+      watching.page.context().setDefaultTimeout(2000);
+      const invite = watching.page.getByRole('button', { name: 'Invite' });
+      await until('the button scrolled past', async () => ((await invite.boundingBox())!.y < 0 ? true : waiting('it is still in view')));
+      let asked = 0;
+      await expect(pressed(watching, 'Invite', invite, async () => { asked += 1; return asked > 1 ? 'a dialog covers the page' : undefined; })).rejects.toThrow('Invite: a dialog covers the page');
+      expect(said.some((line) => line.startsWith('    still waiting for Invite (covered by dialog "Give Koala a model";')), said.join('\n')).toBe(true);
+    } finally {
+      await closed(server, browser);
+    }
+  });
+});
+
+describe('someone coming back to an app after it ended their session', () => {
+  it('may be refused with the session that ended while they sign in again, and for nothing else, then or after', async () => {
+    const server = createServer((request, response) => {
+      response.statusCode = request.url === '/old' ? 401 : request.url === '/broken' ? 500 : 200;
+      response.setHeader('content-type', 'text/html');
+      response.end('<html><body>here</body></html>');
+    });
+    const port = await onLoopback(server);
+    const browser = await chromium.launch();
+    try {
+      const watching = await watched(await browser.newContext(), {});
+      await watching.page.goto(`http://127.0.0.1:${port}/`);
+      const ask = (path: string) => watching.page.evaluate(async (at) => (await fetch(at)).status, path);
+      expect(await returning(watching, async () => [await ask('/old'), await ask('/broken')])).toEqual([401, 500]);
+      expect(watching.problems).toEqual(['500 GET /broken']);
+      await ask('/old');
+      expect(watching.problems).toEqual(['500 GET /broken', '401 GET /old']);
+      await expect(returning(watching, async () => { throw new Error('the app is gone'); })).rejects.toThrow('the app is gone');
+      await ask('/old');
+      expect(watching.problems).toHaveLength(3);
+    } finally {
+      await browser.close();
+      server.close();
+    }
+  });
+});
+
+describe('a page left blank because this computer\'s network changed while it loaded', () => {
+  async function losing(said: string[], error: string, loads: { times: number }, look: (watching: Watched) => Promise<void>): Promise<void> {
+    vi.spyOn(console, 'log').mockImplementation((line: string) => { said.push(line); });
+    let losingIt = true;
+    const server = createServer((request, response) => {
+      if (request.url === '/app.js') {
+        if (losingIt) { request.socket.destroy(); return; }
+        response.setHeader('content-type', 'text/javascript');
+        response.end('document.body.textContent = "your projects"');
+        return;
+      }
+      loads.times += 1;
+      response.setHeader('content-type', 'text/html');
+      response.end('<html><body><script type="module" src="/app.js"></script></body></html>');
+    });
+    const port = await onLoopback(server);
+    const browser = await chromium.launch();
+    try {
+      const watching = await watched(await browser.newContext(), {});
+      await watching.page.goto(`http://127.0.0.1:${port}/`);
+      await until('the script lost', async () => (watching.recent!.responses.some((line) => line.startsWith('failed GET /app.js')) ? true : waiting('not yet')));
+      losingIt = false;
+      (watching.page as unknown as { emit(event: string, request: unknown): void }).emit('requestfailed', { method: () => 'GET', url: () => `http://127.0.0.1:${port}/app.js`, resourceType: () => 'script', failure: () => ({ errorText: error }) });
+      await look(watching);
+    } finally {
+      vi.restoreAllMocks();
+      await browser.close();
+      server.close();
+    }
+  }
+
+  it('is loaded again, as a person would, and says so', async () => {
+    const said: string[] = [];
+    const loads = { times: 0 };
+    await losing(said, 'net::ERR_NETWORK_CHANGED', loads, async (watching) => {
+      let looks = 0;
+      await seen(watching, 'their projects', watching.page.getByText('your projects'), async () => { looks += 1; return looks > 3 && loads.times === 1 ? 'the page stays blank' : undefined; });
+    });
+    expect(loads.times).toBe(2);
+    expect(said.some((line) => line.includes('loading it again: this computer\'s network changed while it loaded, and the browser lost /app.js'))).toBe(true);
+  });
+
+  it('is left as it is when its scripts were lost for any other reason, which a person would meet too', async () => {
+    const said: string[] = [];
+    const loads = { times: 0 };
+    await losing(said, 'net::ERR_CONNECTION_REFUSED', loads, async (watching) => {
+      let looks = 0;
+      await expect(seen(watching, 'their projects', watching.page.getByText('your projects'), async () => { looks += 1; return looks > 1 ? 'the page stays blank' : undefined; })).rejects.toThrow('their projects: the page stays blank');
+    });
+    expect(loads.times).toBe(1);
   });
 });

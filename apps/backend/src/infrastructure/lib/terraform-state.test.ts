@@ -137,6 +137,16 @@ describe('a Terraform run that failed', () => {
     }
   });
 
+  it('waits for a chart\'s host when the chart could not be downloaded, naming the chart\'s host and not the cluster, and stays final when the host has no such chart', () => {
+    const offline = 'Error: could not download chart: looks like "https://prometheus-community.github.io/helm-charts" is not a valid chart repository or cannot be reached: Get "https://prometheus-community.github.io/helm-charts/index.yaml": dial tcp 192.0.2.1:443: connect: connection refused';
+    const failed = ran(`desk-observability  ╷\n│ ${offline}\n╵\n`, '');
+    const judged = terraformFailure('desk-observability', failed);
+    expect(failureOf(judged)).toEqual({ kind: 'temporary', reason: `a chart of desk-observability could not be downloaded: │ ${offline}` });
+    expect(judged.cause).toBe(failed);
+    const noSuchChart = ran('', 'Error: could not download chart: chart "loki" version "999.0.0" not found in https://grafana.github.io/helm-charts repository\n');
+    expect(terraformFailure('desk-observability', noSuchChart)).toBe(noSuchChart);
+  });
+
   it('stays final when a provider crashed mid-call, though its last words name an EOF, so a crash is never waited out without end', () => {
     const crashed = ran('', 'Error: Plugin did not respond\n\nThe plugin encountered an error, and failed to respond to the plugin.(*GRPCProvider).ApplyResourceChange call. The plugin logs may contain more details.\nrpc error: code = Unavailable desc = error reading from server: EOF\nunexpected EOF\n');
     expect(terraformFailure('platform-egress', crashed)).toBe(crashed);

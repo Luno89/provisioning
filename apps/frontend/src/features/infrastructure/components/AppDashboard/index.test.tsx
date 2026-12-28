@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppDashboard from './index';
 import * as deploymentsApi from '../../api/deployments';
 import * as modelsApi from '../../../models/api';
+import type { Cluster } from '../../types/cluster';
 import type { Deployment } from '../../types/deployment';
 import { TOOL_CALL_PARSERS } from '../../../../test/tool-call-parsers';
 import { useShellStore } from '../../../platform';
@@ -41,7 +42,7 @@ const deployment = (over: Partial<Deployment> = {}): Deployment => ({
   strategy: 'native', ...over,
 });
 
-const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDashboard>[0]['initialTab'] = 'general') => {
+const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDashboard>[0]['initialTab'] = 'general', clusters: Cluster[] = [{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   render(
@@ -50,7 +51,7 @@ const setup = (d: Deployment = deployment(), initialTab: Parameters<typeof AppDa
         target={{ type: 'app', id: d.id }}
         deployment={d}
         deployments={[d]}
-        clusters={[{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]}
+        clusters={clusters}
         cluster={null}
         initialTab={initialTab}
         onClose={onClose}
@@ -183,10 +184,22 @@ describe('a failed deployment', () => {
     expect(screen.getByTestId('deploy-notes').textContent).toContain('Memory is sized for an assumed 20 GB model');
   });
 
-  it('says where Immich\'s smart search and face recognition run, and why, as its deploy decided', () => {
-    const says = 'Smart search and face recognition run on the CPU, through Immich\'s CPU image: dev reports no NVIDIA or AMD GPU.';
-    setup(deployment({ appType: 'immich', status: 'running', immichMl: { device: 'cpu', says } }), 'general');
-    expect(screen.getByTestId('immich-ml').textContent).toBe(says);
+  it('says where Immich\'s smart search and face recognition run, as its owner picked', () => {
+    setup(deployment({ appType: 'immich', status: 'running' }), 'general');
+    expect(screen.getByTestId('photo-recognition').textContent).toBe('Smart search and face recognition run on the CPU.');
+  });
+
+  it('says why a part of a running app does not run, without calling the app broken', () => {
+    const why = 'photo recognition is not running: immich-machine-learning-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.';
+    setup(deployment({ appType: 'immich', status: 'running', immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu', healthReason: why }), 'general');
+    expect(screen.getByRole('status', { name: 'What of it does not run' })).toHaveTextContent(why);
+    expect(screen.getByTestId('photo-recognition')).toHaveTextContent('are set to run on one NVIDIA GPU');
+    expect(screen.queryByText('Deployed, but not running')).toBeNull();
+  });
+
+  it('says nothing of the kind for a running app whose every part runs', () => {
+    setup(deployment({ status: 'running', healthReason: '' }), 'general');
+    expect(screen.queryByRole('status', { name: 'What of it does not run' })).toBeNull();
   });
 
   it('does not fetch it for a healthy one on the same tab', () => {
@@ -384,26 +397,71 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
   });
 });
 
-describe('an app\'s volumes in its settings', () => {
-  it('shows each volume the app keeps with its current size, and saves a new size typed for one', async () => {
+describe('where Immich\'s photo recognition runs, in its settings', () => {
+  const photos = (over: Partial<Deployment> = {}) => deployment({ name: 'photos', appType: 'immich', ...over });
+  const rig: Cluster = { id: 'c1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] };
+
+  it('starts on what was picked and saves the pick', async () => {
     const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
-    const { user } = setup(deployment({ name: 'blog', appType: 'wordpress', strategy: 'helm', storage: { db: '20Gi' } } as Partial<Deployment>), 'storage');
-    expect(screen.getByText('Database Volume')).toBeInTheDocument();
-    expect(screen.getByText('Web Assets Volume')).toBeInTheDocument();
-    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
-    expect(screen.getByText('Current: 5Gi')).toBeInTheDocument();
-    expect(screen.queryByText('No Volumes to Resize')).toBeNull();
-    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-db' }), '50Gi');
+    const { user } = setup(photos(), 'storage', [rig]);
+    const pick = screen.getByLabelText('Photo recognition runs on');
+    expect(pick).toHaveValue('none');
+    await user.selectOptions(pick, 'nvidia');
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
-    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { db: '50Gi' } }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ immichGpu: 'nvidia' }));
   });
 
-  it('offers no volume of Audiobookshelf to resize, and says Koala does not resize them, rather than that it keeps none', () => {
-    setup(deployment({ name: 'books', appType: 'audiobookshelf', storage: { library: '20Gi' } } as Partial<Deployment>), 'storage');
+  it('says why a change was refused, and stays on the settings', async () => {
+    vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockRejectedValue(new Error('This app asks for 1 NVIDIA GPU, and rig shows none: nvidia-smi does not answer.'));
+    const { user } = setup(photos({ immichGpu: 'nvidia' }), 'storage', [{ ...rig, gpus: [] }]);
+    expect(screen.getByRole('option', { name: 'One NVIDIA GPU, which rig cannot give now' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was changed: This app asks for 1 NVIDIA GPU, and rig shows none: nvidia-smi does not answer.');
+    expect(screen.getByLabelText('Photo recognition runs on')).toBeInTheDocument();
+  });
+});
+
+describe('an app\'s volumes in its settings', () => {
+  it('shows each volume the server says the app keeps, with its size, and saves only the new size typed for one', async () => {
+    const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
+    const volumes = [{ key: '/metadata', size: '2Gi' }, { key: '/config', size: '1Gi' }, { key: '/audiobooks', size: '20Gi' }];
+    const { user } = setup(deployment({ name: 'books', appType: 'audiobookshelf', volumes } as Partial<Deployment>), 'storage');
+    for (const path of ['/metadata', '/config', '/audiobooks']) expect(screen.getByText(`Mounted at ${path}`)).toBeInTheDocument();
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+    expect(screen.getByText('Current: 1Gi')).toBeInTheDocument();
+    expect(screen.queryByText('Library Volume')).toBeNull();
+    expect(screen.queryByText('No Volumes to Resize')).toBeNull();
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/audiobooks' }), '50Gi');
+    await user.type(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }), '3Gi');
+    await user.clear(screen.getByLabelText('Target Size:', { selector: '#vol-size-\\/config' }));
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ storage: { '/audiobooks': '50Gi' } }));
+  });
+
+  it('says Koala resizes none of an app\'s volumes when the server lists none for it, never that the app keeps none, as for Open WebUI, whose disk Koala makes at one size', () => {
+    setup(deployment({ name: 'chat', appType: 'openwebui', volumes: [] } as Partial<Deployment>), 'storage');
     expect(screen.getByText('No Volumes to Resize')).toBeInTheDocument();
     expect(screen.getByText('Koala does not resize this app\'s volumes.')).toBeInTheDocument();
-    expect(screen.queryByText('Library Volume')).toBeNull();
-    expect(screen.queryByLabelText('Target Size:')).toBeNull();
+  });
+
+  it('says the size a running resize is growing a volume to, beside the size it has', () => {
+    setup(deployment({ name: 'films', appType: 'jellyfin', status: 'deploying', volumes: [{ key: '/media', size: '20Gi', growingTo: '50Gi' }] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+    expect(screen.getByText('Growing to 50Gi')).toBeInTheDocument();
+  });
+
+  it('says why a resize was refused as that resize\'s own outcome, the app still running at the size it had', () => {
+    const why = '/media of films stays 20Gi: desk keeps it on the storage class local-path, which does not let a volume grow';
+    setup(deployment({ name: 'films', appType: 'jellyfin', status: 'running', volumes: [{ key: '/media', size: '20Gi' }], resizeRefused: { asked: { '/media': '50Gi' }, why, at: '2026-12-20T10:00:00.000Z' } } as Partial<Deployment>), 'storage');
+    expect(screen.getByRole('status', { name: 'Resize refused' })).toHaveTextContent(`Growing /media to 50Gi was refused: ${why}`);
+    expect(screen.getByText('Current: 20Gi')).toBeInTheDocument();
+  });
+
+  it('says a volume whose size its chart picks has no size Koala knows, never a guessed one', () => {
+    setup(deployment({ name: 'blog', appType: 'wordpress', strategy: 'helm', volumes: [{ key: 'db', size: '8Gi' }, { key: 'web' }] } as Partial<Deployment>), 'storage');
+    expect(screen.getByText('Current: 8Gi')).toBeInTheDocument();
+    expect(screen.getByText('Current: the size its chart picks')).toBeInTheDocument();
+    expect(screen.queryByText('Current: 5Gi')).toBeNull();
   });
 });
 

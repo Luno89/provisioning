@@ -7,7 +7,7 @@ import { UnreachableSwitch } from './InstanceWatch'
 import { useSetMyWatch } from '../api/instance-watch'
 import { INSTANCE_GO_URL } from '../api/identity'
 import { AccountMachines } from '../../machines'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
 export interface NoInstanceProps {
@@ -106,7 +106,7 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
           </>
         ) : hasInstance ? (
           <p className="flex items-center justify-center gap-2 text-sm text-slate-300"><Loader2 size={16} className="animate-spin" /> Taking you to your instance…</p>
-        ) : setupUnread ? (
+        ) : nothingRead(setupUnread) ? (
           <>
             {projectsOn}
             <ReadFailed unread={setupUnread} />
@@ -114,6 +114,7 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
         ) : (
           <>
             {projectsOn}
+            {setupUnread && <ReadFailed unread={setupUnread} />}
             <p className="text-sm font-semibold" data-testid="add-a-machine">You don't have an instance yet</p>
             <p className="text-xs leading-relaxed text-slate-400">Your work runs on an instance of your own, on a machine you choose. Nothing about it is visible to anyone else.</p>
             {!following && (
@@ -130,9 +131,8 @@ export default function NoInstance({ hasInstance, unreachableSince, signInWaitin
                     className="w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 font-mono text-xs text-slate-100"
                   />
                 )}
-                {checkUnread ? (
-                  <ReadFailed unread={checkUnread} />
-                ) : check.data?.problem ? (
+                {checkUnread && <ReadFailed unread={checkUnread} />}
+                {check.data?.problem ? (
                   <p role="alert" className="text-[11px] text-rose-300">{check.data.problem}</p>
                 ) : check.data?.address ? (
                   <p className="text-[11px] text-slate-400">Your instance will be at <span className="font-mono text-slate-200">{check.data.address}</span>. A name stays as it is, since links use it.</p>

@@ -1,7 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import { mock } from 'vitest-mock-extended';
-import { encryptValue, reopening } from '../../platform/index.js';
+import { encryptValue, reopening, type BrowserPerson } from '../../platform/index.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { http, HttpResponse, interceptHttp } from '@koala/engine-core/testing/http';
 import { serveInProcess } from '../testing/serve-in-process.js';
@@ -160,6 +160,70 @@ describe('what an instance does when the sign-in does not go through', () => {
     expect(await world.signIn.backchannel(await world.provider.logoutToken(delivery('d3')))).toEqual({ ok: true });
   });
 
+  describe('told of one revocation more than once', () => {
+    beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+    afterEach(() => { vi.useRealTimers(); });
+
+    const later = (ms: number): void => { vi.setSystemTime(Date.now() + ms); };
+    const toldAgain = async (id: string, revokedAt: string) =>
+      world.signIn.backchannel(await world.provider.logoutToken({ id, clientId: 'inst-u1', url: 'x', subject: 'u1', revokedAt, why: 'signed-out-everywhere', attempts: 0 } as never));
+
+    it('ends every session that began before the revocation, by root\'s clock, and none the person began since', async () => {
+      await world.signIn.register();
+      const before = (await world.signInAs('u1')).instanceJar;
+      later(5_000);
+      const revokedAt = new Date().toISOString();
+      world.breakRevocations('the run grants could not be read');
+      expect(await toldAgain('d1', revokedAt)).toMatchObject({ ok: false });
+      expect(await world.heldPerson(before)).toBeUndefined();
+
+      later(5_000);
+      const since = (await world.signInAs('u1')).instanceJar;
+      expect(await toldAgain('d2', revokedAt)).toMatchObject({ ok: false });
+      world.breakRevocations(undefined);
+      expect(await toldAgain('d3', revokedAt)).toEqual({ ok: true });
+      expect(await world.heldPerson(since)).toMatchObject({ sub: 'u1' });
+      expect((await world.whoami(since)).status).toBe(200);
+    });
+
+    it('says to every part of the Koala that someone left, and forgets them, but not once they were invited again and signed in since', async () => {
+      const invited = async (code: string) => {
+        await world.rootDb.accounts.saveInvite({ id: `i-${code}`, codeHash: code, createdBy: 'u1', createdAt: '2026-12-18T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', email: 'u2@example.com', app: { instanceId: 'inst-u1', app: 'books', name: 'books', as: 'user' } });
+        await world.rootDb.accounts.joinByInvite(code, 'u2', '2026-12-18T01:00:00.000Z');
+      };
+      const toldTheyLeft = async (id: string, revokedAt: string) =>
+        world.signIn.backchannel(await world.provider.logoutToken({ id, clientId: 'inst-u1', url: 'x', subject: 'u2', revokedAt, why: 'removed-from-app', appId: 'books', left: true, attempts: 0 }));
+      await world.signIn.register();
+      await invited('h1');
+      await world.signInAs('u2');
+      later(5_000);
+      const revokedAt = new Date().toISOString();
+      expect(await toldTheyLeft('d1', revokedAt)).toEqual({ ok: true });
+      expect(world.heard).toEqual([{ personId: 'u2', because: 'removed-from-app', appId: 'books', at: revokedAt, left: true }]);
+      expect(await world.instanceDb.accounts.getUserById('u2')).toBeUndefined();
+
+      later(5_000);
+      const { instanceJar } = await world.signInAs('u2');
+      expect(await toldTheyLeft('d2', revokedAt)).toEqual({ ok: true });
+      expect(await world.heldPerson(instanceJar)).toMatchObject({ sub: 'u2' });
+      expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u2@example.com' });
+    });
+
+    it('ends a session that began before the revocation though it was renewed since, and one that began on a Koala whose own clock runs ahead of root\'s', async () => {
+      await world.signIn.register();
+      world.offset = 60 * 60_000;
+      const { instanceJar } = await world.signInAs('u1');
+      const person = (await world.heldPerson(instanceJar))!;
+      later(5_000);
+      const revokedAt = new Date().toISOString();
+      later(5_000);
+      expect(await world.sessions.renewOf('u1', world.signIn)).toMatchObject({ renewed: [sessionIdOf(instanceJar)] });
+      expect((await world.heldPerson(instanceJar))!.tokens.refresh).not.toBe(person.tokens.refresh);
+      expect(await toldAgain('d1', revokedAt)).toEqual({ ok: true });
+      expect(await world.heldPerson(instanceJar)).toBeUndefined();
+    });
+  });
+
   it('says root has not registered it yet, and tries again until it has', async () => {
     world.instance.up = true;
     world.root.up = false;
@@ -257,6 +321,95 @@ describe('an instance keeping its session with root', () => {
     const person = (await world.heldPerson(instanceJar))!;
     await world.rootDb.instances.oidcForgetAccount('u1');
     world.offset = 10 * 60 * 60 * 1000;
+    expect(await world.signIn.renew(person)).toBe('ended');
+  });
+});
+
+describe('the emails this Koala knows someone by', () => {
+  const renamedAtRoot = async (email: string): Promise<void> => {
+    await world.rootDb.accounts.saveUser({ ...(await world.rootDb.accounts.getUserById('u1'))!, email });
+  };
+
+  it('are every one they signed in with since they first did, kept as such', async () => {
+    await world.signIn.register();
+    const { rootJar } = await world.signInAs('u1');
+    expect(await world.instanceDb.accounts.getUserById('u1')).toMatchObject({ email: 'u1@example.com', everyEmailKept: true });
+    for (const email of ['new@example.com', 'u1@example.com', 'newer@example.com']) {
+      await renamedAtRoot(email);
+      await world.signInAs('u1', undefined, rootJar);
+    }
+    expect(await world.instanceDb.accounts.getUserById('u1')).toMatchObject({ email: 'newer@example.com', formerEmails: ['u1@example.com', 'new@example.com'], everyEmailKept: true });
+  });
+
+  it('are not said to be every one for someone this Koala knew before it kept them', async () => {
+    await world.signIn.register();
+    await world.instanceDb.accounts.saveUser({ id: 'u1', email: 'u1@example.com', emailVerified: true, twoFactorEnabled: false, createdAt: 'x' });
+    const { instanceJar } = await world.signInAs('u1');
+    expect(await world.instanceDb.accounts.getUserById('u1')).not.toHaveProperty('everyEmailKept');
+    expect((await world.heldPerson(instanceJar))!.claimsAt).toBeGreaterThan(Date.now() - 60_000);
+  });
+});
+
+describe('a sign-in that is used', () => {
+  const DAY = 24 * 60 * 60 * 1000;
+
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'] }); });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const signedIn = async (): Promise<BrowserPerson> => {
+    await world.signIn.register();
+    const { instanceJar } = await world.signInAs('u1');
+    return (await world.heldPerson(instanceJar))!;
+  };
+  const daysPass = (days: number): void => { vi.setSystemTime(Date.now() + days * DAY); };
+  const renewed = async (person: BrowserPerson): Promise<BrowserPerson> => {
+    const fresh = await world.signIn.renew(person);
+    if (typeof fresh === 'string') throw new Error(`the sign-in was ${fresh}`);
+    return fresh;
+  };
+
+  it('lasts as long as it is used within every 14 days, however long ago it began, and ends after 14 days without use', async () => {
+    let person = await signedIn();
+    for (const _month of [1, 2, 3]) {
+      daysPass(10);
+      person = await renewed(person);
+    }
+    daysPass(15);
+    expect(await world.signIn.renew(person)).toBe('ended');
+  });
+
+  it('lasts for a run too, whose token still names the run after a month of work', async () => {
+    await signedIn();
+    let run = await world.signIn.runToken('run-1', 'u1');
+    for (const _time of [1, 2, 3]) {
+      daysPass(10);
+      run = await world.signIn.renewRunToken(run.refreshToken);
+    }
+    expect(await world.signIn.checkRunToken(run.accessToken)).toMatchObject({ personId: 'u1', runId: 'run-1' });
+  });
+
+  it('signed in again at root after 10 days, lasts 14 days from then', async () => {
+    await world.signIn.register();
+    const { rootJar } = await world.signInAs('u1');
+    daysPass(10);
+    const { instanceJar } = await world.signInAs('u1', undefined, rootJar);
+    const person = (await world.heldPerson(instanceJar))!;
+    daysPass(10);
+    expect(await world.signIn.renew(person)).toMatchObject({ sub: 'u1' });
+  });
+
+  it('does not come back when it is revoked just as its use would lengthen it', async () => {
+    const person = await signedIn();
+    daysPass(1);
+    const store = world.rootDb.instances;
+    const extend = store.oidcExtend.bind(store);
+    store.oidcExtend = async (...asked) => {
+      await store.oidcForgetAccount('u1');
+      return extend(...asked);
+    };
+    await world.signIn.renew(person);
+    expect(await store.oidcGrantsOf('u1')).toEqual([]);
+    store.oidcExtend = extend;
     expect(await world.signIn.renew(person)).toBe('ended');
   });
 });

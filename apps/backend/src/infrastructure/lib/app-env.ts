@@ -2,7 +2,6 @@ import { randomBytes } from 'node:crypto';
 import type { AppSettings, DeploymentMetadata } from '../../platform/index.js';
 import { appSettingsOf } from './deploy-request.js';
 import type { SignInBundle } from './sign-in-spec.js';
-import type { ImmichMlDevice } from 'cdktf-infra/immich-images';
 
 export const FOLDED_SETTINGS = ['vllmHfToken', 'tabbyHfToken', 'tabbyImageTag', 'radianceHfToken'] as const satisfies readonly (keyof AppSettings)[];
 
@@ -31,7 +30,6 @@ export interface AppEnvArgs extends EnvSettings {
   modelPreDownloaded?: boolean | undefined;
   modelImage?: string | undefined;
   gpuResource?: string | undefined;
-  immichMlDevice?: ImmichMlDevice | undefined;
   hfToken?: string | undefined;
   tabbyModelSizeBytes?: number | undefined;
   openaiApiBaseUrl?: string | undefined;
@@ -72,6 +70,14 @@ export function resolveOdooDefaults(dep: DeploymentMetadata): DeploymentMetadata
   return Object.assign({}, dep, {
     odooDbPassword: dep.odooDbPassword || randomBytes(24).toString('hex'),
     odooAdminPassword: dep.odooAdminPassword || randomBytes(24).toString('hex'),
+  });
+}
+
+export function resolveWordPressDefaults(dep: DeploymentMetadata): DeploymentMetadata {
+  if (dep.appType !== 'wordpress' || dep.strategy !== 'native') return dep;
+  return Object.assign({}, dep, {
+    wordpressDbPassword: dep.wordpressDbPassword || randomBytes(24).toString('hex'),
+    wordpressDbRootPassword: dep.wordpressDbRootPassword || randomBytes(24).toString('hex'),
   });
 }
 
@@ -168,8 +174,8 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     RADIANCE_FILE: a.radianceFile || '',
     ...(a.radianceGpuCount !== undefined ? { RADIANCE_GPU_COUNT: String(a.radianceGpuCount) } : {}),
     RADIANCE_GPU_RESOURCE: a.gpuResource ?? '',
-    IMMICH_ML_DEVICE: a.immichMlDevice ?? '',
-    IMMICH_ML_GPU_RESOURCE: a.gpuResource ?? '',
+    IMMICH_GPU: a.immichGpu ?? '',
+    IMMICH_GPU_RESOURCE: a.gpuResource ?? '',
     RADIANCE_CACHE_PVC: a.radianceCachePvc || '',
     RADIANCE_MAX_MODEL_LEN: a.radianceMaxModelLen !== undefined ? String(a.radianceMaxModelLen) : '',
     RADIANCE_KV_CACHE_DTYPE: a.radianceKvCacheDtype || '',
@@ -185,6 +191,8 @@ export function buildAppEnv(a: AppEnvArgs): Record<string, string> {
     NEXTCLOUD_DB_ROOT_PASSWORD: a.nextcloudDbRootPassword || '',
     ODOO_DB_PASSWORD: a.odooDbPassword || '',
     ODOO_ADMIN_PASSWORD: a.odooAdminPassword || '',
+    WORDPRESS_DB_PASSWORD: a.wordpressDbPassword || '',
+    WORDPRESS_DB_ROOT_PASSWORD: a.wordpressDbRootPassword || '',
     HERMES_DASHBOARD_PASSWORD: a.hermesDashboardPassword || '',
     VERDACCIO_UPSTREAM: a.verdaccioUpstream || '',
     VERDACCIO_STORAGE: a.verdaccioStorage || '',

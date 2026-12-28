@@ -17,11 +17,8 @@ export interface SpecEnv {
 
 export interface SpecVolume {
   path: string;
-  /** Required for a persistent volume (PVC size); for an ephemeral one, only meaningful together with `medium: 'Memory'` (sizeLimit). */
   size?: string;
-  /** Default 'persistent' (a PVC). 'ephemeral' renders as an emptyDir instead — nothing survives a pod restart. */
   type?: 'persistent' | 'ephemeral';
-  /** 'Memory' backs the emptyDir with RAM (e.g. a real /dev/shm) rather than node disk. */
   medium?: 'Memory';
 }
 
@@ -33,17 +30,14 @@ export interface SpecProbe {
 }
 
 export interface SpecConfigFile {
-  /** Becomes the ConfigMap data key, and the filename once mounted. */
   name: string;
   content: string;
-  /** Directory the ConfigMap is mounted at, read-only. All of a spec's configFiles share one mount. */
   mountPath: string;
 }
 
 export interface AppSpec {
   id: string;
   image: string;
-  /** Overrides the image's entrypoint — needed only when a config file has to be copied/substituted before the real process starts. */
   command?: string[];
   args?: string[];
   ports: SpecPort[];
@@ -86,6 +80,9 @@ const volumeName = (index: number) => (index === 0 ? 'data' : `data-${index}`);
 
 const isEphemeral = (v: SpecVolume) => (v.type ?? 'persistent') === 'ephemeral';
 const configMapName = (id: string) => `${id}-config`;
+
+export const specClaimsOf = (spec: Pick<AppSpec, 'id' | 'volumes'>): { key: string; claim: string; size?: string | undefined }[] =>
+  (spec.volumes ?? []).flatMap((v, i) => (isEphemeral(v) ? [] : [{ key: v.path, claim: pvcName(spec.id, i), size: v.size }]));
 
 export function renderApp(spec: AppSpec, ctx: RenderContext): RenderedApp {
   const label = `${spec.id}-${ctx.id}`;
@@ -157,22 +154,18 @@ export function renderApp(spec: AppSpec, ctx: RenderContext): RenderedApp {
           },
         }
       : {}),
-    pvcs: volumes
-      .map((v, i) => ({ v, i }))
-      .filter(({ v }) => !isEphemeral(v))
-      .map(({ v, i }) => ({
-        metadata: { name: pvcName(spec.id, i), namespace: ctx.namespace },
-        spec: {
-          accessModes: ['ReadWriteOnce'],
-          resources: { requests: { storage: ctx.storage?.[v.path] ?? v.size } },
-        },
-        waitUntilBound: false,
-      })),
+    pvcs: specClaimsOf(spec).map(({ key, claim, size }) => ({
+      metadata: { name: claim, namespace: ctx.namespace },
+      spec: {
+        accessModes: ['ReadWriteOnce'],
+        resources: { requests: { storage: ctx.storage?.[key] ?? size } },
+      },
+      waitUntilBound: false,
+    })),
     deployment: {
       metadata: { name: spec.id, namespace: ctx.namespace, labels: { app: label } },
       spec: {
         replicas: '1',
-        // ReadWriteOnce PVC: a rolling update would deadlock on a volume the old pod still holds.
         ...(volumes.some((v) => !isEphemeral(v)) ? { strategy: { type: 'Recreate' } } : {}),
         selector: { matchLabels: { app: label } },
         template: { metadata: { labels: { app: label } }, spec: podSpec },
@@ -221,7 +214,7 @@ export const PLEX_SPEC: AppSpec = {
 
 export const NAVIDROME_SPEC: AppSpec = {
   id: 'navidrome',
-  image: 'deluan/navidrome:latest',
+  image: 'navidrome/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f',
   env: [
     { name: 'ND_DATAFOLDER', value: '/data' },
     { name: 'ND_MUSICFOLDER', value: '/music' },
@@ -296,7 +289,6 @@ const SEARXNG_SETTINGS_YAML = [
 export const SEARXNG_SPEC: AppSpec = {
   id: 'searxng',
   image: 'searxng/searxng:latest@sha256:0b9f3ddd85efc8df189e6543d65702abfa8f3ed1c32229a53f7707cd12b554ef',
-  // A ConfigMap mount is read-only and the secret has to be substituted in — see configFiles below.
   command: ['/bin/sh', '-c'],
   args: [
     'cp /config-src/settings.yml /etc/searxng/settings.yml'
@@ -353,7 +345,6 @@ const VERDACCIO_CONFIG_YAML = [
 export const VERDACCIO_SPEC: AppSpec = {
   id: 'verdaccio',
   image: 'verdaccio/verdaccio:6',
-  // A ConfigMap mount is read-only and Verdaccio rewrites its config on start — copy to a writable path first.
   command: ['/bin/sh', '-c'],
   args: [
     'mkdir -p /verdaccio/conf'
@@ -364,11 +355,8 @@ export const VERDACCIO_SPEC: AppSpec = {
   ports: [{ name: 'http', port: 4873 }],
   volumes: [
     { path: '/verdaccio/storage', size: '20Gi' },
-    // /verdaccio itself isn't writable in the image; this is where the conf copy above lands.
     { path: '/verdaccio/conf', type: 'ephemeral' },
   ],
-  // The image runs as uid 10001 and writes to its storage directory — fsGroup is what makes the
-  // mounted volume writable by that user.
   securityContext: { runAsUser: '10001', runAsGroup: '65533', fsGroup: '65533' },
   liveness: { path: '/-/ping', port: 4873, initialDelaySeconds: 20, periodSeconds: 20 },
   readiness: { path: '/-/ping', port: 4873, initialDelaySeconds: 10, periodSeconds: 10 },
@@ -380,20 +368,16 @@ export const CRAWL4AI_SPEC: AppSpec = {
   id: 'crawl4ai',
   image: 'unclecode/crawl4ai:latest@sha256:0b05666882bfb67f45d559a5b827839c54127b74aedd723f8ab338a3571b5fc9',
   env: [
-    // With no credential the image binds 127.0.0.1 and refuses to expose itself at all.
     { name: 'CRAWL4AI_API_TOKEN', fromSecret: 'api_token', generate: 'password' },
     { name: 'CRAWL4AI_PORT', value: '11235' },
   ],
   ports: [{ name: 'http', port: 11235 }],
-  // Memory-backed: Chromium renders an empty page (not an error) if /dev/shm is too small.
   volumes: [{ path: '/dev/shm', type: 'ephemeral', medium: 'Memory', size: '1Gi' }],
-  // Every other route sits behind the auth gate and would 401 forever; /health is left public.
   liveness: { path: '/health', port: 11235 },
   resources: { limits: { memory: '4Gi', cpu: '2000m' }, requests: { memory: '512Mi', cpu: '200m' } },
   ingressPort: 11235,
 };
 
-/** New — not a migration of an existing construct. Needed as a companion-service target (see the plan's Stage 3). */
 export const MARIADB_SPEC: AppSpec = {
   id: 'mariadb',
   image: 'mariadb:11',
@@ -403,7 +387,6 @@ export const MARIADB_SPEC: AppSpec = {
   resources: { limits: { memory: '1Gi', cpu: '500m' }, requests: { memory: '256Mi', cpu: '100m' } },
 };
 
-/** New — not a migration of an existing construct. Needed as a companion-service target (see the plan's Stage 3). */
 export const POSTGRES_SPEC: AppSpec = {
   id: 'postgres',
   image: 'postgres:16',
@@ -419,7 +402,6 @@ export interface AppCatalogueMeta {
   provides: string[];
 }
 
-/** Display metadata, keyed by AppSpec id — kept separate from AppSpec itself since it describes the catalogue entry, not the deploy. */
 export const APP_CATALOGUE_META: Record<string, AppCatalogueMeta> = {
   jellyfin: { label: 'Jellyfin Media Server', is: 'a media server for video and music', provides: ['media'] },
   plex: { label: 'Plex Media Server', is: 'a media server for video and music', provides: ['media'] },
@@ -447,7 +429,6 @@ export const APP_CATALOGUE_META: Record<string, AppCatalogueMeta> = {
   traefik: { label: 'Traefik Ingress', is: 'an ingress controller and reverse proxy', provides: ['ingress', 'routing'] },
 };
 
-/** Apps deployed via a hand-written CDKTF construct (packages/cdktf-infra/main.ts), not the generic renderApp()/AppSpec path — `gitapp` is excluded since it's created via the project→build flow, not a generic "pick an app" option. */
 export const CONSTRUCT_BACKED_TYPES = [
   'odoo', 'wordpress', 'nextcloud', 'vllm', 'tabbyapi', 'radiance', 'openwebui', 'hermes', 'palworld',
   'prometheus', 'traefik', 'immich',
@@ -466,14 +447,12 @@ export interface AppUiDefaults {
   hasDatabase?: boolean;
   strategies?: ('helm' | 'native')[];
   gpuOnly?: boolean;
-  /** tabbyapi only — quantization/tool-call format choices for its advanced config panel. */
   toolFormats?: string[];
   pinned?: string;
 }
 
 const BLANK_IMAGE: AppImageDefaults = { webRepo: '', webTag: '', dbRepo: '', dbTag: '' };
 
-/** The web deploy wizard's per-app image defaults/strategy gating for construct-backed apps — the one place this data lives now, read by both the wizard and (indirectly) anything inspecting the catalogue. */
 export const NATIVE_APP_UI_DEFAULTS: Record<string, AppUiDefaults> = {
   odoo: {
     native: BLANK_IMAGE,
@@ -494,10 +473,10 @@ export const NATIVE_APP_UI_DEFAULTS: Record<string, AppUiDefaults> = {
     strategies: ['helm', 'native'],
   },
   nextcloud: {
-    helm: { webRepo: 'bitnamilegacy/nextcloud', webTag: 'latest', dbRepo: 'bitnamilegacy/mariadb', dbTag: 'latest' },
-    native: { webRepo: 'library/nextcloud', webTag: 'stable-apache', dbRepo: 'library/mariadb', dbTag: 'latest' },
+    native: BLANK_IMAGE,
     hasDatabase: true,
-    strategies: ['helm', 'native'],
+    strategies: ['native'],
+    pinned: 'Nextcloud 35.0.3',
   },
   palworld: {
     helm: { webRepo: 'thijsvanloef/palworld-server-docker', webTag: 'latest', dbRepo: '', dbTag: '' },
@@ -556,11 +535,9 @@ export const NATIVE_APP_UI_DEFAULTS: Record<string, AppUiDefaults> = {
 
 export interface StoredAppSpec {
   id: string;
-  /** Absent for a custom spec a user proposed via chat — display code falls back to `id`/a generic description. */
   label?: string;
   is?: string;
   provides?: string[];
-  /** Absent for a construct-backed catalogue entry (see CONSTRUCT_BACKED_TYPES) — it deploys via its own CDKTF construct, never renderApp(). */
   spec?: AppSpec;
   uiDefaults?: AppUiDefaults;
   signIn?: AppSignIn;
@@ -596,15 +573,12 @@ export function specsToSeed(
   });
 }
 
-/**
- * The specs this user can see: the shipped ones, with their own in place of any they replaced.
- *
- * `resolveBindings` builds its lookup as `new Map(specs.map(...))`, so an unfiltered list lets the
- * LAST spec with a given id win — which across tenants means somebody else's. Filtering here keeps
- * that decision in one place rather than at each of the four readers.
- */
 export function visibleAppSpecs(specs: readonly StoredAppSpec[], userId: string): StoredAppSpec[] {
   return withBuiltIns(specs, userId, (s) => s.id);
+}
+
+export function deployedSpecOf(specs: readonly StoredAppSpec[], dep: { appType?: string | undefined; ownerId?: string | undefined }): AppSpec | undefined {
+  return visibleAppSpecs(specs, dep.ownerId ?? '').find((s) => s.id === dep.appType)?.spec;
 }
 
 export interface AppSpecSeedStore {
@@ -683,7 +657,6 @@ export async function seedConstructBackedTypes(store: AppSpecSeedStore): Promise
   return pending.length;
 }
 
-/** Reverse-engineers an app type from a Helm release chart name or pod name prefix, matching against known catalogue ids (longest first, so e.g. "tabbyapi" wins over a hypothetical "tabby"). */
 export function appTypeFromName(name: string, knownIds: readonly string[]): string | undefined {
   const segments = new Set(name.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean));
   const byLength = [...knownIds].sort((a, b) => b.length - a.length);
@@ -704,13 +677,14 @@ export function specSecrets(
   appType: string,
   spec: Pick<AppSpec, 'env'>,
   known: KnownAppSecrets,
+  kept: Record<string, string>,
   generate: (kind: 'password' | 'username') => string,
 ): Record<string, string> {
   const secrets: Record<string, string> = {};
   for (const entry of spec.env ?? []) {
     if (!entry.generate || !entry.fromSecret) continue;
     const field = RECORDED_SECRETS[appType]?.[entry.fromSecret];
-    secrets[entry.fromSecret] = (field ? known[field] : undefined) || generate(entry.generate);
+    secrets[entry.fromSecret] = (field ? known[field] : undefined) || kept[entry.fromSecret] || generate(entry.generate);
   }
   return secrets;
 }

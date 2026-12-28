@@ -220,6 +220,48 @@ describe('an app\'s health', () => {
   });
 });
 
+describe('an app\'s health told to an agent', () => {
+  const episode = (id: string, summary: string, startedAt: string, resolvedAt?: string) =>
+    ({ id, ownerId: 'me', clusterId: koalas.id, key: id, name: 'KubePodCrashLooping', summary, about: { kind: 'app', deploymentId: 'books' }, startedAt, ...(resolvedAt ? { resolvedAt } : {}) }) as const;
+
+  beforeEach(async () => {
+    await db.infrastructure.saveDeploymentInfo(dep({ id: 'books', name: 'Books', namespace: 'books' }));
+    healthyApp(prom, { namespace: 'books', services: ['audiobookshelf'] });
+  });
+
+  it('says of a quiet app how it is, that no alert is set on it, and how much history there is, and nothing else', async () => {
+    const said = (await monitoring.describeApp(ME, 'books')).split('\n');
+    expect(said[0]).toBe('Books is healthy.');
+    expect(said.slice(-2)).toEqual(['No alerts of the person\'s own are set on it.', 'Its cluster keeps 10 days of history.']);
+    expect(said.join('\n')).not.toMatch(/Firing now|Recent alerts|Releases in the last day/);
+  });
+
+  it('says what is firing, the alerts that came and went, the ones the person set and the day\'s releases', async () => {
+    prom.firing = [{ labels: { alertname: 'KubePodCrashLooping', namespace: 'books' }, state: 'firing' }];
+    await db.monitoring.saveAlertEpisode(episode('over', 'Books was down', '2026-10-17T08:00:00Z', '2026-10-17T08:05:00Z'));
+    await db.monitoring.saveAlertEpisode(episode('still', 'Books is slow', '2026-10-17T11:55:00Z'));
+    await monitoring.addRule(ME, 'books', alertSpec('down') as AlertSpec);
+    await db.releases.savePipelineRun({ id: 'run-1', projectId: 'p', deploymentId: 'books', commitSha: 'abcdef1234567', status: 'success', startedAt: '2026-10-17T10:00:00Z', promotedAt: '2026-10-17T11:00:00Z' } as never);
+
+    const said = (await monitoring.describeApp(ME, 'books')).split('\n');
+
+    expect(said).toContain('Firing now: Books has a container that keeps restarting.');
+    expect(said).toContain('Recent alerts: Books was down (2026-10-17T08:00:00Z to 2026-10-17T08:05:00Z).');
+    expect(said).toContain('Alerts set: Books has not answered for 5 minutes [rule-1].');
+    expect(said).toContain('Releases in the last day: deployed abcdef12 at 2026-10-17T11:00:00Z.');
+  });
+
+  it('finds the app by its id before its name, the name however it is typed, and names the person\'s apps when there is none by it', async () => {
+    await db.infrastructure.saveDeploymentInfo(dep({ id: 'films', name: 'books', namespace: 'films' }));
+    await db.infrastructure.saveDeploymentInfo(dep({ id: 'theirs', name: 'Ledger', namespace: 'ledger', ownerId: 'someone' }));
+    healthyApp(prom, { namespace: 'films', services: ['audiobookshelf'] });
+    expect(await monitoring.describeApp(ME, 'films')).toMatch(/^books is healthy\./);
+    expect(await monitoring.describeApp(ME, '  BOOKS ')).toMatch(/^books is /i);
+    await expect(monitoring.describeApp(ME, 'Ledger')).rejects.toMatchObject({ status: 404, message: 'no app called Ledger; yours are: Books, books' });
+    await expect(monitoring.describeApp(asPerson('nobody'), 'books')).rejects.toMatchObject({ status: 404, message: 'no app called books; yours are: none' });
+  });
+});
+
 describe('history', () => {
   it('is set by whoever owns the cluster and applied with Helm at the chart\'s version', async () => {
     const history = await monitoring.setHistory(ME, koalas.id, 30);
@@ -508,6 +550,16 @@ describe('a machine pressed for room, and the pods evicted for it', () => {
     prom.answers.set(prom.scoped(clusterListQuery('pressureDay')), [{ metric: { condition: 'DiskPressure' }, value: 1 }, { metric: { condition: 'PIDPressure' }, value: 0 }]);
     const page = await monitoring.clusterHealth(ME, koalas.id, '1h');
     expect(page.lines).toContain('59 pods were evicted in the last day, in monitoring (45) and infisical (14), because the machine was low on disk.');
+  });
+});
+
+describe('a running app with a part that does not run', () => {
+  it('needs attention, never as down, with why', async () => {
+    const why = 'photo recognition is not running: recognition-a waits for room: 0/1 nodes are available: 1 Insufficient nvidia.com/gpu.';
+    await db.infrastructure.saveDeploymentInfo(dep({ id: 'photos', name: 'Photos', namespace: 'photos', appType: 'immich', healthReason: why }));
+    healthyApp(prom, { namespace: 'photos', services: ['immich'] });
+    const { attention } = await monitoring.overview(ME);
+    expect(attention).toEqual([{ subject: { kind: 'app', id: 'photos', name: 'Photos' }, state: 'warning', reasons: [why] }]);
   });
 });
 

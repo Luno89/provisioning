@@ -7,7 +7,6 @@ import { signInBundleFrom } from "./lib/sign-in.js";
 import { OdooNativeApp } from "./constructs/odoo-native.js";
 import { WordPressApp } from "./constructs/wordpress.js";
 import { WordPressNativeApp } from "./constructs/wordpress-native.js";
-import { NextcloudApp } from "./constructs/nextcloud.js";
 import { NextcloudNativeApp } from "./constructs/nextcloud-native.js";
 import { PrometheusApp } from "./constructs/prometheus.js";
 import { TemporalApp } from "./constructs/temporal.js";
@@ -21,10 +20,9 @@ import { GitappApp } from "./constructs/gitapp.js";
 import { PalworldApp } from "./constructs/palworld.js";
 import { JellyfinNativeApp } from "./constructs/jellyfin-native.js";
 import { PlexNativeApp } from "./constructs/plex-native.js";
-import { NavidromeNativeApp } from "./constructs/navidrome-native.js";
 import { KavitaNativeApp } from "./constructs/kavita-native.js";
 import { ImmichNativeApp } from "./constructs/immich-native.js";
-import { IMMICH_ML_DEVICES, type ImmichMlDevice } from "./lib/immich-images.js";
+import { IMMICH_GPUS, type ImmichGpu } from "./lib/immich-images.js";
 import { PapraNativeApp } from "./constructs/papra-native.js";
 import { HomeassistantNativeApp } from "./constructs/homeassistant-native.js";
 import { SearxngNativeApp } from "./constructs/searxng-native.js";
@@ -58,10 +56,10 @@ function gpuVendorFrom(name: string): 'nvidia' | 'amd' | undefined {
   return vendor;
 }
 
-function immichMlDeviceFrom(name: string): ImmichMlDevice {
-  const device = process.env[name];
-  const known = IMMICH_ML_DEVICES.find((one) => one === device);
-  if (!known) throw new Error(`${name} must be ${IMMICH_ML_DEVICES.slice(0, -1).join(", ")} or ${IMMICH_ML_DEVICES[IMMICH_ML_DEVICES.length - 1]}; it is ${JSON.stringify(device)}`);
+function immichGpuFrom(name: string): ImmichGpu {
+  const picked = process.env[name];
+  const known = IMMICH_GPUS.find((one) => one === picked);
+  if (!known) throw new Error(`${name} must be ${IMMICH_GPUS.slice(0, -1).join(", ")} or ${IMMICH_GPUS[IMMICH_GPUS.length - 1]}; it is ${JSON.stringify(picked)}`);
   return known;
 }
 
@@ -96,12 +94,8 @@ export class AppStack extends TerraformStack {
     const storageData = process.env.STORAGE_DATA;
     const storageCache = process.env.STORAGE_CACHE;
     const storageMedia = process.env.STORAGE_MEDIA;
-    const storageMusic = process.env.STORAGE_MUSIC;
     const storageManga = process.env.STORAGE_MANGA;
 
-    // Schema-driven settings for app types with too many options for individual env vars (game
-    // servers: ~120 each). Built by lib/app-settings-schema.ts on the backend and passed as one
-    // JSON blob, so adding a setting needs no change here at all.
     const appSettings = process.env.APP_SETTINGS_JSON ? settingsFrom("APP_SETTINGS_JSON", jsonFrom("APP_SETTINGS_JSON", process.env.APP_SETTINGS_JSON)) : {};
 
     const vpnEnabled = process.env.VPN_ENABLED === 'true';
@@ -111,14 +105,6 @@ export class AppStack extends TerraformStack {
     const vpnProps: VpnConfig = vpnEnabled ? { vpnEnabled, vpnProtocol: vpnProtocol || 'wireguard', vpnConfig, vpnDedicatedIp } : {};
     const signIn = process.env.APP_SIGN_IN_JSON ? signInBundleFrom(jsonFrom("APP_SIGN_IN_JSON", process.env.APP_SIGN_IN_JSON)) : undefined;
 
-    /**
-     * A spec deploys before any construct is consulted.
-     *
-     * This is the migration: `APP_SPEC_JSON` present means the backend rendered this app from a
-     * stored spec, and the fifteen hand-written constructs stay exactly where they are as the
-     * fallback. Nothing breaks while types move over one at a time, and apps with real logic keep
-     * their constructs permanently.
-     */
     if (process.env.APP_SPEC_JSON) {
       const rendered = renderedAppFrom(jsonFrom("APP_SPEC_JSON", process.env.APP_SPEC_JSON));
       new SpecApp(this, "spec-app", { rendered, ...(signIn ? { signIn } : {}), ...vpnProps });
@@ -129,8 +115,11 @@ export class AppStack extends TerraformStack {
       if (appType === 'wordpress') {
         new WordPressNativeApp(this, "wordpress-native", {
           namespace: deploymentName,
+          dbPassword: generatedSecret("WORDPRESS_DB_PASSWORD"),
+          dbRootPassword: generatedSecret("WORDPRESS_DB_ROOT_PASSWORD"),
           ...webImage,
           ...dbImage,
+          ...(storageWeb ? { webStorage: storageWeb } : {}),
           ...vpnProps,
         });
       } else if (appType === 'nextcloud') {
@@ -138,8 +127,8 @@ export class AppStack extends TerraformStack {
           namespace: deploymentName,
           ...nextcloudPasswords,
           ...(storageWeb ? { webStorage: storageWeb } : {}),
-          ...webImage,
-          ...dbImage,
+          ...(storageDb ? { dbStorage: storageDb } : {}),
+          ...(signIn ? { signIn } : {}),
           ...vpnProps,
         });
       } else if (appType === 'vllm') {
@@ -227,9 +216,6 @@ export class AppStack extends TerraformStack {
           ...(storageData ? { storage: storageData } : {}),
         });
       } else if (appType === 'gitapp') {
-        // Image comes from a CI pipeline run (see RunPipelineActivity/GiteaService), always
-        // resolved before this stack applies — webRepo/webTag are required, not optional
-        // fallbacks like every other app type here.
         if (!webRepo || !webTag) {
           throw new Error('gitapp requires WEB_IMAGE_REPO and WEB_IMAGE_TAG (set from the promoted pipeline run\'s image tag)');
         }
@@ -258,14 +244,6 @@ export class AppStack extends TerraformStack {
           ...(storageMedia ? { mediaStorage: storageMedia } : {}),
           ...vpnProps,
         });
-      } else if (appType === 'navidrome') {
-        new NavidromeNativeApp(this, "navidrome-native", {
-          namespace: deploymentName,
-          ...webImage,
-          ...(storageData ? { dataStorage: storageData } : {}),
-          ...(storageMusic ? { musicStorage: storageMusic } : {}),
-          ...vpnProps,
-        });
       } else if (appType === 'kavita') {
         new KavitaNativeApp(this, "kavita-native", {
           namespace: deploymentName,
@@ -277,9 +255,10 @@ export class AppStack extends TerraformStack {
       } else if (appType === 'immich') {
         new ImmichNativeApp(this, "immich-native", {
           namespace: deploymentName,
-          mlDevice: immichMlDeviceFrom('IMMICH_ML_DEVICE'),
-          mlGpuResource: process.env.IMMICH_ML_GPU_RESOURCE || undefined,
+          gpu: immichGpuFrom('IMMICH_GPU'),
+          gpuResource: process.env.IMMICH_GPU_RESOURCE || undefined,
           ...(storageLibrary ? { libraryStorage: storageLibrary } : {}),
+          ...(storageDb ? { databaseStorage: storageDb } : {}),
           ...vpnProps,
         });
       } else if (appType === 'papra') {
@@ -339,8 +318,6 @@ export class AppStack extends TerraformStack {
     } else {
       if (appType === 'wordpress') {
         new WordPressApp(this, "wordpress-app", webAndDbChart);
-      } else if (appType === 'nextcloud') {
-        new NextcloudApp(this, "nextcloud-app", { ...webAndDbChart, ...nextcloudPasswords });
       } else if (appType === 'prometheus') {
         new PrometheusApp(this, "prometheus-app", {
           namespace: deploymentName,

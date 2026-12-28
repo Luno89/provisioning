@@ -1,28 +1,24 @@
 import { createHash } from 'node:crypto';
-import { decryptValue, looksEncrypted, REVOKED_SAID, type AccessRevoked, type Claim, type Database, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
-import { accountWorkFor, admissionsFor, type AccountWork, type AppApiWork, type AppWithAccounts } from '../lib/app-accounts.js';
+import { decryptValue, encryptValue, looksEncrypted, type AccessRevoked, type Database, type DeploymentMetadata, type SecretKey } from '../../platform/index.js';
+import { CannotBeDone, KeepsItsOwnLogin } from '../lib/app-accounts.js';
 import {
-  backChannelPathOf, builtInSignInOf, renderSignInBundle, validateAppSignIn,
-  type AfterReadyApiStep, type AppApi, type AppSignIn as AppSignInSpec, type SignInBundle, type SignInValues,
+  backChannelPathOf, builtInSignInOf, koalaSetsUp, renderSignInBundle, signInClientOf, validateAppSignIn,
+  type AfterReadyApiStep, type AppApi, type AppSignIn as AppSignInSpec, type SignInBundle, type SignInKoalaSetsUp, type SignInValues,
 } from '../../infrastructure/index.js';
 import { deploymentPublicHosts } from '../lib/edge-auth.js';
 import { OIDC_PATH } from '../lib/oidc.js';
-import type { AccountReach, AppAdmin, AppApiAdapter, AppHttp, AppPerson } from './app-apis.js';
+import { AppAccounts, type AppAccountsDeps, type AppApiAt, type AppHeld, type AppRunners, type PersonAdmitted } from './AppAccounts.js';
+import type { AppSession } from '../lib/app-session-page.js';
+import { makesAccounts, type AppAdapter, type AppAdmin, type AppHttp } from './app-apis.js';
 import type { AppOAuthClients } from './AppOAuthClients.js';
 
 export interface AppSignInDeps {
-  db: Pick<Database, 'infrastructure' | 'accounts'>;
+  db: Pick<Database, 'infrastructure' | 'accounts' | 'instances'>;
   clients: Pick<AppOAuthClients, 'create' | 'updateHosts' | 'revokeForDeployment'>;
   rootUrl: string;
   dataKey: SecretKey;
-  apis: Readonly<Record<string, AppApiAdapter>>;
-}
-
-export type AppApiAt = (dep: DeploymentMetadata, api: AppApi) => Promise<AppHttp>;
-
-export interface AppRunners {
-  exec: AppExec;
-  at: AppApiAt;
+  apis: Readonly<Record<string, AppAdapter>>;
+  told?: AppAccountsDeps['told'];
 }
 
 export interface AfterReadyRunners {
@@ -30,24 +26,9 @@ export interface AfterReadyRunners {
   at: (api: AppApi) => Promise<AppHttp>;
 }
 
-type OidcSpec = Extract<AppSignInSpec, { method: 'oidc' }>;
-
-interface AppHeld extends AppWithAccounts {
-  dep: DeploymentMetadata;
-  spec: OidcSpec;
-}
-
-const ACCOUNT_REACH: Readonly<Record<AppApiWork, { method: 'endSessions' | 'disable' | 'removeForGood'; failed: string; doing: string }>> = {
-  'end-sessions': { method: 'endSessions', failed: 'sessions could not be ended', doing: 'end sessions' },
-  disable: { method: 'disable', failed: 'account could not be disabled', doing: 'disable an account' },
-  'remove-for-good': { method: 'removeForGood', failed: 'account could not be removed', doing: 'remove an account' },
-};
-
 export type ProjectSignInReady =
   | { secret: Record<string, unknown>; checksum: string; commands: readonly (readonly string[])[] }
   | { waiting: string };
-
-export type AppExec = (dep: DeploymentMetadata, container: string, command: readonly string[]) => Promise<void>;
 
 export const NO_ADDRESS_YET = 'sign-in through Koala is set up once the project has an address';
 export const APP_NO_ADDRESS_YET = 'sign-in through Koala is set up once the app has an address';
@@ -63,7 +44,7 @@ export function signInChecksumOf(bundle: SignInBundle): string {
 
 export interface EnsuredAppSignIn {
   bundle: SignInBundle;
-  spec: Extract<AppSignInSpec, { method: 'oidc' }>;
+  spec: SignInKoalaSetsUp;
   hosts: string[];
   clientId: string;
   created: boolean;
@@ -106,7 +87,7 @@ export function deploymentSignInHosts(dep: Pick<
   return ordered;
 }
 
-export async function appSignInSpecOf(db: Pick<Database, 'infrastructure'>, appType: string | undefined): Promise<AppSignInSpec | undefined> {
+export async function appSignInSpecOf(db: { infrastructure: Pick<Database['infrastructure'], 'getAppSpecs'> }, appType: string | undefined): Promise<AppSignInSpec | undefined> {
   if (!appType) return undefined;
   const stored = (await db.infrastructure.getAppSpecs()).find((spec) => spec.id === appType);
   if (stored?.signIn) {
@@ -119,7 +100,18 @@ export async function appSignInSpecOf(db: Pick<Database, 'infrastructure'>, appT
 }
 
 export class AppSignIn {
-  constructor(private readonly deps: AppSignInDeps) {}
+  private readonly accounts: AppAccounts;
+
+  constructor(private readonly deps: AppSignInDeps) {
+    this.accounts = new AppAccounts({
+      db: deps.db,
+      told: deps.told,
+      held: () => this.heldApps(),
+      adapterOf: (api) => this.adapterOf(api),
+      keyOf: (dep, adapter) => this.keyOf(dep, adapter),
+      passwords: { seal: (plain) => encryptValue(plain, deps.dataKey), open: (sealed) => decryptValue(sealed, deps.dataKey) },
+    });
+  }
 
   private specOf(dep: DeploymentMetadata): Promise<AppSignInSpec | undefined> {
     return appSignInSpecOf(this.deps.db, dep.appType);
@@ -133,7 +125,8 @@ export class AppSignIn {
     const dep = (await this.deps.db.infrastructure.getDeployments()).find((entry) => entry.id === deploymentId);
     if (!dep || !dep.appType) return undefined;
     const spec = await this.specOf(dep);
-    if (!spec || spec.method !== 'oidc') return undefined;
+    const client = signInClientOf(spec);
+    if (!koalaSetsUp(spec) || !client) return undefined;
 
     const hosts = deploymentSignInHosts(dep);
     if (hosts.length === 0) return { waiting: APP_NO_ADDRESS_YET };
@@ -152,7 +145,7 @@ export class AppSignIn {
       const registered = await this.deps.clients.create({
         deploymentId: dep.id,
         kind: 'app-sso',
-        name: `${dep.name} sign-in`,
+        name: dep.name,
         appType: dep.appType,
         hosts,
         ...about,
@@ -162,7 +155,7 @@ export class AppSignIn {
       created = true;
       await this.deps.db.infrastructure.saveDeploymentInfo({
         id: dep.id,
-        ssoMode: 'oidc',
+        ssoMode: spec.method,
         ssoClientId: clientId,
         ssoClientSecret: clientSecret,
       });
@@ -170,15 +163,16 @@ export class AppSignIn {
 
     const issuer = `${this.deps.rootUrl.replace(/\/+$/, '')}${OIDC_PATH}`;
     const appUrl = hosts[0]!;
-    const redirectUri = `${appUrl}${spec.oidc.redirectPaths[0]}`;
+    const redirectUri = `${appUrl}${client.redirectPaths[0]}`;
     const values: SignInValues = {
       KOALA_OIDC_ISSUER: issuer,
       KOALA_OIDC_DISCOVERY_URL: `${issuer}/.well-known/openid-configuration`,
       KOALA_OIDC_CLIENT_ID: clientId,
       KOALA_OIDC_CLIENT_SECRET: clientSecret,
-      KOALA_OIDC_SCOPES: spec.oidc.scopes.join(' '),
+      KOALA_OIDC_SCOPES: client.scopes.join(' '),
       KOALA_OIDC_REDIRECT_URI: redirectUri,
       KOALA_APP_URL: appUrl,
+      KOALA_APP_HOSTS: hosts.join(' '),
       KOALA_OWNER_SUB: owner.id,
       KOALA_OWNER_EMAIL: owner.email,
       KOALA_OWNER_NAME: owner.email.split('@')[0] || owner.email,
@@ -219,12 +213,27 @@ export class AppSignIn {
         ...(admin.apiKey ? { appApiKey: admin.apiKey } : {}),
       });
     };
-    await this.adapterOf(step.api).setUp(await run.at(step.api), step.given, this.adminOf(dep), keep);
+    const adapter = this.adapterOf(step.api);
+    const http = await run.at(step.api);
+    if (makesAccounts(adapter)) return this.takeOver(dep.id, () => adapter.takeOver(http, this.adminOf(dep), keep));
+    if (!step.given) throw new CannotBeDone(`${dep.name}'s sign-in is set up with a client of root, and none was handed over`);
+    await adapter.setUp(http, step.given, this.adminOf(dep), keep);
   }
 
-  private adapterOf(api: AppApi): AppApiAdapter {
+  private async takeOver(deploymentId: string, take: () => Promise<void>): Promise<void> {
+    const { infrastructure } = this.deps.db;
+    try {
+      await take();
+      await infrastructure.saveDeploymentInfo({ id: deploymentId, keepsOwnLogin: false });
+    } catch (err) {
+      if (err instanceof KeepsItsOwnLogin) await infrastructure.saveDeploymentInfo({ id: deploymentId, keepsOwnLogin: true, appAdminPassword: '' });
+      throw err;
+    }
+  }
+
+  private adapterOf(api: AppApi): AppAdapter {
     const adapter = this.deps.apis[api.adapter];
-    if (!adapter) throw new Error(`Koala has no way to reach the API "${api.adapter}" that this app's sign-in names`);
+    if (!adapter) throw new CannotBeDone(`Koala has no way to reach the API "${api.adapter}" that this app's sign-in names`);
     return adapter;
   }
 
@@ -235,77 +244,48 @@ export class AppSignIn {
     };
   }
 
-  private apiKeyOf(app: AppHeld): string {
-    const { apiKey } = this.adminOf(app.dep);
-    if (!apiKey) throw new Error(`Koala holds no key to ${app.dep.name}'s API yet; it gets one when sign-in through root is set up in the app`);
+  private keyOf(dep: DeploymentMetadata, adapter: AppAdapter): string {
+    const { apiKey, password } = this.adminOf(dep);
+    if (makesAccounts(adapter)) {
+      if (!password) throw new CannotBeDone(`Koala is not the administrator of ${dep.name} yet; it becomes one when sign-in is set up in the app`);
+      return password;
+    }
+    if (!apiKey) throw new CannotBeDone(`Koala holds no key to ${dep.name}'s API yet; it gets one when sign-in through root is set up in the app`);
     return apiKey;
   }
 
   private async heldApps(): Promise<AppHeld[]> {
     const apps: AppHeld[] = [];
     for (const dep of await this.deps.db.infrastructure.getDeployments()) {
-      if (dep.status === 'destroying') continue;
+      if (dep.status === 'destroying' || dep.keepsOwnLogin) continue;
       const spec = await this.specOf(dep);
-      if (spec?.method === 'oidc') apps.push({ id: dep.id, ownerId: dep.ownerId, gitappProjectId: dep.gitappProjectId, accounts: spec.accounts, dep, spec });
+      if (koalaSetsUp(spec)) apps.push({ id: dep.id, ownerId: dep.ownerId, gitappProjectId: dep.gitappProjectId, accounts: spec.accounts, dep, spec });
     }
     return apps;
   }
 
-  private async personOf(personId: string): Promise<AppPerson> {
-    const user = await this.deps.db.accounts.getUserById(personId);
-    return user ? { sub: user.id, email: user.email } : { sub: personId };
+  revoked(event: AccessRevoked, run: AppRunners, kept?: () => void): Promise<void> {
+    return this.accounts.revoked(event, run, kept);
   }
 
-  private async knownEmails(): Promise<string[]> {
-    return (await this.deps.db.accounts.getUsers()).map((user) => user.email);
+  admitted(person: PersonAdmitted, at: AppApiAt): Promise<void> {
+    return this.accounts.admitted(person, at);
   }
 
-  private reachOf(app: AppHeld, api: AppApi, work: AppApiWork): AccountReach {
-    const reach = this.adapterOf(api)[ACCOUNT_REACH[work].method];
-    if (!reach) throw new Error(`${app.dep.name}'s sign-in says Koala can ${ACCOUNT_REACH[work].doing} through its API, yet Koala has no way to do that there`);
-    return reach;
+  handOver(deploymentId: string, person: PersonAdmitted, run: AppRunners): Promise<AppSession> {
+    return this.accounts.handOver(deploymentId, person, run);
   }
 
-  private async work(app: AppHeld, work: AccountWork, run: AppRunners, person: AppPerson): Promise<void> {
-    if ('command' in work) return run.exec(app.dep, work.container, work.command);
-    if (!app.spec.api) throw new Error(`${app.dep.name}'s sign-in reaches accounts through its API, yet names none`);
-    const reach = this.reachOf(app, app.spec.api, work.api);
-    await reach(await run.at(app.dep, app.spec.api), this.apiKeyOf(app), person, await this.knownEmails());
+  carryOut(deploymentId: string, run: AppRunners): Promise<boolean> {
+    return this.accounts.carryOut(deploymentId, run);
   }
 
-  async revoked(event: AccessRevoked, run: AppRunners): Promise<void> {
-    const apps = await this.heldApps();
-    const person = await this.personOf(event.personId);
-    const failed: string[] = [];
-    for (const work of accountWorkFor(event, apps)) {
-      const app = apps.find((entry) => entry.id === work.deploymentId)!;
-      await this.work(app, work, run, person).catch(async (err: unknown) => {
-        failed.push(`${app.dep.name}: ${(err as Error).message}`);
-        const who = person.email ?? event.personId;
-        const what = 'command' in work ? 'account could not be reached' : ACCOUNT_REACH[work.api].failed;
-        await this.recordApplied(app.id, { status: 'failed', error: `${who}'s ${what} in ${app.dep.name}: ${(err as Error).message}` });
-      });
-    }
-    if (failed.length > 0) throw new Error(`${REVOKED_SAID[event.because]}, yet their accounts could not be reached in every app: ${failed.join('; ')}`);
+  appsLeft(): Promise<string[]> {
+    return this.accounts.appsLeft();
   }
 
-  async admitted(person: { sub: string; claims: readonly Claim[] }, at: AppApiAt): Promise<void> {
-    const apps = await this.heldApps();
-    const admissions = admissionsFor(person, apps, (app) => apps.find((entry) => entry.id === app.id)!.spec.appRoles.admin);
-    if (admissions.length === 0) return;
-    const who = await this.personOf(person.sub);
-    for (const admission of admissions) {
-      const app = apps.find((entry) => entry.id === admission.deploymentId)!;
-      try {
-        const role = app.spec.appRoles.values[admission.as];
-        if (role === undefined || !app.spec.api) throw new Error(`the role "${admission.as}" is not one of ${app.dep.name}'s roles`);
-        const admit = this.adapterOf(app.spec.api).admit;
-        if (!admit) throw new Error(`${app.dep.name}'s sign-in says Koala lets people back in through its API, yet Koala has no way to do that there`);
-        await admit(await at(app.dep, app.spec.api), this.apiKeyOf(app), who, await this.knownEmails(), role);
-      } catch (err) {
-        await this.recordApplied(app.id, { status: 'failed', error: `${who.email ?? person.sub} could not be let back into ${app.dep.name}: ${(err as Error).message}` });
-      }
-    }
+  freeStuck(): Promise<void> {
+    return this.accounts.freeStuck();
   }
 
   private async projectDeployment(ownerId: string, projectId: string): Promise<DeploymentMetadata> {
@@ -341,10 +321,12 @@ export class AppSignIn {
       signInReason: state.status === 'failed' ? state.error : state.status === 'waiting' ? state.why : '',
       signInAppliedAt: new Date().toISOString(),
     });
+    if (state.status === 'applied') await this.accounts.setUpAgain(deploymentId);
   }
 
   async revoke(deploymentId: string): Promise<void> {
     await this.deps.clients.revokeForDeployment(deploymentId);
+    await this.accounts.forget(deploymentId);
     const dep = (await this.deps.db.infrastructure.getDeployments()).find((entry) => entry.id === deploymentId);
     if (dep && (dep.ssoClientId || dep.ssoClientSecret)) {
       await this.deps.db.infrastructure.saveDeploymentInfo({

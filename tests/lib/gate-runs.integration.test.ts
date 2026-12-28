@@ -86,7 +86,6 @@ describe('a test that failed twice since its last audit', () => {
 });
 
 describe('which commit a step\'s pass belongs to', () => {
-
   it('is the last commit that changed code, through any number of ledger-only commits on top, and never across a code change', () => {
     const repo = mkdtempSync(join(tmpdir(), 'gate-passes-'));
     repos.push(repo);
@@ -134,7 +133,6 @@ describe('the lane read of the packages known vulnerabilities', () => {
     for (const dir of toolsDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
   });
 
-  /** A repo whose only dependency pin is its lockfile, with a fake osv-scanner in its own CI_TOOLS that answers by a mode file: findings (a production and a dev-only vulnerability), offline (the OSV API unreachable), or boom (a real scanner failure). */
   function vulnRepo(): { repo: string; serve: (mode: 'findings' | 'offline' | 'boom') => void } {
     const repo = mkdtempSync(join(tmpdir(), 'vuln-check-'));
     repos.push(repo);

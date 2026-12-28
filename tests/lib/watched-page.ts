@@ -4,24 +4,26 @@ import { join } from 'node:path';
 import type { BrowserContext, CDPSession, Locator, Page } from '@playwright/test';
 import type { Found, Waiting } from '@koala/provision';
 import { measurePage, type PageMeasure } from '../coupling/browser-measure.js';
-import { measuring } from '../coupling/live.js';
+import { LIVE, measuring } from '../coupling/live.js';
+import { ROOT } from '../coupling/artifacts.js';
 import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { until, waiting } from './until.js';
 
 export type PageReader = Pick<CDPSession, 'send'>;
 export interface Recent { console: string[]; responses: string[] }
 export interface PageKeeping { folder: string; taken: Promise<void>[] }
-export interface Watched { page: Page; problems: string[]; reader: PageReader; navigations?: number; measured?: PageMeasure; recent?: Recent; pages?: PageKeeping }
+export interface Watched { page: Page; problems: string[]; reader: PageReader; navigations?: number; measured?: PageMeasure; recent?: Recent; pages?: PageKeeping; returning?: boolean; scriptsLost?: string[] }
 
 const EXPECTED = [/^401 GET \/api\/auth\/me$/];
 const RECENT = 40;
+const NETWORK_CHANGED = 'net::ERR_NETWORK_CHANGED';
 
 const remember = (list: string[], line: string): void => {
   list.push(line);
   if (list.length > RECENT) list.shift();
 };
 
-export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = process.env): Promise<Watched> {
+export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = process.env, apps: ReadonlySet<string> = new Set()): Promise<Watched> {
   context.setDefaultTimeout(0);
   context.setDefaultNavigationTimeout(0);
   const page = await context.newPage();
@@ -36,12 +38,23 @@ export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = 
     if (response.status() < 400) return;
     const said = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
     remember(recent.responses, said);
+    if (watching.returning && response.status() === 401) return;
     if (!EXPECTED.some((expected) => expected.test(said))) problems.push(said);
   });
-  page.on('requestfailed', (request) => { remember(recent.responses, `failed ${request.method()} ${new URL(request.url()).pathname}: ${request.failure()!.errorText}`); });
+  const scriptsLost: string[] = [];
+  page.on('requestfailed', (request) => {
+    const { pathname } = new URL(request.url());
+    const why = request.failure()!.errorText;
+    remember(recent.responses, `failed ${request.method()} ${pathname}: ${why}`);
+    if (request.resourceType() === 'script' && why === NETWORK_CHANGED) scriptsLost.push(pathname);
+  });
   const evidence = env[EVIDENCE_VARIABLE];
-  const watching: Watched = { page, problems, reader: await context.newCDPSession(page), navigations: 0, recent, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page) } : {}) };
-  page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) watching.navigations = (watching.navigations ?? 0) + 1; });
+  const watching: Watched = { page, problems, reader: await context.newCDPSession(page), navigations: 0, recent, scriptsLost, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page, LIVE, ROOT, apps) } : {}) };
+  page.on('framenavigated', (frame) => {
+    if (frame !== page.mainFrame()) return;
+    watching.navigations = (watching.navigations ?? 0) + 1;
+    scriptsLost.length = 0;
+  });
   return watching;
 }
 
@@ -51,6 +64,36 @@ export async function watchingEnded(watching: Watched | undefined): Promise<void
 
 export function nothingWentWrong(watching: Watched, during: string): void {
   assert.deepEqual(watching.problems, [], `the page reported problems during ${during}`);
+}
+
+const REFUSED = [/^401 /, /Failed to fetch dynamically imported module/, /Unexpected response code: 401$/];
+
+const refusedScript = (problem: string, problems: readonly string[]): boolean => {
+  const script = /^console: Refused to execute script from '([^']+)' because its MIME type/.exec(problem)?.[1];
+  return script !== undefined && problems.includes(`401 GET ${new URL(script).pathname}`);
+};
+
+export async function sessionOver(watching: Watched, what: string): Promise<void> {
+  await watching.page.goto('about:blank');
+  const others = watching.problems.filter((problem) => !REFUSED.some((refused) => refused.test(problem)) && !refusedScript(problem, watching.problems));
+  assert.deepEqual(others, [], `the page reported more than being refused once ${what} ended`);
+  watching.problems.length = 0;
+}
+
+export async function returning<T>(watching: Watched, come: () => Promise<T>): Promise<T> {
+  watching.returning = true;
+  try {
+    return await come();
+  } finally {
+    watching.returning = false;
+  }
+}
+
+export async function refusedBy(watching: Watched): Promise<string | undefined> {
+  const refusal = watching.page.getByRole('alert').first();
+  if (!(await refusal.isVisible())) return undefined;
+  const lost = (watching.recent?.responses ?? []).filter((line) => line.startsWith('failed '));
+  return `the page says no: ${await refusal.innerText()}${lost.length > 0 ? ` (${lost.join('; ')})` : ''}`;
 }
 
 export type Ended = () => Promise<string | undefined>;
@@ -124,6 +167,16 @@ function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, rea
   return `its page: ${picture}, ${text}, ${state}`;
 }
 
+async function loadedAgainIfBlanked(watching: Watched): Promise<void> {
+  const lost = watching.scriptsLost ?? [];
+  if (lost.length === 0 || watching.page.isClosed()) return;
+  const { readyState, text } = await readPage(watching.reader);
+  if (readyState !== 'complete' || text.trim() !== '') return;
+  console.log(`    the page at ${watching.page.url()} is blank, so loading it again: this computer's network changed while it loaded, and the browser lost ${lost.join(', ')}`);
+  lost.length = 0;
+  await watching.page.reload();
+}
+
 function keptWait<T extends Found>(watching: Watched, what: string, look: (waits: (reason: string) => Waiting) => Promise<T | Waiting>, ended?: Ended): Promise<T> {
   let last: string | undefined;
   let kept = NOT_KEPT;
@@ -132,7 +185,7 @@ function keptWait<T extends Found>(watching: Watched, what: string, look: (waits
     last = reason;
     return waiting(reason);
   };
-  return until(what, () => look(waits), endedFor(watching, ended), () => kept);
+  return until(what, async () => { await loadedAgainIfBlanked(watching); return look(waits); }, endedFor(watching, ended), () => kept);
 }
 
 export const seen = (watching: Watched, what: string, target: Locator, ended?: Ended): Promise<Locator> =>
@@ -151,10 +204,12 @@ export async function pressed(watching: Watched, what: string, target: Locator, 
   const reachable = await keptWait(watching, what, async (waits) => {
     const one = target.first();
     if (!(await one.isVisible())) return waits(`not shown; ${await whereAndWhat(watching)}`);
+    await one.scrollIntoViewIfNeeded();
     const cover = await one.evaluate((element: InPage) => {
       const box = element.getBoundingClientRect();
       const top = (globalThis as unknown as { document: { elementFromPoint(x: number, y: number): InPage | null } }).document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-      if (!top || element === top || element.contains(top)) return null;
+      if (!top) return 'the edge of the window';
+      if (element === top || element.contains(top)) return null;
       const over = top.closest('[role="dialog"]') ?? top;
       const label = over.getAttribute('aria-label');
       return label ? `${over.getAttribute('role') ?? over.tagName.toLowerCase()} "${label}"` : over.outerHTML.slice(0, 160);

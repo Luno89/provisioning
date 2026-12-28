@@ -1,4 +1,4 @@
-import { EDGE_APP_CALLBACK_PATH, EDGE_IDENTITY_HEADERS, EDGE_STRIPPED_HEADERS } from './edge-auth.js';
+import { EDGE_AGAIN_PATH, EDGE_APP_CALLBACK_PATH, EDGE_APP_START_PATH, EDGE_CALLBACK_PATH, EDGE_IDENTITY_HEADERS, EDGE_STRIPPED_HEADERS } from './edge-auth.js';
 
 const LABEL_MAX = 63;
 
@@ -48,12 +48,15 @@ export type EdgeSiteAuth = 'private' | 'public';
 export interface EdgeSiteOptions {
   auth?: EdgeSiteAuth | undefined;
   authBackend?: string | undefined;
+  signsIn?: boolean | undefined;
 }
 
-const proxyBlock = (backendTarget: string, appHostname: string, proto: 'http' | 'https', indent: string): string =>
+const CONNECTION_OPENS_WITHIN = '5s';
+
+const proxyBlock = (backendTarget: string, proto: 'http' | 'https', indent: string): string =>
   `${indent}reverse_proxy ${backendTarget} {
-${indent}\theader_up Host ${appHostname}
 ${indent}\theader_up X-Forwarded-Proto ${proto}
+${indent}\tlb_try_duration ${CONNECTION_OPENS_WITHIN}
 ${indent}\ttransport http {
 ${indent}\t\tread_timeout 0
 ${indent}\t\twrite_timeout 0
@@ -62,43 +65,57 @@ ${indent}}`;
 
 const stripInbound = EDGE_STRIPPED_HEADERS.map((name) => `\trequest_header -${name}`).join('\n');
 
+const koalasOwn = (path: string, answeredBy: string, authBackend: string, proto: 'http' | 'https'): string => `	handle ${path} {
+		rewrite * ${answeredBy}
+		reverse_proxy ${authBackend} {
+			header_up X-Forwarded-Host {host}
+			header_up X-Forwarded-Proto ${proto}
+		}
+	}`;
+
 export function edgeSite(
   hosts: readonly string[],
   backendTarget: string,
-  appHostname: string,
   proto: 'http' | 'https' = 'https',
   options: EdgeSiteOptions = {},
 ): string {
   const auth: EdgeSiteAuth = options.auth ?? 'private';
   const header = `${hosts.map((host) => `http://${host}`).join(', ')} {
 ${stripInbound}`;
+  const authBackend = options.authBackend?.trim();
+  if (!authBackend && (auth === 'private' || options.signsIn)) throw new Error('edgeSite requires authBackend when auth is private or Koala signs people in to the app');
+  const signIn = authBackend ? `${koalasOwn(EDGE_APP_CALLBACK_PATH, EDGE_CALLBACK_PATH, authBackend, proto)}
+${koalasOwn(EDGE_APP_START_PATH, EDGE_AGAIN_PATH, authBackend, proto)}` : '';
   if (auth === 'private') {
-    const authBackend = options.authBackend?.trim();
-    if (!authBackend) throw new Error('edgeSite requires authBackend when auth is private');
     const copyHeaders = EDGE_IDENTITY_HEADERS.join(' ');
     return `${header}
-	handle ${EDGE_APP_CALLBACK_PATH} {
-		rewrite * /api/edge/callback
-		reverse_proxy ${authBackend} {
-			header_up X-Forwarded-Host {host}
-			header_up X-Forwarded-Proto ${proto}
-		}
-	}
+${signIn}
 	handle {
 		route {
 			forward_auth ${authBackend} {
 				uri /api/edge/auth
 				header_up X-Forwarded-Proto ${proto}
+				header_up -Upgrade
+				header_up -Connection
 				copy_headers ${copyHeaders}
 			}
-${proxyBlock(backendTarget, appHostname, proto, '\t\t\t')}
+${proxyBlock(backendTarget, proto, '\t\t\t')}
 		}
 	}
 }
 `;
   }
+  if (options.signsIn) {
+    return `${header}
+${signIn}
+	handle {
+${proxyBlock(backendTarget, proto, '\t\t')}
+	}
+}
+`;
+  }
   return `${header}
-${proxyBlock(backendTarget, appHostname, proto, '\t')}
+${proxyBlock(backendTarget, proto, '\t')}
 }
 `;
 }

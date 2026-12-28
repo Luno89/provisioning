@@ -83,7 +83,6 @@ export class HomeassistantNativeApp extends Construct {
       namespace: ns,
       serviceName: "homeassistant",
       servicePort: 8123,
-      hostname: `${namespaceName}.apps.local`,
     });
   }
 }

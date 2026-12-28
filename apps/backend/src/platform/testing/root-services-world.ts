@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { localCommands } from '@koala/provision';
@@ -22,6 +23,15 @@ export interface RootServicesWorld {
 
 export interface RootServicesOptions {
   headscalePolicy?: string;
+}
+
+function relaysByItself(folder: string): string {
+  const file = join(folder, 'headscale-relay.env');
+  execFileSync('bash', ['-c', '. "$1" && headscale_own_relay "$2" 127.0.0.1', 'relay', join(REPO, 'scripts/headscale-relay.sh'), file]);
+  return readFileSync(file, 'utf8').trimEnd().split('\n').map((line) => {
+    const at = line.indexOf('=');
+    return `      ${line.slice(0, at)}: "${line.slice(at + 1).replace(/^"|"$/g, '')}"\n`;
+  }).join('');
 }
 
 export async function rootServicesWorld(options: RootServicesOptions = {}): Promise<RootServicesWorld> {
@@ -66,7 +76,7 @@ export async function rootServicesWorld(options: RootServicesOptions = {}): Prom
       address: `127.0.0.1:${mongo}`,
     },
     headscale: {
-      files: [join(REPO, 'docker-compose.headscale.yml'), override('headscale', `services:\n  headscale:\n    container_name: koala-headscale-${id}\n    ports: !override ["127.0.0.1:${headscale}:8080"]\n`), labelled('headscale', ['headscale'])],
+      files: [join(REPO, 'docker-compose.headscale.yml'), override('headscale', `services:\n  headscale:\n    container_name: koala-headscale-${id}\n    ports: !override ["127.0.0.1:${headscale}:8080"]\n    environment:\n${relaysByItself(folder)}`), labelled('headscale', ['headscale'])],
       url: `http://127.0.0.1:${headscale}`,
     },
     registry: {

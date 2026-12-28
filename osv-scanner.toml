@@ -125,3 +125,7 @@ reason = "uuid 8.3.2 and 9.0.1: come only through cdktf-cli 0.20.12 (@cdktf/cli-
 [[IgnoredVulns]]
 id = "GHSA-mrhx-c7xc-m3w5"
 reason = "zod 3.25.76: comes only through cdktf-cli 0.20.12 (@cdktf/cli-core, @cdktf/hcl2cdk); fixed only in zod 4.6.6, another major; npm's only fix is cdktf-cli 0.13, a downgrade. Every 4.x copy is 4.6.7"
+
+[[IgnoredVulns]]
+id = "GHSA-hmmp-q352-cg4j"
+reason = "koa 3.2.1: comes only through oidc-provider 9.12.2, root's sign-in, and no fixed koa is published (3.3.1 reads the Host header the same way). Root is reached through its Caddy, and the pinned Caddy 2.10.2 answers a Host holding / \\ ? or # with 400 before anything behind it sees it (tried 2026-12-27)"

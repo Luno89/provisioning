@@ -2918,13 +2918,9 @@
       "kind": "image",
       "name": "library/mariadb",
       "version": "11.4",
-      "where": "the native WordPress and Nextcloud apps' database",
+      "where": "the native WordPress app's database",
       "source": "docker.io/library/mariadb:11.4",
       "uses": [
-        {
-          "file": "packages/cdktf-infra/constructs/nextcloud-native.ts",
-          "pattern": "config.dbTag \\|\\| \"([0-9.]+)\""
-        },
         {
           "file": "packages/cdktf-infra/constructs/wordpress-native.ts",
           "pattern": "config.dbTag \\|\\| \"([0-9.]+)\""
@@ -3032,13 +3028,90 @@
     {
       "kind": "image",
       "name": "library/nextcloud",
-      "version": "30.0",
-      "where": "the native Nextcloud app",
-      "source": "docker.io/library/nextcloud:30.0-apache",
+      "version": "35.0.3",
+      "where": "the base of Koala's Nextcloud image (docker/nextcloud), which the Nextcloud app runs",
+      "source": "docker.io/library/nextcloud:35.0.3-apache@sha256:8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f",
+      "github": "nextcloud/server",
+      "released": "2026-11-12T13:14:08Z",
       "uses": [
         {
-          "file": "packages/cdktf-infra/constructs/nextcloud-native.ts",
-          "pattern": "config.webTag \\|\\| \"([0-9.]+)-apache\""
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "^FROM nextcloud:([0-9.]+)-apache@sha256"
+        },
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "pinned: 'Nextcloud ([0-9.]+)'"
+        }
+      ],
+      "sha256": "8b59ac6b521409e84ae084429f1cc9e4b381aa39d836ac38f7a03e9fb913fd9f",
+      "shaUses": [
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "^FROM nextcloud:[0-9.]+-apache@sha256:([0-9a-f]{64})$"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/luno89/nowrinkles/nextcloud",
+      "version": "35.0.3-fa2867d2750c",
+      "sha256": "f1e7b36376ecf5cfc15b6eaed8b2f84c9cf47e33f31ff9bc4d10cc38a32ce954",
+      "where": "the Nextcloud app",
+      "source": "ghcr.io/luno89/nowrinkles/nextcloud:35.0.3-fa2867d2750c, published by the dependency image workflow from docker/nextcloud (Nextcloud 35.0.3 with user_oidc 8.13.0 in /usr/src/koala)",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/nextcloud-images.ts",
+          "pattern": "NEXTCLOUD_IMAGE = \"ghcr\\.io/luno89/nowrinkles/nextcloud:([\\w.-]+)@sha256"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "docker.io/library/mariadb",
+      "version": "11.4.13",
+      "where": "the Nextcloud app's database",
+      "source": "docker.io/library/mariadb:11.4.13@sha256:a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b",
+      "uses": [
+        {
+          "file": "packages/cdktf-infra/lib/nextcloud-images.ts",
+          "pattern": "NEXTCLOUD_DATABASE_IMAGE = \"docker\\.io/library/mariadb:([0-9.]+)@sha256"
+        }
+      ],
+      "sha256": "a8992b5e5404d11e03c54a31d0c1bdea3fd116d283aa6d1a627551f29045309b",
+      "shaUses": [
+        {
+          "file": "packages/cdktf-infra/lib/nextcloud-images.ts",
+          "pattern": "NEXTCLOUD_DATABASE_IMAGE = \"docker\\.io/library/mariadb:[0-9.]+@sha256:([0-9a-f]{64})\""
+        }
+      ]
+    },
+    {
+      "kind": "data",
+      "name": "user_oidc",
+      "version": "8.13.0",
+      "where": "Koala's Nextcloud image (docker/nextcloud): the Nextcloud app that signs people in through root, its tarball checked by its sha256 when the image is built",
+      "source": "https://github.com/nextcloud-releases/user_oidc/releases/download/v8.13.0/user_oidc-v8.13.0.tar.gz",
+      "github": "nextcloud-releases/user_oidc",
+      "released": "2026-11-05T10:44:57Z",
+      "uses": [
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "/download/v([0-9.]+)/user_oidc-v[0-9.]+\\.tar\\.gz"
+        },
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "<version>([0-9.]+)</version>"
+        }
+      ],
+      "sha256": "6f13fa0477144a6812d8648626c64cee91807d1d0b60ca41424543086b9e2775",
+      "shaUses": [
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "^ADD --checksum=sha256:([0-9a-f]{64}) "
+        },
+        {
+          "file": "docker/nextcloud/Dockerfile",
+          "pattern": "&& echo ([0-9a-f]{64}) > /usr/src/koala/user_oidc\\.sha256$"
         }
       ]
     },
@@ -3144,6 +3217,34 @@
         {
           "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
           "pattern": "image: 'ghcr\\.io/advplyr/audiobookshelf:[0-9.]+@sha256:([0-9a-f]{64})'"
+        }
+      ]
+    },
+    {
+      "kind": "image",
+      "name": "navidrome/navidrome",
+      "version": "0.66.0",
+      "sha256": "3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f",
+      "where": "the Navidrome app a person deploys, where Koala makes each person's account and signs them in; taken before its 14 days were over on the owner's yes of 2026-12-27, for the nine vulnerabilities it fixes",
+      "source": "docker.io/navidrome/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f, the image index Navidrome's maker published for v0.66.0",
+      "uses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "image: 'navidrome/navidrome:([0-9.]+)@sha256:"
+        },
+        {
+          "file": "apps/backend/src/instances/services/navidrome-sign-in.dependency.test.ts",
+          "pattern": "const IMAGE = 'navidrome/navidrome:([0-9.]+)@sha256:"
+        }
+      ],
+      "shaUses": [
+        {
+          "file": "apps/backend/src/infrastructure/lib/app-spec.ts",
+          "pattern": "image: 'navidrome/navidrome:[0-9.]+@sha256:([0-9a-f]{64})'"
+        },
+        {
+          "file": "apps/backend/src/instances/services/navidrome-sign-in.dependency.test.ts",
+          "pattern": "const IMAGE = 'navidrome/navidrome:[0-9.]+@sha256:([0-9a-f]{64})'"
         }
       ]
     },
@@ -3482,14 +3583,6 @@
       ]
     },
     {
-      "name": "deluan/navidrome",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "apps/backend/src/infrastructure/lib/app-spec.ts",
-        "packages/cdktf-infra/constructs/navidrome-native.ts"
-      ]
-    },
-    {
       "name": "ghcr.io/kareadita/kavita",
       "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
       "usedIn": [
@@ -3573,13 +3666,6 @@
     },
     {
       "name": "library/mariadb",
-      "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
-      "usedIn": [
-        "apps/backend/src/infrastructure/lib/app-spec.ts"
-      ]
-    },
-    {
-      "name": "library/nextcloud",
       "how": "an app a person deploys, outside v1 and frozen: its image floats with the tag its maker moves",
       "usedIn": [
         "apps/backend/src/infrastructure/lib/app-spec.ts"

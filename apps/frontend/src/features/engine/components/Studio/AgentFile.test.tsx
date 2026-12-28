@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { act, fireEvent, render, screen } from '@testing-library/react'
 import AgentFile from './AgentFile'
 import type { Agent } from '../../api/agents'
 import { failingReads } from '../../../../test/read-failed'
@@ -17,6 +17,7 @@ const { stub } = vi.hoisted(() => ({
 }))
 vi.mock('./AgentEditor', () => stub('editor'))
 vi.mock('./AgentTryIt', () => stub('try'))
+vi.mock('./ProcedureEditor', () => stub('canvas'))
 vi.mock('../../../memory/components/Memories', () => stub('memories'))
 vi.mock('../../../checks/components/CheckList', () => stub('checks'))
 vi.mock('../../../checks/components/Coverage', () => stub('coverage'))
@@ -86,6 +87,20 @@ describe('a part of an agent, opened like a file', () => {
     render(<AgentFile agent={agent()} file="coverage" />)
     expect(seen.props.coverage).toMatchObject({ scope: { agent: 'research', heldTools: ['read_file'] } })
     expect(seen.props.compare).toMatchObject({ scope: { agent: 'research' } })
+  })
+
+  it('opens the procedure it runs, and closes the choice of another once one is saved', () => {
+    render(<AgentFile agent={agent()} file="procedure" />)
+    expect(seen.props.canvas).toEqual({ procedureId: 'research-loop' })
+    expect(screen.queryByTestId('editor')).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Run a different procedure' }))
+    expect(screen.getByTestId('editor')).toBeInTheDocument()
+    expect(seen.props.editor).toMatchObject({ only: 'procedure', agent: { slug: 'research' }, agents: [{ slug: 'research' }, { slug: 'koala' }] })
+
+    act(() => { (seen.props.editor!.onSaved as () => void)() })
+    expect(screen.queryByTestId('editor')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Run a different procedure' })).toBeInTheDocument()
   })
 
   it('says an agent that recalls nothing sees only its practices', () => {

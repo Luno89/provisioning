@@ -19,6 +19,7 @@ export function ClusterHealth({ clusterId, standalone = false, actions, grafana 
   const n = cluster.numbers
   return (
     <div className="space-y-5 overflow-y-auto p-1" data-testid="cluster-health">
+      <HealthNotRead read={health} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="space-y-1">
           {standalone && <a href={sectionHash('clusters')} className="text-[11px] text-slate-500 hover:text-slate-300">← Clusters</a>}

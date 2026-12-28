@@ -84,6 +84,37 @@ describe('two people can each have an app called shop', () => {
   });
 });
 
+describe('a new app under a name the person already gave another', () => {
+  const llama = { name: 'Qwen3-8B', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1, vllmModel: 'Qwen/Qwen2.5-0.5B-Instruct' };
+  const running = async () => {
+    const made = await deps();
+    const first = await startAppDeploy(made.deps, llama, 'ann');
+    await made.settle(first.deployment.id);
+    return { ...made, first };
+  };
+
+  it('is refused when it names another model, saying which one has the name, and deploys neither', async () => {
+    const { deps: d, db, workflow } = await running();
+    await expect(startAppDeploy(d, { ...llama, vllmModel: 'someone/their-own-model' }, 'ann'))
+      .rejects.toThrow('Qwen3-8B on shared already runs Qwen/Qwen2.5-0.5B-Instruct, and this asks for someone/their-own-model: give the new app another name. Nothing was deployed.');
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+    expect((await db.infrastructure.getDeployments()).map((saved) => saved.vllmModel)).toEqual(['Qwen/Qwen2.5-0.5B-Instruct']);
+  });
+
+  it('is refused when it is another kind of app', async () => {
+    const { deps: d, workflow } = await running();
+    await expect(startAppDeploy(d, { name: 'Qwen3-8B', clusterId: 'c1', appType: 'wordpress' }, 'ann'))
+      .rejects.toThrow('Qwen3-8B on shared is a vllm app, and this asks for wordpress: give the new app another name. Nothing was deployed.');
+    expect(workflow.start).toHaveBeenCalledTimes(1);
+  });
+
+  it('is that app deployed again when it names the same model', async () => {
+    const { deps: d, first, workflow } = await running();
+    expect((await startAppDeploy(d, llama, 'ann')).deployment.id).toBe(first.deployment.id);
+    expect(workflow.start).toHaveBeenCalledTimes(2);
+  });
+});
+
 describe('starting a deploy', () => {
   it('records the app as deploying with its workflow and log, and starts the workflow on the cluster queue as its owner', async () => {
     const { deps: d, db, workflow, started } = await deps();
@@ -229,21 +260,43 @@ describe('starting a deploy', () => {
 });
 
 describe('an Immich deploy', () => {
-  it('keeps on the app where its machine learning runs and why, decided from the machine\'s report, and hands its workflow the image and GPU', async () => {
+  const photos = { name: 'photos', clusterId: 'c1', appType: 'immich', strategy: 'native' as const };
+
+  it('runs on the CPU when no GPU was picked, though the machine has free ones, asking for none, and keeps that on the app', async () => {
     const { deps: d, db, started } = await deps();
-    const { deployment } = await startAppDeploy(d, { name: 'photos', clusterId: 'c1', appType: 'immich', strategy: 'native' }, 'ann');
-    expect(started()[0]?.args).toMatchObject({ immichMlDevice: 'cuda', gpuResource: 'nvidia.com/gpu' });
-    expect((await db.infrastructure.getDeployments()).find((one) => one.id === deployment.id)?.immichMl).toEqual({
-      device: 'cuda', resource: 'nvidia.com/gpu', says: 'Smart search and face recognition run on one of shared\'s NVIDIA GeForce RTX 3090 GPUs, through Immich\'s CUDA image.',
-    });
+    const { deployment } = await startAppDeploy(d, photos, 'ann');
+    expect(started()[0]?.args).toMatchObject({ immichGpu: 'none' });
+    expect(started()[0]?.args).not.toHaveProperty('gpuResource');
+    const kept = (await db.infrastructure.getDeployments()).find((one) => one.id === deployment.id);
+    expect(kept?.immichGpu).toBe('none');
+    expect(kept?.gpuResource).toBeFalsy();
   });
 
-  it('runs on the CPU on a machine without a GPU, asking for none, and keeps why', async () => {
-    const { deps: d, db, started } = await deps({ ...CLUSTER, gpus: [] });
-    const { deployment } = await startAppDeploy(d, { name: 'photos', clusterId: 'c1', appType: 'immich', strategy: 'native' }, 'ann');
-    expect(started()[0]?.args).toMatchObject({ immichMlDevice: 'cpu' });
-    expect(started()[0]?.args).not.toHaveProperty('gpuResource');
-    expect((await db.infrastructure.getDeployments()).find((one) => one.id === deployment.id)?.immichMl?.says).toBe('Smart search and face recognition run on the CPU, through Immich\'s CPU image: shared reports no NVIDIA or AMD GPU.');
+  it('is given the GPU the person picked, under the resource the machine offers it as, and keeps the pick on the app', async () => {
+    const { deps: d, db, started } = await deps();
+    const { deployment } = await startAppDeploy(d, { ...photos, immichGpu: 'nvidia' }, 'ann');
+    expect(started()[0]?.args).toMatchObject({ immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu' });
+    expect((await db.infrastructure.getDeployments()).find((one) => one.id === deployment.id)).toMatchObject({ immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu' });
+  });
+
+  it('is refused with the reason, never put on the CPU instead, when the machine cannot give the GPU picked', async () => {
+    const { deps: d, db, workflow } = await deps({ ...CLUSTER, gpus: [] });
+    await expect(startAppDeploy(d, { ...photos, immichGpu: 'nvidia' }, 'ann')).rejects.toThrow('This app asks for 1 NVIDIA GPU, and shared shows none: no NVIDIA or AMD GPU answers there, so apps there cannot be given one.');
+    expect(workflow.start).not.toHaveBeenCalled();
+    expect(await db.infrastructure.getDeployments()).toEqual([]);
+  });
+
+  it('deployed again keeps its pick, or takes the one the new request makes, giving its GPU back for the CPU', async () => {
+    const { deps: d, db, started, settle } = await deps();
+    const { deployment } = await startAppDeploy(d, { ...photos, immichGpu: 'nvidia' }, 'ann');
+    await settle(deployment.id);
+    await startAppDeploy(d, { ...photos, id: deployment.id }, 'ann');
+    expect(started()[1]?.args).toMatchObject({ immichGpu: 'nvidia', gpuResource: 'nvidia.com/gpu' });
+    await settle(deployment.id);
+    await startAppDeploy(d, { ...photos, id: deployment.id, immichGpu: 'none' }, 'ann');
+    expect(started()[2]?.args).toMatchObject({ immichGpu: 'none' });
+    expect(started()[2]?.args).not.toHaveProperty('gpuResource');
+    expect((await db.infrastructure.getDeployments())[0]?.gpuResource).toBeFalsy();
   });
 });
 

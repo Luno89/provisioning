@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { HardDrive } from 'lucide-react'
 import { getTreeWorkspace, groveKeys, releaseTreeWorkspace, type TreeWorkspaceState } from '../../api/grove.js'
-import { unreadOf } from '../../../../shared/lib/unread.js'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread.js'
 import ReadFailed from '../../../../shared/components/ReadFailed.js'
 
 const DESCRIBED: Record<TreeWorkspaceState, string> = {
@@ -34,7 +34,8 @@ export function TreeSandboxPanel({ treeId }: { treeId: string }) {
 
   return (
     <div className="px-3 py-2 text-[12px] text-slate-400 flex flex-col gap-2" data-testid="tree-sandbox">
-      {unread ? <ReadFailed unread={unread} /> : (
+      {unread && <ReadFailed unread={unread} />}
+      {!nothingRead(unread) && (
         <div className="flex items-start gap-2">
           <HardDrive size={13} className="mt-0.5 shrink-0 text-slate-500" />
           <span>

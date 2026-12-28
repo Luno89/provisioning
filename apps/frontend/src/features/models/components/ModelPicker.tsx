@@ -6,7 +6,7 @@ import { listLlmProviders, credentialKeys, type LlmProviderStatus } from '../../
 import { listClusters, clusterKeys } from '../../infrastructure';
 import { modelOptionLabel } from '../lib/model-label';
 import { MachineChoices, machineRows, useLocalAgentDevices, type LocalAgentDevice } from '../../machines';
-import { unreadOf, type Unread } from '../../../shared/lib/unread';
+import { nothingRead, unreadOf, type Unread } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 import {
   tierModels, modelRowLabel, formatPrice, formatContext, formatIntelligence, sourceOf,
@@ -17,11 +17,8 @@ interface ModelPickerProps {
   models: ModelProvider[];
   selectedId: string | null;
   onSelect: (modelId: string) => void;
-  /** The account default, so what everything already falls back to sorts up. */
   defaultModelId?: string | null | undefined;
-  /** Rendered above everything as the "no explicit choice" row. Omit to require a choice. */
   inheritOption?: { label: string; onSelect: () => void } | undefined;
-  /** Where an unconfigured gateway sends you. Omit to list them without a click target. */
   onConfigure?: ((provider: string) => void) | undefined;
   autoFocus?: boolean;
   machines?: { onManage?: (() => void) | undefined } | undefined;
@@ -36,13 +33,6 @@ const Tier = ({ label, children }: { label: string; children: React.ReactNode })
   </div>
 );
 
-/**
- * The model list: what you control, then what you have set up, then what you could.
- *
- * Registering one gateway key writes a row per model — hundreds — so a flat list buries the one box
- * you actually stood up. Collapsed, a gateway is a single line whatever its size, and inside it the
- * free models are collected ahead of the vendors.
- */
 export function ModelPicker(props: ModelPickerProps) {
   return props.machines ? <PickerWithMachines {...props} /> : <Picker {...props} devices={[]} devicesUnread={undefined} />;
 }
@@ -225,7 +215,6 @@ function Picker({
 
         {local.length > 0 && (
           <Tier label="Local">
-            {/* One local model is not worth a group to expand — show it and what it runs on. */}
             {local.length === 1 && local[0]!.models.length === 1
               ? (() => {
                   const m = local[0]!.models[0]!;
@@ -279,7 +268,7 @@ function Picker({
           </Tier>
         )}
 
-        {offered === 0 && unconfigured.length === 0 && gatewaysRead.data && !unread && !devicesUnread && (
+        {offered === 0 && unconfigured.length === 0 && gatewaysRead.data && !nothingRead(unread) && !nothingRead(devicesUnread) && (
           <p className="text-[11px] text-amber-400/80 px-3 py-4">
             No models yet: run a model on one of your machines, or connect a provider under Studio → Models.
           </p>

@@ -173,7 +173,7 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
 
   describe('choosing how an agent signs in on a machine', () => {
     const signsIn = () => device({ id: 'mine', name: 'desk', agents: [
-      { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }] },
+      { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found', signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }, { id: 'gemini-api-key', name: 'Use Gemini API key' }], noSession: 'Authentication required' },
       { id: 'goose', title: 'Goose', state: 'ready', source: 'found' },
     ] });
 
@@ -296,7 +296,7 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
         value: {
           totalBytes: 1500,
           models: [
-            { cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 1000, complete: true, usedBy: [{ id: 'app-1', name: 'qwen-main', appType: 'vllm', model: 'acme/tiny' }] },
+            { cache: 'vllm-model-cache', folder: 'acme-tiny', sizeBytes: 1000, complete: true, source: { repo: 'acme/tiny' }, usedBy: [{ id: 'app-1', name: 'qwen-main', appType: 'vllm', model: 'acme/tiny' }] },
             { cache: 'vllm-model-cache', folder: 'acme-old', sizeBytes: 500, complete: false, usedBy: [] },
           ],
         },

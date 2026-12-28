@@ -410,7 +410,7 @@ describe('the Infrastructure page', () => {
       const post = vi.spyOn(api, 'post').mockResolvedValue({ data: {} })
       show(refusedDeploy(['run']))
       const said = await ask()
-      expect(said).toHaveTextContent('The deploy was refused: the cluster worker is not set up. Withdraw it, or ask again once Koala is fixed.')
+      expect(said).toHaveTextContent('The deploy was refused: the cluster worker is not set up. Withdraw it, or ask again once that is put right.')
       fireEvent.click(within(said).getByRole('button', { name: 'Ask again' }))
       await waitFor(() => expect(post).toHaveBeenCalledWith('/deployments/shop/ask'))
     })

@@ -1,18 +1,6 @@
 import type { EngineEvent } from '../../api/engine'
 import type { UnifiedFrame } from '../../lib/chat-unified-reducer.js'
 
-/**
- * The chat surface renders from UnifiedFrames (see chat-unified-reducer.ts), and the chat turn
- * now rides an engine run whose events come down TURN_LOG_CHANNEL, in turn log entries, as EngineEvents.
- * This module is the whole contract between the two: every EngineEvent the reducer can care
- * about,
- * mapped to the frame the chat render state already understands, or ended (the stream source is
- * done), or idle (nothing renders — run mechanics the chat bubbles don't display).
- *
- * Notice events are deliberately not mapped to frames: a warn notice is the engine's approval
- * request, and the hook watches them on the raw event so the approval card can carry the run
- * context the frame wire was never designed to hold.
- */
 export type EngineFrameOutcome =
   | { kind: 'frame'; frame: UnifiedFrame }
   | { kind: 'ended'; outcome: string; reason?: string }
@@ -41,7 +29,6 @@ export function engineEventToFrame(event: EngineEvent): EngineFrameOutcome {
     case 'run.finished':
       return { kind: 'ended', outcome: event.outcome, ...(event.reason !== undefined ? { reason: event.reason } : {}) }
     default:
-      // run.started, node.entered/exited/traced, model.requested, notice: the chat bubbles do not draw
       return { kind: 'idle' }
   }
 }

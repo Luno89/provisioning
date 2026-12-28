@@ -26,7 +26,7 @@ interface StyleState {
 function isProgressStatusLine(line: string): boolean {
   const clean = line.replace(/[\u2800-\u28FF]/g, '').trim();
   if (!clean && line.trim().length > 0) {
-    return true; // Line containing only a raw spinner character
+    return true;
   }
   return (
     clean.includes('Stack deploying') ||
@@ -107,25 +107,25 @@ function getFallbackLineStyle(line: string): StyleState | null {
   const trimmed = line.trim();
 
   if (/^-{2,}\s.+\s-{2,}$/.test(trimmed)) {
-    return { fg: '#38bdf8', bold: true }; // Cyan
+    return { fg: '#38bdf8', bold: true };
   }
   if (trimmed.startsWith('+') || line.includes('will be created') || line.includes('Creation complete')) {
-    return { fg: '#4ade80' }; // Emerald green
+    return { fg: '#4ade80' };
   }
   if (trimmed.startsWith('-') || line.includes('will be destroyed') || line.includes('Destruction complete')) {
-    return { fg: '#f87171' }; // Soft red
+    return { fg: '#f87171' };
   }
   if (trimmed.startsWith('~') || line.includes('will be updated in-place')) {
-    return { fg: '#facc15' }; // Amber yellow
+    return { fg: '#facc15' };
   }
   if (trimmed.startsWith('Plan:') || trimmed.startsWith('Changes to Outputs:') || trimmed.startsWith('Outputs:')) {
-    return { fg: '#38bdf8', bold: true }; // Cyan
+    return { fg: '#38bdf8', bold: true };
   }
   if (line.includes('Creating...') || line.includes('Modifying...') || line.includes('Destroying...')) {
-    return { fg: '#fbbf24' }; // Warm yellow
+    return { fg: '#fbbf24' };
   }
   if (line.includes('Error:') || line.includes('FAILED') || line.includes('panic:')) {
-    return { fg: '#ef4444', bold: true }; // Bright Red
+    return { fg: '#ef4444', bold: true };
   }
 
   return null;

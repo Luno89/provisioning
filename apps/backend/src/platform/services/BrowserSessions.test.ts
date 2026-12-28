@@ -69,21 +69,55 @@ describe('a browser\'s session on a Koala', () => {
     expect((await ask('GET', '/me', signedIn.cookie, true)).body).toEqual({ sub: 'ann' });
   });
 
-  it('lets whoever admits people on this Koala finish before it says the person is signed in, with the claims they signed in with', async () => {
+  it('tells whoever admits people on this Koala the claims someone signed in with, and signs them in while that still waits, as on a machine that is off', async () => {
     const { sessions, ask } = world();
     const admitted: Array<{ sub: string; claims: unknown }> = [];
-    let finish = (): void => undefined;
-    sessions.onAdmitted((person) => new Promise<void>((done) => {
-      admitted.push({ sub: person.sub, claims: person.claims });
-      finish = done;
-    }));
-    let answered = false;
-    const signingIn = ask('POST', '/sign-in/ann').then((answer) => { answered = true; return answer; });
-    await expect.poll(() => admitted.length).toBe(1);
-    expect(answered).toBe(false);
-    finish();
-    expect((await signingIn).status).toBe(200);
+    sessions.onAdmitted((admittedPerson) => new Promise<void>(() => { admitted.push({ sub: admittedPerson.sub, claims: admittedPerson.claims }); }));
+    const signedIn = await ask('POST', '/sign-in/ann');
+    expect(signedIn.status).toBe(200);
+    expect((await ask('GET', '/me', signedIn.cookie)).body).toEqual({ sub: 'ann' });
     expect(admitted).toEqual([{ sub: 'ann', claims: [{ role: 'person' }] }]);
+  });
+
+  it('signs someone in and still tells the others when one of those who admit people fails', async () => {
+    const { sessions, ask } = world();
+    const told: string[] = [];
+    sessions.onAdmitted(async () => { throw new Error('the database is gone'); });
+    sessions.onAdmitted(async ({ sub }) => { told.push(sub); });
+    expect((await ask('POST', '/sign-in/ann')).status).toBe(200);
+    expect(told).toEqual(['ann']);
+  });
+
+  describe('renewed through root', () => {
+    const renewedWith = (claims: BrowserPerson['claims']) => ({
+      due: () => true,
+      renew: async (held: BrowserPerson) => ({ ...held, claims, tokens: { ...held.tokens, refresh: `${held.tokens.refresh}-next` } }),
+    });
+
+    it('tells whoever follows it once what the person may do changed, and not when it stayed, never waiting on who admits them', async () => {
+      const { sessions, ask } = world();
+      const renewed: Array<{ sid: string; claims: unknown }> = [];
+      const admitted: unknown[] = [];
+      sessions.onRenewed((sid, { claims }) => { renewed.push({ sid, claims }); });
+      const signedIn = await ask('POST', '/sign-in/ann');
+      const sid = String(signedIn.body.sid);
+      sessions.onAdmitted(({ claims }) => new Promise<void>(() => { admitted.push(claims); }));
+      const same = await sessions.fresh(sid, person('ann'), renewedWith([{ role: 'person' }]));
+      expect([renewed, admitted]).toEqual([[], []]);
+      const onProject: BrowserPerson['claims'] = [{ role: 'person' }, { role: 'collaborator', project: 'p1' }];
+      expect(await sessions.fresh(sid, same as BrowserPerson, renewedWith(onProject))).toMatchObject({ claims: onProject });
+      expect([renewed, admitted]).toEqual([[{ sid, claims: onProject }], [onProject]]);
+    });
+
+    it('tells whoever follows it when root says at once that what the person may do changed', async () => {
+      const { sessions, ask } = world();
+      const renewed: string[] = [];
+      sessions.onRenewed((sid) => { renewed.push(sid); });
+      sessions.onAdmitted(() => new Promise<void>(() => undefined));
+      const sid = String((await ask('POST', '/sign-in/ann')).body.sid);
+      expect(await sessions.renewOf('ann', renewedWith([]))).toEqual({ renewed: [sid], ended: [], kept: [] });
+      expect(renewed).toEqual([sid]);
+    });
   });
 
   it('ends one session at once and says so, leaving the person\'s other sessions alone', async () => {

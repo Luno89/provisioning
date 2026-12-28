@@ -15,6 +15,7 @@ export interface VerifyGpuRuntimeArgs {
   machine?: string | undefined;
   app?: string | undefined;
   device?: MachineOfCluster | undefined;
+  startsWithout?: boolean | undefined;
   logFile?: string | undefined;
 }
 
@@ -39,14 +40,16 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
 
   try {
     if (!(await pluginThere())) {
-      note(`the ${plugin.label} device plugin is not on ${machine} yet: waiting for Koala to set ${machine} up, which readies its GPUs`);
+      note(`the ${plugin.label} device plugin is not on ${machine} yet: ${args.startsWithout ? `Koala sets ${machine} up, which readies its GPUs, while ${app} starts` : `waiting for Koala to set ${machine} up, which readies its GPUs`}`);
       const run = await steps.provisioner.ensure(setupTarget({ name: app, clusterId: args.clusterId, clusterName: machine, machine: args.device }, reach), 'missing');
+      if (args.startsWithout) return;
       const settled = await steps.provisioner.settled(run.id);
       if (settled.state === 'failed') throw new GpusCannotRun(`Koala could not ready the GPUs of ${machine}, which ${app} needs: ${settled.why}`);
       if (!(await pluginThere())) {
         throw new GpusCannotRun(`the ${plugin.label} device plugin is not on ${machine} though Koala has set ${machine} up: ${machine} does not report the ${plugin.label} GPUs this deploy asks for. Check what My Machines shows of ${machine}, then deploy again.`);
       }
     }
+    if (args.startsWithout) return;
     await untilGpusAdvertised({ access: steps.access, reach, machine, note, again: 'deploy again' }, { vendor: args.vendor, resource: args.resource, count: args.count });
   } finally {
     await noted;

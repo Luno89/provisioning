@@ -7,7 +7,7 @@ import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '..
 import { joinProjectRows, type ProjectListTree, type ProjectListProject } from '../shared.js'
 import { ProjectCard } from './ProjectCard.js'
 import { useWorkSource } from '../lib/work-source.js'
-import { unreadOf } from '../../../shared/lib/unread.js'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread.js'
 import ReadFailed from '../../../shared/components/ReadFailed.js'
 
 export function ProjectList({ onOpenTree, onOpenProject, making }: {
@@ -67,9 +67,8 @@ export function ProjectList({ onOpenTree, onOpenProject, making }: {
 
       {machinesUnread && <ReadFailed unread={machinesUnread} />}
 
-      {unread ? (
-        <ReadFailed unread={unread} className="py-8" />
-      ) : isLoading ? (
+      {unread && <ReadFailed unread={unread} className={nothingRead(unread) ? 'py-8' : ''} />}
+      {nothingRead(unread) ? null : isLoading ? (
         <div className="text-slate-400 text-xs flex items-center gap-2 py-8">
           <Loader2 className="animate-spin text-blue-400" size={16} /> Loading projects…
         </div>

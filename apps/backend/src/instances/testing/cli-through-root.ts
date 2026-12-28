@@ -156,8 +156,7 @@ function cliSignsInThroughRoot<S extends Served>(world: SignInWorld<S>): void {
 export function rootServesTheCli<S extends Served>(world: SignInWorld<S>): void {
   const { root, rootDb, rootAuth, provider } = world;
   const people = new People({
-    store: rootDb.accounts, principalFor: rootAuth.principalFor, removed: async () => undefined, narrowed: async () => undefined, changed: () => undefined,
-    appsOn: (instanceId) => provider.appsOn(instanceId), rootUrl: root.url,
+    store: rootDb.accounts, principalFor: rootAuth.principalFor, provider, changed: () => undefined, rootUrl: root.url,
   });
   const identity = new IdentityService({ role: 'root', signing: rootSigning }, rootDb);
   root.app.use('/api', rootAuth.requireAuth);

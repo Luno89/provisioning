@@ -16,20 +16,20 @@ const deletionFor = (db: Database, terminated: string[] = [], released: string[]
   workspaces: { release: async (treeId: string) => { released.push(treeId); } },
 });
 
-
 const AGENTS = ['planner', 'leaf-worker', 'grove-runner', 'research'];
+
+const catalogue = (as: { user?: null } = {}): Promise<Harness> => mountRouter({
+  prefix: '/api/tree-types',
+  ...as,
+  router: (db) => treeTypesRouter({ db, agents: async () => AGENTS, ownNamespaces: async () => new Set(['shop-1a2b3c']) }),
+});
 
 let h: Harness | undefined;
 afterEach(async () => { await h?.close(); h = undefined; vi.restoreAllMocks(); });
 
-
 describe('the tree-type catalogue', () => {
   it('serves the seeded catalogue to every user', async () => {
-    h = await mountRouter({
-      prefix: '/api/tree-types',
-      router: (db) => treeTypesRouter({ db, agents: async () => AGENTS, ownNamespaces: async () => new Set(['shop-1a2b3c']) }),
-    });
-    // Setup seeds; the route no longer does it lazily on read.
+    h = await catalogue();
     await seedTreeTypes(h.db.projects);
     const res = await axios.get<unknown[]>(h.url('/api/tree-types'));
     expect(res.status).toBe(200);
@@ -39,21 +39,14 @@ describe('the tree-type catalogue', () => {
   });
 
   it('refuses an unauthenticated caller', async () => {
-    h = await mountRouter({
-      prefix: '/api/tree-types',
-      user: null,
-      router: (db) => treeTypesRouter({ db, agents: async () => AGENTS, ownNamespaces: async () => new Set(['shop-1a2b3c']) }),
-    });
+    h = await catalogue({ user: null });
     await expect(axios.get(h.url('/api/tree-types'))).rejects.toMatchObject({
       response: { status: 401 },
     });
   });
 
   it('does not list a built-in type twice after the user edits it', async () => {
-    h = await mountRouter({
-      prefix: '/api/tree-types',
-      router: (db) => treeTypesRouter({ db, agents: async () => AGENTS, ownNamespaces: async () => new Set(['shop-1a2b3c']) }),
-    });
+    h = await catalogue();
     await seedTreeTypes(h.db.projects);
     await seedWorkspaceImages(h.db.engine);
     const before = (await axios.get(h.url('/api/tree-types'))).data as { id: string; ownerId?: string }[];
@@ -71,10 +64,7 @@ describe('the tree-type catalogue', () => {
   });
 
   it('saves a network rule to one of the person\'s apps, and refuses one to Koala\'s own services or an internal address', async () => {
-    h = await mountRouter({
-      prefix: '/api/tree-types',
-      router: (db) => treeTypesRouter({ db, agents: async () => AGENTS, ownNamespaces: async () => new Set(['shop-1a2b3c']) }),
-    });
+    h = await catalogue();
     await seedTreeTypes(h.db.projects);
     await seedWorkspaceImages(h.db.engine);
     const harness = h;
@@ -86,10 +76,7 @@ describe('the tree-type catalogue', () => {
   });
 
   it('keeps the agent a type names to grow its trees, and refuses one that is not an agent', async () => {
-    h = await mountRouter({
-      prefix: '/api/tree-types',
-      router: (db) => treeTypesRouter({ db, agents: async () => AGENTS, ownNamespaces: async () => new Set(['shop-1a2b3c']) }),
-    });
+    h = await catalogue();
     await seedTreeTypes(h.db.projects);
     await seedWorkspaceImages(h.db.engine);
     const paper = ((await axios.get(h.url('/api/tree-types'))).data as { id: string }[]).find((t) => t.id === 'research-paper')!;
@@ -103,10 +90,7 @@ describe('the tree-type catalogue', () => {
   });
 
   it('deletes a person\'s copy of a shipped type even while trees use it, since they fall back to the shipped one', async () => {
-    h = await mountRouter({
-      prefix: '/api/tree-types',
-      router: (db) => treeTypesRouter({ db, agents: async () => AGENTS, ownNamespaces: async () => new Set(['shop-1a2b3c']) }),
-    });
+    h = await catalogue();
     await seedTreeTypes(h.db.projects);
     await seedWorkspaceImages(h.db.engine);
     const shipped = ((await axios.get(h.url('/api/tree-types'))).data as { id: string; summary: string }[]).find((t) => t.id === 'api-service')!;
@@ -120,10 +104,7 @@ describe('the tree-type catalogue', () => {
   });
 
   it('refuses to delete a type of a person\'s own that trees still use', async () => {
-    h = await mountRouter({
-      prefix: '/api/tree-types',
-      router: (db) => treeTypesRouter({ db, agents: async () => AGENTS, ownNamespaces: async () => new Set(['shop-1a2b3c']) }),
-    });
+    h = await catalogue();
     await seedTreeTypes(h.db.projects);
     await seedWorkspaceImages(h.db.engine);
     const shipped = ((await axios.get(h.url('/api/tree-types'))).data as { id: string }[]).find((t) => t.id === 'api-service')!;

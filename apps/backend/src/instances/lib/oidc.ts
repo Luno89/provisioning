@@ -244,6 +244,12 @@ export function keptRootSession(sessions: ReadonlyArray<{ id: string; payload: R
   return undefined;
 }
 
+export function extendedPayload(payload: Record<string, unknown> | undefined, seconds: number, nowMs: number): Record<string, unknown> | undefined {
+  const now = Math.floor(nowMs / 1000);
+  if (!payload || (typeof payload.exp === 'number' && payload.exp <= now)) return undefined;
+  return payload.exp === undefined ? payload : { ...payload, exp: now + seconds };
+}
+
 export const instanceClient = (instance: Pick<InstanceRecord, 'id' | 'ownerId' | 'url' | 'signIn'>): ClientRegistration | undefined =>
   instance.signIn && instance.url ? { clientId: instance.id, kind: 'instance', url: instance.url, key: instance.signIn.jwk, owner: instance.ownerId } : undefined;
 

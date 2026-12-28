@@ -15,9 +15,10 @@ import { ContextPlanNote } from './ContextPlanNote';
 import { EMPTY_WIZARD_DATA, type WizardData } from '../../lib/wizard-defaults';
 import { deployPayloadOf } from '../../lib/deploy-payload';
 import { errorMessage } from '../../../../api/client';
-import { unreadOf } from '../../../../shared/lib/unread';
+import { nothingRead, unreadOf, type Unread } from '../../../../shared/lib/unread';
 import ReadFailed from '../../../../shared/components/ReadFailed';
 import { chosenGpus, gpuChoicesOf, type GpuChoices, type GpuVendor } from '../../lib/gpu-choices';
+import { recognitionPicks, recognitionPlace } from '../../lib/photo-recognition';
 import { nextStep, prevStep, isModelApp, unnamedModel } from './steps';
 import type { Cluster } from '../../types/cluster';
 import type { Deployment } from '../../types/deployment';
@@ -37,7 +38,7 @@ export interface AppDeployWizardProps {
 const sizeUnread = (failure: unknown): string =>
   `Koala could not read this model's size from Hugging Face: ${errorMessage(failure)}. How much it downloads and how much GPU memory it needs are not known; check the model ID.`;
 
-const radFilesUnreadSaid = (failure: unknown): string => `Koala could not list this model's .rad files on Hugging Face: ${errorMessage(failure)}`;
+const radFilesUnreadSaid = (unread: Unread): string | undefined => (nothingRead(unread) ? `Koala could not list this model's .rad files on Hugging Face: ${errorMessage(unread.error)}` : undefined);
 
 const gigabytes = (bytes: number): string => `${(bytes / 1e9).toFixed(1)} GB`;
 
@@ -57,11 +58,12 @@ export default function AppDeployWizard({
   const radianceChoices = useMemo<GpuChoices>(() => (targetCluster ? gpuChoicesOf(targetCluster, { runsOn: ['amd'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }, { label: 'TabbyAPI', runsOn: ['nvidia'] }] }) : { vendors: [], problem: 'Pick the machine it runs on first.' }), [targetCluster]);
   const vllmGpus = chosenGpus(vllmChoices, { vendor: wizardData.vllmGpuVendor, count: wizardData.vllmGpuCount });
   const tabbyGpus = chosenGpus(tabbyChoices, { vendor: 'nvidia', count: wizardData.tabbyGpuCount });
+  const recognition = wizardData.appType === 'immich' && targetCluster ? recognitionPicks(targetCluster, wizardData.immichGpu) : undefined;
   const radianceGpus = chosenGpus(radianceChoices, { vendor: 'amd', count: wizardData.radianceGpuCount });
   const vllmParserScope = useMemo(() => ({ appType: 'vllm' as const, ...(vllmGpus.vendor ? { vendor: vllmGpus.vendor } : {}) }), [vllmGpus.vendor]);
-  const {
-    data: radFiles = [], isFetching: loadingRadFiles, isError: radFilesUnread, error: radFilesFailure, refetch: rereadRadFiles,
-  } = useRadFiles(wizardData.radianceModel, (wizardStep === 3 || wizardStep === 4) && wizardData.appType === 'radiance');
+  const radFilesRead = useRadFiles(wizardData.radianceModel, (wizardStep === 3 || wizardStep === 4) && wizardData.appType === 'radiance');
+  const { data: radFiles = [], isFetching: loadingRadFiles } = radFilesRead;
+  const radFilesUnread = unreadOf({ '.rad files': radFilesRead });
   const radianceFile = wizardData.radianceFile || (radFiles.length === 1 ? radFiles[0]!.file : '');
   const radFileChosen = radFiles.find((f) => f.file === radianceFile);
   const chosen: WizardData = { ...wizardData, vllmGpuVendor: vllmGpus.vendor, vllmGpuCount: vllmGpus.count, tabbyGpuCount: tabbyGpus.count, radianceGpuCount: radianceGpus.count, radianceFile };
@@ -89,7 +91,6 @@ export default function AppDeployWizard({
   }, wizardStep === 4 && wizardData.appType === 'vllm' && chosen.vllmGpuCount !== '');
 
   const { data: plan, error: planFailure, refetch: replan } = useDeployPlan(planBodyOf(settledPlanAsk), wizardStep === 4 && settledPlanAsk !== '' && settledPlanAsk === planAsk);
-  const radFilesRead = { what: '.rad files', error: radFilesFailure, retry: () => { void rereadRadFiles() } };
   const replanned = () => { void replan() };
 
   const modelSearch = useModelSearch(wizardData.appType, modelSearchQuery, wizardStep === 3 && isModelApp(wizardData.appType));
@@ -109,14 +110,11 @@ export default function AppDeployWizard({
   const catalogueUnread = unreadOf({ 'app catalogue': catalogueRead });
   const uiDefaultsFor = (appType: string): AppUiDefaults => catalogue.find((c) => c.id === appType)?.uiDefaults ?? EMPTY_UI_DEFAULTS;
   const catalogueOnlyEntries = catalogue.filter((c) => c.deploysFromSpec);
-  // An app that deploys entirely from a stored spec — steps 2-5 would show fields that are
-  // silently ignored if submitted, so those apps skip straight to confirm. A construct-backed app
-  // (Odoo, WordPress, vLLM, ...) is also in the catalogue now, but still needs those steps.
   const isCatalogueApp = catalogue.some((c) => c.id === wizardData.appType && c.deploysFromSpec);
   const currentUiDefaults = uiDefaultsFor(wizardData.appType);
   const currentStrategies = currentUiDefaults.strategies ?? [];
 
-  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread, cachedUnread: tabbyCachedUnread } = useTabbyImageTags(
+  const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread, stale: tabbyTagsStale, cachedUnread: tabbyCachedUnread } = useTabbyImageTags(
     wizardStep === 4 && wizardData.appType === 'tabbyapi',
   );
   const tabbyParsersUnread = unreadOf({ 'tool call formats': tabbyParsers });
@@ -129,8 +127,10 @@ export default function AppDeployWizard({
   const loadingTabbyModelBranches = tabbyBranchesRead.isFetching;
   const tabbyBranchesUnread = unreadOf({ 'quantization branches': tabbyBranchesRead });
 
+  const presetNamesRevision = preset?.tabbyRevision !== undefined && preset.tabbyModel === wizardData.tabbyModel;
+
   useEffect(() => {
-    if (tabbyModelBranches.length > 0 && !wizardData.tabbyRevision) {
+    if (tabbyModelBranches.length > 0 && !wizardData.tabbyRevision && !presetNamesRevision) {
       // eslint-disable-next-line react-hooks/set-state-in-effect -- see the note below
       setWizardData((prev) => ({ ...prev, tabbyRevision: tabbyModelBranches[0]! }));
     }
@@ -219,9 +219,8 @@ export default function AppDeployWizard({
         )}
       </div>
       <input id={id} type="password" value={value} onChange={e => onChange(e.target.value)} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm font-mono" placeholder={hasHfAccount ? "Auto-using saved account token (or enter custom token)" : "e.g. hf_xxxxxxxxxxxxxxxxxxxxxxxxxxxx"} />
-      {credentialsUnread ? (
-        <ReadFailed unread={credentialsUnread} className="mt-1" />
-      ) : (
+      {credentialsUnread && <ReadFailed unread={credentialsUnread} className="mt-1" />}
+      {!nothingRead(credentialsUnread) && (
         <p className="text-[11px] text-slate-500 mt-1">
           {hasHfAccount
             ? "Saved token from Cloud providers will automatically be used if left blank. Enter a value above only to override."
@@ -241,11 +240,10 @@ export default function AppDeployWizard({
         placeholder={placeholder}
       />
       <div className="grid grid-cols-1 gap-2 max-h-64 overflow-y-auto custom-scrollbar pr-1">
+        {!loadingModelSearch && modelSearchUnread && <ReadFailed unread={modelSearchUnread} className="py-3" />}
         {loadingModelSearch ? (
           <div className="flex items-center gap-2 text-slate-500 text-xs py-3"><Loader2 size={14} className="animate-spin" /> Searching Hugging Face...</div>
-        ) : modelSearchUnread ? (
-          <ReadFailed unread={modelSearchUnread} className="py-3" />
-        ) : modelSearchResults.length > 0 ? modelSearchResults.map((m) => (
+        ) : nothingRead(modelSearchUnread) ? null : modelSearchResults.length > 0 ? modelSearchResults.map((m) => (
           <button key={m.id} type="button" onClick={() => onSelect(m.id)} className={`px-4 py-3 rounded-lg text-left text-xs border transition-all ${selectedModel === m.id ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
             <div className="font-bold">{m.id.split('/').pop()}</div>
             <div className="text-[10px] opacity-70">{searchResultLine(m)}</div>
@@ -258,7 +256,6 @@ export default function AppDeployWizard({
   );
 
   return (
-
     <div className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 z-50">
       <div className="bg-slate-800 border border-slate-700 rounded-3xl p-10 w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
         <div className="flex justify-between items-center mb-8">
@@ -396,11 +393,10 @@ export default function AppDeployWizard({
               {wizardData.appType === 'radiance' && wizardData.radianceModel && (
                 <div>
                   <p className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">The .rad file to serve</p>
+                  {!loadingRadFiles && radFilesUnread && <ReadFailed unread={radFilesUnread} said={radFilesUnreadSaid(radFilesUnread)} />}
                   {loadingRadFiles ? (
                     <div className="flex items-center gap-2 text-slate-500 text-xs py-3"><Loader2 size={14} className="animate-spin" /> Listing its .rad files...</div>
-                  ) : radFilesUnread ? (
-                    <ReadFailed unread={radFilesRead} said={radFilesUnreadSaid(radFilesFailure)} />
-                  ) : (
+                  ) : nothingRead(radFilesUnread) ? null : (
                     <div className="grid grid-cols-1 gap-2">
                       {radFiles.map((f) => (
                         <button key={f.file} type="button" onClick={() => setWizardData({...wizardData, radianceFile: f.file})} className={`px-4 py-3 rounded-lg text-left text-xs border font-mono transition-all ${radianceFile === f.file ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
@@ -424,11 +420,10 @@ export default function AppDeployWizard({
               {wizardData.appType === 'tabbyapi' && wizardData.tabbyModel && (
                 <div>
                   <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Bits Per Weight (Quantization)</label>
+                  {!loadingTabbyModelBranches && tabbyBranchesUnread && <ReadFailed unread={tabbyBranchesUnread} className="py-3" />}
                   {loadingTabbyModelBranches ? (
                     <div className="flex items-center gap-2 text-slate-500 text-xs py-3"><Loader2 size={14} className="animate-spin" /> Checking available bpw branches...</div>
-                  ) : tabbyBranchesUnread ? (
-                    <ReadFailed unread={tabbyBranchesUnread} className="py-3" />
-                  ) : tabbyModelBranches.length > 0 ? (
+                  ) : nothingRead(tabbyBranchesUnread) ? null : tabbyModelBranches.length > 0 ? (
                     <div className="grid grid-cols-3 gap-2">
                       {tabbyModelBranches.map((b: string) => (
                         <button key={b} type="button" onClick={() => setWizardData({...wizardData, tabbyRevision: b})} className={`px-3 py-2.5 rounded-lg text-xs font-mono border transition-all ${wizardData.tabbyRevision === b ? 'bg-blue-600 border-blue-400 text-white shadow-lg' : 'bg-slate-900 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
@@ -585,6 +580,7 @@ export default function AppDeployWizard({
                         </select>
                       )}
                       {loadingTabbyImageTags && <p className="text-[11px] text-slate-500 mt-1">Fetching available tags from ghcr.io...</p>}
+                      {tabbyTagsStale && <ReadFailed unread={tabbyTagsStale} className="mt-1" />}
                       {tabbyCachedUnread && <ReadFailed unread={tabbyCachedUnread} className="mt-1" />}
                     </div>
                     <div className="flex items-center gap-3">
@@ -594,7 +590,8 @@ export default function AppDeployWizard({
                     </div>
                     <div>
                       <label htmlFor="wizard-tool-call-format" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Tool Call Format</label>
-                      {tabbyParsersUnread ? <ReadFailed unread={tabbyParsersUnread} /> : (
+                      {tabbyParsersUnread && <ReadFailed unread={tabbyParsersUnread} />}
+                      {!nothingRead(tabbyParsersUnread) && (
                         <select id="wizard-tool-call-format" value={wizardData.tabbyToolFormat} onChange={e => setWizardData({...wizardData, tabbyToolFormat: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
                           <option value="">None — tool calls won't be parsed</option>
                           {(tabbyParsers.data ?? []).map(entry => <option key={entry.parser} value={entry.parser}>{entry.parser}</option>)}
@@ -645,7 +642,7 @@ export default function AppDeployWizard({
               {radFileChosen && (
                 <p className="text-sm text-slate-300 font-mono">{`Serves ${radFileChosen.file} of ${wizardData.radianceModel}, a ${gigabytes(radFileChosen.bytes)} download`}</p>
               )}
-              {radFilesUnread && <ReadFailed unread={radFilesRead} said={radFilesUnreadSaid(radFilesFailure)} />}
+              {radFilesUnread && <ReadFailed unread={radFilesUnread} said={radFilesUnreadSaid(radFilesUnread)} />}
               <div>
                 <label htmlFor="wizard-radiance-gpu-count" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label>
                 <select id="wizard-radiance-gpu-count" value={chosen.radianceGpuCount} onChange={e => setWizardData({...wizardData, radianceGpuCount: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
@@ -696,6 +693,16 @@ export default function AppDeployWizard({
                     enabled={wizardStep === 4}
                   />
                 </>
+              )}
+              {recognition && (
+                <div>
+                  <label htmlFor="wizard-immich-gpu" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Photo recognition runs on</label>
+                  <select id="wizard-immich-gpu" value={wizardData.immichGpu} onChange={e => setWizardData({ ...wizardData, immichGpu: e.target.value })} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-3 text-sm">
+                    {recognition.options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                  {recognition.problem && <p className="text-[11px] text-amber-400/90 mt-2">{recognition.problem}</p>}
+                  <p className="text-[11px] text-slate-500 mt-1">Smart search and face recognition. A GPU is faster, and other apps cannot use that one while Immich has it. You can change this later in its settings.</p>
+                </div>
               )}
               {wizardData.appType === 'openwebui' && renderBackendPicker('wizard-llm-backend-vllm-tabbyapi-deployment', wizardData.openWebuiTargetId, (openWebuiTargetId) => setWizardData({ ...wizardData, openWebuiTargetId }), 'Open WebUI')}
               {wizardData.appType === 'hermes' && renderBackendPicker('wizard-llm-backend-vllm-tabbyapi-deployment-2', wizardData.hermesTargetId, (hermesTargetId) => setWizardData({ ...wizardData, hermesTargetId }), 'Hermes Agent')}
@@ -762,6 +769,9 @@ export default function AppDeployWizard({
                   <>
                     <div className="flex justify-between border-b border-slate-800 pb-3"><span>Strategy</span><span className="font-bold text-blue-400 uppercase tracking-widest text-[10px]">{wizardData.strategy}</span></div>
                     <div className="flex justify-between border-b border-slate-800 pb-3"><span>{wizardData.appType.charAt(0).toUpperCase() + wizardData.appType.slice(1)}</span><span className="font-mono text-xs text-slate-300">{wizardData.appType === 'tabbyapi' ? `${wizardData.tabbyModel}${wizardData.tabbyRevision ? '@' + wizardData.tabbyRevision : ''} (${chosen.tabbyGpuCount} GPU)` : wizardData.appType === 'vllm' ? `${wizardData.vllmModel} (${chosen.vllmGpuCount} GPU)` : wizardData.appType === 'radiance' ? `${wizardData.radianceModel}, ${chosen.radianceFile} (${chosen.radianceGpuCount} GPU)` : currentUiDefaults.pinned ?? `${wizardData.odooRepo}:${wizardData.odooTag}`}</span></div>
+                    {recognition && (
+                      <div className="flex justify-between"><span>Photo recognition runs on</span><span className="font-bold text-slate-300">{recognitionPlace(wizardData, targetCluster)}</span></div>
+                    )}
                     {currentUiDefaults.hasDatabase && (
                       <div className="flex justify-between"><span>Database</span><span className="font-mono text-xs text-slate-300">{wizardData.pgRepo}:{wizardData.pgTag}</span></div>
                     )}
@@ -772,7 +782,7 @@ export default function AppDeployWizard({
           )}
         </div>
         {wizardStep === 4 && modelUnnamed && <p className="mt-6 text-[11px] text-amber-400/90" role="alert">Name the model {modelUnnamed} serves to go on.</p>}
-        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && (!wizardData.clusterId || catalogueUnread !== undefined)) || (wizardStep === 4 && (modelUnnamed !== undefined || contextRefused(plan) || (wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '') || (wizardData.appType === 'radiance' && chosen.radianceGpuCount === '')))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
+        <div className="mt-10 flex gap-4 pt-8 border-t border-slate-700">{wizardStep > 1 && (<button onClick={() => setWizardStep((n) => prevStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-6 py-3 rounded-xl bg-slate-700 hover:bg-slate-600 flex items-center gap-2"><ArrowLeft size={18} /> Back</button>)}<div className="flex-1"></div>{wizardStep < 6 ? (<button disabled={(wizardStep === 1 && (!wizardData.clusterId || catalogueUnread !== undefined)) || (wizardStep === 4 && (modelUnnamed !== undefined || contextRefused(plan) || (wizardData.appType === 'vllm' && (chosen.vllmGpuCount === '' || toolCallingBlocks(vllmToolCalling))) || (wizardData.appType === 'tabbyapi' && chosen.tabbyGpuCount === '') || (wizardData.appType === 'radiance' && chosen.radianceGpuCount === '') || recognition?.gone === true))} onClick={() => setWizardStep((n) => nextStep(n, wizardData.appType, isCatalogueApp, catalogue))} className="px-8 py-3 rounded-xl bg-blue-600 hover:bg-blue-500 shadow-lg flex items-center gap-2 disabled:opacity-50">Next <ArrowRight size={18} /></button>) : (<button onClick={() => onDeploy(deployPayloadOf(chosen) as WizardData)} className="px-10 py-3 rounded-xl bg-green-600 hover:bg-green-500 shadow-lg font-bold">🚀 Initiate Deployment</button>)}</div>
       </div>
     </div>
   );

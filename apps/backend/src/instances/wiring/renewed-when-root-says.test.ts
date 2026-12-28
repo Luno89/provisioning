@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEPENDENCIES, DependencyStates, type PersonThroughRoot, type SessionsRenewed } from '../../platform/index.js';
-import { heldOnProjectThrough, renewedWhenRootSays } from './instances.js';
+import { hearAlso, type Heard } from '../lib/instance-watch.js';
+import { hearPeopleChanged, heldOnProjectThrough, renewedWhenRootSays } from './instances.js';
 import { grantsOver } from '../../engine/testing/run-grants.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 
@@ -27,6 +28,23 @@ const sessionsAsked = (answers: Record<string, Array<SessionsRenewed | Error>> =
 const states = () => new DependencyStates({ process: 'backend', described: ['mongo', 'root'], now: () => new Date('2026-12-20T10:00:00.000Z'), log: () => undefined });
 
 const settledSoon = () => new Promise((done) => { setImmediate(done); });
+
+describe('a Koala hearing from root that the people on it changed', () => {
+  it('tells the owner\'s open pages, so who is on a project shows at once, and renews the people root named', () => {
+    const heard: Record<string, Heard> = {};
+    const emitted: unknown[][] = [];
+    const renewed: unknown[] = [];
+    hearPeopleChanged(
+      { hear: (event, handler) => hearAlso(heard, event, handler) },
+      { to: (room) => ({ emit: (...said) => emitted.push([room, ...said]) }) },
+      'ann',
+      (said) => { renewed.push(said); },
+    );
+    heard['project-people:changed']!({ people: ['bo'] });
+    expect(emitted).toEqual([['user:ann', 'project-people:changed', {}]]);
+    expect(renewed).toEqual([{ people: ['bo'] }]);
+  });
+});
 
 describe('a Koala told by root whose access here changed', () => {
   it('renews the sessions of each person root named, through root, and shows nothing wrong', async () => {

@@ -85,7 +85,7 @@ export interface AcpSession {
 
 export const AGENT_SIGN_IN = [
   'ANTHROPIC_API_KEY', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CONFIG_DIR',
-  'OPENAI_API_KEY', 'CODEX_HOME',
+  'OPENAI_API_KEY', 'CODEX_API_KEY', 'CODEX_HOME',
   'GEMINI_API_KEY', 'GOOGLE_API_KEY', 'GOOGLE_CLOUD_PROJECT', 'GOOGLE_CLOUD_LOCATION', 'GOOGLE_GENAI_USE_VERTEXAI', 'GOOGLE_APPLICATION_CREDENTIALS',
   'GOOSE_PROVIDER', 'GOOSE_MODEL',
 ] as const;
@@ -149,6 +149,17 @@ interface AgentChild {
 }
 
 const SIGN_IN_LINK = /https?:\/\/\S+/;
+const METHOD_NOT_FOUND = -32601;
+
+async function signedInWith(connection: ClientSideConnection): Promise<string | undefined> {
+  try {
+    const { type } = await connection.extMethod('authentication/status', {});
+    return typeof type === 'string' ? type : undefined;
+  } catch (err) {
+    if (err instanceof RequestError && err.code === METHOD_NOT_FOUND) return undefined;
+    throw err;
+  }
+}
 
 async function signIn(connection: ClientSideConnection, launch: AcpLaunch, child: Pick<AgentChild, 'listen'>, linked: (url: string) => void): Promise<void> {
   if (!launch.signIn) return;
@@ -160,7 +171,7 @@ async function signIn(connection: ClientSideConnection, launch: AcpLaunch, child
     linked(url);
   });
   try {
-    await connection.authenticate({ methodId: launch.signIn });
+    if (await signedInWith(connection) !== launch.signIn) await connection.authenticate({ methodId: launch.signIn });
   } catch (err) {
     throw new Error(`${launch.command} could not sign in with ${launch.signIn}: ${err instanceof RequestError ? requestErrorSaid(err) : (err as Error).message}`);
   } finally {

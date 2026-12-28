@@ -1,6 +1,6 @@
-import type { Database, MailMessage, Share } from '../../platform/index.js';
+import type { Database, MailMessage, PeopleChange, Share } from '../../platform/index.js';
 import { principalOf } from '../../platform/lib/permissions.js';
-import { People, type AppOnKoala, type PeopleChange } from '../services/People.js';
+import { People, type AppOnKoala } from '../services/People.js';
 
 export const ROOT_URL = 'https://koala.example.com';
 
@@ -28,10 +28,12 @@ export function peopleAtRoot(db: Pick<Database, 'accounts'>, how: { mail?: 'send
         sent.push({ to, message });
       },
     },
-    removed: async (share, at) => { removed.push({ share, at }); },
-    narrowed: async (share, at) => { narrowed.push({ share, at }); },
+    provider: {
+      removedFrom: async (share, at) => { removed.push({ share, at }); },
+      narrowed: async (share, at) => { narrowed.push({ share, at }); },
+      appsOn: async (instanceId) => [...(how.apps?.[instanceId] ?? [])],
+    },
     changed: (change) => { changes.push(change); },
-    appsOn: async (instanceId) => [...(how.apps?.[instanceId] ?? [])],
     rootUrl: ROOT_URL,
     ...(how.now ? { now: () => how.now! } : {}),
   });

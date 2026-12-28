@@ -220,6 +220,10 @@ export class RootProvider {
     return { projects: [], apps: withOwnAppShares(fromProjects, own) };
   }
 
+  private async used(grantId: string): Promise<void> {
+    await Promise.all(['Grant', 'KoalaRun'].map((model) => this.store.instances.oidcExtend(model, grantId, SESSION_SECONDS)));
+  }
+
   private async liveSignIn(accountId: string, clientId: string): Promise<boolean> {
     const now = Math.floor(this.now() / 1000);
     return (await this.store.instances.oidcGrantsOf(accountId)).some((grant) => grant.clientId === clientId && Number(grant.exp ?? 0) > now && grant.resources === undefined);
@@ -587,7 +591,12 @@ export class RootProvider {
         if (run) return { koala_run: run.runId, ...(run.space ? { koala_space: run.space } : {}), [KOALA_CLAIMS]: run.claims, act: { sub: run.clientId } };
         return this.cliTokenClaims.get(token);
       },
-      rotateRefreshToken: true,
+      rotateRefreshToken: async (ctx) => {
+        const grantId = ctx.oidc.entities.Grant?.jti;
+        if (!grantId) throw new Error('root renews a sign-in only under its grant, and this renewal named none');
+        await this.used(grantId);
+        return true;
+      },
       loadExistingGrant: async (ctx: KoaContextWithOIDC) => {
         const accountId = ctx.oidc.session?.accountId;
         const client = ctx.oidc.client;
@@ -599,7 +608,7 @@ export class RootProvider {
         const existing = confirmed || ctx.oidc.session?.grantIdFor(client.clientId);
         const grant = (existing ? await this.provider.Grant.find(existing) : undefined) ?? new this.provider.Grant({ clientId: client.clientId, accountId });
         grantsSignIn(grant, kind);
-        await grant.save();
+        await this.used(await grant.save());
         return grant;
       },
       ttl: {

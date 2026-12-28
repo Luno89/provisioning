@@ -130,6 +130,14 @@ describe('setting up one piece of a Koala', () => {
     expect(heard).toEqual(['egress started the egress proxy: applying', `egress started waiting for this machine's cluster to answer: ${unanswered}`]);
   });
 
+  it('says what is not on yet and why while a chart cannot be downloaded, and is temporary still', async () => {
+    const { heard, lines } = world();
+    const offline = 'Error: could not download chart: Get "https://grafana.github.io/helm-charts/index.yaml": dial tcp: lookup grafana.github.io: no such host';
+    const failed = Object.assign(stillDown(`Prometheus and Grafana are on; logs are not yet: ${offline}`), { cause: Object.assign(new Error('terraform deploy ended with 1'), { stdout: '', stderr: `${offline}\n` }) });
+    await expect(pieceAttempt(input('monitoring'), { lines, attempt: 1 }, async () => { throw failed; })).rejects.toBe(failed);
+    expect(heard).toEqual([`monitoring started waiting to try again: Prometheus and Grafana are on; logs are not yet: ${offline}`]);
+  });
+
   it('says nothing more when it fails for a reason other than the cluster not answering', async () => {
     const { steps, heard, lines } = world();
     vi.mocked(provisionPlatformService).mockRejectedValue(stillDown('root is not answering'));

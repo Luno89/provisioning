@@ -1,7 +1,7 @@
 import * as client from 'openid-client';
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import {
-  decryptValue, encryptValue, refusedByServer, revocationShaped, type Reopening,
+  decryptValue, encryptValue, refusedByServer, revocationShaped, sessionsRevokedBy, type Reopening,
   type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type Freshened, type PersonThroughRoot, type SecretKey, type SignInStarted,
 } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
@@ -13,7 +13,7 @@ import {
 import { RootClient } from './RootClient.js';
 import { checkMachineAccess, checkMetricsAccess, rootKeySet, type MachineAccess } from '../lib/machine-access.js';
 
-type Store = Pick<Database, 'instances' | 'accounts'>;
+type Store = Pick<Database, 'instances' | 'accounts' | 'platform'>;
 
 export interface RootSignInSettings {
   kind: ClientKind;
@@ -152,6 +152,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
   private personOf(tokens: GrantedTokens, sessionAt: number, kept?: BrowserPerson): BrowserPerson | string {
     const payload = tokens.claims();
     if (!payload) return 'root sent no identity';
+    const begunAt = kept ? kept.begunAt : payload.iat * 1000;
     const claims = payload[KOALA_CLAIMS];
     if (typeof payload.sub !== 'string' || typeof payload.email !== 'string' || !claimsShaped(claims)) return 'root sent an identity this server cannot read';
     const refused = this.settings.kind === 'instance' ? admittedTo(this.settings.owner, payload.sub, claims) : undefined;
@@ -166,6 +167,8 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       email: payload.email,
       claims,
       sessionAt,
+      ...(begunAt === undefined ? {} : { begunAt }),
+      claimsAt: payload.iat * 1000,
       accessExp: this.now() + (tokens.expires_in ?? 0) * 1000,
       ...(rootSid ? { rootSid } : {}),
       tokens: { access: encryptValue(tokens.access_token, this.settings.dataKey), refresh, id },
@@ -252,6 +255,7 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       because: payload.koala_why as AccessRevoked['because'],
       ...(typeof payload.koala_project === 'string' ? { projectId: payload.koala_project } : {}),
       ...(typeof payload.koala_app === 'string' ? { appId: payload.koala_app } : {}),
+      ...(payload.koala_left === true ? { left: true as const } : {}),
     };
     if (revoking && !revocationShaped(event)) return { ok: false, error: 'that is not a logout token' };
     if (!(await this.store.instances.takeLogoutToken(String(payload.jti), new Date(Number(payload.exp) * 1000)))) return { ok: false, error: 'that logout token was already taken' };
@@ -259,10 +263,11 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       await this.deps.sessions.endOf(typeof payload.sid === 'string' ? { rootSid: payload.sid } : { sub: payload.sub });
       return { ok: true };
     }
-    await this.deps.sessions.endOf({ sub: event.personId });
+    await this.deps.sessions.endOf(sessionsRevokedBy(event));
     const failed = await this.revocations.revoked(event);
     if (failed.length) return { ok: false, error: `not everything ${event.personId} held here could be revoked yet: ${failed.join('; ')}` };
-    if (this.settings.kind === 'instance' && event.personId !== this.settings.owner && (payload.koala_left === true || event.because === 'account-removed')) await this.store.accounts.deleteUser(event.personId);
+    const leaves = this.settings.kind === 'instance' && event.personId !== this.settings.owner && (event.left === true || event.because === 'account-removed');
+    if (leaves && (await this.store.platform.browserSessionsOf(event.personId)).length === 0) await this.store.accounts.deleteUser(event.personId);
     return { ok: true };
   }
 

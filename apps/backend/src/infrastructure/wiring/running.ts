@@ -1,5 +1,5 @@
 import {
-  type Database, ownedQuery, getTemporalClient, type MetricsService,
+  type Database, type DeploymentMetadata, ownedQuery, getTemporalClient, type MetricsService,
 } from '../../platform/index.js';
 import { DEFAULT_BENCH_SETTINGS, type Level2Service, type BenchService } from '../../checks/index.js';
 import type { RunningRecords, RunningWorkflow } from '../lib/running.js';
@@ -46,6 +46,19 @@ export function workFailuresFor(deps: WorkFailuresDeps): WorkFailureService {
   });
 
   return workFailures;
+}
+
+export class NotPlacedApps {
+  private keptIn: Pick<WorkFailureService, 'appNotPlaced'> | undefined;
+
+  keepIn(workFailures: Pick<WorkFailureService, 'appNotPlaced'>): void {
+    this.keptIn = workFailures;
+  }
+
+  readonly notPlaced = async (dep: DeploymentMetadata, why: string): Promise<void> => {
+    if (!this.keptIn) throw new Error(`${dep.name} could not be placed again, and Koala has not finished starting, so its owner cannot be told: ${why}`);
+    await this.keptIn.appNotPlaced(dep, why);
+  };
 }
 
 export interface RunningWiringDeps {

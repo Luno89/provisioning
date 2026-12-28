@@ -1,5 +1,5 @@
 import { Construct } from "constructs";
-import { exposeApp } from "../lib/app-ingress.js";
+import { exposeApp } from "../lib/app-web.js";
 import { Namespace } from "../.gen/providers/kubernetes/namespace/index.js";
 import { AppDeployment } from "../lib/app-deployment.js";
 import { type DeploymentSpecTemplateSpecContainer } from "../.gen/providers/kubernetes/deployment/index.js";
@@ -215,7 +215,6 @@ export class VllmApp extends Construct {
       namespace: ns,
       serviceName: `${sanitizedName}-vllm`,
       servicePort: 8000,
-      hostname: `${namespaceName}.apps.local`,
       path: "/health",
     });
 

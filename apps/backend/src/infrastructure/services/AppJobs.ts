@@ -8,9 +8,8 @@ import {
 } from '../../platform/index.js';
 import { executeDeployAppWorkflow } from '../../workflows/AppDeployWorkflow.js';
 import { executeDestroyAppWorkflow } from '../../workflows/DestroyAppWorkflow.js';
-import { executeResizeDiskWorkflow } from '../../workflows/ResizeDiskWorkflow.js';
-import { executeSyncConfigWorkflow } from '../../workflows/SyncConfigWorkflow.js';
-import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, refusedWork, startedRecord, waitingOn, withoutAsk } from '../lib/app-jobs.js';
+import { executeResizeDiskWorkflow, executeSyncConfigWorkflow } from '../../workflows/SyncConfigWorkflow.js';
+import { AppBusy, appJobId, askOf, jobUnderway, neverStarted, refusedWork, startedRecord, waitingOn, whatWasAsked, withoutAsk, type Asked } from '../lib/app-jobs.js';
 import type { HandOver } from '../lib/cluster-places.js';
 import { appJobArgs, withSettingDefaults, type JobPlace } from './app-job-args.js';
 
@@ -68,14 +67,10 @@ export class AppJobs {
 
   constructor(private readonly deps: AppJobsDeps) {}
 
-  async ask(dep: DeploymentMetadata, action: AppJobAction, given: { newStorage?: Record<string, string> | undefined; removeModel?: boolean | undefined; handed?: HandOver | undefined } = {}): Promise<AppJobOutcome> {
+  async ask(dep: DeploymentMetadata, action: AppJobAction, given: Asked & { handed?: HandOver | undefined } = {}): Promise<AppJobOutcome> {
     if (dep.asked?.action === action) {
       const { refused: _refused, waiting: _waiting, ...kept } = dep.asked;
-      const again: AppJobAsk = {
-        ...kept,
-        ...(given.newStorage ? { newStorage: given.newStorage } : {}),
-        ...(given.removeModel ? { removeModel: true } : {}),
-      };
+      const again: AppJobAsk = { ...kept, ...whatWasAsked(given) };
       return this.again({ ...dep, asked: again }, again, given.handed);
     }
     if (dep.asked?.refused) return this.ask(withoutAsk(dep), action, given);
@@ -83,8 +78,8 @@ export class AppJobs {
     if (holding && action !== 'app-destroy') throw new AppBusy(dep.name, holding.action);
     const underway = jobUnderway(dep);
     if (underway) throw new AppBusy(dep.name, underway);
-    const filled = action === 'app-deploy' || action === 'app-sync-config' ? withSettingDefaults(dep) : dep;
-    const ask = askOf(filled, action, { at: this.now().toISOString(), logPath: this.logPathFor(action), newStorage: given.newStorage, removeModel: given.removeModel });
+    const filled = action === 'app-destroy' ? dep : withSettingDefaults(dep);
+    const ask = askOf(filled, action, { at: this.now().toISOString(), logPath: this.logPathFor(action), ...whatWasAsked(given) });
     const args = appJobArgs(filled, ask, await this.placeOf(filled, given.handed).catch((err: unknown) => {
       throw err instanceof PlaceUnread ? thrownFor(this.deps.dependencies, err.dependency, err.cause) : err;
     }));
@@ -237,6 +232,12 @@ export class AppJobs {
     if (byTemporal) await this.deps.db.infrastructure.addWorkFailure(refusedWork(byTemporal, dep.ownerId ?? PLATFORM_OWNER, `The ${NAMED[ask.action]} of ${dep.name} was refused by Temporal`, why, at));
     this.deps.told(dep.ownerId);
     return { failed: why, deployment: refused };
+  }
+
+  async refusedUntouched(dep: DeploymentMetadata, action: AppJobAction, why: string): Promise<Pick<DeploymentMetadata, 'asked'>> {
+    if ((await this.current(dep.id))?.asked) return {};
+    const at = this.now().toISOString();
+    return { asked: { ...askOf(dep, action, { at, logPath: this.logPathFor(action) }), refused: { why, at } } };
   }
 
   private async ended(dep: DeploymentMetadata, why: string): Promise<void> {

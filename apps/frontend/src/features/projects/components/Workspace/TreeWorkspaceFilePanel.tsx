@@ -4,7 +4,7 @@ import { AlertTriangle, Boxes, CheckCircle2, Hourglass, Loader2, Plus, X } from 
 import { getTreeWorkspaceFile, groveKeys, saveTreeWorkspaceFile, type TreeWorkspaceView } from '../../api/grove.js'
 import { errorMessage } from '../../../../api/client.js'
 import Reading from '../Reading'
-import { unreadOf } from '../../../../shared/lib/unread.js'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread.js'
 import ReadFailed from '../../../../shared/components/ReadFailed.js'
 import { NeedsPicker } from '../../../engine'
 import { ImageContents } from '../../../engine'
@@ -134,7 +134,7 @@ export function TreeWorkspaceFilePanel({ treeId }: { treeId: string }) {
   const view = viewRead.data
   const unread = unreadOf({ 'tree\'s workspace': viewRead })
 
-  if (unread) return <ReadFailed unread={unread} className="px-3 py-2" />
+  if (nothingRead(unread)) return <ReadFailed unread={unread} className="px-3 py-2" />
   if (!view) return <Reading label="Reading the tree's workspace…" className="px-3 py-2" />
 
   const onSaved = (next: TreeWorkspaceView & { committed: boolean }) => {
@@ -144,6 +144,7 @@ export function TreeWorkspaceFilePanel({ treeId }: { treeId: string }) {
 
   return (
     <div className="px-3 py-2 text-[12px] text-slate-400 flex flex-col gap-3" data-testid="tree-workspace-file">
+      {unread && <ReadFailed unread={unread} />}
       <p className="flex items-start gap-2">
         <Boxes size={13} className="mt-0.5 shrink-0 text-slate-500" />
         <span>

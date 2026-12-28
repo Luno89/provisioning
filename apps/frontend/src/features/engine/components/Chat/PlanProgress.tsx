@@ -2,6 +2,7 @@ import type { ReactElement } from 'react'
 import { CheckCircle2, CircleDashed, Hand, Loader2, XCircle } from 'lucide-react'
 import type { PlanProposal } from '@koala/harness-types'
 import ReadFailed from '../../../../shared/components/ReadFailed'
+import { nothingRead } from '../../../../shared/lib/unread'
 import type { StoryAddress } from './ChatNotice'
 import { usePlanProgress } from '../../hooks/usePlanProgress'
 import type { PlanStepState } from './plan-progress'
@@ -16,11 +17,12 @@ const ICONS: Record<PlanStepState, ReactElement> = {
 
 export default function PlanProgress({ proposal, onOpenStory }: { proposal: PlanProposal; onOpenStory?: ((story: StoryAddress) => void) | undefined }) {
   const { progress, unread } = usePlanProgress(proposal)
-  if (unread) return <ReadFailed unread={unread} />
-  if (!progress) return null
+  const failed = unread && <ReadFailed unread={unread} />
+  if (nothingRead(unread) || !progress) return failed
 
   return (
     <div className="flex flex-col gap-1" data-testid="plan-progress">
+      {failed}
       <ul className="flex flex-col gap-1">
         {progress.steps.map((step) => (
           <li key={step.label} className="flex items-start gap-2">

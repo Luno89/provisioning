@@ -1,7 +1,15 @@
 import { helmSets, slotStateFrom, type OdooRelease, type SlotState } from '../../../releases/lib/odoo-release.js';
-import type { ReleaseTarget } from '../../../releases/lib/release-run.js';
+import type { ReleaseRunInput, ReleaseTarget } from '../../../releases/lib/release-run.js';
 import type { SlotAdapter } from '../adapter.js';
 import type { SlotCluster } from '../slot-cluster.js';
+
+export const SHOP_RUN: ReleaseRunInput = {
+  ownerId: 'bo', projectId: 'p1', adapter: 'fake',
+  target: { clusterId: 'machine-dev', clusterName: 'dev', namespace: 'shop', release: 'shop' },
+  build: { releaseId: 'r2', image: 'reg/shop:two', source: { owner: 'bo', repo: 'shop', commit: 'two' } },
+};
+
+export const shopRelease = (id: string, extra: Partial<OdooRelease> = {}): OdooRelease => ({ id, ownerId: 'bo', projectId: 'p1', pipelineRunId: id, commit: id === 'r1' ? 'one' : 'two', image: `reg/shop:${id === 'r1' ? 'one' : 'two'}`, state: 'preparing', startedAt: id, updatedAt: id, ...extra });
 
 export interface Acting {
   actions: string[];
@@ -25,7 +33,8 @@ export const fakeSlotAdapter = (act: Acting['act']): SlotAdapter => ({
   title: 'Fake',
   workload: (_target, slot) => `app-${slot}`,
   dataStore: () => 'data',
-  sets: ({ image, state, host, signIn, previewHost }) => helmSets({ repository: image.split(':')[0]!, state, host, signIn, previewHost }),
+  sets: ({ image, state, signIn, preview }) => helmSets({ repository: image.split(':')[0]!, state, signIn, preview }),
+  chart: (files) => ({ ...files, 'deploy/chart/templates/named-by-the-adapter.yaml': '' }),
   init: async (_c, _t, slot) => { await act(`init ${slot}`); },
   copy: async (_c, _t, from, to) => { await act(`copy ${from}->${to}`); },
   quiet: async (_c, _t, slot) => { await act(`quiet ${slot}`); },
@@ -53,24 +62,28 @@ function valuesOf(sets: readonly string[]): Values {
 const said = (values: Values): string => {
   const state = slotStateFrom(values);
   const signIn = ((values.signIn as Values | undefined)?.checksum as string | undefined) || '-';
-  return `live=${state.live} a=${state.tags.a ?? '-'} b=${state.tags.b ?? '-'}${state.previewHost ? ' preview' : ''} sign-in=${signIn}`;
+  return `live=${state.live} a=${state.tags.a ?? '-'} b=${state.tags.b ?? '-'}${state.preview ? ' preview' : ''} sign-in=${signIn}`;
 };
 
 export interface MemorySlotCluster extends SlotCluster {
+  charts: string[][];
   seed(target: Pick<ReleaseTarget, 'namespace' | 'release'>, state: SlotState): void;
 }
 
 export function memorySlotCluster(act: Acting['act'], own: Partial<Pick<SlotCluster, 'exec' | 'put'>> = {}): MemorySlotCluster {
   const installed = new Map<string, Values>();
   const keyOf = (target: Pick<ReleaseTarget, 'namespace' | 'release'>) => `${target.namespace}/${target.release}`;
+  const charts: string[][] = [];
   return {
+    charts,
     seed: (target, state) => {
       if (!state.installed) installed.delete(keyOf(target));
-      else installed.set(keyOf(target), valuesOf(helmSets({ repository: 'seeded', state, host: 'seeded', signIn: '', previewHost: state.previewHost })));
+      else installed.set(keyOf(target), valuesOf(helmSets({ repository: 'seeded', state, signIn: '', preview: state.preview })));
     },
     state: async (target) => slotStateFrom(installed.get(keyOf(target)) ?? null),
-    apply: async (target, source, sets) => {
+    apply: async (target, source, sets, chart) => {
       const values = valuesOf(sets);
+      charts.push(chart ? Object.keys(chart({})) : []);
       await act(`apply ${source.commit} ${said(values)}`);
       installed.set(keyOf(target), values);
     },

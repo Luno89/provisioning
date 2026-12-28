@@ -48,10 +48,6 @@ describe('ChatComposer — Modern floating capsule input', () => {
   });
 });
 
-/**
- * The pack menu, the tool-count button and the drawer button were three separate controls that
- * all reached the same editor, and the model <select> beside them was never passed any models.
- */
 describe('one control for who answers, one for what runs it', () => {
   it('reaches the persona editor from a single control carrying the pack and its tool count', () => {
     const onOpenPersonaDrawer = vi.fn();

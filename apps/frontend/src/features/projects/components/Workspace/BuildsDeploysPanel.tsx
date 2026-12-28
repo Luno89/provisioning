@@ -12,7 +12,7 @@ import { ProjectStatusBadge } from '../StatusBadge.js'
 import { ReleasesPanel } from '../../../releases'
 import { SignInReveal } from '../../../releases'
 import { OpenApp } from '../../../releases'
-import { unreadOf } from '../../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export interface LinkedProject {
@@ -124,7 +124,8 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
           <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1.5">
             <Terminal size={11} /> Execution target
           </label>
-          {targetsUnread ? <ReadFailed unread={targetsUnread} /> : <select
+          {targetsUnread && <ReadFailed unread={targetsUnread} />}
+          {!nothingRead(targetsUnread) && <select
             value={currentDeviceId}
             onChange={(e) => setDevice.mutate(e.target.value)}
             disabled={setDevice.isPending}

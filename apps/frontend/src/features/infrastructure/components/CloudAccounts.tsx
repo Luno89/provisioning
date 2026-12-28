@@ -9,7 +9,7 @@ import { errorMessage } from '../../../api/client';
 import type { ValidationResult } from '../types/credentials';
 import { PROVIDERS, PROVIDER_CAPABILITY, withDnsProviders } from '../lib/credential-providers';
 import { safeHref } from '../../../shared/lib/safe-href';
-import { unreadOf } from '../../../shared/lib/unread';
+import { nothingRead, unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 
 export default function CloudAccounts() {
@@ -99,7 +99,8 @@ export default function CloudAccounts() {
         </p>
       </header>
 
-      {unread ? <ReadFailed unread={unread} /> : <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 max-w-4xl">
+      {unread && <ReadFailed unread={unread} className="mb-4" />}
+      {!nothingRead(unread) && <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 max-w-4xl">
         {providers.map((provider) => {
           const status = statuses.find((s) => s.provider === provider.key);
           const isConfigured = status?.configured ?? false;

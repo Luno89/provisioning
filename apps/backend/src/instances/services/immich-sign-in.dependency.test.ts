@@ -85,7 +85,7 @@ beforeAll(async () => {
   photosAt = `http://photos.localhost:${photosPort}`;
   mlAt = `http://127.0.0.1:${mlPort}`;
   photos = await appBehindRoot({
-    instanceId: INSTANCE, ownerId: OWNER.id, app: 'Immich', redirectPaths: SIGN_IN.oidc.redirectPaths,
+    instanceId: INSTANCE, ownerId: OWNER.id, app: 'Immich', redirectPaths: SIGN_IN.oidc.redirectPaths, tokenAuth: SIGN_IN.oidc.tokenAuth,
     cookieKey: 'immich-dependency-proof-cookie-key-at-least-32', people: [OWNER, SHARED, STRANGER], signingIn: () => signingIn,
     deployment: {
       id: DEPLOYMENT, name: 'photos', clusterId: 'c1', ownerId: OWNER.id, strategy: 'native', appType: 'immich', status: 'running',
@@ -102,9 +102,9 @@ beforeAll(async () => {
   });
   await containers.started('db', IMMICH_DATABASE_IMAGE, envArgs(immichDatabaseEnv), immichDatabaseCommand(dbPort));
   await containers.started('cache', IMMICH_CACHE_IMAGE, [], immichCacheCommand(cachePort));
-  await containers.started('ml', IMMICH_ML_IMAGES.cpu, envArgs(immichMlEnv(mlPort)));
+  await containers.started('ml', IMMICH_ML_IMAGES.none, envArgs(immichMlEnv(mlPort, '127.0.0.1')));
   await untilFound('Immich\'s database, cache and machine learning listening', async () => (await listening(dbPort)) && (await listening(cachePort)) && (await listening(mlPort)) ? true : waiting('its database, cache or machine learning is not listening yet'), containers.ended);
-  await containers.started('server', IMMICH_SERVER_IMAGE, envArgs({ ...immichServerEnv(dbPort, cachePort, mlPort), IMMICH_PORT: String(photosPort), IMMICH_HOST: '127.0.0.1' }));
+  await containers.started('server', IMMICH_SERVER_IMAGE, envArgs({ ...immichServerEnv(dbPort, cachePort, mlAt), IMMICH_PORT: String(photosPort), IMMICH_HOST: '127.0.0.1' }));
   await containers.untilAnswering('Immich', `${photosAt}/api/server/ping`);
   await photos.setUp();
 });

@@ -1,6 +1,6 @@
 import { Loader2 } from 'lucide-react'
 import { errorMessage } from '../../../api/client'
-import { unreadOf } from '../../../shared/lib/unread'
+import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import { dangerPanel, quietButton, useInstanceAddresses, useSetNestedAddresses } from '../shared'
 
@@ -9,7 +9,7 @@ export function InstanceAddresses() {
   const change = useSetNestedAddresses()
   const unread = unreadOf({ addresses })
   const view = addresses.data
-  if (unread) {
+  if (nothingRead(unread)) {
     return (
       <div className={dangerPanel}>
         <h4 className="text-lg font-bold text-white mb-1">Addresses</h4>
@@ -26,6 +26,7 @@ export function InstanceAddresses() {
   return (
     <div className={dangerPanel} data-testid="instance-addresses">
       <h4 className="text-lg font-bold text-white mb-1">Addresses</h4>
+      {unread && <ReadFailed unread={unread} className="mb-2" />}
       <p className="text-xs text-slate-400">
         Your instance is at <span className="font-mono text-slate-200">{view.name}.{view.domain}</span>. Apps you publish are
         addressed <span className="font-mono text-slate-200">{flat}</span>

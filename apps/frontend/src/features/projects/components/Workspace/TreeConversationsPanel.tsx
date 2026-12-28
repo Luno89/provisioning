@@ -27,7 +27,7 @@ export function TreeConversationsPanel({
   return (
     <div className="p-2" data-testid="tree-conversations">
       {unread && <ReadFailed unread={unread} className="px-1 py-1" />}
-      {conversationsRead.isSuccess && mine.length === 0 && <div className="px-1 py-1 text-[12px] text-slate-500">No conversations here yet.</div>}
+      {conversationsRead.data && mine.length === 0 && <div className="px-1 py-1 text-[12px] text-slate-500">No conversations here yet.</div>}
       {mine.map((conversation) => {
         const isSelected = selected.kind === 'conversation' && selected.id === conversation.id
         return (

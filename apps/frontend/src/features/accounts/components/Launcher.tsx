@@ -50,16 +50,16 @@ export function Launcher({ refused = false, goStraight = false }: { refused?: bo
   }, [going])
   const turnedAway = refused && <p role="status" className="text-sm text-amber-300">That Koala did not let you in: you are not on any of its projects.</p>
   const unread = unreadOf({ 'list of what is shared with you': shared })
-  if (unread) return <>{turnedAway}<ReadFailed unread={unread} /></>
-  if (!choice) return turnedAway || null
+  const said = <>{turnedAway}{unread && <ReadFailed unread={unread} />}</>
+  if (!choice) return said
   if ('go' in choice) {
     const only = [...shared.data!.projects, ...shared.data!.apps][0]!
     return <p role="status" className="text-sm text-slate-300">Opening {only.name}…</p>
   }
-  if (choice.list.length === 0) return turnedAway || null
+  if (choice.list.length === 0) return said
   return (
     <section className="space-y-3" data-testid="projects-on">
-      {turnedAway}
+      {said}
       <p className="text-sm font-semibold">Shared with you</p>
       {choice.list.map((group) => (
         <div key={group.ownerEmail} role="group" aria-label={`${group.ownerEmail}'s Koala`} className="space-y-2">

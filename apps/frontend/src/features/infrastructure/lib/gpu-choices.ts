@@ -30,7 +30,7 @@ const plural = (count: number, label: string): string => `${count} ${label} GPU$
 const countOf = (gpus: readonly ReportedGpu[], vendor: GpuVendor, usable: boolean): number =>
   gpus.filter((gpu) => gpu.vendor === vendor && (!usable || gpu.runtime)).reduce((sum, gpu) => sum + gpu.count, 0)
 
-export interface ServerNeeds { runsOn?: readonly GpuVendor[]; instead?: readonly { label: string; runsOn: readonly GpuVendor[] }[] }
+export interface ServerNeeds { runsOn?: readonly GpuVendor[]; instead?: readonly { label: string; runsOn: readonly GpuVendor[] }[]; until?: string }
 
 const insteadOf = (gpus: readonly ReportedGpu[], instead: ServerNeeds['instead']): string | undefined => {
   const sentences = (instead ?? []).flatMap((server) => {
@@ -42,9 +42,8 @@ const insteadOf = (gpus: readonly ReportedGpu[], instead: ServerNeeds['instead']
   return sentences.length ? sentences.join('; ') : undefined
 }
 
-export function gpuChoicesOf(cluster: GpuReport, { runsOn = ['nvidia', 'amd'], instead }: ServerNeeds = {}): GpuChoices {
-  const until = ' It cannot run there until then.'
-  const refused = (why: string): GpuChoices => ({ vendors: [], problem: `${why}${until}` })
+export function gpuChoicesOf(cluster: GpuReport, { runsOn = ['nvidia', 'amd'], instead, until = 'It cannot run there until then.' }: ServerNeeds = {}): GpuChoices {
+  const refused = (why: string): GpuChoices => ({ vendors: [], problem: `${why} ${until}` })
   if (cluster.machineId === undefined) return refused(`Only a machine's own cluster runs apps on GPUs, and ${cluster.name} is not one.`)
   if (!cluster.gpus) return refused(`${cluster.name} has not said which GPUs it has: its agent is from before GPUs were reported, or it has not connected since. Once it connects with a current agent, it says.`)
   const { gpus } = cluster

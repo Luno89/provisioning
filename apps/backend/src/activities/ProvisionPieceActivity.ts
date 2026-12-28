@@ -1,5 +1,5 @@
 import { ApplicationFailure } from '@temporalio/common';
-import { clusterNotAnswered } from '@koala/engine-core/failures';
+import { chartHostNotAnswered, clusterNotAnswered, failureOf } from '@koala/engine-core/failures';
 import { MACHINE_PIECES, PROVISION_PIECES } from '@koala/engine-core/koala-install';
 import {
   pieceHeard, pieceProgress, PLATFORM_PLAN, recordedOn, startedMachine,
@@ -58,10 +58,10 @@ function workFor(run: ProvisionPieceRun, deps: ProvisionPieceDeps): (report: Rep
     const reach = startedMachine(target.clusterId, run.kubeconfig);
     if (piece === 'gpus') return gpusOf(target.clusterId, reach, deps);
     const cluster = { physicalName: target.clusterId, reach, pool: false, machine: machineMonitoringOf(steps), edgeFrom: edgeFromOf(steps) };
-    return (report) => installClusterMonitoring(steps, cluster, { report, signal, degradeOffline: true });
+    return (report) => installClusterMonitoring(steps, cluster, { report, signal });
   }
   const reach = steps.access.own();
-  if (piece === 'monitoring') return (report) => installClusterMonitoring(steps, koalaClusterMonitoring(place.pool, reach), { report, signal, degradeOffline: true });
+  if (piece === 'monitoring') return (report) => installClusterMonitoring(steps, koalaClusterMonitoring(place.pool, reach), { report, signal });
   if (piece === 'gpus') return gpusOf(target.clusterId, reach, deps);
   const service = PLATFORM_PLAN.find((entry) => entry.key === piece);
   if (!service) throw ApplicationFailure.nonRetryable(`Koala has no platform service ${piece} to set up`, 'UnknownPiece');
@@ -88,6 +88,7 @@ export async function pieceAttempt(run: ProvisionPieceInput, said: { lines: Prov
   const ended = await work((line) => lines.say({ state: 'started', line })).then(() => undefined, (error: unknown) => ({ error }));
   const unanswered = ended ? clusterNotAnswered(ended.error) : undefined;
   if (unanswered) lines.say({ state: 'started', line: `waiting for this machine's cluster to answer: ${unanswered}` });
+  else if (ended && chartHostNotAnswered(ended.error)) lines.say({ state: 'started', line: `waiting to try again: ${failureOf(ended.error).reason}` });
   const unwritten = await lines.said().then(() => undefined, (error: unknown) => ({ error }));
   const failure = ended ?? unwritten;
   if (failure) throw failure.error;

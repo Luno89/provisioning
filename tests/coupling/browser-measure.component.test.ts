@@ -1,3 +1,4 @@
+import { readdirSync, readFileSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import { join } from 'node:path';
 import { chromium } from '@playwright/test';
@@ -6,6 +7,7 @@ import { freshPlaces } from '../lib/fresh-places.js';
 import { onLoopback } from '../lib/loopback.js';
 import { until, waiting } from '../lib/until.js';
 import { measurePage } from './browser-measure.js';
+import { browserFolder } from './live.js';
 
 const aPlace = freshPlaces('browser-measure-');
 const UNREADABLE_MAP = `data:application/json;base64,${Buffer.from('not a source map').toString('base64')}`;
@@ -55,6 +57,38 @@ describe('measuring what a page ran never holds the page', () => {
 
       expect(arrived).toBe(`http://127.0.0.1:${port}/next`);
       await expect(measured.end()).rejects.toThrow(/what the page ran could not all be taken: .*JSON/);
+    } finally {
+      await browser.close();
+      server.close();
+    }
+  });
+});
+
+describe('measuring a page that goes into an app the suite deployed', () => {
+  it('leaves the app\'s own scripts out once the suite names its address, though the page was watched before the app had one', async () => {
+    const root = aPlace();
+    const server = createServer((request, response) => {
+      const script = request.url === '/app.js';
+      response.setHeader('content-type', script ? 'text/javascript' : 'text/html');
+      response.end(script ? 'document.title = \'the app\'' : '<html><body><script src="/app.js"></script></body></html>');
+    });
+    const address = `http://127.0.0.1:${await onLoopback(server)}`;
+    const browser = await chromium.launch();
+    try {
+      const context = await browser.newContext();
+      context.setDefaultTimeout(0);
+      context.setDefaultNavigationTimeout(0);
+      const page = await context.newPage();
+      const apps = new Set<string>();
+      const dir = join(root, 'live');
+      const measured = await measurePage(context, page, dir, root, apps);
+      apps.add(address);
+      await page.goto(address);
+      expect(await page.title()).toBe('the app');
+      await measured.end();
+      const taken = readdirSync(browserFolder(dir)).map((file) => JSON.parse(readFileSync(join(browserFolder(dir), file), 'utf8')) as { unmapped: string[] });
+      expect(taken.length).toBeGreaterThan(0);
+      expect(taken.flatMap((one) => one.unmapped)).toEqual([]);
     } finally {
       await browser.close();
       server.close();

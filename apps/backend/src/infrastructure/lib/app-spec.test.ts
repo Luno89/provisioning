@@ -139,6 +139,13 @@ describe('the rules that stay code', () => {
     expect(out.pvcs).toEqual([]);
     expect(out.secret).toBeUndefined();
   });
+
+  it('tells no built-in app to sign anyone in from a trusted header', () => {
+    expect(BUILT_IN_SPECS.map((spec) => spec.id)).toContain('navidrome');
+    for (const spec of BUILT_IN_SPECS) {
+      expect(JSON.stringify(renderApp(spec, ctx)), spec.id).not.toMatch(/X-Koala|AUTH_TRUSTED|ND_EXTAUTH|ND_REVERSEPROXY|auth\.proxy|Remote-User/i);
+    }
+  });
 });
 
 describe('what a deployment may override', () => {
@@ -341,6 +348,23 @@ describe('construct-backed catalogue entries (Odoo, WordPress, vLLM, ...)', () =
     expect(immich?.createdAt).toBe(now);
   });
 
+  it('deploys Nextcloud only through its own construct on the pinned release, signing in through root, replacing the chart choice and own login an earlier seed stored', async () => {
+    expect(NATIVE_APP_UI_DEFAULTS.nextcloud).toEqual({ native: { webRepo: '', webTag: '', dbRepo: '', dbTag: '' }, hasDatabase: true, strategies: ['native'], pinned: 'Nextcloud 35.0.3' });
+    const db = store();
+    const now = new Date().toISOString();
+    db.rows.push({
+      id: 'nextcloud', label: APP_CATALOGUE_META.nextcloud!.label, is: APP_CATALOGUE_META.nextcloud!.is, provides: APP_CATALOGUE_META.nextcloud!.provides,
+      uiDefaults: { helm: { webRepo: 'bitnamilegacy/nextcloud', webTag: 'latest', dbRepo: 'bitnamilegacy/mariadb', dbTag: 'latest' }, hasDatabase: true, strategies: ['helm', 'native'] },
+      signIn: { method: 'own-login', why: 'Nextcloud keeps its own login behind Koala\'s edge check until its OIDC adapter lands.' },
+      builtIn: true, createdAt: now, updatedAt: now,
+    });
+    await seedConstructBackedTypes(db);
+    const cloud = db.rows.find((r) => r.id === 'nextcloud');
+    expect(cloud?.uiDefaults?.strategies).toEqual(['native']);
+    expect(cloud?.signIn).toMatchObject({ method: 'oidc' });
+    expect(cloud?.createdAt).toBe(now);
+  });
+
   it('does nothing on a second seed pass', async () => {
     const db = store();
     await seedConstructBackedTypes(db);
@@ -425,10 +449,17 @@ describe('a spec deploy\'s secrets', () => {
       { name: 'CRAWL4AI_API_TOKEN', fromSecret: 'api_token', generate: 'password' as const },
       { name: 'OTHER', fromSecret: 'other', generate: 'password' as const },
     ] };
-    const secrets = specSecrets('crawl4ai', spec, { crawl4aiApiToken: 'recorded-token' }, () => 'generated');
+    const secrets = specSecrets('crawl4ai', spec, { crawl4aiApiToken: 'recorded-token' }, {}, () => 'generated');
     expect(secrets).toEqual({ api_token: 'recorded-token', other: 'generated' });
-    expect(specSecrets('crawl4ai', spec, {}, () => 'generated').api_token).toBe('generated');
+    expect(specSecrets('crawl4ai', spec, {}, {}, () => 'generated').api_token).toBe('generated');
     expect(specSecrets('searxng', { env: [{ name: 'K', fromSecret: 'secret_key', generate: 'password' }, { name: 'U', fromSecret: 'root_user', generate: 'username' }] },
-      { searxngSecretKey: 'recorded-key' }, (kind) => kind)).toEqual({ secret_key: 'recorded-key', root_user: 'username' });
+      { searxngSecretKey: 'recorded-key' }, {}, (kind) => kind)).toEqual({ secret_key: 'recorded-key', root_user: 'username' });
+  });
+
+  it('keep what the app already has on its machine, so applying it again changes no password its clients hold', async () => {
+    const { specSecrets, MARIADB_SPEC } = await import('./app-spec.js');
+    expect(specSecrets('mariadb', MARIADB_SPEC, {}, { root_password: 'held-by-its-clients' }, () => 'generated')).toEqual({ root_password: 'held-by-its-clients' });
+    expect(specSecrets('crawl4ai', { env: [{ name: 'T', fromSecret: 'api_token', generate: 'password' }] }, { crawl4aiApiToken: 'recorded-token' }, { api_token: 'on-the-machine' }, () => 'generated'))
+      .toEqual({ api_token: 'recorded-token' });
   });
 });
