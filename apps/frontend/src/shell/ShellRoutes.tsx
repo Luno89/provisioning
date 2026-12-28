@@ -62,7 +62,6 @@ export function AppNewRoute() {
       deployments={ctx?.deployments ?? []}
       onDeploy={(payload) => ctx?.deployApp(payload)}
       onBack={() => void navigate({ to: '/apps/new' })}
-      onAppType={(chosen) => void navigate({ to: '/apps/new/$appType', params: { appType: chosen }, replace: true })}
     />
   );
 }

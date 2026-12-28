@@ -1,12 +1,12 @@
 import { beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
 import { createElement } from 'react'
-import { act, render, screen, within } from '@testing-library/react'
+import { act, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { AxiosError } from 'axios'
 import { api } from '../../../api/client'
 import { DEBOUNCE_MS } from '../../../shared/lib/use-debounce'
-import AppDeployWizard from '../components/AppDeployWizard'
+import { AppNew } from '../components/AppNew'
 import type { Cluster } from '../../infrastructure'
 import { type CatalogueEntry, type DeployPlan, deployApp, listAppCatalogue, listDeployments, planDeploy } from './deployments'
 import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http'
@@ -113,11 +113,9 @@ describe('the plan the wizard asks for while the person fills in the model', () 
     )
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'], shouldAdvanceTime: true })
     try {
-      render(createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, createElement(AppDeployWizard, { clusters: [amdDesk], deployments: [], onClose: () => undefined, onDeploy: () => undefined })))
+      render(createElement(QueryClientProvider, { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) }, createElement(AppNew, { appType: 'vllm', clusters: [amdDesk], deployments: [], onBack: () => undefined, onDeploy: () => undefined })))
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
-      const appType = await screen.findByLabelText(/application type/i)
-      await within(appType).findByRole('option', { name: /vllm/i })
-      await user.selectOptions(appType, 'vllm')
+      expect(await screen.findByRole('heading', { level: 1, name: 'Set up vLLM' })).toBeTruthy()
       await user.selectOptions(screen.getByLabelText(/target cluster/i), AMD_MACHINE.id)
       for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }))
       await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct')

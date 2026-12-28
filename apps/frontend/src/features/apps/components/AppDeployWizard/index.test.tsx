@@ -3,7 +3,9 @@ import { DEBOUNCE_MS } from '../../../../shared/lib/use-debounce';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import AppDeployWizard, { type AppDeployWizardProps } from './index';
+import type { AppDeployWizardProps } from './index';
+import { AppNew } from '../AppNew';
+import { useShellStore } from '../../../platform';
 import * as modelsApi from '../../../models/api';
 import * as deploymentsApi from '../../api/deployments';
 import * as credentialsApi from '../../../infrastructure/api/credentials';
@@ -91,15 +93,22 @@ const clusters: Cluster[] = [
   { id: 'gpu1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] },
 ];
 
-const setup = (given: Cluster[] = clusters, existing: Deployment[] = [], preset?: AppDeployWizardProps['preset'], onAppType?: AppDeployWizardProps['onAppType']) => {
+let openFormOf: (appType: string) => void = () => undefined;
+
+const choose = (appType: string): void => { openFormOf(appType); };
+
+const setup = (given: Cluster[] = clusters, existing: Deployment[] = [], preset?: AppDeployWizardProps['preset'] & { appType: string }) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   const onDeploy = vi.fn();
-  render(
+  useShellStore.setState({ appDeploy: preset ?? null });
+  const formOf = (appType: string) => (
     <QueryClientProvider client={qc}>
-      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} preset={preset} onAppType={onAppType} />
-    </QueryClientProvider>,
+      <AppNew appType={appType} clusters={given} deployments={existing} onBack={onClose} onDeploy={onDeploy} />
+    </QueryClientProvider>
   );
+  const shown = render(formOf(preset?.appType ?? 'odoo'));
+  openFormOf = (appType) => { shown.rerender(formOf(appType)); };
   return { onClose, onDeploy, user: userEvent.setup() };
 };
 
@@ -117,21 +126,20 @@ describe('the deploy wizard', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('is a page titled for the app being set up, not a dialog over another page', async () => {
-    const { user } = setup();
+  it('is a page titled for the app being set up, not a dialog over another page', () => {
+    setup();
     expect(screen.getByRole('heading', { level: 1, name: 'Set up Odoo' })).toBeInTheDocument();
     expect(screen.queryByText('Deployment Wizard')).toBeNull();
     expect(screen.queryByLabelText('Close Wizard')).toBeNull();
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress');
+    choose('wordpress');
     expect(screen.getByRole('heading', { level: 1, name: 'Set up WordPress' })).toBeInTheDocument();
+    expect(screen.getByDisplayValue('Wordpress-Production')).toBeDefined();
   });
 
-  it('tells its page which app was chosen when the person changes it', async () => {
-    const onAppType = vi.fn();
-    const { user } = setup(clusters, [], undefined, onAppType);
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress');
-    expect(onAppType).toHaveBeenCalledWith('wordpress');
-    expect(screen.getByDisplayValue('Wordpress-Production')).toBeDefined();
+  it('asks nowhere which app it sets up: the tile chosen says', () => {
+    setup();
+    expect(screen.queryByLabelText(/application type/i)).toBeNull();
+    expect(screen.getAllByRole('combobox').map((field) => field.getAttribute('id'))).toEqual(['wizard-target-cluster']);
   });
 
   it('starts from a clean slate every time it mounts', () => {
@@ -142,8 +150,8 @@ describe('the deploy wizard', () => {
 
 describe('reaching the parent on deploy', () => {
   async function walkToConfirm(user: ReturnType<typeof userEvent.setup>, appType: string) {
+    choose(appType);
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
     for (let i = 0; i < 5; i++) {
       const next = screen.queryByRole('button', { name: /^Next/ });
       if (!next) break;
@@ -171,7 +179,7 @@ describe('the model step for vLLM and TabbyAPI', () => {
   const useModelSearch = vi.mocked(modelsApi.useModelSearch);
 
   async function walkToModelStep(user: ReturnType<typeof userEvent.setup>, appType: string) {
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    choose(appType);
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'gpu1');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
@@ -207,7 +215,7 @@ describe('the model step for vLLM and TabbyAPI', () => {
 
   it('leaves the search idle for app types that have no model step', async () => {
     const { user } = setup();
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'jellyfin');
+    choose('jellyfin');
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
@@ -219,17 +227,17 @@ describe('the model step for vLLM and TabbyAPI', () => {
 describe('the cluster step for an app that needs a GPU', () => {
   const offered = (): string[] => Array.from((screen.getByLabelText(/target cluster/i) as HTMLSelectElement).options, (option: HTMLOptionElement) => option.value).filter(Boolean);
 
-  it('offers only the machines that report a GPU, and picks the one there is', async () => {
-    const { user } = setup();
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'vllm');
+  it('offers only the machines that report a GPU, and picks the one there is', () => {
+    setup();
+    choose('vllm');
     expect(offered()).toEqual(['gpu1']);
     expect((screen.getByLabelText(/target cluster/i) as HTMLSelectElement).value).toBe('gpu1');
     expect(screen.getByText(/Only machines that report a GPU are shown/)).toBeInTheDocument();
   });
 
-  it('says none of the machines reports a GPU, with the problem a machine had reading its GPUs', async () => {
-    const { user } = setup([{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', gpus: [], gpuProblems: ['nvidia-smi is installed but does not answer'] }]);
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'vllm');
+  it('says none of the machines reports a GPU, with the problem a machine had reading its GPUs', () => {
+    setup([{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', gpus: [], gpuProblems: ['nvidia-smi is installed but does not answer'] }]);
+    choose('vllm');
     expect(offered()).toEqual([]);
     expect(screen.getByText(/None of your machines reports a GPU/)).toBeInTheDocument();
     expect(screen.getByText('dev: nvidia-smi is installed but does not answer')).toBeInTheDocument();
@@ -243,7 +251,7 @@ describe('every field the wizard shows', () => {
 
   it.each(['vllm', 'tabbyapi', 'radiance', 'wordpress'])('is named by its label on every step (%s)', async (appType) => {
     const { user } = setup();
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    choose(appType);
     if (appType === 'wordpress') await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
     expect(unnamed()).toEqual([]);
     for (let step = 0; step < 5; step++) {
@@ -259,7 +267,7 @@ describe('every field the wizard shows', () => {
 describe('where a model server\'s Hugging Face token is kept', () => {
   it.each(['vllm', 'tabbyapi', 'radiance'])('is named by the page\'s own name, Cloud providers (%s)', async (appType) => {
     const { user } = setup();
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    choose(appType);
     const said: string[] = [];
     for (let step = 0; step < 5; step++) {
       said.push(document.body.textContent ?? '');
@@ -276,7 +284,7 @@ describe('the GPUs a model server is offered', () => {
   const options = (label: RegExp): string[] => Array.from((screen.getByLabelText(label) as HTMLSelectElement).options, (option: HTMLOptionElement) => option.value)
 
   async function walkToGpus(user: ReturnType<typeof userEvent.setup>, appType: string) {
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    choose(appType);
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
   }
 
@@ -312,7 +320,7 @@ describe('the GPUs a model server is offered', () => {
 
   const RIG: Cluster = { id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'NVIDIA GeForce RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] };
   async function walkToRecognition(user: ReturnType<typeof userEvent.setup>, cluster: string) {
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'immich');
+    choose('immich');
     await user.selectOptions(screen.getByLabelText(/target cluster/i), cluster);
     for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
   }
@@ -408,7 +416,7 @@ describe('picking a StillDeadcode .rad model for Radiance', () => {
   });
 
   async function walkToModels(user: ReturnType<typeof userEvent.setup>) {
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'radiance');
+    choose('radiance');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
   }
@@ -491,7 +499,7 @@ describe('vLLM\'s tool calling, which every Koala chat uses', () => {
   const rig: Cluster[] = [{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }];
 
   async function walkToModel(user: ReturnType<typeof userEvent.setup>, model: string) {
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'vllm');
+    choose('vllm');
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), model);
   }
@@ -561,7 +569,7 @@ describe('vLLM\'s tool calling, which every Koala chat uses', () => {
 describe('the model a model server serves', () => {
   it.each([['vllm', 'vLLM'], ['tabbyapi', 'TabbyAPI']])('goes no further than the model step until a model is named, saying so (%s)', async (appType, label) => {
     const { user, onDeploy } = setup();
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    choose(appType);
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.clear(screen.getByLabelText(/^HuggingFace Model ID/));
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), '   ');
@@ -581,7 +589,7 @@ describe('vLLM\'s tool calling while Koala reads the model\'s chat template', ()
     const rig: Cluster[] = [{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }];
     vi.mocked(modelsApi.useToolCallParserPick).mockImplementation((model: string) => ({ data: undefined, isFetching: model === 'a/reading', error: model === 'a/down' ? new Error('Hugging Face did not answer for a/down\'s chat template: it answered 503') : null }) as unknown as ReturnType<typeof modelsApi.useToolCallParserPick>);
     const { user } = setup(rig);
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'vllm');
+    choose('vllm');
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'a/reading');
     expect(screen.getByText('Koala is checking a/reading\'s card and chat template to choose its parser')).toBeInTheDocument();
@@ -598,7 +606,7 @@ describe('a model whose size cannot be read', () => {
     const refetch = vi.fn(async () => undefined);
     vi.mocked(modelsApi.useHfModelSize).mockReturnValue({ data: undefined, isFetching: false, isError: true, error: new Error('Hugging Face answered 404 for Qwen/Nope'), refetch } as unknown as ReturnType<typeof modelsApi.useHfModelSize>);
     const { user } = setup();
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    choose(appType);
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText('Koala could not read this model\'s size from Hugging Face: Hugging Face answered 404 for Qwen/Nope. How much it downloads and how much GPU memory it needs are not known; check the model ID.')).toBeInTheDocument();
     expect(screen.queryByText(/will still work/)).toBeNull();
@@ -620,7 +628,7 @@ describe('the context the wizard offers a model', () => {
 
   const toModelStep = async (appType: string) => {
     const { user } = setup();
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    choose(appType);
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     return user;
   };
@@ -668,7 +676,7 @@ describe('the context the wizard offers a model', () => {
   it.each([['vllm', /^Max Model Length/, 'vllmMaxModelLen'], ['tabbyapi', /^Max Sequence Length/, 'tabbyMaxSeqLen']])('deploys the context the person types, still planning the most that fits (%s)', async (appType, field, key) => {
     planned({ context: { fits: true, maxContext: 101376, reason: REASON } });
     const { user, onDeploy } = setup([{ id: 'rig', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] }]);
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    choose(appType);
     for (let step = 0; step < 3; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.type(screen.getAllByLabelText(/^HuggingFace Model ID/)[0]!, 'Qwen/Qwen2.5-0.5B-Instruct');
     await user.click(screen.getByRole('button', { name: /Advanced/ }));
@@ -708,7 +716,7 @@ describe('the context the wizard offers a model', () => {
 describe('the image an app with a pinned build is offered', () => {
   it('says Odoo runs the build Koala pins, offers no image to pick, and sends none', async () => {
     const { user, onDeploy } = setup([{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy' }]);
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'odoo');
+    choose('odoo');
     await user.selectOptions(screen.getByRole('combobox', { name: /cluster/i }), 'c1');
     for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText('Runs Odoo 20.0, the build Koala pins.')).toBeInTheDocument();
@@ -729,8 +737,8 @@ describe('the image an app without a pinned build is offered', () => {
 
   it('deploys the repository typed and the tag picked from those it lists', async () => {
     const { user, onDeploy } = setup();
+    choose('wordpress');
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress');
     while (!screen.queryByLabelText(/Docker Repository/)) await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.clear(screen.getByLabelText(/Docker Repository/));
     await user.type(screen.getByLabelText(/Docker Repository/), 'bitnamilegacy/wordpress-nginx');
@@ -754,8 +762,8 @@ describe('picking a model server backend for Open WebUI and Hermes', () => {
     ['hermes', 'hermesTargetId'],
   ] as const)('offers only running same-cluster model servers and sends the picked backend (%s)', async (appType, field) => {
     const { user, onDeploy } = setup(clusters, existing);
+    choose(appType);
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'gpu1');
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
 
@@ -771,8 +779,8 @@ describe('picking a model server backend for Open WebUI and Hermes', () => {
 
   it('tells the person when running model servers are only on another cluster', async () => {
     const { user } = setup(clusters, [{ id: 'rad-1', name: 'radeon-chat', appType: 'radiance', clusterId: 'gpu1', status: 'running', radianceModel: 'Qwen/Qwen3-32B' }]);
+    choose('openwebui');
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'openwebui');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText(/are on a different cluster/i)).toBeInTheDocument();
@@ -787,7 +795,7 @@ describe('what the wizard offers when Koala cannot read it', () => {
     return said.closest('[role="alert"]') as HTMLElement;
   };
   const walk = async (user: ReturnType<typeof userEvent.setup>, appType: string, steps: number) => {
-    await user.selectOptions(screen.getByLabelText(/application type/i), appType);
+    choose(appType);
     for (let step = 0; step < steps; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
   };
 
@@ -795,9 +803,9 @@ describe('what the wizard offers when Koala cannot read it', () => {
     const refetch = vi.fn(() => Promise.resolve());
     vi.mocked(deploymentsApi.useAppCatalogue).mockReturnValue(unreadQuery(refetch) as unknown as ReturnType<typeof deploymentsApi.useAppCatalogue>);
     const { user } = setup();
-    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
     const notice = await noticeSaying('app catalogue');
-    expect(screen.getByRole('button', { name: /^Next/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: /^Next/ })).toBeNull();
+    expect(screen.queryByLabelText(/target cluster/i)).toBeNull();
     await user.click(within(notice).getByRole('button', { name: 'Try again' }));
     expect(refetch).toHaveBeenCalled();
   });

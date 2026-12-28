@@ -65,7 +65,6 @@ const VLLM: Served = {
   name: v1LiveName('vllm', BEGAN),
   model: 'Qwen/Qwen2.5-0.5B-Instruct',
   wizard: async (page, name, clusterId, vendor) => {
-    await page.getByLabel('Application Type').selectOption('vllm');
     await page.getByLabel('Instance Name').fill(name);
     await page.getByLabel('Target Cluster').selectOption(clusterId);
     await page.getByRole('button', { name: /^Next/ }).click();
@@ -98,7 +97,6 @@ const TABBY: Served = {
   name: v1LiveName('tabbyapi', BEGAN),
   model: TABBY_SHARED.model,
   wizard: async (page, name, clusterId) => {
-    await page.getByLabel('Application Type').selectOption('tabbyapi');
     await page.getByLabel('Instance Name').fill(name);
     await page.getByLabel('Target Cluster').selectOption(clusterId);
     await page.getByRole('button', { name: /^Next/ }).click();
@@ -126,7 +124,6 @@ const RADIANCE: Served = {
   name: v1LiveName('radiance', BEGAN),
   model: RADIANCE_SHARED.model,
   wizard: async (page, name, clusterId) => {
-    await page.getByLabel('Application Type').selectOption('radiance');
     await page.getByLabel('Instance Name').fill(name);
     await page.getByLabel('Target Cluster').selectOption(clusterId);
     await page.getByRole('button', { name: /^Next/ }).click();
@@ -209,7 +206,7 @@ async function main(): Promise<void> {
       await expect(page.getByRole('heading', { level: 1, name: 'Add an app' })).toBeVisible();
       await page.locator(`a[href="#/apps/new/${app.appType}"]`).click();
       await expect(page.getByRole('heading', { level: 1, name: /^Set up / })).toBeVisible({ timeout: 60_000 });
-      await expect(page.getByLabel('Application Type')).toHaveValue(app.appType);
+      await expect(page).toHaveURL(new RegExp(`#/apps/new/${app.appType}$`));
       await app.wizard(page, NAME, clusterId, vendor);
       await page.getByRole('button', { name: /^Next/ }).click();
       await expect(page.getByText('Ready to Launch')).toBeVisible();

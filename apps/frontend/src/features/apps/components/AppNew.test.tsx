@@ -13,15 +13,16 @@ let mounts = 0
 
 vi.mock('./AppDeployWizard/index', async () => {
   const { useState } = await import('react')
-  function FormStandIn({ preset, onClose, onDeploy, onAppType }: AppDeployWizardProps) {
+  function FormStandIn(given: AppDeployWizardProps) {
+    const { preset, onClose, onDeploy } = given
     const [mount] = useState(() => { mounts += 1; return mounts })
     return (
       <div>
         <p data-testid="form-of">{JSON.stringify(preset)}</p>
         <p data-testid="form-mount">{mount}</p>
+        <p data-testid="form-props">{Object.keys(given).sort().join(',')}</p>
         <button type="button" onClick={onClose}>leave</button>
         <button type="button" onClick={() => onDeploy({ name: 'x' } as never)}>deploy</button>
-        <button type="button" onClick={() => onAppType?.('odoo')}>choose odoo</button>
       </div>
     )
   }
@@ -32,7 +33,7 @@ const get = vi.mocked(api.get)
 const images = { webRepo: 'library/wordpress', webTag: 'apache', dbRepo: 'library/mariadb', dbTag: 'latest' }
 
 const setup = (appType: string) => {
-  const handlers = { onBack: vi.fn(), onDeploy: vi.fn(), onAppType: vi.fn() }
+  const handlers = { onBack: vi.fn(), onDeploy: vi.fn() }
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const page = (type: string) => (
     <QueryClientProvider client={qc}>
@@ -107,16 +108,20 @@ describe('the form of the app chosen from the catalogue', () => {
     expect(onBack).toHaveBeenCalled()
   })
 
-  it('keeps what was typed when the form changes the app, and starts over when the address names another', async () => {
-    const { onAppType, user, at } = setup('wordpress')
+  it('starts the form over when the address names another app, and only then', async () => {
+    const { at } = setup('wordpress')
     await formOf()
     expect(screen.getByTestId('form-mount')).toHaveTextContent('1')
-    await user.click(screen.getByRole('button', { name: 'choose odoo' }))
-    expect(onAppType).toHaveBeenCalledWith('odoo')
-    at('odoo')
-    expect(screen.getByTestId('form-mount')).toHaveTextContent('1')
     at('wordpress')
+    expect(screen.getByTestId('form-mount')).toHaveTextContent('1')
+    at('odoo')
     expect(screen.getByTestId('form-mount')).toHaveTextContent('2')
-    expect(await formOf()).toMatchObject({ appType: 'wordpress', name: 'Wordpress-Production' })
+    expect(await formOf()).toMatchObject({ appType: 'odoo', name: 'Odoo-Production', odooRepo: 'library/odoo' })
+  })
+
+  it('gives the form no way to change which app it sets up', async () => {
+    setup('wordpress')
+    await formOf()
+    expect(screen.getByTestId('form-props')).toHaveTextContent('clusters,deployments,onClose,onDeploy,preset')
   })
 })

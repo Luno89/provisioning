@@ -124,7 +124,7 @@ describe('deploying an app while machines come and go', () => {
     });
     const user = await openWizard();
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'machine-rack');
-    expect(screen.getByLabelText(/application type/i)).toHaveValue('wordpress');
+    expect(screen.getByRole('heading', { level: 1, name: 'Set up WordPress' })).toBeInTheDocument();
     for (let next = screen.queryByRole('button', { name: /^Next/ }); next; next = screen.queryByRole('button', { name: /^Next/ })) await user.click(next);
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(await screen.findByText('Wordpress-Production waits for rack to come online')).toBeInTheDocument();

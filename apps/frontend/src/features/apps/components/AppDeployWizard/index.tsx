@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { ArrowLeft, ArrowRight, Blocks, Box, Check, ChevronDown, ChevronUp, Database, Layers, Loader2, Package, Zap } from 'lucide-react';
 import { PageHeader } from '../../../../shared/components/PageHeader';
 import { appName } from '../../lib/catalogue';
-import { appTypeFields } from '../../lib/wizard-seed';
 import { searchResultLine, useHfModelSize, useModelSearch, useRadFiles, useTabbyImageTags, useHfBranches, useToolCallParsers } from '../../../models';
 import { TagPicker } from './TagPicker';
 import { DtypeOptions, SearchEngineOptions, TabbyTagNotes, TabbyTagOptions } from '../FormOptions';
@@ -36,7 +35,6 @@ export interface AppDeployWizardProps {
   onClose: () => void;
   onDeploy: (data: WizardData) => void;
   preset?: Partial<WizardData> | undefined;
-  onAppType?: ((appType: string) => void) | undefined;
 }
 
 const sizeUnread = (failure: unknown): string =>
@@ -47,7 +45,7 @@ const radFilesUnreadSaid = (unread: Unread): string | undefined => (nothingRead(
 const gigabytes = (bytes: number): string => `${(bytes / 1e9).toFixed(1)} GB`;
 
 export default function AppDeployWizard({
-  clusters, deployments, onClose, onDeploy, preset, onAppType,
+  clusters, deployments, onClose, onDeploy, preset,
 }: AppDeployWizardProps) {
   const [wizardStep, setWizardStep] = useState(1);
   const [wizardData, setWizardData] = useState<WizardData>({ ...EMPTY_WIZARD_DATA, ...preset });
@@ -114,7 +112,6 @@ export default function AppDeployWizard({
   const catalogue = catalogueRead.data ?? [];
   const catalogueUnread = unreadOf({ 'app catalogue': catalogueRead });
   const uiDefaultsFor = (appType: string): AppUiDefaults => catalogue.find((c) => c.id === appType)?.uiDefaults ?? EMPTY_UI_DEFAULTS;
-  const catalogueOnlyEntries = catalogue.filter((c) => c.deploysFromSpec);
   const isCatalogueApp = catalogue.some((c) => c.id === wizardData.appType && c.deploysFromSpec);
   const currentUiDefaults = uiDefaultsFor(wizardData.appType);
   const currentStrategies = currentUiDefaults.strategies ?? [];
@@ -142,11 +139,6 @@ export default function AppDeployWizard({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [tabbyModelBranches]);
 
-  const handleAppTypeChange = (newAppType: string) => {
-    const config = uiDefaultsFor(newAppType);
-    setWizardData((prev) => ({ ...prev, ...appTypeFields(prev, newAppType, config, clusters) }));
-    onAppType?.(newAppType);
-  };
 
   const selectStrategy = (strat: 'helm' | 'native') => {
     const appType = wizardData.appType || 'odoo';
@@ -255,7 +247,7 @@ export default function AppDeployWizard({
         <div>
           {wizardStep === 1 && (
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
-              <div className="p-6 bg-blue-500/5 rounded-2xl border border-blue-500/10"><h4 className="font-bold flex items-center gap-2 mb-2"><Package className="text-blue-500" size={18}/> Target Configuration</h4><p className="text-slate-400 text-sm">Select the infrastructure, name, and application type.</p></div>
+              <div className="p-6 bg-blue-500/5 rounded-2xl border border-blue-500/10"><h4 className="font-bold flex items-center gap-2 mb-2"><Package className="text-blue-500" size={18}/> Target Configuration</h4><p className="text-slate-400 text-sm">Name it and choose the machine it runs on.</p></div>
               <div><label htmlFor="wizard-instance-name" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Instance Name</label><input id="wizard-instance-name" value={wizardData.name} onChange={e => setWizardData({...wizardData, name: e.target.value})} className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-4 text-sm focus:border-blue-500 transition-all" /></div>
               <div>
                 <label htmlFor="wizard-target-cluster" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Target Cluster</label>
@@ -278,45 +270,7 @@ export default function AppDeployWizard({
                   )
                 )}
               </div>
-              <div>
-                <label htmlFor="wizard-app-type" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Application Type</label>
-                <select
-                  id="wizard-app-type"
-                  value={wizardData.appType}
-                  onChange={e => handleAppTypeChange(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700 rounded-xl px-5 py-4 text-sm focus:border-blue-500 transition-all text-slate-100"
-                >
-                  <option value="odoo">Odoo ERP</option>
-                  <option value="wordpress">WordPress CMS</option>
-                  <option value="nextcloud">Nextcloud Cloud Storage</option>
-                  <option value="audiobookshelf">Audiobookshelf Media Server</option>
-                  <option value="prometheus">Prometheus Monitoring Stack</option>
-                  <option value="traefik">Traefik Ingress Router</option>
-                  <option value="vllm">vLLM LLM Server</option>
-                  <option value="tabbyapi">TabbyAPI (EXL2/EXL3 LLM Server)</option>
-                  <option value="radiance">Radiance (AMD GPU LLM Server)</option>
-                  <option value="openwebui">Open WebUI (LLM Chat UI)</option>
-                  <option value="hermes">Hermes Agent (AI Agent & Dashboard)</option>
-                  <option value="palworld">Palworld Dedicated Server</option>
-                  <option value="jellyfin">Jellyfin Media Server</option>
-                  <option value="plex">Plex Media Server</option>
-                  <option value="navidrome">Navidrome Music Server</option>
-                  <option value="kavita">Kavita Digital Library</option>
-                  <option value="immich">Immich Photo & Video Backup</option>
-                  <option value="papra">Papra Document Management</option>
-                  <option value="searxng">SearXNG (agent web search)</option>
-                  <option value="crawl4ai">Crawl4AI (agent page fetch)</option>
-                  <option value="homeassistant">Home Assistant</option>
-                  {catalogueOnlyEntries.length > 0 && (
-                    <optgroup label="From the catalogue">
-                      {catalogueOnlyEntries.map((c) => (
-                        <option key={c.id} value={c.id}>{c.label ?? c.id}</option>
-                      ))}
-                    </optgroup>
-                  )}
-                </select>
-                {catalogueUnread && <ReadFailed unread={catalogueUnread} className="mt-2" />}
-              </div>
+              {catalogueUnread && <ReadFailed unread={catalogueUnread} />}
             </div>
           )}
           {wizardStep === 2 && (
