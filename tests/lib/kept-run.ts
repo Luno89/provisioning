@@ -5,6 +5,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { redacted } from '../../apps/backend/src/infrastructure/lib/server-orders.js';
 import { forwardStops } from './run-live-signals.js';
 import { lastLines } from './failure-evidence.js';
+import { urlsHidden } from './shown-url.js';
 
 const PTY_RUN = fileURLToPath(new URL('./pty-run.py', import.meta.url));
 
@@ -43,15 +44,17 @@ export function runKept(run: KeptRun): Promise<KeptRunEnd> {
   const clean = cleanedLines();
   const keep = (lines: string[]): void => {
     for (const line of lines) {
-      const said = redacted(line, run.secrets ?? []);
+      const said = urlsHidden(redacted(line, run.secrets ?? []));
       log.write(`${said}\n`);
+      if (!terminal) process.stdout.write(`${said}\n`);
       run.onLine?.(said);
     }
   };
+  const terminal = process.stdout.isTTY === true;
   const child = spawn('python3', ['-I', PTY_RUN, run.command, ...run.args], { stdio: ['ignore', 'pipe', 'inherit'], env: { ...run.env, KOALA_PTY_SIZE: sizeOf() } });
   const stoppedBy = forwardStops(run.wrapper, child);
   child.stdout.setEncoding('utf8');
-  child.stdout.on('data', (chunk: string) => { process.stdout.write(chunk); keep(clean.push(chunk)); });
+  child.stdout.on('data', (chunk: string) => { if (terminal) process.stdout.write(chunk); keep(clean.push(chunk)); });
   return new Promise((done, failed) => {
     child.on('error', failed);
     child.on('close', (code, signal) => {

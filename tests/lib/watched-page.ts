@@ -8,6 +8,7 @@ import { LIVE, measuring } from '../coupling/live.js';
 import { ROOT } from '../coupling/artifacts.js';
 import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { until, waiting } from './until.js';
+import { shownUrl, urlsHidden } from './shown-url.js';
 
 export type PageReader = Pick<CDPSession, 'send'>;
 export interface Recent { console: string[]; responses: string[] }
@@ -100,7 +101,7 @@ export type Ended = () => Promise<string | undefined>;
 
 const endedFor = (watching: Watched, ended?: Ended) => async (): Promise<string | undefined> => {
   if (watching.page.isClosed()) return 'the page closed';
-  if (watching.problems.length > 0) return `the page reported ${watching.problems.join('; ')}`;
+  if (watching.problems.length > 0) return urlsHidden(`the page reported ${watching.problems.join('; ')}`);
   return ended?.();
 };
 
@@ -128,7 +129,7 @@ export async function pageSays(reader: PageReader): Promise<string> {
 
 const whereAndWhat = async (watching: Watched): Promise<string> => {
   const says = await pageSays(watching.reader);
-  return `the page is at ${watching.page.url()}${says ? ` and says: ${says}` : ' and shows no text'}`;
+  return `the page is at ${shownUrl(watching.page.url())}${says ? ` and says: ${says}` : ' and shows no text'}`;
 };
 
 const NOT_KEPT = 'its page is not kept: this run was not started through tests/lib/run-live.ts, which keeps it';
@@ -143,7 +144,7 @@ function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, rea
   const picture = join(folder, 'page.png');
   const text = join(folder, 'text.txt');
   const state = join(folder, 'state.json');
-  const facts = { waitingFor, reason, at: new Date().toISOString(), url: watching.page.url(), console: [...watching.recent?.console ?? []], responses: [...watching.recent?.responses ?? []] };
+  const facts = { waitingFor, reason, at: new Date().toISOString(), url: shownUrl(watching.page.url()), console: (watching.recent?.console ?? []).map(urlsHidden), responses: (watching.recent?.responses ?? []).map(urlsHidden) };
   let readyState = NOT_ANSWERED;
   let pictured = NOT_ANSWERED;
   const keepState = (): void => { writeFileSync(state, `${JSON.stringify({ ...facts, readyState, picture: pictured }, null, 1)}\n`); };
@@ -172,7 +173,7 @@ async function loadedAgainIfBlanked(watching: Watched): Promise<void> {
   if (lost.length === 0 || watching.page.isClosed()) return;
   const { readyState, text } = await readPage(watching.reader);
   if (readyState !== 'complete' || text.trim() !== '') return;
-  console.log(`    the page at ${watching.page.url()} is blank, so loading it again: this computer's network changed while it loaded, and the browser lost ${lost.join(', ')}`);
+  console.log(`    the page at ${shownUrl(watching.page.url())} is blank, so loading it again: this computer's network changed while it loaded, and the browser lost ${lost.join(', ')}`);
   lost.length = 0;
   await watching.page.reload();
 }

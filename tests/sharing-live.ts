@@ -7,6 +7,7 @@ import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, pressed, reached, refusedBy, returning, seen, sessionOver, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
+import { shownUrl } from './lib/shown-url.js';
 import { firstModelPutOff } from './lib/first-model.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
@@ -202,7 +203,7 @@ async function main(): Promise<void> {
         if (!watching) continue;
         const shot = `${process.env.SHARING_LIVE_SHOTS ?? '/tmp'}/sharing-live-${who.replace(/\W+/g, '-')}-${Date.now()}.png`;
         await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-        console.error(`\n── ${who}'s page at ${watching.page.url()} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
+        console.error(`\n── ${who}'s page at ${shownUrl(watching.page.url())} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
         console.error(`── what it reported ──\n${watching.problems.join('\n')}`);
       }
     },
@@ -236,7 +237,7 @@ async function main(): Promise<void> {
       await page.goto(`${devKoalaPage}/#/settings`);
       await seen(pages().owners, `the invite to ${EMAIL} on ${NAME} waiting in People`, page.getByText(`invited to ${NAME} as user`), settled(pages().owners));
       nothingWentWrong(pages().owners, 'sharing the app');
-      console.log(`  ${EMAIL} invited to ${NAME} as user; the email carries ${link}`);
+      console.log(`  ${EMAIL} invited to ${NAME} as user; the email carries ${shownUrl(link)}`);
     });
 
     steps.dependent('takes-it', 'the person opens the link, makes their account at root and takes the app, which root opens at its address', async () => {

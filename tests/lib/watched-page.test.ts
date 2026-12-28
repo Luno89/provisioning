@@ -46,6 +46,21 @@ describe('a wait on what a browser shows', () => {
     expect(said).toContain('    still waiting for the owner\'s Koala (the page is at http://root.test/#/ and says: Koala · Your instance is not answering · Root has not reached it since today.); its page is not kept: this run was not started through tests/lib/run-live.ts, which keeps it');
   });
 
+  it('says where the page is without what its address carries to sign someone out, as a sign-out page once printed', async () => {
+    const said: string[] = [];
+    const log = vi.spyOn(console, 'log').mockImplementation((line: string) => { said.push(line); });
+    try {
+      let at = 'http://root.test/oidc/session/end?id_token_hint=made-up-value-0123456789';
+      const watching: Watched = { page: pageAt(() => at), problems: [], reader: reading() };
+      let looks = 0;
+      await withFakeTimers(() => reached(watching, 'root signed out', (url) => url.pathname === '/', async () => { looks += 1; if (looks > 3) at = 'http://root.test/'; return undefined; }));
+    } finally {
+      log.mockRestore();
+    }
+    expect(said.some((line) => line.includes('the page is at http://root.test/oidc/session/end?id_token_hint=<hidden> and shows no text'))).toBe(true);
+    expect(said.join('\n')).not.toContain('made-up-value');
+  });
+
   it('follows the page to an address, and ends with why on a state it can never come back from', async () => {
     let at = 'http://instance.test/#/chat';
     const watching: Watched = { page: pageAt(() => at), problems: [], reader: reading() };

@@ -7,6 +7,18 @@ export { COOLING_OFF_DAYS, compareVersions, devOnly, fixOf, judgeVulnerabilities
 
 export const LEDGER_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/coupling/untested.json', 'tests/copies/baseline.json', 'tests/test-failures.json', 'tests/vulnerabilities.json'];
 
+export const UNTESTED_FILE = 'tests/coupling/untested.json';
+export const RUN_LOG_FILES = ['tests/last-passed.json', 'tests/LAST-PASSED.md', 'tests/test-failures.json'];
+export const SHIP_LEDGER_FILES = LEDGER_FILES.filter((path) => path !== UNTESTED_FILE);
+
+export function ledgerMessage(commit: string, lane: 'ship' | 'soak', failed: readonly string[] | undefined, passed?: readonly string[]): string {
+  const records = `The live ledger records ${commit.slice(0, 12)}`;
+  const names = (scripts: readonly string[]): string => scripts.map((script) => script.replace(/^test:/, '')).join(', ');
+  if (failed === undefined) return lane === 'soak' ? `${records} not yet soaked, with no suite failing` : `${records} failing before its steps ran`;
+  if (failed.length > 0) return `${records} failing ${names(failed)}${lane === 'soak' ? ' in the soak' : ''}`;
+  return `${records} passing ${passed ? names(passed) : lane}`;
+}
+
 export interface GateStep { name: string; script: string; ownKoala?: true; runnersCanary?: true; neverCarried?: string; memoryMB?: number; alone?: true; world?: string; destroysWorld?: true; provides?: readonly string[]; needs?: readonly string[]; stopsRun?: string }
 
 export const WORLD_A = 'A';
@@ -71,7 +83,7 @@ export type StepScope =
 
 export interface StepPassed { name: string; script: string; minutes: number; at?: string | undefined; scope?: StepScope | undefined }
 
-export interface StepFailed { name: string; script: string; at: string; why: string[]; files?: string[] | undefined }
+export interface StepFailed { name: string; script: string; at: string; why: string[]; files?: string[] | undefined; minutes?: number | undefined; log?: string | undefined }
 
 export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined }
 
@@ -190,7 +202,29 @@ export const readersOf = (path: string): readonly string[] | undefined => REPO_C
 
 const readBy = (script: string, path: string): boolean => readersOf(path)?.includes(script) ?? true;
 
-export const readByGather = (paths: readonly string[]): string[] => paths.filter((path) => !LEDGER_FILES.includes(path) && readBy(GATHER_SCRIPT, path));
+export const voidedBy = (script: string, changed: readonly string[]): string[] => changed.filter((path) => readBy(script, path));
+
+const VOID_NAMED = 8;
+
+export function voidSaid(step: GateStep, changed: readonly string[], when: 'before' | 'while'): string | undefined {
+  const read = voidedBy(step.script, changed);
+  if (read.length === 0) return undefined;
+  const named = `${read.slice(0, VOID_NAMED).join(', ')}${read.length > VOID_NAMED ? ', …' : ''}`;
+  const short = step.script.replace(/^test:/, '');
+  const one = read.length === 1;
+  return when === 'while'
+    ? `${named} changed in the checkout while ${step.name} ran, and ${short} reads ${one ? 'it' : 'them'}, so what it tested is not this commit; it runs again once the checkout is back`
+    : `not run: ${named} ${one ? 'is' : 'are'} not as this commit has ${one ? 'it' : 'them'}, and ${short} reads ${one ? 'it' : 'them'}, so a run would not test this commit; it runs once the checkout is back`;
+}
+
+export function voidedResults<T extends { step: GateStep; passed: boolean; notRun?: string }>(finished: readonly T[], changed: readonly string[]): Array<T & { voided?: string }> {
+  return finished.map((result) => {
+    const voided = result.notRun === undefined ? voidSaid(result.step, changed, 'while') : undefined;
+    return voided === undefined ? result : { ...result, passed: false, voided };
+  });
+}
+
+export const readByGather =(paths: readonly string[]): string[] => paths.filter((path) => !LEDGER_FILES.includes(path) && readBy(GATHER_SCRIPT, path));
 
 export const SHELL_SCRIPT = /^scripts\/.*\.sh$/;
 

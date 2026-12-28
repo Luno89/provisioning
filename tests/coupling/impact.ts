@@ -209,14 +209,18 @@ export function fileHashes(root: string, paths: readonly string[]): Record<strin
   return hashes;
 }
 
-export function historyIn(root: string, paths: readonly string[]): InHistory {
+export interface TreeHistory { inHistory: InHistory; everHeld: (file: string) => boolean }
+
+export function historyOf(root: string, paths: readonly string[]): TreeHistory {
   const held = new Map<string, Set<string>>();
   for (const line of git(root, ['log', '--raw', '--no-abbrev', '--no-renames', '--diff-merges=first-parent', '--format=', 'HEAD', '--', ...paths]).split('\n')) {
     const change = /^:\d+ \d+ [0-9a-f]+ ([0-9a-f]+) [A-Z]\t(.+)$/.exec(line);
     if (change) held.set(change[2]!, (held.get(change[2]!) ?? new Set()).add(change[1]!));
   }
-  return (file, hash) => held.get(file)?.has(hash) ?? false;
+  return { inHistory: (file, hash) => held.get(file)?.has(hash) ?? false, everHeld: (file) => held.has(file) };
 }
+
+export const historyIn = (root: string, paths: readonly string[]): InHistory => historyOf(root, paths).inHistory;
 
 export function linesNowIn(root: string): LinesNow {
   const known = new Map<string, LineNow | undefined>();

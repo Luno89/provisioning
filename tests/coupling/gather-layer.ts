@@ -1,5 +1,6 @@
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { watchQuiet } from '../lib/quiet-watch.js';
+import { GROUP } from '../lib/test-runs.js';
 import { LAYER_BUDGET, OVER_BUDGET, tierOf } from '../lib/timings.js';
 import type { TestRun } from '@koala/environments';
 import { runLayerProcess } from '../tiers/layer-process.js';
@@ -16,14 +17,14 @@ export async function gatherLayer(one: GatherLayer): Promise<LayerRun> {
   rmSync(overNames, { force: true });
   const started = Date.now();
   const output = openSync(one.log, 'w');
-  const watch = watchQuiet({ progress: true });
+  const watch = one.env[GROUP] ? undefined : watchQuiet({ progress: true });
   let ended;
   try {
-    ended = await runLayerProcess({ layer, budget: one.budget ?? LAYER_BUDGET[layer], command: 'npm', args: ['run', one.script], cwd: one.folder, env: { ...one.env, ...watch.env, [FAILED_NAMES]: failedNames, [OVER_BUDGET]: overNames }, stdio: ['ignore', output, output], parent: one.parent, leftovers: one.leftovers });
+    ended = await runLayerProcess({ layer, budget: one.budget ?? LAYER_BUDGET[layer], command: 'npm', args: ['run', one.script], cwd: one.folder, env: { ...one.env, ...(watch?.env ?? {}), [FAILED_NAMES]: failedNames, [OVER_BUDGET]: overNames }, stdio: ['ignore', output, output], parent: one.parent, leftovers: one.leftovers });
   } finally {
-    watch.stop();
+    watch?.stop();
     closeSync(output);
-    await watch.ended;
+    await watch?.ended;
   }
   const seconds = Math.round((Date.now() - started) / 100) / 10;
   const over = existsSync(overNames) ? readFileSync(overNames, 'utf8') : '';

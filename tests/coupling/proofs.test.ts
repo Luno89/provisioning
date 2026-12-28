@@ -20,6 +20,7 @@ const WEIGHTS = { unit: 0.5, component: 0.6, contract: 0.7, container: 0.8, vm: 
 const NOTHING_KNOWN = () => undefined;
 const COMMITTED: Readonly<Record<string, readonly string[]>> = { [SAVE]: ['a8', 'a9'], [HELP]: ['b1'], [SAVE_TEST]: ['d1'] };
 const IN_HISTORY = (file: string, hash: string): boolean => (COMMITTED[file] ?? []).includes(hash);
+const HASHED = (file: string): boolean => COMMITTED[file] !== undefined;
 
 const saveRun = (passed: boolean, hashes: Record<string, string> = NOW): StagedRun => ({
   test: SAVE_TEST, at: '2026-12-11T10:00:00.000Z', passed, versions: {}, testHash: hashes[SAVE_TEST]!,
@@ -46,7 +47,7 @@ describe('a proof kept per edge, from any run of a test file', () => {
 
   it('leaves only a failed file\'s own edges unproven: every other file\'s proof still judges', () => {
     const kept = foldRuns(graph, [saveRun(true), storeRun(false)], NOW);
-    const { runs, failed } = runsFromProofs(chosenProofs(kept, NOW, IN_HISTORY), graph, NOW, NOTHING_KNOWN);
+    const { runs, failed } = runsFromProofs(chosenProofs(kept, NOW, IN_HISTORY, HASHED), graph, NOW, NOTHING_KNOWN);
     const judged = judge(codebaseOf(graph, runs, { changed: [] }), WEIGHTS);
 
     expect(failed).toEqual([STORE_TEST]);
@@ -67,7 +68,7 @@ describe('a proof kept per edge, from any run of a test file', () => {
 
   it('lets an edge\'s proof go stale only when a file on one of its sides changes, keeping the rest of the run', () => {
     const now = { ...NOW, [HELP]: 'b2' };
-    const { runs } = runsFromProofs(chosenProofs([proof({})], now, IN_HISTORY), graph, now, NOTHING_KNOWN);
+    const { runs } = runsFromProofs(chosenProofs([proof({})], now, IN_HISTORY, HASHED), graph, now, NOTHING_KNOWN);
 
     expect(runs).toEqual([{ test: SAVE_TEST, layer: 'unit', units: ['help', 'save'], links: [`${SAVE}:2`], versions: {}, expired: ['help'] }]);
     const judged = judge(codebaseOf(graph, runs, { changed: [] }), WEIGHTS);
@@ -78,7 +79,7 @@ describe('a proof kept per edge, from any run of a test file', () => {
   it('keeps a proof when only the test file itself changed', () => {
     const now = { ...NOW, [SAVE_TEST]: 'd2' };
 
-    expect(runsFromProofs(chosenProofs([proof({})], now, IN_HISTORY), graph, now, NOTHING_KNOWN).runs[0]?.links).toEqual([`${SAVE}:2`]);
+    expect(runsFromProofs(chosenProofs([proof({})], now, IN_HISTORY, HASHED), graph, now, NOTHING_KNOWN).runs[0]?.links).toEqual([`${SAVE}:2`]);
   });
 
   it('judges a test by its newest run of the code as it is now, before a newer run of other code, and a failure there proves nothing', () => {
@@ -86,8 +87,8 @@ describe('a proof kept per edge, from any run of a test file', () => {
     const elsewhere = proof({ at: '2026-12-11T11:00:00.000Z', files: { [SAVE]: 'a9', [HELP]: 'b1' }, links: [] });
     const failedNow = proof({ at: '2026-12-11T10:00:00.000Z', passed: false });
 
-    expect(chosenProofs([current, elsewhere], NOW, IN_HISTORY)).toEqual([current]);
-    expect(chosenProofs([current, failedNow, elsewhere], NOW, IN_HISTORY)).toEqual([failedNow]);
+    expect(chosenProofs([current, elsewhere], NOW, IN_HISTORY, HASHED)).toEqual([current]);
+    expect(chosenProofs([current, failedNow, elsewhere], NOW, IN_HISTORY, HASHED)).toEqual([failedNow]);
     expect(runsFromProofs([failedNow], graph, NOW, NOTHING_KNOWN)).toEqual({ runs: [], failed: [SAVE_TEST] });
   });
 
@@ -95,14 +96,14 @@ describe('a proof kept per edge, from any run of a test file', () => {
     const current = proof({ at: '2026-12-11T09:00:00.000Z' });
     const edited = proof({ at: '2026-12-11T10:00:00.000Z', passed: false, testHash: 'd9' });
 
-    expect(chosenProofs([current, edited], NOW, IN_HISTORY)).toEqual([current]);
+    expect(chosenProofs([current, edited], NOW, IN_HISTORY, HASHED)).toEqual([current]);
   });
 
   it('judges a test with no run of the code as it is now by its newest run, its changed sides gone stale', () => {
     const older = proof({ at: '2026-12-11T09:00:00.000Z', files: { [SAVE]: 'a8', [HELP]: 'b1' } });
     const newer = proof({ at: '2026-12-11T11:00:00.000Z', files: { [SAVE]: 'a9', [HELP]: 'b1' } });
 
-    expect(chosenProofs([older, newer], NOW, IN_HISTORY)).toEqual([newer]);
+    expect(chosenProofs([older, newer], NOW, IN_HISTORY, HASHED)).toEqual([newer]);
   });
 
   it('judges a tree only by runs of code it holds or held: a newer run of code no commit of its history has, as another worktree\'s red first run is, is not chosen', () => {
@@ -110,8 +111,57 @@ describe('a proof kept per edge, from any run of a test file', () => {
     const otherCode = proof({ at: '2026-12-11T11:00:00.000Z', passed: false, files: { [SAVE]: 'x7', [HELP]: 'b1' } });
     const otherTest = proof({ at: '2026-12-11T12:00:00.000Z', passed: false, testHash: 'x9', files: { [SAVE]: 'a9', [HELP]: 'b1' } });
 
-    expect(chosenProofs([older, otherCode, otherTest], NOW, IN_HISTORY)).toEqual([older]);
-    expect(chosenProofs([otherCode, otherTest], NOW, IN_HISTORY)).toEqual([]);
+    expect(chosenProofs([older, otherCode, otherTest], NOW, IN_HISTORY, HASHED)).toEqual([older]);
+    expect(chosenProofs([otherCode, otherTest], NOW, IN_HISTORY, HASHED)).toEqual([]);
+  });
+
+  it('never takes a run that ran no file for a run of the code as it is now: a live suite that failed before its stack was measured does not outlive the newer runs that passed, as it did on 2026-12-28 once one backend file changed', () => {
+    const LIVE = 'tests/v1-live.ts';
+    const now = { ...NOW, [LIVE]: 'v1' };
+    const ranNothing = proof({ test: LIVE, testHash: 'v1', at: '2026-12-28T00:32:05.354Z', passed: false, layer: 'unit', files: {}, ran: {}, links: [], units: [] });
+    const passedSince = proof({ test: LIVE, testHash: 'v1', at: '2026-12-28T14:30:08.947Z', layer: 'vm', files: { [SAVE]: 'a9', [HELP]: 'b1' }, ran: { [SAVE]: 'a9', [HELP]: 'b1' } });
+
+    expect(chosenProofs([ranNothing, passedSince], now, IN_HISTORY, HASHED)).toEqual([passedSince]);
+    const { runs, failed } = runsFromProofs(chosenProofs([ranNothing, passedSince], now, IN_HISTORY, HASHED), graph, now, NOTHING_KNOWN);
+    expect(failed).toEqual([]);
+    expect(runs).toMatchObject([{ test: LIVE, layer: 'vm', units: ['help', 'save'], expired: ['save'] }]);
+  });
+
+  it('still judges a test failed when its newest run failed before running any file, whatever passed before it', () => {
+    const passed = proof({ at: '2026-12-11T09:00:00.000Z', ran: { [SAVE]: 'a1', [HELP]: 'b1' } });
+    const ranNothing = proof({ at: '2026-12-11T12:00:00.000Z', passed: false, files: {}, ran: {}, links: [], units: [] });
+
+    expect(chosenProofs([passed, ranNothing], NOW, IN_HISTORY, HASHED)).toEqual([ranNothing]);
+    expect(chosenProofs([ranNothing], NOW, IN_HISTORY, HASHED)).toEqual([ranNothing]);
+  });
+
+  it('judges a tree only by runs whose every file was its own: a run in another worktree, folded there after the files it changed were edited again, keeps only the files both hold and is no run of this tree', () => {
+    const [onMain] = foldRuns(graph, [{ ...saveRun(true), at: '2026-12-11T09:00:00.000Z' }], NOW);
+    const redesigned = { ...NOW, [SAVE]: 'x7' };
+    const [elsewhere] = foldRuns(graph, [{ ...saveRun(true, redesigned), at: '2026-12-11T11:00:00.000Z' }], { ...NOW, [SAVE]: 'x8' });
+
+    expect(elsewhere).toMatchObject({ files: { [HELP]: 'b1' }, ran: { [SAVE]: 'x7', [HELP]: 'b1' }, units: ['help'] });
+    expect(chosenProofs([onMain!, elsewhere!], NOW, IN_HISTORY, HASHED)).toEqual([onMain]);
+    expect(chosenProofs([elsewhere!], NOW, IN_HISTORY, HASHED)).toEqual([]);
+    expect(chosenProofs([{ ...elsewhere!, passed: false }, onMain!], NOW, IN_HISTORY, HASHED)).toEqual([onMain]);
+  });
+
+  it('takes a run for the code as it is now only when every file it ran is as it is now, so a run folded after an edit, which keeps fewer files, never hides the whole run of this code', () => {
+    const whole = proof({ at: '2026-12-11T09:00:00.000Z', ran: { [SAVE]: 'a1', [HELP]: 'b1' } });
+    const foldedAfterAnEdit = proof({ at: '2026-12-11T11:00:00.000Z', files: { [HELP]: 'b1' }, ran: { [SAVE]: 'a9', [HELP]: 'b1' }, links: [], units: ['help'] });
+
+    expect(chosenProofs([whole, foldedAfterAnEdit], NOW, IN_HISTORY, HASHED)).toEqual([whole]);
+    expect(chosenProofs([foldedAfterAnEdit], NOW, IN_HISTORY, HASHED)).toEqual([foldedAfterAnEdit]);
+  });
+
+  it('holds a run only to the files this tree holds or ever held: one it ran that no commit knows, as a vendored module or a script the run itself wrote is, neither makes it another tree\'s run nor a run of other code', () => {
+    const withUnknown = proof({ ran: { [SAVE]: 'a1', [HELP]: 'b1', 'vendor/decode/index.js': 'v1', 'tests/.coupling/staged/101-5-r/shell-prelude.sh': 'p1' } });
+    const older = proof({ at: '2026-12-11T08:00:00.000Z', ran: { [SAVE]: 'a1', [HELP]: 'b1' } });
+    const ofAFileSinceRemoved = proof({ at: '2026-12-11T12:00:00.000Z', passed: false, ran: { [SAVE]: 'a1', [HELP]: 'b1', 'apps/backend/src/gone.ts': 'x1' } });
+    const everHeld = (file: string): boolean => file === 'apps/backend/src/gone.ts' || HASHED(file);
+
+    expect(chosenProofs([older, withUnknown], NOW, IN_HISTORY, HASHED)).toEqual([withUnknown]);
+    expect(chosenProofs([older, withUnknown, ofAFileSinceRemoved], NOW, IN_HISTORY, everHeld)).toEqual([withUnknown]);
   });
 
   it('drops a run that cannot say which content of its test file it ran, as a run that failed before running anything once kept', () => {
@@ -119,15 +169,15 @@ describe('a proof kept per edge, from any run of a test file', () => {
     delete unsaid.testHash;
     const { [SAVE_TEST]: _gone, ...without } = NOW;
 
-    expect(chosenProofs([proof({}), unsaid], NOW, IN_HISTORY)).toEqual([proof({})]);
-    expect(chosenProofs([unsaid], without, IN_HISTORY)).toEqual([]);
+    expect(chosenProofs([proof({}), unsaid], NOW, IN_HISTORY, HASHED)).toEqual([proof({})]);
+    expect(chosenProofs([unsaid], without, IN_HISTORY, HASHED)).toEqual([]);
   });
 
   it('holds what the dev stack ran as it started, which no test file runs, to the code it ran alone', () => {
     const startup = proof({ test: STARTUP, layer: 'vm', files: { [SAVE]: 'a1' } });
     delete startup.testHash;
 
-    expect(chosenProofs([startup], NOW, IN_HISTORY)).toEqual([startup]);
+    expect(chosenProofs([startup], NOW, IN_HISTORY, HASHED)).toEqual([startup]);
   });
 
   it('carries an expired proof\'s functions to where their first line moved in the file as it is now, so a function only a live suite ran is still known to have run', () => {
@@ -165,6 +215,6 @@ describe('a proof kept per edge, from any run of a test file', () => {
   it('drops the proofs of a test file that is gone', () => {
     const { [SAVE_TEST]: _gone, ...now } = NOW;
 
-    expect(chosenProofs([proof({})], now, IN_HISTORY)).toEqual([]);
+    expect(chosenProofs([proof({})], now, IN_HISTORY, HASHED)).toEqual([]);
   });
 });
