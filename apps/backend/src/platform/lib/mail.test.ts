@@ -1,6 +1,6 @@
 import { containing } from './test-matchers.js';
 import { describe, expect, it } from 'vitest';
-import { alertMail, emailWanted, mailProblem } from './mail.js';
+import { alertMail, emailWanted, mailProblem, TEST_MAIL } from './mail.js';
 import { emailWayFrom } from './email-way.js';
 import type { AlertEpisode } from '../../monitoring/lib/monitoring-records.js';
 
@@ -31,6 +31,12 @@ describe('an alert email', () => {
 
   it('says when it resolved', () => {
     expect(alertMail({ ...episode, resolvedAt: '2026-10-17T10:09:00Z' }, 'resolved', undefined)).toMatchObject({ subject: 'Resolved: books has not answered for 5 minutes', text: containing('resolved at 2026-10-17T10:09:00Z') });
+  });
+});
+
+describe('the test email', () => {
+  it('names the notifications a Koala and root both have, not a Settings page root lacks', () => {
+    expect(TEST_MAIL.text).toBe('This is the test email you asked for under Notifications. Alerts will arrive like this.');
   });
 });
 

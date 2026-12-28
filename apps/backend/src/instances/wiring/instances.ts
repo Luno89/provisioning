@@ -204,11 +204,11 @@ export async function wireInstances(deps: InstancesWiringDeps): Promise<Instance
     const provider = deps.provider;
     if (!deps.interactions || !deps.signIn || !deps.browserSessions) throw new Error('root\'s provider is mounted with the forms that sign people in and root\'s own web app as its client');
     app.use(OIDC_PATH, oidcProviderRouter({ provider, auth: deps.auth, interactions: deps.interactions }));
-    app.use('/api/auth', rootClientRouter({ signIn: deps.signIn, sessions: deps.browserSessions, publicUrl, landing: '/' }));
+    app.use('/api/auth', rootClientRouter({ signIn: deps.signIn, sessions: deps.browserSessions, publicUrl }));
     provider.keepDelivering();
   }
   if (signsInThroughRoot(role.role) && deps.signIn && deps.browserSessions) {
-    app.use('/api/auth', signInRouter({ signIn: deps.signIn, sessions: deps.browserSessions, identity, publicUrl, landing: '/chat', confirmations: deps.confirmations }));
+    app.use('/api/auth', signInRouter({ signIn: deps.signIn, sessions: deps.browserSessions, identity, publicUrl, confirmations: deps.confirmations }));
   }
 
   tenant.use('/api/instance-addresses', instanceAddressesRouter({ addresses: () => deps.side.current() }));

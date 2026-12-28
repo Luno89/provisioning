@@ -9,6 +9,8 @@ export interface InstanceSignIn {
   url: string;
 }
 
+const FRONT_PAGE = '/';
+
 export const ROOT_CLIENT_OPEN: readonly OpenRoute[] = ['/oidc/start', '/oidc/callback'];
 
 export const SIGN_IN_OPEN: readonly OpenRoute[] = ['/sign-in', ...ROOT_CLIENT_OPEN, '/oidc/backchannel-logout'];
@@ -17,7 +19,6 @@ export interface RootClientRouterDeps {
   signIn: Pick<RootSignIn, 'start' | 'callback'>;
   sessions: Pick<BrowserSessions, 'handle' | 'hold' | 'keep' | 'end' | 'of'>;
   publicUrl: string;
-  landing: string;
   confirmations?: { rootSignInProof(personId: string): Promise<HeldConfirmation> } | undefined;
   projectsOn?: string | undefined;
 }
@@ -50,12 +51,12 @@ export function rootClientRouter(deps: RootClientRouterDeps): Router {
       delete req.session.signingIn;
       req.session.confirmation = await deps.confirmations.rootSignInProof(signedIn.person.sub);
       await deps.sessions.keep(req, signedIn.person);
-      return res.redirect(302, `/#${signedIn.next ?? deps.landing}`);
+      return res.redirect(302, `/#${signedIn.next ?? FRONT_PAGE}`);
     }
     await deps.sessions.hold(req, signedIn.person);
     if (signedIn.next?.startsWith(`${EDGE_START_PATH}?`)) return res.redirect(302, signedIn.next);
     if (signedIn.onlyApps && deps.projectsOn) return res.redirect(302, deps.projectsOn);
-    return res.redirect(302, `/#${signedIn.next ?? deps.landing}`);
+    return res.redirect(302, `/#${signedIn.next ?? FRONT_PAGE}`);
   }));
 
   router.get('/sessions', asyncRoute(async (req: Request, res: Response) => {

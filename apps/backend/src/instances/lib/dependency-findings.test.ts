@@ -47,7 +47,7 @@ describe('telling the operator once', () => {
     const message = tellingMessage(merged.tell, 'https://app.example.com')!;
     expect(message.subject).toBe('Koala\'s dependencies: 1 new advisory');
     expect(message.text).toContain('seroval@1.6.7: GHSA-f86p (moderate); fixed in 1.6.8, published 2026-09-29: update it now. Running in v2026.10.29 on 1 instance.');
-    expect(message.text).toContain('https://app.example.com/#/admin');
+    expect(message.text).toContain('https://app.example.com/#/dependencies');
     expect(tellingMessage([], '')).toBeUndefined();
   });
 });

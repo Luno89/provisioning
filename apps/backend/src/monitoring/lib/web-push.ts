@@ -87,7 +87,7 @@ export const pushPayload = (message: PushMessage): string =>
 
 export const gone = (statusCode: unknown): boolean => typeof statusCode === 'number' && GONE_STATUSES.has(statusCode);
 
-export const TEST_PUSH: PushMessage = { title: 'Koala can reach this device', body: 'This is the test you asked for. Alerts and things waiting on you will arrive like this.', path: '/#/settings', tag: 'koala-test' };
+export const TEST_PUSH: PushMessage = { title: 'Koala can reach this device', body: 'This is the test you asked for. Alerts and things waiting on you will arrive like this.', path: '/#/', tag: 'koala-test' };
 
 export const alertPush = (episode: { name: string; summary: string }, change: 'fired' | 'resolved'): PushMessage => ({
   title: change === 'fired' ? `Alert: ${episode.name}` : `Resolved: ${episode.name}`,

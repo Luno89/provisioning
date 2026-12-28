@@ -68,6 +68,10 @@ describe('a person\'s devices', () => {
     expect(logged).toEqual(['[push] Chrome on Linux of alice unsubscribed; it is forgotten', '[push] could not reach Chrome on Linux of alice: push service answered 503']);
   });
 
+  it('a test push opens the front page, which a Koala and root both have', () => {
+    expect(TEST_PUSH.path).toBe('/#/');
+  });
+
   it('take a test push, and say so when none is set up', async () => {
     await expect(service.test('alice')).rejects.toMatchObject({ status: 409 });
     await service.subscribe('alice', browser(1), CHROME);
