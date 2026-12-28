@@ -1761,6 +1761,10 @@
   {
    "at": "2026-12-28T02:28:47.839Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T02-26-53-590Z"
+  },
+  {
+   "at": "2026-12-28T04:15:00.566Z",
+   "why": "stopped: stopped by SIGINT; kept in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T04-06-33-411Z"
   }
  ],
  "tests/sharing-live.ts#straight-to-it": [
@@ -1829,6 +1833,12 @@
   {
    "at": "2026-12-28T03:48:47.752Z",
    "why": "an error no test handled, from packages/engine-core/src/node-processes.test.ts > answers with the exit of a program that stops reading, and rejects on any other failure to write to it: write EPIPE\n    at packages/engine-core/src/node-processes.test.ts:181:48\n    181| unread.stdin.emit('error', Object.assign(new Error('write EPIPE'), { code: 'EPIPE' }));"
+  }
+ ],
+ "tests/sharing-live.ts#unshared": [
+  {
+   "at": "2026-12-28T04:15:00.570Z",
+   "why": "the owner removes them from the app in People; their next request at the app is refused, and root lists nothing for them: locator.click: Target page, context or browser has been closed; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T04-06-33-411Z/run.log"
   }
  ]
 }
