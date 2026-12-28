@@ -68,9 +68,14 @@ export function nothingWentWrong(watching: Watched, during: string): void {
 
 const REFUSED = [/^401 /, /Failed to fetch dynamically imported module/, /Unexpected response code: 401$/];
 
+const refusedScript = (problem: string, problems: readonly string[]): boolean => {
+  const script = /^console: Refused to execute script from '([^']+)' because its MIME type/.exec(problem)?.[1];
+  return script !== undefined && problems.includes(`401 GET ${new URL(script).pathname}`);
+};
+
 export async function sessionOver(watching: Watched, what: string): Promise<void> {
   await watching.page.goto('about:blank');
-  const others = watching.problems.filter((problem) => !REFUSED.some((refused) => refused.test(problem)));
+  const others = watching.problems.filter((problem) => !REFUSED.some((refused) => refused.test(problem)) && !refusedScript(problem, watching.problems));
   assert.deepEqual(others, [], `the page reported more than being refused once ${what} ended`);
   watching.problems.length = 0;
 }

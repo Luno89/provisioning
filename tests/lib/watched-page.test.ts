@@ -90,6 +90,15 @@ describe('a tab whose session was ended while it was open', () => {
     expect(watching.problems).toEqual([]);
   });
 
+  it('takes a script the app refused them as the refusal it is, and one it served badly as the fault it is', async () => {
+    const said = (script: string) => `console: Refused to execute script from 'http://shop.localhost:8000${script}' because its MIME type ('text/plain') is not executable, and strict MIME type checking is enabled.`;
+    const leaving = (problems: string[]): Watched => ({ page: { goto: async () => null } as unknown as Page, problems, reader: reading() });
+    const refused = leaving(['401 GET /web/assets/emoji.min.js', said('/web/assets/emoji.min.js')]);
+    await sessionOver(refused, 'their session');
+    expect(refused.problems).toEqual([]);
+    await expect(sessionOver(leaving(['401 GET /web/assets/emoji.min.js', said('/web/assets/web.min.js')]), 'their session')).rejects.toThrow('the page reported more than being refused once their session ended');
+  });
+
   it('still fails for anything but a refusal', async () => {
     for (const problem of ['500 GET /api/albums', '403 GET /api/albums', 'uncaught: x is not a function', "console: WebSocket connection to 'ws://a/' failed: Error during WebSocket handshake: Unexpected response code: 502"]) {
       const { watching } = tab(['401 GET /api/albums', problem]);
