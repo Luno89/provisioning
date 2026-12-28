@@ -1,5 +1,6 @@
 import { ignore } from '@koala/engine-core/failures';
 import { BaseService, textAt } from '../../platform/index.js';
+import { moduleFoldersOf } from '../lib/app-modules.js';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -63,11 +64,6 @@ const MOCK_MODULES: Record<string, OdooModule[]> = {
     { id: 'opds_enhancer', name: 'Enhanced OPDS Feed Extension', summary: 'Adds rich metadata and cover thumbnails to OPDS feeds.', author: 'Reader Group', version: '1.4.0' },
     { id: 'cbr_cbz_converter', name: 'CBR/CBZ On-The-Fly Transcoder', summary: 'Converts archive formats dynamically for e-readers.', author: 'Kavita Core', version: '1.0.1' }
   ],
-  immich: [
-    { id: 'facial_recognition_pack', name: 'Facial Recognition ML Model Pack', summary: 'Enhanced face detection & clustering machine learning models.', author: 'Immich AI Team', version: '1.118.0' },
-    { id: 'reverse_geocoding', name: 'Offline Reverse Geocoding Pack', summary: 'Resolves GPS coordinates into city/country names offline.', author: 'Immich Core', version: '1.5.0' },
-    { id: 'auto_album_sync', name: 'Auto-Album Smart Grouping', summary: 'Groups photos automatically by event, date, and location.', author: 'Community Labs', version: '2.0.1' }
-  ],
   papra: [
     { id: 'tesseract_ocr', name: 'Tesseract Multi-Language OCR Pack', summary: 'Optical character recognition model for scanned documents.', author: 'Papra HQ', version: '0.4.0' },
     { id: 'auto_tagging_pipeline', name: 'Smart AI Auto-Tagging Engine', summary: 'Tags and categorizes incoming documents based on content.', author: 'Papra Plugins', version: '1.2.0' },
@@ -88,6 +84,7 @@ export class GitModuleService extends BaseService {
 
   async listAvailableModules(appType: string = 'odoo'): Promise<OdooModule[]> {
     const sanitizedAppType = appType ? appType.toLowerCase() : 'odoo';
+    if (!moduleFoldersOf(sanitizedAppType)) return [];
     const repoPath = this.getRepoPath(sanitizedAppType);
 
     try {

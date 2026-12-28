@@ -2,6 +2,7 @@ import { BaseService, CommandFailedError, type Database } from '../../platform/i
 import fs from 'fs/promises';
 import path from 'path';
 import { InfrastructureService, type ExecuteOptions } from './InfrastructureService.js';
+import { AppTakesNoModules, moduleFoldersOf } from '../lib/app-modules.js';
 import { fileURLToPath } from 'url';
 import { elapsedSeconds, koalaMetrics } from '@koala/engine-core/telemetry';
 
@@ -25,6 +26,8 @@ export class BuilderService extends BaseService {
     const { io, resourceId } = options;
     const buildId = Date.now();
     const sanitizedAppType = appType ? appType.toLowerCase() : 'odoo';
+    const destPaths = moduleFoldersOf(sanitizedAppType);
+    if (!destPaths) throw new AppTakesNoModules(`${sanitizedAppType} takes no modules`);
     const tag = `${sanitizedAppType}-custom:${(resourceId ?? 'build').slice(0, 8)}-${buildId}`;
     
     const folderName = sanitizedAppType === 'odoo' ? 'odoo-custom-modules' : `${sanitizedAppType}-custom-plugins`;
@@ -104,35 +107,6 @@ export class BuilderService extends BaseService {
           await fs.writeFile(path.join(destModDir, 'metadata.txt'), `Mock metadata for extension ${modId}`);
         }
       }
-    }
-
-    let destPaths: string[] = [];
-    if (sanitizedAppType === 'odoo') {
-      destPaths = ['/mnt/extra-addons'];
-    } else if (sanitizedAppType === 'wordpress') {
-      destPaths = ['/opt/bitnami/wordpress/wp-content/plugins', '/var/www/html/wp-content/plugins', '/usr/src/wordpress/wp-content/plugins'];
-    } else if (sanitizedAppType === 'nextcloud') {
-      destPaths = ['/opt/bitnami/nextcloud/custom_apps', '/var/www/html/custom_apps', '/var/www/html/apps'];
-    } else if (sanitizedAppType === 'audiobookshelf') {
-      destPaths = ['/metadata/plugins'];
-    } else if (sanitizedAppType === 'prometheus') {
-      destPaths = ['/etc/prometheus/plugins'];
-    } else if (sanitizedAppType === 'traefik') {
-      destPaths = ['/plugins-local'];
-    } else if (sanitizedAppType === 'jellyfin') {
-      destPaths = ['/config/plugins', '/usr/lib/jellyfin/plugins'];
-    } else if (sanitizedAppType === 'plex') {
-      destPaths = ['/config/Library/Application Support/Plex Media Server/Plug-ins'];
-    } else if (sanitizedAppType === 'navidrome') {
-      destPaths = ['/data/plugins'];
-    } else if (sanitizedAppType === 'kavita') {
-      destPaths = ['/kavita/config/plugins'];
-    } else if (sanitizedAppType === 'immich') {
-      destPaths = ['/usr/src/app/plugins'];
-    } else if (sanitizedAppType === 'papra') {
-      destPaths = ['/data/plugins'];
-    } else if (sanitizedAppType === 'homeassistant') {
-      destPaths = ['/config/custom_components'];
     }
 
     let copyInstructions = '';
