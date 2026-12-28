@@ -79,7 +79,7 @@ export interface LogoutConfig {
 }
 
 export type AppSignIn =
-  | { method: 'oidc'; oidc: OidcNeeds; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; api?: AppApi | undefined; logout?: LogoutConfig | undefined; addressInConfig: boolean }
+  | { method: 'oidc'; oidc: OidcNeeds; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; api?: AppApi | undefined; logout?: LogoutConfig | undefined; moduleScript?: string | undefined; addressInConfig: boolean }
   | { method: 'account'; delivery: readonly Delivery[]; appRoles: AppRoles; accounts: AppAccounts; api: AppApi; note: string; addressInConfig: boolean }
   | { method: 'own-login'; why: string }
   | { method: 'edge-only' }
@@ -340,6 +340,7 @@ const IMMICH_SIGN_IN: AppSignIn = {
   appRoles: { claim: 'immich_role', normal: 'user', admin: 'admin', values: { user: 'user', admin: 'admin' } },
   accounts: { endSessions: { backChannelPath: '/api/oauth/backchannel-logout' }, disable: 'none', admit: 'at-sign-in', removeForGood: 'api' },
   api: { adapter: 'immich', service: 'immich', port: 2283 },
+  moduleScript: '/service-worker.js',
   addressInConfig: false,
 };
 
@@ -467,6 +468,8 @@ export function backChannelPathOf(signIn: AppSignIn | undefined): string | undef
   return typeof ends === 'object' && 'backChannelPath' in ends ? ends.backChannelPath : undefined;
 }
 
+export const moduleScriptOf = (signIn: AppSignIn | undefined): string | undefined => (signIn?.method === 'oidc' ? signIn.moduleScript : undefined);
+
 const apiProblems = (api: AppApi | undefined): string[] =>
   api && (!api.service || !Number.isInteger(api.port) || api.port <= 0) ? ['the app\'s API must name its Service and a port'] : [];
 
@@ -503,6 +506,7 @@ export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean
     if (signIn.accounts && (sessionCommandOf(signIn.accounts.endSessions) || isAccountCommand(signIn.accounts.disable) || isAccountCommand(signIn.accounts.removeForGood))) {
       problems.push('custom app specs cannot run commands to end sessions or disable accounts');
     }
+    if (signIn.moduleScript !== undefined) problems.push('custom app specs cannot open a script of the app to everyone');
     if (reachesAppApi(signIn) || signIn.api) problems.push('custom app specs cannot reach an app through its own API');
   }
   if (reachesAppApi(signIn) && !signIn.api) problems.push('a sign-in that sets up or reaches accounts through the app\'s own API must name that API (api)');
@@ -512,6 +516,9 @@ export function validateAppSignIn(signIn: AppSignIn, options: { builtIn: boolean
   const backChannelPath = backChannelPathOf(signIn);
   if (backChannelPath !== undefined && !isAppPath(backChannelPath)) {
     problems.push(`the back-channel logout path "${backChannelPath}" must be a path of the app itself, starting with one "/"`);
+  }
+  if (signIn.moduleScript !== undefined && !(isAppPath(signIn.moduleScript) && signIn.moduleScript.endsWith('.js'))) {
+    problems.push(`the script "${signIn.moduleScript}" a browser asks for without cookies must be one .js file of the app itself, starting with one "/"`);
   }
   return [...problems, ...roleProblems(signIn.appRoles)];
 }
