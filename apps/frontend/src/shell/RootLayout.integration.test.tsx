@@ -9,7 +9,7 @@ import App from '../App'
 import { createProvisioningRouter } from './router'
 import { getSocket, useShellStore } from '../features/platform'
 import { api } from '../api/client'
-import { deployApp, destroyResource, patchDeploymentConfig, setDeploymentModules } from '../features/infrastructure/api/deployments'
+import { deployApp, destroyResource, patchDeploymentConfig } from '../features/infrastructure/api/deployments'
 import { EMPTY_WIZARD_DATA } from '../features/infrastructure/lib/wizard-defaults'
 import { deployPayloadOf } from '../features/infrastructure/lib/deploy-payload'
 import { SESSION_KEY, startBackend } from '../test/backend/site'
@@ -32,11 +32,9 @@ import { clustersRoutes } from '../test/backend/infrastructure'
 import { identityRouter } from '../../../backend/src/instances/routes/identity'
 import { AppService } from '../../../backend/src/infrastructure/services/AppService'
 import { ClusterService } from '../../../backend/src/infrastructure/services/ClusterService'
-import type { BuilderService } from '../../../backend/src/infrastructure/services/BuilderService'
 import { TemporalBridge } from '../../../backend/src/infrastructure/services/TemporalBridge'
 import { MachineClusters } from '../../../backend/src/machines/services/MachineClusters'
 import { OdooReleaseService } from '../../../backend/src/releases/services/OdooReleaseService'
-import type { InfrastructureService } from '../../../backend/src/infrastructure/services/InfrastructureService'
 import type { AppExposureService } from '../../../backend/src/infrastructure/services/AppExposureService'
 import type { OdooReleaseDeps } from '../../../backend/src/releases/services/OdooReleaseService'
 import { testClusterAccess } from '../../../backend/src/infrastructure/testing/cluster-access'
@@ -68,7 +66,6 @@ const kubectl = async (args: readonly string[]): Promise<string> => {
 const backend = await startBackend(async (site) => {
   const { api: router, db, io } = site
   const { parsers } = await toolCallParsersOn(site, {})
-  const host = outsideThisTier<InfrastructureService>('the host\'s kubectl and helm', { getLogPath: (name: string) => `${testDataDir()}/${name}.log` })
   const clusters = new ClusterService(db, testClusterAccess(db, { dataKey: DATA_KEY, answers: kubectl }))
   bridge = new TemporalBridge(db, testDataDir(), io, DATA_KEY, clusters, { connect: async () => temporal.client, toolCalling: parsers })
   await bridge.start()
@@ -83,13 +80,12 @@ const backend = await startBackend(async (site) => {
   router.use('/identity', identityRouter({ servesTenants: true }))
   router.use('/clusters', clustersRoutes(clusters))
   router.use('/deployments', deploymentsRouter({
-    appService: new AppService(db, host, clusters, outsideThisTier<BuilderService>('docker, which builds an app\'s modules into its image')),
+    appService: new AppService(db, clusters),
     clusterService: clusters,
     appExposureService: outsideThisTier<AppExposureService>('app exposure, which writes the edge\'s routes'),
     temporalBridge: bridge,
     toolCalling: parsers,
     db,
-    io,
   }))
   router.use('/credentials', credentialsRouter({ credentialService: new CredentialService(db, DATA_KEY), publicUrl: site.origin, appUrl: site.origin, sessionKey: SESSION_KEY, googleDrive: { off: 'GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are not set, so backups to Google Drive are off' } }))
   mountEngine(site)
@@ -111,7 +107,7 @@ await db.infrastructure.saveCluster({ id: 'machine-desk', name: 'desk', status: 
 await db.infrastructure.saveCluster({ id: 'machine-rack', name: 'rack', status: 'healthy', ownerId: owner.id, machineId: 'rack', kubeconfigEnc: encryptValue('apiVersion: v1', DATA_KEY) })
 await db.infrastructure.saveCluster({ id: 'machine-laptop', name: 'laptop', status: 'stopped', ownerId: owner.id, machineId: 'laptop' })
 for (const seeded of [
-  app('hermes'), app('books', { appType: 'palworld', storage: { data: '20Gi' } }), app('old'), app('side'), app('erp', { appType: 'odoo', webRepo: 'odoo', webTag: '18', dbRepo: 'postgres', dbTag: '16' }),
+  app('hermes'), app('books', { appType: 'palworld', storage: { data: '20Gi' } }), app('old'), app('side'),
   app('shop', { clusterId: 'machine-rack' }), app('travels', { clusterId: 'machine-laptop' }),
   app('odoo-p1', { appType: 'odoo', status: 'deploying', gitappProjectId: 'p1' }),
 ]) await db.infrastructure.saveDeployment(seeded)
@@ -161,7 +157,6 @@ const changes: StatusChange[] = [
   { change: 'a destroy ends', act: toldByTheBackend(async () => temporal.complete(await workOf('old'), {})), shows: { app: 'old', gone: true } },
   { change: 'reconciliation finds its workload crashing', act: async () => { SHOP_PODS.crashing = true; await bridge!.checkApps() }, shows: { app: 'shop', status: 'unhealthy', health: `Downshop-0: CrashLoopBackOff; ${RACK_UNMEASURED}`, reason: 'shop-0: CrashLoopBackOff' } },
   { change: 'reconciliation finds its workload well again', act: async () => { SHOP_PODS.crashing = false; await bridge!.checkApps() }, shows: { app: 'shop', status: 'running', health: `Unreachable${RACK_UNMEASURED}` } },
-  { change: 'a module update cannot build its image', act: () => setDeploymentModules('erp', ['sale']), shows: { app: 'erp', status: 'failed', health: DEPLOY_FAILED } },
   {
     change: 'another process starts removing it',
     act: async () => {

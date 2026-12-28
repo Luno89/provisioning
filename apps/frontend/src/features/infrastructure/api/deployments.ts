@@ -13,7 +13,6 @@ export const deploymentKeys = {
   diagnostics: (id?: string) => ['diagnostics', id] as const,
   signIn: (id: string) => ['app-sign-in', id] as const,
   oauthClients: (id?: string) => ['app-oauth-clients', id] as const,
-  modules: (appType?: string) => ['modules', appType] as const,
   resourcePlan: (id?: string) => ['resource-plan', id] as const,
   plan: (body: Record<string, unknown>) => ['deploy-plan', body] as const,
   logs: (type?: string, id?: string) => ['logs', type, id] as const,
@@ -107,24 +106,6 @@ export function useDiagnostics(id: string | undefined, enabled: boolean) {
   })
 }
 
-export interface GitModule {
-  id: string
-  name?: string
-  summary?: string
-  author?: string
-  version?: string
-  description?: string
-  repo?: string
-}
-
-export function useAvailableModules(appType: string | undefined, enabled: boolean) {
-  return useQuery({
-    queryKey: deploymentKeys.modules(appType),
-    queryFn: () => api.get<GitModule[]>('/modules', { params: { appType: appType || 'odoo' } })
-      .then((r) => r.data),
-    enabled,
-  })
-}
 
 export interface ResourcePlan {
   applicable: boolean
@@ -216,9 +197,6 @@ export const exposeDeployment = (id: string, mode: ExposureMode): Promise<void> 
 
 export const unexposeDeployment = (id: string, mode: ExposureMode): Promise<void> =>
   api.post(apiPath`/deployments/${id}/unexpose`, { mode }).then(() => undefined)
-
-export const setDeploymentModules = (id: string, modules: string[]): Promise<void> =>
-  api.patch(apiPath`/deployments/${id}/modules`, { modules }).then(() => undefined)
 
 export const patchDeploymentConfig = (id: string, patch: Record<string, unknown>): Promise<void> =>
   api.patch(apiPath`/deployments/${id}/config`, patch).then(() => undefined)

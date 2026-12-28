@@ -15,7 +15,6 @@ import { asPerson } from './platform/lib/permissions.js';
 import { Readable } from 'node:stream';
 import { mkdir } from 'node:fs/promises';
 import { createModelService } from './models/wiring/model-wiring.js';
-import { InfrastructureService, terraformPlacesFor } from './infrastructure/index.js';
 import { createEndpointResolver, createRunStarter, createStoredAgentRegistry, directoryFromDatabase, startStreamWorker, workflowOfRun } from './engine-host/index.js';
 import { createModelNodes, hostNodesFor } from './engine-host/nodes/index.js';
 import { runCancelledVia } from './engine-host/temporal/run-cancellation.js';
@@ -57,7 +56,7 @@ const runningOnAnInstance = async (over: Record<string, string> = {}) => {
 };
 
 const streamingFor = async (settings: EngineWorkerSettings, dependencies: DependencyStates) => {
-  const models = createModelService({ db, dataKey: settings.keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'this test runs no Terraform' }, settings.dataDir)), endpointRules: { lab: settings.lab }, dependencies });
+  const models = createModelService({ db, dataKey: settings.keys.data, role: settings.role, clusters: settings.clusters, endpointRules: { lab: settings.lab }, dependencies });
   const registry = createStoredAgentRegistry({ agents: directoryFromDatabase(db.engine), procedures: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) } });
   const files = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: settings.tenant.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
   const worker = await startStreamWorker({

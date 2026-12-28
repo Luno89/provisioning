@@ -85,7 +85,7 @@ export async function wiredKoala(ownerId: string, email: string): Promise<WiredK
   const io = new SocketServer(http.createServer());
   const access = clusterAccessFrom(settings.clusters, { role: role.role, clusters: db.infrastructure, dataKey: keys.data });
   const infra = new InfrastructureService(terraformPlacesFor({ off: 'this test runs no Terraform' }, settings.dataDir));
-  const models = createModelService({ db, dataKey: keys.data, role, clusters: settings.clusters, infra, endpointRules: { lab: settings.lab }, dependencies });
+  const models = createModelService({ db, dataKey: keys.data, role, clusters: settings.clusters, endpointRules: { lab: settings.lab }, dependencies });
   const clusters = new ClusterService(db, access, { instanceOwnerId: ownerId });
   const index = memoryIndexReachOf(services.memoryIndex, dependencies);
   const temporalBridge = await new TemporalBridge(db, path.join(settings.dataDir, 'logs'), io, keys.data, clusters, { dependencies, memoryIndex: index }).start();

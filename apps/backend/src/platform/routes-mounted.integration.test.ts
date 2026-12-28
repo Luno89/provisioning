@@ -49,7 +49,6 @@ const ROUTERS: Probe[] = [
   { path: '/api/memories', on: TENANT },
   { path: '/api/mesh/local-agents', on: TENANT },
   { path: '/api/models/rate-limits', on: TENANT },
-  { path: '/api/modules', on: TENANT },
   { path: '/api/monitoring', on: TENANT },
   { path: '/api/notifications', on: TENANT },
   { path: '/api/pending-approvals', on: TENANT },

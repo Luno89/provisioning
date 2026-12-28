@@ -1,14 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, it, expect, inject } from 'vitest';
 import { encryptValue, nodeProcesses, nodeStreams, type ClusterMetadata, type DeploymentMetadata } from '../../platform/index.js';
 import { objectWith } from '../../platform/lib/test-matchers.js';
 import { PALWORLD_SECRET } from '../lib/app-sign-in.js';
-import type { Server as SocketServer } from 'socket.io';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { AppService } from './AppService.js';
-import { ClusterAccess, clusterAccessOfKubeconfig } from './ClusterAccess.js';
+import { ClusterAccess } from './ClusterAccess.js';
 import { testNamespaces } from '../testing/test-namespaces.js';
 import { untilRolledOut } from '../testing/rolled-out.js';
 import { KUBE_TOOLS } from '@koala/provision';
@@ -18,7 +17,6 @@ const k3s = inject('k3s');
 const namespaces = testNamespaces(k3s);
 const LISTED = namespaces.name('listed');
 const WORLD = namespaces.name('world');
-const SHOP = namespaces.name('shop');
 
 const machine = (id: string, status: ClusterMetadata['status']): ClusterMetadata =>
   ({ id, name: id, machineId: id, status, ownerId: 'bo', createdAt: 't', kubeconfigEnc: encryptValue(k3s.admin, KEY) }) as ClusterMetadata;
@@ -42,7 +40,7 @@ describe('listing apps', () => {
     await db.infrastructure.saveDeploymentInfo(app('resting', 'machine-resting', 'resting-7a8b9c'));
     await db.infrastructure.saveDeploymentInfo(app('theirs', 'machine-list', 'theirs-1a2b3c', 'someone-else'));
 
-    const apps = new AppService(db, {} as never, { access } as never, {} as never);
+    const apps = new AppService(db, { access } as never);
     const listed = await apps.getAll('bo');
 
     expect(listed.map((entry) => [entry.id, entry.held?.get('wordpress-db-pvc')?.size])).toEqual([['here', '3Gi'], ['gone', undefined], ['resting', undefined]]);
@@ -75,7 +73,7 @@ describe('reading an app on its machine', () => {
     writeFileSync(join(chart, 'templates', 'note.yaml'), 'apiVersion: v1\nkind: ConfigMap\nmetadata:\n  name: palworld-note\ndata:\n  said: hello\n');
     await access.helm('machine-world', ['install', 'palworld', chart, '-n', WORLD]);
     await db.infrastructure.saveDeploymentInfo({ id: 'world', name: 'World', namespace: WORLD, clusterId: 'machine-world', strategy: 'helm', appType: 'palworld', ownerId: 'bo', status: 'running', createdAt: 't' } as DeploymentMetadata);
-    const apps = new AppService(db, {} as never, { access } as never, {} as never);
+    const apps = new AppService(db, { access } as never);
 
     expect(await apps.listPods('world', 'bo')).toEqual({ namespace: WORLD, pods: [objectWith({ metadata: objectWith({ labels: objectWith({ app: 'palworld' }) }) })] });
     expect(await apps.getHelmStatus('world', 'bo')).toMatch(/STATUS: deployed/);
@@ -89,28 +87,5 @@ describe('reading an app on its machine', () => {
     ]);
     expect(await apps.signIns('world', 'someone-else')).toBeUndefined();
     await expect(apps.listPods('world', 'someone-else')).rejects.toThrow('Deployment not found');
-  });
-});
-
-describe('updating an Odoo app\'s modules', () => {
-  it('applies the modules with the kubeconfig of the machine the app is on', async () => {
-    const db = await testDatabase();
-    const cluster = machine('machine-shop', 'healthy');
-    await db.infrastructure.saveCluster(cluster);
-    const access = accessOver(db);
-    await access.kubectl(cluster.id, ['create', 'namespace', SHOP]);
-    await db.infrastructure.saveDeploymentInfo({ id: 'shop', name: 'shop', namespace: SHOP, clusterId: cluster.id, strategy: 'helm', appType: 'odoo', deploymentId: 'shop1a2b', webRepo: 'library/odoo', webTag: '18.0', dbRepo: 'library/postgres', dbTag: '16', ownerId: 'bo', status: 'running', createdAt: 't' } as DeploymentMetadata);
-    const applied = Promise.withResolvers<Record<string, string>>();
-    const infra = { getLogPath: (name: string) => join(tmpdir(), `${name}.log`), deploy: async (_stack: string, options: { env: Record<string, string> }) => { applied.resolve(options.env); return { stdout: '', logFile: '' }; } };
-    const builder = { buildCustomImage: async () => 'registry/shop:mods' };
-    const io = { to: () => ({ emit: () => true }) } as unknown as SocketServer;
-    const apps = new AppService(db, infra as never, { access, getById: async () => cluster } as never, builder as never);
-
-    await apps.updateModules('shop', ['sale'], 'bo', io);
-    const env = await applied.promise;
-
-    expect(env).toMatchObject({ CLUSTER_NAME: 'machine-shop', DEPLOYMENT_ID: 'shop1a2b', WEB_IMAGE_TAG: 'mods' });
-    const given = clusterAccessOfKubeconfig(readFileSync(env.KUBECONFIG!, 'utf8'), 'machine-shop');
-    expect((await given.access.kubectl(given.target, ['get', 'namespace', SHOP, '-o', 'name'])).trim()).toBe(`namespace/${SHOP}`);
   });
 });
