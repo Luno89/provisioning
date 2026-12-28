@@ -131,6 +131,10 @@ describe('what a VM suite that did not pass is booked as', () => {
     expect(roundFailed({ step, minutes: 1, log: '/l' }, 'nothing\n', 'at').why).toEqual(['its log names no step that failed and no error it ended on']);
     expect(roundFailed({ step, minutes: 0, log: '/l', notRun: 'world A could not be built: no disk' }, '', 'at')).toEqual({ name: step.name, script: 'test:release-live', at: 'at', why: ['not run: world A could not be built: no disk'] });
   });
+
+  it('is the file that changed under it, and not what its log says, when a change in the checkout voided it', () => {
+    expect(roundFailed({ step, minutes: 15.9, log: '/l', voided: 'apps/backend/src/index.ts changed in the checkout while it ran' }, REHEARSAL, 'at')).toEqual({ name: step.name, script: 'test:release-live', at: 'at', why: ['apps/backend/src/index.ts changed in the checkout while it ran'], minutes: 15.9, log: '/l' });
+  });
 });
 
 describe('the timing lines a run reports once, in its summary', () => {

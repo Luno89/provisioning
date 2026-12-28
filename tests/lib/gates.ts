@@ -202,7 +202,29 @@ export const readersOf = (path: string): readonly string[] | undefined => REPO_C
 
 const readBy = (script: string, path: string): boolean => readersOf(path)?.includes(script) ?? true;
 
-export const readByGather = (paths: readonly string[]): string[] => paths.filter((path) => !LEDGER_FILES.includes(path) && readBy(GATHER_SCRIPT, path));
+export const voidedBy = (script: string, changed: readonly string[]): string[] => changed.filter((path) => readBy(script, path));
+
+const VOID_NAMED = 8;
+
+export function voidSaid(step: GateStep, changed: readonly string[], when: 'before' | 'while'): string | undefined {
+  const read = voidedBy(step.script, changed);
+  if (read.length === 0) return undefined;
+  const named = `${read.slice(0, VOID_NAMED).join(', ')}${read.length > VOID_NAMED ? ', …' : ''}`;
+  const short = step.script.replace(/^test:/, '');
+  const one = read.length === 1;
+  return when === 'while'
+    ? `${named} changed in the checkout while ${step.name} ran, and ${short} reads ${one ? 'it' : 'them'}, so what it tested is not this commit; it runs again once the checkout is back`
+    : `not run: ${named} ${one ? 'is' : 'are'} not as this commit has ${one ? 'it' : 'them'}, and ${short} reads ${one ? 'it' : 'them'}, so a run would not test this commit; it runs once the checkout is back`;
+}
+
+export function voidedResults<T extends { step: GateStep; passed: boolean; notRun?: string }>(finished: readonly T[], changed: readonly string[]): Array<T & { voided?: string }> {
+  return finished.map((result) => {
+    const voided = result.notRun === undefined ? voidSaid(result.step, changed, 'while') : undefined;
+    return voided === undefined ? result : { ...result, passed: false, voided };
+  });
+}
+
+export const readByGather =(paths: readonly string[]): string[] => paths.filter((path) => !LEDGER_FILES.includes(path) && readBy(GATHER_SCRIPT, path));
 
 export const SHELL_SCRIPT = /^scripts\/.*\.sh$/;
 

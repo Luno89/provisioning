@@ -76,7 +76,7 @@ async function main(): Promise<void> {
   const stoppedBy = runs.stoppedBy();
   if (stoppedBy) console.log(`\nstopped by ${stoppedBy}; what each run in flight had said is kept at the end of its log`);
   console.log('\n| Suite | Result | Minutes |\n|---|---|---|');
-  for (const result of results) console.log(`| ${result.step.script} | ${result.passed ? 'passed' : result.notRun ?? 'failed'} | ${result.minutes} |`);
+  for (const result of results) console.log(`| ${result.step.script} | ${result.passed ? 'passed' : result.notRun ?? result.voided ?? 'failed'} | ${result.minutes} |`);
   const failed = results.filter((result) => !result.passed);
   console.log(failed.length ? `\n${failed.length} of ${results.length} failed` : `\nall ${results.length} passed`);
   process.exit(failed.length ? 1 : 0);

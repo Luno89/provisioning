@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -90,6 +90,49 @@ describe('what a gate step says while it runs', () => {
     expect(said.join('\n')).toContain('src/c.test.ts: holds: expected 1 to be 2');
     expect(said.join('\n')).not.toContain('passing-');
     expect(readFileSync(join(logs, 'named.log'), 'utf8').split('\n').filter((line) => line.includes('passing-'))).toHaveLength(400);
+  });
+});
+
+describe('a file that changes in the checkout while a gate\'s steps run', () => {
+  const SETTINGS = 'import { writeFileSync } from \'node:fs\';\nwriteFileSync(\'.claude/settings.json\', \'{ "changed": true }\\n\');\nconsole.log(\'the live suite ran\');\n';
+  const SOURCE = 'import { writeFileSync } from \'node:fs\';\nwriteFileSync(\'src/a.ts\', \'export const a = 2;\\n\');\n';
+  const RAN = 'import { writeFileSync } from \'node:fs\';\nwriteFileSync(process.env.RAN_MARK, \'ran\');\n';
+  const FILES = { '.claude/settings.json': '{}\n', 'src/a.ts': 'export const a = 1;\n', 'settings.mjs': SETTINGS, 'source.mjs': SOURCE, 'ran.mjs': RAN };
+  const live = { name: 'the v1 flows, live', script: 'test:v1-live' };
+  const unit = { name: 'unit', script: 'test:unit' };
+
+  afterEach(() => { vi.unstubAllEnvs(); });
+
+  it('leaves a live suite that does not read it passed, and books the unit tier that does as failed, naming the file, without running it and without ending the run', () => {
+    const { repo, commit } = repoWith({ 'test:v1-live': 'node settings.mjs', 'test:unit': 'node ran.mjs', lint: 'node --version' }, FILES);
+    const mark = join(mkdtempSync(join(tmpdir(), 'gate-ran-')), 'ran');
+    repos.push(dirname(mark));
+    vi.stubEnv('RAN_MARK', mark);
+    const { said, passed, failed } = ran(repo, commit, [live, unit, { name: 'lint', script: 'lint' }]);
+    expect(passed.map((one) => one.script)).toEqual(['test:v1-live', 'lint']);
+    expect(failed).toMatchObject([{ script: 'test:unit', why: ['not run: .claude/settings.json is not as this commit has it, and unit reads it, so a run would not test this commit; it runs once the checkout is back'] }]);
+    expect(existsSync(mark)).toBe(false);
+    expect(said.join('\n')).toContain('━━ ✗ unit: not run: .claude/settings.json is not as this commit has it');
+  });
+
+  it('books the step that was running and reads it as failed, though it ended well, and every later step that reads it', () => {
+    const { repo, commit } = repoWith({ 'test:v1-live': 'node source.mjs', 'test:unit': 'node ran.mjs' }, FILES);
+    const mark = join(mkdtempSync(join(tmpdir(), 'gate-ran-')), 'ran');
+    repos.push(dirname(mark));
+    vi.stubEnv('RAN_MARK', mark);
+    const { passed, failed } = ran(repo, commit, [live, unit]);
+    expect(passed).toEqual([]);
+    expect(failed.map((one) => [one.script, one.why])).toEqual([
+      ['test:v1-live', ['src/a.ts changed in the checkout while the v1 flows, live ran, and v1-live reads it, so what it tested is not this commit; it runs again once the checkout is back']],
+      ['test:unit', ['not run: src/a.ts is not as this commit has it, and unit reads it, so a run would not test this commit; it runs once the checkout is back']],
+    ]);
+    expect(existsSync(mark)).toBe(false);
+  });
+
+  it('still ends the run when the checkout moves to another commit, which no step can be held to', () => {
+    const MOVE = 'import { execFileSync } from \'node:child_process\';\nexecFileSync(\'git\', [\'-c\', \'user.email=t@t\', \'-c\', \'user.name=t\', \'commit\', \'-q\', \'--allow-empty\', \'-m\', \'another\']);\n';
+    const { repo, commit } = repoWith({ 'test:v1-live': 'node move.mjs' }, { ...FILES, 'move.mjs': MOVE });
+    expect(() => ran(repo, commit, [live])).toThrow(/^the checkout moved from [0-9a-f]{12} to [0-9a-f]{12} while the v1 flows, live ran, so what it tested is not this commit; run it again once the checkout is back$/);
   });
 });
 

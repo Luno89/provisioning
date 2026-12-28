@@ -146,9 +146,10 @@ export function timingSaid(over: readonly string[], slower: readonly string[], k
 export const timingKept = (over: readonly string[], slower: readonly string[]): string =>
   `${REPORTED}:\n${over.join('\n')}\n\nslower than usual:\n${slower.join('\n')}\n`;
 
-export function roundFailed(result: { step: GateStep; minutes: number; log: string; notRun?: string }, said: string, at: string): StepFailed {
+export function roundFailed(result: { step: GateStep; minutes: number; log: string; notRun?: string; voided?: string }, said: string, at: string): StepFailed {
   const { name, script } = result.step;
   if (result.notRun !== undefined) return { name, script, at, why: [`not run: ${result.notRun}`] };
+  if (result.voided !== undefined) return { name, script, at, why: [result.voided], minutes: result.minutes, log: result.log };
   return { name, script, at, why: firstCauseIn(said) ?? ['its log names no step that failed and no error it ended on'], minutes: result.minutes, log: result.log };
 }
 

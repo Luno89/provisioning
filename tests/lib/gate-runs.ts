@@ -5,7 +5,7 @@ import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, op
 import { failedSaid, overBudgetIn, timingKept, timingSaid, WORST_SHOWN } from './run-summary.js';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { changedBesidesLedger, failedDuring, failedFilesDuring, judgeVulnerabilities, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type JudgedVulnerability, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
+import { changedBesidesLedger, failedDuring, failedFilesDuring, judgeVulnerabilities, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, voidedResults, voidSaid, type InOrder, type JudgedVulnerability, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
 import { minutesSince } from './app-image.js';
 import { gatesDir, WORLD_A_VARIABLE } from './suite-contract.js';
 import { auditFileOf, auditHolds, FAILURES_FILE, ledgerCheckout, owedAudits, type Failures } from './audits.js';
@@ -293,12 +293,9 @@ export async function freshDevStack(repo: string): Promise<void> {
   console.log(`\n━━ ✓ the dev stack is fresh: root reports your Koala ready, running this checkout; npm run dev runs on after ship, its output in ${DEV_STACK_LOG}`);
 }
 
-export function checkoutProblem(repo: string, commit: string): string | undefined {
+export function checkoutMoved(repo: string, commit: string): string | undefined {
   const head = git(repo, ['rev-parse', 'HEAD']);
-  if (head !== commit) return `the checkout moved from ${commit.slice(0, 12)} to ${head.slice(0, 12)}`;
-  const changed = changedNow(repo);
-  if (changed.length > 0) return `the checkout has changes the commit does not: ${changed.slice(0, 8).join(', ')}${changed.length > 8 ? ', …' : ''}`;
-  return undefined;
+  return head === commit ? undefined : `the checkout moved from ${commit.slice(0, 12)} to ${head.slice(0, 12)}`;
 }
 
 const LIVE_SCRIPT = resolve(import.meta.dirname, '..', 'coupling', 'live.ts');
@@ -338,6 +335,13 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
   return ranInOrder(steps, (step, index) => {
     const args = hooks.argsFor?.(step) ?? ['run', step.script, '--silent'];
     const log = stepLogIn(logs, step);
+    const voidedBefore = voidSaid(step, changedNow(repo), 'before');
+    if (voidedBefore !== undefined) {
+      const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: [voidedBefore] };
+      console.log(`\n━━ ${index + 1}/${steps.length} ${step.name}\n━━ ✗ ${shortName(step.script)}: ${voidedBefore}; the run carries on`);
+      hooks.onFail?.(failed);
+      return { failed };
+    }
     console.log(`\n━━ ${index + 1}/${steps.length} ${step.name} (npm ${args.filter((arg) => arg !== '--silent').join(' ')}); what it says is kept in ${log}`);
     const started = Date.now();
     const watch = watchQuiet({ progress: true });
@@ -352,8 +356,15 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
     }
     hooks.onEnd?.(step);
     const minutes = minutesSince(started);
-    const moved = checkoutProblem(repo, commit);
+    const moved = checkoutMoved(repo, commit);
     if (moved) throw new Error(`${moved} while ${step.name} ran, so what it tested is not this commit; run it again once the checkout is back`);
+    const voided = voidSaid(step, changedNow(repo), 'while');
+    if (voided !== undefined) {
+      const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: [voided], minutes, log };
+      console.log(`━━ ✗ ${shortName(step.script)}: ${voided}; the run carries on`);
+      hooks.onFail?.(failed);
+      return { failed };
+    }
     if (result.status !== 0) {
       const after = failuresNow();
       const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: failedDuring(before, after), files: failedFilesDuring(before, after), minutes, log };
@@ -370,7 +381,7 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
   });
 }
 
-export interface RoundResult { step: GateStep; passed: boolean; minutes: number; seconds: number; log: string; notRun?: string }
+export interface RoundResult { step: GateStep; passed: boolean; minutes: number; seconds: number; log: string; notRun?: string; voided?: string }
 
 const clock = () => new Date().toISOString().slice(11, 19);
 
@@ -441,15 +452,19 @@ export async function runRounds(repo: string, commit: string, rounds: readonly R
   for (const [index, round] of rounds.entries()) {
     if (runs.stoppedBy()) break;
     console.log(`\n━━ round ${index + 1}/${rounds.length}: ${round.map((entry) => entry.steps.map((step) => step.name).join(' → ')).join(' · ')}`);
-    const finished = (await Promise.all(round.map((entry) => (entry.world === undefined
+    const ended = (await Promise.all(round.map((entry) => (entry.world === undefined
       ? Promise.all(entry.steps.map((step) => runLogged(repo, commit, step, env, logOf(step.script))))
       : runInWorld(repo, commit, entry, env, logOf))))).flat();
-    for (const result of finished) if (result.notRun === undefined) console.log(`━━ ${result.passed ? '✓' : '✗'} ${result.step.name} in ${result.minutes} min${result.passed ? '' : ` (${result.log})`}`);
+    const moved = checkoutMoved(repo, commit);
+    if (moved) throw new Error(`${moved} while round ${index + 1} ran, so what it tested is not this commit; run it again once the checkout is back`);
+    const finished: RoundResult[] = voidedResults(ended, changedNow(repo));
+    for (const result of finished) {
+      if (result.voided !== undefined) console.log(`━━ ✗ ${shortName(result.step.script)}: ${result.voided}`);
+      else if (result.notRun === undefined) console.log(`━━ ${result.passed ? '✓' : '✗'} ${result.step.name} in ${result.minutes} min${result.passed ? '' : ` (${result.log})`}`);
+    }
     results.push(...finished);
     keepTimings(timingsFileOf(repo), finished.filter((result) => result.passed).map((result) => ({ at: new Date().toISOString(), commit, kind: 'step' as const, name: result.step.script, seconds: result.seconds })));
     trimTimings(timingsFileOf(repo));
-    const moved = checkoutProblem(repo, commit);
-    if (moved) throw new Error(`${moved} while round ${index + 1} ran, so what it tested is not this commit; run it again once the checkout is back`);
     for (const result of finished) onResult(result);
   }
   return results;
