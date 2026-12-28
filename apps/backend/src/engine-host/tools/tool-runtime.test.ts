@@ -11,7 +11,7 @@ import { createServerTools } from './server-tools.js';
 import { runsFingerprint, type McpServerRecord, type ServerRuns } from '../../engine/lib/mcp-servers.js';
 import { grantsOver } from '../../engine/testing/run-grants.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { asPerson, projectResource } from '../../platform/lib/permissions.js';
+import { asPerson, COLLABORATOR_ROLE, projectResource } from '../../platform/lib/permissions.js';
 import { projectResolver } from '../../engine/lib/project-resolver.js';
 
 const GRANTS = grantsOver(memoryDatabase().engine);
@@ -424,7 +424,7 @@ const COLLABORATOR_GRANT = await GRANTS.issue({ ownerId: 'user-1', runId: 'run-c
 
 describe('a tool call in a run a collaborator asked for', () => {
   const handlers = { save_memory: vi.fn(async () => ({ ok: true, digest: 'saved' })), get_project_url: vi.fn(async () => ({ ok: true, digest: 'https://shop' })) };
-  const resources = { project: vi.fn(async (_owner: string, refs: Record<string, unknown>) => (refs.projectId === undefined || refs.projectId === 'p1' ? { project: projectResource({ id: 'p1', ownerId: 'user-1', roles: [] }) } : { outside: 'projectId' })) };
+  const resources = { project: vi.fn(async (_owner: string, refs: Record<string, unknown>) => (refs.projectId === undefined || refs.projectId === 'p1' ? { project: projectResource({ id: 'p1', ownerId: 'user-1', roles: [COLLABORATOR_ROLE] }) } : { outside: 'projectId' })) };
   const asked = (over: Partial<ToolCallArgs> = {}) => args({ ...over, ticket: { ...args().ticket, runId: 'run-cy', grantId: COLLABORATOR_GRANT.id, projectId: 'p1' } });
 
   it('runs what the project allows them and refuses the rest before anything runs, saying Koala answers a collaborator', async () => {

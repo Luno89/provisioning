@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute, type Database, fieldsOf, ownedBy, principalFrom } from '../../platform/index.js';
+import { asyncRoute, type Database, fieldsOf, ownedBy, principalFrom, PROJECT_ASKS } from '../../platform/index.js';
 import { groveSeenBy } from '../lib/grove-view.js';
 import { reachIn } from './grove-reach.js';
 import { v4 as uuidv4 } from 'uuid';
@@ -99,7 +99,7 @@ export function treesRouter(deps: TreesRouterDeps): Router {
   }));
 
   router.get('/:id/run', asyncRoute(async (req, res) => {
-    const reached = await reachIn(db.projects, req, { tree: idOf(req) }, 'see', 'Tree not found');
+    const reached = await reachIn(db.projects, req, { tree: idOf(req) }, PROJECT_ASKS.readBoard,'Tree not found');
     if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
     answered(res, await runs.status(reached.ownerId, idOf(req)));
   }));
@@ -112,7 +112,7 @@ export function treesRouter(deps: TreesRouterDeps): Router {
     answered(res, await deps.models.set(userOf(req).id, idOf(req), req.body));
   }));
 
-  const worked = (req: Request) => reachIn(db.projects, req, { tree: idOf(req) }, 'work', 'Tree not found');
+  const worked = (req: Request) => reachIn(db.projects, req, { tree: idOf(req) }, PROJECT_ASKS.workBoard,'Tree not found');
 
   router.put('/:id/order', asyncRoute(async (req, res) => {
     const reached = await worked(req);

@@ -1,5 +1,5 @@
 import { Router, type Request } from 'express';
-import { allowed, asyncRoute, fieldsOf, principalFrom, projectResource, type ProjectAction } from '../../platform/index.js';
+import { allowed, asyncRoute, fieldsOf, principalFrom, PROJECT_ASKS, projectResource, type ProjectAction } from '../../platform/index.js';
 import { treesOfPlan } from '../lib/plan-proposals.js';
 import type { PlanService } from '../services/PlanService.js';
 import { reachIn, type GroveStore } from './grove-reach.js';
@@ -42,7 +42,7 @@ export function plansRouter(deps: PlansRouterDeps): Router {
   router.get('/', asyncRoute(async (req, res) => {
     const treeId = typeof req.query.treeId === 'string' ? req.query.treeId : undefined;
     if (treeId) {
-      const reached = await reachIn(deps.grove, req, { tree: treeId }, 'see', 'Tree not found');
+      const reached = await reachIn(deps.grove, req, { tree: treeId }, PROJECT_ASKS.readBoard, 'Tree not found');
       if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
       return res.json(await deps.plans.forTree(reached.ownerId, treeId));
     }
@@ -57,7 +57,7 @@ export function plansRouter(deps: PlansRouterDeps): Router {
   }));
 
   router.post('/:id/approve', asyncRoute(async (req, res) => {
-    const reached = await planReach(req, 'work');
+    const reached = await planReach(req, PROJECT_ASKS.workBoard);
     if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
     const decided = await deps.plans.approve(reached.ownerId, idOf(req));
     if (!decided.ok) return res.status(decided.status).json({ error: decided.error });
@@ -65,7 +65,7 @@ export function plansRouter(deps: PlansRouterDeps): Router {
   }));
 
   router.post('/:id/reject', asyncRoute(async (req, res) => {
-    const reached = await planReach(req, 'work');
+    const reached = await planReach(req, PROJECT_ASKS.workBoard);
     if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
     const { reason } = fieldsOf(req.body);
     const decided = await deps.plans.reject(reached.ownerId, idOf(req), typeof reason === 'string' ? reason : undefined);
