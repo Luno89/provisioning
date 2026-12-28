@@ -240,16 +240,25 @@ async function main(): Promise<void> {
       console.log(`  they are in ${NAME} as ${EMAIL}, a user and not its admin`);
     });
 
-    steps.dependent('straight-to-it', 'with only the app shared and no Koala of their own, root\'s page sends them straight to it, and the owner\'s Koala does not let them in', async () => {
+    steps.dependent('straight-to-it', 'with only the app shared and no Koala of their own, root\'s page sends them straight to it, and so does the owner\'s Koala, which gives them nothing of its own', async () => {
       const watching = pages().theirs;
       const { page } = watching;
       const at = got(appAt, 'the app\'s address');
       await page.goto(devRootPage);
       await reached(watching, 'the app', (url) => url.origin === at, settled(watching));
-      const me = await page.request.get(`${KOALA}/api/auth/me`);
-      assert.equal(me.status(), 401, `the owner's Koala answered them ${me.status()} though only an app is shared with them`);
       nothingWentWrong(watching, 'going straight to the app');
-      console.log('  root sent them straight to the app; the Koala answers 401');
+      await page.goto(devKoalaPage);
+      await reached(watching, 'the app again, from the owner\'s Koala', (url) => url.origin === at, settled(watching));
+      const me = await page.request.get(`${KOALA}/api/auth/me`);
+      assert.equal(me.status(), 200, `the owner's Koala answered them ${me.status()}: ${await me.text()}`);
+      assert.deepEqual(((await me.json()) as { claims?: unknown[] }).claims, [{ role: 'person' }, { role: 'app', app: got(appId, 'the app'), as: 'user' }], 'their sign-in on the owner\'s Koala is for more than the one app');
+      const projects = await page.request.get(`${KOALA}/api/projects`);
+      assert.deepEqual([projects.status(), await projects.json()], [200, []], 'the owner\'s Koala lists them projects though none is shared with them');
+      for (const path of ['/api/infrastructure', '/api/deployments', `/api/deployments/${got(appId, 'the app')}`, '/api/conversations']) {
+        const asked = await page.request.get(`${KOALA}${path}`);
+        assert.equal(asked.status(), 403, `the owner's Koala answered them ${path} ${asked.status()} though only an app is shared with them`);
+      }
+      console.log('  root sent them straight to the app, and so did the Koala, which knows them for that app alone, lists no project and refuses the rest');
     });
 
     steps.dependent('role-changed', 'the owner gives them the app\'s admin role in People, which list it at once', async () => {
