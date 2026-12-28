@@ -62,6 +62,11 @@ const NO_DOMAIN = 'This instance has no domain of its own, so an app cannot have
 const isMissingFile = (err: unknown): boolean => textAt(err, 'code') === 'ENOENT';
 const hasPreview = (dep: Pick<DeploymentMetadata, 'appType'>): boolean => dep.appType === ODOO_PROJECT_APP;
 
+const EXPOSURE_FIELDS = [
+  'isExposed', 'isExposedLocally', 'isExposedPublicly', 'publicAccess', 'publicHostname',
+  'localExposureUrl', 'previewLocalUrl', 'publicExposureUrl', 'previewPublicUrl', 'exposureUrl',
+] as const satisfies readonly (keyof DeploymentMetadata)[];
+
 export class AppExposureService extends BaseService<AppExposureDb> {
   private readonly turns = new Map<string, Promise<unknown>>();
   private readonly edge: InstanceEdge | undefined;
@@ -332,12 +337,12 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     const signIn = this.signIn();
     if (!signIn) {
       if (!koalaSetsUp(await appSignInSpecOf(this.db, dep.appType))) return;
-      await this.db.infrastructure.saveDeployment({ ...dep, signInStatus: 'failed', signInReason: NO_SIGN_IN_HERE });
+      await this.db.infrastructure.saveDeploymentInfo({ id: dep.id, signInStatus: 'failed', signInReason: NO_SIGN_IN_HERE });
       return;
     }
     const refused = await this.leftAsItIs(dep);
     if (refused) {
-      await this.db.infrastructure.saveDeployment({ ...dep, signInStatus: 'failed', signInReason: refused });
+      await this.db.infrastructure.saveDeploymentInfo({ id: dep.id, signInStatus: 'failed', signInReason: refused });
       tellDeploymentChanged(this.io, dep.ownerId);
       return;
     }
@@ -358,21 +363,25 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     if (!following) throw new Error('this Koala cannot start an app\'s sign-in setup before it has finished starting');
     const refused = await this.leftAsItIs(dep);
     if (refused) throw Object.assign(new Error(refused), { status: 409 });
-    await this.db.infrastructure.saveDeployment({ ...dep, signInStatus: 'running', signInReason: '' });
+    await this.db.infrastructure.saveDeploymentInfo({ id, signInStatus: 'running', signInReason: '' });
     tellDeploymentChanged(this.io, dep.ownerId);
     try {
       const result = await signIn.syncHosts(dep.id);
       if (result.synced) await following(dep.id);
     } catch (err) {
-      await this.db.infrastructure.saveDeployment({ ...(await this.deployment(id)), signInStatus: 'failed', signInReason: (err as Error).message });
+      await this.db.infrastructure.saveDeploymentInfo({ id, signInStatus: 'failed', signInReason: (err as Error).message });
       tellDeploymentChanged(this.io, dep.ownerId);
       throw err;
     }
     return this.deployment(id);
   }
 
-  private async saved(dep: DeploymentMetadata): Promise<DeploymentMetadata> {
-    this.syncDerivedFields(dep);
+  private async saved(placed: DeploymentMetadata): Promise<DeploymentMetadata> {
+    this.syncDerivedFields(placed);
+    const now = await this.deployment(placed.id);
+    const elsewhere = Object.fromEntries(Object.entries(now).filter(([field]) => !(EXPOSURE_FIELDS as readonly string[]).includes(field)));
+    const exposure = Object.fromEntries(EXPOSURE_FIELDS.filter((field) => placed[field] !== undefined).map((field) => [field, placed[field]]));
+    const dep = { ...elsewhere, ...exposure } as DeploymentMetadata;
     await this.db.infrastructure.saveDeployment(dep);
     tellDeploymentChanged(this.io, dep.ownerId);
     return dep;

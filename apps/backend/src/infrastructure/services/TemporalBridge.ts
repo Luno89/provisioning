@@ -145,27 +145,17 @@ async function updatePipelineRunStatus(
   }
 }
 
+type JobDecided = Pick<Partial<DeploymentMetadata>, 'asked' | 'healthReason' | 'serverStopped' | 'deployNotes' | 'resizeRefused' | 'storage'>
+
 async function updateDeploymentStatus(
   db: Database,
   deploymentId: string,
-  deployment: DeploymentMetadata,
+  decided: JobDecided,
   status: DeploymentMetadata['status'],
-  storage: Record<string, string> | undefined = undefined,
   failure: string | undefined = undefined,
 ): Promise<void> {
-  const deployments = await db.infrastructure.getDeployments();
-  const existing = deployments.find((d) => d.id === deploymentId);
-  await db.infrastructure.saveDeploymentInfo({
-    ...deployment,
-    id: deploymentId,
-    status,
-    ...(status === 'failed' && failure ? { failure } : {}),
-    ...(storage !== undefined ? { storage } : {}),
-    ...(existing?.temporalWorkflowId !== undefined ? { temporalWorkflowId: existing.temporalWorkflowId } : {}),
-    ...(existing?.lastLogPath !== undefined ? { lastLogPath: existing.lastLogPath } : {}),
-    ...(existing?.deploymentId !== undefined ? { deploymentId: existing.deploymentId } : {}),
-    ...(existing?.ownerId !== undefined ? { ownerId: existing.ownerId } : {}),
-  })
+  if (!(await db.infrastructure.getDeployments()).some((d) => d.id === deploymentId)) return
+  await db.infrastructure.saveDeploymentInfo({ ...decided, id: deploymentId, status, ...(status === 'failed' && failure ? { failure } : {}) })
   await db.infrastructure.patchDeploymentHealth(deploymentId, { startup: undefined })
   if (status === 'failed') return
   const saved = (await db.infrastructure.getDeployments()).find((d) => d.id === deploymentId)
@@ -329,13 +319,12 @@ export class TemporalBridge {
 
   private async appliedOutcome(
     wfId: string,
-    meta: DeploymentMetadata,
-  ): Promise<{ status: 'running' | 'unhealthy'; meta: DeploymentMetadata }> {
+  ): Promise<{ status: 'running' | 'unhealthy'; decided: JobDecided }> {
     const verdict = await this.resultOf<unknown>(wfId)
     const unhealthy = textAt(verdict, 'workload') === 'unhealthy'
     return {
       status: unhealthy ? 'unhealthy' : 'running',
-      meta: { ...meta, healthReason: textAt(verdict, 'workloadReason') ?? '', serverStopped: unhealthy && at(verdict, 'serverStopped') === true, ...(Array.isArray(at(verdict, 'notes')) ? { deployNotes: listAt(verdict, 'notes').filter((line): line is string => typeof line === 'string') } : {}) },
+      decided: { healthReason: textAt(verdict, 'workloadReason') ?? '', serverStopped: unhealthy && at(verdict, 'serverStopped') === true, ...(Array.isArray(at(verdict, 'notes')) ? { deployNotes: listAt(verdict, 'notes').filter((line): line is string => typeof line === 'string') } : {}) },
     }
   }
 
@@ -399,7 +388,7 @@ export class TemporalBridge {
     }
     const current = (await this.db.infrastructure.getDeployments()).find((dep) => dep.id === resourceId)
     if (!current || current.temporalWorkflowId !== wfId || !namesWorkflow(current, FOLLOWED_DEPLOYMENT_STATUSES)) return
-    await updateDeploymentStatus(this.db, resourceId, current, 'failed', current.storage, why)
+    await updateDeploymentStatus(this.db, resourceId, {}, 'failed', why)
     tellDeploymentChanged(this.io, current.ownerId)
   }
 
@@ -418,7 +407,6 @@ export class TemporalBridge {
       if (!meta) throw new Error(`${action} ${wfId} of ${resourceId} is followed without its deployment`)
       return meta
     }
-    const applied = async () => this.appliedOutcome(wfId, deployment())
     const ownerId = meta?.ownerId
     let pipelineImageTag: string | undefined
     if (name === 'COMPLETED' && action === 'pipeline-run') {
@@ -429,27 +417,28 @@ export class TemporalBridge {
       const statusBefore = meta?.followedFor?.statusBefore
       const refused = name === 'FAILED' && why && whyType && REFUSED_UNTOUCHED.has(whyType) && statusBefore && statusBefore !== 'deploying' ? { why, statusBefore } : undefined
       if (refused && action === 'app-resize') {
-        await updateDeploymentStatus(this.db, resourceId, { ...deployment(), resizeRefused: { asked: meta?.followedFor?.newStorage ?? {}, why: refused.why, at: new Date().toISOString() } }, refused.statusBefore, meta?.storage)
+        await updateDeploymentStatus(this.db, resourceId, { resizeRefused: { asked: meta?.followedFor?.newStorage ?? {}, why: refused.why, at: new Date().toISOString() } }, refused.statusBefore)
         if (meta?.followedFor?.withSettings) await this.syncConfig(resourceId)
       } else if (refused) {
-        await updateDeploymentStatus(this.db, resourceId, await this.appJobs.refusedUntouched(deployment(), action, refused.why), refused.statusBefore, meta?.storage)
+        await updateDeploymentStatus(this.db, resourceId, await this.appJobs.refusedUntouched(deployment(), action, refused.why), refused.statusBefore)
       } else if (name === 'COMPLETED') {
-        const done = await applied()
-        const storage = action === 'app-resize' ? { ...meta?.storage, ...meta?.followedFor?.newStorage } : meta?.storage
-        await updateDeploymentStatus(this.db, resourceId, done.meta, done.status, storage)
+        const followed = deployment()
+        const done = await this.appliedOutcome(wfId)
+        const grown = action === 'app-resize' ? { storage: { ...followed.storage, ...followed.followedFor?.newStorage } } : {}
+        await updateDeploymentStatus(this.db, resourceId, { ...done.decided, ...grown }, done.status)
         if (action === 'app-resize') await forgetRefusedResize(this.db, resourceId)
         this.onAppApplied?.(resourceId)
         if (action === 'app-deploy' && done.status === 'running') {
-          await maybeSetDefaultModel(this.db, resourceId, done.meta.ownerId, done.meta.appType)
-          if (done.meta.ownerId && isModelKind(done.meta.appType)) this.onModelServed?.(done.meta.ownerId)
+          await maybeSetDefaultModel(this.db, resourceId, followed.ownerId, followed.appType)
+          if (followed.ownerId && isModelKind(followed.appType)) this.onModelServed?.(followed.ownerId)
         }
       } else {
-        await updateDeploymentStatus(this.db, resourceId, deployment(), 'failed', meta?.storage, failure)
+        await updateDeploymentStatus(this.db, resourceId, {}, 'failed', failure)
       }
       tellDeploymentChanged(this.io, ownerId)
     } else if (action === 'app-destroy') {
       if (name === 'FAILED') {
-        await updateDeploymentStatus(this.db, resourceId, deployment(), 'failed', meta?.storage, failure)
+        await updateDeploymentStatus(this.db, resourceId, {}, 'failed', failure)
       } else if (name === 'TERMINATED' || name === 'CANCELLED' || name === 'COMPLETED') {
         await this.db.infrastructure.deleteDeployment(resourceId)
         await this.db.accounts.forgetDefaultModels([resourceId])
