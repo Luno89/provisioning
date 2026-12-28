@@ -366,10 +366,6 @@ export default function Sidebar({ pages, onLogout }: {
         >
           Log Out
         </button>
-        <div className="flex items-center gap-2 text-slate-400 text-xs px-3">
-          <div className="w-1.5 h-1.5 rounded-full bg-emerald-500 shadow-sm" />
-          <span>System Online</span>
-        </div>
       </div>
     </aside>
   );

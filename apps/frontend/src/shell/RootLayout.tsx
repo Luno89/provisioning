@@ -99,7 +99,7 @@ export function RootLayout() {
         return window.location.assign(endAtRoot);
       }
       setUser(null);
-      void navigate({ to: '/infrastructure' });
+      void navigate({ to: '/' });
     } catch (err) {
       console.error('Logout failed', err);
     }
@@ -170,21 +170,21 @@ export function RootLayout() {
   useSocketEvent<{ runId: string; regressions: string[] }>('bench-regression', (data) => {
     pushNotification({
       type: 'error',
-      message: `The bench found ${data.regressions.length} regression${data.regressions.length === 1 ? '' : 's'}: ${data.regressions.join(', ')} passed before and fail now. See Evals → Level 2.`,
+      message: `The bench found ${data.regressions.length} regression${data.regressions.length === 1 ? '' : 's'}: ${data.regressions.join(', ')} passed before and fail now. See Studio → Agents, under Checks of the agent each one is for.`,
     });
   });
 
   useSocketEvent<{ change: 'fired' | 'resolved'; episode: { summary: string } }>('monitoring-alert', (data) => {
     pushNotification({
       type: data.change === 'fired' ? 'error' : 'success',
-      message: data.change === 'fired' ? `Alert: ${data.episode.summary}. See Monitoring.` : `Resolved: ${data.episode.summary}.`,
+      message: data.change === 'fired' ? `Alert: ${data.episode.summary}. See Infrastructure → Needs attention.` : `Resolved: ${data.episode.summary}.`,
     });
   });
 
   useSocketEvent<{ agent: string; better: string[]; worse: string[] }>('agent-change-ready', (data) => {
     pushNotification({
       type: 'info',
-      message: `A proposed prompt change for ${data.agent} has been compared on the bench (${data.better.length} better, ${data.worse.length} worse). Review it in Evals → Level 2.`,
+      message: `A proposed prompt change for ${data.agent} has been compared on the bench (${data.better.length} better, ${data.worse.length} worse). Review it in Studio → Agents → ${data.agent} → Proposed changes.`,
     });
   });
 
