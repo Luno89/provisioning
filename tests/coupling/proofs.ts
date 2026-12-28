@@ -71,6 +71,11 @@ const ofThisTree = (proof: KeptProof, now: Hashes, inHistory: InHistory): boolea
   (proof.test === STARTUP || now[proof.test] !== undefined)
   && sidesOf(proof).every(([file, hash]) => hash !== undefined && (now[file] === hash || inHistory(file, hash)));
 
+const ranNoCode = (proof: KeptProof): boolean =>
+  Object.keys(proof.files).length === 0 && Object.keys(proof.ran ?? {}).length === 0 && proof.units.length === 0 && proof.links.length === 0;
+
+const provesNothing = (proof: KeptProof): boolean => !proof.passed && ranNoCode(proof);
+
 const newestOf = (proofs: readonly KeptProof[]): KeptProof | undefined =>
   proofs.reduce<KeptProof | undefined>((best, proof) => (best === undefined || proof.at > best.at ? proof : best), undefined);
 
@@ -81,7 +86,9 @@ export function chosenProofs(kept: readonly KeptProof[], now: Hashes, inHistory:
     byTest.set(proof.test, [...(byTest.get(proof.test) ?? []), proof]);
   }
   return [...byTest.keys()].sort().map((test) => {
-    const proofs = byTest.get(test)!;
+    const all = byTest.get(test)!;
+    const saying = all.filter((proof) => !provesNothing(proof));
+    const proofs = saying.length > 0 ? saying : all;
     return newestOf(proofs.filter((proof) => fullyCurrent(proof, now))) ?? newestOf(proofs)!;
   });
 }

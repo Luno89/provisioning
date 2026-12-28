@@ -123,6 +123,35 @@ describe('a proof kept per edge, from any run of a test file', () => {
     expect(chosenProofs([unsaid], without, IN_HISTORY)).toEqual([]);
   });
 
+  it('ignores a failed run that recorded no code beside any run that did, as it proves nothing either way, so it never hides a pass before or after it, and alone it still says its test failed', () => {
+    const now = { ...NOW, [SAVE]: 'a2' };
+    const nothingRan = proof({ at: '2026-12-11T09:00:00.000Z', passed: false, files: {}, ran: {}, links: [], units: [] });
+    const passedSince = proof({ at: '2026-12-11T11:00:00.000Z', files: { [SAVE]: 'a9', [HELP]: 'b1' } });
+    const passedBefore = proof({ at: '2026-12-11T08:00:00.000Z' });
+
+    expect(chosenProofs([nothingRan, passedSince], now, IN_HISTORY)).toEqual([passedSince]);
+    expect(runsFromProofs(chosenProofs([nothingRan, passedSince], now, IN_HISTORY), graph, now, NOTHING_KNOWN)).toEqual({
+      runs: [{ test: SAVE_TEST, layer: 'unit', units: ['help', 'save'], links: [`${SAVE}:2`], versions: {}, expired: ['save'] }],
+      failed: [],
+    });
+    expect(chosenProofs([passedBefore, nothingRan], NOW, IN_HISTORY)).toEqual([passedBefore]);
+    expect(chosenProofs([nothingRan], NOW, IN_HISTORY)).toEqual([nothingRan]);
+    expect(runsFromProofs(chosenProofs([nothingRan], NOW, IN_HISTORY), graph, NOW, NOTHING_KNOWN)).toEqual({ runs: [], failed: [SAVE_TEST] });
+  });
+
+  it('still judges a test by a failed run that did run code, of the code as it is now or of code changed since, before a newer pass of other code', () => {
+    const now = { ...NOW, [SAVE]: 'a2' };
+    const passedSince = proof({ at: '2026-12-11T11:00:00.000Z', files: { [SAVE]: 'a9', [HELP]: 'b1' } });
+    const failedHere = proof({ at: '2026-12-11T09:00:00.000Z', passed: false, files: { [HELP]: 'b1' }, ran: { [SAVE]: 'a8', [HELP]: 'b1' }, links: [], units: ['help'] });
+    const failedOnChanged = proof({ at: '2026-12-11T09:00:00.000Z', passed: false, files: {}, ran: { [SAVE]: 'a8' }, links: [], units: [] });
+    const failedBeforeRanWasKept = proof({ at: '2026-12-11T09:00:00.000Z', passed: false, files: {}, links: [], units: ['save'] });
+
+    expect(chosenProofs([failedHere, passedSince], now, IN_HISTORY)).toEqual([failedHere]);
+    expect(chosenProofs([failedOnChanged, passedSince], now, IN_HISTORY)).toEqual([failedOnChanged]);
+    expect(chosenProofs([failedBeforeRanWasKept, passedSince], now, IN_HISTORY)).toEqual([failedBeforeRanWasKept]);
+    expect(runsFromProofs(chosenProofs([failedOnChanged, passedSince], now, IN_HISTORY), graph, now, NOTHING_KNOWN)).toEqual({ runs: [], failed: [SAVE_TEST] });
+  });
+
   it('holds what the dev stack ran as it started, which no test file runs, to the code it ran alone', () => {
     const startup = proof({ test: STARTUP, layer: 'vm', files: { [SAVE]: 'a1' } });
     delete startup.testHash;
