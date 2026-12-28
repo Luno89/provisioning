@@ -213,6 +213,23 @@ main{flex:1;min-width:0;overflow-y:auto}
 .pagem .drop{height:3px;background:#3b97e3;border-radius:2px;margin:-4px 0 6px}
 .design .ft{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;font-size:12.5px;color:var(--soft)}
 
+.gifpop{border:1px solid var(--bark-600);background:var(--bark-800);border-radius:9px;padding:10px 12px;margin-bottom:6px}
+.gifpop input{width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text);font:inherit}
+.gifgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0}
+.gifgrid .gif{width:auto;height:74px;margin:0}
+.can{list-style:none;margin:10px 0 0;padding:0;font-size:13px}
+.can li{display:flex;gap:8px;align-items:baseline;padding:3px 0}
+.can li::before{content:"✓";color:var(--good);width:14px;flex:none}
+.can li.no{color:var(--faint)}
+.can li.no::before{content:"–";color:var(--faint)}
+.field{display:block;margin-bottom:18px}
+.field>.t{display:block;font-weight:600}
+.field>.d{display:block}
+.field input{width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:8px 10px;color:var(--text);font:inherit}
+.field>input{margin-top:6px}
+.picks{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.picks .btn[aria-pressed=true]{background:var(--bark-700);border-color:var(--leaf);color:#fff}
+
 /* phone width: the sidebar becomes a bottom bar; everything stacks */
 @container app (max-width:760px){
   .side{display:none}
@@ -246,6 +263,9 @@ main{flex:1;min-width:0;overflow-y:auto}
   .talk{flex:1}
   .talk .foot{padding:6px 10px 10px}
   .lane>.lh .bar{display:none}
+  .phead .crumb{display:none}
+  .rhead>.d{order:3;width:100%}
+  .tabbar .unread{position:absolute;top:3px;left:calc(50% + 6px);font-size:10px;padding:0 5px}
 }
 </style>
 </head>
@@ -254,9 +274,10 @@ main{flex:1;min-width:0;overflow-y:auto}
 <div class="stage" id="stage"><div class="app" id="app"></div></div>
 <script>
 'use strict';
-const S = { who: 'owner', width: 'desktop', state: 'lived', page: 'home', tab: {}, more: false, room: 'general', plan: 'Board', design: '' };
+const S = { who: 'owner', width: 'desktop', state: 'lived', page: 'home', tab: {}, more: false, room: 'general', plan: 'Board', design: '', points: 'on', gifs: 'off', pop: '', approved: '' };
 const q = new URLSearchParams(location.search);
-for (const k of ['who', 'width', 'state', 'page', 'rig', 'room', 'plan', 'design']) if (q.get(k)) S[k] = q.get(k);
+for (const k of ['who', 'width', 'state', 'page', 'rig', 'room', 'plan', 'design', 'points', 'gifs', 'pop', 'approved', 'log']) if (q.get(k)) S[k] = q.get(k);
+if (q.get('as')) S.who = { owner: 'owner', collaborator: 'collab', reviewer: 'reviewer' }[q.get('as')] ?? S.who;
 if (q.get('tab')) S.tab[S.page] = q.get('tab');
 
 const koala = (size, happy) => `<svg width="${size}" height="${size}" viewBox="0 0 100 100" role="img" aria-label="Koala">
@@ -303,17 +324,28 @@ P.home = () => S.state === 'first' ? `<div class="page">
   ${head('Home', 'What needs you, what is running, and everything you have.')}
   <div class="card"><div class="ask">${koala(34, true)}<input placeholder="Ask Koala anything, or tell it what to build…" aria-label="Ask Koala"><button class="btn primary" ${go('chat')}>Ask</button></div></div>
 
-  <div class="sect">Needs you · 4</div>
+  <div class="sect">Needs you · 5</div>
   <div class="card need"><div class="rows">
-    <div class="row"><span class="avatar" style="background:#1d6fa5">S</span><div class="grow"><div class="t">Sam asked you in Shop ERP customisation</div><div class="d">“Can the delivery slip show the customer’s phone number too?” · 10:05 in # general</div></div><div class="acts"><button class="btn small" ${go('project', 'Talk')}>Reply</button></div></div>
+    <div class="row"><span class="avatar" style="background:#1d6fa5">S</span><div class="grow"><div class="t">Sam asked you in Shop ERP customisation</div><div class="d">“Can the delivery slip show the customer’s phone number too?” · 10:05 in # general</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="general">Reply</button></div></div>
+    <div class="row">${koala(24, true)}<div class="grow"><div class="t">A design waits for a yes in Shop ERP customisation</div><div class="d">Koala’s mockup B with darker buttons · in Customer portal colours · you or Sam can approve it</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="colours">Open the room</button></div></div>
     <div class="row"><span class="dot bad"></span><div class="grow"><div class="t">Audiobooks is not answering</div><div class="d">Its machine, attic-server, has been offline for 14 minutes.</div></div><div class="acts"><button class="btn small" ${go('machine')}>Open attic-server</button></div></div>
     <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">Koala asks to run a command on study-pc</div><div class="d mono">npm install --save-dev vitest &nbsp;·&nbsp; for Shop ERP</div></div><div class="acts"><button class="btn small primary">Allow</button> <button class="btn small">Refuse</button></div></div>
-    <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">“Invoice footer” is ready for your review</div><div class="d">Shop ERP · Koala says it is done and shows its evidence.</div></div><div class="acts"><button class="btn small" ${go('project')}>Review</button></div></div>
+    <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">“Invoice footer” is ready for your review</div><div class="d">Shop ERP · Koala says it is done and shows its evidence.</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="invoice">Review</button></div></div>
+  </div></div>
+
+  <div class="sect">Recent talk in your projects <button class="linkish more" ${go('projects')}>All projects</button></div>
+  <div class="card"><div class="rows">
+    ${[['Sam', 'Shop ERP customisation', 'Delivery slip layout', 'Sam: “Phone goes under the address please, not in the header.” · 10:11', 0, 'delivery'],
+      ['Sam', 'Shop ERP customisation', '# general', 'Sam: “That was quick.” · 10:09', 2, 'general'],
+      ['Sam', 'Shop ERP customisation', 'Invoice footer', 'Sam: “This is exactly what our accountant asked for.” · 10:04', 1, 'invoice'],
+      ['Koala', 'Shop ERP customisation', 'Customer portal colours', 'Koala: “Darker buttons on B, checked at phone width.” · 09:33', 1, 'colours'],
+      ['Koala', 'Garden sensor notes', '# general', 'Koala: “The methods section is drafted.” · yesterday', 0, 'general'],
+    ].map(([who, project, room, line, unread, id]) => `<div class="row">${face(who, 26)}<div class="grow"><div class="t">${room} <span class="d" style="font-weight:400">· ${project}</span></div><div class="d">${line}</div></div>${unread ? `<span class="unread" aria-label="${unread} unread">${unread}</span>` : ''}<div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="${id}">Open</button></div></div>`).join('')}
   </div></div>
 
   <div class="sect">Running now · 2 <button class="linkish more" ${go('activity')}>Everything that ran</button></div>
   <div class="card"><div class="rows">
-    <div class="row"><span class="dot"></span><div class="grow"><div class="t">Koala is working “Delivery slip layout”</div><div class="d">Shop ERP · task 3 of 5 · on Qwen3 27B · started 6 min ago</div></div><div class="acts"><button class="btn small" ${go('project')}>Follow</button> <button class="btn small">Stop</button></div></div>
+    <div class="row"><span class="dot"></span><div class="grow"><div class="t">Koala is working “Delivery slip layout”</div><div class="d">Shop ERP · task 3 of 5 · on Qwen3 27B · started 6 min ago</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="delivery">Follow</button> <button class="btn small">Stop</button></div></div>
     <div class="row"><span class="dot"></span><div class="grow"><div class="t">Deploying Family photos</div><div class="d">Immich on study-pc · waiting for its database to be ready</div></div><div class="acts"><button class="btn small" ${go('app')}>Follow</button></div></div>
   </div></div>
 
@@ -326,8 +358,8 @@ P.home = () => S.state === 'first' ? `<div class="page">
       </div></div></div>
     <div><div class="sect" style="margin-top:0">Projects <button class="linkish more" ${go('projects')}>All projects</button></div>
       <div class="card"><div class="rows">
-        <div class="row"><div class="grow"><div class="t">Shop ERP customisation</div><div class="d">Sam: “Looks right. Can the delivery slip show…” · 10:05</div></div><span class="unread">2</span><button class="btn small" ${go('project')}>Open</button></div>
-        <div class="row"><div class="grow"><div class="t">Garden sensor notes</div><div class="d">Research paper · 4 of 6 stories done</div></div><button class="btn small" ${go('project')}>Open</button></div>
+        <div class="row"><div class="grow"><div class="t">Shop ERP customisation</div><div class="d">Dana, Sam, Lee and Koala · 3 of 7 stories done · 1 being worked</div></div><span class="unread" aria-label="4 unread">4</span><button class="btn small" ${go('project')}>Open</button></div>
+        <div class="row"><div class="grow"><div class="t">Garden sensor notes</div><div class="d">you and Koala · 4 of 6 stories done</div></div><button class="btn small" ${go('project')}>Open</button></div>
       </div></div></div>
   </div>
 
@@ -367,14 +399,16 @@ P.chat = () => `<div class="page read" style="display:flex;flex-direction:column
 </div>`;
 
 const projectRow = (name, kind, line, people, last = '', unread = 0) => `<div class="row"><div class="grow"><div class="t">${name}</div><div class="d">${kind} · ${line}</div>${last ? `<div class="d" style="margin-top:2px;color:var(--text)">${last}</div>` : ''}</div>${unread ? `<span class="unread">${unread}</span>` : ''}<span class="pill hide-phone">${people}</span><div class="acts"><button class="btn small" ${go('project')}>Open</button></div></div>`;
-P.projects = () => S.who === 'collab' ? `<div class="page">
+P.projects = () => S.who !== 'owner' ? `<div class="page">
   ${head('Projects', 'The projects you were invited to on Dana’s Koala.')}
-  <div class="card"><div class="rows">${projectRow('Shop ERP customisation', 'Odoo addons', '1 story being worked · 1 for review', 'you, Dana and Koala', 'Dana: “@koala can you add that?” · 10:05', 2)}</div></div>
-  <p class="note">With one project, a collaborator lands straight inside it; this list is what they see with more than one.</p>
+  <div class="card"><div class="rows">
+    <div class="row"><div class="grow"><div class="t">Shop ERP customisation</div><div class="d">Dana’s project · you are a ${viewer().role.toLowerCase()} · with Dana, ${viewer().me === 'Sam' ? 'Lee' : 'Sam'} and Koala</div><div class="d" style="margin-top:2px;color:var(--text)">Dana: “@koala can you add that?” · 10:05 in # general</div><div class="d" style="margin-top:2px">You were last in # general · unread in # general, Invoice footer and Customer portal colours</div></div><span class="unread" aria-label="4 unread">4</span><div class="acts"><button class="btn small primary" data-go="project" data-tab="Talk" data-set="room" data-val="general">Back to # general</button></div></div>
+  </div></div>
+  <p class="note">Someone invited to projects has only projects: no Home, Chat, Apps, Models or Machines. Signing in opens the room they were last in; this list is one step back from it, and is where a second project would show.</p>
 </div>` : `<div class="page">
   ${head('Projects', 'Each project is a place: the people on it, Koala, the talk, the plan and what gets released.', `<button class="btn primary" ${go('projectnew')}>New project</button>`)}
   <div class="card"><div class="rows">
-    ${projectRow('Shop ERP customisation', 'Odoo addons', '1 story being worked · 1 waits on you · live at shop-erp', 'Dana, Sam and Koala', 'Sam: “Looks right. Can the delivery slip show…” · 10:05', 2)}
+    ${projectRow('Shop ERP customisation', 'Odoo addons', '1 story being worked · 1 waits on you · live at shop-erp', 'Dana, Sam, Lee and Koala', 'Sam: “That was quick.” · 10:09 in # general', 4)}
     ${projectRow('Garden sensor notes', 'Research paper', '4 of 6 stories done · nothing running', 'you and Koala', 'Koala: “The methods section is drafted.” · yesterday')}
     ${projectRow('study-pc scripts', 'Your own folder on study-pc', 'no plan yet · asks before each command', 'you and Koala')}
   </div></div>
@@ -382,14 +416,33 @@ P.projects = () => S.who === 'collab' ? `<div class="page">
 </div>`;
 
 P.projectnew = () => `<div class="page read">
-  ${head('New project', 'One button where “New Tree” and “New Project” sit side by side today.', '', `<button ${go('projects')}>Projects</button> ›`)}
-  <div class="two">
-    <div class="card tile"><span class="t">Plan it with Koala</span><span class="d">Say what you want. Koala proposes a plan, you approve it, and it starts working. Pick what kind of thing it is: a web app, an Odoo addon, a research paper…</span><div class="foot"><button class="btn primary">Start with a plan</button></div></div>
-    <div class="card tile"><span class="t">Bring a folder or repository</span><span class="d">Point Koala at code you already have, on one of your machines or in a repository, and say where its work runs.</span><div class="foot"><button class="btn">Bring one</button></div></div>
+  ${head('New project', 'A project is a place: you, the people you invite and Koala, with its rooms, its plan and what gets released.', '', `<button ${go('projects')}>Projects</button> ›`)}
+  <div class="card">
+    <label class="field"><span class="t">Name</span><input value="Shop website" aria-label="Name"></label>
+    <div class="field"><span class="t">What it is</span><span class="d">Koala plans, checks and releases each kind in its own way.</span>
+      <div class="picks" role="group" aria-label="What it is">${[['A web app', true], ['Odoo addons'], ['A research paper'], ['A folder or repository you already have']].map(([name, on]) => `<button class="btn small" aria-pressed="${Boolean(on)}">${name}</button>`).join('')}</div></div>
+    <div class="field"><span class="t">Who to invite</span><span class="d">Each person gets an email with a link and joins as a Collaborator; a person’s role is changed under People. Koala is on every project. You can invite people later too.</span>
+      <div class="rows" style="margin-top:6px">
+        <div class="row">${face('Sam', 26)}<div class="grow"><div class="t">sam@example.com</div><div class="d">Collaborator</div></div><button class="btn small">Remove</button></div>
+        <div class="row"><div class="grow"><input placeholder="Email of someone to invite" aria-label="Email of someone to invite"></div><button class="btn small">Add</button></div>
+      </div></div>
+    <div class="field" style="margin-bottom:0"><span class="t">The first room</span><span class="d"># general is made with the project. Everyone you invite lands there, and so does what you write here.</span>
+      <input value="A small site for the shop: opening hours, the catalogue and a contact form." aria-label="Your first message in # general">
+      <span class="d" style="margin-top:6px">Koala answers in # general with a plan to approve. Each story in the plan then gets a room of its own.</span></div>
   </div>
+  <div style="display:flex;gap:8px;margin-top:14px"><button class="btn primary">Create the project</button><button class="btn" ${go('projects')}>Cancel</button></div>
+  <p class="note">Sample answers are filled in. Today this moment is two buttons side by side, “New Tree” and “New Project”.</p>
 </div>`;
 
-const AV = { Dana: ['D', '#4d7c0f'], Sam: ['S', '#1d6fa5'], Robin: ['R', '#6b7280'] };
+const AV = { Dana: ['D', '#4d7c0f'], Sam: ['S', '#1d6fa5'], Lee: ['L', '#a5601d'], Robin: ['R', '#6b7280'] };
+const VIEW = {
+  owner: { me: 'Dana', role: 'Owner', approve: true, builds: true, work: true },
+  collab: { me: 'Sam', role: 'Collaborator', approve: true, builds: true, work: true },
+  reviewer: { me: 'Lee', role: 'Reviewer', approve: false, builds: false, work: false },
+};
+const viewer = () => VIEW[S.who] ?? VIEW.owner;
+const approver = () => viewer().approve ? viewer().me : 'Sam';
+const pts = (n, word = '') => S.points === 'off' ? '' : `<span class="pts">${n}${word}</span>`;
 const face = (who, size = 30) => who === 'Koala' || who === 'Judge'
   ? `<span class="face" style="width:${size}px;height:${size}px" title="${who}">${koala(size, who === 'Koala')}</span>`
   : `<span class="avatar" style="width:${size}px;height:${size}px;background:${AV[who][1]}" title="${who}">${AV[who][0]}</span>`;
@@ -407,19 +460,26 @@ const ROOM_GROUPS = [
   ['Other chats', '', [['pricing', 'Pricing ideas', 'none', 0]]],
 ];
 
-const roomTalk = (room, owner) => {
-  const you = owner ? 'Dana' : 'Sam';
+const roomTalk = (room, v) => {
+  const you = v.me;
+  const owner = S.who === 'owner';
+  const off = S.points === 'off';
+  const done = Boolean(S.approved);
+  const by = approver();
+  const yes = done
+    ? `<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="pill good">Approved by ${by}</span><span class="d">today 09:41 · this is the story’s design now</span></div>`
+    : `<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${v.approve ? '<button class="btn small primary" data-set="approved" data-val="yes">Approve this design</button>' : ''}<button class="btn small">Ask for a change</button>${v.approve ? '' : '<span class="d">Your role on this project can comment on designs, not approve them.</span>'}</div>`;
   if (room === 'general') return {
     title: '# general',
-    line: 'Everyone on the project. Builds and releases are told here.',
+    line: v.builds ? 'Everyone on the project. Builds and releases are told here.' : 'Everyone on the project.',
     acts: '',
     log: `<div class="catch"><span style="flex:1;min-width:0">Since you were last here, yesterday 17:40: 6 messages, 1 story finished, 1 up for review.</span><button class="btn small">Ask Koala to catch me up</button></div>
       ${day('Today')}
-      ${told('Build 15 passed its tests. The preview is ready.', '<button class="btn small">Open preview</button>')}
-      ${said('Dana', '10:02', 'Sam, the invoice footer is up for review, have a look?', rx(['👀', 1, !owner]))}
+      ${v.builds ? told('Build 15 passed its tests. The preview is ready.', '<button class="btn small">Open preview</button>') : ''}
+      ${said('Dana', '10:02', 'Sam, the invoice footer is up for review, have a look?', rx(['👀', 1, you === 'Sam']))}
       ${said('Sam', '10:05', 'Looks right. Can the delivery slip show the customer’s phone number too?', rx(['👍', 1, owner]))}
       ${said('Dana', '10:05', '<span class="at">@koala</span> can you add that?')}
-      ${said('Koala', '10:06', 'I can add it to “Delivery slip layout”. It is one more task, about 1 point. Here is the change to approve.', `<div class="propose"><div class="t">Add to “Delivery slip layout”</div><div class="d">Show the customer’s phone number under the delivery address · the story goes from 5 to 6 points</div><div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn small primary">Approve</button><button class="btn small">Not now</button><span class="d">A 👍 below is not an approval. The button is.</span></div></div>${rx(['👍', 2, true], ['🙏', 1, false])}`, 'agent')}
+      ${said('Koala', '10:06', `I can add it to “Delivery slip layout”. It is one more task${off ? '' : ', about 1 point'}. Here is the change to approve.`, `<div class="propose"><div class="t">Add to “Delivery slip layout”</div><div class="d">Show the customer’s phone number under the delivery address${off ? '' : ' · the story goes from 5 to 6 points'}</div><div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${v.work ? '<button class="btn small primary">Approve</button><button class="btn small">Not now</button><span class="d">A 👍 below is not an approval. The button is.</span>' : '<span class="d">A 👍 below is not an approval. Whoever works the board approves it with a button.</span>'}</div></div>${rx(['👍', 2, true], ['🙏', 1, false])}`, 'agent')}
       ${told('Dana approved the change. Koala is working it in “Delivery slip layout”.', `<button class="btn small" data-set="room" data-val="delivery">Open that room</button>`)}
       ${said('Sam', '10:09', 'That was quick.', `<div class="gif" role="img" aria-label="A gif of a koala doing a happy dance"><span class="tag">GIF</span>${koala(84, true)}</div>${rx(['🎉', 2, true], ['😂', 1, false])}`)}`,
     typing: `${owner ? 'Sam' : 'Dana'} is typing…`,
@@ -427,8 +487,8 @@ const roomTalk = (room, owner) => {
   };
   if (room === 'delivery') return {
     title: 'Delivery slip layout',
-    line: `${epic('a')} <span class="pill good">Being worked</span> <span class="pts">5 points</span>`,
-    acts: '<button class="btn small">Follow Koala’s work</button><button class="btn small">Stop</button>',
+    line: `${epic('a')} <span class="pill good">Being worked</span> ${pts(5, ' points')}`,
+    acts: `<button class="btn small">Follow Koala’s work</button>${v.work ? '<button class="btn small">Stop</button>' : ''}`,
     log: `${told('Koala started this story · task 1 of 5.')}
       ${said('Koala', '09:48', 'The slip now uses the shop’s logo and the two-column address block. Next: the item table.', rx(['👍', 1, false]), 'agent')}
       ${told('Dana approved a change in # general: show the customer’s phone number.')}
@@ -439,7 +499,7 @@ const roomTalk = (room, owner) => {
   };
   if (room === 'invoice') return {
     title: 'Invoice footer',
-    line: `${epic('a')} <span class="pill warn">For review</span> <span class="pts">3 points</span>`,
+    line: `${epic('a')} <span class="pill warn">For review</span> ${pts(3, ' points')}`,
     acts: owner ? '<button class="btn small">See the evidence</button><button class="btn small primary">Review</button>' : '<button class="btn small">See the evidence</button><span class="d">Waiting on Dana’s review</span>',
     log: `${day('Yesterday')}
       ${said('Koala', '17:31', 'Done, I think: the footer shows the VAT number, the bank details and page numbers. Four tests pass, and here is the invoice it produces.', `<div class="file">📄 invoice-example-after.pdf <button class="linkish">Open</button></div>`, 'agent')}
@@ -451,19 +511,19 @@ const roomTalk = (room, owner) => {
   };
   if (room === 'colours') return {
     title: 'Customer portal colours',
-    line: `${epic('b')} <span class="pill warn">Design to choose</span> <span class="pts">2 points</span>`,
+    line: `${epic('b')} ${done ? `<span class="pill good">Design approved by ${by}</span>` : '<span class="pill warn">Design to choose</span>'} ${pts(2, ' points')}`,
     acts: '',
     log: `${said('Dana', '09:20', '<span class="at">@koala</span> show us what the portal could look like in the shop’s colours before you build it.')}
       ${said('Koala', '09:24', 'Two mockups, made from the logo Sam added. Both are click-through: the sign-in page, the order list and one order. Nothing is built yet.', `<div class="design"><div class="opts"><div class="opt"><b>A · Green header</b><div class="shot"><div class="bar2" style="background:#3f6212"></div><div class="bd"><i></i><i></i><i style="width:70%"></i><i style="width:50%"></i><i class="cta" style="background:#3f6212"></i></div></div></div><div class="opt"><b>B · White header, green buttons</b><div class="shot"><div class="bar2" style="background:#ffffff;border-bottom:1px solid #d5d9d2"></div><div class="bd"><i></i><i></i><i style="width:70%"></i><i style="width:50%"></i><i class="cta" style="background:#2f4a0f"></i></div></div></div></div><div class="ft"><button class="btn small" data-set="design" data-val="view">Open A</button><button class="btn small" data-set="design" data-val="view">Open B</button><button class="btn small" data-set="design" data-val="phone">Phone width</button><span style="margin-left:auto">mockup 2 of 2 · sample content</span></div></div>${rx(['🅰️', 1, false], ['🅱️', 2, true])}`, 'agent')}
       ${said('Sam', '09:31', 'B, but the buttons a bit darker? Our customers are mostly on phones.', rx(['👍', 1, true]))}
-      ${said('Koala', '09:33', 'Darker buttons on B, checked at phone width. If this is the one, approving it makes it the design for this story and I build to it.', `<div class="propose"><div class="t">Build “Customer portal colours” to mockup B, darker buttons</div><div class="d">The mockup is kept with the story, and the finished page is checked against it</div><div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn small primary">Approve this design</button><button class="btn small">Ask for a change</button></div></div>`, 'agent')}`,
+      ${said('Koala', '09:33', 'Darker buttons on B, checked at phone width. If this is the one, approving it makes it the design for this story and I build to it.', `<div class="propose"><div class="t">Build “Customer portal colours” to mockup B, darker buttons</div><div class="d">The mockup is kept with the story, and the finished page is checked against it</div>${yes}</div>`, 'agent')}${done ? told(`${by} approved this design. Koala builds “Customer portal colours” to it.`) : ''}`,
     typing: '',
     hint: 'Say what to change, or ask for another mockup…',
   };
   const name = { colours: 'Customer portal colours', stock: 'Stock report by week', pricing: 'Pricing ideas' }[room];
   return {
     title: name,
-    line: room === 'pricing' ? 'A chat Dana started with Koala about this project' : `${epic(room === 'colours' ? 'b' : 'c')} <span class="pill">Planned</span> <span class="pts">${room === 'colours' ? 2 : 5} points</span>`,
+    line: room === 'pricing' ? 'A chat Dana started with Koala about this project' : `${epic(room === 'colours' ? 'b' : 'c')} <span class="pill">Planned</span> ${pts(room === 'colours' ? 2 : 5, ' points')}`,
     acts: '',
     log: `<div class="d" style="padding:30px 0;text-align:center">Nothing has been said here yet.<br>Koala already knows the project, so you can start mid-thought.</div>`,
     typing: '',
@@ -477,7 +537,7 @@ const designView = (owner) => {
   const ord = (n, line, cta, sel = false) => `<div class="ord${sel ? ' sel' : ''}">${sel ? '<span class="tb" aria-label="Move, copy or delete this block"><span title="Move">✥</span><span title="Copy">⧉</span><span title="Delete">🗑</span></span>' : ''}<div><b>Order ${n}</b><small>${line}</small></div><span class="go">${cta}</span></div>`;
   const seg = (val, label) => `<button aria-pressed="${S.design === val || (val === 'view' && S.design === 'edit')}" data-set="design" data-val="${val}">${label}</button>`;
   return `<section class="talk">
-    <div class="rhead"><span class="t">Customer portal · option B, darker buttons</span><span class="d">page 2 of 3: the order list · ${edit ? 'your changes are not saved yet' : 'made by Koala today 09:33'}</span>
+    <div class="rhead"><span class="t">Customer portal · option B, darker buttons</span><span class="d">page 2 of 3: the order list · ${edit ? 'your changes are not saved yet' : `made by Koala today 09:33${S.approved ? ` · approved by ${approver()}` : ''}`}</span>
       <span style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${edit ? '' : `<span class="seg2">${seg('view', 'Desktop')}${seg('phone', 'Phone')}</span>`}
       ${edit ? `<button class="btn small" data-set="design" data-val="view">Discard</button><button class="btn small primary" data-set="design" data-val="">Save as a new version</button>` : `<button class="btn small" data-set="design" data-val="edit">Edit</button><button class="btn small" data-set="design" data-val="">Back to the talk</button>`}</span></div>
     <div class="view"><div class="pagem${S.design === 'phone' ? ' narrow' : ''}">
@@ -500,8 +560,17 @@ const designView = (owner) => {
     </aside>` : ''}`;
 };
 
+const gifPop = (owner) => `<div class="gifpop" role="group" aria-label="Add a gif">
+  ${S.gifs === 'on' ? `<input value="happy dance" aria-label="Search for a gif">
+  <div class="gifgrid">${[1, 2, 3, 4].map((n) => `<div class="gif" role="img" aria-label="Gif ${n} the search found"><span class="tag">GIF</span>${koala(44, n % 2 === 1)}</div>`).join('')}</div>
+  <div class="d">What is typed in this search goes to the gif service ${owner ? 'you' : 'Dana'} connected.</div>` : '<div class="t" style="font-weight:600">Paste or upload a gif</div>'}
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn small">Upload a gif</button><span class="d">or paste a gif, or a link to one, into the message. It plays in place.</span></div>
+  ${S.gifs === 'on' ? '' : `<div class="d" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--bark-700)">Gif search is off. ${owner ? `You turn it on in Settings, where you connect a gif service. <button class="linkish" ${go('settings', 'Connections')}>Open Settings</button>` : 'Dana has not turned it on.'}</div>`}
+</div>`;
+
 const projectTalk = (owner) => {
-  const room = roomTalk(S.room, owner);
+  const v = viewer();
+  const room = roomTalk(S.room, v);
   const rooms = ROOM_GROUPS.map(([group, done, list]) => `<h3>${group}${done ? `<span>${done}</span>` : ''}</h3>${list.map(([id, label, tone, unread]) => `<button aria-current="${S.room === id}" data-set="room" data-val="${id}">${tone === 'none' ? '' : `<span class="dot ${tone}"></span>`}<span class="nm">${label}</span>${unread && S.room !== id ? `<span class="unread" aria-label="${unread} unread">${unread}</span>` : ''}</button>`).join('')}`).join('');
   const person = (who, line, on = true, me = false) => `<div class="p"><span class="pres">${face(who, 28)}<i class="${on ? '' : 'off'}"></i></span><div class="grow"><div class="t">${who}${me ? ' (you)' : ''}</div><div class="d">${line}</div></div></div>`;
   if (S.design && S.room === 'colours') return `<div class="place" style="${S.design === 'edit' ? '' : 'grid-template-columns:216px minmax(0,1fr)'}"><nav class="rooms" aria-label="Rooms">${rooms}</nav>${designView(owner)}</div>`;
@@ -511,16 +580,18 @@ const projectTalk = (owner) => {
       <div class="rhead"><span class="t">${room.title}</span><span class="d" style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap">${room.line}</span><span style="margin-left:auto;display:flex;gap:8px;align-items:center">${room.acts}<button class="btn small" aria-label="Search this project’s talk">Search</button></span></div>
       <div class="log">${room.log}</div>
       <div class="foot"><div class="typing">${room.typing}</div>
-        <div class="composer"><input placeholder="${room.hint}" aria-label="Message"><button class="btn small" aria-label="Add an emoji">☺</button><button class="btn small" aria-label="Add a gif">GIF</button><button class="btn small" aria-label="Attach a file">＋</button><button class="btn small primary">Send</button></div>
+        ${S.pop === 'gif' ? gifPop(owner) : ''}<div class="composer"><input placeholder="${room.hint}" aria-label="Message"><button class="btn small" aria-label="Add an emoji">☺</button><button class="btn small" aria-label="Add a gif" aria-expanded="${S.pop === 'gif'}" data-set="pop" data-val="${S.pop === 'gif' ? '' : 'gif'}">GIF</button><button class="btn small" aria-label="Attach a file">＋</button><button class="btn small primary">Send</button></div>
         ${S.room === 'general' ? '<div class="d" style="margin-top:6px">Everyone here reads what you write. Koala answers when you write @koala, and everyone sees it work.</div>' : ''}</div>
     </section>
     <aside class="here" aria-label="Who is here">
       <h3>Here now</h3>
       ${person('Dana', 'owner', true, owner)}
-      ${person('Sam', 'collaborator', true, !owner)}
+      ${person('Sam', 'collaborator', true, v.me === 'Sam')}
+      ${v.me === 'Lee' ? person('Lee', 'reviewer', true, true) : ''}
       ${person('Koala', 'working “Delivery slip layout”, task 3 of 5')}
       <h3>Not here</h3>
       ${person('Judge', 'agent · reads evidence when a story is done', false)}
+      ${v.me === 'Lee' ? '' : person('Lee', 'reviewer · last here yesterday', false)}
       ${person('Robin', 'invited 2 days ago, not joined yet', false)}
       ${owner ? `<div style="padding:8px 2px 0"><button class="btn small" ${go('project', 'People')}>Invite someone</button></div>` : ''}
       <h3>The work</h3>
@@ -536,14 +607,14 @@ const projectTalk = (owner) => {
   </div>`;
 };
 
-const card = (name, key, points, line, extra = '') => `<div class="story">${name}<div class="meta">${epic(key)}<span class="pts">${points}</span></div><small>${line}</small>${extra}</div>`;
+const card = (name, key, points, line, extra = '') => `<div class="story">${name}<div class="meta">${epic(key)}${pts(points)}</div><small>${line}</small>${extra}</div>`;
 const projectPlan = (owner) => {
   const view = S.plan;
   const pick = `<span class="seg2" role="group" aria-label="View">${['Board', 'Backlog', 'Epics'].map((v) => `<button aria-pressed="${view === v}" data-set="plan" data-val="${v}">${v}</button>`).join('')}</span>`;
-  const sprint = `<div class="card" style="margin-bottom:14px"><div class="sprint"><div><div class="t">3 of 7 stories done</div><div class="d">Koala works the backlog from the top, one story at a time</div></div><div class="bar"><i style="width:43%"></i></div><div class="d">8 of 23 points done</div>${pick}</div></div>`;
+  const sprint = `<div class="card" style="margin-bottom:14px"><div class="sprint"><div><div class="t">3 of 7 stories done</div><div class="d">Koala works the backlog from the top, one story at a time</div></div><div class="bar"><i style="width:43%"></i></div>${S.points === 'off' ? '' : '<div class="d">8 of 23 points done</div>'}${pick}</div></div>`;
   const waiting = `<div class="card need" style="margin-bottom:12px;padding:10px 14px"><div class="row" style="padding:2px 0"><span class="dot warn"></span><div class="grow"><span class="t">Waiting on ${owner ? 'you' : 'Dana'}:</span> “Invoice footer” is ready for review</div>${owner ? '<button class="btn small primary">Review</button>' : ''}</div></div>`;
   if (view === 'Backlog') {
-    const line = (name, key, points, who, state = '') => `<div class="row"><span class="grip" aria-hidden="true">⋮⋮</span><div class="grow"><div class="t">${name}</div><div class="d" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:2px">${epic(key)}${state}</div></div><span class="d hide-phone">${who}</span><span class="pts">${points}</span></div>`;
+    const line = (name, key, points, who, state = '') => `<div class="row"><span class="grip" aria-hidden="true">⋮⋮</span><div class="grow"><div class="t">${name}</div><div class="d" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:2px">${epic(key)}${state}</div></div><span class="d hide-phone">${who}</span>${pts(points)}</div>`;
     return `${sprint}
       <div class="sect" style="margin-top:0">Now and done</div>
       <div class="card"><div class="rows">
@@ -552,17 +623,17 @@ const projectPlan = (owner) => {
         ${line('Company logo on quotes', 'b', 2, 'Koala', '<span class="pill">Done</span>')}
         ${line('VAT number field', 'a', 3, 'Koala', '<span class="pill">Done</span>')}
       </div></div>
-      <div class="sect">Backlog · in the order it will be worked <button class="linkish more">Ask Koala to estimate what has no points</button></div>
+      <div class="sect">Backlog · in the order it will be worked${S.points === 'off' ? '' : ' <button class="linkish more">Ask Koala to estimate what has no points</button>'}</div>
       <div class="card"><div class="rows">
         ${line('Customer portal colours', 'b', 2, 'not started')}
         ${line('Stock report by week', 'c', 5, 'not started')}
         ${line('Credit notes use the invoice layout', 'a', '?', 'not started')}
-        <div class="row"><div class="grow"><input style="width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text)" placeholder="Add a story, or describe what you want and Koala writes it…" aria-label="Add a story"></div><button class="btn small">Add</button></div>
+        ${viewer().work ? '<div class="row"><div class="grow"><input style="width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text)" placeholder="Add a story, or describe what you want and Koala writes it…" aria-label="Add a story"></div><button class="btn small">Add</button></div>' : ''}
       </div></div>
-      <p class="note">Drag to reorder. Koala takes the next story from the top when it finishes one, and anyone on the project can add to the backlog. There are no sprints and no dates.</p>`;
+      <p class="note">${viewer().work ? 'Drag to reorder. ' : ''}Koala takes the next story from the top when it finishes one, and anyone whose role works the board can add to the backlog. There are no sprints and no dates.</p>`;
   }
   if (view === 'Epics') {
-    const one = (key, what, pct, done, points, room) => `<div class="card" style="margin-bottom:12px"><div class="row" style="padding:0"><div class="grow"><div class="t">${epic(key)}</div><div class="d" style="margin-top:4px">${what}</div><div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div><div class="d" style="margin-top:6px">${done} · ${points}</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="${room}">Open its rooms</button></div></div></div>`;
+    const one = (key, what, pct, done, points, room) => `<div class="card" style="margin-bottom:12px"><div class="row" style="padding:0"><div class="grow"><div class="t">${epic(key)}</div><div class="d" style="margin-top:4px">${what}</div><div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div><div class="d" style="margin-top:6px">${done}${S.points === 'off' ? '' : ` · ${points}`}</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="${room}">Open its rooms</button></div></div></div>`;
     return `${sprint}
       ${one('a', 'Invoices, credit notes and delivery slips in the shop’s own layout', 55, '2 of 4 stories done, 1 being worked, 1 for review', '6 of 14 points', 'delivery')}
       ${one('b', 'The shop’s logo and colours on everything a customer sees', 50, '1 of 2 stories done', '2 of 4 points', 'colours')}
@@ -580,8 +651,13 @@ const projectPlan = (owner) => {
     <p class="note">A card opens its story’s room, where the talk about it and Koala’s work on it are together.</p>`;
 };
 
+const ABLE = [['Write in its rooms', 1, 1], ['Ask Koala', 1, 1], ['Work on its board and plans', 1, 0], ['See its builds and what is live', 1, 0], ['Approve designs', 1, 0], ['Propose changes to it', 0, 0], ['Build it', 0, 0], ['Put its builds live', 0, 0], ['See its secrets', 0, 0], ['See its environment', 0, 0]];
+const roleCard = (name, col, tag, line, acts) => `<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-weight:650;font-size:15px">${name}</span>${tag}${acts ? `<span style="margin-left:auto;display:flex;gap:8px">${acts}</span>` : ''}</div><div class="d" style="margin-top:4px">${line}</div><ul class="can" aria-label="What ${name} may do">${ABLE.map((able) => `<li class="${able[col] ? '' : 'no'}"><span>${able[0]}${able[col] ? '' : '<span class="d"> · no</span>'}</span></li>`).join('')}</ul></div>`;
+
 P.project = () => {
   const owner = S.who === 'owner';
+  const v = viewer();
+  const manage = '<div class="acts"><button class="btn small">Change role</button> <button class="btn small danger">Remove</button></div>';
   const list = owner ? ['Talk', 'Board', 'Releases', 'Files', 'People', 'Settings'] : ['Talk', 'Board', 'Files', 'People'];
   const t = list.includes(tabOf('project', 'Talk')) ? tabOf('project', 'Talk') : 'Talk';
   const body = t === 'Board' ? projectPlan(owner)
@@ -591,31 +667,40 @@ P.project = () => {
       </div></div>`
     : t === 'Files' ? `<div class="two"><div class="card"><h2>Code</h2><div class="rows"><div class="row"><div class="grow mono">addons/shop_invoice/</div></div><div class="row"><div class="grow mono">addons/shop_delivery/</div></div><div class="row"><div class="grow mono">README.md</div></div></div></div>
         <div class="card"><h2>Files people added</h2><div class="rows"><div class="row"><div class="grow">logo-2026.png<div class="d">added by Sam · 2 days ago</div></div></div><div class="row"><div class="grow">invoice-example.pdf<div class="d">added by Dana · last week, in Invoice footer</div></div></div></div></div></div>
-        <div class="sect">Mockups Koala made</div><div class="card"><div class="rows"><div class="row"><div class="grow"><div class="t">Customer portal, option B with darker buttons</div><div class="d">3 pages · today 09:33 · waiting for a yes in Customer portal colours</div></div><div class="acts"><button class="btn small">Open</button> <button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="colours">Open its room</button></div></div><div class="row"><div class="grow"><div class="t">Delivery slip, two-column address</div><div class="d">1 page · 3 days ago · approved by Dana, built</div></div><div class="acts"><button class="btn small">Open</button></div></div></div></div>`
+        <div class="sect">Mockups Koala made</div><div class="card"><div class="rows"><div class="row"><div class="grow"><div class="t">Customer portal, option B with darker buttons</div><div class="d">3 pages · today 09:33 · ${S.approved ? `approved by ${approver()}, being built` : 'waiting for a yes in Customer portal colours'}</div></div><div class="acts"><button class="btn small">Open</button> <button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="colours">Open its room</button></div></div><div class="row"><div class="grow"><div class="t">Delivery slip, two-column address</div><div class="d">1 page · 3 days ago · approved by Dana, built</div></div><div class="acts"><button class="btn small">Open</button></div></div></div></div>`
     : t === 'People' ? `<div class="card"><div class="rows">
         <div class="row">${face('Dana')}<div class="grow"><div class="t">Dana${owner ? ' (you)' : ''}</div><div class="d">Owner · here now</div></div></div>
-        <div class="row">${face('Sam')}<div class="grow"><div class="t">Sam${owner ? '' : ' (you)'}</div><div class="d">Collaborator · joined 12 Dec · here now · can also sign in to Shop ERP</div></div>${owner ? '<div class="acts"><button class="btn small">Change role</button> <button class="btn small danger">Remove</button></div>' : ''}</div>
-        <div class="row">${face('Robin')}<div class="grow"><div class="t">robin@example.com</div><div class="d">Invited 2 days ago · not joined yet</div></div>${owner ? '<div class="acts"><button class="btn small">Copy link</button> <button class="btn small">Withdraw</button></div>' : ''}</div>
-        ${owner ? `<div class="row"><div class="grow"><input style="width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text)" placeholder="Email of someone to invite to this project" aria-label="Email"></div><button class="btn small primary">Invite</button></div>` : ''}
+        <div class="row">${face('Sam')}<div class="grow"><div class="t">Sam${v.me === 'Sam' ? ' (you)' : ''}</div><div class="d">Collaborator · joined 12 Dec · here now · can also sign in to Shop ERP</div></div>${owner ? manage : ''}</div>
+        <div class="row">${face('Lee')}<div class="grow"><div class="t">Lee${v.me === 'Lee' ? ' (you)' : ''}</div><div class="d">Reviewer · joined 20 Dec · ${v.me === 'Lee' ? 'here now' : 'last here yesterday'}</div></div>${owner ? manage : ''}</div>
+        <div class="row">${face('Robin')}<div class="grow"><div class="t">robin@example.com</div><div class="d">Invited 2 days ago as a Collaborator · not joined yet</div></div>${owner ? '<div class="acts"><button class="btn small">Copy link</button> <button class="btn small">Withdraw</button></div>' : ''}</div>
+        ${owner ? `<div class="row"><div class="grow"><input style="width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text)" placeholder="Email of someone to invite to this project" aria-label="Email"></div><div class="acts"><button class="btn small">Role: Collaborator</button> <button class="btn small primary">Invite</button></div></div>` : ''}
       </div></div>
+      ${owner ? `<div class="sect">Roles on this project <button class="linkish more">New role</button></div>
+      <div class="two">
+        ${roleCard('Collaborator', 1, '<span class="pill">the standard role</span>', 'What an invited person gets unless you pick another. Sam has it.', '<button class="btn small">Change</button>')}
+        ${roleCard('Reviewer', 2, '<span class="pill">made for this project</span>', 'Lee has it. Sees every design and can say what to change, with no Approve button and no build or release notices.', '<button class="btn small">Change</button><button class="btn small danger">Remove</button>')}
+      </div>
+      <p class="note">“Approve designs” is new. The other abilities are the ones a project role has today.</p>` : `<div class="sect">Your role</div>
+      ${roleCard(v.role, v.approve ? 1 : 2, '', v.approve ? 'Dana chooses what each role may do on this project.' : 'Your role on this project can comment on designs, not approve them. Build and release notices are not shown to you, and Koala does not tell you how a build went. Dana chooses what each role may do.', '')}`}
       <div class="sect">Agents on this project</div>
       <div class="card"><div class="rows">
         <div class="row">${face('Koala')}<div class="grow"><div class="t">Koala</div><div class="d">Answers when asked, works the backlog · on Qwen3 27B (study-pc)</div></div></div>
         <div class="row">${face('Judge')}<div class="grow"><div class="t">Judge</div><div class="d">Reads the evidence when Koala says a story is done</div></div></div>
       </div></div>`
     : `<div class="card"><div class="rows">
-        <div class="row"><div class="grow"><div class="t">Roles</div><div class="d">What a collaborator may do here, and on the project’s app</div></div><button class="btn small">Change</button></div>
+        <div class="row"><div class="grow"><div class="t">Roles</div><div class="d">Collaborator and Reviewer · what each may do here is under People</div></div><button class="btn small" ${go('project', 'People')}>Open People</button></div>
+        <div class="row"><div class="grow"><div class="t">Points on stories</div><div class="d">${S.points === 'off' ? 'Off · the board, the backlog and the epics count stories and show no points' : 'On · each story can carry points, and the board, the backlog and the epics show them and their totals'}</div></div><button class="btn small" data-set="points" data-val="${S.points === 'off' ? 'on' : 'off'}">${S.points === 'off' ? 'Turn on' : 'Turn off'}</button></div>
         <div class="row"><div class="grow"><div class="t">Models and where work runs</div><div class="d">Qwen3 27B on study-pc · asks before each command on your machine</div></div><button class="btn small">Change</button></div>
         <div class="row"><div class="grow"><div class="t">How it is released</div><div class="d">Beside the live one, tests first, you press Release</div></div><button class="btn small">Change</button></div>
-        <div class="row"><div class="grow"><div class="t">Gifs</div><div class="d">Pasted and uploaded gifs always play · searching for one is off until you connect a gif service under Settings › Connections</div></div><button class="btn small">Connect</button></div>
+        <div class="row"><div class="grow"><div class="t">Gifs</div><div class="d">Pasted and uploaded gifs always play · searching for one is ${S.gifs === 'on' ? 'on, through the gif service you connected' : 'off until you turn it on in Settings and connect a gif service'}</div></div><button class="btn small" ${go('settings', 'Connections')}>Open Settings</button></div>
         <div class="row"><div class="grow"><div class="t">Delete the project</div><div class="d">Kept for 90 days, then gone for good</div></div><button class="btn small danger">Delete…</button></div>
       </div></div>`;
   return `<div class="proj">
     <div class="phead">
       <div class="crumb"><button ${go('projects')}>Projects</button> ›</div>
-      <div class="top"><h1>Shop ERP customisation</h1><span class="d hide-phone">${owner ? 'Odoo addons · live at shop-erp' : 'Dana’s project · you are a collaborator'}</span>
-        <button class="faces" style="background:none;border:0" aria-label="3 here now: Dana, Sam and Koala" ${go('project', 'People')}>${face('Dana', 26)}${face('Sam', 26)}${face('Koala', 26)}</button>
-        <span style="margin-left:auto;display:flex;gap:8px">${owner ? `<button class="btn small" ${go('project', 'People')}>Invite</button>` : ''}<button class="btn small">Open the app</button></span></div>
+      <div class="top"><h1>Shop ERP customisation</h1><span class="d hide-phone">${owner ? 'Odoo addons · live at shop-erp' : `Dana’s project · you are a ${v.role.toLowerCase()}`}</span>
+        <button class="faces" style="background:none;border:0" aria-label="${v.me === 'Lee' ? '4 here now: Dana, Sam, Lee and Koala' : '3 here now: Dana, Sam and Koala'}" ${go('project', 'People')}>${face('Dana', 26)}${face('Sam', 26)}${v.me === 'Lee' ? face('Lee', 26) : ''}${face('Koala', 26)}</button>
+        <span style="margin-left:auto;display:flex;gap:8px">${owner ? `<button class="btn small" ${go('project', 'People')}>Invite</button>` : ''}${v.builds ? '<button class="btn small">Open the app</button>' : ''}</span></div>
       ${tabs('project', list)}
     </div>
     ${t === 'Talk' ? projectTalk(owner) : `<div class="pbody"><div class="page">${body}${owner || t !== 'Board' ? '' : '<p class="note">A collaborator sees Talk, Board, Files and People. Releases and Settings are the owner’s.</p>'}</div></div>`}
@@ -784,11 +869,12 @@ P.settings = () => {
   const list = ['You', 'This Koala', 'People', 'Connections', 'Alerts', 'Files and backups'];
   const t = tabOf('settings', 'You');
   const line = (n, d, a = 'Change') => `<div class="row"><div class="grow"><div class="t">${n}</div><div class="d">${d}</div></div>${a ? `<button class="btn small${a.endsWith('…') ? ' danger' : ''}">${a}</button>` : ''}</div>`;
+  const gifs = `<div class="row"><div class="grow"><div class="t">Gif search</div><div class="d">${S.gifs === 'on' ? 'On · a gif service is connected · what people type in a gif search goes to it' : 'Off · pasted and uploaded gifs always play. Turning it on means connecting a gif service; what people type in a gif search then goes to it.'}</div></div><div class="acts"><button class="btn small" data-set="gifs" data-val="${S.gifs === 'on' ? 'off' : 'on'}">${S.gifs === 'on' ? 'Turn off' : 'Turn on and connect'}</button></div></div>`;
   const body = {
     You: line('Email', 'dana@example.com', '') + line('Password', 'changed 3 months ago') + line('Two-step sign-in', 'on, with an authenticator app') + line('Where you are signed in', 'this browser · 2 others, newest 29 minutes ago', 'See all') + line('Delete my account', 'Removes everything you own on Koala', 'Delete…'),
     'This Koala': line('Addresses', 'dana.example · apps get their own name under it') + line('Updates', 'runs release 0.9.2 · updates itself when idle') + line('Health', 'every part of Koala answers · its own numbers', 'Open') + line('Set up again', 'Runs Koala’s setup once more; safe to repeat', 'Set up again') + line('Where it runs', 'study-pc', 'Open'),
-    People: line('sam@example.com', 'Shop ERP customisation (collaborator) · Audiobooks (listener)') + line('robin@example.com', 'Audiobooks (listener) · invite waiting', 'Withdraw') + line('Invite someone', 'To a project, or to one app on its own', 'Invite'),
-    Connections: `<div class="d" style="padding:4px 2px 8px">Every key and account for an outside service, in one place.</div>` + line('OpenRouter', 'Models · connected', 'Manage') + line('Hugging Face', 'Model downloads · token saved', 'Manage') + line('Groq, Together AI, Mistral AI, custom address', 'Models · not connected', 'Connect') + line('OVHcloud', 'Renting servers · not connected', 'Connect') + line('Cloudflare, Porkbun', 'Your own domain’s addresses · not connected', 'Connect') + line('Google Drive', 'Backups · connected', 'Manage'),
+    People: line('sam@example.com', 'Shop ERP customisation (collaborator) · Audiobooks (listener)') + line('lee@example.com', 'Shop ERP customisation (reviewer)') + line('robin@example.com', 'Shop ERP customisation (collaborator) · Audiobooks (listener) · invites waiting', 'Withdraw') + line('Invite someone', 'To a project, or to one app on its own', 'Invite'),
+    Connections: `<div class="d" style="padding:4px 2px 8px">Every key and account for an outside service, in one place.</div>` + line('OpenRouter', 'Models · connected', 'Manage') + line('Hugging Face', 'Model downloads · token saved', 'Manage') + line('Groq, Together AI, Mistral AI, custom address', 'Models · not connected', 'Connect') + line('OVHcloud', 'Renting servers · not connected', 'Connect') + line('Cloudflare, Porkbun', 'Your own domain’s addresses · not connected', 'Connect') + line('Google Drive', 'Backups · connected', 'Manage') + gifs,
     Alerts: line('Tell me by', 'email and this phone', 'Change') + line('When this Koala cannot be reached', 'Koala’s home server emails you', 'Change') + line('What Koala watches', '6 rules: an app not answering, disk nearly full…', 'See rules') + line('What it told you', '2 in the last week', 'See history'),
     'Files and backups': line('Your files', '14 files · 220 MB · 1 shared by link', 'Open') + line('Backups', 'to Google Drive · last one today 04:00', 'Change') + line('Recovery kit', 'What you need to bring Koala back on a new machine', 'Download'),
   }[t];
@@ -818,22 +904,23 @@ const launcher = () => `<div class="center"><div style="width:100%;max-width:620
 </div></div>`;
 
 /* ---------- shell ---------- */
-const NAV = [['home', 'Home', 4], ['chat', 'Chat'], ['projects', 'Projects'], ['apps', 'Apps'], ['models', 'Models'], ['machines', 'Machines'], null, ['agents', 'Agents'], ['settings', 'Settings']];
+const NAV = [['home', 'Home', 5], ['projects', 'Projects'], ['chat', 'Chat'], ['apps', 'Apps'], ['models', 'Models'], ['machines', 'Machines'], null, ['agents', 'Agents'], ['settings', 'Settings']];
 const PARENT = { project: 'projects', projectnew: 'projects', app: 'apps', appnew: 'apps', machine: 'machines', machineadd: 'machines', activity: 'home' };
 const at = () => PARENT[S.page] ?? S.page;
 
 function shell() {
   if (S.who === 'app') return `<div class="frame" style="overflow-y:auto">${launcher()}</div>`;
   const owner = S.who === 'owner';
+  const v = viewer();
   const nav = owner ? NAV : [['projects', 'Projects']];
   const first = S.state === 'first';
   const side = `<aside class="side"><div class="brand">${koala(32)}<span>Koala<small>${owner ? 'Dana’s Koala' : 'on Dana’s Koala'}</small></span></div>
-    <nav class="nav" aria-label="Main">${nav.map((n) => n ? `<button aria-current="${at() === n[0] ? 'page' : 'false'}" ${go(n[0])}>${icon(n[0])}${n[1]}${n[2] && !first ? `<span class="count" aria-label="${n[2]} need you">${n[2]}</span>` : ''}</button>${n[0] === 'projects' ? `<div class="sub">${(owner ? [['Shop ERP customisation', 2], ['Garden sensor notes', 0], ['study-pc scripts', 0]] : [['Shop ERP customisation', 2]]).map(([name, unread], i) => `<button aria-current="${S.page === 'project' && i === 0}" ${go('project')}><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${name}</span>${unread && S.page !== 'project' ? `<span class="unread" aria-label="${unread} unread">${unread}</span>` : ''}</button>`).join('')}</div>` : ''}` : '<hr>').join('')}</nav>
+    <nav class="nav" aria-label="Main">${nav.map((n) => n ? `<button aria-current="${at() === n[0] ? 'page' : 'false'}" ${go(n[0])}>${icon(n[0])}${n[1]}${n[2] && !first ? `<span class="count" aria-label="${n[2]} need you">${n[2]}</span>` : ''}</button>${n[0] === 'projects' ? `<div class="sub">${(owner ? [['Shop ERP customisation', 4], ['Garden sensor notes', 0], ['study-pc scripts', 0]] : [['Shop ERP customisation', 4]]).map(([name, unread], i) => `<button aria-current="${S.page === 'project' && i === 0}" ${go('project')}><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${name}</span>${unread && S.page !== 'project' ? `<span class="unread" aria-label="${unread} unread">${unread}</span>` : ''}</button>`).join('')}</div>` : ''}` : '<hr>').join('')}</nav>
     <div class="foot">${owner ? '' : `<div style="padding:4px 8px 8px"><button class="linkish">Everything shared with you</button></div>`}
-      <div class="who"><span class="avatar">${owner ? 'D' : 'S'}</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${owner ? 'dana@example.com' : 'sam@example.com'}</span><button class="linkish">Sign out</button></div></div></aside>`;
-  const bar = owner ? [['home', 'Home', 4], ['chat', 'Chat'], ['projects', 'Projects'], ['apps', 'Apps'], ['more', 'More']] : [['projects', 'Projects']];
+      <div class="who"><span class="avatar">${v.me[0]}</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${v.me.toLowerCase()}@example.com</span><button class="linkish">Sign out</button></div></div></aside>`;
+  const bar = owner ? [['home', 'Home', 5], ['projects', 'Projects', 0, 4], ['chat', 'Chat'], ['apps', 'Apps'], ['more', 'More']] : [['projects', 'Projects', 0, 4]];
   const inMore = ['models', 'machines', 'agents', 'settings', 'more'].includes(at());
-  const tabbar = `<nav class="tabbar" aria-label="Main">${bar.map((n) => `<button aria-current="${(n[0] === 'more' ? inMore : at() === n[0]) ? 'page' : 'false'}" ${go(n[0])}>${icon(n[0])}${n[1]}${n[2] && !first ? `<span class="count">${n[2]}</span>` : ''}</button>`).join('')}${owner ? '' : `<button>${icon('more')}Account</button>`}</nav>`;
+  const tabbar = `<nav class="tabbar" aria-label="Main">${bar.map((n) => `<button aria-current="${(n[0] === 'more' ? inMore : at() === n[0]) ? 'page' : 'false'}" ${go(n[0])}>${icon(n[0])}${n[1]}${n[2] && !first ? `<span class="count">${n[2]}</span>` : ''}${n[3] && !first && S.page !== 'project' ? `<span class="unread" aria-label="${n[3]} unread">${n[3]}</span>` : ''}</button>`).join('')}${owner ? '' : `<button>${icon('more')}Account</button>`}</nav>`;
   const page = owner || ['projects', 'project'].includes(S.page) ? S.page : 'project';
   return `<div class="frame">${side}<div class="topbar">${koala(24)}<span>Koala</span><span class="sp d" style="font-weight:400">${owner ? 'Dana’s Koala' : 'on Dana’s Koala'}</span></div><main id="main">${(P[page] ?? P.home)()}</main>${tabbar}</div>`;
 }
@@ -842,9 +929,11 @@ function rig() {
   if (S.rig === 'short') return '<span><b>Mockup.</b> Sample content, nothing here is real.</span>';
   const seg = (key, options) => `<span class="seg">${options.map(([v, l]) => `<button aria-pressed="${S[key] === v}" data-set="${key}" data-val="${v}">${l}</button>`).join('')}</span>`;
   return `<span><b>Mockup.</b> Sample content: no name, machine, app or number here is real, and no button does anything but move between pages.</span>
-    <span>Seen by ${seg('who', [['owner', 'the owner'], ['collab', 'a collaborator'], ['app', 'someone with only a shared app']])}</span>
+    <span>Seen by ${seg('who', [['owner', 'the owner'], ['collab', 'a collaborator'], ['reviewer', 'a reviewer (a role without approving or builds)'], ['app', 'someone with only a shared app']])}</span>
     <span>Width ${seg('width', [['desktop', 'desktop'], ['phone', 'phone']])}</span>
-    <span>Home ${seg('state', [['lived', 'in use'], ['first', 'first visit']])}</span>`;
+    <span>Home ${seg('state', [['lived', 'in use'], ['first', 'first visit']])}</span>
+    <span>Points ${seg('points', [['on', 'on'], ['off', 'off']])}</span>
+    <span>Gif search ${seg('gifs', [['off', 'off'], ['on', 'on']])}</span>`;
 }
 
 function render() {
@@ -852,7 +941,7 @@ function render() {
   document.getElementById('stage').className = `stage${S.width === 'phone' ? ' phone' : ''}`;
   document.getElementById('app').innerHTML = shell();
   const log = document.querySelector('.log');
-  if (log) log.scrollTop = log.scrollHeight;
+  if (log && S.log !== 'top') log.scrollTop = log.scrollHeight;
 }
 
 document.addEventListener('click', (event) => {
