@@ -1866,5 +1866,11 @@
    "at": "2026-12-28T18:01:33.952Z",
    "why": "root's registry is given the v2026.12.18 image, and release-watch.sh, as npm run release runs it over SSH, moves root onto v2026.12.18 with the real update.sh: Error: exited 1 running: sudo bash /opt/nowrinkles/scripts/root-node/release-watch.sh v2026.12.18; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-28T17-45-40-397Z/run.log"
   }
+ ],
+ "apps/backend/src/activities/cluster-steps.container.test.ts": [
+  {
+   "at": "2026-12-28T23:27:19.276Z",
+   "why": "cluster steps against a real k3s, through ClusterAccess > reads a workload through the cluster it was handed, and says when the cluster refuses to make its pods: expected 'healthy' to be 'unhealthy' // Object.is equality\n    at apps/backend/src/activities/cluster-steps.container.test.ts:93:25\n    93| expect(read.health).toBe('unhealthy');"
+  }
  ]
 }
