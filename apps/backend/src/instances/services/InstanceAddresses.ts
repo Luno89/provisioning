@@ -82,14 +82,16 @@ export interface EdgeSettings {
 }
 
 export function adminEdge(settings: EdgeSettings, addresses: () => InstanceAddresses | undefined, fetchImpl: typeof fetch = globalThis.fetch): InstanceEdge {
+  const load = async (always: Record<string, string>): Promise<void> => {
+    const response = await fetchImpl(`${settings.adminUrl}/load`, { method: 'POST', headers: { 'content-type': 'text/caddyfile', ...always }, body: await fs.readFile(settings.caddyfile, 'utf8') });
+    if (!response.ok) throw new Error(`the edge refused its config (${response.status}): ${(await response.text()).slice(0, 500)}`);
+  };
   return {
     name: settings.name,
     localPort: settings.localPort,
     sites: settings.sites,
     nestedReady: () => addresses()?.nestedReady() ?? false,
-    async reload() {
-      const response = await fetchImpl(`${settings.adminUrl}/load`, { method: 'POST', headers: { 'content-type': 'text/caddyfile' }, body: await fs.readFile(settings.caddyfile, 'utf8') });
-      if (!response.ok) throw new Error(`the edge refused its config (${response.status}): ${(await response.text()).slice(0, 500)}`);
-    },
+    reload: () => load({}),
+    endLive: () => load({ 'cache-control': 'must-revalidate' }),
   };
 }

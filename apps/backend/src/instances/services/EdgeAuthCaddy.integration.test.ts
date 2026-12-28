@@ -1,5 +1,5 @@
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, Socket } from 'node:net';
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -18,6 +18,7 @@ import { ACCOUNT_APP, saveAccountApp } from '../../infrastructure/testing/accoun
 import { edgeSite, localHost } from '../lib/edge-addresses.js';
 import { edgeOwner, edgeClaims, signInOwnerSession } from '../testing/edge-people.js';
 import { EdgeAuthService } from './EdgeAuthService.js';
+import { adminEdge } from './InstanceAddresses.js';
 import { localKube } from '../../infrastructure/testing/cluster-access.js';
 import { edgeAuthRouter } from '../routes/edge-auth.js';
 
@@ -50,6 +51,7 @@ async function chartEdgeCaddyfile(httpPort: number, adminPort: number, localPort
 let edgePort = 0;
 let localPort = 0;
 let adminPort = 0;
+let edgeFolder = '';
 let authPort = 0;
 let upstreamPort = 0;
 let authServer: http.Server | undefined;
@@ -185,6 +187,9 @@ beforeAll(async () => {
   });
   upstreamServer.on('upgrade', (req, socket) => {
     upstreamCalls.push({ url: req.url ?? '', headers: req.headers });
+    socket.on('error', () => undefined);
+    socket.on('end', () => { socket.destroy(); });
+    socket.resume();
     socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nlive');
   });
   await new Promise<void>((done) => upstreamServer!.listen(0, '127.0.0.1', done));
@@ -197,6 +202,7 @@ beforeAll(async () => {
   await db.infrastructure.saveDeployment(localDep);
 
   const folder = mkdtempSync(join(tmpdir(), 'koala-edge-auth-caddy-'));
+  edgeFolder = folder;
   const sites = join(folder, 'apps');
   mkdirSync(sites);
   chmodSync(folder, 0o755);
@@ -267,6 +273,21 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
 
     expect(await openedLive('erp-luno.koala.dev', '/websocket', { Authorization: 'Bearer valid-app-jwt', 'X-Koala-Email': 'attacker@evil.example' })).toEqual({ status: 101, said: 'live' });
     expect(upstreamCalls).toEqual([{ url: '/websocket', headers: expect.objectContaining({ upgrade: 'websocket', 'x-koala-email': 'alice@example.com' }) as unknown }]);
+  });
+
+  it('ends every live connection open now when asked, though nothing about its sites changed, and opens the next one', async () => {
+    const edge = adminEdge({ name: 'luno', localPort, sites: join(edgeFolder, 'apps'), adminUrl: `http://127.0.0.1:${adminPort}`, caddyfile: join(edgeFolder, 'Caddyfile') }, () => undefined);
+    await edge.reload();
+    const live = await new Promise<Socket>((done, failed) => {
+      const req = http.request(`http://127.0.0.1:${edgePort}/websocket`, { headers: { Host: 'erp-luno.koala.dev', Connection: 'Upgrade', Upgrade: 'websocket', Authorization: 'Bearer valid-app-jwt' } }, (res) => { failed(new Error(`the edge answered ${res.statusCode}`)); });
+      req.on('upgrade', (_res, socket) => { done(socket as Socket); });
+      req.on('error', failed);
+      req.end();
+    });
+    const ended = new Promise<string>((done) => { live.on('close', () => { done('ended'); }); live.on('error', () => undefined); live.resume(); });
+    await edge.endLive();
+    expect(await ended).toBe('ended');
+    expect(await openedLive('erp-luno.koala.dev', '/websocket', { Authorization: 'Bearer valid-app-jwt' })).toEqual({ status: 101, said: 'live' });
   });
 
   it('blocks unauthenticated API and browser requests, completes /.koala/auth/callback, strips spoofed headers, and forwards verified identity', async () => {

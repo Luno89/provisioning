@@ -31,6 +31,7 @@ export interface EdgeAuthDeps {
   claims: ClaimSettings;
   appTokens?: Pick<RootSignIn, 'checkAppToken'> | undefined;
   handOver?: HandOver | undefined;
+  endLive?: (() => Promise<void>) | undefined;
   now?: (() => number) | undefined;
 }
 
@@ -129,8 +130,9 @@ export class EdgeAuthService {
     return { kind: 'allow', headers: identityHeadersOf(person) };
   }
 
-  recordUserRevocation(event: AccessRevoked): Promise<void> {
-    return this.revocations.recordUserRevocation(event);
+  async recordUserRevocation(event: AccessRevoked): Promise<void> {
+    await this.revocations.recordUserRevocation(event);
+    await this.deps.endLive?.();
   }
 
   recordClientRevocation(clientId: string): Promise<void> {
