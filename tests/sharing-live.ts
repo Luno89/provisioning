@@ -5,7 +5,7 @@ import { devKoalaApi, devKoalaEnv, devKoalaPage, devMailpitApi, devOwner, devOwn
 import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
-import { nothingWentWrong, pressed, reached, refusedBy, seen, sessionOver, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { nothingWentWrong, pressed, reached, refusedBy, returning, seen, sessionOver, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
@@ -367,9 +367,10 @@ async function main(): Promise<void> {
         return status === 401 ? true : waiting(`Immich still answers them ${status}`);
       }, either(settled(pages().owners), photosFailed));
       await sessionOver(watching, 'their admin session in Immich');
-      assert.equal((await inPhotos(watching)).isAdmin, false, 'their open session in Immich outlived the lowering: they are still its admin');
+      assert.equal((await returning(watching, () => inPhotos(watching))).isAdmin, false, 'their open session in Immich outlived the lowering: they are still its admin');
       const infra = json<{ appLogouts?: { waiting: unknown[]; unread?: string } }>(await asOwner('/api/infrastructure'));
       assert.deepEqual(infra.appLogouts, { waiting: [] }, `the owner's Needs attention lists a logout Immich did not take: ${JSON.stringify(infra.appLogouts)}`);
+      await inPhotos(watching);
       nothingWentWrong(watching, 'coming back to the Immich after the lowering');
     });
 

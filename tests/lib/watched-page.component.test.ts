@@ -6,7 +6,7 @@ import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { freshPlaces } from './fresh-places.js';
 import { onLoopback } from './loopback.js';
 import { until, waiting } from './until.js';
-import { pressed, reached, seen, watched, type Watched } from './watched-page.js';
+import { pressed, reached, returning, seen, watched, type Watched } from './watched-page.js';
 
 const aPlace = freshPlaces('watched-page-');
 
@@ -161,6 +161,33 @@ describe('pressing what a browser shows', () => {
       expect(await watching.page.getByText('invited', { exact: true }).count()).toBe(0);
     } finally {
       await closed(server, browser);
+    }
+  });
+});
+
+describe('someone coming back to an app after it ended their session', () => {
+  it('may be refused with the session that ended while they sign in again, and for nothing else, then or after', async () => {
+    const server = createServer((request, response) => {
+      response.statusCode = request.url === '/old' ? 401 : request.url === '/broken' ? 500 : 200;
+      response.setHeader('content-type', 'text/html');
+      response.end('<html><body>here</body></html>');
+    });
+    const port = await onLoopback(server);
+    const browser = await chromium.launch();
+    try {
+      const watching = await watched(await browser.newContext(), {});
+      await watching.page.goto(`http://127.0.0.1:${port}/`);
+      const ask = (path: string) => watching.page.evaluate(async (at) => (await fetch(at)).status, path);
+      expect(await returning(watching, async () => [await ask('/old'), await ask('/broken')])).toEqual([401, 500]);
+      expect(watching.problems).toEqual(['500 GET /broken']);
+      await ask('/old');
+      expect(watching.problems).toEqual(['500 GET /broken', '401 GET /old']);
+      await expect(returning(watching, async () => { throw new Error('the app is gone'); })).rejects.toThrow('the app is gone');
+      await ask('/old');
+      expect(watching.problems).toHaveLength(3);
+    } finally {
+      await browser.close();
+      server.close();
     }
   });
 });

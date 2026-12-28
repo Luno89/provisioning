@@ -23,6 +23,7 @@ export interface InstanceEdge {
   sites: string;
   nestedReady(): boolean;
   reload(): Promise<void>;
+  endLive(): Promise<void>;
 }
 
 export interface AppAddressing {

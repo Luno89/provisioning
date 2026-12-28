@@ -11,7 +11,7 @@ import { until, waiting } from './until.js';
 export type PageReader = Pick<CDPSession, 'send'>;
 export interface Recent { console: string[]; responses: string[] }
 export interface PageKeeping { folder: string; taken: Promise<void>[] }
-export interface Watched { page: Page; problems: string[]; reader: PageReader; navigations?: number; measured?: PageMeasure; recent?: Recent; pages?: PageKeeping }
+export interface Watched { page: Page; problems: string[]; reader: PageReader; navigations?: number; measured?: PageMeasure; recent?: Recent; pages?: PageKeeping; returning?: boolean }
 
 const EXPECTED = [/^401 GET \/api\/auth\/me$/];
 const RECENT = 40;
@@ -36,6 +36,7 @@ export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = 
     if (response.status() < 400) return;
     const said = `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`;
     remember(recent.responses, said);
+    if (watching.returning && response.status() === 401) return;
     if (!EXPECTED.some((expected) => expected.test(said))) problems.push(said);
   });
   page.on('requestfailed', (request) => { remember(recent.responses, `failed ${request.method()} ${new URL(request.url()).pathname}: ${request.failure()!.errorText}`); });
@@ -60,6 +61,15 @@ export async function sessionOver(watching: Watched, what: string): Promise<void
   const others = watching.problems.filter((problem) => !REFUSED.some((refused) => refused.test(problem)));
   assert.deepEqual(others, [], `the page reported more than being refused once ${what} ended`);
   watching.problems.length = 0;
+}
+
+export async function returning<T>(watching: Watched, come: () => Promise<T>): Promise<T> {
+  watching.returning = true;
+  try {
+    return await come();
+  } finally {
+    watching.returning = false;
+  }
 }
 
 export async function refusedBy(watching: Watched): Promise<string | undefined> {

@@ -28,7 +28,7 @@ function dep(over: Partial<DeploymentMetadata> = {}): DeploymentMetadata {
   };
 }
 
-function setUp(checkAppToken?: NonNullable<ConstructorParameters<typeof EdgeAuthService>[0]['appTokens']>['checkAppToken'], handOver?: HandOver) {
+function setUp(checkAppToken?: NonNullable<ConstructorParameters<typeof EdgeAuthService>[0]['appTokens']>['checkAppToken'], handOver?: HandOver, endLive?: () => Promise<void>) {
   const db = memoryDatabase();
   const service = new EdgeAuthService({
     db,
@@ -38,10 +38,20 @@ function setUp(checkAppToken?: NonNullable<ConstructorParameters<typeof EdgeAuth
     claims: CLAIMS,
     appTokens: checkAppToken ? { checkAppToken } : undefined,
     handOver,
+    endLive,
     now: () => Date.parse('2026-12-10T12:00:00Z'),
   });
   return { db, service };
 }
+
+describe('someone whose access is withdrawn while an app holds a live connection of theirs open', () => {
+  it('has the edge end the connections open now, once it would refuse them if they came back', async () => {
+    const heldAtTheEnd: unknown[] = [];
+    const { db, service } = setUp(undefined, undefined, async () => { heldAtTheEnd.push(await db.instances.oidcFind('EdgeRevokedUser', OWNER.id)); });
+    await service.recordUserRevocation({ personId: OWNER.id, because: 'removed-from-app', appId: 'dep-1', at: '2026-12-10T11:59:00.000Z' });
+    expect(heldAtTheEnd).toEqual([expect.objectContaining({ at: Date.parse('2026-12-10T11:59:00.000Z') })]);
+  });
+});
 
 describe('root\'s back-channel logout at the edge', () => {
   it('lets a post through to the exact path an app hears back-channel logout at, since the app checks root\'s signature itself, and nothing else of the app without a sign-in', async () => {

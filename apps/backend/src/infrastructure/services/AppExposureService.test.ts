@@ -22,7 +22,7 @@ const app = (over: Partial<DeploymentMetadata> = {}): DeploymentMetadata =>
 const desk: ClusterMetadata = { id: DESK, name: 'desk', status: 'healthy', meshIp: '100.64.0.7', machineId: 'desk' } as ClusterMetadata;
 
 function edgeOn(sites: string, over: Partial<InstanceEdge> = {}): InstanceEdge & { reloads: number } {
-  const edge = { name: 'luno', localPort: 8000, sites, reloads: 0, nestedReady: () => false, async reload() { edge.reloads += 1; }, ...over };
+  const edge = { name: 'luno', localPort: 8000, sites, reloads: 0, nestedReady: () => false, async reload() { edge.reloads += 1; }, endLive: async () => undefined, ...over };
   return edge;
 }
 

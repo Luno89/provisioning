@@ -434,6 +434,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       claims: claimSettings,
       appTokens: rootSignIn,
       handOver: handsOver(appSignInOfInstance?.signIn, reachesApps),
+      endLive: instanceSide.edge?.endLive,
     })
     : undefined;
   if (edgeAuth) {
