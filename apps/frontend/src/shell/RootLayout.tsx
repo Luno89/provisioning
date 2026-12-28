@@ -12,7 +12,6 @@ import { usePhoneWidth } from '../shared/lib/use-phone-width';
 import { ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
 import { JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
-import { AppDeployWizard } from '../features/apps';
 import { ClusterLogs } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
@@ -57,7 +56,6 @@ export function RootLayout() {
   const showsMore = useShellStore((s) => s.moreOpen) && phone;
 
   const [leaving, setLeaving] = useState(false);
-  const [showAppModal, setShowAppModal] = useState(false);
   const [clusterLogs, setClusterLogs] = useState<string | null>(null);
   const confirmDestroy = useShellStore((s) => s.confirmDestroy);
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy);
@@ -65,8 +63,6 @@ export function RootLayout() {
   const pushNotification = useShellStore((s) => s.pushNotification);
   const dismissNotification = useShellStore((s) => s.dismissNotification);
   const clearDestroyFor = useShellStore((s) => s.clearDestroyFor);
-  const appDeploy = useShellStore((s) => s.appDeploy);
-  const closeAppDeploy = useShellStore((s) => s.closeAppDeploy);
   
   const [removeModelFor, setRemoveModelFor] = useState<string | null>(null);
   const removeModel = Boolean(confirmDestroy && removeModelFor === confirmDestroy.id);
@@ -243,8 +239,6 @@ export function RootLayout() {
     onSuccess: (res) => { 
       void queryClient.invalidateQueries({ queryKey: ['deployments'] }); 
       if (res.state === 'waiting') pushNotification({ type: 'info', message: res.message });
-      setShowAppModal(false);
-      closeAppDeploy();
       void navigate({ to: '/apps/$id/$tab', params: { id: res.id, tab: 'logs' } });
     },
     onError: reportFailure('Could not deploy the app'),
@@ -378,7 +372,7 @@ export function RootLayout() {
     deployments,
     appsRead: deploymentsRead.isSuccess && !deploymentsRead.isFetching,
     providers,
-    setShowAppModal,
+    deployApp: (payload) => deployApp.mutate(payload),
     openClusterLogs: setClusterLogs,
   };
 
@@ -463,16 +457,6 @@ export function RootLayout() {
 
       {clusterLogs && <ClusterLogs key={clusterLogs} clusterId={clusterLogs} onClose={() => setClusterLogs(null)} />}
 
-      {(showAppModal || appDeploy) && (
-        <AppDeployWizard
-          key={appDeploy ? `app:${appDeploy.appType}` : 'app'}
-          clusters={clusters}
-          deployments={deployments}
-          preset={appDeploy as never}
-          onClose={() => { setShowAppModal(false); closeAppDeploy(); }}
-          onDeploy={(payload) => deployApp.mutate(payload as never)}
-        />
-      )}
 
 
     </div>

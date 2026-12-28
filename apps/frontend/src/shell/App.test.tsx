@@ -61,7 +61,7 @@ describe('App Dashboard', () => {
   it('opens Infrastructure with its apps and clusters on the page', async () => {
     render(<App />, { wrapper });
     fireEvent.click(await screen.findByText('Infrastructure'));
-    expect(await screen.findByRole('button', { name: /Deploy an app/ })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Deploy an app/ })).toHaveAttribute('href', '#/apps/new');
     expect(screen.queryByRole('button', { name: /Provision a cluster/ })).toBeNull();
   });
 });
@@ -92,7 +92,12 @@ const openWizard = async () => {
   const user = userEvent.setup();
   render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><App /></QueryClientProvider>);
   await user.click((await screen.findAllByText('Infrastructure'))[0]!);
-  await user.click(await screen.findByRole('button', { name: /Deploy an app/ }));
+  await user.click(await screen.findByRole('link', { name: /Deploy an app/ }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Add an app' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/apps/new');
+  await user.click(screen.getByRole('link', { name: /^WordPress/ }));
+  expect(await screen.findByRole('heading', { level: 1, name: 'Set up WordPress' })).toBeInTheDocument();
+  expect(window.location.hash).toBe('#/apps/new/wordpress');
   return user;
 };
 
@@ -108,7 +113,7 @@ describe('deploying an app while machines come and go', () => {
     expect(await within(target).findByRole('option', { name: /rack/ })).toBeInTheDocument();
   });
 
-  it('says why a deploy waits, closes the wizard and opens the new app\'s page on its logs', async () => {
+  it('says why a deploy waits, leaves the form and opens the new app\'s page on its logs', async () => {
     vi.mocked(clustersApi.listClusters).mockResolvedValue([RACK]);
     vi.mocked(deploymentsApi.deployApp).mockImplementation(async () => {
       vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([{ id: 'd1', name: 'Wordpress-Production', appType: 'wordpress', clusterId: 'machine-rack', status: 'deploying' }]);
@@ -116,7 +121,7 @@ describe('deploying an app while machines come and go', () => {
     });
     const user = await openWizard();
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'machine-rack');
-    await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress');
+    expect(screen.getByLabelText(/application type/i)).toHaveValue('wordpress');
     for (let next = screen.queryByRole('button', { name: /^Next/ }); next; next = screen.queryByRole('button', { name: /^Next/ })) await user.click(next);
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(await screen.findByText('Wordpress-Production waits for rack to come online')).toBeInTheDocument();
@@ -124,7 +129,7 @@ describe('deploying an app while machines come and go', () => {
     expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
     expect(window.location.hash).toBe('#/apps/d1/logs');
     expect(screen.queryByText('No app here')).toBeNull();
-    expect(screen.queryByText('Deployment Wizard')).toBeNull();
+    expect(screen.queryByRole('heading', { level: 1, name: /^Set up/ })).toBeNull();
     expect(vi.mocked(deploymentsApi.deployApp).mock.calls[0]?.[0]).toMatchObject({ appType: 'wordpress', clusterId: 'machine-rack' });
   });
 });

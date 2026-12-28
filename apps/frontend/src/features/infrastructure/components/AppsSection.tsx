@@ -1,5 +1,5 @@
 import { ExternalLink, Plus, Settings2, Shield, Trash2 } from 'lucide-react'
-import { NO_WEB_UI_APP_TYPES, appHash, askSaid, deployStatusClass, machineWaitSaid, useAskAgain, useWithdrawAsk } from '../../apps'
+import { NO_WEB_UI_APP_TYPES, appHash, newAppHash, askSaid, deployStatusClass, machineWaitSaid, useAskAgain, useWithdrawAsk } from '../../apps'
 import { useCan, useShellStore } from '../../platform'
 import { Section, StateBadge } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
@@ -25,9 +25,9 @@ export function AppsSection() {
       id="infrastructure-apps"
       title={`Apps${rows.length ? ` · ${rows.length}` : ''}`}
       right={(
-        <button type="button" onClick={() => ctx.setShowAppModal(true)} className="flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-500">
+        <a href={newAppHash()} className="flex items-center gap-1.5 rounded-md bg-blue-600 px-3 py-1.5 text-[12px] font-semibold text-white hover:bg-blue-500">
           <Plus size={14} /> Deploy an app
-        </button>
+        </a>
       )}
     >
       {rows.length ? (

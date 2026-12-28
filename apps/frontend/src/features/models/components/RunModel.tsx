@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
-import { deployApp, deployPayloadOf, deploymentKeys, EMPTY_WIZARD_DATA, listDeployments } from '../../apps'
+import { deployApp, deployPayloadOf, deploymentKeys, EMPTY_WIZARD_DATA, listDeployments, openNewApp } from '../../apps'
 import { clusterKeys, listClusters } from '../../infrastructure'
 import { useShellStore } from '../../platform'
 import { errorMessage } from '../../../api/client'
@@ -51,7 +51,8 @@ export function RunModel() {
       const preset = presetForCandidate(candidate, cluster.id, chosenVendor, name)
       if (needsVariant(candidate.engine)) {
         openAppDeploy(preset)
-        return `Koala picked ${engineLabel(candidate.engine)} for ${localRunName(candidate.repo)} — finish it in the deploy wizard.`
+        openNewApp(preset.appType)
+        return `Koala picked ${engineLabel(candidate.engine)} for ${localRunName(candidate.repo)} — finish setting it up on the page that opened.`
       }
       const asked = await deployApp<{ state: 'running' | 'waiting'; message: string }>(deployPayloadOf({ ...EMPTY_WIZARD_DATA, ...preset } as never))
       return asked.state === 'waiting' ? `${name}: ${asked.message}` : `${name} is deploying on ${cluster.name}.`

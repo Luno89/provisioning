@@ -1,7 +1,10 @@
 import { TypedTag } from './TypedTag';
 import { useState, useEffect, useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, ArrowRight, Blocks, Box, Check, ChevronDown, ChevronUp, Database, Layers, Loader2, Package, X, Zap } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Blocks, Box, Check, ChevronDown, ChevronUp, Database, Layers, Loader2, Package, Zap } from 'lucide-react';
+import { PageHeader } from '../../../../shared/components/PageHeader';
+import { appName } from '../../lib/catalogue';
+import { appTypeFields } from '../../lib/wizard-seed';
 import { searchResultLine, useHfModelSize, useModelSearch, useRadFiles, useTabbyImageTags, useHfBranches, useToolCallParsers } from '../../../models';
 import { TagPicker } from './TagPicker';
 import { VllmToolCalling } from '../VllmToolCalling';
@@ -32,6 +35,7 @@ export interface AppDeployWizardProps {
   onClose: () => void;
   onDeploy: (data: WizardData) => void;
   preset?: Partial<WizardData> | undefined;
+  onAppType?: ((appType: string) => void) | undefined;
 }
 
 const sizeUnread = (failure: unknown): string =>
@@ -42,7 +46,7 @@ const radFilesUnreadSaid = (unread: Unread): string | undefined => (nothingRead(
 const gigabytes = (bytes: number): string => `${(bytes / 1e9).toFixed(1)} GB`;
 
 export default function AppDeployWizard({
-  clusters, deployments, onClose, onDeploy, preset,
+  clusters, deployments, onClose, onDeploy, preset, onAppType,
 }: AppDeployWizardProps) {
   const [wizardStep, setWizardStep] = useState(1);
   const [wizardData, setWizardData] = useState<WizardData>({ ...EMPTY_WIZARD_DATA, ...preset });
@@ -139,34 +143,8 @@ export default function AppDeployWizard({
 
   const handleAppTypeChange = (newAppType: string) => {
     const config = uiDefaultsFor(newAppType);
-    const strategies = config.strategies ?? [];
-    const newStrategy = strategies.includes(wizardData.strategy) ? wizardData.strategy : (strategies[0] ?? 'native');
-    const defaults = config[newStrategy] ?? BLANK_IMAGE;
-    const capitalized = newAppType.charAt(0).toUpperCase() + newAppType.slice(1);
-    const gpuOnly = config.gpuOnly === true;
-
-    setWizardData(prev => {
-      const prevCapitalized = prev.appType.charAt(0).toUpperCase() + prev.appType.slice(1);
-      const isDefaultName = prev.name === `${prevCapitalized}-Production`;
-      const selectedCluster = clusters.find((c) => c.id === prev.clusterId);
-      const stillValidCluster = !selectedCluster || !gpuOnly || reportsGpu(selectedCluster);
-      let nextClusterId = stillValidCluster ? prev.clusterId : '';
-      if (gpuOnly && !nextClusterId) {
-        const gpuClusters = clusters.filter((c) => deployableTo(c) && reportsGpu(c));
-        if (gpuClusters.length === 1) nextClusterId = gpuClusters[0]!.id;
-      }
-      return {
-        ...prev,
-        appType: newAppType,
-        clusterId: nextClusterId,
-        strategy: newStrategy,
-        name: isDefaultName ? `${capitalized}-Production` : prev.name,
-        odooRepo: defaults.webRepo,
-        odooTag: defaults.webTag,
-        pgRepo: defaults.dbRepo,
-        pgTag: defaults.dbTag
-      };
-    });
+    setWizardData((prev) => ({ ...prev, ...appTypeFields(prev, newAppType, config, clusters) }));
+    onAppType?.(newAppType);
   };
 
   const selectStrategy = (strat: 'helm' | 'native') => {
@@ -256,12 +234,12 @@ export default function AppDeployWizard({
   );
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-md flex items-center justify-center p-4 z-50">
-      <div className="bg-slate-800 border border-slate-700 rounded-3xl p-10 w-full max-w-2xl shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
-        <div className="flex justify-between items-center mb-8">
-          <h3 className="text-2xl font-bold">Deployment Wizard</h3>
-          <div className="flex items-center gap-4">
-            <div className="flex gap-2">
+    <div className="mx-auto w-full max-w-[1100px]">
+      <PageHeader
+        title={`Set up ${appName(wizardData.appType, catalogue)}`}
+        back={{ label: 'Choose an app', onBack: onClose }}
+        action={(
+            <div className="flex gap-2" aria-hidden="true">
               {(isCatalogueApp ? [1, 6] : [1, 2, 3, 4, 5, 6]).map(s => {
                 if (s === 3 && !isModelApp(wizardData.appType)) return null;
                 if (s === 5 && !currentUiDefaults.hasDatabase) return null;
@@ -270,12 +248,10 @@ export default function AppDeployWizard({
                 );
               })}
             </div>
-            <button onClick={onClose} className="text-slate-400 hover:text-white transition-colors" aria-label="Close Wizard">
-              <X size={24} />
-            </button>
-          </div>
-        </div>
-        <div className="flex-1 overflow-y-auto pr-2 custom-scrollbar">
+        )}
+      />
+      <div className="rounded-[10px] border border-[var(--bark-600)] bg-[var(--bark-800)] p-6 max-[760px]:p-4">
+        <div>
           {wizardStep === 1 && (
             <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
               <div className="p-6 bg-blue-500/5 rounded-2xl border border-blue-500/10"><h4 className="font-bold flex items-center gap-2 mb-2"><Package className="text-blue-500" size={18}/> Target Configuration</h4><p className="text-slate-400 text-sm">Select the infrastructure, name, and application type.</p></div>

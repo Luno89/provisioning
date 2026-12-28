@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { appHash, appTabOf } from './app-address'
+import { appHash, appTabOf, newAppHash } from './app-address'
+
+describe('the address of adding an app', () => {
+  it('is the catalogue, and under it the form of the app chosen', () => {
+    expect(newAppHash()).toBe('#/apps/new')
+    expect(newAppHash('immich')).toBe('#/apps/new/immich')
+  })
+})
 
 describe('an app\'s address', () => {
   it('is the app\'s own, with its tab after it, and Overview needs no naming', () => {

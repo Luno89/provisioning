@@ -12,4 +12,8 @@ export type AppTab = (typeof APP_TABS)[number]['id']
 
 export const appTabOf = (named: string | undefined): AppTab | undefined => APP_TABS.find((tab) => tab.id === named)?.id
 
-export const appHash = (id: string, tab: AppTab = 'overview'): string => formatHash('apps', tab === 'overview' ? [id] : [id, tab])
+export const newAppHash = (appType?: string): string => formatHash('apps', appType === undefined ? ['new'] : ['new', appType])
+
+export const openNewApp = (appType: string): void => { window.location.hash = newAppHash(appType) }
+
+export const appHash =(id: string, tab: AppTab = 'overview'): string => formatHash('apps', tab === 'overview' ? [id] : [id, tab])

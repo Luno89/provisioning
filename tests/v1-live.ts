@@ -202,7 +202,11 @@ async function main(): Promise<void> {
       const image = modelImageOf({ appType: app.appType, vllmGpuVendor: vendor });
       assert.ok(image, `Koala pins no build of ${app.app}`);
       console.log(`  ${app.app} serving ${app.model} on this machine, one ${label} GPU`);
-      await page.getByRole('button', { name: 'Deploy an app' }).click();
+      await page.getByRole('link', { name: 'Deploy an app' }).click();
+      await expect(page.getByRole('heading', { level: 1, name: 'Add an app' })).toBeVisible();
+      await page.locator(`a[href="#/apps/new/${app.appType}"]`).click();
+      await expect(page.getByRole('heading', { level: 1, name: /^Set up / })).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByLabel('Application Type')).toHaveValue(app.appType);
       await app.wizard(page, NAME, clusterId, vendor);
       await page.getByRole('button', { name: /^Next/ }).click();
       await expect(page.getByText('Ready to Launch')).toBeVisible();

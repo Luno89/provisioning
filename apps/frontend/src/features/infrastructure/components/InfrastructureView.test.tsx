@@ -69,7 +69,7 @@ const shell = {
   ],
   appsRead: true,
   providers: [],
-  setShowAppModal: vi.fn(),
+  deployApp: vi.fn(),
   openClusterLogs: vi.fn(),
 } as unknown as ShellContext
 
@@ -392,8 +392,7 @@ describe('the Infrastructure page', () => {
     expect(within(rows[1]!).queryByTestId('app-not-on-cluster')).toBeNull()
     expect(within(rows[1]!).queryByTestId('app-not-checked')).toBeNull()
     expect(within(rows[2]!).getByTestId('app-not-checked')).toHaveTextContent('Not checked just now, so this may be out of date: edge is stopped until something runs on it')
-    fireEvent.click(screen.getByRole('button', { name: /Deploy an app/ }))
-    expect(shell.setShowAppModal).toHaveBeenCalledWith(true)
+    expect(screen.getByRole('link', { name: /Deploy an app/ })).toHaveAttribute('href', '#/apps/new')
     expect(within(rows[1]!).getByRole('link', { name: 'Manage Books' })).toHaveAttribute('href', '#/apps/books')
     fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Destroy New' }))
     expect(useShellStore.getState().confirmDestroy).toEqual({ type: 'app', id: 'new', name: 'New', isAbort: true })

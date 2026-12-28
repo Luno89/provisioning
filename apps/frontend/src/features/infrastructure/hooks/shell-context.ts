@@ -8,7 +8,7 @@ export interface ShellContext {
   deployments: Deployment[];
   appsRead: boolean;
   providers: ProviderStatus[];
-  setShowAppModal: (show: boolean) => void;
+  deployApp: (payload: unknown) => void;
   openClusterLogs: (clusterId: string) => void;
 }
 

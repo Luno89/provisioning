@@ -91,13 +91,13 @@ const clusters: Cluster[] = [
   { id: 'gpu1', name: 'rig', machineId: 'rig', status: 'healthy', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 1, runtime: true }] },
 ];
 
-const setup = (given: Cluster[] = clusters, existing: Deployment[] = [], preset?: AppDeployWizardProps['preset']) => {
+const setup = (given: Cluster[] = clusters, existing: Deployment[] = [], preset?: AppDeployWizardProps['preset'], onAppType?: AppDeployWizardProps['onAppType']) => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const onClose = vi.fn();
   const onDeploy = vi.fn();
   render(
     <QueryClientProvider client={qc}>
-      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} preset={preset} />
+      <AppDeployWizard clusters={given} deployments={existing} onClose={onClose} onDeploy={onDeploy} preset={preset} onAppType={onAppType} />
     </QueryClientProvider>,
   );
   return { onClose, onDeploy, user: userEvent.setup() };
@@ -111,10 +111,27 @@ describe('the deploy wizard', () => {
     expect(screen.getByRole('option', { name: /dev/ })).toBeDefined();
   });
 
-  it('closes through its callback, not by reaching into App', () => {
-    const { onClose } = setup();
-    screen.getByLabelText('Close Wizard').click();
+  it('goes back to the catalogue through its callback, not by reaching into App', async () => {
+    const { onClose, user } = setup();
+    await user.click(screen.getByRole('button', { name: 'Back to Choose an app' }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('is a page titled for the app being set up, not a dialog over another page', async () => {
+    const { user } = setup();
+    expect(screen.getByRole('heading', { level: 1, name: 'Set up Odoo' })).toBeInTheDocument();
+    expect(screen.queryByText('Deployment Wizard')).toBeNull();
+    expect(screen.queryByLabelText('Close Wizard')).toBeNull();
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress');
+    expect(screen.getByRole('heading', { level: 1, name: 'Set up WordPress' })).toBeInTheDocument();
+  });
+
+  it('tells its page which app was chosen when the person changes it', async () => {
+    const onAppType = vi.fn();
+    const { user } = setup(clusters, [], undefined, onAppType);
+    await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress');
+    expect(onAppType).toHaveBeenCalledWith('wordpress');
+    expect(screen.getByDisplayValue('Wordpress-Production')).toBeDefined();
   });
 
   it('starts from a clean slate every time it mounts', () => {
@@ -309,7 +326,7 @@ describe('the GPUs a model server is offered', () => {
     expect(screen.getByText('the CPU')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(onDeploy.mock.calls[0]![0]).toMatchObject({ appType: 'immich', clusterId: 'rig', immichGpu: 'none' });
-    await user.click(screen.getByRole('button', { name: /Back/ }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'nvidia');
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByText('one of rig\'s NVIDIA GeForce RTX 3090 GPUs')).toBeInTheDocument();
@@ -329,7 +346,7 @@ describe('the GPUs a model server is offered', () => {
     const { user } = setup([RIG, { id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', gpus: [] }]);
     await walkToRecognition(user, 'rig');
     await user.selectOptions(screen.getByLabelText(/^Photo recognition runs on/i), 'nvidia');
-    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /Back/ }));
+    for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'c1');
     for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByLabelText(/^Photo recognition runs on/i)).toHaveValue('nvidia');
@@ -670,7 +687,7 @@ describe('the context the wizard offers a model', () => {
     await user.type(screen.getByLabelText(/^HuggingFace Model ID/), 'Qwen/Qwen2.5-0.5B-Instruct');
     await typingStops();
     expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ appType: 'vllm' }), true);
-    await user.click(screen.getByRole('button', { name: /Back/ }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.queryByText(/Advanced vLLM Arguments/)).toBeNull();
     expect(vi.mocked(deploymentsApi.useDeployPlan)).toHaveBeenLastCalledWith(expect.objectContaining({ appType: 'vllm' }), false);
   });
@@ -804,7 +821,7 @@ describe('what the wizard offers when Koala cannot read it', () => {
     for (let step = 0; step < 2; step++) await user.click(screen.getByRole('button', { name: /^Next/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByLabelText(/revision/i)).toHaveValue('');
-    await user.click(screen.getByRole('button', { name: /^Back/ }));
+    await user.click(screen.getByRole('button', { name: 'Back' }));
     await user.click(screen.getByRole('button', { name: /turboderp\/other/ }));
     await user.click(screen.getByRole('button', { name: /^Next/ }));
     expect(screen.getByLabelText(/revision/i)).toHaveValue('4.0bpw');
