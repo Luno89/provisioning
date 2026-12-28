@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { chartFiles, chosenRules, judgeScan, readReviewed, REVIEWED_FILE, readScan as readWith, ruleMessages, scanCommand, scanSaid, type Finding } from './code-scan.js';
+import { CHART_VALUES, chartFiles, chosenRules, judgeScan, readReviewed, REVIEWED_FILE, readScan as readWith, ruleMessages, scanCommand, scanSaid, type Finding } from './code-scan.js';
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
@@ -197,6 +197,13 @@ describe('the instance chart as the scan reads it', () => {
     expect(one.get('secret-keys.yaml')).toContain('SESSION_KEY: ');
     expect(one.get('secret-keys.yaml')).toContain('name: koala-keys');
     expect(one.get('secret-keys.yaml')).not.toContain('Zmlyc3Q=');
+  });
+
+  it('is rendered with everything an instance has to be told', () => {
+    const template = readFileSync(resolve(import.meta.dirname, '..', '..', 'charts', 'instance', 'templates', 'configmap-env.yaml'), 'utf8');
+    const instance = [.../\$required := list ((?:"\w+" ?)+)/.exec(template)![1]!.matchAll(/"(\w+)"/g)].map(([, name]) => `instance.${name}`);
+    expect(instance.length).toBeGreaterThan(0);
+    expect(CHART_VALUES.map((value) => value.split('=')[0]).sort()).toEqual([...instance, 'publicUrl', 'storage.total'].sort());
   });
 
   it('refuses a rendering that names no template', () => {

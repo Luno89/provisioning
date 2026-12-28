@@ -1,9 +1,25 @@
 # Scanning Koala's own code for vulnerabilities: Semgrep
 
-A plan for the owner's sign-off before code (CLAUDE.md rule 6). Nothing below is fixed or wired in yet. The owner's words, 2026-12-20:
+A plan for the owner's sign-off before code (CLAUDE.md rule 6). Written before anything was fixed or built. The owner's words, 2026-12-20:
 "we should start running some of the vunerability scans like semgrep". The decision it sits beside is `vulnerabilities-never-block`
 in the register (owner, 2026-11-09: "thats a guideline it shouldn't block anything"), which today covers osv-scanner over
 `package-lock.json` in ship (`tests/ship.ts:48-51`, `tests/lib/gate-runs.ts:86-91`, `osv-scanner.toml`).
+
+## Where it stands, 2026-12-27
+
+- **Built:** `npm run scan:code` scans the last commit with the pinned Semgrep image and the pinned rules, and the instance chart as it
+  renders. It runs with no network, on two processors and 4 GB, in about 4 minutes, and prints what `semgrep.toml` does not
+  judge safe. Findings do not make it fail. Ship does not run it: that waits for questions 1 and 2.
+- **Fixed since the first scan:** M1, M2, M3, L4 and L7 (`security/semgrep-mediums` and the release's chart check); then L1's paths,
+  L2, L3, L5 and L6 with the scan.
+- **Open:** L8, 86 findings, waits for question 3. The placeholder modules of L1 wait for question 4.
+- **Corrected:** Semgrep's own ignore list leaves out more than minified and vendored files. It leaves out all of `tests/`, the
+  scripts' tests, `apps/frontend/src/test` and `vendor/`, and the scan now says so each time. Read once on their own, those
+  folders gave 111 results, 110 of them in `tests/`, and none has been judged.
+- **An entry names the lines the rule matched**, trimmed, by the first 16 characters of their sha256. `run-as-non-root` matches only
+  the word `spec:`, so one entry for it covers every pod in its file.
+- **An entry that matches nothing any more** is printed for removal. No test fails on it, though step 3 below asks for one: an
+  edit to a judged line would then block a merge, against `vulnerabilities-never-block`.
 
 ## How this was made
 

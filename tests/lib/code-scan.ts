@@ -137,7 +137,12 @@ export function scanSaid({ open, judged, gone }: Judged, { scanned, unread, left
   ];
 }
 
-const TEMPLATE = /^# Source: [^/\n]+\/templates\/(\S+)$/m;
+export const CHART_VALUES: readonly string[] = [
+  'instance.id=scanned', 'instance.ownerId=owner', 'instance.rootUrl=https://root.example.com', 'instance.rootPublicKeys=PEM', 'instance.registrationCode=code',
+  'publicUrl=https://koala.example.com', 'storage.total=1Gi',
+];
+
+const TEMPLATE =/^# Source: [^/\n]+\/templates\/(\S+)$/m;
 
 function withSteadySecrets(document: string, template: string): string {
   const parsed = parseDocument(document);

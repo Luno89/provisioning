@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { withScratch } from '@koala/engine-core/files';
 import { succeeded } from '@koala/engine-core/processes';
 import { renderChart } from '../coupling/chart-trace.js';
-import { chartFiles, chosenRules, judgeScan, readReviewed, readScan, REVIEWED_FILE, ruleMessages, scanCommand, scanSaid } from './code-scan.js';
+import { CHART_VALUES, chartFiles, chosenRules, judgeScan, readReviewed, readScan, REVIEWED_FILE, ruleMessages, scanCommand, scanSaid } from './code-scan.js';
 import { ciTool } from './gate-runs.js';
 import { pinnedImage } from './pinned-image.js';
 import { here } from './processes.js';
@@ -12,7 +12,6 @@ const ENVIRONMENT_FILE = /(^|\/)\.env(\.(?!example$)[^/]*)?$/;
 const RULE_FILE = /(?<!\.test)\.ya?ml$/;
 const CHART = 'charts/instance';
 const RENDERED = 'charts/instance/rendered';
-const CHART_NEEDS = ['publicUrl=https://koala.example.com', 'storage.total=1Gi'];
 
 export async function exportCommit(repo: string, commit: string, into: string): Promise<void> {
   const files = await succeeded(here, { command: 'git', args: ['ls-tree', '-r', '-z', '--name-only', commit], cwd: repo });
@@ -33,7 +32,7 @@ export function rulesAt(rules: string, choose: (folders: readonly string[]) => s
 }
 
 function renderInto(tree: string): void {
-  const rendered = renderChart('koala', join(tree, CHART), CHART_NEEDS.flatMap((value) => ['--set', value]));
+  const rendered = renderChart('koala', join(tree, CHART), CHART_VALUES.flatMap((value) => ['--set', value]));
   mkdirSync(join(tree, RENDERED));
   for (const [template, content] of chartFiles(rendered)) writeFileSync(join(tree, RENDERED, template), content);
 }

@@ -421,12 +421,6 @@ reason = "module XML that Odoo reads, not a page; each value is escaped for it, 
 [[Reviewed]]
 rule = "html-in-template-string"
 file = "apps/backend/src/extensions/odoo/export.ts"
-code = "2da9d9ed73b2731d"
-reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
-
-[[Reviewed]]
-rule = "html-in-template-string"
-file = "apps/backend/src/extensions/odoo/export.ts"
 code = "5e32a2f15c410b4c"
 reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
 
@@ -434,6 +428,12 @@ reason = "module XML that Odoo reads, not a page; each value is escaped for it, 
 rule = "html-in-template-string"
 file = "apps/backend/src/extensions/odoo/export.ts"
 code = "9b4c84d1bc166d1a"
+reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "b85b2cbd8d879d61"
 reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
 
 [[Reviewed]]
@@ -751,6 +751,12 @@ reason = "customModulesFolder and notModuleName refuse an app type or a module n
 [[Reviewed]]
 rule = "path-join-resolve-traversal"
 file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "13121c1547017beb"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
 code = "39a42cb4f3202de2"
 reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
 
@@ -776,12 +782,6 @@ reason = "customModulesFolder and notModuleName refuse an app type or a module n
 rule = "path-join-resolve-traversal"
 file = "apps/backend/src/infrastructure/services/BuilderService.ts"
 code = "73220d6255f78b04"
-reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
-
-[[Reviewed]]
-rule = "path-join-resolve-traversal"
-file = "apps/backend/src/infrastructure/services/BuilderService.ts"
-code = "8c75c07dc802f8fe"
 reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
 
 [[Reviewed]]
@@ -877,7 +877,7 @@ reason = "customModulesFolder refuses an app type that could lead out of its fol
 [[Reviewed]]
 rule = "path-join-resolve-traversal"
 file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
-code = "82e5e723b6b2e620"
+code = "86ee72e114e65e17"
 reason = "customModulesFolder refuses an app type that could lead out of its folder, and the rest is what the folder itself lists"
 
 [[Reviewed]]
@@ -2073,6 +2073,114 @@ rule = "path-join-resolve-traversal"
 file = "apps/local-agent/src/workspace-path.ts"
 code = "ed6c6e6bc30408c2"
 reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "0cf3e14816dbfbb3"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "347f579459c9fb01"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "ce5f307a434b2ef4"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "0cf3e14816dbfbb3"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "197d886e3176983b"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "28ca5daa1c904d2d"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "292786a6078d5bc2"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "29d2939cb2b0089e"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "347f579459c9fb01"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "4d1c64c16c068aab"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "5a881bcc8fd13db7"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "ce5f307a434b2ef4"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "f7badb815ceb9a76"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "f8b8af33815c1403"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "faf90206c5830b2c"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-temporal-tls.yaml"
+code = "c04066624400512e"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-temporal-tls.yaml"
+code = "e80afd38ebc19ae2"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-temporal-tls.yaml"
+code = "eef2cbdeb3e6a413"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
 
 [[Reviewed]]
 rule = "missing-user-entrypoint"
