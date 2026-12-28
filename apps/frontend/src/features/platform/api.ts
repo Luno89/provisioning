@@ -8,6 +8,7 @@ export interface SessionUser {
   id: string
   email: string
   permissions?: SessionPermissions
+  projects?: readonly { id: string }[]
   confirmWith?: ConfirmWith
   confirmedUntil?: number
   hasPassword?: boolean
