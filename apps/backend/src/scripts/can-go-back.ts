@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { createDatabase, databaseSettingsFrom, namesUnderstood, nodeProcesses, succeeded, whyNotBack, type Database, type OneWayChange } from '../platform/index.js';
+import { createDatabase, databaseSettingsFrom, namesUnderstood, nodeProcesses, succeeded, whyNotBack, type Database, type DatabaseSettings, type OneWayChange } from '../platform/index.js';
 import type { Processes } from '@koala/engine-core/processes';
 import { ACCOUNTS_WITHOUT_EMAIL, accountsLeftWithoutEmail } from '../accounts/index.js';
 import { failedStep } from './failed-step.js';
@@ -51,15 +51,21 @@ export async function answered(asked: Promise<string[]>, out: { write(text: stri
   program.exitCode = CANNOT_GO_BACK;
 }
 
-async function rootsData(): Promise<RootsData> {
-  const db = createDatabase(databaseSettingsFrom(process.env));
-  await db.init();
-  return db;
+type Connecting = RootsData & Pick<Database, 'init'>;
+
+export function rootsData(env: Parameters<typeof databaseSettingsFrom>[0], make: (settings: DatabaseSettings) => Connecting = createDatabase): () => Promise<RootsData> {
+  return async () => {
+    const db = make(databaseSettingsFrom(env));
+    await db.init();
+    return db;
+  };
+}
+
+export async function ask(args: readonly string[], repo: string, open: () => Promise<RootsData>, out: { write(text: string): unknown }, program: { exitCode?: string | number | null | undefined }, processes: Processes = nodeProcesses): Promise<void> {
+  await answered(whyNotBackTo(releaseAsked(args), repo, open, processes), out, program);
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   dotenv.config({ path: resolve(fileURLToPath(import.meta.url), '../../../.env'), quiet: true });
-  await Promise.resolve()
-    .then(() => answered(whyNotBackTo(releaseAsked(process.argv.slice(2)), REPO, rootsData), process.stdout, process))
-    .catch(failedStep('can-go-back'));
+  await ask(process.argv.slice(2), REPO, rootsData(process.env), process.stdout, process).catch(failedStep('can-go-back'));
 }

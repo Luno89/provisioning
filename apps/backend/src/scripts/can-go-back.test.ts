@@ -4,7 +4,8 @@ import { dirname, join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Processes, ProcessRun } from '@koala/engine-core/processes';
 import { memoryDatabase } from '../platform/testing/memory-database.js';
-import { answered, CANNOT_GO_BACK, ONE_WAY_CHANGES_FILE, oneWayChanges, releaseAsked, whyNotBackTo } from './can-go-back.js';
+import { testKeyEnv } from '../platform/testing/keys.js';
+import { answered, ask, CANNOT_GO_BACK, ONE_WAY_CHANGES_FILE, oneWayChanges, releaseAsked, rootsData, whyNotBackTo } from './can-go-back.js';
 
 const REPO = resolve(import.meta.dirname, '../../../..');
 
@@ -101,6 +102,28 @@ describe('asking the release root runs whether another can run its data', () => 
   });
 });
 
+describe('root\'s data, as the check opens it', () => {
+  it('is the database root\'s own settings name, connected before anything reads it', async () => {
+    const steps: string[] = [];
+    const { accounts } = memoryDatabase();
+    const open = rootsData({ ...testKeyEnv('can-go-back'), MONGO_URI: 'mongodb://127.0.0.1:27017/koala-root' }, (settings) => {
+      steps.push(`made for ${settings.mongo.dbName}`);
+      return { accounts, init: async () => { steps.push('connected'); }, close: async () => { steps.push('closed'); } };
+    });
+    expect(steps).toEqual([]);
+    const db = await open();
+    expect(steps).toEqual(['made for koala-root', 'connected']);
+    expect(db.accounts).toBe(accounts);
+  });
+
+  it('is refused, saying which setting is missing, when root\'s settings name no Mongo, and nothing is connected', async () => {
+    const made: string[] = [];
+    const open = rootsData(testKeyEnv('can-go-back'), () => { made.push('made'); throw new Error('never reached'); });
+    await expect(open()).rejects.toThrow(/MONGO_URI/);
+    expect(made).toEqual([]);
+  });
+});
+
 describe('what update.sh hears back', () => {
   const heard = () => {
     const lines: string[] = [];
@@ -120,6 +143,24 @@ describe('what update.sh hears back', () => {
     expect(said.lines).toEqual(['2 accounts have no current email\nevery run is dated\n']);
     expect(said.program.exitCode).toBe(CANNOT_GO_BACK);
     expect(CANNOT_GO_BACK).toBe(3);
+  });
+
+  it('is the refusal for the release named on the command line, from root\'s own data', async () => {
+    const said = heard();
+    const root = await rootWith('', '');
+    await ask(['v2026.12.18'], checkoutNaming(['accounts-without-an-email']), root.open, said.out, said.program, gitWhere({ 'v2026.12.18': undefined }));
+    expect(said.lines).toEqual(['2 accounts have no current email, since someone else took the address each of them had. A release from before that could happen keeps one account per email, the empty one included, so it cannot start on these\n']);
+    expect(said.program.exitCode).toBe(CANNOT_GO_BACK);
+    expect(root.opened).toEqual({ times: 1, closed: 1 });
+  });
+
+  it('is a failure, with nothing said and root\'s data never opened, when no release is named', async () => {
+    const said = heard();
+    const root = await rootWith('', '');
+    await expect(ask([], checkoutNaming(['accounts-without-an-email']), root.open, said.out, said.program, gitWhere({}))).rejects.toThrow('can-go-back.ts takes the one release root would move to, and was given none');
+    expect(said.lines).toEqual([]);
+    expect(said.program.exitCode).toBeUndefined();
+    expect(root.opened.times).toBe(0);
   });
 
   it('names the one release it is asked about, and refuses to be asked about none or several', () => {
