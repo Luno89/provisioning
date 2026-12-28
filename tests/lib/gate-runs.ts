@@ -1,7 +1,8 @@
 import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { here } from './processes.js';
-import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, closeSync, createWriteStream, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
+import { failedSaid, overBudgetIn, timingKept, timingSaid, WORST_SHOWN } from './run-summary.js';
 import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { changedBesidesLedger, failedDuring, failedFilesDuring, judgeVulnerabilities, LEDGER_FILES, nextInWorld, onlyLedger, ranInOrder, RELEASE_SIGNERS, shortName, stepFailed, unmetNeeds, type InOrder, type JudgedVulnerability, type StepFailed, WORLD_A, WORLD_A_RECORDED, type GateRecord, type GateStep, type RoundEntry, type PushedGates, type StepPassed, productionVulnerabilities, type Vulnerability } from './gates.js';
@@ -33,11 +34,17 @@ export function timingsFileOf(repo: string): string {
 
 const timingEnv = (repo: string, commit: string): Record<string, string> => ({ KOALA_GATE_TIMINGS: timingsFileOf(repo), KOALA_GATE_COMMIT: commit });
 
-export function reportSlower(repo: string, commit: string): void {
+export const TIMING_LINES = 'timings.txt';
+
+export function timingOf(repo: string, commit: string, logs: string): string[] {
   const slower = slowerThanUsual(trimTimings(timingsFileOf(repo)), commit);
-  if (slower.length === 0) return;
-  console.log(`\nslower than usual on ${commit.slice(0, 12)} (a guide, not a gate):`);
-  for (const line of slower) console.log(`  ${line}`);
+  const said = existsSync(logs) ? readdirSync(logs).filter((name) => name.endsWith('.log')).sort().map((name) => readFileSync(join(logs, name), 'utf8')) : [];
+  const over = overBudgetIn(said);
+  if (over.length === 0 && slower.length === 0) return [];
+  mkdirSync(logs, { recursive: true });
+  const kept = join(logs, TIMING_LINES);
+  writeFileSync(kept, timingKept(over, slower));
+  return timingSaid(over, slower, kept, WORST_SHOWN);
 }
 
 export function readRecord(repo: string, commit: string): GateRecord | undefined {
@@ -310,25 +317,38 @@ export interface StepHooks {
   argsFor?: (step: GateStep) => string[] | undefined;
   onEnd?: (step: GateStep) => void;
   onFail?: (failed: StepFailed) => void;
+  room?: (repo: string) => void;
+  logs?: string;
 }
+
+export const GATE_LOGS = 'tests/.gate-logs';
+
+export const gateLogsOf = (repo: string, lane: string): string => join(repo, GATE_LOGS, `${lane}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
+
+export const stepLogIn = (logs: string, step: GateStep): string => join(logs, `${shortName(step.script).replace(/[:/]/g, '-')}.log`);
 
 export function runSteps(repo: string, commit: string, steps: GateStep[], env: Record<string, string>, hooks: StepHooks = {}): InOrder {
   const unmet = unmetNeeds(steps);
   if (unmet) throw new Error(unmet);
-  refuseWithoutRoom(repo);
+  (hooks.room ?? refuseWithoutRoom)(repo);
+  const logs = hooks.logs ?? gateLogsOf(repo, 'steps');
+  mkdirSync(logs, { recursive: true });
   const failuresFile = join(ledgerCheckout(repo), FAILURES_FILE);
   const failuresNow = (): Failures => (existsSync(failuresFile) ? JSON.parse(readFileSync(failuresFile, 'utf8')) as Failures : {});
   return ranInOrder(steps, (step, index) => {
     const args = hooks.argsFor?.(step) ?? ['run', step.script, '--silent'];
-    console.log(`\n━━ ${index + 1}/${steps.length} ${step.name} (npm ${args.filter((arg) => arg !== '--silent').join(' ')})`);
+    const log = stepLogIn(logs, step);
+    console.log(`\n━━ ${index + 1}/${steps.length} ${step.name} (npm ${args.filter((arg) => arg !== '--silent').join(' ')}); what it says is kept in ${log}`);
     const started = Date.now();
-    const watch = watchQuiet();
+    const watch = watchQuiet({ progress: true });
     const before = failuresNow();
+    const out = openSync(log, 'a');
     let result;
     try {
-      result = spawnSync('npm', args, { cwd: repo, stdio: 'inherit', env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), KOALA_GATE_FAILURES: failuresFile, ...watch.env } });
+      result = spawnSync('npm', args, { cwd: repo, stdio: ['inherit', out, out], env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), KOALA_GATE_FAILURES: failuresFile, ...watch.env } });
     } finally {
       watch.stop();
+      closeSync(out);
     }
     hooks.onEnd?.(step);
     const minutes = minutesSince(started);
@@ -336,8 +356,9 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
     if (moved) throw new Error(`${moved} while ${step.name} ran, so what it tested is not this commit; run it again once the checkout is back`);
     if (result.status !== 0) {
       const after = failuresNow();
-      const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: failedDuring(before, after), files: failedFilesDuring(before, after), minutes };
+      const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: failedDuring(before, after), files: failedFilesDuring(before, after), minutes, log };
       console.log(`━━ ✗ ${stepFailed(step, minutes)}; the run carries on`);
+      for (const line of failedSaid(failed.why, readFileSync(log, 'utf8'), log)) console.log(line);
       hooks.onFail?.(failed);
       return { failed };
     }

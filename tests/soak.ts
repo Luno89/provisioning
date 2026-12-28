@@ -8,7 +8,7 @@ import { memoryNow } from './lib/memory.js';
 import { buildAppImage, minutesSince } from './lib/app-image.js';
 import { foldStagedIn } from './coupling/judging.js';
 import { e2eEnv, shipChecks } from './lib/e2e-env.js';
-import { auditsOwed, changedNow, codeCommitOf, DEV_STACK_LOG, devStackProblem, freshDevStack, git, pushedGates, readRecord, reportSlower, runRounds, runSteps, VM_LOGS, writeRecord } from './lib/gate-runs.js';
+import { auditsOwed, changedNow, codeCommitOf, DEV_STACK_LOG, devStackProblem, freshDevStack, gateLogsOf, git, pushedGates, readRecord, runRounds, runSteps, timingOf, VM_LOGS, writeRecord } from './lib/gate-runs.js';
 import { roundFailed, summarising, summaryRows, summarySaid, withSummary } from './lib/run-summary.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
@@ -47,7 +47,10 @@ async function main(): Promise<void> {
   const booking = summarising('soak', bookingHooks(book, scopes, keep), (line) => console.log(`\n━━ ${line}`));
 
   let stopped: string | undefined;
-  const summary = (ended: string | undefined): string => `\n${summarySaid('soak', commit, summaryRows([...LOWER_STEPS, ...SOAK_STEPS], book, booking.ran(), { commit, ...(ended === undefined ? {} : { ended }), ...(stopped === undefined ? {} : { stopped }) }), minutesSince(started), [
+  const logs = gateLogsOf(REPO, 'soak');
+  const summary =(ended: string | undefined): string => `\n${summarySaid('soak', commit, summaryRows([...LOWER_STEPS, ...SOAK_STEPS], book, booking.ran(), { commit, ...(ended === undefined ? {} : { ended }), ...(stopped === undefined ? {} : { stopped }) }), minutesSince(started), [
+    ...timingOf(REPO, commit, logs),
+    `all each step said: ${logs}`,
     `each live and VM suite's own log and what it kept: ${join(REPO, VM_LOGS)}`,
     `the dev stack's output: ${join(REPO, DEV_STACK_LOG)}`,
   ])}`;
@@ -55,7 +58,7 @@ async function main(): Promise<void> {
     const lowerLeft = stillToRun(lower, book.kept);
     if (lowerLeft.length > 0) {
       console.log('\n━━ the merge lane\'s steps not passed on this commit, which every suite stands on');
-      stopped = runSteps(REPO, commit, lowerLeft, {}, { ...booking, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
+      stopped = runSteps(REPO, commit, lowerLeft, {}, { ...booking, logs, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
     }
 
     const liveLeft = stillToRun(live, book.kept);
@@ -74,6 +77,7 @@ async function main(): Promise<void> {
       } else {
         console.log('\n━━ the live suites, against the dev stack, measuring what each runs');
         runSteps(REPO, commit, liveLeft, e2eEnv(), {
+          logs,
           envFor: (step: GateStep) => (step.script === CHECKS_STEP ? { CHECKS_LIVE_SCENARIOS: checksNow.checks.join(','), KOALA_GATE_CHECKS: checksFile } : {}),
           onEnd: (step: GateStep) => {
             if (step.script !== CHECKS_STEP || !existsSync(checksFile)) return;
@@ -108,7 +112,6 @@ async function main(): Promise<void> {
         else booking.onFail(roundFailed(result, result.notRun === undefined && existsSync(result.log) ? readFileSync(result.log, 'utf8') : '', new Date().toISOString()));
       });
     }
-    reportSlower(REPO, commit);
   }, summary, console.log);
 
   const unsoaked = stillToRun(SOAK_STEPS, book.kept).filter((step) => !book.failed.some((failed) => failed.script === step.script));

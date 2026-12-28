@@ -8,7 +8,7 @@ import { gateOf, gateRefusal } from './alignment/gate.js';
 import { minutesSince } from './lib/app-image.js';
 import { FAILURES_FILE } from './lib/audits.js';
 import { summarising, summaryRows, summarySaid, withSummary } from './lib/run-summary.js';
-import { carriedLine, changedNow,codeCommitOf, commitLedger, git, ignoredIn, leaksIn, reportSlower, pushedGates, readRecord, runSteps, vulnerabilityCheck, writeRecord } from './lib/gate-runs.js';
+import { carriedLine, changedNow,codeCommitOf, commitLedger, gateLogsOf, git, ignoredIn, leaksIn, pushedGates, readRecord, runSteps, timingOf, vulnerabilityCheck, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
 const PUSH = !process.argv.includes('--no-push');
@@ -99,10 +99,10 @@ async function main(): Promise<void> {
     }), (line) => console.log(`\n━━ ${line}`));
     let failures: StepFailed[] = book.failed;
     let stopped: string | undefined;
-    const summary = (ended: string | undefined): string => `\n${summarySaid('ship', commit, summaryRows(ONLY ? run.steps : SHIP_STEPS, { kept, failed: failures }, booking.ran(), { commit, ...(ended === undefined ? {} : { ended }), ...(stopped === undefined ? {} : { stopped }) }), minutesSince(started), [`every failed test with why: ${FAILURES_FILE}`])}`;
+    const logs = gateLogsOf(REPO, 'ship');
+    const summary =(ended: string | undefined): string => `\n${summarySaid('ship', commit, summaryRows(ONLY ? run.steps : SHIP_STEPS, { kept, failed: failures }, booking.ran(), { commit, ...(ended === undefined ? {} : { ended }), ...(stopped === undefined ? {} : { stopped }) }), minutesSince(started), [...timingOf(REPO, commit, logs), `all each step said: ${logs}`, `every failed test with why: ${FAILURES_FILE}`])}`;
     await withSummary(async () => {
-      stopped = runSteps(REPO, commit, run.steps, {}, { ...booking, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
-      reportSlower(REPO, commit);
+      stopped = runSteps(REPO, commit, run.steps, {}, { ...booking, logs, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
     }, summary, console.log);
     if (failures.length > 0 || stopped) {
       if (stopped) console.log(`\n${stopped}; ${run.steps.filter((step) => !kept.some((passed) => passed.script === step.script) && !failures.some((failed) => failed.script === step.script)).map((step) => shortName(step.script)).join(', ')} did not run`);

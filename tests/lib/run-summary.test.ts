@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { E2E_STEPS, LOWER_STEPS, RELEASE_STEPS, SOAK_STEPS, type GateStep, type StepBook, type StepFailed, type StepPassed } from './gates.js';
-import { firstCauseIn, laneLost, roundFailed, summarising, summaryRows, summarySaid, withSummary } from './run-summary.js';
+import { firstCauseIn, laneLost, overBudgetIn, roundFailed, timingKept, timingSaid, summarising, summaryRows, summarySaid, withSummary } from './run-summary.js';
 
 const stepOf = (script: string): GateStep => [...LOWER_STEPS, ...SOAK_STEPS].find((step) => step.script === script)!;
 const passed = (script: string, minutes: number): StepPassed => ({ name: stepOf(script).name, script, minutes, at: '2026-12-28T14:00:00.000Z' });
@@ -130,6 +130,62 @@ describe('what a VM suite that did not pass is booked as', () => {
   it('says so when its log names no failure, and is not run, with why, when it never started', () => {
     expect(roundFailed({ step, minutes: 1, log: '/l' }, 'nothing\n', 'at').why).toEqual(['its log names no step that failed and no error it ended on']);
     expect(roundFailed({ step, minutes: 0, log: '/l', notRun: 'world A could not be built: no disk' }, '', 'at')).toEqual({ name: step.name, script: 'test:release-live', at: 'at', why: ['not run: world A could not be built: no disk'] });
+  });
+});
+
+describe('the timing lines a run reports once, in its summary', () => {
+  const R = 'over budget (reported until a baseline)';
+  const unitLog = [
+    ' ✓ |unit| src/a.test.ts (3 tests) 12ms',
+    'over budget, reported until each layer has a baseline:',
+    `  src/k3s.test.ts > root's k3s > fails once its unit has failed: 2.8 s, past the 1 s budget of a unit test, ${R}`,
+    `  src/quick.test.ts > is a little slow: 1.1 s, past the 1 s budget of a unit test, ${R}`,
+    `the unit layer took 5.6 min, past its 2.0 min budget, ${R}`,
+  ].join('\n');
+  const gatherLog = [
+    'backend unit over budget, reported until each layer has a baseline:',
+    `  src/k3s.test.ts > root's k3s > fails once its unit has failed: 2.5 s, past the 1 s budget of a unit test, ${R}`,
+    `  src/vm.container.test.ts: its shared setup took 600 s, past the 120 s budget of the setup of a container test, ${R}`,
+  ].join('\n');
+  const slower = [
+    'test a.dependency.test.ts > brings a database up: 44 s, usually 13 s over its last 5 runs',
+    'test b.test.ts > is never put into another account: 9 s, usually 2 s over its last 4 runs',
+    'step lint: 5.0 min, usually 90 s over its last 3 runs',
+    'test c.test.ts > barely: 9 s, usually 4 s over its last 4 runs',
+  ];
+
+  it('finds each test over budget once in what the steps said, though two steps ran it, keeping its slower time', () => {
+    expect(overBudgetIn([unitLog, gatherLog])).toEqual([
+      `src/k3s.test.ts > root's k3s > fails once its unit has failed: 2.8 s, past the 1 s budget of a unit test, ${R}`,
+      `src/quick.test.ts > is a little slow: 1.1 s, past the 1 s budget of a unit test, ${R}`,
+      `the unit layer took 5.6 min, past its 2.0 min budget, ${R}`,
+      `src/vm.container.test.ts: its shared setup took 600 s, past the 120 s budget of the setup of a container test, ${R}`,
+    ]);
+  });
+
+  it('says how many were over budget and slower than usual, with the worst few of each and where every line is', () => {
+    expect(timingSaid(overBudgetIn([unitLog, gatherLog]), slower, '/repo/tests/.gate-logs/run/timings.txt', 2)).toEqual([
+      'timing, a guide and not a gate: 4 over budget (reported until a baseline), 4 slower than usual; every line: /repo/tests/.gate-logs/run/timings.txt',
+      '  over budget, the worst 2:',
+      '    src/vm.container.test.ts: its shared setup took 600 s, past the 120 s budget of the setup of a container test',
+      '    src/k3s.test.ts > root\'s k3s > fails once its unit has failed: 2.8 s, past the 1 s budget of a unit test',
+      '  slower than usual, the worst 2:',
+      '    test b.test.ts > is never put into another account: 9 s, usually 2 s over its last 4 runs',
+      '    test a.dependency.test.ts > brings a database up: 44 s, usually 13 s over its last 5 runs',
+    ]);
+  });
+
+  it('says nothing when nothing was over budget or slower, and only the kind there is', () => {
+    expect(timingSaid([], [], '/t', 3)).toEqual([]);
+    expect(timingSaid([], slower.slice(2, 3), '/t', 3)).toEqual([
+      'timing, a guide and not a gate: 1 slower than usual; every line: /t',
+      '  slower than usual, the worst 1:',
+      '    step lint: 5.0 min, usually 90 s over its last 3 runs',
+    ]);
+  });
+
+  it('keeps every line for the file on disk', () => {
+    expect(timingKept(['a over'], ['b slower'])).toBe('over budget (reported until a baseline):\na over\n\nslower than usual:\nb slower\n');
   });
 });
 

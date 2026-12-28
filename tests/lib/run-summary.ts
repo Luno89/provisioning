@@ -1,5 +1,7 @@
 import { stripVTControlCharacters } from 'node:util';
 import { FAILURES_FILE } from './audits.js';
+import { urlsHidden } from './shown-url.js';
+import { REPORTED } from './timings.js';
 import { shortName, type GateStep, type StepBook, type StepFailed, type StepPassed } from './gates.js';
 
 export type Lane = 'ship' | 'soak';
@@ -93,6 +95,56 @@ export function summarySaid(lane: Lane, commit: string, rows: readonly SummaryRo
     ...logs.map((line) => `  ${line}`),
   ].join('\n');
 }
+
+const LAST_SAID = 200;
+
+export function failedSaid(why: readonly string[], said: string, log: string): string[] {
+  const named = why.flatMap((one) => one.split('\n')).filter((line) => line.trim() !== '');
+  if (named.length > 0) return [...named.map((line) => `  ${urlsHidden(line)}`), `  all it said: ${log}`];
+  const lines = said.split('\n').map((line) => stripVTControlCharacters(line).trimEnd()).filter((line) => line.trim() !== '');
+  const last = lines.slice(-LAST_SAID);
+  return [
+    ...(lines.length > last.length ? [`  the last ${last.length} of the ${lines.length} lines it said, having named no test that failed:`] : []),
+    ...last.map((line) => `  ${urlsHidden(line)}`),
+    `  all it said: ${log}`,
+  ];
+}
+
+export const WORST_SHOWN = 3;
+
+const OVER = `, ${REPORTED}`;
+const TIMES = /(\d+(?:\.\d+)?) (s|min), (?:past (?:the|its)|usually) (\d+(?:\.\d+)?) (s|min)/;
+const TOOK = /:? (?:its shared setup )?(?:took )?\d+(?:\.\d+)? (?:s|min), past (?:the|its) /;
+
+const secondsOf = (count: string, unit: string): number => Number(count) * (unit === 'min' ? 60 : 1);
+
+function timesOver(line: string): number {
+  const found = TIMES.exec(line);
+  return found ? secondsOf(found[1]!, found[2]!) / secondsOf(found[3]!, found[4]!) : 0;
+}
+
+const worstOf = (lines: readonly string[], shown: number): string[] =>
+  lines.map((line, at) => ({ line, at, times: timesOver(line) })).sort((a, b) => b.times - a.times || a.at - b.at).slice(0, shown).map(({ line }) => line);
+
+export function overBudgetIn(said: readonly string[]): string[] {
+  const worst = new Map<string, string>();
+  for (const line of said.flatMap((text) => text.split('\n')).map((one) => stripVTControlCharacters(one).trim()).filter((one) => one.endsWith(OVER))) {
+    const name = line.slice(0, TOOK.exec(line)?.index ?? line.length);
+    const known = worst.get(name);
+    if (known === undefined || timesOver(line) > timesOver(known)) worst.set(name, line);
+  }
+  return [...worst.values()];
+}
+
+export function timingSaid(over: readonly string[], slower: readonly string[], kept: string, shown: number): string[] {
+  if (over.length === 0 && slower.length === 0) return [];
+  const counts = [...(over.length > 0 ? [`${over.length} ${REPORTED}`] : []), ...(slower.length > 0 ? [`${slower.length} slower than usual`] : [])];
+  const worst = (what: string, lines: readonly string[]): string[] => (lines.length === 0 ? [] : [`  ${what}, the worst ${Math.min(shown, lines.length)}:`, ...worstOf(lines, shown).map((line) => `    ${line.replace(OVER, '')}`)]);
+  return [`timing, a guide and not a gate: ${counts.join(', ')}; every line: ${kept}`, ...worst('over budget', over), ...worst('slower than usual', slower)];
+}
+
+export const timingKept = (over: readonly string[], slower: readonly string[]): string =>
+  `${REPORTED}:\n${over.join('\n')}\n\nslower than usual:\n${slower.join('\n')}\n`;
 
 export function roundFailed(result: { step: GateStep; minutes: number; log: string; notRun?: string }, said: string, at: string): StepFailed {
   const { name, script } = result.step;
