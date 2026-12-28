@@ -371,6 +371,14 @@ describe('changing a deployment', () => {
     expect((await call('/d1/modules', 'PATCH', { modules: [1] })).status).toBe(400);
   });
 
+  it.each(['../../secrets', '..', '/etc', 'a/b', 'a\\b', "x', 'data': ['", '', '.hidden'])('refuses the module name %j, naming it, and changes nothing', async (name) => {
+    const { appService, call } = setup();
+    const answer = await call('/d1/modules', 'PATCH', { modules: ['sale', name] });
+    expect(answer.status).toBe(400);
+    expect((answer.data as { error: string }).error).toContain(`${JSON.stringify(name)} is not a module name`);
+    expect(appService.updateModules).not.toHaveBeenCalled();
+  });
+
   it('resizes disks from sizes given as text', async () => {
     const { temporalBridge, call } = setup();
     temporalBridge.resizeDisk.calledWith('d1', matches<Record<string, string>>((storage) => storage.db === '20Gi')).mockResolvedValue(deal('w3'));

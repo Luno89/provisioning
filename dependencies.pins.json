@@ -172,6 +172,31 @@
       "released": "2026-10-01T12:28:59Z"
     },
     {
+      "kind": "image",
+      "name": "semgrep/semgrep",
+      "version": "1.188.0-nonroot",
+      "sha256": "04b2b602cba39cfa1fefc2b860cab08cbed0037ac665cbdeaad4b2da9e0c1368",
+      "source": "docker.io/semgrep/semgrep:1.188.0-nonroot",
+      "where": "the merge lane's scan of Koala's own code for vulnerabilities (docs/plans/semgrep.md), run as the person with no network",
+      "github": "semgrep/semgrep",
+      "released": "2026-12-02T23:44:24Z"
+    },
+    {
+      "kind": "data",
+      "name": "semgrep-rules",
+      "version": "8eb1ac1eaf0926a8b0434a68552f74edcda40db4",
+      "sha256": "8ed3ded7ad8380329d56ac54885f25654b08bf70db3027523c14d8dc7fcfd8c2",
+      "source": "https://github.com/semgrep/semgrep-rules/archive/8eb1ac1eaf0926a8b0434a68552f74edcda40db4.tar.gz",
+      "fetch": "tree:semgrep-rules-8eb1ac1eaf0926a8b0434a68552f74edcda40db4",
+      "ciTool": true,
+      "usedIn": [
+        "scripts/ci-tools.sh"
+      ],
+      "where": "the rules the Semgrep scan runs, fetched and checked by their sha256, never committed: the Semgrep Rules License lets them be used, not passed on (docs/plans/semgrep.md)",
+      "github": "semgrep/semgrep-rules",
+      "released": "2026-12-05T20:59:20Z"
+    },
+    {
       "kind": "binary",
       "name": "zizmor",
       "version": "1.30.1",

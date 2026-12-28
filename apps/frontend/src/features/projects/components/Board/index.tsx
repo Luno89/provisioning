@@ -11,8 +11,9 @@ import { ProjectChannel } from '../Workspace/ProjectChannel'
 import { canOn } from '../../../platform'
 import { TreeConversationsPanel } from '../Workspace/TreeConversationsPanel'
 import TreeAsks from '../Workspace/TreeAsks'
-import { groveKeys, listTreeTypes, type TreeAsk, type TreeRunStatus } from '../../api/grove'
+import { groveKeys, listTreeTypes } from '../../api/grove'
 import type { LeafStatus } from '../../lib/leaf-types'
+import { asksOf } from '../../lib/tree-run'
 import { useResizableWidth } from '../Workspace/useResizableWidth'
 import { resizeHandle } from '../Workspace/shared'
 import { useProjectWork } from '../../hooks/useProjectWork'
@@ -49,9 +50,6 @@ const mainFrom = (branchId: string | undefined, leafId: string | undefined): Mai
   leafId ? { kind: 'story', id: leafId } : branchId ? { kind: 'feature', id: branchId } : { kind: 'board' }
 
 const tab = (on: boolean) => `px-2 py-1 rounded-md cursor-pointer whitespace-nowrap ${on ? 'bg-[var(--bark-700)] text-slate-100' : 'text-slate-400 hover:text-slate-200'}`
-
-const askingOf = (runs: readonly { data?: TreeRunStatus | undefined }[]): TreeAsk[] =>
-  runs.flatMap((run) => (run.data?.state === 'running' ? run.data.asking ?? [] : []))
 
 export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId, onTreeReady, chatOpen = true }: {
   treeId?: string | undefined
@@ -91,7 +89,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
 
   const treeRuns = useQueries({
     queries: projectTrees.map((entry) => ({ queryKey: keyedBy(source, groveKeys.run(entry.id)), queryFn: () => source.getTreeRun(entry.id), enabled: source.can('see-owners-records'), refetchInterval: every })),
-    combine: (results) => ({ asking: askingOf(results), unread: unreadOfEach('trees\' runs', results) }),
+    combine: (results) => ({ asking: results.flatMap((run) => asksOf(run.data)), unread: unreadOfEach('trees\' runs', results) }),
   })
   const asking = treeRuns.asking
 

@@ -265,6 +265,16 @@ describe('the languages a workspace can ask for', () => {
   })
 })
 
+describe('an agent when the catalogue has no MCP servers', () => {
+  it('says to add one on the Tools page, which is where they are', async () => {
+    const { getMcpCatalogue } = await import('../../api/mcp')
+    vi.mocked(getMcpCatalogue).mockResolvedValueOnce({ servers: [], templates: [] })
+    const all = await listAgents()
+    render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><AgentEditor agent={all[0]!} agents={all} only="tools" /></QueryClientProvider>)
+    expect(await screen.findByText('There are no MCP servers in your catalogue yet. Add one under Studio → Tools → MCP Servers.')).toBeInTheDocument()
+  })
+})
+
 describe('an agent being edited when the Koala cannot read what it offers', () => {
   const failure = new Error('Request failed with status code 500')
   const openOnly = async (only: AgentSection) => {

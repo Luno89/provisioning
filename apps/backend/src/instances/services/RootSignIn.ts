@@ -2,7 +2,7 @@ import * as client from 'openid-client';
 import { jwtVerify, type JWTPayload, type JWTVerifyGetKey } from 'jose';
 import {
   decryptValue, encryptValue, refusedByServer, revocationShaped, sessionsRevokedBy, type Reopening,
-  type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type Freshened, type PersonThroughRoot, type SecretKey, type SignInStarted,
+  type AccessRevocations, type AccessRevoked, type BrowserPerson, type BrowserSessions, type Claim, type Database, type DependencyId, type Freshened, type PersonThroughRoot, type SecretKey, type SignInStarted, type UserMetadata,
 } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import type { RunToken, RunTokenRoot } from '../../engine/index.js';
@@ -191,17 +191,22 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
     }
     if (this.settings.kind === 'instance') {
       const existing = await this.store.accounts.getUserById(person.sub);
-      await this.store.accounts.saveUser({
-        ...(existing ?? { twoFactorEnabled: false, everyEmailKept: true, createdAt: new Date(person.sessionAt).toISOString() }),
-        ...(existing && existing.email !== person.email ? { formerEmails: [existing.email, ...(existing.formerEmails ?? [])].filter((email) => email !== person.email) } : {}),
-        id: person.sub,
-        email: person.email,
-        emailVerified: true,
-      } as never);
+      await this.keepAs(existing ?? { id: person.sub, email: person.email, emailVerified: true, twoFactorEnabled: false, everyEmailKept: true, createdAt: new Date(person.sessionAt).toISOString() }, person.email);
     }
     const next = safeNextPath(started.next);
     const onlyApps = this.settings.kind === 'instance' && holdsOnlyApps(this.settings.owner, person.sub, person.claims);
     return { ok: true, person, ...(next ? { next } : {}), ...(onlyApps ? { onlyApps: true as const } : {}) };
+  }
+
+  private keepAs(known: UserMetadata, email: string): Promise<void> {
+    const formerEmails = [known.email, ...(known.formerEmails ?? [])].filter((former) => former !== '' && former !== email);
+    return this.store.accounts.saveUserTakingEmail({ ...known, ...(known.email === email ? {} : { formerEmails }), email, emailVerified: true });
+  }
+
+  private async keepNewEmail(person: BrowserPerson): Promise<void> {
+    if (this.settings.kind !== 'instance') return;
+    const known = await this.store.accounts.getUserById(person.sub);
+    if (known && known.email !== person.email) await this.keepAs(known, person.email);
   }
 
   due(person: BrowserPerson): boolean {
@@ -226,7 +231,9 @@ export class RootSignIn implements RunTokenRoot, PersonThroughRoot {
       return 'kept';
     }
     const renewed = this.personOf(tokens, person.sessionAt, person);
-    return typeof renewed === 'string' || renewed.sub !== person.sub ? 'ended' : renewed;
+    if (typeof renewed === 'string' || renewed.sub !== person.sub) return 'ended';
+    await this.keepNewEmail(renewed);
+    return renewed;
   }
 
   async end(person: BrowserPerson): Promise<string> {

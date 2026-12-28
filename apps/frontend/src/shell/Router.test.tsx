@@ -1,7 +1,10 @@
 import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { healthPage, INFRASTRUCTURE_PAGE } from '@koala/engine-core/web-pages';
 import App from '../App';
+import type { RunningItem } from '../features/infrastructure/api/running';
+import { hashFor } from '../features/infrastructure/lib/opens';
 import { router } from './router';
 import * as authApi from '../features/platform/api';
 import * as clustersApi from '../features/infrastructure/api/clusters';
@@ -62,6 +65,34 @@ describe('TanStack Router configuration and route matching', () => {
     for (const [from, to] of [['/clusters', '/infrastructure/clusters'], ['/apps', '/infrastructure/apps'], ['/services', '/infrastructure/clusters'], ['/running', '/infrastructure/running'], ['/monitoring', '/infrastructure'], ['/monitoring/app/books', '/infrastructure/app/books']] as const) {
       await act(async () => { await router.navigate({ to: from as never }); });
       await waitFor(() => expect(router.state.location.pathname, from).toBe(to));
+    }
+  });
+
+  it('has a page of its own, never a redirect, at every address running work, failures and alerts link to', async () => {
+    const qc = createTestQueryClient();
+    render(
+      <QueryClientProvider client={qc}>
+        <App />
+      </QueryClientProvider>
+    );
+    await screen.findByRole('button', { name: /infrastructure/i });
+
+    const opens: Record<RunningItem['opens']['kind'], string> = {
+      chat: hashFor({ kind: 'chat', id: 'c1' }),
+      tree: hashFor({ kind: 'tree', id: 't1' }),
+      project: hashFor({ kind: 'project', id: 'p1' }),
+      checks: hashFor({ kind: 'checks', id: 'b1' }),
+      temporal: hashFor({ kind: 'temporal' }),
+    };
+    const written = [...Object.values(opens).map((hash) => hash.replace(/^#/, '')), INFRASTRUCTURE_PAGE, healthPage('app', 'books'), healthPage('cluster', 'c1')];
+    const endsAt = async (address: string) => {
+      await act(async () => { await router.navigate({ to: address as never }); });
+      return router.latestLocation.pathname;
+    };
+    expect(await endsAt('/evals')).not.toBe('/evals');
+    for (const address of written) {
+      expect(router.matchRoutes(address, {}).at(-1)?.routeId, address).not.toBe('__root__');
+      expect(await endsAt(address), address).toBe(address);
     }
   });
 

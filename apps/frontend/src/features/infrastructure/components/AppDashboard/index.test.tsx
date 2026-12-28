@@ -313,7 +313,7 @@ describe('an app\'s sign-in', () => {
     const { user } = setup(deployment({
       id: 'r2', name: 'radeon-ready', appType: 'radiance', status: 'running',
       radianceModel: 'StillDeadcode/minicpm5-2b-iq8r', radianceFile: 'minicpm5-2b-iq8r.rad', radiancePipeline: 'text-generation', radianceGpuCount: 1, radianceKvCacheDtype: 'bf16',
-    }), 'storage');
+    }), 'storage', [{ id: 'c1', name: 'dev', machineId: 'dev', status: 'healthy', gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 2, runtime: true }] }]);
     expect(screen.getByText('Serves minicpm5-2b-iq8r.rad of StillDeadcode/minicpm5-2b-iq8r, which does text-generation.')).toBeInTheDocument();
     expect(screen.getByLabelText(/^\.rad File/i)).toHaveValue('minicpm5-2b-iq8r.rad');
     await user.clear(screen.getByLabelText(/HuggingFace Model ID/i));
@@ -394,6 +394,45 @@ describe('vLLM\'s tool calling in an app\'s settings', () => {
     await user.selectOptions(screen.getByLabelText(/^Tool Call Parser/), 'mistral');
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
     expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ vllmToolCallingEnabled: true, vllmToolCallParser: 'mistral' }));
+  });
+});
+
+describe('the GPUs a model server\'s settings offer', () => {
+  const card = (vendor: 'nvidia' | 'amd', count: number) => ({ vendor, model: `${vendor} card`, memoryMiB: 24576, count, runtime: true });
+  const machine = (...gpus: NonNullable<Cluster['gpus']>): Cluster => ({ id: 'c1', name: 'rig', machineId: 'rig', status: 'healthy', gpus });
+  const offered = (label: string) => within(screen.getByLabelText(label)).getAllByRole('option').map((option) => option.textContent);
+
+  it.each([
+    ['vllm', { vllmModel: 'org/model', vllmGpuCount: 1, vllmGpuVendor: 'nvidia' }, card('nvidia', 3)],
+    ['tabbyapi', { tabbyModel: 'org/model', tabbyGpuCount: 1 }, card('nvidia', 3)],
+    ['radiance', { radianceModel: 'org/model', radianceFile: 'm.rad', radianceGpuCount: 1 }, card('amd', 3)],
+  ] as const)('are as many as the machine %s runs on has', (appType, settings, gpu) => {
+    setup(deployment({ appType, ...settings } as Partial<Deployment>), 'storage', [machine(gpu)]);
+    expect(offered('GPU Count')).toEqual(['1 GPU', '2 GPUs', '3 GPUs']);
+  });
+
+  it('follow the vendor picked for vLLM, taking a count that vendor has', async () => {
+    const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
+    const { user } = setup(deployment({ appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 2, vllmGpuVendor: 'nvidia' } as Partial<Deployment>), 'storage', [machine(card('nvidia', 2), card('amd', 1))]);
+    expect(offered('GPU Vendor')).toEqual(['NVIDIA', 'AMD']);
+    await user.selectOptions(screen.getByLabelText('GPU Vendor'), 'amd');
+    expect(offered('GPU Count')).toEqual(['1 GPU']);
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ vllmGpuVendor: 'amd', vllmGpuCount: 1 }));
+  });
+
+  it('say why there are none to give, still showing what the app was given', () => {
+    setup(deployment({ appType: 'vllm', vllmModel: 'org/model', vllmGpuCount: 2, vllmGpuVendor: 'nvidia' } as Partial<Deployment>), 'storage', [{ ...machine(), gpuProblems: ['nvidia-smi does not answer'] }]);
+    expect(offered('GPU Count')).toEqual(['2 GPUs, which rig cannot give now']);
+    expect(screen.getByText(/^rig shows no GPU: nvidia-smi does not answer\./)).toBeInTheDocument();
+  });
+});
+
+describe('the modules of an app that takes none', () => {
+  it('are said to be none, with nothing to apply', () => {
+    setup(deployment({ name: 'photos', appType: 'immich' }), 'modules');
+    expect(screen.getByText('Koala has no modules for this app.')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Apply Changes/ })).toBeDisabled();
   });
 });
 

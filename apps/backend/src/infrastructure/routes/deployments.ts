@@ -9,6 +9,7 @@ import { resourcePlanOf } from '../services/resource-plan.js';
 import { deployedSpecOf, visibleAppSpecs } from '../lib/app-spec.js';
 import { appVolumesOf, storageChangeRefusal, volumesMade, type AppVolume } from '../lib/app-volumes.js';
 import { resizeAskedOf } from '../lib/app-jobs.js';
+import { notModuleName } from '../lib/custom-modules.js';
 import { deploymentConfigPatch, isTexts } from '../lib/deployment-config.js';
 import { pinnedBuildRefusal, unnamedModelRefusal } from '../lib/deploy-request.js';
 import { withdrawnAppRefusal } from '../lib/withdrawn-apps.js';
@@ -238,6 +239,8 @@ export function deploymentsRouter(deps: DeploymentsRouterDeps): Router {
     if (!(await runnable(req, res))) return undefined;
     const modules = at(req.body, 'modules');
     if (!Array.isArray(modules) || !modules.every((m) => typeof m === 'string')) return res.status(400).json({ error: 'modules must be a list of module names' });
+    const wrongName = notModuleName(modules);
+    if (wrongName) return res.status(400).json({ error: wrongName });
     res.status(202).json(await appService.updateModules(routeId(req), listAt(modules).map(String), signedInUser(req).id, io));
   }));
 

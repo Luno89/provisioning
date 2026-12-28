@@ -4,6 +4,9 @@ import { ClusterService } from './ClusterService.js';
 import { BuilderService } from './BuilderService.js';
 import { StorageAdapter } from './StorageAdapter.js';
 import { tellDeploymentChanged } from './deployment-told.js';
+import { withSettingDefaults } from './app-job-args.js';
+import { buildAppEnv, envSettingsOf } from '../lib/app-env.js';
+import { AppTakesNoModules, moduleFoldersOf } from '../lib/app-modules.js';
 import { appServiceType, placedOnPool } from '../lib/cluster-places.js';
 import { AppStackUnknown, appStackName, appStackOf } from '../lib/deployment-id.js';
 import { standInGone } from '../lib/exposed-ingress.js';
@@ -66,16 +69,17 @@ export class AppService extends BaseService {
     const cluster = await this.clusters.getById(dep.clusterId, asPerson(userId));
     if (!cluster) throw new Error('Cluster not found');
 
+    if (dep.appType && !moduleFoldersOf(dep.appType)) throw new AppTakesNoModules(`${dep.name} runs ${dep.appType}, which takes no modules. Nothing was changed.`);
     const stack = appStackOf(dep, cluster);
     const { appType, webRepo, webTag, dbRepo, dbTag } = dep;
     if (!appType || !webRepo || !webTag || !dbRepo || !dbTag) throw new AppStackUnknown(`${dep.name} records no image to build its modules on, so they cannot be added`);
 
-    const updatedMetadata = { ...dep, modules, status: 'deploying' as const };
+    const updatedMetadata = { ...withSettingDefaults(dep), modules, status: 'deploying' as const };
     await this.db.infrastructure.saveDeployment(updatedMetadata);
     tellDeploymentChanged(io, dep.ownerId);
 
     const sanitizedName = namespaceOf(dep);
-    const logFile = this.infra.getLogPath(`${dep.name}-update-modules`);
+    const logFile = this.infra.getLogPath(`${dep.id}-update-modules`);
 
     (async () => {
         try {
@@ -85,30 +89,23 @@ export class AppService extends BaseService {
           const physicalName = cluster.name;
           const kubeconfigPath = await this.clusters.access.kubeconfigOf(cluster.id);
           const storageEnv = StorageAdapter.getStorageEnv(appType, dep.strategy, sizesToApply(volumesMade(dep, undefined), await this.disksOf(dep), dep.storage ?? {}));
-          const env: Record<string, string> = {
-            STACK_TYPE: 'app',
-            CLUSTER_NAME: physicalName,
-            DEPLOYMENT_STRATEGY: dep.strategy,
-            DEPLOYMENT_NAME: sanitizedName,
-            DEPLOYMENT_ID: stack.deploymentId,
-            KUBECONFIG: kubeconfigPath,
-            KUBECONFIG_CONTEXT: '',
-            APP_SERVICE_TYPE: appServiceType(placedOnPool(Boolean(this.clusters.access.here.poolName), await this.clusters.access.reach(cluster.id))),
-            APP_TYPE: appType,
-            WEB_IMAGE_REPO: customTag.split(':')[0] || '',
-            WEB_IMAGE_TAG: customTag.split(':')[1] || '',
-            DB_IMAGE_REPO: dbRepo,
-            DB_IMAGE_TAG: dbTag,
-            VPN_ENABLED: dep.vpnEnabled ? 'true' : 'false',
-            VPN_PROTOCOL: dep.vpnProtocol || 'wireguard',
-            VPN_CONFIG: dep.vpnConfig || '',
-            VPN_DEDICATED_IP: dep.vpnDedicatedIp || '',
-            ODOO_IMAGE_REPO: customTag.split(':')[0] || '',
-            ODOO_IMAGE_TAG: customTag.split(':')[1] || '',
-            POSTGRES_IMAGE_REPO: dbRepo,
-            POSTGRES_IMAGE_TAG: dbTag,
-            ...storageEnv
-          };
+          const [webImage, webImageTag] = customTag.split(':');
+          const env = buildAppEnv({
+            ...envSettingsOf(updatedMetadata),
+            gpuResource: dep.gpuResource,
+            physicalName,
+            strategy: dep.strategy,
+            namespace: sanitizedName,
+            deploymentId: stack.deploymentId,
+            kubeconfigPath,
+            serviceType: appServiceType(placedOnPool(Boolean(this.clusters.access.here.poolName), await this.clusters.access.reach(cluster.id))),
+            appType,
+            webRepo: webImage,
+            webTag: webImageTag,
+            dbRepo,
+            dbTag,
+            storageEnv,
+          });
   
           await this.clusters.access.kubectl(cluster.id, standInGone(sanitizedName));
           await this.infra.deploy(appStackName(physicalName, stack.deploymentId), { logFile, io, resourceId: id, env });

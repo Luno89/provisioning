@@ -1,11 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { chromium, type Browser } from '@playwright/test';
 import { describe, expect, it, vi } from 'vitest';
 import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { freshPlaces } from './fresh-places.js';
 import { onLoopback } from './loopback.js';
 import { until, waiting } from './until.js';
+import { visiting } from './visited-page.js';
 import { pressed, reached, returning, seen, watched, type Watched } from './watched-page.js';
 
 const aPlace = freshPlaces('watched-page-');
@@ -182,16 +183,11 @@ describe('pressing what a browser shows', () => {
 
 describe('someone coming back to an app after it ended their session', () => {
   it('may be refused with the session that ended while they sign in again, and for nothing else, then or after', async () => {
-    const server = createServer((request, response) => {
+    await visiting((request, response) => {
       response.statusCode = request.url === '/old' ? 401 : request.url === '/broken' ? 500 : 200;
       response.setHeader('content-type', 'text/html');
       response.end('<html><body>here</body></html>');
-    });
-    const port = await onLoopback(server);
-    const browser = await chromium.launch();
-    try {
-      const watching = await watched(await browser.newContext(), {});
-      await watching.page.goto(`http://127.0.0.1:${port}/`);
+    }, async (watching) => {
       const ask = (path: string) => watching.page.evaluate(async (at) => (await fetch(at)).status, path);
       expect(await returning(watching, async () => [await ask('/old'), await ask('/broken')])).toEqual([401, 500]);
       expect(watching.problems).toEqual(['500 GET /broken']);
@@ -200,10 +196,7 @@ describe('someone coming back to an app after it ended their session', () => {
       await expect(returning(watching, async () => { throw new Error('the app is gone'); })).rejects.toThrow('the app is gone');
       await ask('/old');
       expect(watching.problems).toHaveLength(3);
-    } finally {
-      await browser.close();
-      server.close();
-    }
+    });
   });
 });
 
@@ -211,7 +204,7 @@ describe('a page left blank because this computer\'s network changed while it lo
   async function losing(said: string[], error: string, loads: { times: number }, look: (watching: Watched) => Promise<void>): Promise<void> {
     vi.spyOn(console, 'log').mockImplementation((line: string) => { said.push(line); });
     let losingIt = true;
-    const server = createServer((request, response) => {
+    const answer = (request: IncomingMessage, response: ServerResponse): void => {
       if (request.url === '/app.js') {
         if (losingIt) { request.socket.destroy(); return; }
         response.setHeader('content-type', 'text/javascript');
@@ -221,20 +214,16 @@ describe('a page left blank because this computer\'s network changed while it lo
       loads.times += 1;
       response.setHeader('content-type', 'text/html');
       response.end('<html><body><script type="module" src="/app.js"></script></body></html>');
-    });
-    const port = await onLoopback(server);
-    const browser = await chromium.launch();
+    };
     try {
-      const watching = await watched(await browser.newContext(), {});
-      await watching.page.goto(`http://127.0.0.1:${port}/`);
-      await until('the script lost', async () => (watching.recent!.responses.some((line) => line.startsWith('failed GET /app.js')) ? true : waiting('not yet')));
-      losingIt = false;
-      (watching.page as unknown as { emit(event: string, request: unknown): void }).emit('requestfailed', { method: () => 'GET', url: () => `http://127.0.0.1:${port}/app.js`, resourceType: () => 'script', failure: () => ({ errorText: error }) });
-      await look(watching);
+      await visiting(answer, async (watching, at) => {
+        await until('the script lost', async () => (watching.recent!.responses.some((line) => line.startsWith('failed GET /app.js')) ? true : waiting('not yet')));
+        losingIt = false;
+        (watching.page as unknown as { emit(event: string, request: unknown): void }).emit('requestfailed', { method: () => 'GET', url: () => `${at}/app.js`, resourceType: () => 'script', failure: () => ({ errorText: error }) });
+        await look(watching);
+      });
     } finally {
       vi.restoreAllMocks();
-      await browser.close();
-      server.close();
     }
   }
 

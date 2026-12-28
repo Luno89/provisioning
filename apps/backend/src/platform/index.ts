@@ -40,7 +40,7 @@ export { identityKeyOf, missingKeyLines, reencrypt, sealedBeforeKeys } from './l
 export { generateKey, KEY_NAMES, loadKey, loadKeys } from './lib/keys.js';
 export type { PlatformKeys } from './lib/keys.js';
 export { labFrom, labName, plaintextProblem, staysPrivate } from './lib/lab.js';
-export { alertMail, DEFAULT_EMAIL, emailWanted, isEmailChoice, mailProblem, TEST_MAIL } from './lib/mail.js';
+export { alertMail, DEFAULT_EMAIL, emailWanted, isEmailChoice, mailProblem, rootAlertMail, TEST_MAIL } from './lib/mail.js';
 export type { EmailChoice, MailMessage, NotificationSettings } from './lib/mail.js';
 export { blocklistQuery, blocklistVerdict, forwardVerdict, isIpv4, MAIL_BLOCKLISTS, MAIL_CHECK_MARK, mailCheckFrom, mailDomainFrom, mailHostOf, mailLines, mailProblems, mailReport, mailUnknowns, port25Verdict, reverseDnsVerdict } from './lib/mail-reputation.js';
 export type { Blocklist, BlocklistResult, DnsAnswer, MailLine, MailReadiness, MailReport, ReverseDnsResult } from './lib/mail-reputation.js';
@@ -64,7 +64,7 @@ export { advisoryFor, batches, DEPENDENCY_SOURCES, dependencySourcesAt, idsFromB
 export type { DependencySources, OsvAdvisory, OsvQuery, Severity } from './lib/osv.js';
 export { ownedBy, withBuiltIns } from './lib/ownership.js';
 export type { PayloadBlobs } from './lib/payload-storage.js';
-export { allowed, appRoleOf, asPerson, authorize, claimsOf, clusterResource, COLLABORATOR_ROLE, collaboratingOn, GRANTABLE_PROJECT_ACTIONS, holds, operatorsAmong, PERMISSIONS, principalOf, PROJECT_ACTIONS, projectActionsOf, projectResource, rolesOn, SESSION_PERMISSIONS, shareFrom, shareKept, sharedActions, narrows, sessionPermissions, sessionView } from './lib/permissions.js';
+export { allowed, appRoleOf, asPerson, authorize, claimsOf, clusterResource, COLLABORATOR_ROLE, collaboratingOn, GRANTABLE_PROJECT_ACTIONS, holds, operatorsAmong, PERMISSIONS, principalOf, PROJECT_ACTIONS, PROJECT_ASKS, projectActionsOf, projectResource, rolesOn, SESSION_PERMISSIONS, shareFrom, shareKept, sharedActions, narrows, sessionPermissions, sessionView } from './lib/permissions.js';
 export type { SessionProject } from './lib/permissions.js';
 export type { Actions, BearerSignIn, Claim, ClaimedUser, ClaimSettings, Decision, Principal, ProjectAction, ProjectResource, ProjectRole, ProjectShare, Resource, SessionPermission, SessionPlace, SessionView } from './lib/permissions.js';
 export { claimSettingsFrom, holdsAccounts, roleFromEnv, servesTenants, signsInThroughRoot } from './lib/platform-role.js';

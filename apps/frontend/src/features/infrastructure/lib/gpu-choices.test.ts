@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { chosenGpus, gpuChoicesOf } from './gpu-choices'
+import { chosenGpus, gpuChoicesOf, gpuPicksOf } from './gpu-choices'
 
 const rig = { name: 'rig', machineId: 'rig', gpus: [{ vendor: 'nvidia', model: 'RTX 3090', memoryMiB: 24576, count: 2, runtime: true }] }
 
@@ -37,6 +37,39 @@ describe('the GPUs a model server can be given on a machine', () => {
     const amd = { ...rig, gpus: [{ vendor: 'amd', model: 'AMD Radeon AI PRO R9700', memoryMiB: 32624, count: 1, runtime: true }] }
     expect(gpuChoicesOf(amd, { runsOn: ['nvidia'], instead: [{ label: 'vLLM', runsOn: ['nvidia', 'amd'] }] }))
       .toEqual({ vendors: [], problem: 'rig has no NVIDIA GPU (it has 1 × AMD Radeon AI PRO R9700). vLLM runs on its AMD GPU: deploy it instead, or pick another machine that has an NVIDIA GPU.' })
+  })
+})
+
+describe('the GPUs offered in the settings of a model server that is deployed', () => {
+  const both = { ...rig, gpus: [...rig.gpus, { vendor: 'amd', model: 'RX 7900 XTX', count: 1, runtime: true }] }
+
+  it('are the machine\'s own, by vendor and then by how many of that vendor it has', () => {
+    expect(gpuPicksOf('vllm', both, { vendor: 'nvidia', count: '1' })).toEqual({
+      vendors: [{ value: 'nvidia', label: 'NVIDIA' }, { value: 'amd', label: 'AMD' }],
+      counts: [{ value: '1', label: '1 GPU' }, { value: '2', label: '2 GPUs' }],
+    })
+    expect(gpuPicksOf('vllm', both, { vendor: 'amd', count: '1' }).counts).toEqual([{ value: '1', label: '1 GPU' }])
+    expect(gpuPicksOf('radiance', both, { vendor: 'amd', count: '1' }).vendors).toEqual([{ value: 'amd', label: 'AMD' }])
+  })
+
+  it('keep what the app was given when the machine no longer offers it, marked as such', () => {
+    expect(gpuPicksOf('tabbyapi', rig, { vendor: 'nvidia', count: '4' }).counts).toEqual([
+      { value: '1', label: '1 GPU' }, { value: '2', label: '2 GPUs' }, { value: '4', label: '4 GPUs, which rig cannot give now' },
+    ])
+    expect(gpuPicksOf('vllm', rig, { vendor: 'amd', count: '1' })).toEqual({
+      vendors: [{ value: 'nvidia', label: 'NVIDIA' }, { value: 'amd', label: 'AMD, which rig cannot give now' }],
+      counts: [{ value: '1', label: '1 GPU, which rig cannot give now' }],
+    })
+  })
+
+  it('say why there is nothing else to pick when the machine offers none', () => {
+    const picks = gpuPicksOf('radiance', { ...rig, gpus: [], gpuProblems: [] }, { vendor: 'amd', count: '1' })
+    expect(picks.counts).toEqual([{ value: '1', label: '1 GPU, which rig cannot give now' }])
+    expect(picks.problem).toMatch(/^rig shows no GPU: /)
+    expect(gpuPicksOf('vllm', undefined, { vendor: 'nvidia', count: '2' })).toEqual({
+      vendors: [{ value: 'nvidia', label: 'NVIDIA' }], counts: [{ value: '2', label: '2 GPUs' }],
+      problem: 'Koala does not know the machine this app runs on, so it cannot say which GPUs it has.',
+    })
   })
 })
 

@@ -32,6 +32,16 @@ export function gpuVendorsOf(appType: string): GpuVendor[] {
   return app.vendor ? [app.vendor] : [...GPU_VENDORS];
 }
 
+const gpuFieldsOf = (appType: string): string[] => {
+  if (picks(appType)) return [PICKED_BY[appType]];
+  const app = GPU_APPS[appType];
+  return app ? [app.countField, ...(app.vendorField ? [app.vendorField] : [])] : [];
+};
+
+export function gpusRequestedOf(appType: string, request: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(gpuFieldsOf(appType).filter((field) => request[field] !== undefined).map((field) => [field, request[field]]));
+}
+
 export interface GpuAsk {
   count: number;
   vendor?: GpuVendor | undefined;
@@ -121,9 +131,7 @@ export function gpuDeployRefusal(cluster: Pick<ClusterMetadata, 'name' | 'machin
 
 export function gpuChangeRefusal(existing: Record<string, unknown>, patch: Record<string, unknown>, cluster: Pick<ClusterMetadata, 'name' | 'machineId' | 'gpus' | 'gpuProblems' | 'gpusWithoutDriver'> | undefined): GpuDecision | 'none' | undefined {
   const appType = String(existing.appType ?? '');
-  const app = GPU_APPS[appType];
-  const fields = picks(appType) ? [PICKED_BY[appType]] : app ? [app.countField, app.vendorField] : [];
-  if (existing.gpuResource && !fields.some((field) => field !== undefined && field in patch)) return undefined;
+  if (existing.gpuResource && !gpuFieldsOf(appType).some((field) => field in patch)) return undefined;
   const ask = gpuAskOf(appType, { ...existing, ...patch });
   if (!ask) return picks(appType) && existing.gpuResource ? 'none' : undefined;
   if ('problem' in ask) return { refused: ask.problem };

@@ -159,7 +159,7 @@ export function vulnerabilityCheck(repo: string, now: Date = new Date()): VulnCh
 }
 
 const VERIFY_RELEASE = new URL('../../scripts/root-node/verify-release.sh', import.meta.url).pathname;
-const ciTool = (repo: string, tool: string): string =>
+export const ciTool = (repo: string, tool: string): string =>
   execFileSync('bash', [new URL('../../scripts/ci-tools.sh', import.meta.url).pathname, tool], { cwd: repo, encoding: 'utf8', stdio: ['ignore', 'pipe', 'inherit'] }).trim();
 
 export const releaseKey = (): string => process.env.KOALA_RELEASE_KEY ?? join(homedir(), '.ssh', 'koala-release');

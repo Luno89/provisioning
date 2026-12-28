@@ -27,6 +27,13 @@ describe('ProjectCard', () => {
     expect(screen.getByText('shop-site')).toHaveAttribute('title', 'acme/shop-site')
   })
 
+  it('says nothing of the builds of a project whose builds the person may not see, rather than that there are none', () => {
+    const row: ProjectRow = { id: 'p1', name: 'shop', project: { id: 'p1', name: 'shop', giteaOwner: 'acme', giteaRepo: 'shop', can: ['see', 'message'] } }
+    render(<ProjectCard row={row} onOpen={vi.fn()} />)
+    expect(screen.getByText('shop')).toBeInTheDocument()
+    expect(screen.queryByText('No build yet')).toBeNull()
+  })
+
   it('marks a tree with no linked project as having no repository', () => {
     const row: ProjectRow = { id: 't1', name: 'widget', tree: { id: 't1', name: 'widget', branchCount: 0 } }
     render(<ProjectCard row={row} onOpen={vi.fn()} />)

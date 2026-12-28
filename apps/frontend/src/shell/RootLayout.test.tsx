@@ -14,6 +14,7 @@ import { forgetJoin, pendingJoin, rememberJoin } from '../features/accounts/lib/
 import * as instancesApi from '../features/instances/api/instances';
 import { KOALA_INSTALL_CHANGED } from '@koala/engine-core/koala-install';
 import { SESSION_CHANGED } from '@koala/engine-core/socket-again';
+import { ROOT_HEALTH_PAGE } from '@koala/engine-core/web-pages';
 import { INSTANCE_GO_URL } from '../features/instances';
 import { replacedLocation } from '../test/location';
 import { router } from './router';
@@ -301,6 +302,26 @@ describe('signing out of a Koala', () => {
     expect(authApi.signInPlace).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a collaborator', false, '/projects'],
+    ['the owner', true, '/chat'],
+  ] as const)('sends %s to sign in when root has no sign-in to end, and leaves them at the front page, so coming back refuses them nothing', async (_who, use, home) => {
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use } });
+    vi.mocked(authApi.logout).mockResolvedValue(undefined);
+    useShellStore.setState({ notifications: [] });
+    const page = show();
+    act(() => { router.history.push('/projects'); });
+    fireEvent.click(await screen.findByRole('button', { name: 'Log Out' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith('/api/auth/oidc/start'));
+    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+    page.unmount();
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    await waitFor(() => expect(router.state.location.pathname).toBe(home));
+    expect(useShellStore.getState().notifications).toEqual([]);
+    act(() => { router.history.push('/'); });
+  });
+
   it('signs out at root someone who opened an invite for another address and chose to sign out', async () => {
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
     vi.mocked(accountsApi.getInvitation).mockResolvedValue({ projectName: 'Shop', inviterEmail: 'ann@example.com', email: 'bo@example.com', state: 'open' });
@@ -464,6 +485,41 @@ describe('the owner\'s Koala when it cannot read its clusters, apps or cloud pro
     });
     fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryAllByRole('alert').filter((one) => one.textContent?.includes(`its ${what}:`))).toHaveLength(0));
+  });
+});
+
+describe('a notice that says where to look', () => {
+  beforeEach(() => {
+    signedInShell();
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+    useShellStore.setState({ notifications: [] });
+  });
+
+  it('names the page that shows a regression, a proposed prompt change and an alert today', async () => {
+    const emit = captureSocket();
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    act(() => {
+      emit('bench-regression', { runId: 'b1', regressions: ['koala-cluster'] });
+      emit('agent-change-ready', { agent: 'koala', better: ['a'], worse: [] });
+      emit('monitoring-alert', { change: 'fired', episode: { summary: 'books has not answered for 5 minutes' } });
+    });
+    expect(await screen.findByText('The bench found 1 regression: koala-cluster passed before and fail now. See Studio → Agents, under Checks of the agent each one is for.')).toBeInTheDocument();
+    expect(screen.getByText('A proposed prompt change for koala has been compared on the bench (1 better, 0 worse). Review it in Studio → Agents → koala → Proposed changes.')).toBeInTheDocument();
+    expect(screen.getByText('Alert: books has not answered for 5 minutes. See Infrastructure → Needs attention.')).toBeInTheDocument();
+  });
+});
+
+describe('root\'s Health page, which root\'s alerts link to', () => {
+  it('opens for an operator at the address the alerts carry, and stays there', async () => {
+    signedInShell();
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'op', email: 'op@example.com', permissions: { use: true, administer: true } });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+    show();
+    act(() => { router.history.push(ROOT_HEALTH_PAGE); });
+    expect(await screen.findByRole('heading', { name: 'Koala admin' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe(ROOT_HEALTH_PAGE);
+    act(() => { router.history.push('/'); });
   });
 });
 

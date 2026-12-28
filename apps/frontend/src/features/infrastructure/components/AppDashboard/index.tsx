@@ -26,12 +26,16 @@ import { safeHref } from '../../../../shared/lib/safe-href';
 import { nothingRead, unreadOf } from '../../../../shared/lib/unread';
 import ReadFailed from '../../../../shared/components/ReadFailed';
 import { configInputsOf } from '../../lib/app-config-inputs';
+import { countOnVendor, gpuPicksOf, type GpuVendor } from '../../lib/gpu-choices';
+import { GpuPick } from './GpuPick';
 import { recognitionPicks, recognitionSaid } from '../../lib/photo-recognition';
 import { errorMessage } from '../../../../api/client';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
 import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
 import { VllmToolCalling } from '../VllmToolCalling';
 import { ModelStartupPanel } from '../ModelStartupPanel';
+
+const gpuVendorOf = (picked: string): GpuVendor => (picked === 'amd' ? 'amd' : 'nvidia');
 
 export type LogTab = 'general' | 'health' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'modules' | 'storage';
 
@@ -163,6 +167,10 @@ export default function AppDashboard({
   }
   const itsCluster = clusters.find((c) => c.id === currentDeployment?.clusterId);
   const recognition = currentDeployment?.appType === 'immich' && itsCluster ? recognitionPicks(itsCluster, configInputs.immichGpu) : undefined;
+  const vllmGpuVendor = gpuVendorOf(configInputs.vllmGpuVendor);
+  const vllmGpus = gpuPicksOf('vllm', itsCluster, { vendor: vllmGpuVendor, count: configInputs.vllmGpuCount });
+  const tabbyGpus = gpuPicksOf('tabbyapi', itsCluster, { vendor: 'nvidia', count: configInputs.tabbyGpuCount });
+  const radianceGpus = gpuPicksOf('radiance', itsCluster, { vendor: 'amd', count: configInputs.radianceGpuCount });
   const vllmVendor: 'amd' | 'nvidia' | undefined = currentDeployment?.vllmGpuVendor === 'amd' || currentDeployment?.vllmGpuVendor === 'nvidia' ? currentDeployment.vllmGpuVendor : undefined;
   const vllmParserScope = {
     appType: 'vllm' as const,
@@ -276,12 +284,14 @@ export default function AppDashboard({
              <div className="flex-1 flex flex-col min-h-0">
                 <div className="flex justify-between items-center mb-6">
                     <div><h4 className="text-xl font-bold">Module Marketplace</h4><p className="text-slate-400 text-xs">Manage custom addons for this instance.</p></div>
-                    <button disabled={updateAppModules.isPending} onClick={() => updateAppModules.mutate({ id: currentDeployment.id, modules: currentDeployment.modules ?? [] })} className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all">{updateAppModules.isPending ? <Loader2 size={16} className="animate-spin" /> : <><Check size={16} /> Apply Changes</>}</button>
+                    <button disabled={updateAppModules.isPending || availableModules.length === 0} onClick={() => updateAppModules.mutate({ id: currentDeployment.id, modules: currentDeployment.modules ?? [] })} className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all">{updateAppModules.isPending ? <Loader2 size={16} className="animate-spin" /> : <><Check size={16} /> Apply Changes</>}</button>
                 </div>
                 {modulesUnread && <ReadFailed unread={modulesUnread} />}
                 {loadingModules ? (
                   <div className="flex-1 flex items-center justify-center"><Loader2 className="animate-spin text-slate-600" size={32} /></div>
-                ) : nothingRead(modulesUnread) ? null : (
+                ) : nothingRead(modulesUnread) ? null : availableModules.length === 0 ? (
+                  <p className="text-sm text-slate-400">Koala has no modules for this app.</p>
+                ) : (
                   <div className="grid grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar">
                      {availableModules.map((mod) => {
                        const isEnabled = currentDeployment.modules?.includes(mod.id);
@@ -397,14 +407,11 @@ export default function AppDashboard({
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Model ID</label>
                          <input value={configInputs.vllmModel} onChange={e => setConfigInputs(prev => ({ ...prev, vllmModel: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. meta-llama/Llama-3.2-3B-Instruct" />
                        </div>
-                       <div>
-                         <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label>
-                         <select value={configInputs.vllmGpuCount} onChange={e => setConfigInputs(prev => ({ ...prev, vllmGpuCount: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all"><option value="1">1 GPU</option><option value="2">2 GPUs</option><option value="4">4 GPUs</option></select>
-                       </div>
-                       <div>
-                         <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Vendor</label>
-                         <select value={configInputs.vllmGpuVendor} onChange={e => setConfigInputs(prev => ({ ...prev, vllmGpuVendor: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all"><option value="nvidia">NVIDIA CUDA</option><option value="amd">AMD ROCm</option></select>
-                       </div>
+                       <GpuPick id="cfg-vllm-gpu-count" label="GPU Count" value={configInputs.vllmGpuCount} options={vllmGpus.counts} problem={vllmGpus.problem} onPick={(vllmGpuCount) => setConfigInputs(prev => ({ ...prev, vllmGpuCount }))} />
+                       <GpuPick id="cfg-vllm-gpu-vendor" label="GPU Vendor" value={vllmGpuVendor} options={vllmGpus.vendors} onPick={(picked) => {
+                         const vendor = gpuVendorOf(picked);
+                         setConfigInputs(prev => ({ ...prev, vllmGpuVendor: vendor, vllmGpuCount: countOnVendor('vllm', itsCluster, { vendor, count: prev.vllmGpuCount }) }));
+                       }} />
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Token</label>
                          <input type="password" value={configInputs.vllmHfToken} onChange={e => setConfigInputs(prev => ({ ...prev, vllmHfToken: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank to keep current token" />
@@ -473,10 +480,7 @@ export default function AppDashboard({
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">Revision / Branch</label>
                          <input value={configInputs.tabbyRevision} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyRevision: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. 6.0bpw" />
                        </div>
-                       <div>
-                         <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label>
-                         <select value={configInputs.tabbyGpuCount} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyGpuCount: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all"><option value="1">1 GPU</option><option value="2">2 GPUs</option><option value="4">4 GPUs</option></select>
-                       </div>
+                       <GpuPick id="cfg-tabby-gpu-count" label="GPU Count" value={configInputs.tabbyGpuCount} options={tabbyGpus.counts} problem={tabbyGpus.problem} onPick={(tabbyGpuCount) => setConfigInputs(prev => ({ ...prev, tabbyGpuCount }))} />
                        <div>
                          <label className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Token</label>
                          <input type="password" value={configInputs.tabbyHfToken} onChange={e => setConfigInputs(prev => ({ ...prev, tabbyHfToken: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank to keep current token" />
@@ -586,10 +590,7 @@ export default function AppDashboard({
                          <label htmlFor="cfg-radiance-file" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">.rad File</label>
                          <input id="cfg-radiance-file" value={configInputs.radianceFile} onChange={e => setConfigInputs(prev => ({ ...prev, radianceFile: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="e.g. minicpm5-2b-iq8r.rad" />
                        </div>
-                       <div>
-                         <label htmlFor="cfg-radiance-gpu-count" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">GPU Count</label>
-                         <select id="cfg-radiance-gpu-count" value={configInputs.radianceGpuCount} onChange={e => setConfigInputs(prev => ({ ...prev, radianceGpuCount: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 focus:border-blue-500 focus:outline-none transition-all"><option value="1">1 GPU</option><option value="2">2 GPUs</option><option value="4">4 GPUs</option></select>
-                       </div>
+                       <GpuPick id="cfg-radiance-gpu-count" label="GPU Count" value={configInputs.radianceGpuCount} options={radianceGpus.counts} problem={radianceGpus.problem} onPick={(radianceGpuCount) => setConfigInputs(prev => ({ ...prev, radianceGpuCount }))} />
                        <div>
                          <label htmlFor="cfg-radiance-hf-token" className="block text-[10px] font-black text-slate-500 uppercase tracking-widest mb-2">HuggingFace Token</label>
                          <input id="cfg-radiance-hf-token" type="password" value={configInputs.radianceHfToken} onChange={e => setConfigInputs(prev => ({ ...prev, radianceHfToken: e.target.value }))} className="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-slate-200 font-mono focus:border-blue-500 focus:outline-none transition-all" placeholder="Leave blank to keep current token" />

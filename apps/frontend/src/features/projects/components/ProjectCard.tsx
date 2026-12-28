@@ -68,7 +68,7 @@ export function ProjectCard({ row, onOpen, localAgents = [] }: {
         </div>
         {owners && <ProjectPulse treeId={row.tree?.id} projectId={row.project?.id} />}
       </div>
-      {row.project && <ProjectStatusBadge status={row.project.status} reason={row.project.reason} />}
+      {row.project?.status && <ProjectStatusBadge status={row.project.status} reason={row.project.reason} />}
     </button>
   )
 }

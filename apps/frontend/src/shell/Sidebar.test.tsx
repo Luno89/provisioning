@@ -154,6 +154,12 @@ describe('what the nav offers', () => {
     }
   });
 
+  it('claims nothing about whether the system is up, since nothing here checks it', () => {
+    setup();
+    expect(screen.getByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(screen.queryByText(/online/i)).toBeNull();
+  });
+
   it('has no Forest group, and no entries for the pages folded elsewhere', () => {
     setup();
     for (const gone of ['Forest', 'VPS Catalog', 'Nginx Router', 'Temporal', 'Cloud Accounts', 'Security']) expect(screen.queryByText(gone), gone).toBeNull();
