@@ -356,12 +356,12 @@ P.chat = () => `<div class="page read" style="display:flex;flex-direction:column
 const projectRow = (name, kind, line, people, last = '', unread = 0) => `<div class="row"><div class="grow"><div class="t">${name}</div><div class="d">${kind} · ${line}</div>${last ? `<div class="d" style="margin-top:2px;color:var(--text)">${last}</div>` : ''}</div>${unread ? `<span class="unread">${unread}</span>` : ''}<span class="pill hide-phone">${people}</span><div class="acts"><button class="btn small" ${go('project')}>Open</button></div></div>`;
 P.projects = () => S.who === 'collab' ? `<div class="page">
   ${head('Projects', 'The projects you were invited to on Dana’s Koala.')}
-  <div class="card"><div class="rows">${projectRow('Shop ERP customisation', 'Odoo addons', '1 story being worked · sprint 4, 5 days left', 'you, Dana and Koala', 'Dana: “@koala can you add that?” · 10:05', 2)}</div></div>
+  <div class="card"><div class="rows">${projectRow('Shop ERP customisation', 'Odoo addons', '1 story being worked · 1 for review', 'you, Dana and Koala', 'Dana: “@koala can you add that?” · 10:05', 2)}</div></div>
   <p class="note">With one project, a collaborator lands straight inside it; this list is what they see with more than one.</p>
 </div>` : `<div class="page">
   ${head('Projects', 'Each project is a place: the people on it, Koala, the talk, the plan and what gets released.', `<button class="btn primary" ${go('projectnew')}>New project</button>`)}
   <div class="card"><div class="rows">
-    ${projectRow('Shop ERP customisation', 'Odoo addons', '1 story being worked · 1 waits on you · sprint 4, 5 days left', 'Dana, Sam and Koala', 'Sam: “Looks right. Can the delivery slip show…” · 10:05', 2)}
+    ${projectRow('Shop ERP customisation', 'Odoo addons', '1 story being worked · 1 waits on you · live at shop-erp', 'Dana, Sam and Koala', 'Sam: “Looks right. Can the delivery slip show…” · 10:05', 2)}
     ${projectRow('Garden sensor notes', 'Research paper', '4 of 6 stories done · nothing running', 'you and Koala', 'Koala: “The methods section is drafted.” · yesterday')}
     ${projectRow('study-pc scripts', 'Your own folder on study-pc', 'no plan yet · asks before each command', 'you and Koala')}
   </div></div>
@@ -406,7 +406,7 @@ const roomTalk = (room, owner) => {
       ${said('Dana', '10:02', 'Sam, the invoice footer is up for review, have a look?', rx(['👀', 1, !owner]))}
       ${said('Sam', '10:05', 'Looks right. Can the delivery slip show the customer’s phone number too?', rx(['👍', 1, owner]))}
       ${said('Dana', '10:05', '<span class="at">@koala</span> can you add that?')}
-      ${said('Koala', '10:06', 'I can add it to “Delivery slip layout”. It is one more task, about 1 point, and still fits this sprint. Here is the change to approve.', `<div class="propose"><div class="t">Add to “Delivery slip layout”</div><div class="d">Show the customer’s phone number under the delivery address · sprint 4 goes from 13 to 14 points</div><div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn small primary">Approve</button><button class="btn small">Not now</button><span class="d">A 👍 below is not an approval. The button is.</span></div></div>${rx(['👍', 2, true], ['🙏', 1, false])}`, 'agent')}
+      ${said('Koala', '10:06', 'I can add it to “Delivery slip layout”. It is one more task, about 1 point. Here is the change to approve.', `<div class="propose"><div class="t">Add to “Delivery slip layout”</div><div class="d">Show the customer’s phone number under the delivery address · the story goes from 5 to 6 points</div><div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><button class="btn small primary">Approve</button><button class="btn small">Not now</button><span class="d">A 👍 below is not an approval. The button is.</span></div></div>${rx(['👍', 2, true], ['🙏', 1, false])}`, 'agent')}
       ${told('Dana approved the change. Koala is working it in “Delivery slip layout”.', `<button class="btn small" data-set="room" data-val="delivery">Open that room</button>`)}
       ${said('Sam', '10:09', 'That was quick.', `<div class="gif" role="img" aria-label="A gif of a koala doing a happy dance"><span class="tag">GIF</span>${koala(84, true)}</div>${rx(['🎉', 2, true], ['😂', 1, false])}`)}`,
     typing: `${owner ? 'Sam' : 'Dana'} is typing…`,
@@ -480,15 +480,15 @@ const projectTalk = (owner) => {
       ${person('Judge', 'agent · reads evidence when a story is done', false)}
       ${person('Robin', 'invited 2 days ago, not joined yet', false)}
       ${owner ? `<div style="padding:8px 2px 0"><button class="btn small" ${go('project', 'People')}>Invite someone</button></div>` : ''}
-      <h3>Sprint 4 · 5 days left</h3>
-      <div style="padding:0 2px"><div class="bar"><i style="width:62%"></i></div><div class="d" style="margin-top:6px">8 of 13 points done · 1 being worked · 1 for review</div><div style="margin-top:8px"><button class="btn small" ${go('project', 'Board')}>Open the board</button></div></div>
+      <h3>The work</h3>
+      <div style="padding:0 2px"><div class="bar"><i style="width:43%"></i></div><div class="d" style="margin-top:6px">3 of 7 stories done · 1 being worked · 1 for review · 2 next</div><div style="margin-top:8px"><button class="btn small" ${go('project', 'Board')}>Open the board</button></div></div>
       <h3>Kept from the talk</h3>
       <div style="padding:0 2px">
         <div class="kept">Delivery slips show the customer’s phone under the address.<div class="d">Sam and Dana · today, # general</div></div>
         <div class="kept">The accountant needs the VAT number on every invoice page.<div class="d">Sam · 12 Dec, Invoice footer</div></div>
         <div class="d" style="margin-top:8px">What Koala remembers from this project’s rooms. It stays in this project.</div>
       </div>
-      <p class="note">Built today: the channel, a chat for each story and feature, people and roles, build and release notices, Koala’s project memory. New: this layout, reactions, gifs, unread marks, who is here now, sprints and points, mockups from Koala.</p>
+      <p class="note">Built today: the channel, a chat for each story and feature, people and roles, build and release notices, Koala’s project memory. New: this layout, reactions, gifs, unread marks, who is here now, points, an ordered backlog, mockups from Koala.</p>
     </aside>
   </div>`;
 };
@@ -497,12 +497,12 @@ const card = (name, key, points, line, extra = '') => `<div class="story">${name
 const projectPlan = (owner) => {
   const view = S.plan;
   const pick = `<span class="seg2" role="group" aria-label="View">${['Board', 'Backlog', 'Epics'].map((v) => `<button aria-pressed="${view === v}" data-set="plan" data-val="${v}">${v}</button>`).join('')}</span>`;
-  const sprint = `<div class="card" style="margin-bottom:14px"><div class="sprint"><div><div class="t">Sprint 4 · ends Friday</div><div class="d">Goal: invoices and delivery slips the accountant signs off</div></div><div class="bar"><i style="width:62%"></i></div><div class="d">8 of 13 points done · 5 days left</div>${pick}</div></div>`;
+  const sprint = `<div class="card" style="margin-bottom:14px"><div class="sprint"><div><div class="t">3 of 7 stories done</div><div class="d">Koala works the backlog from the top, one story at a time</div></div><div class="bar"><i style="width:43%"></i></div><div class="d">8 of 23 points done</div>${pick}</div></div>`;
   const waiting = `<div class="card need" style="margin-bottom:12px;padding:10px 14px"><div class="row" style="padding:2px 0"><span class="dot warn"></span><div class="grow"><span class="t">Waiting on ${owner ? 'you' : 'Dana'}:</span> “Invoice footer” is ready for review</div>${owner ? '<button class="btn small primary">Review</button>' : ''}</div></div>`;
   if (view === 'Backlog') {
     const line = (name, key, points, who, state = '') => `<div class="row"><span class="grip" aria-hidden="true">⋮⋮</span><div class="grow"><div class="t">${name}</div><div class="d" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:2px">${epic(key)}${state}</div></div><span class="d hide-phone">${who}</span><span class="pts">${points}</span></div>`;
     return `${sprint}
-      <div class="sect" style="margin-top:0">Sprint 4 · 13 points</div>
+      <div class="sect" style="margin-top:0">Now and done</div>
       <div class="card"><div class="rows">
         ${line('Delivery slip layout', 'a', 5, 'Koala', '<span class="pill good">Being worked</span>')}
         ${line('Invoice footer', 'a', 3, 'Koala', '<span class="pill warn">For review</span>')}
@@ -516,8 +516,7 @@ const projectPlan = (owner) => {
         ${line('Credit notes use the invoice layout', 'a', '?', 'not started')}
         <div class="row"><div class="grow"><input style="width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text)" placeholder="Add a story, or describe what you want and Koala writes it…" aria-label="Add a story"></div><button class="btn small">Add</button></div>
       </div></div>
-      <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${owner ? '<button class="btn small">Plan sprint 5</button>' : ''}<button class="btn small">Past sprints</button></div>
-      <p class="note">Drag to reorder. Koala works the sprint from the top, and anyone on the project can add to the backlog.</p>`;
+      <p class="note">Drag to reorder. Koala takes the next story from the top when it finishes one, and anyone on the project can add to the backlog. There are no sprints and no dates.</p>`;
   }
   if (view === 'Epics') {
     const one = (key, what, pct, done, points, room) => `<div class="card" style="margin-bottom:12px"><div class="row" style="padding:0"><div class="grow"><div class="t">${epic(key)}</div><div class="d" style="margin-top:4px">${what}</div><div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div><div class="d" style="margin-top:6px">${done} · ${points}</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="${room}">Open its rooms</button></div></div></div>`;
@@ -549,7 +548,7 @@ P.project = () => {
       </div></div>`
     : t === 'Files' ? `<div class="two"><div class="card"><h2>Code</h2><div class="rows"><div class="row"><div class="grow mono">addons/shop_invoice/</div></div><div class="row"><div class="grow mono">addons/shop_delivery/</div></div><div class="row"><div class="grow mono">README.md</div></div></div></div>
         <div class="card"><h2>Files people added</h2><div class="rows"><div class="row"><div class="grow">logo-2026.png<div class="d">added by Sam · 2 days ago</div></div></div><div class="row"><div class="grow">invoice-example.pdf<div class="d">added by Dana · last week, in Invoice footer</div></div></div></div></div></div>
-        <div class="sect">Mockups Koala made</div><div class="card"><div class="rows"><div class="row"><div class="grow"><div class="t">Customer portal, option B with darker buttons</div><div class="d">3 pages · today 09:33 · waiting for a yes in Customer portal colours</div></div><div class="acts"><button class="btn small">Open</button> <button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="colours">Open its room</button></div></div><div class="row"><div class="grow"><div class="t">Delivery slip, two-column address</div><div class="d">1 page · 3 days ago · approved by Dana, built in sprint 4</div></div><div class="acts"><button class="btn small">Open</button></div></div></div></div>`
+        <div class="sect">Mockups Koala made</div><div class="card"><div class="rows"><div class="row"><div class="grow"><div class="t">Customer portal, option B with darker buttons</div><div class="d">3 pages · today 09:33 · waiting for a yes in Customer portal colours</div></div><div class="acts"><button class="btn small">Open</button> <button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="colours">Open its room</button></div></div><div class="row"><div class="grow"><div class="t">Delivery slip, two-column address</div><div class="d">1 page · 3 days ago · approved by Dana, built</div></div><div class="acts"><button class="btn small">Open</button></div></div></div></div>`
     : t === 'People' ? `<div class="card"><div class="rows">
         <div class="row">${face('Dana')}<div class="grow"><div class="t">Dana${owner ? ' (you)' : ''}</div><div class="d">Owner · here now</div></div></div>
         <div class="row">${face('Sam')}<div class="grow"><div class="t">Sam${owner ? '' : ' (you)'}</div><div class="d">Collaborator · joined 12 Dec · here now · can also sign in to Shop ERP</div></div>${owner ? '<div class="acts"><button class="btn small">Change role</button> <button class="btn small danger">Remove</button></div>' : ''}</div>
@@ -558,12 +557,11 @@ P.project = () => {
       </div></div>
       <div class="sect">Agents on this project</div>
       <div class="card"><div class="rows">
-        <div class="row">${face('Koala')}<div class="grow"><div class="t">Koala</div><div class="d">Answers when asked, works the sprint · on Qwen3 27B (study-pc)</div></div></div>
+        <div class="row">${face('Koala')}<div class="grow"><div class="t">Koala</div><div class="d">Answers when asked, works the backlog · on Qwen3 27B (study-pc)</div></div></div>
         <div class="row">${face('Judge')}<div class="grow"><div class="t">Judge</div><div class="d">Reads the evidence when Koala says a story is done</div></div></div>
       </div></div>`
     : `<div class="card"><div class="rows">
         <div class="row"><div class="grow"><div class="t">Roles</div><div class="d">What a collaborator may do here, and on the project’s app</div></div><button class="btn small">Change</button></div>
-        <div class="row"><div class="grow"><div class="t">Sprints</div><div class="d">One week, ending Friday · or off, and Koala works the backlog from the top</div></div><button class="btn small">Change</button></div>
         <div class="row"><div class="grow"><div class="t">Models and where work runs</div><div class="d">Qwen3 27B on study-pc · asks before each command on your machine</div></div><button class="btn small">Change</button></div>
         <div class="row"><div class="grow"><div class="t">How it is released</div><div class="d">Beside the live one, tests first, you press Release</div></div><button class="btn small">Change</button></div>
         <div class="row"><div class="grow"><div class="t">Gifs</div><div class="d">Pasted and uploaded gifs always play · searching for one is off until you connect a gif service under Settings › Connections</div></div><button class="btn small">Connect</button></div>

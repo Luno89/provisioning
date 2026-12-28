@@ -1563,7 +1563,7 @@ export const DECISIONS: Decision[] = [
   {
     id: 'project-is-a-place',
     subject: 'The web app\'s redesign: a project is where its people, Koala and its work are together',
-    terms: ['redesign', 'front end', 'reactions', 'gifs', 'voice', 'epics', 'agile', 'mock ups'],
+    terms: ['redesign', 'front end', 'reactions', 'gifs', 'voice', 'epics', 'agile', 'sprints', 'mock ups'],
     words: [
       { at: '2026-12-27T18:40', text: 'No we don\'t have any live users' },
       { at: '2026-12-28T05:30', text: 'I think you should do an audit of the front end as well, Its kinda weird the way its all divided up right now. I\'m going to bed but if you can do some real deep research and then sub agent out to fable for a redesign of the how everything works now that would be great.' },
@@ -1574,7 +1574,8 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-28T13:24', text: 'we can table voice but I wouldn\'t exclude it outright' },
       { at: '2026-12-28T13:26', text: 'but some jira like features with epics and some agile concepts would be good as well' },
       { at: '2026-12-28T13:30', text: 'I maybe some ui design features as well? kinda like what we\'re doing now? like enable koala to do show preview mock ups?' },
+      { at: '2026-12-28T13:41', text: 'not sure we really need sprints I don\'t really like them' },
     ],
-    reading: 'The redesign in docs/plans/frontend-structure.md is a proposal until the owner says yes to it. What the owner has said of it: collaboration is prominent in a project, whose talk carries the project\'s context; reactions and gifs belong in that talk; voice is tabled, not excluded; the plan side has epics and agile concepts; and Koala can show mockups to preview a design. How each is built is not decided. With no live users, an address the redesign moves needs no redirect until the first release.',
+    reading: 'The redesign in docs/plans/frontend-structure.md is a proposal until the owner says yes to it. What the owner has said of it: collaboration is prominent in a project, whose talk carries the project\'s context; reactions and gifs belong in that talk; voice is tabled, not excluded; the plan side has epics and agile concepts, without sprints; and Koala can show mockups to preview a design. How each is built is not decided. With no live users, an address the redesign moves needs no redirect until the first release.',
   },
 ];
