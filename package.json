@@ -31,6 +31,7 @@
     "release:check": "npm run soak",
     "deps:inventory": "node scripts/deps-inventory.mjs --out sbom.cdx.json",
     "typecheck": "npm run typecheck:context-engine && npm run typecheck:engine-core && npm run typecheck:backend && npm run typecheck:frontend && npm run typecheck:infra && npm run typecheck:local-agent && npm run typecheck:agent-engine && npm run typecheck:provision && npm run typecheck:environments && npm run typecheck:coupling && npm run typecheck:tests",
+    "scan:code": "tsx tests/code-scan.ts",
     "typecheck:tests": "tsc --noEmit -p tests/tsconfig.json",
     "typecheck:context-engine": "tsc --noEmit -p packages/context-engine/tsconfig.json",
     "typecheck:engine-core": "tsc --noEmit -p packages/engine-core/tsconfig.json",

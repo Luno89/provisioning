@@ -79,7 +79,7 @@ export class AppService extends BaseService {
     tellDeploymentChanged(io, dep.ownerId);
 
     const sanitizedName = namespaceOf(dep);
-    const logFile = this.infra.getLogPath(`${dep.name}-update-modules`);
+    const logFile = this.infra.getLogPath(`${dep.id}-update-modules`);
 
     (async () => {
         try {

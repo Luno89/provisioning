@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -86,6 +86,17 @@ describe('BuilderService.buildCustomImage', () => {
   it('builds nothing for an app that takes no modules', async () => {
     const { infra, service } = builder();
     await expect(service.buildCustomImage('immich-server:2', ['m'], 'immich')).rejects.toThrow('immich takes no modules');
+    expect(infra.buildImage).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a module name leading out of its folder', ['../../elsewhere'], 'odoo', '"../../elsewhere" is not a module name'],
+    ['an app type leading out of its folder', ['sale'], '../../elsewhere', '"../../elsewhere" is not an app type'],
+  ])('refuses %s before it runs, copies or writes anything', async (_said, modules, appType, why) => {
+    const { infra, buildContext, service } = builder();
+    await expect(service.buildCustomImage('odoo:18', modules, appType)).rejects.toThrow(why);
+    expect(existsSync(buildContext)).toBe(false);
+    expect(infra.runCommand).not.toHaveBeenCalled();
     expect(infra.buildImage).not.toHaveBeenCalled();
   });
 

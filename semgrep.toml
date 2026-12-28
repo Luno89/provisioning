@@ -1,0 +1,2561 @@
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "06540622b753348a"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "0cdfe26188d7a607"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "19d0fb7f813cac44"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "1f97a4cdb2eb84fe"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "2d35398100dd9543"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "3087a957914847c9"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "519c8349b8576604"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "5711f0ea8000d868"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "5c03b70b8649773d"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "5d211914ea8c39af"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "9622b111066b889b"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "97437347bdf085b9"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "a997d823ceee0aa3"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "b147c69fb0613bf0"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "baafea73b8e0764c"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "cdd0ab65a2db77bc"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "da1bb622a728f8c4"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/backend/package.json"
+code = "f5605bdc9314549b"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/accounts/services/sign-in/SignInProviders.ts"
+code = "020e1b73c1e18fe3"
+reason = "the name is one of the operator's configured providers"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/activities/CheckRunActivities.test.ts"
+code = "710f41215a97d0c4"
+reason = "test code calling what the test itself wrote"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/DestroyAppActivity.ts"
+code = "666bb2b12d6a9333"
+reason = "the log's path was made by Koala and carried in its own signed workflow arguments"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/DownloadModelActivity.ts"
+code = "b59cf48106dfb09d"
+reason = "the log's path was made by Koala and carried in its own signed workflow arguments"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/RunPipelineActivity.ts"
+code = "26a02793e6da1bc9"
+reason = "the log's path was made by Koala and carried in its own signed workflow arguments"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/RunPipelineActivity.ts"
+code = "5c192e91dfe622cc"
+reason = "the log's path was made by Koala and carried in its own signed workflow arguments"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/cluster-monitoring.ts"
+code = "9e462afd518fb732"
+reason = "the log's path was made by Koala and carried in its own signed workflow arguments"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/vcluster.test.ts"
+code = "19fe6252fb042756"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "2a6d34b6b9698c4a"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "a7b9e4f03e7d40a9"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "c54ef0e26d6a997b"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "cc8398bf39496ce5"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "d76669d6a0cb648f"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "fdd2f90616544f85"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "44838726623db42b"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "bf1c196c2b6b4c68"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "d9c15cf66f354174"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/activities/vcluster.ts"
+code = "db16ee0ba614ee3c"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "direct-response-write"
+file = "apps/backend/src/checks/routes/checks.ts"
+code = "cbf105dd76316fc2"
+reason = "event-stream frames Koala builds for its own scripted check model, behind the check's key"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/engine-host/nodes/host-op-nodes.ts"
+code = "c76334fa697c3d99"
+reason = "a name with no operation reaches at most a built-in of the object, which does nothing for whoever wrote the procedure"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/engine-host/sandboxes/cluster-backend.integration.test.ts"
+code = "05c071673cd0dd0d"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/kube.ts"
+code = "7dcac4122664bb78"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/kube.ts"
+code = "99297e67066bb676"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "detect-child-process"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "b97f0f033784a450"
+reason = "test code running a command it wrote"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "046c8e59293ed8ad"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "04b9ed539bcadce6"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "372b20aa8d805100"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "441426977608dbd6"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "556872e3941e5b6d"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "609d62bf986e2a7b"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "9459d3d88bb98d8a"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "a1d9da8717f30c3d"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "c5dc992529b2b159"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "556872e3941e5b6d"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "a1d9da8717f30c3d"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.integration.test.ts"
+code = "b5dcce29ca3fdc92"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.ts"
+code = "e90777df1c4b78c4"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.ts"
+code = "0fc47d875a8d56b8"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.ts"
+code = "12945f1b67b3fcf6"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.ts"
+code = "509a2e40d44b97b1"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/engine-host/sandboxes/workspace-documents.ts"
+code = "55f3e3905d5190cd"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/engine-host/tools/mcp-tools.ts"
+code = "9f7f0904082597f0"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/engine/lib/hidden-text.ts"
+code = "2d635dfd67297633"
+reason = "the pattern is made of names written in this file; only the text it reads varies, and it cannot backtrack on it"
+
+[[Reviewed]]
+rule = "hardcoded-hmac-key"
+file = "apps/backend/src/engine/lib/poisoning.ts"
+code = "fb56aa469f8725ff"
+reason = "the HMAC makes a stable id for a signal; nothing is authenticated by it"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/eval/level2/scenario.ts"
+code = "a6deb3ecde848215"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/eval/level2/scenario.ts"
+code = "f6fc571d5c638444"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/eval/level2/score.ts"
+code = "c9fcc6fde443d597"
+reason = "the parts put in the pattern are escaped"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/eval/level2/stories.ts"
+code = "9063be0ec7e04223"
+reason = "an evaluation's own fixture text"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/extensions/grove/testing/grove-world.ts"
+code = "6d88c08e7fd3814c"
+reason = "test code calling what the test itself wrote"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "059ec6df45bc0ec0"
+reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "1c05729f42bee316"
+reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "224eb3f132453eec"
+reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "5e32a2f15c410b4c"
+reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "9b4c84d1bc166d1a"
+reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "b85b2cbd8d879d61"
+reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "d6c61533a62d3668"
+reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "f7d3f4e4f3db70c3"
+reason = "module XML that Odoo reads, not a page; each value is escaped for it, is an Odoo identifier, number or boolean, or is the view's own XML"
+
+[[Reviewed]]
+rule = "remote-property-injection"
+file = "apps/backend/src/extensions/odoo/export.ts"
+code = "e307b0e00bbd8d7e"
+reason = "an Odoo field name on a plain object that is only read back by the same names and written out"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/extensions/releases/slot-cluster.test.ts"
+code = "09b5d225ec66768a"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/extensions/releases/slot-cluster.test.ts"
+code = "16112ebd81d11624"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/extensions/releases/slot-cluster.test.ts"
+code = "319f8456c046bca8"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/extensions/releases/slot-cluster.test.ts"
+code = "5f1d50f17e29f7f8"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/extensions/releases/slot-cluster.test.ts"
+code = "9287689fadf68052"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/extensions/releases/slot-cluster.ts"
+code = "0a0766b7f35e099e"
+reason = "insideChart refuses the release when any path in the tree leads outside deploy/chart, before a file is written, and the folder is a fresh scratch folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/extensions/releases/slot-cluster.ts"
+code = "2c667ac39782fdfd"
+reason = "insideChart refuses the release when any path in the tree leads outside deploy/chart, before a file is written, and the folder is a fresh scratch folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/extensions/releases/slot-cluster.ts"
+code = "22a5eaf77b4f7785"
+reason = "insideChart refuses the release when any path in the tree leads outside deploy/chart, before a file is written, and the folder is a fresh scratch folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/extensions/releases/slot-cluster.ts"
+code = "90944e3cdddf77e1"
+reason = "insideChart refuses the release when any path in the tree leads outside deploy/chart, before a file is written, and the folder is a fresh scratch folder"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/files/testing/store-contract.ts"
+code = "97793da9de2377ff"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/files/testing/store-contract.ts"
+code = "c9d81837edda3f81"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/index.ts"
+code = "d878f51f14603a24"
+reason = "the name is signedIn or signedOut, from jsonLimitFor"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/infrastructure/lib/egress-proxy.ts"
+code = "248f8e9483f0ad85"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/infrastructure/lib/egress-rules.ts"
+code = "d629664ca843ffbf"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/infrastructure/lib/model-server-start.ts"
+code = "098373efaf92902f"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/infrastructure/lib/model-server-start.ts"
+code = "a608f93dddb44116"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/infrastructure/lib/platform-provision.test.ts"
+code = "4cc7d0914bfd63ae"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/infrastructure/lib/root-sign-in.ts"
+code = "af0382a0d6aabe7f"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/infrastructure/lib/running.ts"
+code = "b1aa9e018c221013"
+reason = "the name is the type of a workflow Koala registered itself"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/infrastructure/lib/server-orders.test.ts"
+code = "cc3ccb3b2306d4ee"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/infrastructure/lib/server-orders.ts"
+code = "34dcfe6ba75d27ea"
+reason = "the pattern is made of names written in this file; only the text it reads varies, and it cannot backtrack on it"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/infrastructure/lib/sign-in-failed-page.ts"
+code = "17765ba055f45950"
+reason = "every value is put through escaped(), which covers & < > and both quotes"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/infrastructure/lib/sign-in-failed-page.ts"
+code = "3e24f830cd762fa8"
+reason = "every value is put through escaped(), which covers & < > and both quotes"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/infrastructure/lib/sign-in-failed-page.ts"
+code = "5a97fe8815c38a26"
+reason = "every value is put through escaped(), which covers & < > and both quotes"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/infrastructure/lib/sign-in-spec.ts"
+code = "94fa33400a18539e"
+reason = "the address in it is a constant of Koala's"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/lib/ssh-keypair.ts"
+code = "3b1e7355c10d2c9c"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/lib/ssh-keypair.ts"
+code = "830d0185ba88b496"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/lib/ssh-keypair.ts"
+code = "b3e6476c0b2fbe9b"
+reason = "a constant name inside a fresh scratch folder"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/infrastructure/lib/upstream-target.ts"
+code = "98ef175375624596"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/infrastructure/lib/vps-catalog/adapters.ts"
+code = "f4a505fe89c8ad37"
+reason = "the pattern is made of names written in this file; only the text it reads varies, and it cannot backtrack on it"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/routes/backup.ts"
+code = "f064476d162d57ed"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/infrastructure/routes/clusters.ts"
+code = "954a0509aa74ec21"
+reason = "the values are the PROXY_SERVICES constant and a loopback address Koala made"
+
+[[Reviewed]]
+rule = "express-data-exfiltration"
+file = "apps/backend/src/infrastructure/routes/deployments.ts"
+code = "631bff015ed89e56"
+reason = "tools is a patch the server computed, not the request's body"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/routes/logs.ts"
+code = "203b35bdd3970dbf"
+reason = "the log's path was made by Koala and is read from a record the person was first allowed to see"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/AppExposureService.ts"
+code = "3303e6400ef14648"
+reason = "the key is the app's namespace, which Koala makes of lowercase letters, digits and dashes"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/AppExposureService.ts"
+code = "5f7b68831b3bdd46"
+reason = "the key is the app's namespace, which Koala makes of lowercase letters, digits and dashes"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/AppExposureService.ts"
+code = "728dff804d0aaddd"
+reason = "the key is the app's namespace, which Koala makes of lowercase letters, digits and dashes"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/AppExposureService.ts"
+code = "24b5b6d43b50703d"
+reason = "the key is the app's namespace, which Koala makes of lowercase letters, digits and dashes"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/AppJobs.ts"
+code = "263483b46a4495ce"
+reason = "a folder from the settings and a name made of the time and a random part"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "0f345ade72b7aa9e"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "10325c6b1aa19806"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "4bfb282a7971423e"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "4f6e8947145da154"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "583bd38c2012f798"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "73220d6255f78b04"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "b7b6524ea60ad3ae"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "e5c822934723ebdc"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "54ac83c8ecceeb23"
+reason = "modId is held to letters, digits, dots, dashes and underscores by notModuleName before anything is written"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "10325c6b1aa19806"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "13121c1547017beb"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "39a42cb4f3202de2"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "4f6e8947145da154"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "52300217463eba39"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "6cd2cb2b0b75ede4"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "73220d6255f78b04"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "b7b6524ea60ad3ae"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "bbddd7ff8d1a4761"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "c0bdf7958589b28b"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/BuilderService.ts"
+code = "d4f88b0343e0845a"
+reason = "customModulesFolder and notModuleName refuse an app type or a module name that could lead out of its folder before any path is made"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/infrastructure/services/CredentialService.integration.test.ts"
+code = "ae85bc1b6383b9bf"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/infrastructure/services/CredentialService.test.ts"
+code = "10ac9a708206de3e"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/infrastructure/services/CredentialService.test.ts"
+code = "ae85bc1b6383b9bf"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
+code = "0ade8dc5cc2d4c29"
+reason = "customModulesFolder refuses an app type that could lead out of its folder, and the rest is what the folder itself lists"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
+code = "2332bdc8747bf558"
+reason = "customModulesFolder refuses an app type that could lead out of its folder, and the rest is what the folder itself lists"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
+code = "5fd7ffaa942322f6"
+reason = "customModulesFolder refuses an app type that could lead out of its folder, and the rest is what the folder itself lists"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
+code = "de0279f715a40d93"
+reason = "customModulesFolder refuses an app type that could lead out of its folder, and the rest is what the folder itself lists"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
+code = "6ad829864133ea6f"
+reason = "the pattern is made of names written in this file; only the text it reads varies, and it cannot backtrack on it"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
+code = "db926e0c6be17121"
+reason = "the pattern is made of names written in this file; only the text it reads varies, and it cannot backtrack on it"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
+code = "62a87e2b2e8aec2b"
+reason = "customModulesFolder refuses an app type that could lead out of its folder, and the rest is what the folder itself lists"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
+code = "63308c6eefb537fb"
+reason = "customModulesFolder refuses an app type that could lead out of its folder, and the rest is what the folder itself lists"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/GitModuleService.ts"
+code = "86ee72e114e65e17"
+reason = "customModulesFolder refuses an app type that could lead out of its folder, and the rest is what the folder itself lists"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfisicalService.ts"
+code = "d41a839e5b92c0dd"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "18864633cbe8d082"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "35de4fb943b0788a"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "513a682571db6a13"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "5e0ec25bc0d3dd8d"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "82c11752dc8652d8"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "8ed309e65075b1e3"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "9d53b13eeba4a43c"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "a5f992b5a0c8fdf0"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "aeb4bb76631339c9"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "bd022b7fadbe5f3a"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "dd2715f6ddf49885"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "df7bcb8b23b9ef41"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "e4509fe82e5640cc"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "02b562406055ead5"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "28e7b54b87b9fe5d"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "3a756c9d9a346945"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "4e467e8181e8895e"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "5b01dbc56c0c96b1"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "8613031ab91cdd62"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "8ed309e65075b1e3"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "920978e8b5597c63"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "9d53b13eeba4a43c"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "9f7093178c5ca357"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "aa1e0c1d152b6866"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/infrastructure/services/InfrastructureService.ts"
+code = "aaa4adfdbb40c8dd"
+reason = "the folders come from the settings and the rest is a stack name, an app's id or a constant of Koala's, none of them typed by a person"
+
+[[Reviewed]]
+rule = "detected-mailgun-api-key"
+file = "apps/backend/src/infrastructure/services/ServerOrderRecoveryKit.test.ts"
+code = "2a5a8541bf3384e7"
+reason = "a made-up key a test stores and reads back"
+
+[[Reviewed]]
+rule = "detected-mailgun-api-key"
+file = "apps/backend/src/infrastructure/services/ServerOrderRecoveryKit.test.ts"
+code = "74f09de58951c90c"
+reason = "a made-up key a test stores and reads back"
+
+[[Reviewed]]
+rule = "detected-mailgun-api-key"
+file = "apps/backend/src/infrastructure/services/ServerOrderRecoveryKit.test.ts"
+code = "c7d16a81ef858709"
+reason = "a made-up key a test stores and reads back"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/infrastructure/services/ServerOrderRecoveryKit.test.ts"
+code = "ad7036a240f84167"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/infrastructure/services/ServerOrderRecoveryKit.test.ts"
+code = "d3c98fcb41250e2a"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/infrastructure/testing/k3s-ending.dependency.test.ts"
+code = "fe16908df8436c3e"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/instances/lib/app-session-page.ts"
+code = "2284d7a92e94763d"
+reason = "every value is put through escaped(), or is JSON with every < written as an escape"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/instances/lib/app-session-page.ts"
+code = "4ded6e4c5952b6dd"
+reason = "every value is put through escaped(), or is JSON with every < written as an escape"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/instances/lib/app-session-page.ts"
+code = "606ee3f498a85294"
+reason = "every value is put through escaped(), or is JSON with every < written as an escape"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/instances/lib/app-session-page.ts"
+code = "bc7bdf2e187de86b"
+reason = "every value is put through escaped(), or is JSON with every < written as an escape"
+
+[[Reviewed]]
+rule = "unknown-value-with-script-tag"
+file = "apps/backend/src/instances/lib/app-session-page.ts"
+code = "2284d7a92e94763d"
+reason = "what goes in the script tag is JSON with every < written as an escape, so it cannot close the tag; the other script is a constant under a nonce"
+
+[[Reviewed]]
+rule = "unknown-value-with-script-tag"
+file = "apps/backend/src/instances/lib/app-session-page.ts"
+code = "d1dbd2b1c9501215"
+reason = "what goes in the script tag is JSON with every < written as an escape, so it cannot close the tag; the other script is a constant under a nonce"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/instances/lib/dependency-findings.ts"
+code = "6ee1cb87dc8fec7e"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/instances/lib/dependency-findings.ts"
+code = "6197d0e52cda3c80"
+reason = "it reads a list by name and calls only the list's own method"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/instances/lib/instance-reach.ts"
+code = "627a92103fd230a7"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/instances/lib/instance-routes.test.ts"
+code = "7b7f54c179b6907f"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/instances/lib/instance-watch.ts"
+code = "cd414331b977c41a"
+reason = "the event is a constant in Koala's code"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/instances/lib/machine-access.test.ts"
+code = "66d860f52e5d8029"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/instances/lib/oidc.test.ts"
+code = "572c9db811bdd9c0"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "unknown-value-with-script-tag"
+file = "apps/backend/src/instances/lib/oidc.test.ts"
+code = "acb9b9cfb7383458"
+reason = "test code reading the page it asked for"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/instances/lib/oidc.ts"
+code = "4543b3c36d3cb2db"
+reason = "the form is the one the OpenID library made"
+
+[[Reviewed]]
+rule = "express-res-sendfile"
+file = "apps/backend/src/instances/routes/instances.ts"
+code = "2a5c3b4a27f8c854"
+reason = "chartFile answers only for a tag held to IMAGE_TAG that names a file root made"
+
+[[Reviewed]]
+rule = "express-data-exfiltration"
+file = "apps/backend/src/instances/routes/oidc-provider.ts"
+code = "5b546753dbafb5e9"
+reason = "it overwrites the forwarded headers with the configured issuer, which is the defence"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/instances/services/EdgeAuthCaddy.integration.test.ts"
+code = "726ad1e56dc4725b"
+reason = "the WebSocket handshake key RFC 6455 gives as its example"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/instances/services/InstanceAddresses.ts"
+code = "5fce1ad709e014d1"
+reason = "the file is the edge's own Caddy file, from the settings"
+
+[[Reviewed]]
+rule = "bypass-tls-verification"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "3db32fac965c8d41"
+reason = "the probe reads only the names on the certificate this computer's own Caddy holds, to see whether it was issued, and sends nothing over the connection"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "145edced98f1e20e"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "2db1e1da6014fbb0"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "58c74ee181e0ba7c"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "811f4b9aaf296e41"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "c283ffeae53561d3"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "c9cf3253ba36afbb"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "f6bf69042f8ba202"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "incomplete-sanitization"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "5a748790d4f7b464"
+reason = "a host name holds one wildcard label, and only that one is replaced"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "145edced98f1e20e"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "2db1e1da6014fbb0"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "a1e974599c9218b5"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/instances/services/InstanceRoutes.ts"
+code = "f6bf69042f8ba202"
+reason = "the name was read from that folder, or is an instance name held to ^[a-z][a-z0-9]{2,19}$, or is a setting"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/instances/services/RootPresence.ts"
+code = "a0bfa95c68bcaa91"
+reason = "the event comes from the owner's own root over the instance's signed connection, and a name with no handler reaches nothing of Koala's"
+
+[[Reviewed]]
+rule = "insecure-object-assign"
+file = "apps/backend/src/instances/services/audiobookshelf-api.test.ts"
+code = "7b1efc72b282904b"
+reason = "a test's stand-in app keeping what Koala sent it"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/instances/services/immich-api.test.ts"
+code = "09dc721d6d5a4cad"
+reason = "test code calling what the test itself wrote"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/instances/services/navidrome-api.test.ts"
+code = "f58425a1ee12d938"
+reason = "test code calling what the test itself wrote"
+
+[[Reviewed]]
+rule = "bypass-tls-verification"
+file = "apps/backend/src/instances/services/socket-caddy.test.ts"
+code = "cbc712d6af5a201f"
+reason = "a test reaching its own Caddy on loopback"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/instances/testing/navidrome-behaviour.ts"
+code = "1f86ec88bfd8b062"
+reason = "test code calling what the test itself wrote"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/instances/testing/root-sign-in-behaviour.ts"
+code = "904a9037a37e362c"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/instances/wiring/instances.ts"
+code = "f3382a67efea3b9a"
+reason = "a folder from the settings, or the inventory of a release tag held to IMAGE_TAG that root recorded"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/instances/wiring/instances.ts"
+code = "420292e92a1b45ad"
+reason = "a folder from the settings, or the inventory of a release tag held to IMAGE_TAG that root recorded"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/instances/wiring/instances.ts"
+code = "493c309d7f98a4a1"
+reason = "a folder from the settings, or the inventory of a release tag held to IMAGE_TAG that root recorded"
+
+[[Reviewed]]
+rule = "insecure-object-assign"
+file = "apps/backend/src/instances/wiring/sign-in.test.ts"
+code = "4e1d1448323bbe8a"
+reason = "a test's stand-in app keeping what Koala sent it"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/machines/routes/local-agents.integration.test.ts"
+code = "135960f3902d5f29"
+reason = "test code calling what the test itself wrote"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/machines/services/MachineGitService.ts"
+code = "828540f07ec31d13"
+reason = "Symbol.asyncIterator, a fixed symbol"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/machines/services/MachineGitService.ts"
+code = "a2444312926dd05b"
+reason = "Symbol.asyncIterator, a fixed symbol"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/machines/services/MachineTemporalGateway.integration.test.ts"
+code = "fea29fc38ae93ea4"
+reason = "test code calling what the test itself wrote"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/machines/wiring/machines.ts"
+code = "0bba01855be5c10a"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/machines/wiring/machines.ts"
+code = "6b46dcd8f0696b37"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/machines/wiring/sockets.ts"
+code = "2b07535464704795"
+reason = "the log's path was made by Koala and is read from a record the person was first allowed to see"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/machines/wiring/sockets.ts"
+code = "5db5b5904577d454"
+reason = "the log's path was made by Koala and is read from a record the person was first allowed to see"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/machines/wiring/sockets.ts"
+code = "af22e5d0a9c81bf4"
+reason = "the log's path was made by Koala and is read from a record the person was first allowed to see"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/models/lib/local-run.test.ts"
+code = "dd2d83f26712e612"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "detected-mailgun-api-key"
+file = "apps/backend/src/models/routes/llm-credentials-radiance.integration.test.ts"
+code = "c4539b6d5c83ca56"
+reason = "a made-up key a test stores and reads back"
+
+[[Reviewed]]
+rule = "detected-mailgun-api-key"
+file = "apps/backend/src/models/routes/llm-credentials.integration.test.ts"
+code = "c4539b6d5c83ca56"
+reason = "a made-up key a test stores and reads back"
+
+[[Reviewed]]
+rule = "detected-mailgun-api-key"
+file = "apps/backend/src/models/testing/llm-credentials-behaviour.ts"
+code = "c4539b6d5c83ca56"
+reason = "a made-up key a test stores and reads back"
+
+[[Reviewed]]
+rule = "hardcoded-hmac-key"
+file = "apps/backend/src/platform/lib/auth.test.ts"
+code = "3c0c0f9bb184d1a8"
+reason = "a test signs a token with a key of its own to see it refused or read"
+
+[[Reviewed]]
+rule = "hardcoded-hmac-key"
+file = "apps/backend/src/platform/lib/auth.test.ts"
+code = "d78a42f9df03dc3e"
+reason = "a test signs a token with a key of its own to see it refused or read"
+
+[[Reviewed]]
+rule = "aws-access-token"
+file = "apps/backend/src/platform/lib/crypto.test.ts"
+code = "14c06270d6b03623"
+reason = "AWS's own documented example key, which opens nothing"
+
+[[Reviewed]]
+rule = "aws-access-token"
+file = "apps/backend/src/platform/lib/crypto.test.ts"
+code = "55c23c37cfc78747"
+reason = "AWS's own documented example key, which opens nothing"
+
+[[Reviewed]]
+rule = "detected-google-gcm-service-account"
+file = "apps/backend/src/platform/lib/crypto.test.ts"
+code = "78092da9dfbda5fa"
+reason = "a made-up service account blob the test seals and opens, holding no key"
+
+[[Reviewed]]
+rule = "detected-google-gcm-service-account"
+file = "apps/backend/src/platform/lib/crypto.test.ts"
+code = "b4305801c99e7bc8"
+reason = "a made-up service account blob the test seals and opens, holding no key"
+
+[[Reviewed]]
+rule = "prototype-pollution-loop"
+file = "apps/backend/src/platform/lib/json-shapes.ts"
+code = "e0562350fa64c6ea"
+reason = "it reads along the path and never assigns"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/platform/lib/key-rotation.test.ts"
+code = "97382ec3eb5f11de"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/platform/lib/key-rotation.test.ts"
+code = "9dda013f83c23d21"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "private-key"
+file = "apps/backend/src/platform/lib/key-rotation.test.ts"
+code = "d6979591828f4b74"
+reason = "the header line of a key alone, with no key after it, in a test"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/platform/lib/key-rotation.ts"
+code = "2501d24c59f3aa20"
+reason = "the pattern is made of names written in this file; only the text it reads varies, and it cannot backtrack on it"
+
+[[Reviewed]]
+rule = "gcm-no-tag-length"
+file = "apps/backend/src/platform/lib/key-rotation.ts"
+code = "dbf2cd19960d52f9"
+reason = "only a value matching UNVERSIONED reaches this, which holds the tag to exactly 32 hex characters, the full 16 bytes"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/platform/lib/mail.ts"
+code = "7268013162991c87"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/platform/lib/root-secrets.test.ts"
+code = "b6012bb891adefd2"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/platform/lib/sign-in-pages.ts"
+code = "4a98bffddedf008c"
+reason = "every value is put through escaped(), which covers & < > and both quotes"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/platform/lib/vps-catalog/interserver-adapter.test.ts"
+code = "0ddcd37d4017157f"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/platform/lib/vps-catalog/interserver-adapter.test.ts"
+code = "55f5ccbfa7d4072e"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/platform/lib/vps-catalog/interserver-adapter.test.ts"
+code = "931bdd48adec0b1b"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/platform/lib/vps-catalog/interserver-adapter.test.ts"
+code = "9ed02ed5577749be"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/platform/lib/vps-catalog/interserver-adapter.test.ts"
+code = "be7f5021dd8df343"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/platform/lib/worker-logger.ts"
+code = "bd801cf7d1285f75"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/platform/lib/worker-logger.ts"
+code = "cce0d92498877127"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/platform/lib/worker-logger.ts"
+code = "970d4ec5ce8860a3"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/platform/lib/worker-logger.ts"
+code = "cce0d92498877127"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/platform/services/MailService.integration.test.ts"
+code = "7fe496e9688a6050"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "express-data-exfiltration"
+file = "apps/backend/src/platform/services/MetricsService.integration.test.ts"
+code = "2dd94693d8db2bf9"
+reason = "test code building its own request"
+
+[[Reviewed]]
+rule = "raw-html-format"
+file = "apps/backend/src/platform/services/MetricsService.ts"
+code = "28fe9f4a3877f3ad"
+reason = "the text is a metrics label, never served as a page"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/platform/testing/smtp-sink.ts"
+code = "5be8613cc193ae42"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/platform/wiring/root-services.ts"
+code = "952c67de92366f0e"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/backend/src/projects/lib/plan-proposals.ts"
+code = "c064bf63dd988ce9"
+reason = "the pattern is made of names written in this file; only the text it reads varies, and it cannot backtrack on it"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/backend/src/projects/lib/plan-proposals.ts"
+code = "5c3f226efc32176f"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/projects/lib/project-roles.ts"
+code = "b48311660d3e1528"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/projects/lib/tree-type-sources.test.ts"
+code = "049ae302faa8288c"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/backend/src/projects/lib/tree-type-sources.test.ts"
+code = "bbe92cba2f93d2f3"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/projects/lib/tree-type-sources.test.ts"
+code = "b8ff51d653227814"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/backend/src/projects/lib/tree-types.ts"
+code = "a136f921b4cd31e8"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/projects/routes/trees.ts"
+code = "bcfe898396271e86"
+reason = "act is run or stop, written in the two lines that call it"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/projects/services/GiteaService.ts"
+code = "090cb6e36ce3b066"
+reason = "a constant name inside a fresh scratch folder or the data folder from the settings"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/projects/services/GiteaService.ts"
+code = "2b613fc158aef392"
+reason = "a constant name inside a fresh scratch folder or the data folder from the settings"
+
+[[Reviewed]]
+rule = "unsafe-formatstring"
+file = "apps/backend/src/scripts/failed-step.ts"
+code = "861ff80e290eb08a"
+reason = "a line in a build log"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/worker-engine.ts"
+code = "0c584f3ef8cf1381"
+reason = "a folder from the settings and a name made of the time and a random part"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/worker-engine.ts"
+code = "869d3ef179d2ad39"
+reason = "a folder from the settings and a name made of the time and a random part"
+
+[[Reviewed]]
+rule = "incomplete-sanitization"
+file = "apps/backend/src/workflows/AgentRunWorkflow.integration.test.ts"
+code = "dd4e4aca37a4cb75"
+reason = "test code changing its own fixture text"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/workflows/AgentRunWorkflow.integration.test.ts"
+code = "186ff31e7a2fdd4f"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/backend/src/workflows/AgentRunWorkflow.integration.test.ts"
+code = "ef0243492f1afc1e"
+reason = "a test's own fixture or temporary folder"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/backend/src/workflows/testing/workflow-api.ts"
+code = "c5bff34a7ab9835f"
+reason = "test code calling what the test itself wrote"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "09962d38ffd203b9"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "19d0fb7f813cac44"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "1c748e2b3e58a290"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "284e030234eb392b"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "2aaa72531e24ada5"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "3225df7c28b4e21f"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "3d1ed50c0554b2c4"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "3f10efe0ad21ad33"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "449e1c2ac86e4da1"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "519c8349b8576604"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "5c03b70b8649773d"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "5fed5293d6cc899b"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "698ddb1111cc8907"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "75816177297c6bfc"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "7887765557c09d7e"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "7d6cadadb72cf71d"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "8623de35cb23b699"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "9b3aa68d2a1c4f25"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "acae3c1f6724838e"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "adad95bbd7cfef12"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "b5458159c1963d4e"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "cfe915e0046b2b7e"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/frontend/package.json"
+code = "d1e81ca60f28f74e"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/frontend/src/features/accounts/components/InstanceAddresses.tsx"
+code = "398677ede9a07e96"
+reason = "React puts it on the page as text, not as HTML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/frontend/src/features/accounts/components/InstanceAddresses.tsx"
+code = "f5073d395c4eb120"
+reason = "React puts it on the page as text, not as HTML"
+
+[[Reviewed]]
+rule = "js-open-redirect-from-function"
+file = "apps/frontend/src/features/accounts/components/Login.tsx"
+code = "d92e4d37335bd810"
+reason = "resume is held to ^/oidc/interaction/[A-Za-z0-9_-]+$ and put after the site's own base"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/frontend/src/features/engine/lib/agent-groups.ts"
+code = "5055c50033e0cae4"
+reason = "the name is a typed list of groups"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/frontend/src/features/infrastructure/api/credentials.integration.test.ts"
+code = "decf89009877e9da"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/frontend/src/features/infrastructure/components/AppDeployWizard/index.test.tsx"
+code = "8cf4f05043fc735d"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/frontend/src/features/infrastructure/components/AppDeployWizard/index.test.tsx"
+code = "ff7db5812896c357"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "apps/frontend/src/features/infrastructure/hooks/useServerOrders.ts"
+code = "3b078c25d8775346"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/frontend/src/features/monitoring/api/notifications.integration.test.ts"
+code = "9e40ca58b73f1dbd"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/local-agent/package.json"
+code = "16336b8fb29a5162"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/local-agent/package.json"
+code = "19d0fb7f813cac44"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/local-agent/package.json"
+code = "37ded3b213fce3c9"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/local-agent/package.json"
+code = "5c03b70b8649773d"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/local-agent/package.json"
+code = "9622b111066b889b"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/local-agent/package.json"
+code = "adad95bbd7cfef12"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "apps/local-agent/package.json"
+code = "f5605bdc9314549b"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "apps/local-agent/src/agent-install.ts"
+code = "dcf699475edbc243"
+reason = "the name is zip or tar"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/local-agent/src/join/agent-path.ts"
+code = "fb8e5f0b1f70957e"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/local-agent/src/join/args.ts"
+code = "43c894f678d4c1cb"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/local-agent/src/join/join.integration.test.ts"
+code = "23616156033f8b58"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/local-agent/src/join/join.integration.test.ts"
+code = "6f1f693ceced42da"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "private-key"
+file = "apps/local-agent/src/join/join.test.ts"
+code = "9a65b614f6db2df9"
+reason = "the header line of a key alone, with no key after it, in a test"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/local-agent/src/join/pins.ts"
+code = "71f84bd4c2938d57"
+reason = "the published sha256 of a vendor's signing key, which is public"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "apps/local-agent/src/join/steps/nvidia.ts"
+code = "8e78cec57e81667c"
+reason = "the pattern is made of names written in this file; only the text it reads varies, and it cannot backtrack on it"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "apps/local-agent/src/join/steps/service.ts"
+code = "d5b1e8d0ec8326d1"
+reason = "the person's own service file, made of their own paths"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/local-fs-driver.ts"
+code = "c3650794b79fcc2e"
+reason = "the path is held inside the workspace by its spelling and then, in workspace-path.ts, by where its links lead"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/local-fs-driver.ts"
+code = "fbe57cd673e46818"
+reason = "the path is held inside the workspace by its spelling and then, in workspace-path.ts, by where its links lead"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/local-agent/src/local-fs-driver.ts"
+code = "2f43f539517e7918"
+reason = "the path is held inside the workspace by its spelling and then, in workspace-path.ts, by where its links lead"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/local-agent/src/local-fs-driver.ts"
+code = "690fd2dca52ff7e9"
+reason = "the path is held inside the workspace by its spelling and then, in workspace-path.ts, by where its links lead"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/sandbox-handlers.ts"
+code = "003b0a434fac5692"
+reason = "the path is held inside the workspace by its spelling and then, in workspace-path.ts, by where its links lead"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/sandbox-handlers.ts"
+code = "e3d85b6e94242299"
+reason = "the path is held inside the workspace by its spelling and then, in workspace-path.ts, by where its links lead"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/local-agent/src/sandbox-handlers.ts"
+code = "935055e5f38654b3"
+reason = "the path is held inside the workspace by its spelling and then, in workspace-path.ts, by where its links lead"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "0b7f46181899b1a9"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "2b5b5cecd9d6b35a"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "3b2dab61f6fd71aa"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "bd9f5cd54c00317c"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "ce376193f857408f"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "f2518047c6a57423"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "19727b3f1762e8e9"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "5ecdfe48ece5c396"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "c0801cada41c655a"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "path-join-resolve-traversal"
+file = "apps/local-agent/src/workspace-path.ts"
+code = "ed6c6e6bc30408c2"
+reason = "this is the guard: it follows every link to where it leads and refuses one outside the workspace"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "0cf3e14816dbfbb3"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "347f579459c9fb01"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "ce5f307a434b2ef4"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "0cf3e14816dbfbb3"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "197d886e3176983b"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "28ca5daa1c904d2d"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "292786a6078d5bc2"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "29d2939cb2b0089e"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "347f579459c9fb01"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "4d1c64c16c068aab"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "5a881bcc8fd13db7"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "ce5f307a434b2ef4"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "f7badb815ceb9a76"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "f8b8af33815c1403"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-keys.yaml"
+code = "faf90206c5830b2c"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-temporal-tls.yaml"
+code = "c04066624400512e"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-temporal-tls.yaml"
+code = "e80afd38ebc19ae2"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "secrets-in-config-file"
+file = "charts/instance/rendered/secret-temporal-tls.yaml"
+code = "eef2cbdeb3e6a413"
+reason = "the chart makes this value when it is installed and keeps it in a Secret on the person's own cluster, which pods read by reference; the repository holds no value"
+
+[[Reviewed]]
+rule = "missing-user-entrypoint"
+file = "docker/mail/Dockerfile"
+code = "bc71479359ff9211"
+reason = "Postfix's master has to start as root and drops to postfix itself; OpenDKIM runs as opendkim"
+
+[[Reviewed]]
+rule = "python-logger-credential-disclosure"
+file = "docker/odoo/koala_oidc/models.py"
+code = "caedbb9a0d47623e"
+reason = "it logs the HTTP status code alone"
+
+[[Reviewed]]
+rule = "aws-access-token"
+file = "docs/plans/semgrep.md"
+code = "dd737a7cc6e85622"
+reason = "AWS's own documented example key, which opens nothing"
+
+[[Reviewed]]
+rule = "allow-privilege-escalation"
+file = "k8s/gpu-device-plugin/amd.yaml"
+code = "1dbe86986027b78d"
+reason = "AMD's own device plugin, which has to open the host's GPU devices"
+
+[[Reviewed]]
+rule = "privileged-container"
+file = "k8s/gpu-device-plugin/amd.yaml"
+code = "27bbcc1bac598d44"
+reason = "AMD's own device plugin, which has to open the host's GPU devices"
+
+[[Reviewed]]
+rule = "run-as-non-root"
+file = "k8s/gpu-device-plugin/amd.yaml"
+code = "36184fa5172f39e1"
+reason = "the vendor's device plugin registers with the kubelet through a socket only root may write"
+
+[[Reviewed]]
+rule = "writable-filesystem-container"
+file = "k8s/gpu-device-plugin/amd.yaml"
+code = "982c80824911f2e4"
+reason = "the vendor's device plugin as they ship it, which writes its socket in the kubelet's folder on the host"
+
+[[Reviewed]]
+rule = "run-as-non-root"
+file = "k8s/gpu-device-plugin/nvidia.yaml"
+code = "36184fa5172f39e1"
+reason = "the vendor's device plugin registers with the kubelet through a socket only root may write"
+
+[[Reviewed]]
+rule = "writable-filesystem-container"
+file = "k8s/gpu-device-plugin/nvidia.yaml"
+code = "a5b45b83b08f0416"
+reason = "the vendor's device plugin as they ship it, which writes its socket in the kubelet's folder on the host"
+
+[[Reviewed]]
+rule = "run-as-non-root-security-context-pod-level"
+file = "k8s/verdaccio/verdaccio.yaml"
+code = "1dbe86986027b78d"
+reason = "the pod already sets runAsUser 10001"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "package.json"
+code = "19d0fb7f813cac44"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "package.json"
+code = "4233ff81d1ea5185"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "package.json"
+code = "519c8349b8576604"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "package.json"
+code = "b147c69fb0613bf0"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "package.json"
+code = "b4a5505ce453fa72"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "package.json"
+code = "d4854b10b3fe4fb5"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/agent-engine/package.json"
+code = "092d6524a9920880"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/agent-engine/package.json"
+code = "19d0fb7f813cac44"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/agent-engine/package.json"
+code = "519c8349b8576604"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/agent-engine/package.json"
+code = "adad95bbd7cfef12"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "03e52e035f81e38d"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "2ac67307174e7d47"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "3a5ec4ca14a73fe3"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "73a6c6be37d593c8"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "8254cc60627d3db7"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "83225a8621776c33"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "9a98190c2524b624"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "ad0b4dab98625d40"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "b2f5ca5f64fd3623"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/agent-engine/src/procedure/builder/declarations.ts"
+code = "fc1a57e449d8343e"
+reason = "a TypeScript declaration written for a model to read, not a page"
+
+[[Reviewed]]
+rule = "prototype-pollution-loop"
+file = "packages/agent-engine/src/procedure/expr.ts"
+code = "f651f878244502b8"
+reason = "it reads along the path and never assigns"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "packages/agent-engine/src/procedure/host-operations.ts"
+code = "bbb7c46586185e1b"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "unsafe-dynamic-method"
+file = "packages/agent-engine/src/procedure/nodes/control.ts"
+code = "23442d3fd53217c2"
+reason = "the strategy is checked against BUILT_IN_REDUCERS when the procedure is"
+
+[[Reviewed]]
+rule = "prototype-pollution-loop"
+file = "packages/agent-engine/src/procedure/template.ts"
+code = "3c5999c2f034e184"
+reason = "it reads along the path and never assigns"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "packages/cdktf-infra/constructs/app-shapes.test.ts"
+code = "25f1231000ed75fa"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "packages/cdktf-infra/constructs/platform-services.test.ts"
+code = "e9904cd6629f2df9"
+reason = "a made-up value a test hands in, which opens nothing"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/cdktf-infra/package.json"
+code = "08ef340f98148dd9"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/cdktf-infra/package.json"
+code = "22814fbdf95b6bb3"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/cdktf-infra/package.json"
+code = "3116697d04d6c3d8"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/cdktf-infra/package.json"
+code = "725f97bc029a7973"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/cdktf-infra/package.json"
+code = "84d41b16c7f45b87"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/cdktf-infra/package.json"
+code = "b147c69fb0613bf0"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/context-engine/package.json"
+code = "19d0fb7f813cac44"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/context-engine/package.json"
+code = "adad95bbd7cfef12"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/engine-core/package.json"
+code = "519c8349b8576604"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "package-dependencies-check"
+file = "packages/engine-core/package.json"
+code = "f6a4d57ffb16f05e"
+reason = "installs come from package-lock.json through npm ci, which fixes each version and checks its integrity hash; osv-scanner watches that lockfile"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "packages/engine-core/src/temporal-tls.ts"
+code = "5ad5ac638f8e4d93"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "detect-non-literal-fs-filename"
+file = "packages/engine-core/src/temporal-tls.ts"
+code = "7b94321520c10508"
+reason = "a folder from the settings and a constant name"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/engine-core/src/temporal-tls.ts"
+code = "84a4402270cbd35f"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "react-insecure-request"
+file = "packages/engine-core/testing/http.test.ts"
+code = "ae0f5afa92a7c5f3"
+reason = "a test asking its own server on loopback"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "packages/engine-core/testing/kept.integration.test.ts"
+code = "e17861d38454cd16"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "packages/environments/src/k3s/k3s.dependency.test.ts"
+code = "ab668226af93a73c"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "detect-redos"
+file = "packages/environments/src/registry.ts"
+code = "5f91b8a9e560f132"
+reason = "each repeated group ends in a separator its own characters leave out, or the length is capped, so a long hostile text is refused in time that grows with its length"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/environments/src/run.ts"
+code = "e1be1bc1f69ae400"
+reason = "plain text for a message, a terminal or a model, never served as HTML"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "packages/environments/testing/k3s-container.ts"
+code = "97901f3eab9ffdc7"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "packages/environments/testing/temporal-contract.ts"
+code = "4fdf121ba0fbcd5a"
+reason = "a test's pattern, made of the test's own words"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/environments/testing/world.integration.test.ts"
+code = "7885069e968af7cb"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "html-in-template-string"
+file = "packages/environments/testing/world.integration.test.ts"
+code = "ad37f91c325a21e0"
+reason = "test code writing its own fixture or expectation"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "scripts/lib/system-setup.sh"
+code = "21633b2fcf331327"
+reason = "the published sha256 of a vendor's signing key, which is public"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "scripts/lib/system-setup.sh"
+code = "6f94c8dd13da9dce"
+reason = "the published sha256 of a vendor's signing key, which is public"
+
+[[Reviewed]]
+rule = "ifs-tampering"
+file = "scripts/lib/system-setup.sh"
+code = "03781b6b452f7f77"
+reason = "IFS is local to the function, so nothing after it sees the change"
+
+[[Reviewed]]
+rule = "ifs-tampering"
+file = "scripts/lib/system-setup.sh"
+code = "537662c311a7d638"
+reason = "IFS is local to the function, so nothing after it sees the change"
+
+[[Reviewed]]
+rule = "detect-non-literal-regexp"
+file = "scripts/pins-write.mjs"
+code = "ccc679c0b6414929"
+reason = "the patterns are written in dependencies.pins.json, in this repository"

@@ -38,6 +38,7 @@ const slug = (text: string): string => text.replace(/[^A-Za-z0-9]+/g, '_').repla
 
 const escapeText = (text: string): string => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const escapeAttr = (text: string): string => escapeText(text).replace(/"/g, '&quot;');
+const pythonText = (text: string): string => `'${text.replace(/[\\']/g, '\\$&').replace(/\n/g, '\\n').replace(/\r/g, '\\r')}'`;
 
 const translated = (value: unknown): unknown => {
   if (value && typeof value === 'object' && !Array.isArray(value)) {
@@ -68,9 +69,9 @@ function fieldLine(record: FetchedRecord, field: FieldMeta, xmlids: XmlIds, adop
     for (const id of ids) {
       const ref = adopted.get(refKey(field.relation ?? '', id)) ?? xmlids.get(refKey(field.relation ?? '', id));
       if (!ref) return { why: `its ${field.name} points at a ${field.relation} record (id ${id}) that has no XML id to name it by` };
-      refs.push(`ref('${ref}')`);
+      refs.push(`ref(${pythonText(ref)})`);
     }
-    return `    <field name="${field.name}" eval="[Command.set([${refs.join(', ')}])]"/>`;
+    return `    <field name="${field.name}" eval="${escapeAttr(`[Command.set([${refs.join(', ')}])]`)}"/>`;
   }
   const value = record.row[field.name];
   if (value === null || value === undefined) return undefined;
