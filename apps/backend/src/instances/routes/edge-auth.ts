@@ -47,7 +47,7 @@ export function edgeAuthRouter(deps: EdgeAuthRouterDeps): Router {
       return res.redirect(302, decision.location);
     }
     if (decision.status === 401) res.setHeader('WWW-Authenticate', 'Bearer');
-    return res.status(decision.status).json({ error: decision.error });
+    return res.status(decision.status).type('text/plain').send(decision.error);
   }));
 
   router.get('/start', deps.sessions.handle, asyncRoute(async (req: Request, res: Response) => {

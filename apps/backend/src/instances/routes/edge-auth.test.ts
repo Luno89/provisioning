@@ -97,6 +97,15 @@ const firstCookie = (headers: Record<string, unknown>): string => {
 };
 
 describe('edgeAuthRouter', () => {
+  it('refuses an app\'s own request in plain words, never in JSON the app would read as an answer of its own', async () => {
+    const client = await makeRig();
+    const signedOut = await client.post('/api/edge/auth', {}, { headers: jsonRpcHeaders });
+    const noApp = await client.post('/api/edge/auth', {}, { headers: { ...jsonRpcHeaders, 'x-forwarded-host': 'nothing.koala.example.com' } });
+    expect([signedOut.status, signedOut.headers['content-type'], signedOut.text]).toEqual([401, 'text/plain; charset=utf-8', 'Sign in through Koala or pass an OAuth Bearer token.']);
+    expect(signedOut.headers['www-authenticate']).toBe('Bearer');
+    expect([noApp.status, noApp.headers['content-type'], noApp.text]).toEqual([403, 'text/plain; charset=utf-8', 'No exposed app at this host.']);
+  });
+
   it('redirects unauthenticated browser requests, runs handoff, sets cookie, and allows forward_auth', async () => {
     const client = await makeRig({ user: owner, sid: 'sid-1' });
 
