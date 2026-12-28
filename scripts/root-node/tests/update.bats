@@ -122,6 +122,142 @@ next_turn() {
   assert_output --partial "Build failed. The rollback stopped: 0123456789ab is checked out but not built, since it did not build. nowrinkles still runs 0123456789ab as it was started, and must not restart before that checkout is built. Left as fedcba987654 made them: the host's settings; root's k3s; the instance image instances move to. Fix what failed above, then run: bash /opt/nowrinkles/scripts/root-node/update.sh v2026.12.10"
 }
 
+release_that_answers() {
+  cd "$BATS_TEST_TMPDIR"
+  mkdir -p apps/backend/src/scripts
+  : > apps/backend/src/scripts/can-go-back.ts
+}
+
+@test "the release root holds is asked whether another can run root's data, and a yes says so" {
+  release_that_answers
+  npx() { echo "npx $*" >> "$CALLS"; echo 'npm notice New major version of npm available!' >&2; }
+  run can_go_back v2026.12.18
+  assert_success
+  assert_output --partial "v2026.12.18 can run root's data as it is now"
+  run cat "$CALLS"
+  assert_output "npx tsx apps/backend/src/scripts/can-go-back.ts v2026.12.18"
+}
+
+@test "a no comes back with every reason the release gave, and none of what npm said beside it" {
+  release_that_answers
+  npx() { echo 'npm notice New major version of npm available!' >&2; printf '2 accounts have no current email\nevery run is dated\n'; return 3; }
+  asked=0
+  can_go_back v2026.12.18 || asked=$?
+  assert_equal "$asked" 3
+  assert_equal "$WHY_NOT_BACK" "2 accounts have no current email. every run is dated"
+}
+
+@test "a question the release could not answer is told apart from a no, with what stopped it" {
+  release_that_answers
+  npx() { echo 'half an answer'; echo '[can-go-back] failed: connect ECONNREFUSED 127.0.0.1:27017' >&2; return 1; }
+  asked=0
+  can_go_back v2026.12.18 || asked=$?
+  assert_equal "$asked" 1
+  assert_equal "$WHY_NOT_BACK" "[can-go-back] failed: connect ECONNREFUSED 127.0.0.1:27017"
+}
+
+@test "a release from before the question could be asked names no change that cannot be undone, and says so" {
+  cd "$BATS_TEST_TMPDIR"
+  run can_go_back v2026.12.18
+  assert_success
+  assert_output --partial "The release checked out names no change to root's data that an earlier release cannot run (it has no apps/backend/src/scripts/can-go-back.ts)"
+}
+
+@test "moving root to a release that cannot run its data is refused before anything changes, saying why and what can be done" {
+  release_that_answers
+  npx() { echo '2 accounts have no current email, since someone else took the address each of them had'; return 3; }
+  REF=v2026.12.18
+  PREVIOUS_COMMIT=fedcba9876543210
+  PREVIOUS_RELEASE=v2026.12.29
+  run data_runs_on_release
+  assert_failure
+  assert_output --partial "Refusing v2026.12.18: it cannot run root's data as it is now. 2 accounts have no current email, since someone else took the address each of them had. Nothing was changed, and root stays on v2026.12.29. Root goes forward from here: what is wrong on this release is fixed by a release after it. The only way back to v2026.12.18 is to restore a backup of root made before this happened (docs/runbook.md, Restoring root from backup), which takes back everything root recorded since."
+}
+
+@test "moving root is refused when the release it runs cannot be asked, and is let through when it says yes" {
+  release_that_answers
+  REF=v2026.12.18
+  PREVIOUS_COMMIT=fedcba9876543210
+  PREVIOUS_RELEASE=""
+  npx() { echo 'MongoServerSelectionError: connect ECONNREFUSED' >&2; return 1; }
+  run data_runs_on_release
+  assert_failure
+  assert_output --partial "Could not ask the release root runs whether v2026.12.18 can run root's data: MongoServerSelectionError: connect ECONNREFUSED. Nothing was changed."
+  npx() { :; }
+  run data_runs_on_release
+  assert_success
+}
+
+@test "root's data is checked against the release after it is known and verified, and before its files are checked out" {
+  REPO_DIR="$BATS_TEST_TMPDIR"
+  mkdir -p "$REPO_DIR/.git"
+  id() { echo 0; }
+  for stage in root_libraries root_kind release_helpers work_in_flight previous_release snapshot release_to_run check_out_release; do
+    eval "${stage}() { echo ${stage} >> \"\$CALLS\"; }"
+  done
+  data_runs_on_release() { echo data_runs_on_release >> "$CALLS"; exit 1; }
+  run main v2026.12.18
+  assert_failure
+  run tail -n 2 "$CALLS"
+  assert_output $'release_to_run\ndata_runs_on_release'
+}
+
+failed_update() {
+  release_that_answers
+  PREVIOUS_COMMIT=0123456789abcdef
+  NEW_COMMIT=fedcba9876543210
+  PREVIOUS_RELEASE=v2026.12.18
+  PREVIOUS_TAG=""
+  REPO_DIR=/opt/nowrinkles
+  git() { echo "git $*" >> "$CALLS"; }
+}
+
+@test "a failed update does not go back to a release that cannot run what it wrote, and says where that leaves root" {
+  failed_update
+  REACHED=(harden k3s image seed units)
+  npx() { echo "npx $*" >> "$CALLS"; echo '2 accounts have no current email'; return 3; }
+  run roll_back "This release's units did not install"
+  assert_failure
+  assert_output --partial "This release's units did not install. Root was not rolled back: v2026.12.18 cannot run root's data as fedcba987654 left it. 2 accounts have no current email. /opt/nowrinkles holds fedcba987654's files, and nothing of v2026.12.18 was put back. nowrinkles still runs 0123456789ab as it was started; a restart would start it on fedcba987654's files, which this update did not finish setting up. Left as fedcba987654 made them: the host's settings; root's k3s; the instance image instances move to; the catalogues in Mongo; the systemd units. Root goes forward from here: move it onto a release that fixes what failed above (bash /opt/nowrinkles/scripts/root-node/release-watch.sh <its tag>). The only way back to v2026.12.18 is to restore a backup of root made before this update (docs/runbook.md, Restoring root from backup), which takes back everything root recorded since."
+  run cat "$CALLS"
+  assert_output "npx tsx apps/backend/src/scripts/can-go-back.ts v2026.12.18"
+}
+
+@test "a failed update that restarted root, and cannot ask whether the release before can run its data, stays forward and says how to ask again" {
+  failed_update
+  PREVIOUS_RELEASE=""
+  REACHED=(seed restarted)
+  npx() { echo 'MongoServerSelectionError: connect ECONNREFUSED' >&2; return 1; }
+  run roll_back "Root did not say it is ready on fedcba987654"
+  assert_failure
+  assert_output --partial "Root did not say it is ready on fedcba987654. Root was not rolled back: fedcba987654 could not be asked whether 0123456789ab can run root's data as it left it (MongoServerSelectionError: connect ECONNREFUSED), and root goes back only to a release known to run its data. /opt/nowrinkles holds fedcba987654's files, and nothing of 0123456789ab was put back. nowrinkles was restarted on fedcba987654 and is not ready. Left as fedcba987654 made them: the catalogues in Mongo. Once the question can be answered, bash /opt/nowrinkles/scripts/root-node/update.sh 0123456789ab asks it again and goes back if root may."
+  assert [ ! -f "$CALLS" ]
+}
+
+@test "a failed update that never reached Mongo goes back without asking, since it wrote nothing there" {
+  failed_update
+  REACHED=(harden)
+  npx() { echo "npx $*" >> "$CALLS"; return 3; }
+  ensure_cdktf_bindings() { return 1; }
+  run roll_back "Root's k3s did not take this release's settings"
+  assert_failure
+  assert_output --partial "The rollback stopped: 0123456789ab is checked out but not built, since its CDKTF bindings could not be made"
+  run cat "$CALLS"
+  assert_output $'git clean -fdqX packages/cdktf-infra/.gen\ngit checkout --detach 0123456789abcdef'
+}
+
+@test "a failed update goes back once the release it leaves says the one before can run root's data" {
+  failed_update
+  REACHED=(seed)
+  npx() { echo "npx $*" >> "$CALLS"; }
+  ensure_cdktf_bindings() { return 1; }
+  run roll_back "The catalogues did not seed"
+  assert_failure
+  assert_output --partial "The rollback stopped: 0123456789ab is checked out but not built"
+  run cat "$CALLS"
+  assert_output $'npx tsx apps/backend/src/scripts/can-go-back.ts v2026.12.18\ngit clean -fdqX packages/cdktf-infra/.gen\ngit checkout --detach 0123456789abcdef'
+}
+
 @test "the update refuses work in flight unless forced" {
   REPO_DIR="$BATS_TEST_TMPDIR"
   printf 'services:\n  temporal-schema:\n    image: temporalio/admin-tools:1.32.2\n' > "$REPO_DIR/docker-compose.temporal.yml"
