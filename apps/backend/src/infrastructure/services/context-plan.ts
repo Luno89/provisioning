@@ -16,6 +16,16 @@ interface ModelAsk {
   field: 'vllmMaxModelLen' | 'tabbyMaxSeqLen' | 'radianceMaxModelLen';
 }
 
+const CONTEXT_FIELDS: Partial<Record<string, ModelAsk['field']>> = { vllm: 'vllmMaxModelLen', tabbyapi: 'tabbyMaxSeqLen', radiance: 'radianceMaxModelLen' };
+
+export function takeRequestedContext(dep: Pick<DeploymentMetadata, 'appType' | ModelAsk['field']>, request: { [K in ModelAsk['field']]?: number }): void {
+  const field = CONTEXT_FIELDS[dep.appType ?? ''];
+  if (!field) return;
+  const asked = request[field];
+  if (asked === undefined) delete dep[field];
+  else dep[field] = asked;
+}
+
 function modelAskOf(dep: DeploymentMetadata): ModelAsk | undefined {
   if (dep.appType === 'vllm' && dep.vllmModel) {
     return {
