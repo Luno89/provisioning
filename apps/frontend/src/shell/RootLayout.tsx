@@ -14,7 +14,7 @@ import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
 import { useCan, useShellStore, startHistorySync } from '../features/platform';
 import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSessionChanged, useSocketEvent } from '../features/platform';
-import { againAsked, getMe, logout, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
+import { againAsked, getMe, logout, projectsOnPlace, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
 import { RootAdmin } from '../features/instances';
@@ -134,7 +134,14 @@ export function RootLayout() {
 
   const onKoala = Boolean(user) && placement.isSuccess && placement.data.servesTenants;
   const tenant = onKoala && can('use');
-  const projectsOnly = onKoala && !can('use');
+  const onlyApps = onKoala && !can('use') && user?.projects?.length === 0;
+  const sharedPlace = useQuery({ queryKey: ['auth', 'projects-on'], queryFn: projectsOnPlace, staleTime: Infinity, enabled: onlyApps });
+  const sentOn = onlyApps && sharedPlace.data !== null;
+  useEffect(() => {
+    const place = sentOn ? safeHref(sharedPlace.data) : undefined;
+    if (place) window.location.assign(place);
+  }, [sentOn, sharedPlace.data]);
+  const projectsOnly = onKoala && !can('use') && !sentOn;
   const inProjects = location.pathname === '/projects' || location.pathname.startsWith('/projects/');
   useEffect(() => {
     if (!projectsOnly || inProjects) return;
@@ -325,6 +332,15 @@ export function RootLayout() {
             <button type="button" onClick={() => void handleLogout()} className="rounded border border-slate-600 px-3 py-1 text-xs text-slate-200 hover:bg-slate-800">Sign out</button>
           </div>
         </div>
+      </div>
+    );
+  }
+
+  if (sentOn) {
+    const unread = unreadOf({ 'way to what is shared with you': sharedPlace });
+    return (
+      <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
+        {unread ? <ReadFailed unread={unread} /> : <p role="status" className="text-sm text-slate-300">Opening what is shared with you…</p>}
       </div>
     );
   }

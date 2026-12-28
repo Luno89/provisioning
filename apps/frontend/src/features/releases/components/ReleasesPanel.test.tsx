@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ReleasesPanel } from './ReleasesPanel'
 import type { OdooRelease } from '../api/releases'
 import { saysItCouldNotRead } from '../../../test/read-failed'
+import { useShellStore } from '../../platform'
 
 vi.mock('../api/releases', async (original) => ({
   ...(await original<typeof import('../api/releases')>()),
@@ -33,6 +34,7 @@ const show = () => render(
 )
 
 beforeEach(() => {
+  useShellStore.setState({ user: { id: 'u1', email: 'u@example.com', permissions: { use: true } } })
   vi.clearAllMocks()
   vi.mocked(releaseFiles).mockResolvedValue({ files: [], note: 'Nothing is live yet to compare it with.' })
 })

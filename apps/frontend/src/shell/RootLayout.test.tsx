@@ -21,7 +21,7 @@ import { signedInShell } from '../test/signed-in';
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof clustersApi>, 'listClusters'));
 vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
 vi.mock('../features/infrastructure/api/credentials', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof credentialsApi>, 'listProviders'));
-vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'signInPlace'));
+vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'projectsOnPlace', 'signInPlace'));
 vi.mock('../features/accounts/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof accountsApi>, 'getInvitation', 'joinProject', 'listProjectsOn'));
 vi.mock('../features/instances/api/identity',async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof identityApi>, 'getMyInstance'));
 vi.mock('../features/instances/api/instances', async (importOriginal) => ({
@@ -345,6 +345,43 @@ describe('signing out of a Koala', () => {
     await waitFor(() => expect(vi.mocked(authApi.getMe).mock.calls.length).toBeGreaterThan(asked));
     await vi.mocked(authApi.getMe).mock.results.at(-1)?.value;
     expect(screen.getByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  });
+});
+
+describe('someone who has only an app of the owner\'s', () => {
+  const stood = replacedLocation();
+  const { assign } = stood;
+  const AT_ROOT = 'https://app.example.com/#/projects-on';
+
+  beforeEach(() => {
+    signedInShell();
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use: false }, projects: [] });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+    vi.mocked(authApi.projectsOnPlace).mockResolvedValue(AT_ROOT);
+    assign.mockClear();
+    stood.install();
+  });
+  afterEach(stood.restore);
+
+  it('is sent from the owner\'s Koala to what is shared with them at root, and shown no Koala of no projects on the way', async () => {
+    show();
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(AT_ROOT));
+    expect(screen.getByRole('status').textContent).toBe('Opening what is shared with you…');
+    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+  });
+
+  it('is told when Koala could not read where to send them, and is sent there once it can', async () => {
+    vi.mocked(authApi.projectsOnPlace).mockRejectedValueOnce(new Error('Network Error'));
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(AT_ROOT));
+  });
+
+  it('leaves someone on a project in the Koala', async () => {
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use: false }, projects: [{ id: 'p1' }] });
+    show();
+    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
   });
 });
