@@ -21,6 +21,8 @@ const project: ProjectMetadata = { id: 'proj-1', name: 'demo', giteaOwner: 'acme
 const device = { id: 'dev-1', ownerId: TEST_USER.id, name: 'My Laptop', rootDir: '/x', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' };
 const koalasCluster: ClusterMetadata = { id: 'machine-koala', name: 'koala', machineId: 'koala', status: 'healthy', ownerId: TEST_USER.id };
 
+const anyActions = (): unknown => expect.arrayContaining(['see', 'change', 'invite']);
+
 const plain = ({ status, data }: RouteAnswer) => ({ status, body: data });
 
 const COLLABORATOR: HarnessUser = { ...TEST_USER, collaboratesOn: [project.id] };
@@ -100,6 +102,47 @@ describe('listing projects', () => {
     const theirs = await setUp(true, { ...TEST_USER, collaboratesOn: [{ project: project.id, as: 'builder', plus: ['see-env'], minus: ['message'] }] });
     await theirs.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else', roles: [COLLABORATOR_ROLE, { ...builder, actions: [...builder.actions] }] });
     expect(((await theirs.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['see', 'build', 'see-env']);
+  });
+
+  const KEPT: ProjectMetadata = {
+    ...project, ownerId: 'ann', targetClusterId: 'anns-box', language: 'python', autoDeployOnBuild: true, deployEnv: 'SMTP_HOST=mail', needs: [{ service: 'postgres' }],
+    webhookSecretEnc: 'sealed-hook', infisicalReaderEnc: 'sealed-reader', lastBuildStatus: 'failed', requiredSecrets: [{ key: 'API_KEY', source: 'person' }], channelId: 'channel-1',
+    executionTarget: { kind: 'local-device', deviceId: 'anns-laptop', path: '/home/ann/shop', egress: [{ host: 'registry.npmjs.org' }] }, executionApproval: 'plan', somethingLater: 'not said who sees it',
+  };
+  const listedTo = async (user: HarnessUser) => {
+    const { db, routes } = await setUp(true, user);
+    await db.projects.saveProjectInfo(KEPT);
+    await db.releases.savePipelineRunInfo(run({ status: 'failed', errorMessage: 'pip could not find shop' }));
+    return ((await routes.get('/')).data as Record<string, unknown>[])[0];
+  };
+
+  it('sends someone on a project only what their pages show of it', async () => {
+    expect(await listedTo(COLLABORATOR)).toEqual({
+      id: 'proj-1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo', autoDeployOnBuild: true,
+      status: 'build-failed', reason: 'pip could not find shop', can: ['see', 'message', 'ask', 'work', 'see-builds'],
+    });
+  });
+
+  it('says nothing of its builds to someone whose role does not let them see those', async () => {
+    expect(await listedTo({ ...TEST_USER, collaboratesOn: [{ project: project.id, minus: ['see-builds'] }] })).toEqual({
+      id: 'proj-1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo', can: ['see', 'message', 'ask', 'work'],
+    });
+  });
+
+  it('sends its owner the rest too, and nobody its sealed keys or a field nobody said who sees', async () => {
+    const { webhookSecretEnc: _hook, infisicalReaderEnc: _reader, somethingLater: _later, ...seen } = KEPT;
+    expect(await listedTo({ id: 'ann', email: 'ann@example.com' })).toEqual({ ...seen, status: 'build-failed', reason: 'pip could not find shop', can: anyActions() });
+  });
+
+  it('answers the owner who makes or changes a project with that same view of it', async () => {
+    const { db, repos, routes } = await setUp();
+    repos.createProject.mockResolvedValue({ ...KEPT, ownerId: TEST_USER.id });
+    const made = (await routes.post('/', { name: 'demo', giteaRepo: 'demo' })).data as Record<string, unknown>;
+    expect(made).toMatchObject({ id: 'proj-1', targetClusterId: 'anns-box', can: anyActions() });
+    await db.projects.saveProjectInfo({ ...KEPT, ownerId: TEST_USER.id });
+    const changed = (await routes.patch('/proj-1', { executionApproval: 'auto' })).data as Record<string, unknown>;
+    expect(changed).toMatchObject({ id: 'proj-1', executionApproval: 'auto', can: anyActions() });
+    for (const answered of [made, changed]) expect(Object.keys(answered).filter((field) => ['webhookSecretEnc', 'infisicalReaderEnc', 'somethingLater'].includes(field))).toEqual([]);
   });
 
   it('leaves out a project the moment its deletion is asked for, and one kept under Deleted projects', async () => {

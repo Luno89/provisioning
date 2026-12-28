@@ -1,9 +1,10 @@
 import { Router, type Request, type Response } from 'express';
-import { allowed, asyncRoute, fieldsOf, principalFrom, projectActionsOf, projectResource, trimmedText } from '../../platform/index.js';
+import { allowed, asyncRoute, fieldsOf, principalFrom, PROJECT_ASKS, projectResource, trimmedText } from '../../platform/index.js';
 import type { Database, LocalEgressRule, LocalAgentDeviceMetadata, PartialInfo, PipelineRunMetadata, ProjectMetadata } from '../../platform/index.js';
 import { isWorkspaceLanguage, WorkspaceImageService } from '../../engine/index.js';
 import { v4 as uuidv4 } from 'uuid';
 import { rollupProjectStatus, deploymentForProject } from '../lib/project-status.js';
+import { projectView } from '../lib/project-view.js';
 import { namesTargetCluster, targetClusterProblem } from '../lib/project-shipping.js';
 import { validateLocalEgressRules } from '../../infrastructure/index.js';
 import type { ClusterService, TemporalBridge } from '../../infrastructure/index.js';
@@ -89,15 +90,11 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
     const principal = principalFrom(req);
     const mine = projects.filter((p) => !p.removal && allowed(principal, 'see', projectResource(p)));
     const [runs, deployments] = await Promise.all([db.releases.getPipelineRuns(), db.infrastructure.getDeployments()]);
-    res.json(mine.map((p) => ({
-      ...p,
-      ...rollupProjectStatus(p, runs, deploymentForProject(p, deployments)),
-      can: projectActionsOf(principal, projectResource(p)),
-    })));
+    res.json(mine.map((p) => projectView(p, principal, rollupProjectStatus(p, runs, deploymentForProject(p, deployments)))));
   }));
 
   router.get('/:id/runs', asyncRoute(async (req, res) => {
-    const project = await reached(req, res, 'see-builds');
+    const project = await reached(req, res, PROJECT_ASKS.readBuilds);
     if (!project) return;
     const runs = (await db.releases.getPipelineRuns())
       .filter((r) => r.projectId === req.params.id)
@@ -183,7 +180,7 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
         });
       await channels?.ensure(project);
       deps.changed(userOf(req).id);
-      res.status(201).json(project);
+      res.status(201).json(projectView(project, principalFrom(req)));
     } catch (err) {
       res.status(500).json({ error: (err as Error).message });
     }
@@ -224,7 +221,7 @@ export function projectsRouter(deps: ProjectsRouterDeps): Router {
     }
 
     const updated = await db.projects.saveProjectInfo(patch);
-    res.json(updated);
+    res.json(projectView(updated, principalFrom(req)));
   }));
 
   const buildableRun = async (req: Request, res: Response, action: 'build' | 'promote' = 'build'): Promise<{ project: ProjectMetadata; run: PipelineRunMetadata } | undefined> => {

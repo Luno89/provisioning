@@ -1,7 +1,7 @@
 import { Router, type Request } from 'express';
 import crypto from 'crypto';
 import path from 'path';
-import { asyncRoute, at, type ProjectMetadata } from '../../platform/index.js';
+import { asyncRoute, at, PROJECT_ASKS, type ProjectMetadata } from '../../platform/index.js';
 import { isSafeRepoDir, isSafeRepoFilePath } from '../lib/project-file-paths.js';
 import { DROP_TYPE } from '../lib/drops.js';
 import { withReceivedDrop } from '../services/drop-receiver.js';
@@ -56,7 +56,7 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
 
   router.post('/:id/files/drop', asyncRoute(async (req, res) => {
     if (!req.is(DROP_TYPE)) return res.status(415).json({ error: `Send a drop as ${DROP_TYPE}.` });
-    const project = await reachedProject(req, res, 'change');
+    const project = await reachedProject(req, res, PROJECT_ASKS.changeFiles);
     if (!project) return;
     await withReceivedDrop(req, async (read) => {
       if (!read.ok) return res.status(400).json({ error: read.why });
@@ -78,7 +78,7 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
   }));
 
   router.get('/:id/files', asyncRoute(async (req, res) => {
-    const project = await reachedProject(req, res, 'see');
+    const project = await reachedProject(req, res, PROJECT_ASKS.readFiles);
     if (!project) return;
 
     const dirPath = queryString(req, 'path') ?? '';
@@ -97,7 +97,7 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
   }));
 
   router.get('/:id/files/content', asyncRoute(async (req, res) => {
-    const project = await reachedProject(req, res, 'see');
+    const project = await reachedProject(req, res, PROJECT_ASKS.readFiles);
     if (!project) return;
 
     const filePath = queryString(req, 'path') ?? '';
@@ -118,7 +118,7 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
   }));
 
   router.put('/:id/files/content', asyncRoute(async (req, res) => {
-    const project = await reachedProject(req, res, 'change');
+    const project = await reachedProject(req, res, PROJECT_ASKS.changeFiles);
     if (!project) return;
 
     const filePath = at(req.body, 'path');
@@ -162,7 +162,7 @@ export function projectFilesRouter(deps: ProjectFilesRouterDeps): Router {
   }));
 
   router.delete('/:id/files/content', asyncRoute(async (req, res) => {
-    const project = await reachedProject(req, res, 'change');
+    const project = await reachedProject(req, res, PROJECT_ASKS.changeFiles);
     if (!project) return;
 
     const filePath = queryString(req, 'path') ?? '';

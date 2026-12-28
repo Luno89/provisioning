@@ -289,5 +289,7 @@ describe('a collaborator in the channel of a project they are on', () => {
     expect(await shown()).toEqual([['first', 'ann@example.com'], ['second', undefined], ['third', 'Someone']]);
     app.setUser({ id: 'ann', email: 'ann@example.com' });
     expect(await shown()).toEqual([['first', undefined], ['second', 'bo@example.com'], ['third', 'Someone']]);
+    await app.db.accounts.saveUserTakingEmail({ id: 'cy', email: 'bo@example.com' } as never);
+    expect(await shown()).toEqual([['first', undefined], ['second', 'Someone'], ['third', 'Someone']]);
   });
 });

@@ -39,7 +39,7 @@ const ACCOUNT_REACH: Readonly<Record<AppApiWork, { method: 'endSessions' | 'disa
   'remove-for-good': { method: 'removeForGood', failed: 'account could not be removed', doing: 'remove an account', command: 'removes an account' },
 };
 
-const emailsOf = (user: UserMetadata | undefined): string[] => (user ? [user.email, ...(user.formerEmails ?? [])] : []);
+const emailsOf = (user: UserMetadata | undefined): string[] => (user ? [...(user.email ? [user.email] : []), ...(user.formerEmails ?? [])] : []);
 
 const failureOf = (err: unknown, saidAs: (why: string) => string): AppAccountFailure => {
   const why = (err as Error).message;
@@ -282,7 +282,7 @@ export class AppAccounts {
         ...(sharedEmails.length ? { sharedEmails } : {}),
         ...(othersAccounts.length ? { othersAccounts } : {}),
       },
-      known: [...new Set([...users.map((entry) => entry.email), ...users.flatMap((entry) => entry.formerEmails ?? []), ...rows.flatMap((entry) => entry.emails)])],
+      known: [...new Set([...users.flatMap((entry) => (entry.email ? [entry.email] : [])),...users.flatMap((entry) => entry.formerEmails ?? []), ...rows.flatMap((entry) => entry.emails)])],
     };
   }
 

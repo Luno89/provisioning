@@ -1,6 +1,6 @@
 import { ACCOUNT_DATA, type AccountIds, type AccountRelated } from './lib/account-removal.js';
 import { type AreaStore, fromDoc, toDoc } from '../platform/lib/collection.js';
-import type { Collection, Db, Document } from 'mongodb';
+import { MongoServerError, type Collection, type Db, type Document } from 'mongodb';
 import type { InviteMetadata, ProjectShare, Share, SharedThing, ShareKey, UserMetadata } from '../platform/index.js';
 import { shareFromMember, shareId, shareOf, type ProjectMemberBefore } from './lib/shares.js';
 import { SHARE_FIELDS, shareKept } from '../platform/lib/permissions.js';
@@ -11,6 +11,9 @@ import type { TwoFactorCode } from './lib/second-factor.js';
 import type { RememberedBrowser } from './lib/remembered-browsers.js';
 import { RESET_CODES_SENT, type PasswordReset } from './lib/password-reset.js';
 
+const INDEX_MADE_OTHERWISE = [85, 86];
+const INDEX_ALREADY_GONE = 27;
+
 export const FIRST_ADMIN_INVITE = 'first-admin';
 
 export interface AccountsStore extends AreaStore {
@@ -20,6 +23,7 @@ export interface AccountsStore extends AreaStore {
   removeAccountRecords(ownerId: string, related: AccountRelated): Promise<Record<string, number>>;
   accountLeftovers(ownerId: string): Promise<Record<string, number>>;
   saveUser(user: UserMetadata): Promise<void>;
+  saveUserTakingEmail(user: UserMetadata): Promise<void>;
   saveUserList(users: UserMetadata[]): Promise<void>;
   getUserByEmail(email: string): Promise<UserMetadata | undefined>;
   getUserBySignInLink(issuer: string, subject: string): Promise<UserMetadata | undefined>;
@@ -124,8 +128,21 @@ export class MongoAccountsStore implements AccountsStore {
     return this.db().collection<KeyedDoc>('projectMembers');
   }
 
+  private async indexEmails(): Promise<void> {
+    const eachKnownEmailOnce = () => this.users.createIndex({ email: 1 }, { unique: true, partialFilterExpression: { email: { $gt: '' } } });
+    try {
+      await eachKnownEmailOnce();
+    } catch (err) {
+      if (!(err instanceof MongoServerError) || !INDEX_MADE_OTHERWISE.includes(Number(err.code))) throw err;
+      await this.users.dropIndex('email_1').catch((dropping: unknown) => {
+        if (!(dropping instanceof MongoServerError) || dropping.code !== INDEX_ALREADY_GONE) throw dropping;
+      });
+      await eachKnownEmailOnce();
+    }
+  }
+
   async ensureIndexes(): Promise<void> {
-    await this.users.createIndex({ email: 1 }, { unique: true });
+    await this.indexEmails();
     await this.users.createIndex({ 'signInLinks.issuer': 1, 'signInLinks.subject': 1 });
     await this.invites.createIndex({ codeHash: 1 });
     await this.pendingSignUps.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
@@ -420,6 +437,13 @@ export class MongoAccountsStore implements AccountsStore {
     await this.users.replaceOne({ _id: user.id }, filter, { upsert: true });
   }
 
+  async saveUserTakingEmail(user: UserMetadata): Promise<void> {
+    await this.users.updateMany({ email: user.email, _id: { $ne: user.id } }, [
+      { $set: { formerEmails: { $concatArrays: [['$email'], { $ifNull: ['$formerEmails', []] }] }, email: '' } },
+    ]);
+    await this.saveUser(user);
+  }
+
   async saveUserList(users: UserMetadata[]): Promise<void> {
     await this.users.deleteMany({});
     if (users.length > 0) {
@@ -428,7 +452,8 @@ export class MongoAccountsStore implements AccountsStore {
   }
 
   async getUserByEmail(email: string): Promise<UserMetadata | undefined> {
-    const doc = await this.users.findOne({ email: email.trim().toLowerCase() });
+    const wanted = email.trim().toLowerCase();
+    const doc = wanted ? await this.users.findOne({ email: wanted }) : null;
     return doc ? fromDoc<UserMetadata>(doc) : undefined;
   }
 

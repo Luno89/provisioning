@@ -79,7 +79,17 @@ export const PROJECT_ACTIONS = ['see', 'message', 'ask', 'propose', 'work', 'see
 
 export type ProjectAction = typeof PROJECT_ACTIONS[number];
 
-const HELD_BY_EVERY_MEMBER = 'see' satisfies ProjectAction;
+export const PROJECT_ASKS = {
+  readFiles: 'see',
+  changeFiles: 'change',
+  readBoard: 'see',
+  workBoard: 'work',
+  readBuilds: 'see-builds',
+  readLiveChanges: 'change',
+  adoptLiveChanges: 'propose',
+} as const satisfies Record<string, ProjectAction>;
+
+const HELD_BY_EVERY_MEMBER ='see' satisfies ProjectAction;
 
 const OWNERS_ALONE = ['change', 'invite'] as const satisfies readonly ProjectAction[];
 

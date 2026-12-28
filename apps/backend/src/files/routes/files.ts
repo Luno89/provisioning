@@ -1,5 +1,5 @@
 import { Router, type Request, type Response } from 'express';
-import { asyncRoute, at, principalFrom, type OpenRoute } from '../../platform/index.js';
+import { asyncRoute, at, principalFrom, PROJECT_ASKS, type OpenRoute } from '../../platform/index.js';
 import type { ProjectReach } from '../../projects/index.js';
 import { DROP_TYPE } from '../lib/drops.js';
 import { chatOfFile, cleanPath } from '../lib/file-places.js';
@@ -28,19 +28,21 @@ const lengthOf = (req: Request): number | undefined => {
   return length ? Number(length) : undefined;
 };
 
+type FileWrite = 'message' | typeof PROJECT_ASKS.changeFiles;
+
 export function filesRouter(deps: FilesRouterDeps): Router {
   const router = Router();
 
-  const writing = async (req: Request, path: string): Promise<'message' | 'change'> => {
+  const writing = async (req: Request, path: string): Promise<FileWrite> => {
     const chat = chatOfFile(path);
-    if (req.params.scope !== 'projects' || !chat || req.query.replace === '1') return 'change';
+    if (req.params.scope !== 'projects' || !chat || req.query.replace === '1') return PROJECT_ASKS.changeFiles;
     const reach = await deps.projectReach(String(req.params.id ?? ''), principalFrom(req), 'message');
-    if (!reach.ok) return 'change';
+    if (!reach.ok) return PROJECT_ASKS.changeFiles;
     const conversation = await deps.getOwnedConversation(reach.project.ownerId, chat);
-    return conversation?.projectId === reach.project.id ? 'message' : 'change';
+    return conversation?.projectId === reach.project.id ? 'message' : PROJECT_ASKS.changeFiles;
   };
 
-  const placeOf = async (req: Request, res: Response, write: 'message' | 'change' = 'change'): Promise<{ ownerId: string; scope: FileScope } | undefined> => {
+  const placeOf = async (req: Request, res: Response, write: FileWrite = PROJECT_ASKS.changeFiles): Promise<{ ownerId: string; scope: FileScope } | undefined> => {
     const scope = req.params.scope;
     const asker = userOf(req).id;
     if (scope === 'mine') return { ownerId: asker, scope: { kind: 'person' } };
@@ -50,7 +52,7 @@ export function filesRouter(deps: FilesRouterDeps): Router {
       return { ownerId: asker, scope: { kind: 'conversation', conversationId: conversation.id, ...(conversation.projectId ? { projectId: conversation.projectId } : {}) } };
     }
     if (scope !== 'projects') { res.status(404).json({ error: 'Not found' }); return undefined; }
-    const reach = await deps.projectReach(String(req.params.id ?? ''), principalFrom(req), req.method === 'GET' ? 'see' : write);
+    const reach = await deps.projectReach(String(req.params.id ?? ''), principalFrom(req), req.method === 'GET' ? PROJECT_ASKS.readFiles : write);
     if (!reach.ok) { res.status(reach.status).json({ error: reach.error }); return undefined; }
     return { ownerId: reach.project.ownerId, scope: { kind: 'project', project: reach.project } };
   };

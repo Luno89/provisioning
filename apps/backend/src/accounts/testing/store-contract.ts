@@ -144,6 +144,22 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>, fromBe
       expect((await store.getUsers()).map((user) => user.id)).toEqual(['alice']);
     });
 
+    it('gives an address to the account that has it now, and whoever had it keeps it as a former one and has none', async () => {
+      const store = await make();
+      await store.saveUser({ ...person('alice', 'same@example.com'), formerEmails: ['old@example.com'] });
+      await store.saveUser(person('carol'));
+      await store.saveUserTakingEmail(person('bob', 'same@example.com'));
+      expect(await store.getUserById('bob')).toEqual(person('bob', 'same@example.com'));
+      expect(await store.getUserById('alice')).toEqual({ ...person('alice', ''), formerEmails: ['same@example.com', 'old@example.com'] });
+      expect(await store.getUserById('carol')).toEqual(person('carol'));
+      await store.saveUserTakingEmail(person('alice', 'carol@example.com'));
+      expect(await store.getUserById('carol')).toEqual({ ...person('carol', ''), formerEmails: ['carol@example.com'] });
+      await store.saveUserTakingEmail(person('dora', 'same@example.com'));
+      expect((await store.getUsers()).filter((user) => user.email === '').map((user) => user.id).sort()).toEqual(['bob', 'carol']);
+      expect(await store.getUserByEmail('')).toBeUndefined();
+      await expect(store.saveUser(person('eve', 'same@example.com'))).rejects.toMatchObject({ code: 11000 });
+    });
+
     it('finds an account by the provider that signs it in, issuer and subject together', async () => {
       const store = await make();
       await store.saveUser({ ...person('alice'), signInLinks: [{ issuer: 'https://one.example', subject: 'a-1' }, { issuer: 'https://two.example', subject: 'a-2' }] });
