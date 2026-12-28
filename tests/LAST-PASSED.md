@@ -7,7 +7,7 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `app-sign-in-live` | 2026-12-03 05:14 | 2026-11-09 16:12 |
 | `browser-live` | 2026-12-20 14:49 | 2026-11-24 18:09 |
 | `checks-live` | 2026-12-20 15:26 | 2026-12-16 10:05 |
-| `collaborators-live` | 2026-12-28 02:45 | 2026-12-28 00:47 |
+| `collaborators-live` | 2026-12-28 04:37 | 2026-12-28 00:47 |
 | `files-live` | 2026-11-08 21:59 | 2026-12-03 12:37 |
 | `gpu-live` | 2026-12-03 05:18 | 2026-11-14 02:44 |
 | `hardening-live` | 2026-12-18 01:42 | 2026-12-03 13:04 |
@@ -25,6 +25,6 @@ Written by `tests/lib/run-live.ts`, which every `npm run test:*-live` and `test:
 | `restore-live` | 2026-12-18 03:19 | 2026-12-17 06:39 |
 | `root-metrics-live` | 2026-12-18 02:13 | 2026-12-05 15:59 |
 | `routing-live` | 2026-12-18 02:11 | 2026-12-05 21:15 |
-| `sharing-live` | 2026-12-28 02:41 | 2026-12-28 04:15 |
+| `sharing-live` | 2026-12-28 04:27 | 2026-12-28 04:15 |
 | `v1-live` | 2026-12-28 03:17 | 2026-12-28 00:32 |
 | `world-builder-live` | — | 2026-12-15 04:51 |
