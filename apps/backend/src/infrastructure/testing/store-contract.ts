@@ -151,38 +151,38 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
   describe('deployments', () => {
     it('patches only an app\'s status and health reason, and never makes an app it does not have', async () => {
       const store = await make();
-      await store.saveDeployment(deployment('a', { modules: ['x'], minioRootPassword: 'pw', healthReason: 'was down' }));
+      await store.saveDeployment(deployment('a', { deployNotes: ['x'], minioRootPassword: 'pw', healthReason: 'was down' }));
       await store.patchDeploymentHealth('a', { status: 'unhealthy', healthReason: 'its namespace is gone' });
       await store.patchDeploymentHealth('gone', { status: 'unhealthy', healthReason: 'its namespace is gone' });
-      expect(await store.getDeployments()).toEqual([deployment('a', { modules: ['x'], minioRootPassword: 'pw', status: 'unhealthy', healthReason: 'its namespace is gone' })]);
+      expect(await store.getDeployments()).toEqual([deployment('a', { deployNotes: ['x'], minioRootPassword: 'pw', status: 'unhealthy', healthReason: 'its namespace is gone' })]);
       await store.patchDeploymentHealth('a', { healthReason: undefined });
       expect((await store.getDeployments())[0]).not.toHaveProperty('healthReason');
     });
 
     it('keeps how a model server\'s start goes on its app alone, and forgets it once the start is over', async () => {
       const store = await make();
-      await store.saveDeployment(deployment('a', { modules: ['x'] }));
+      await store.saveDeployment(deployment('a', { deployNotes: ['x'] }));
       const startup = { phase: 'downloading' as const, download: { done: 5, total: 19, file: 'model.safetensors', bytesPerSecond: 2, stalled: false } };
       await store.patchDeploymentHealth('a', { startup });
       await store.patchDeploymentHealth('gone', { startup });
-      expect(await store.getDeployments()).toEqual([deployment('a', { modules: ['x'], startup })]);
+      expect(await store.getDeployments()).toEqual([deployment('a', { deployNotes: ['x'], startup })]);
       await store.patchDeploymentHealth('a', { startup: undefined });
       expect((await store.getDeployments())[0]).not.toHaveProperty('startup');
     });
 
     it('marks when an app was removed from its cluster, keeping the rest of it, and never makes an app it does not have', async () => {
       const store = await make();
-      await store.saveDeployment(deployment('a', { modules: ['x'] }));
+      await store.saveDeployment(deployment('a', { deployNotes: ['x'] }));
       await store.markGoneFromCluster('a', '2026-12-05T16:00:00.000Z');
       await store.markGoneFromCluster('gone', '2026-12-05T16:00:00.000Z');
-      expect(await store.getDeployments()).toEqual([deployment('a', { modules: ['x'], goneFromCluster: '2026-12-05T16:00:00.000Z' })]);
+      expect(await store.getDeployments()).toEqual([deployment('a', { deployNotes: ['x'], goneFromCluster: '2026-12-05T16:00:00.000Z' })]);
     });
 
     it('keeps a deployment as it was saved, replaces it whole when saved again, and forgets it when deleted', async () => {
       const store = await make();
-      await store.saveDeployment(deployment('a', { namespace: 'ns-a', modules: ['x'] }));
+      await store.saveDeployment(deployment('a', { namespace: 'ns-a', deployNotes: ['x'] }));
       await store.saveDeployment(deployment('b'));
-      expect(await store.getDeployments()).toEqual([deployment('a', { namespace: 'ns-a', modules: ['x'] }), deployment('b')]);
+      expect(await store.getDeployments()).toEqual([deployment('a', { namespace: 'ns-a', deployNotes: ['x'] }), deployment('b')]);
       await store.saveDeployment(deployment('a', { status: 'failed' }));
       expect((await store.getDeployments()).find((stored) => stored.id === 'a')).toEqual(deployment('a', { status: 'failed' }));
       await store.deleteDeployment('a');
@@ -192,12 +192,12 @@ export function infrastructureStoreContract(make: () => Promise<InfrastructureSt
 
     it('hands back a copy, so changing what it read changes nothing stored', async () => {
       const store = await make();
-      await store.saveDeployment(deployment('a', { modules: ['x'], minioRootPassword: 'pw' }));
+      await store.saveDeployment(deployment('a', { deployNotes: ['x'], minioRootPassword: 'pw' }));
       const [read] = await store.getDeployments();
       read!.name = 'changed';
-      read!.modules!.push('y');
+      read!.deployNotes!.push('y');
       read!.minioRootPassword = 'other';
-      expect((await store.getDeployments())[0]).toEqual(deployment('a', { modules: ['x'], minioRootPassword: 'pw' }));
+      expect((await store.getDeployments())[0]).toEqual(deployment('a', { deployNotes: ['x'], minioRootPassword: 'pw' }));
     });
 
     it('lets two owners each have an app of one name, and refuses one owner a second', async () => {

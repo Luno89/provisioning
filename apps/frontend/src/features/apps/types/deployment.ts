@@ -91,7 +91,6 @@ export interface Deployment {
   gpuResource?: string
   listing?: AppListing
   strategy?: string
-  modules?: string[]
 
   isExposed?: boolean
   exposureUrl?: string

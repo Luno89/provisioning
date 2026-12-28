@@ -204,7 +204,6 @@ export interface DeploymentMetadata extends AppSettings {
   signInAppliedAt?: string;
   accountsUndone?: string;
   lastLogPath?: string;
-  modules?: string[];
   storage?: Record<string, string>;
   vpnEnabled?: boolean;
   vpnProtocol?: 'wireguard' | 'openvpn';

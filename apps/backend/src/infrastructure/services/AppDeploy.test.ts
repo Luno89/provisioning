@@ -118,14 +118,16 @@ describe('a new app under a name the person already gave another', () => {
 describe('starting a deploy', () => {
   it('records the app as deploying with its workflow and log, and starts the workflow on the cluster queue as its owner', async () => {
     const { deps: d, db, workflow, started } = await deps();
-    const { workflowId, deployment } = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress', modules: ['seo'] }, 'ann');
+    const { workflowId, deployment } = await startAppDeploy(d, { name: 'shop', clusterId: 'c1', appType: 'wordpress', storage: { data: '10Gi' } }, 'ann');
     const [record] = await db.infrastructure.getDeployments();
-    expect(record).toMatchObject({ id: deployment.id, status: 'deploying', temporalWorkflowId: workflowId, generation: 1, followedFor: { workflowId, action: 'app-deploy' }, ownerId: 'ann', appType: 'wordpress', modules: ['seo'], publicAccess: 'private' });
+    expect(record).toMatchObject({ id: deployment.id, status: 'deploying', temporalWorkflowId: workflowId, generation: 1, followedFor: { workflowId, action: 'app-deploy' }, ownerId: 'ann', appType: 'wordpress', storage: { data: '10Gi' }, publicAccess: 'private' });
     expect(record).not.toHaveProperty('asked');
+    expect(record).not.toHaveProperty('modules');
     expect(record?.lastLogPath).toMatch(/^\/tmp\/logs\/\d+-[a-z0-9]+-C3\.log$/);
     expect(workflowId).toBe(`app-${deployment.id}-1`);
     expect(workflow.start).toHaveBeenCalledTimes(1);
-    expect(started()[0]).toMatchObject({ taskQueue: 'cluster-ops-queue', args: { name: 'shop', clusterName: 'shared', appType: 'wordpress', modules: ['seo'], deploymentId: deployment.deploymentId } });
+    expect(started()[0]).toMatchObject({ taskQueue: 'cluster-ops-queue', args: { name: 'shop', clusterName: 'shared', appType: 'wordpress', storage: { data: '10Gi' }, deploymentId: deployment.deploymentId } });
+    expect(started()[0]?.args).not.toHaveProperty('modules');
   });
 
   it('hands the workflow the reach worked out for the app\'s cluster, and nothing else about reaching it', async () => {

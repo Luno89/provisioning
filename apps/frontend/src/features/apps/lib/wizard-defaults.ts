@@ -7,7 +7,6 @@ export const EMPTY_WIZARD_DATA = {
   odooTag: '',
   pgRepo: '',
   pgTag: '',
-  modules: [] as string[],
   vpnEnabled: false,
   vpnProtocol: 'wireguard' as 'wireguard' | 'openvpn',
   vpnConfig: '',
