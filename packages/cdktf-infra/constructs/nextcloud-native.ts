@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { Construct, Namespace, appDeployment, mariadb, type DeploymentSpecTemplateSpec, Service, Secret, PersistentVolumeClaim, type VpnConfig, defaultServiceType, exposeApp } from "../lib/native-app.js";
+import { probedHost } from "../lib/app-probe.js";
 import { NEXTCLOUD_DATABASE, NEXTCLOUD_DATABASE_IMAGE, NEXTCLOUD_IMAGE, NEXTCLOUD_PORT, NEXTCLOUD_ROOT, nextcloudEnv } from "../lib/nextcloud-images.js";
 import { SignIn, type SignInBundle } from "../lib/sign-in.js";
 import { NATIVE_VOLUMES } from "../lib/volume-sizes.js";
@@ -63,7 +64,7 @@ export class NextcloudNativeApp extends Construct {
     mariadb(this, { name: NEXTCLOUD_DATABASE, id, namespace: ns.metadata.name, image: NEXTCLOUD_DATABASE_IMAGE, claim: NATIVE_VOLUMES.nextcloud.db.claim, storage: dbSize, secretName: dbSecret.metadata.name });
 
     const fromSecret = (key: string) => ({ secretKeyRef: { name: dbSecret.metadata.name, key } });
-    const trusted = [NEXTCLOUD_TRUSTED_HOST, "localhost"];
+    const trusted = [NEXTCLOUD_TRUSTED_HOST, "localhost", probedHost("nextcloud", namespaceName)];
     const podSpec: DeploymentSpecTemplateSpec = {
       container: [
         {
