@@ -17,7 +17,7 @@ import { dirname, resolve } from 'path';
 import { fileURLToPath, pathToFileURL } from 'url';
 
 import { createPlanAdoption } from './engine-host/plan-adoption.js';
-import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, planAppDeploy, sharedClusterProxy, InfrastructureService, terraformPlacesFor, ClusterService, clusterAccessFrom, ownClusterAnswers, reportHuggingFaceTo, visibleAppSpecs, resolveBindings, serveHealth } from './infrastructure/index.js';
+import { InfisicalService, HeadscaleService, AppJobs, deployProjectBuild, planAppDeploy, sharedClusterProxy, ClusterService, clusterAccessFrom, ownClusterAnswers, reportHuggingFaceTo, visibleAppSpecs, resolveBindings, serveHealth } from './infrastructure/index.js';
 import { createModelService, createToolCallParsers } from './models/wiring/model-wiring.js';
 import { createAccountRemovalActivities, removalMeshFor, temporalAccountProjects } from './activities/RemoveAccountActivities.js';
 import { createProjectRemovalActivities, type AppTeardown } from './activities/RemoveProjectActivities.js';
@@ -98,7 +98,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   resolveOwnersWith(async (owner) => (await db.accounts.getUserById(owner))?.space?.person ?? owner);
   refuseWorkWith(deletingMarksIn(db));
 
-  const models = createModelService({ db, dataKey: keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'the engine worker runs no Terraform; the cluster worker does' }, settings.dataDir)), endpointRules: { scriptedBase: scriptedModelBase(tenant.checksApi), lab: settings.lab }, dependencies });
+  const models = createModelService({ db, dataKey: keys.data, role: settings.role, clusters: settings.clusters, endpointRules: { scriptedBase: scriptedModelBase(tenant.checksApi), lab: settings.lab }, dependencies });
   const clusterAccess = clusterAccessFrom(settings.clusters, { role: settings.role.role, clusters: db.infrastructure, dataKey: keys.data });
   clusterAccess.reportTo(dependencies);
   const toolCalling = createToolCallParsers({

@@ -4,7 +4,7 @@ import { imageParserProbeOnCluster } from '../services/ImageParserProbe.js';
 import { ToolCallParsers } from '../services/ToolCallParsers.js';
 import { type SecretKey, type Database, type DependencyReporter, type ClusterSettings, type RoleConfig } from '../../platform/index.js';
 import {
-  BuilderService, ClusterService, AppService, sharedClusterProxy, clusterAccessFrom, savedHuggingFaceTokenOf, type ClusterAccess, type InfrastructureService,
+  ClusterService, AppService, sharedClusterProxy, clusterAccessFrom, savedHuggingFaceTokenOf, type ClusterAccess,
 } from '../../infrastructure/index.js';
 import { ModelService } from '../services/ModelService.js';
 import type { EndpointRules } from '../lib/endpoint-url-safety.js';
@@ -14,18 +14,16 @@ export interface ModelServicePlace {
   dataKey: SecretKey;
   role: RoleConfig;
   clusters: ClusterSettings;
-  infra: InfrastructureService;
   dependencies: DependencyReporter;
   endpointRules: EndpointRules;
 }
 
 export function createModelService(place: ModelServicePlace): ModelService {
-  const { db, dataKey, role, infra } = place;
-  const builder = new BuilderService(db, infra);
+  const { db, dataKey, role } = place;
   const access = clusterAccessFrom(place.clusters, { role: role.role, clusters: db.infrastructure, dataKey });
   access.reportTo(place.dependencies);
   const clusters = new ClusterService(db, access, { instanceOwnerId: role.instance?.ownerId });
-  const apps = new AppService(db, infra, clusters, builder);
+  const apps = new AppService(db, clusters);
   const proxy = sharedClusterProxy(access);
   return new ModelService(db, apps, clusters, proxy, servedWindowsOverHttp(), dataKey, place.endpointRules);
 }

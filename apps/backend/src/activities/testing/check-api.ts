@@ -1,7 +1,6 @@
 import http from 'node:http';
 import axios, { type AxiosInstance } from 'axios';
 import express, { Router } from 'express';
-import type { Server as SocketServer } from 'socket.io';
 import { mock, type MockProxy } from 'vitest-mock-extended';
 import { createAgentRegistry, createRunStarter, type Task, type WorkflowStarter } from '../../engine-host/index.js';
 import { ApprovalService } from '../../engine/services/ApprovalService.js';
@@ -264,7 +263,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
   projects.use(projectsRouter({ db, projectReach, projectRepoService: ports.repos, temporalBridge: ports.bridge, giteaService: ports.gitea, clusterService: ports.clusters, channels, removal: ports.removal, changed: () => undefined }));
   app.use('/api/projects', projects);
   app.use('/api/release-settings', releaseSettingsRouter({ settings: ports.releaseSettings }));
-  app.use('/api/deployments', deploymentsRouter({ appService: ports.appService, clusterService: ports.clusters, appExposureService: ports.exposure, temporalBridge: ports.bridge, toolCalling: ports.toolCalling, db, io: mock<SocketServer>() }));
+  app.use('/api/deployments', deploymentsRouter({ appService: ports.appService, clusterService: ports.clusters, appExposureService: ports.exposure, temporalBridge: ports.bridge, toolCalling: ports.toolCalling, db }));
   app.use('/api/monitoring', monitoringRouter({ monitoring: ports.monitoring }));
   app.use(errorResponder);
 

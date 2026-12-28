@@ -1,34 +1,19 @@
 import { allowed, asPerson, BaseService, type Database, type DeploymentMetadata, listAt } from '../../platform/index.js';
-import { InfrastructureService } from './InfrastructureService.js';
 import { ClusterService } from './ClusterService.js';
-import { BuilderService } from './BuilderService.js';
-import { StorageAdapter } from './StorageAdapter.js';
-import { tellDeploymentChanged } from './deployment-told.js';
-import { withSettingDefaults } from './app-job-args.js';
-import { buildAppEnv, envSettingsOf } from '../lib/app-env.js';
-import { AppTakesNoModules, moduleFoldersOf } from '../lib/app-modules.js';
-import { appServiceType, placedOnPool } from '../lib/cluster-places.js';
-import { AppStackUnknown, appStackName, appStackOf } from '../lib/deployment-id.js';
-import { standInGone } from '../lib/exposed-ingress.js';
 import { listingOf, namespaceOf, namespacesByName, type AppListing, type ClusterRead } from '../lib/app-namespace.js';
-import { claimsByNamespace, sizesToApply, volumesMade, type HeldClaim, type HeldClaims } from '../lib/app-volumes.js';
+import { claimsByNamespace, type HeldClaim, type HeldClaims } from '../lib/app-volumes.js';
 
 import { appWaitsFor, machinesOffline, type MachineWait } from '../lib/machine-waits.js';
 
 export type ListedApp = DeploymentMetadata & { listing: AppListing; held?: HeldClaims | undefined; waitsFor?: MachineWait | undefined };
 import { appSignIns, PALWORLD_SECRET, secretValues, type AppSignIn } from '../lib/app-sign-in.js';
-import { Server as SocketServer } from 'socket.io';
 
 export class AppService extends BaseService {
-  private infra: InfrastructureService;
   private clusters: ClusterService;
-  private builder: BuilderService;
 
-  constructor(db: Database, infra: InfrastructureService, clusters: ClusterService, builder: BuilderService) {
+  constructor(db: Database, clusters: ClusterService) {
     super(db);
-    this.infra = infra;
     this.clusters = clusters;
-    this.builder = builder;
   }
 
   async getById(id: string, userId: string) {
@@ -61,64 +46,6 @@ export class AppService extends BaseService {
     const namespace = namespaceOf(dep);
     const listed = await this.clusters.access.kubectl(dep.clusterId, ['get', 'pvc', '-n', namespace, '-o', 'json']);
     return claimsByNamespace(listed).get(namespace) ?? new Map<string, HeldClaim>();
-  }
-
-  async updateModules(id: string, modules: string[], userId: string, io: SocketServer) {
-    const dep = await this.getById(id, userId);
-    if (!dep) throw new Error('Deployment not found');
-    const cluster = await this.clusters.getById(dep.clusterId, asPerson(userId));
-    if (!cluster) throw new Error('Cluster not found');
-
-    if (dep.appType && !moduleFoldersOf(dep.appType)) throw new AppTakesNoModules(`${dep.name} runs ${dep.appType}, which takes no modules. Nothing was changed.`);
-    const stack = appStackOf(dep, cluster);
-    const { appType, webRepo, webTag, dbRepo, dbTag } = dep;
-    if (!appType || !webRepo || !webTag || !dbRepo || !dbTag) throw new AppStackUnknown(`${dep.name} records no image to build its modules on, so they cannot be added`);
-
-    const updatedMetadata = { ...withSettingDefaults(dep), modules, status: 'deploying' as const };
-    await this.db.infrastructure.saveDeployment(updatedMetadata);
-    tellDeploymentChanged(io, dep.ownerId);
-
-    const sanitizedName = namespaceOf(dep);
-    const logFile = this.infra.getLogPath(`${dep.id}-update-modules`);
-
-    (async () => {
-        try {
-          const baseImage = `${webRepo}:${webTag}`;
-          const customTag = await this.builder.buildCustomImage(baseImage, modules, appType, { io, resourceId: id, logFile });
-          
-          const physicalName = cluster.name;
-          const kubeconfigPath = await this.clusters.access.kubeconfigOf(cluster.id);
-          const storageEnv = StorageAdapter.getStorageEnv(appType, dep.strategy, sizesToApply(volumesMade(dep, undefined), await this.disksOf(dep), dep.storage ?? {}));
-          const [webImage, webImageTag] = customTag.split(':');
-          const env = buildAppEnv({
-            ...envSettingsOf(updatedMetadata),
-            gpuResource: dep.gpuResource,
-            physicalName,
-            strategy: dep.strategy,
-            namespace: sanitizedName,
-            deploymentId: stack.deploymentId,
-            kubeconfigPath,
-            serviceType: appServiceType(placedOnPool(Boolean(this.clusters.access.here.poolName), await this.clusters.access.reach(cluster.id))),
-            appType,
-            webRepo: webImage,
-            webTag: webImageTag,
-            dbRepo,
-            dbTag,
-            storageEnv,
-          });
-  
-          await this.clusters.access.kubectl(cluster.id, standInGone(sanitizedName));
-          await this.infra.deploy(appStackName(physicalName, stack.deploymentId), { logFile, io, resourceId: id, env });
-          await this.db.infrastructure.saveDeployment({ ...updatedMetadata, status: 'running' });
-          tellDeploymentChanged(io, dep.ownerId);
-        } catch (err) {
-          this.logger.error(`Module update failed: ${(err as Error).message}`);
-          await this.db.infrastructure.saveDeployment({ ...updatedMetadata, status: 'failed' });
-          tellDeploymentChanged(io, dep.ownerId);
-        }
-      })().catch((err: unknown) => this.logger.error(`Unhandled error during module update: ${(err as Error).message}`));
-
-      return updatedMetadata;
   }
 
   private async onItsCluster(id: string, userId: string): Promise<{ dep: DeploymentMetadata; namespace: string }> {

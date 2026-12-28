@@ -13,7 +13,7 @@ const backend = await startBackend(async (site) => {
   const { parsers } = await toolCallParsersOn(site, { 'Qwen/Qwen3.6-27B': { fixture: 'Qwen/Qwen3.6-27B' } })
   site.api.use('/tool-call-parsers', toolCallParsersRouter({ parsers }))
   const unreached = {} as never
-  site.api.use('/deployments', deploymentsRouter({ db: site.db, appService: unreached, clusterService: unreached, appExposureService: unreached, temporalBridge: unreached, toolCalling: parsers, io: unreached }))
+  site.api.use('/deployments', deploymentsRouter({ db: site.db, appService: unreached, clusterService: unreached, appExposureService: unreached, temporalBridge: unreached, toolCalling: parsers }))
 })
 await backend.signIn()
 

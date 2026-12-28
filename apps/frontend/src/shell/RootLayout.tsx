@@ -61,7 +61,7 @@ export function RootLayout() {
   const appDeploy = useShellStore((s) => s.appDeploy);
   const closeAppDeploy = useShellStore((s) => s.closeAppDeploy);
   
-  const [logTab, setLogTab] = useState<'general' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'modules' | 'storage'>('general');
+  const [logTab, setLogTab] = useState<'general' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'storage'>('general');
   const [removeModelFor, setRemoveModelFor] = useState<string | null>(null);
   const removeModel = Boolean(confirmDestroy && removeModelFor === confirmDestroy.id);
 

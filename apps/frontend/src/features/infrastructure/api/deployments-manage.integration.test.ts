@@ -1,5 +1,5 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type AppSignIn, destroyResource, exposeDeployment, getAppSignIn, patchDeploymentConfig, setDeploymentModules, setExposurePath, unexposeDeployment } from './deployments'
+import { type AppSignIn, destroyResource, exposeDeployment, getAppSignIn, patchDeploymentConfig, setExposurePath, unexposeDeployment } from './deployments'
 import { startBackend } from '../../../test/backend/site'
 import { configInputsOf } from '../lib/app-config-inputs'
 import { pickToolCallParser } from '../../models/api'
@@ -29,7 +29,6 @@ const backend = await startBackend(async (site) => {
     temporalBridge: infra.bridge,
     toolCalling: parsers,
     db: site.db,
-    io: infra.io,
   }))
 })
 
@@ -82,10 +81,6 @@ describe('an app\'s page, as it asks the backend', () => {
 
   it('refuses to expose a game server, which has no web page', async () => {
     await expect(exposeDeployment('pals', 'public')).rejects.toMatchObject({ response: { status: 400 } })
-  })
-
-  it('refuses to change modules that are not a list of names', async () => {
-    await expect(setDeploymentModules('qwen', [1 as unknown as string])).rejects.toMatchObject({ response: { status: 400, data: { error: 'modules must be a list of module names' } } })
   })
 
   it('starts destroying an app that runs and answers 202, recording removeModel when requested', async () => {

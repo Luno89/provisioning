@@ -4,7 +4,6 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { AxiosError } from 'axios'
-import { Server } from 'socket.io'
 import { api } from '../../../api/client'
 import { DEBOUNCE_MS } from '../../../shared/lib/use-debounce'
 import AppDeployWizard from '../components/AppDeployWizard'
@@ -25,9 +24,7 @@ import { deploymentsRouter } from '../../../../../backend/src/infrastructure/rou
 import { appSchemasRouter } from '../../../../../backend/src/infrastructure/routes/app-schemas'
 import { AppService } from '../../../../../backend/src/infrastructure/services/AppService'
 import { ClusterService } from '../../../../../backend/src/infrastructure/services/ClusterService'
-import { BuilderService } from '../../../../../backend/src/infrastructure/services/BuilderService'
 import { TemporalBridge } from '../../../../../backend/src/infrastructure/services/TemporalBridge'
-import type { InfrastructureService } from '../../../../../backend/src/infrastructure/services/InfrastructureService'
 import type { AppExposureService } from '../../../../../backend/src/infrastructure/services/AppExposureService'
 import type { StoredAppSpec } from '../../../../../backend/src/infrastructure/lib/app-spec'
 import type { AppSettingsSchema as BackendSchema } from '../../../../../backend/src/infrastructure/lib/app-settings-schema'
@@ -53,9 +50,8 @@ const backend = await startBackend(async (site) => {
     'Qwen/Qwen2.5-0.5B-Instruct': { fixture: 'Qwen/Qwen2.5-0.5B-Instruct', as: 'tokenizer_config.json' },
     'someone/their-own-model': { template: '{% for message in messages %}{{ message.content }}{% endfor %}' },
   })
-  const host = outsideThisTier<InfrastructureService>('the host\'s kubectl and helm')
   const clusters = new ClusterService(db, testClusterAccess(db, { dataKey: DATA_KEY }))
-  const apps = new AppService(db, host, clusters, new BuilderService(db, host))
+  const apps = new AppService(db, clusters)
   const bridge = new TemporalBridge(db, testDataDir(), undefined, DATA_KEY, clusters, { connect: async () => temporal.client, toolCalling: parsers })
   await bridge.start()
   api.use('/deployments', deploymentsRouter({
@@ -65,7 +61,6 @@ const backend = await startBackend(async (site) => {
     temporalBridge: bridge,
     toolCalling: parsers,
     db,
-    io: new Server(),
   }))
   api.use('/app-schemas', appSchemasRouter())
 })

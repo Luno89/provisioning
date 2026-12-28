@@ -1,14 +1,14 @@
 import { TypedTag } from '../AppDeployWizard/TypedTag';
 import { useState, useRef, useEffect } from 'react';
-import { Activity, AlertTriangle, Box, Check, Cpu, Database, ExternalLink, FileText, Gauge, HardDrive, Layers, Loader2, Puzzle, RefreshCw, Server, Settings, Shield, Terminal, Trash2, X, Zap } from 'lucide-react';
+import { Activity, AlertTriangle, Box, Check, Cpu, Database, ExternalLink, FileText, Gauge, HardDrive, Layers, Loader2, RefreshCw, Server, Settings, Shield, Terminal, Trash2, X, Zap } from 'lucide-react';
 import { AppSignInReveal } from './AppSignInReveal';
 import { AppAccessPanel } from './AppAccessPanel';
 import { signsIn } from '../../lib/app-sign-in';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
   useDeploymentPods, useHelmStatus, useDiagnostics,
-  useAvailableModules, useResourcePlan, useInitialLogs, deploymentKeys, useAppCatalogue,
-  exposeDeployment, unexposeDeployment, setDeploymentModules, patchDeploymentConfig, setExposurePath, type ExposureMode,
+  useResourcePlan, useInitialLogs, deploymentKeys, useAppCatalogue,
+  exposeDeployment, unexposeDeployment, patchDeploymentConfig, setExposurePath, type ExposureMode,
 } from '../../api/deployments';
 import { useTabbyImageTags } from '../../../models';
 import { useLogSocket } from '../../../platform';
@@ -37,7 +37,7 @@ import { ModelStartupPanel } from '../ModelStartupPanel';
 
 const gpuVendorOf = (picked: string): GpuVendor => (picked === 'amd' ? 'amd' : 'nvidia');
 
-export type LogTab = 'general' | 'health' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'modules' | 'storage';
+export type LogTab = 'general' | 'health' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'storage';
 
 export interface AppDashboardProps {
   target: { type: 'cluster' | 'app'; id: string };
@@ -78,12 +78,6 @@ export default function AppDashboard({
   const helmStatus = helmRead.data;
   const diagnosticsRead = useDiagnostics(showLogModal.id, isApp && logTab === 'diagnostics');
   const diagnostics = diagnosticsRead.data;
-  const modulesRead = useAvailableModules(
-    currentDeployment?.appType, logTab === 'modules' && !!currentDeployment,
-  );
-  const availableModules = modulesRead.data ?? [];
-  const loadingModules = modulesRead.isLoading;
-  const modulesUnread = unreadOf({ modules: modulesRead });
   const resourcePlanRead = useResourcePlan(currentDeployment);
   const resourcePlan = resourcePlanRead.data;
   const resourcePlanUnread = unreadOf({ 'memory plan': resourcePlanRead });
@@ -181,14 +175,6 @@ export default function AppDashboard({
   const vllmToolCalling = vllmToolCallingState.calling;
   const [gameSettings, setGameSettings] = useState<Record<string, string>>({});
 
-  const updateAppModules = useMutation({
-    mutationFn: ({ id, modules }: { id: string; modules: string[] }) => setDeploymentModules(id, modules),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['deployments'] });
-      setLogTab('provision');
-    }
-  });
-
   const updateAppConfig = useMutation({
     mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => patchDeploymentConfig(id, patch),
     onSuccess: () => {
@@ -227,7 +213,6 @@ export default function AppDashboard({
                   <button onClick={() => setLogTab('app')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'app' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Cpu size={14} /> Container Logs</button>
                   <button onClick={() => setLogTab('helm')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'helm' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Layers size={14} /> Helm Status</button>
                   <button onClick={() => setLogTab('diagnostics')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'diagnostics' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><AlertTriangle size={14} /> Diagnostics</button>
-                  <button onClick={() => setLogTab('modules')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'modules' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Puzzle size={14} /> Modules</button>
                   <button onClick={() => setLogTab('storage')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'storage' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Settings size={14} /> Config</button>
                 </>
               ) : (
@@ -278,41 +263,6 @@ export default function AppDashboard({
                      </button>
                    )) : <div className="text-[10px] text-slate-600 italic text-center py-4">No pods detected.</div>}
                 </div>
-             </div>
-           )}
-           {logTab === 'modules' && currentDeployment && (
-             <div className="flex-1 flex flex-col min-h-0">
-                <div className="flex justify-between items-center mb-6">
-                    <div><h4 className="text-xl font-bold">Module Marketplace</h4><p className="text-slate-400 text-xs">Manage custom addons for this instance.</p></div>
-                    <button disabled={updateAppModules.isPending || availableModules.length === 0} onClick={() => updateAppModules.mutate({ id: currentDeployment.id, modules: currentDeployment.modules ?? [] })} className="bg-blue-600 hover:bg-blue-500 text-white px-6 py-2 rounded-xl text-sm font-bold flex items-center gap-2 transition-all">{updateAppModules.isPending ? <Loader2 size={16} className="animate-spin" /> : <><Check size={16} /> Apply Changes</>}</button>
-                </div>
-                {modulesUnread && <ReadFailed unread={modulesUnread} />}
-                {loadingModules ? (
-                  <div className="flex-1 flex items-center justify-center"><Loader2 className="animate-spin text-slate-600" size={32} /></div>
-                ) : nothingRead(modulesUnread) ? null : availableModules.length === 0 ? (
-                  <p className="text-sm text-slate-400">Koala has no modules for this app.</p>
-                ) : (
-                  <div className="grid grid-cols-2 gap-4 overflow-y-auto pr-2 custom-scrollbar">
-                     {availableModules.map((mod) => {
-                       const isEnabled = currentDeployment.modules?.includes(mod.id);
-                       return (
-                         <button key={mod.id} onClick={() => {
-                           const current = currentDeployment.modules || [];
-                           const next = isEnabled ? current.filter((id: string) => id !== mod.id) : [...current, mod.id];
-                           queryClient.setQueryData(['deployments'], (prev: Deployment[] | undefined) => (prev ?? []).map((d) => d.id === currentDeployment.id ? { ...d, modules: next } : d));
-                         }} className={`p-6 rounded-2xl border-2 text-left transition-all ${isEnabled ? 'border-green-500 bg-green-500/5' : 'border-slate-700 bg-slate-900/50 hover:border-slate-500'}`}>
-                           <div className="flex justify-between items-start mb-4">
-                              <div className={`p-3 rounded-xl ${isEnabled ? 'bg-green-500/20 text-green-500' : 'bg-slate-800 text-slate-400'}`}><Puzzle size={24} /></div>
-                              <div className={`text-[10px] font-black uppercase px-2 py-1 rounded-md ${isEnabled ? 'bg-green-500 text-white' : 'bg-slate-800 text-slate-500'}`}>{isEnabled ? 'Enabled' : 'Disabled'}</div>
-                           </div>
-                           <div className="font-bold text-lg mb-1">{mod.name}</div>
-                           <div className="text-xs text-slate-400 line-clamp-2 leading-relaxed">{mod.summary || mod.description}</div>
-                           <div className="mt-4 pt-4 border-t border-slate-800/50 flex justify-between items-center text-[10px] font-bold text-slate-500"><span>By {mod.author}</span><span>v{mod.version}</span></div>
-                         </button>
-                       );
-                     })}
-                  </div>
-                )}
              </div>
            )}
            {logTab === 'storage' && currentDeployment && (
@@ -1079,7 +1029,7 @@ export default function AppDashboard({
                )}
              </div>
            )}
-{logTab !== 'modules' && logTab !== 'general' && logTab !== 'storage' && logTab !== 'health' && (
+{logTab !== 'general' && logTab !== 'storage' && logTab !== 'health' && (
               <div className={`flex-1 bg-slate-950 rounded-xl p-6 font-mono text-[11px] overflow-y-auto border border-slate-700/50 shadow-inner custom-scrollbar text-blue-100/90 leading-relaxed relative ${logTab === 'diagnostics' ? 'overflow-x-auto whitespace-pre' : 'whitespace-pre-wrap'}`}>
                  {logTab === 'app' && selectedPod && (
                    <div className="sticky top-0 float-right ml-4 mb-2 text-[9px] text-slate-600 bg-slate-950/90 px-2 py-1 rounded-lg border border-slate-800" title="Last time a new log line arrived over the socket">

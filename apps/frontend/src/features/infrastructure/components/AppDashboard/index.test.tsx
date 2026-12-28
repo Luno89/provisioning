@@ -15,7 +15,6 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
   useDeploymentPods: vi.fn(() => ({ pods: [], namespace: 'odoo', checkedAt: Date.now() })),
   useHelmStatus: vi.fn(() => ({ data: undefined })),
   useDiagnostics: vi.fn(() => ({ data: undefined })),
-  useAvailableModules: vi.fn(() => ({ data: [], isLoading: false })),
   useResourcePlan: vi.fn(() => ({ data: undefined })),
   useInitialLogs: vi.fn(() => ({ data: undefined })),
   getAppSignIn: vi.fn(async () => [{ describe: 'The Hermes dashboard', login: 'admin', password: 'made-for-this-app' }]),
@@ -97,7 +96,7 @@ describe('the app\'s People', () => {
 
 describe('what the dashboard could not read', () => {
   const failed = (message: string) => ({ data: undefined, isLoading: false, isError: true, error: new Error(message), refetch: vi.fn(async () => undefined) });
-  const hooks = [useHelmStatus, useDiagnostics, useInitialLogs, vi.mocked(deploymentsApi.useAvailableModules), vi.mocked(deploymentsApi.useDeploymentPods), vi.mocked(deploymentsApi.useAppCatalogue), vi.mocked(modelsApi.useTabbyImageTags)] as const;
+  const hooks = [useHelmStatus, useDiagnostics, useInitialLogs, vi.mocked(deploymentsApi.useDeploymentPods), vi.mocked(deploymentsApi.useAppCatalogue), vi.mocked(modelsApi.useTabbyImageTags)] as const;
   const made = hooks.map((hook) => hook.getMockImplementation());
   afterEach(() => { hooks.forEach((hook, index) => hook.mockImplementation(made[index] as never)); });
 
@@ -105,7 +104,6 @@ describe('what the dashboard could not read', () => {
     ['release', 'helm', () => useHelmStatus, /Fetching Helm/],
     ['diagnostics', 'diagnostics', () => useDiagnostics, /Scanning cluster for errors/],
     ['provisioning logs', 'provision', () => useInitialLogs, /Loading flow/],
-    ['modules', 'modules', () => vi.mocked(deploymentsApi.useAvailableModules), /^$/],
   ] as const)('says it could not read its %s with Try again, rather than that it is still reading them', async (what, tab, hook, claim) => {
     const read = failed('Request failed with status code 502');
     hook().mockReturnValue(read as never);
@@ -440,21 +438,11 @@ describe('the GPUs a model server\'s settings offer', () => {
   });
 });
 
-describe('the modules of an app that takes none', () => {
-  it('are said to be none, with nothing to apply', () => {
-    setup(deployment({ name: 'photos', appType: 'immich' }), 'modules');
-    expect(screen.getByText('Koala has no modules for this app.')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Apply Changes/ })).toBeDisabled();
-  });
-});
-
-describe('the modules of an app that takes some', () => {
-  it('are applied as they are chosen', async () => {
-    vi.mocked(deploymentsApi.useAvailableModules).mockReturnValue({ data: [{ id: 'sale', name: 'Sales', summary: '', author: '', version: '1' }], isLoading: false } as never);
-    const applied = vi.spyOn(deploymentsApi, 'setDeploymentModules').mockResolvedValue({} as never);
-    const { user } = setup(deployment({ modules: ['sale'] }), 'modules');
-    await user.click(screen.getByRole('button', { name: /Apply Changes/ }));
-    await waitFor(() => expect(applied).toHaveBeenCalledWith('d1', ['sale']));
+describe('the tabs of an app\'s dashboard', () => {
+  it('have none for modules, which Koala cannot add to a running app', () => {
+    setup();
+    expect(screen.getByRole('button', { name: /Diagnostics/ })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Modules/ })).toBeNull();
   });
 });
 

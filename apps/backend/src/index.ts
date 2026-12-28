@@ -54,7 +54,7 @@ import { modelsRouter, ModelService, servedWindowsOverHttp, toolCallParsersRoute
 import { createToolCallParsers } from './models/wiring/model-wiring.js';
 
 import {
-  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService, GitModuleService, BuilderService,
+  InfrastructureService, StateLocks, ClusterService, clusterAccessFrom, ownClusterAnswers, rootClusterAnswers, AppService, RegistryService,
   AppExposureService, PLACED_AT_NEXT_START, VpsCatalogService, WorkerService, sharedClusterProxy, CredentialService, InfisicalService,
   HeadscaleService, BUILD_TOKENS_MIGRATION, cleanUpBuildTokens, MEMORY_INDEX_APPS_MIGRATION, removeMemoryIndexApps, pullSecretWriter, ovhSubsidiaryOf, terraformPlacesFor, koalaPlace, koalasClusterId, NO_CLUSTER_OF_ITS_OWN, SetUpPieces, setupCpuFor, vpsCatalogAdapters,
   reportHuggingFaceTo, execInAppPods, appServiceHttp,
@@ -183,12 +183,10 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   clusterAccess.reportTo(dependencies);
   dependencies.checkWith('cluster', role.role === 'root' ? rootClusterAnswers(clusterAccess, takesConnection) : ownClusterAnswers(clusterAccess));
   const infraService = new InfrastructureService(terraformPlacesFor(settings.terraform, settings.dataDir, settings.clusters.chartSources), nodeRunner, new StateLocks({ access: clusterAccess, target: () => clusterAccess.own(), here: hostname() }));
-  const builderService = new BuilderService(db, infraService);
   const koalasCluster = (): string => clusterAccess.own().clusterId;
   const clusterService = new ClusterService(db, clusterAccess, { instanceOwnerId: role.instance?.ownerId });
-  const appService = new AppService(db, infraService, clusterService, builderService);
+  const appService = new AppService(db, clusterService);
   const registryService = new RegistryService(db);
-  const gitModuleService = new GitModuleService(db);
   const instanceSide = new InstanceSide(role, { edge: settings.instance?.edge ?? { off: `${role.role} runs no edge; an instance does` }, unreachableAfterMs: settings.tests.unreachableAfterMs }, rootToken);
   instanceSide.watchRoot((ownerId, message) => push.toPerson(ownerId, message), dependencies);
   const koalaOwner = role.instance?.ownerId;
@@ -451,10 +449,10 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { monitoring } = wireMonitoring({ machineStatus: localAgentStatus, tenant, app, operatorOnly: requireOperator('administer'), db, role, io, clusters: clusterService, proxy: clusterProxyService, notices, notifications, push, mail, people });
   const workerService = new WorkerService();
   wireInfrastructure({
-    tenant, operatorOnly: requireOperator('administer'), confirmed: devices.confirmed, reporter: dependencies, db, io, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, endpointRules: settings.endpointRules, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
+    tenant, operatorOnly: requireOperator('administer'), confirmed: devices.confirmed, reporter: dependencies, db, dataKey: keys.data, sessionKey: keys.session, publicUrl: PUBLIC_URL, appUrl: APP_URL, openRouterUrl: settings.tests.openRouterUrl, endpointRules: settings.endpointRules, googleDrive: settings.operator.googleDrive, repoRoot: path.join(__dirname, '../../..'),
     credentials: credentialService, clusters: clusterService, apps: appService, proxy: clusterProxyService,
     temporalBridge, toolCalling: toolCallParsers, gitea: giteaService, infisical: infisicalService, exposure: appExposureService,
-    vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, gitModules: gitModuleService, appOAuthClients,
+    vpsCatalog: vpsCatalogService, worker: workerService, registry: registryService, appOAuthClients,
     modelsChanged: engine.modelsChanged,
   });
 
