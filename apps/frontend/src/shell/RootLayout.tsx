@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, BellRing, Loader2, X } from 'lucide-react';
 import { releaseNotice, toastOf, type ToastKind } from '../features/platform';
 import Sidebar from './Sidebar';
-import { SIDEBAR_PAGES, ShellContextInstance, type ShellContext } from '../features/infrastructure';
+import { ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
 import { JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
 import { AppDeployWizard } from '../features/infrastructure';
@@ -384,7 +384,7 @@ export function RootLayout() {
 
   return (
     <div className="h-screen max-h-screen bg-[var(--bark-900)] canopy text-slate-100 flex font-sans overflow-hidden">
-      <Sidebar pages={SIDEBAR_PAGES} onLogout={handleLogout} />
+      <Sidebar onLogout={handleLogout} />
       {tenant && <PendingApprovals />}
 
       <main className={`flex-1 min-w-0 h-full min-h-0 ${isFullBleed ? 'p-0 overflow-hidden' : 'p-10 overflow-y-auto'} relative flex flex-col`}>

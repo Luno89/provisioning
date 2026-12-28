@@ -2,7 +2,6 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useShellStore, type ViewName } from '../features/platform/stores/shell';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { Box, Server } from 'lucide-react';
 import Sidebar from './Sidebar';
 import * as chatPackApi from '../features/engine/api/chat-pack.js';
 import * as groveApi from '../features/projects/api/grove.js';
@@ -36,11 +35,6 @@ afterEach(() => {
   window.location.hash = '';
 });
 
-const PAGES = [
-  { id: 'mesh', label: 'My Machines', icon: Server },
-  { id: 'accounts', label: 'Cloud providers', icon: Box },
-];
-
 const createTestQueryClient = () =>
   new QueryClient({
     defaultOptions: {
@@ -61,7 +55,7 @@ const setup = (init: {
   const qc = createTestQueryClient();
   render(
     <QueryClientProvider client={qc}>
-      <Sidebar pages={PAGES} onLogout={onLogout} />
+      <Sidebar onLogout={onLogout} />
     </QueryClientProvider>
   );
   return {
@@ -156,9 +150,32 @@ describe('what the nav offers', () => {
 
   it('renders the Koala entries', () => {
     setup();
-    for (const label of ['Chat', 'Projects', 'Studio', 'Agents', 'Tools', 'Procedures', 'Tree Types', 'Extensions', 'Models', 'Infrastructure', 'My Machines', 'Cloud providers']) {
+    for (const label of ['Chat', 'Projects', 'Studio', 'Agents', 'Tools', 'Procedures', 'Tree Types', 'Extensions', 'Models', 'Infrastructure', 'My Machines', 'Cloud providers', 'Settings']) {
       expect(screen.getByText(label), label).toBeInTheDocument();
     }
+  });
+
+  it('lists Projects above Chat, then today\'s other places, and Studio and Settings below a line', () => {
+    setup();
+    const nav = screen.getByRole('navigation', { name: 'Main' });
+    const places = ['Projects', 'Chat', 'Infrastructure', 'My Machines', 'Cloud providers', 'Studio', 'Settings'];
+    expect(within(nav).getAllByRole('button').map((button) => button.textContent ?? '').filter((label) => places.includes(label))).toEqual(places);
+    const line = within(nav).getByRole('separator');
+    expect(within(nav).getByRole('button', { name: 'Cloud providers' }).compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(within(nav).getByRole('button', { name: 'Studio' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('opens Settings from the menu', () => {
+    const { view } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+    expect(view()).toBe('settings');
+    expect(window.location.hash).toBe('#/settings');
+  });
+
+  it('says which entry is the page the person is on', () => {
+    setup({ view: 'accounts' });
+    expect(screen.getByRole('button', { name: 'Cloud providers' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'My Machines' })).not.toHaveAttribute('aria-current');
   });
 
   it('claims nothing about whether the system is up, since nothing here checks it', () => {
