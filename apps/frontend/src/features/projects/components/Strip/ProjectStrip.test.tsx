@@ -159,6 +159,29 @@ describe('the strip across the top of a project', () => {
     expect(strip.querySelector('[data-waiting]')).toBeNull()
   })
 
+  it('names the tree that waits and counts what its run asks, when the project has several, leaving out the one that asks nothing', async () => {
+    vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
+    vi.mocked(groveApi.listTrees).mockResolvedValue([tree, { id: 't2', name: 'Returns', projectIds: ['p1'], autoMode: true }] as never)
+    const two = asking.state === 'running' ? { ...asking, asking: [...asking.asking!, { runId: 'r9', callId: 'c2', tool: 'delete_file', message: 'And the old returns?' }] } : asking
+    vi.mocked(groveApi.getTreeRun).mockImplementation(async (id) => (id === 't1' ? two : { state: 'none' }))
+    renderStrip()
+    const strip = await screen.findByTestId('project-strip')
+    expect(await within(strip).findByText('Returns: Not run yet')).toBeInTheDocument()
+    const waiting = await within(strip).findAllByTestId('strip-waiting-tree')
+    expect(waiting).toHaveLength(1)
+    expect(within(waiting[0]!).getByText('Delivery Labels')).toBeInTheDocument()
+    expect(Array.from(strip.querySelectorAll('[data-waiting]'),(count) => count.getAttribute('data-waiting'))).toEqual(['2'])
+  })
+
+  it('counts nothing as waiting on a tree that runs without asking', async () => {
+    vi.mocked(releasesApi.listReleases).mockResolvedValue({ releases: [], addresses: {} } as never)
+    renderStrip()
+    const strip = await screen.findByTestId('project-strip')
+    expect(await within(strip).findByText('Working on “The barcode on each label”')).toBeInTheDocument()
+    expect(within(strip).queryByTestId('strip-waiting-tree')).toBeNull()
+    expect(strip.querySelector('[data-waiting]')).toBeNull()
+  })
+
   it('still says something waits while it is folded away, until the run that asked is stopped', async () => {
     const strip = await stripAsking()
     await within(strip).findByTestId('tree-asks')
