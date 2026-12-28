@@ -1565,8 +1565,18 @@ export const DECISIONS: Decision[] = [
     id: 'redesign-first-part-before-release',
     subject: 'How much of the frontend redesign goes in before the release',
     terms: ['redesign', 'phone menu', 'System Online'],
-    words: [{ at: '2026-12-28T14:26', text: 'we don\'t need to split it, all of it' }],
-    reading: 'Asked whether only the untrue things (the old name, the System Online line, the dead Monitoring notices, where signing out lands) go in before the release with the phone menu and the shared look after it, and answered that it is not split: the whole first part goes in before the release.',
+    words: [
+      { at: '2026-12-28T14:26', text: 'we don\'t need to split it, all of it' },
+      { at: '2026-12-28T16:38', text: 'We should just do the full mock up refactor, I don\'t see a reason to delay, we also need a marketing landing page for users who are signed out and for seo and marketing reasons' },
+    ],
+    reading: 'First asked whether the first part of the redesign is split around the release, and answered that it is not. That question wrongly listed the System Online line, the Monitoring notices and where signing out lands as still to do; they were fixed in d6b4f6093. Then, shown that the mockup\'s menu names pages that are not built, the owner chose to build the whole mockup now rather than a menu of only what exists. Koala also gets a marketing landing page, shown to people who are signed out and made to be found by search engines.',
+  },
+  {
+    id: 'changed-behaviour-changes-its-tests',
+    subject: 'Whether updating a test for a changed behaviour needs asking',
+    terms: ['refactoring tests', 'weaken', 'expectation'],
+    words: [{ at: '2026-12-28T16:35', text: 'I\'m not sure I have a rule about refactoring tests?' }],
+    reading: 'Said when a change list asked for a yes on every test whose expected text changes. There is no such rule: a test updated to hold an agreed new behaviour is not weakened, and is reported in the change list without asking. Deleting a test, dropping an assertion or loosening a check still needs the owner\'s yes.',
   },
   {
     id: 'modules-tab-removed-until-real',
