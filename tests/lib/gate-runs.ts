@@ -18,6 +18,7 @@ import { showGrowing } from './show-growing.js';
 import { MEASURED_STACK } from './e2e-env.js';
 import { refuseWithoutRoom } from '../tiers/room.js';
 import { watchQuiet } from './quiet-watch.js';
+import { urlsHidden } from './shown-url.js';
 import { untilFileSays } from '@koala/environments/testing/watch-file';
 
 const gitOut = (repo: string, args: string[]): string =>
@@ -355,7 +356,7 @@ const clock = () => new Date().toISOString().slice(11, 19);
 async function runLogged(repo: string, commit: string, step: GateStep, env: Record<string, string>, logFile: string): Promise<RoundResult> {
   const started = Date.now();
   const log = createWriteStream(logFile);
-  const write = (chunk: string) => { for (const line of chunk.split('\n')) if (line) log.write(`${clock()} ${line}\n`); };
+  const write = (chunk: string) => { for (const line of chunk.split('\n')) if (line) log.write(`${clock()} ${urlsHidden(line)}\n`); };
   const followed = here.start({ command: 'npm', args: ['run', step.script, '--silent'], cwd: repo, env: { ...env, ...timingEnv(repo, commit), KOALA_GATE_FAILURES: join(ledgerCheckout(repo), FAILURES_FILE) } }, { heard: { stdout: write, stderr: write } });
   const untrack = runs.track(logFile, followed);
   const ran = await followed.ended.finally(() => { untrack(); });

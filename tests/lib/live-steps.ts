@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 import { EVIDENCE_VARIABLE, markFailing } from './failure-evidence.js';
+import { urlsHidden } from './shown-url.js';
 
 export type StepKind = 'independent' | 'dependent';
 
@@ -36,7 +37,7 @@ export function failedText(record: StepsRecord): string {
   ].join('\n');
 }
 
-const linesOf = (err: unknown): string[] => (err instanceof Error ? err.stack ?? `${err.name}: ${err.message}` : inspect(err)).split('\n').filter((line) => line.trim()).filter((line) => !/^\s+at /.test(line)).slice(0, FIRST_LINES);
+const linesOf = (err: unknown): string[] => urlsHidden(err instanceof Error ? err.stack ?? `${err.name}: ${err.message}` : inspect(err)).split('\n').filter((line) => line.trim()).filter((line) => !/^\s+at /.test(line)).slice(0, FIRST_LINES);
 
 export function stepsIo(env: NodeJS.ProcessEnv = process.env): StepsIo {
   const folder = env[EVIDENCE_VARIABLE];
@@ -81,7 +82,7 @@ export function liveSteps(suite: string, options: { io?: StepsIo; whenFailed?: (
           const failure: StepFailure = { id: step.id, title: step.title, kind: step.kind, lines: linesOf(err), logs: io.logs };
           record.failures.push(failure);
           io.error(`✗ ${step.title} (${step.id}) failed${step.kind === 'independent' ? ', and the suite goes on: what it checks leaves the world as the steps after it need' : ''}:`);
-          io.error(inspect(err, { depth: 8 }));
+          io.error(urlsHidden(inspect(err, { depth: 8 })));
           if (step.kind === 'dependent') {
             record.notRun = steps.slice(at + 1).map((later) => ({ id: later.id, title: later.title, why: `${step.title} (${step.id}) failed, and every step after it needs what it makes` }));
           }

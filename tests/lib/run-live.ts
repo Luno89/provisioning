@@ -13,6 +13,7 @@ import { afterMeasuredSuite, beforeMeasuredSuite } from '../coupling/live.js';
 import { holdLiveRun } from '../tiers/live-hold.js';
 import { failedRunEntries, stepFailuresIn } from './live-steps.js';
 import { firstCauseIn } from './run-summary.js';
+import { urlsHidden } from './shown-url.js';
 
 type Record = { passed?: string; failed?: string };
 type Ledger = { [script: string]: Record };
@@ -60,7 +61,7 @@ const FAILURES = path.join(LEDGER_HOME, FAILURES_FILE);
 
 function recordFailure(name: string, why: string): void {
   const failures = existsSync(FAILURES) ? JSON.parse(readFileSync(FAILURES, 'utf8')) as Failures : {};
-  writeFileSync(FAILURES, `${JSON.stringify(withFailure(failures, name, { at: new Date().toISOString(), why }), null, 1)}\n`);
+  writeFileSync(FAILURES, `${JSON.stringify(withFailure(failures, name, { at: new Date().toISOString(), why: urlsHidden(why) }), null, 1)}\n`);
 }
 
 const script = process.argv[2];

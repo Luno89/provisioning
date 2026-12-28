@@ -15,6 +15,7 @@ import { madeHere } from './lib/made-here.js';
 import { problemOf, projectRemoved } from './lib/project-removal.js';
 import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
+import { shownUrl } from './lib/shown-url.js';
 import { firstModelPutOff } from './lib/first-model.js';
 import { liveSteps, made as got } from './lib/live-steps.js';
 
@@ -93,7 +94,7 @@ async function main(): Promise<void> {
         if (!watching) continue;
         const shot = `${process.env.COLLABORATORS_LIVE_SHOTS ?? '/tmp'}/collaborators-live-${who.replace(/\W+/g, '-')}-${Date.now()}.png`;
         await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-        console.error(`\n── ${who}'s page at ${watching.page.url()} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
+        console.error(`\n── ${who}'s page at ${shownUrl(watching.page.url())} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
         console.error(`── what it reported ──\n${watching.problems.join('\n')}`);
       }
     },
@@ -142,7 +143,7 @@ async function main(): Promise<void> {
       assert.ok(link, `the invite email holds no link to join: ${mail}`);
       assert.equal(new URL(link).origin, ROOT, `the invite's link is not root's: ${link}`);
       nothingWentWrong(pages().owners, 'inviting');
-      console.log(`  ${EMAIL} invited; the email in Mailpit carries ${link}`);
+      console.log(`  ${EMAIL} invited; the email in Mailpit carries ${shownUrl(link)}`);
     });
 
     steps.dependent('joins', 'the invited person opens the link, makes their account at root with it, and joins the project', async () => {
@@ -253,7 +254,7 @@ async function main(): Promise<void> {
       const { page } = watching;
       await page.goto(`${devKoalaPage}/#/infrastructure`);
       await seen(watching, 'why they are back on their projects', page.getByText('/infrastructure is only for this Koala\'s owner; here are the projects you are on.'), settled(watching));
-      assert.match(new URL(page.url()).hash, /^#\/projects/, `the page stayed at ${page.url()}`);
+      assert.match(new URL(page.url()).hash, /^#\/projects/, `the page stayed at ${shownUrl(page.url())}`);
       const asked = await page.request.get(`${KOALA}/api/infrastructure`);
       assert.equal(asked.status(), 403, `the Koala answered a collaborator's Infrastructure ${asked.status()}`);
       console.log('  told why, on Projects, and the Koala answers 403');

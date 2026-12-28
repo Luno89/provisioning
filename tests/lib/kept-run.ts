@@ -5,6 +5,7 @@ import { stripVTControlCharacters } from 'node:util';
 import { redacted } from '../../apps/backend/src/infrastructure/lib/server-orders.js';
 import { forwardStops } from './run-live-signals.js';
 import { lastLines } from './failure-evidence.js';
+import { urlsHidden } from './shown-url.js';
 
 const PTY_RUN = fileURLToPath(new URL('./pty-run.py', import.meta.url));
 
@@ -43,7 +44,7 @@ export function runKept(run: KeptRun): Promise<KeptRunEnd> {
   const clean = cleanedLines();
   const keep = (lines: string[]): void => {
     for (const line of lines) {
-      const said = redacted(line, run.secrets ?? []);
+      const said = urlsHidden(redacted(line, run.secrets ?? []));
       log.write(`${said}\n`);
       run.onLine?.(said);
     }

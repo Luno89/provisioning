@@ -49,6 +49,15 @@ describe('a run that keeps its log', () => {
     expect(kept).not.toContain('hunter2hunter2');
     expect(kept).toContain('token is');
   });
+
+  it('keeps what an address carries to sign someone in out of the log and out of what it hands on, line by line', async () => {
+    const log = logIn();
+    const heard: string[] = [];
+    await runKept({ ...node('console.log("the page is at http://root.test/auth/login?code=made-up-value-0123456789&iss=root")'), log, wrapper: new EventEmitter(), env: {}, onLine: (line) => { heard.push(line); } });
+    const kept = readFileSync(log, 'utf8');
+    expect(kept).toContain('the page is at http://root.test/auth/login?code=<hidden>&iss=root');
+    expect(`${kept}${heard.join('\n')}`).not.toContain('made-up-value');
+  });
 });
 
 describe('cleaning what a terminal says for a log', () => {

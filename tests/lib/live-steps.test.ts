@@ -97,6 +97,17 @@ describe('a live suite that goes on past a failure', () => {
   });
 });
 
+describe('a failed step whose error names an address', () => {
+  it('keeps what the address carries to sign someone in out of its record and out of what it says', async () => {
+    const { said, kept, sink } = io();
+    const steps = liveSteps('v1-live', { io: sink });
+    steps.independent('signs-out', 'logging out ends the session', async () => { throw new Error('the browser ended at http://root.test/oidc/session/end?id_token_hint=made-up-value-0123456789 and not on root'); });
+    await steps.run().catch(() => undefined);
+    expect(kept.at(-1)!.failures[0]!.lines[0]).toBe('Error: the browser ended at http://root.test/oidc/session/end?id_token_hint=<hidden> and not on root');
+    expect(said.join('\n')).not.toContain('made-up-value');
+  });
+});
+
 describe('what one step made for the steps after it', () => {
   it('hands it on, and says which never came when its step did not finish', () => {
     expect(made('books-1a2b3c', 'books\' namespace')).toBe('books-1a2b3c');
