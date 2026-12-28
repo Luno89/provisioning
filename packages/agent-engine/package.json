@@ -37,7 +37,7 @@
     "@koala/context-engine": "*",
     "@koala/engine-core": "*",
     "@koala/harness-types": "*",
-    "axios": "^1.17.0",
+    "axios": "^1.22.0",
     "uuid": "^14.0.0"
   },
   "devDependencies": {
