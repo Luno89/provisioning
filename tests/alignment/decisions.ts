@@ -1641,4 +1641,18 @@ export const DECISIONS: Decision[] = [
     words: [{ at: '2026-12-28T15:24', text: 'yeah all three sound good' }],
     reading: 'Asked about three things together and agreed to each: points on stories are kept and optional per project; direct messages between people are tabled, not excluded; gif search is off until the owner switches it on and connects a service, while pasting or uploading a gif works from the start.',
   },
+  {
+    id: 'marketing-landing-page',
+    subject: 'The marketing landing page',
+    terms: ['landing page', 'marketing', 'seo', 'invite'],
+    words: [
+      { at: '2026-12-28T16:38', text: 'We should just do the full mock up refactor, I don\'t see a reason to delay, we also need a marketing landing page for users who are signed out and for seo and marketing reasons' },
+      { at: '2026-12-28T16:58', answering: 'How does a visitor get an account: stay invite-only, add Ask for an invite, or open sign-up?', text: 'yeah we should probably have a ask for an invite' },
+      { at: '2026-12-28T17:03', answering: 'Who is the page for: lead with self-hosters and people with GPUs, lead with building for clients, or a page per audience?', text: 'Yeah we do a social development / building for a client type of ad marketing section' },
+      { at: '2026-12-28T17:05', answering: 'Price on the page: say nothing yet, say free while in early access, or decide a price now?', text: 'Yeah option a for now, we don\'t have a way to dynamically allocate resources yet' },
+      { at: '2026-12-28T17:12', answering: 'The public address: the bare domain already owned, a new Koala domain, or only root\'s current address?', text: 'Yeah option A sounds good, I don\'t think we can get a koala domain' },
+      { at: '2026-12-28T17:15', answering: 'When it ships: now with the drawing and screenshots later, wait and ship with the redesign, or now with today\'s screenshots?', text: 'B sounds fine? we should just do it all in the same pass' },
+    ],
+    reading: 'Koala gets a marketing landing page for signed-out visitors, made to be found by search engines. A visitor can ask for an invite and the owner chooses who gets one; sign-up itself stays by invite. The page has a section on building together: social development and building for a client. It says nothing about price or hosting for now, since Koala cannot yet allocate resources dynamically. It is shown at the bare domain already owned and at root\'s address when signed out; no Koala domain is sought. It ships in the same pass as the redesign, with real screenshots of the new app. The assistant settled, to be overruled if wrong: no analytics or outside requests, English first, plain tone.',
+  },
 ];
