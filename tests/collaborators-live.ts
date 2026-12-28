@@ -457,6 +457,8 @@ async function main(): Promise<void> {
 
     steps.dependent('removed', 'the owner removes them in People from both projects; the page they have open on the Koala loses its session, and root lists nothing for them', async () => {
       const { page } = pages().owners;
+      await pages().theirs.page.goto(`${devKoalaPage}/#/projects/project/${got(projectId, 'the project')}`);
+      await seen(pages().theirs, 'the project open on their page', pages().theirs.page.getByPlaceholder(CHANNEL_BOX), settled(pages().theirs));
       for (const id of [got(secondId, 'the second project'), got(projectId, 'the project')]) {
         await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
         await pressed(pages().owners, `${EMAIL} among the project's people`, page.getByRole('button', { name: `Remove ${EMAIL}` }), settled(pages().owners));
