@@ -164,6 +164,13 @@ describe('updating an Odoo app\'s modules', () => {
     expect(builder.buildCustomImage).toHaveBeenCalledWith('library/odoo:18.0', ['sale'], 'odoo', expect.anything());
   });
 
+  it('keeps the update\'s log under the app\'s id, so a name leading out of the logs folder leads nowhere', async () => {
+    const { db, infra, apps } = setup();
+    infra.getLogPath.mockImplementation((logId) => { throw new Error(`the log asked for is ${logId}`); });
+    await db.infrastructure.saveDeploymentInfo({ ...odoo, name: '../../elsewhere' });
+    await expect(apps.updateModules('d1', ['sale'], 'bo', toldTo([]))).rejects.toThrow('the log asked for is d1-update-modules');
+  });
+
   it('refuses an app recorded without its stack id, changing nothing', async () => {
     const { db, infra, apps } = setup();
     const { deploymentId: _stack, ...unrecorded } = odoo;
