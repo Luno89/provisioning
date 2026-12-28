@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Locator, Page } from '@playwright/test';
-import { reached, refusedBy, seen, type PageReader, type Watched } from './watched-page.js';
+import { type PageReader, type Watched, reached, refusedBy, seen, sessionOver } from './watched-page.js';
 
 const pageAt = (at: () => string, closed = () => false): Page => ({ url: at, isClosed: closed }) as unknown as Page;
 const reading = (says = ''): PageReader => ({ send: async () => ({ result: { type: 'object', value: { readyState: 'complete', text: says } } }) }) as unknown as PageReader;
@@ -70,5 +70,31 @@ describe('what a page refuses', () => {
   it('is the alert alone when no request was lost, and nothing without an alert', async () => {
     expect(await refusedBy({ page: alerting('That email is taken.'), problems: [], reader: reading(), recent: { console: [], responses: ['409 POST /api/people'] } })).toBe('the page says no: That email is taken.');
     expect(await refusedBy({ page: alerting(undefined), problems: [], reader: reading() })).toBeUndefined();
+  });
+});
+
+describe('a tab whose session was ended while it was open', () => {
+  const tab = (problems: string[]) => {
+    const went: string[] = [];
+    return { went, watching: { page: { goto: async (url: string) => { went.push(url); } }, problems } as unknown as Watched };
+  };
+
+  it('is left, and what it was refused is not held against what its person does next', async () => {
+    const { went, watching } = tab([
+      '401 GET /_app/version.json',
+      'console: TypeError: Failed to fetch dynamically imported module: http://photos.localhost:8000/_app/immutable/nodes/72.js',
+      "console: WebSocket connection to 'ws://photos.localhost:8000/api/socket.io/' failed: Error during WebSocket handshake: Unexpected response code: 401",
+    ]);
+    await sessionOver(watching, 'their Immich session');
+    expect(went).toEqual(['about:blank']);
+    expect(watching.problems).toEqual([]);
+  });
+
+  it('still fails for anything but a refusal', async () => {
+    for (const problem of ['500 GET /api/albums', '403 GET /api/albums', 'uncaught: x is not a function', "console: WebSocket connection to 'ws://a/' failed: Error during WebSocket handshake: Unexpected response code: 502"]) {
+      const { watching } = tab(['401 GET /api/albums', problem]);
+      await expect(sessionOver(watching, 'their Immich session'), problem).rejects.toThrow('the page reported more than being refused once their Immich session ended');
+      expect(watching.problems).toContain(problem);
+    }
   });
 });
