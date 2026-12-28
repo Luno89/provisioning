@@ -178,10 +178,12 @@ export async function pressed(watching: Watched, what: string, target: Locator, 
   const reachable = await keptWait(watching, what, async (waits) => {
     const one = target.first();
     if (!(await one.isVisible())) return waits(`not shown; ${await whereAndWhat(watching)}`);
+    await one.scrollIntoViewIfNeeded();
     const cover = await one.evaluate((element: InPage) => {
       const box = element.getBoundingClientRect();
       const top = (globalThis as unknown as { document: { elementFromPoint(x: number, y: number): InPage | null } }).document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2);
-      if (!top || element === top || element.contains(top)) return null;
+      if (!top) return 'the edge of the window';
+      if (element === top || element.contains(top)) return null;
       const over = top.closest('[role="dialog"]') ?? top;
       const label = over.getAttribute('aria-label');
       return label ? `${over.getAttribute('role') ?? over.tagName.toLowerCase()} "${label}"` : over.outerHTML.slice(0, 160);
