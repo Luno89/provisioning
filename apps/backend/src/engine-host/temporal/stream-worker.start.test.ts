@@ -1,26 +1,10 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import { nextServed } from './testing/served-stream.js';
 import { keepPayloadsIn } from '../../platform/lib/db-interface.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { testKeys } from '../../platform/testing/keys.js';
 import { PROJECT_DELETION, type ProjectDeletionEvent } from '../../projects/index.js';
 import type { StreamActivities } from './activities.js';
-
-const world = vi.hoisted(() => ({ served: undefined as unknown }));
-
-vi.mock('../../platform/lib/temporal-connection.js', async (actual) => ({
-  ...(await actual<typeof import('../../platform/lib/temporal-connection.js')>()),
-  connectTemporalWorker: async () => ({}),
-}));
-
-vi.mock('@koala/engine-core/temporal', async (actual) => ({
-  ...(await actual<typeof import('@koala/engine-core/temporal')>()),
-  createWorker: async (options: { activities: unknown }) => { world.served = options.activities; return {}; },
-}));
-
-vi.mock('../../platform/lib/temporal-client.js', async (actual) => ({
-  ...(await actual<typeof import('../../platform/lib/temporal-client.js')>()),
-  givenDeletingMarks: () => ({}),
-}));
 
 const { startStreamWorker, projectRoom, userRoom } = await import('./stream-worker.js');
 
@@ -31,6 +15,7 @@ describe('a project\'s deletion told through the stream worker', () => {
     await db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'u1', appType: 'gitapp', roles: [], createdAt: 'then' });
     await db.projects.markDeleting('p1', { startedAt: 'then', requestedBy: 'u1', mode: 'archive' });
     const sent: Array<{ room: string; channel: string; seq: number }> = [];
+    const served = nextServed<StreamActivities>();
     await startStreamWorker({
       services: {} as never,
       io: { to: (room) => ({ emit: (channel, event) => { sent.push({ room, channel, seq: (event as ProjectDeletionEvent).progress.seq }); return true; } }) },
@@ -38,7 +23,7 @@ describe('a project\'s deletion told through the stream worker', () => {
       deletions: { store: db.projects, titles: async (ownerId) => (work) => `${ownerId}'s ${work.type}` },
       connection: { temporal: { address: '127.0.0.1:1', namespace: 'default', caPath: '/nowhere' }, keys: testKeys('stream-start') },
     });
-    const { ProjectDeletionChangedActivity: tell } = world.served as StreamActivities;
+    const { ProjectDeletionChangedActivity: tell } = await served;
     const at = (seq: number) => ({ ownerId: 'u1', projectId: 'p1', progress: { seq, phase: 'deleting' as const, work: [{ workflowId: 'w1', type: 'AgentRunWorkflow', startedAt: 'then', state: 'stopping' as const }], parts: {} } });
 
     await tell(at(2));

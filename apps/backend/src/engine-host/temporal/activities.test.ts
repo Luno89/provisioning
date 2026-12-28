@@ -300,6 +300,17 @@ describe('the remaining engine activities', () => {
     expect(changes).toEqual([change]);
     await expect(createStreamActivities(svc).AccountDeletionChangedActivity(change)).rejects.toMatchObject({ nonRetryable: true });
   });
+
+  it('asks the bench of the person whose idle countdown ran out and answers what it did, and answers that nothing was done where there is no bench', async () => {
+    const { services: svc } = services();
+    const asked: string[] = [];
+    const withBench = createStreamActivities({ ...svc, benchIdle: async (ownerId) => { asked.push(ownerId); return asked.length === 1 ? 'busy' : 'started'; } });
+
+    expect(await withBench.EngineBenchIdleActivity({ ownerId: 'user-1' })).toBe('busy');
+    expect(await withBench.EngineBenchIdleActivity({ ownerId: 'user-2' })).toBe('started');
+    expect(asked).toEqual(['user-1', 'user-2']);
+    expect(await createStreamActivities(svc).EngineBenchIdleActivity({ ownerId: 'user-1' })).toBe('nothing');
+  });
 });
 
 const nodeHandedBack = async (reason: 'WORKER_SHUTDOWN' | 'NOT_FOUND'): Promise<void> => {
