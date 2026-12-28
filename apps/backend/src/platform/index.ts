@@ -40,7 +40,7 @@ export { identityKeyOf, missingKeyLines, reencrypt, sealedBeforeKeys } from './l
 export { generateKey, KEY_NAMES, loadKey, loadKeys } from './lib/keys.js';
 export type { PlatformKeys } from './lib/keys.js';
 export { labFrom, labName, plaintextProblem, staysPrivate } from './lib/lab.js';
-export { alertMail, DEFAULT_EMAIL, emailWanted, isEmailChoice, mailProblem, TEST_MAIL } from './lib/mail.js';
+export { alertMail, DEFAULT_EMAIL, emailWanted, isEmailChoice, mailProblem, rootAlertMail, TEST_MAIL } from './lib/mail.js';
 export type { EmailChoice, MailMessage, NotificationSettings } from './lib/mail.js';
 export { blocklistQuery, blocklistVerdict, forwardVerdict, isIpv4, MAIL_BLOCKLISTS, MAIL_CHECK_MARK, mailCheckFrom, mailDomainFrom, mailHostOf, mailLines, mailProblems, mailReport, mailUnknowns, port25Verdict, reverseDnsVerdict } from './lib/mail-reputation.js';
 export type { Blocklist, BlocklistResult, DnsAnswer, MailLine, MailReadiness, MailReport, ReverseDnsResult } from './lib/mail-reputation.js';

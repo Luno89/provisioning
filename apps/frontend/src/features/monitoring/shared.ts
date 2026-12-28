@@ -1,4 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { healthPage } from '@koala/engine-core/web-pages'
 import {
   getAlerts, getAppHealth, getClusterHealth, getOverview, monitoringKeys, removeAlertRule, setHistoryDays,
   type HealthState, type Range,
@@ -88,7 +89,7 @@ export function formatValue(unit: ChartUnit, value: number): string {
   return value >= 1 ? 'yes' : 'no'
 }
 
-export const healthHash = (kind: 'app' | 'cluster', id: string): string => formatHash('infrastructure', [kind, id])
+export const healthHash = (kind: 'app' | 'cluster', id: string): string => `#${healthPage(kind, id)}`
 
 export const sectionHash = (section: 'apps' | 'clusters' | 'running'): string => formatHash('infrastructure', [section])
 

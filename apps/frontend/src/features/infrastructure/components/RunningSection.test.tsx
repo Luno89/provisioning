@@ -43,7 +43,7 @@ describe('the Running section', () => {
 
   it('lists what runs with where it opens, what it waits on, and cancels one only after a confirm', async () => {
     show()
-    expect(await screen.findByRole('link', { name: 'The bench, checking Koala: 14 of 22 checks' })).toHaveAttribute('href', '#/evals')
+    expect(await screen.findByRole('link', { name: 'The bench, checking Koala: 14 of 22 checks' })).toHaveAttribute('href', '#/studio/agents')
     expect(screen.getByRole('link', { name: 'Koala answering in "Labels"' })).toHaveAttribute('href', '#/chat/c1')
     expect(screen.getByText(/waits for you to allow a call/)).toBeInTheDocument()
     expect(screen.getByText('It cannot be cancelled: deleting cannot be stopped part way.')).toBeInTheDocument()

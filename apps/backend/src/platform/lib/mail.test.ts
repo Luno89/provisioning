@@ -21,12 +21,12 @@ describe('an alert email', () => {
   it('says what fired and links to the app\'s health', () => {
     const mail = alertMail(episode, 'fired', 'https://app.koala.dev/');
     expect(mail.subject).toBe('Alert: books has not answered for 5 minutes');
-    expect(mail.text).toContain('See its health: https://app.koala.dev/#/monitoring/app/books');
+    expect(mail.text).toContain('See its health: https://app.koala.dev/#/infrastructure/app/books');
   });
 
   it('links an alert about Koala itself, or root, to the page that shows its health, and a cluster\'s to the cluster', () => {
-    expect(alertMail({ ...episode, about: { kind: 'koala' } }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/monitoring\n');
-    expect(alertMail({ ...episode, about: { kind: 'cluster' }, clusterId: 'c1' }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/monitoring/cluster/c1');
+    expect(alertMail({ ...episode, about: { kind: 'koala' } }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/infrastructure\n');
+    expect(alertMail({ ...episode, about: { kind: 'cluster' }, clusterId: 'c1' }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/infrastructure/cluster/c1');
   });
 
   it('says when it resolved', () => {
