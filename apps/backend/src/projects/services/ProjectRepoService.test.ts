@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Processes } from '@koala/engine-core/processes';
 import { decryptValue, encryptValue } from '../../platform/lib/crypto.js';
@@ -340,6 +340,53 @@ describe('the other things done through a person\'s Gitea account', () => {
     expect(await repos.readDocument('u1', 'shop', 'gone.md', 'main')).toBeNull();
     expect(await repos.readDocument('u1', 'missing', 'docs/PLAN.md', 'main')).toBeNull();
     expect(gitea.getRawFile).toHaveBeenCalledTimes(2);
+  });
+
+  it('puts a document on the branch asked in a person\'s own repository, handing back its commit, and refuses one they lack', async () => {
+    const { gitea, repos } = setUp();
+    gitea.findRepo.calledWith('koala-u1', 'shop').mockResolvedValue({ owner: 'koala-u1', name: 'shop' });
+    gitea.findRepo.calledWith('koala-u1', 'missing').mockResolvedValue(null);
+    gitea.putFile.calledWith('koala-u1', 'shop', 'docs/PLAN.md', '# plan', 'Plan it', 'draft').mockResolvedValue({ changed: true, commit: 'c1' });
+
+    expect(await repos.putDocument('u1', 'shop', 'docs/PLAN.md', '# plan', 'Plan it', 'draft')).toEqual({ changed: true, commit: 'c1' });
+    await expect(repos.putDocument('u1', 'missing', 'docs/PLAN.md', '# plan', 'Plan it', 'main')).rejects.toThrow('There is no repository "missing" to write docs/PLAN.md to.');
+    expect(gitea.putFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('merges a branch in a person\'s own repository under the title and words given, and says how it went', async () => {
+    const { gitea, repos } = setUp();
+    gitea.mergeBranch.mockResolvedValueOnce('merged').mockResolvedValueOnce('conflict');
+    const asked = { ownerId: 'u1', repo: 'shop', head: 'draft', base: 'main', title: 'Land the draft', body: 'Its story is done.' };
+    expect([await repos.mergeDocuments(asked), await repos.mergeDocuments(asked)]).toEqual(['merged', 'conflict']);
+    expect(gitea.mergeBranch).toHaveBeenCalledWith('koala-u1', 'shop', 'draft', 'main', { title: 'Land the draft', body: 'Its story is done.' });
+  });
+
+  it('deletes a branch of a person\'s own repository, passing on why Gitea would not', async () => {
+    const { gitea, repos } = setUp();
+    await repos.deleteBranch({ ownerId: 'u1', repo: 'shop', branch: 'draft' });
+    expect(gitea.deleteBranch.mock.calls).toEqual([['koala-u1', 'shop', 'draft']]);
+    gitea.deleteBranch.mockRejectedValueOnce(new Error('the branch is protected'));
+    await expect(repos.deleteBranch({ ownerId: 'u1', repo: 'shop', branch: 'main' })).rejects.toThrow('the branch is protected');
+  });
+});
+
+describe('the token a person\'s files are read and written with', () => {
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('is each person\'s own, used again for half an hour, then made anew', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-12-01T09:00:00.000Z') });
+    const { db, gitea, repos } = setUp();
+    const HALF_AN_HOUR = 30 * 60_000;
+    let made = 0;
+    gitea.createPushToken.mockImplementation(async (username) => { made += 1; return { name: `push-${made}`, token: `${username}-token-${made}` }; });
+
+    expect(await repos.editorCredential('u1')).toEqual({ token: 'koala-u1-token-1', username: 'koala-u1' });
+    expect(gitea.createPushToken).toHaveBeenCalledWith('koala-u1', decryptValue((await db.projects.getGiteaAccount('u1'))!.passwordEnc, KEY));
+    expect(await repos.editorCredential('u2')).toEqual({ token: 'koala-u2-token-2', username: 'koala-u2' });
+    vi.setSystemTime(Date.now() + HALF_AN_HOUR - 1);
+    expect(await repos.editorCredential('u1')).toEqual({ token: 'koala-u1-token-1', username: 'koala-u1' });
+    vi.setSystemTime(Date.now() + 1);
+    expect(await repos.editorCredential('u1')).toEqual({ token: 'koala-u1-token-3', username: 'koala-u1' });
   });
 });
 

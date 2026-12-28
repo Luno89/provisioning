@@ -206,3 +206,56 @@ describe('someone coming back to an app after it ended their session', () => {
     }
   });
 });
+
+describe('a page left blank because this computer\'s network changed while it loaded', () => {
+  async function losing(said: string[], error: string, loads: { times: number }, look: (watching: Watched) => Promise<void>): Promise<void> {
+    vi.spyOn(console, 'log').mockImplementation((line: string) => { said.push(line); });
+    let losingIt = true;
+    const server = createServer((request, response) => {
+      if (request.url === '/app.js') {
+        if (losingIt) { request.socket.destroy(); return; }
+        response.setHeader('content-type', 'text/javascript');
+        response.end('document.body.textContent = "your projects"');
+        return;
+      }
+      loads.times += 1;
+      response.setHeader('content-type', 'text/html');
+      response.end('<html><body><script type="module" src="/app.js"></script></body></html>');
+    });
+    const port = await onLoopback(server);
+    const browser = await chromium.launch();
+    try {
+      const watching = await watched(await browser.newContext(), {});
+      await watching.page.goto(`http://127.0.0.1:${port}/`);
+      await until('the script lost', async () => (watching.recent!.responses.some((line) => line.startsWith('failed GET /app.js')) ? true : waiting('not yet')));
+      losingIt = false;
+      (watching.page as unknown as { emit(event: string, request: unknown): void }).emit('requestfailed', { method: () => 'GET', url: () => `http://127.0.0.1:${port}/app.js`, resourceType: () => 'script', failure: () => ({ errorText: error }) });
+      await look(watching);
+    } finally {
+      vi.restoreAllMocks();
+      await browser.close();
+      server.close();
+    }
+  }
+
+  it('is loaded again, as a person would, and says so', async () => {
+    const said: string[] = [];
+    const loads = { times: 0 };
+    await losing(said, 'net::ERR_NETWORK_CHANGED', loads, async (watching) => {
+      let looks = 0;
+      await seen(watching, 'their projects', watching.page.getByText('your projects'), async () => { looks += 1; return looks > 3 && loads.times === 1 ? 'the page stays blank' : undefined; });
+    });
+    expect(loads.times).toBe(2);
+    expect(said.some((line) => line.includes('loading it again: this computer\'s network changed while it loaded, and the browser lost /app.js'))).toBe(true);
+  });
+
+  it('is left as it is when its scripts were lost for any other reason, which a person would meet too', async () => {
+    const said: string[] = [];
+    const loads = { times: 0 };
+    await losing(said, 'net::ERR_CONNECTION_REFUSED', loads, async (watching) => {
+      let looks = 0;
+      await expect(seen(watching, 'their projects', watching.page.getByText('your projects'), async () => { looks += 1; return looks > 1 ? 'the page stays blank' : undefined; })).rejects.toThrow('their projects: the page stays blank');
+    });
+    expect(loads.times).toBe(1);
+  });
+});

@@ -12,10 +12,11 @@ import { until, waiting } from './until.js';
 export type PageReader = Pick<CDPSession, 'send'>;
 export interface Recent { console: string[]; responses: string[] }
 export interface PageKeeping { folder: string; taken: Promise<void>[] }
-export interface Watched { page: Page; problems: string[]; reader: PageReader; navigations?: number; measured?: PageMeasure; recent?: Recent; pages?: PageKeeping; returning?: boolean }
+export interface Watched { page: Page; problems: string[]; reader: PageReader; navigations?: number; measured?: PageMeasure; recent?: Recent; pages?: PageKeeping; returning?: boolean; scriptsLost?: string[] }
 
 const EXPECTED = [/^401 GET \/api\/auth\/me$/];
 const RECENT = 40;
+const NETWORK_CHANGED = 'net::ERR_NETWORK_CHANGED';
 
 const remember = (list: string[], line: string): void => {
   list.push(line);
@@ -40,10 +41,20 @@ export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = 
     if (watching.returning && response.status() === 401) return;
     if (!EXPECTED.some((expected) => expected.test(said))) problems.push(said);
   });
-  page.on('requestfailed', (request) => { remember(recent.responses, `failed ${request.method()} ${new URL(request.url()).pathname}: ${request.failure()!.errorText}`); });
+  const scriptsLost: string[] = [];
+  page.on('requestfailed', (request) => {
+    const { pathname } = new URL(request.url());
+    const why = request.failure()!.errorText;
+    remember(recent.responses, `failed ${request.method()} ${pathname}: ${why}`);
+    if (request.resourceType() === 'script' && why === NETWORK_CHANGED) scriptsLost.push(pathname);
+  });
   const evidence = env[EVIDENCE_VARIABLE];
-  const watching: Watched = { page, problems, reader: await context.newCDPSession(page), navigations: 0, recent, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page, LIVE, ROOT, apps) } : {}) };
-  page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) watching.navigations = (watching.navigations ?? 0) + 1; });
+  const watching: Watched = { page, problems, reader: await context.newCDPSession(page), navigations: 0, recent, scriptsLost, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page, LIVE, ROOT, apps) } : {}) };
+  page.on('framenavigated', (frame) => {
+    if (frame !== page.mainFrame()) return;
+    watching.navigations = (watching.navigations ?? 0) + 1;
+    scriptsLost.length = 0;
+  });
   return watching;
 }
 
@@ -151,6 +162,16 @@ function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, rea
   return `its page: ${picture}, ${text}, ${state}`;
 }
 
+async function loadedAgainIfBlanked(watching: Watched): Promise<void> {
+  const lost = watching.scriptsLost ?? [];
+  if (lost.length === 0 || watching.page.isClosed()) return;
+  const { readyState, text } = await readPage(watching.reader);
+  if (readyState !== 'complete' || text.trim() !== '') return;
+  console.log(`    the page at ${watching.page.url()} is blank, so loading it again: this computer's network changed while it loaded, and the browser lost ${lost.join(', ')}`);
+  lost.length = 0;
+  await watching.page.reload();
+}
+
 function keptWait<T extends Found>(watching: Watched, what: string, look: (waits: (reason: string) => Waiting) => Promise<T | Waiting>, ended?: Ended): Promise<T> {
   let last: string | undefined;
   let kept = NOT_KEPT;
@@ -159,7 +180,7 @@ function keptWait<T extends Found>(watching: Watched, what: string, look: (waits
     last = reason;
     return waiting(reason);
   };
-  return until(what, () => look(waits), endedFor(watching, ended), () => kept);
+  return until(what, async () => { await loadedAgainIfBlanked(watching); return look(waits); }, endedFor(watching, ended), () => kept);
 }
 
 export const seen = (watching: Watched, what: string, target: Locator, ended?: Ended): Promise<Locator> =>
