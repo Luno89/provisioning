@@ -65,7 +65,7 @@ export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partia
     });
     if (mounted) throw new Error('the root world is mounted once');
     const oidc = oidcProviderRouter({ provider, auth, interactions });
-    const client = rootClientRouter({ signIn, sessions, publicUrl, landing: '/' });
+    const client = rootClientRouter({ signIn, sessions, publicUrl });
     for (const served of [app, own]) {
       served.use(INTERACTION_PATH, express.json());
       served.use(OIDC_PATH, oidc);

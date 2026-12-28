@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { documentReposOf } from '../engine/lib/workspace-access.js';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -114,7 +115,7 @@ async function world() {
     readRepoFile: async (ownerId, repo, file, ref) => (await repos.readDocument(ownerId, repo, file, ref))?.content,
     writeRepoFile: (ownerId, repo, file, content, message, branch) => repos.putDocument(ownerId, repo, file, content, message, branch),
     workspaceBuild: async (_ownerId, treeId, commit) => { builds.push({ treeId, commit }); return { started: true, runId: 'build-run' }; },
-    documents: { push: (request) => repos.pushDocuments(request), pull: (request) => repos.pullDocuments(request), merge: (request) => repos.mergeDocuments(request) },
+    documents: documentReposOf(repos),
     repoFor: createWorkspaceRepoResolver({ trees: () => db.projects.getTrees(), projects: () => db.projects.getProjects(), accountOf: async (ownerId) => (await db.projects.getGiteaAccount(ownerId))?.username }),
     customizations: new CustomizationsService(mock<CustomizationsDeps>({ projects: () => db.projects.getProjects() })),
     mcpHostedUrl: async () => undefined,

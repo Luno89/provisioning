@@ -331,13 +331,13 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     const next = reachedElsewhere.headers.get('location')!;
     expect(next.startsWith('/') || new URL(next).origin === world.root.url, `root sent a browser that reached it as ${other} to ${next}`).toBe(true);
     const { landed } = await world.signInAs('u1');
-    expect([landed.status, landed.headers.get('location')]).toEqual([302, '/#/chat']);
+    expect([landed.status, landed.headers.get('location')]).toEqual([302, '/#/']);
   });
 
   it('takes its owner from root\'s session to their instance with the claims root issued, checked there without a call to root', async () => {
     await world.signIn.register();
     const { instanceJar, landed } = await world.signInAs('u1');
-    expect([landed.status, landed.headers.get('location')]).toEqual([302, '/#/chat']);
+    expect([landed.status, landed.headers.get('location')]).toEqual([302, '/#/']);
     expect([...instanceJar.keys()]).toEqual([SESSION_ID_COOKIE]);
     expect(await world.heldPerson(instanceJar)).toMatchObject({ sub: 'u1', email: 'u1@example.com', claims: [{ role: 'person' }, { role: 'operator' }, { role: 'instance-owner' }] });
     const me = await world.whoami(instanceJar);

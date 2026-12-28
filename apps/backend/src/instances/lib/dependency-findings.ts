@@ -170,7 +170,7 @@ export function tellingMessage(tell: readonly Telling[], rootUrl: string): { sub
       ...tell.map(lineOf),
       '',
       `A fix is taken once it is ${COOLING_OFF_DAYS} days old (npm run deps:update -- <package>, then a release); one that is reachable in Koala can be taken by hand sooner.`,
-      ...(rootUrl ? [`See them all: ${rootUrl}/#/admin`] : []),
+      ...(rootUrl ? [`See them all: ${rootUrl}/#/dependencies`] : []),
     ].join('\n'),
   };
 }

@@ -22,7 +22,7 @@ function rig(over: { removalUrl?: string | undefined; confirmations?: RootClient
   identity.rootPageUrl.mockImplementation((page) => (over.removalUrl ? over.removalUrl.replace('remove-account', page) : undefined));
   const db = memoryDatabase();
   const sessions = new BrowserSessions({ store: db.platform, secret: 'sign-in-routes-key', securedFor: () => false });
-  const router = signInRouter({ signIn, sessions, identity, publicUrl: 'https://instance.example.com', landing: '/chat', confirmations: over.confirmations });
+  const router = signInRouter({ signIn, sessions, identity, publicUrl: 'https://instance.example.com', confirmations: over.confirmations });
   return { signIn, identity, router, db };
 }
 
@@ -100,10 +100,10 @@ describe('signing in on an instance through root', () => {
     expect(session?.signingIn).toBeUndefined();
   });
 
-  it('lands on the instance\'s landing page when the person named none', async () => {
+  it('lands on the front page, which knows where each person goes, when they named none', async () => {
     const { signIn, router } = rig();
     signIn.callback.mockResolvedValue({ ok: true, person });
-    expect((await (await on(router)).get(`${prefix}/oidc/callback`)).headers.location).toBe('/#/chat');
+    expect((await (await on(router)).get(`${prefix}/oidc/callback`)).headers.location).toBe('/#/');
   });
 
   it('redirects directly to /api/edge/start when sign-in began from an edge-gated app', async () => {

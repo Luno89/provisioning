@@ -55,7 +55,7 @@ export const rootAlertMail = (episode: AlertEpisode, change: 'fired' | 'resolved
 
 export const TEST_MAIL: MailMessage = {
   subject: 'Koala can email you',
-  text: 'This is the test email you asked for from Settings → Notifications. Alerts will arrive like this.',
+  text: 'This is the test email you asked for under Notifications. Alerts will arrive like this.',
 };
 
 export function mailProblem(body: { subject?: unknown; text?: unknown }): string | undefined {
