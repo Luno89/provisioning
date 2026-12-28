@@ -8,7 +8,7 @@ const { CheckWorkloadActivity } = proxyActivities<{
   CheckWorkloadActivity: (args: CheckWorkloadArgs) => Promise<CheckWorkloadResult>;
 }>({ retry: ACTIVITY_RETRY, ...LIVE_ACTIVITY });
 
-const ROLLOUT_INTERVAL = '30 seconds';
+const SOON_LOOKS = 24;
 
 export interface WorkloadVerdict {
   workload: 'healthy' | 'unhealthy';
@@ -18,6 +18,7 @@ export interface WorkloadVerdict {
 
 export async function awaitWorkload(args: CheckWorkloadArgs): Promise<WorkloadVerdict> {
   const name = args.namespace ?? args.name;
+  let looks = 0;
   let told: string | undefined;
   let tries: CrashTries | undefined;
   let crashes: ServerCrashes | undefined;
@@ -37,6 +38,7 @@ export async function awaitWorkload(args: CheckWorkloadArgs): Promise<WorkloadVe
     }
     if (health === 'unknown' && reason !== told) log.warn(`Workload for ${name} cannot be read yet, so it is asked again: ${reason}`);
     told = reason;
-    await sleep(ROLLOUT_INTERVAL);
+    looks += 1;
+    await sleep(looks <= SOON_LOOKS ? '5 seconds' : '30 seconds');
   }
 }
