@@ -13,6 +13,8 @@ import { RESET_CODES_SENT, type PasswordReset } from './lib/password-reset.js';
 
 const INDEX_MADE_OTHERWISE = [85, 86];
 const INDEX_ALREADY_GONE = 27;
+const EACH_KNOWN_EMAIL_ONCE = 'each_known_email_once';
+const EVERY_EMAIL_ONCE = 'email_1';
 
 export const FIRST_ADMIN_INVITE = 'first-admin';
 
@@ -129,16 +131,18 @@ export class MongoAccountsStore implements AccountsStore {
   }
 
   private async indexEmails(): Promise<void> {
-    const eachKnownEmailOnce = () => this.users.createIndex({ email: 1 }, { unique: true, partialFilterExpression: { email: { $gt: '' } } });
+    const eachKnownEmailOnce = () => this.users.createIndex({ email: 1 }, { name: EACH_KNOWN_EMAIL_ONCE, unique: true, partialFilterExpression: { email: { $gt: '' } } });
+    const dropEveryEmailOnce = () => this.users.dropIndex(EVERY_EMAIL_ONCE).catch((dropping: unknown) => {
+      if (!(dropping instanceof MongoServerError) || dropping.code !== INDEX_ALREADY_GONE) throw dropping;
+    });
     try {
       await eachKnownEmailOnce();
     } catch (err) {
       if (!(err instanceof MongoServerError) || !INDEX_MADE_OTHERWISE.includes(Number(err.code))) throw err;
-      await this.users.dropIndex('email_1').catch((dropping: unknown) => {
-        if (!(dropping instanceof MongoServerError) || dropping.code !== INDEX_ALREADY_GONE) throw dropping;
-      });
+      await dropEveryEmailOnce();
       await eachKnownEmailOnce();
     }
+    await dropEveryEmailOnce();
   }
 
   async ensureIndexes(): Promise<void> {
