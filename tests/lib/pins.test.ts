@@ -101,7 +101,7 @@ describe('the pins file', () => {
     }
     expect(read('apps/backend/src/infrastructure/lib/app-spec.ts')).not.toMatch(/library\/odoo|bitnamilegacy\/odoo/);
     expect(read('apps/backend/src/activities/DeployAppActivity.ts')).not.toMatch(/odoo: \{ repo:/);
-    expect(read('apps/frontend/src/features/infrastructure/lib/wizard-defaults.ts')).not.toMatch(/library\/odoo/);
+    expect(read('apps/frontend/src/features/apps/lib/wizard-defaults.ts')).not.toMatch(/library\/odoo/);
     expect(pins.unpinned.map((entry) => entry.name)).not.toContain('library/odoo');
   });
 

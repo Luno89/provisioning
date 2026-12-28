@@ -1,6 +1,31 @@
 import { describe, expect, it, vi } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { Button } from './Button'
+import { Button, ButtonLink } from './Button'
+
+describe('a link that looks like a button', () => {
+  it('goes where it says, in this tab, and is quiet unless told otherwise', () => {
+    render(<ButtonLink href="#/apps/books">Manage</ButtonLink>)
+    const link = screen.getByRole('link', { name: 'Manage' })
+    expect(link).toHaveAttribute('href', '#/apps/books')
+    expect(link).not.toHaveAttribute('target')
+    expect(link.className).toContain('border-[var(--bark-600)]')
+  })
+
+  it('opens another site in a new tab that cannot reach back into this one', () => {
+    render(<ButtonLink href="https://books.example.com" look="primary" away>Open</ButtonLink>)
+    const link = screen.getByRole('link', { name: 'Open' })
+    expect(link).toHaveAttribute('target', '_blank')
+    expect(link).toHaveAttribute('rel', 'noreferrer')
+    expect(link.className).toContain('bg-[var(--leaf-stem)]')
+  })
+
+  it('is named by its label, and is small inside a row', () => {
+    render(<ButtonLink href="#/infrastructure/cluster/c1" small label="Open study-pc">Open</ButtonLink>)
+    const link = screen.getByRole('link', { name: 'Open study-pc' })
+    expect(link).toHaveTextContent('Open')
+    expect(link.className).toContain('text-xs')
+  })
+})
 
 describe('a button', () => {
   it('does what it is pressed for, and is quiet unless told otherwise', () => {

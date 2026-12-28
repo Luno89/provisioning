@@ -1,4 +1,5 @@
 import { revokedSaid } from '../../engine'
+import { shownTime } from '../../../shared/lib/shown-time'
 import type { AppLogoutWaiting, DependencyDown, EgressBehind, KoalaProcess, MemoryKeepingDown } from '../api/infrastructure'
 
 export interface DependencyLine {
@@ -19,9 +20,6 @@ const PROCESSES: Record<KoalaProcess, string> = {
 }
 
 const PROCESS_ORDER: readonly KoalaProcess[] = ['backend', 'worker-engine', 'worker-cluster', 'worker-host']
-
-export const shownTime = (at: string): string =>
-  new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
 const listed = (names: readonly string[]): string =>
   names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`

@@ -217,7 +217,7 @@
     "name": "deploy-model",
     "title": "Deploy TabbyAPI or vLLM",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp"
+      "apps/frontend/src/features/apps/api/deployments.ts#deployApp"
     ],
     "concepts": [
       "work",
@@ -230,7 +230,7 @@
       {
         "title": "Apps shows it running, or failed with why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       },
       {
@@ -245,7 +245,7 @@
     "name": "change-app-settings",
     "title": "Change a deployed app's settings, vLLM's model and tool calling among them",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#patchDeploymentConfig"
+      "apps/frontend/src/features/apps/api/deployments.ts#patchDeploymentConfig"
     ],
     "concepts": [
       "work",
@@ -258,7 +258,7 @@
       {
         "title": "Apps shows it applied again, or failed with why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       }
     ]
@@ -522,7 +522,7 @@
     "name": "withdraw-app-ask",
     "title": "Withdraw a job asked of an app that has not started",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#withdrawAsk"
+      "apps/frontend/src/features/apps/api/deployments.ts#withdrawAsk"
     ],
     "concepts": [
       "work",
@@ -533,7 +533,7 @@
       {
         "title": "Apps shows the app as it was, or gone if it never started",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       }
     ]
@@ -542,7 +542,7 @@
     "name": "ask-app-again",
     "title": "Ask again for a job Temporal refused for an app",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#askAgain"
+      "apps/frontend/src/features/apps/api/deployments.ts#askAgain"
     ],
     "concepts": [
       "work",
@@ -552,7 +552,7 @@
       {
         "title": "Apps shows the job under way, waiting with why, or refused again with why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       }
     ]
@@ -581,8 +581,8 @@
     "name": "expose-app",
     "title": "Expose an app on this computer or at its public address, or take that away",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#exposeDeployment",
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#unexposeDeployment"
+      "apps/frontend/src/features/apps/api/deployments.ts#exposeDeployment",
+      "apps/frontend/src/features/apps/api/deployments.ts#unexposeDeployment"
     ],
     "concepts": [
       "work",
@@ -596,7 +596,7 @@
       {
         "title": "Apps shows the app's address, or why it was refused",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       },
       {
@@ -611,7 +611,7 @@
     "name": "remove-app",
     "title": "Remove a deployed app",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#destroyResource"
+      "apps/frontend/src/features/apps/api/deployments.ts#destroyResource"
     ],
     "concepts": [
       "work",
@@ -626,7 +626,7 @@
       {
         "title": "Apps no longer lists it, or shows it still removing with why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       }
     ]
@@ -662,7 +662,7 @@
     "name": "app-sign-in",
     "title": "Deploy an app that signs its person in through root",
     "entries": [
-      "apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp"
+      "apps/frontend/src/features/apps/api/deployments.ts#deployApp"
     ],
     "concepts": [
       "work",
@@ -677,7 +677,7 @@
       {
         "title": "Apps shows the app running with its sign-in applied, or the sign-in step that failed and why",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments"
+          "apps/frontend/src/features/apps/api/deployments.ts#listDeployments"
         ]
       },
       {

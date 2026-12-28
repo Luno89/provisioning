@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post', 'patch', 'put', 'delete'))
-import { getAppSchema } from './app-schemas'
+import { getAppSchema } from '../../apps/api/app-schemas'
 import { dismissAccess, grantAccess } from './cluster-access'
 import { clusterDashboardUrl, getGpuStatus } from './clusters'
 import { deleteCredentials, deleteLlmCredentials, getCredentials, saveCredentials, validateCredentials } from './credentials'
@@ -8,7 +8,7 @@ import {
   askAgain, createAppOAuthClient, destroyResource, exposeDeployment, getAppOAuthClients, getAppSignIn, getDeploymentPods, getDiagnostics,
   getHelmStatus, getInitialLogs, getResourcePlan, patchDeploymentConfig, revokeAppOAuthClient, setExposurePath,
   setPublicAccess, setSignInUpAgain, unexposeDeployment, withdrawAsk,
-} from './deployments'
+} from '../../apps/api/deployments'
 import { allowEgress, dismissEgress, revokeEgress } from './egress'
 import { getClusterContents } from './infrastructure'
 import { cancelRunning } from './running'

@@ -5,7 +5,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import App from '../App';
 import * as clustersApi from '../features/infrastructure/api/clusters';
-import * as deploymentsApi from '../features/infrastructure/api/deployments';
+import * as deploymentsApi from '../features/apps/api/deployments';
 import * as authApi from '../features/platform/api';
 import * as credentialsApi from '../features/infrastructure/api/credentials';
 import * as identityApi from '../features/instances/api/identity';
@@ -16,7 +16,7 @@ import { signedInShell } from '../test/signed-in';
 
 vi.mock('../features/instances/api/identity', async (importOriginal) => (await import('../test/mocked-module')).withResolved(importOriginal<typeof identityApi>, { getMyInstance: { instance: null, servesTenants: true } }));
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof clustersApi>, 'listClusters'));
-vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => ({
+vi.mock('../features/apps/api/deployments', async (importOriginal) => ({
   ...(await (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'deployApp')),
   useAppCatalogue: vi.fn(() => ({
     data: [{ id: 'wordpress', deploysFromSpec: false, uiDefaults: { native: { webRepo: 'library/wordpress', webTag: 'apache', dbRepo: 'library/mariadb', dbTag: 'latest' }, hasDatabase: true, strategies: ['native'] } }],
@@ -108,16 +108,22 @@ describe('deploying an app while machines come and go', () => {
     expect(await within(target).findByRole('option', { name: /rack/ })).toBeInTheDocument();
   });
 
-  it('says why a deploy waits, closes the wizard and opens the new app\'s dashboard', async () => {
+  it('says why a deploy waits, closes the wizard and opens the new app\'s page on its logs', async () => {
     vi.mocked(clustersApi.listClusters).mockResolvedValue([RACK]);
-    vi.mocked(deploymentsApi.deployApp).mockResolvedValue({ id: 'd1', state: 'waiting', message: 'Wordpress-Production waits for rack to come online' });
+    vi.mocked(deploymentsApi.deployApp).mockImplementation(async () => {
+      vi.mocked(deploymentsApi.listDeployments).mockResolvedValue([{ id: 'd1', name: 'Wordpress-Production', appType: 'wordpress', clusterId: 'machine-rack', status: 'deploying' }]);
+      return { id: 'd1', state: 'waiting', message: 'Wordpress-Production waits for rack to come online' } as never;
+    });
     const user = await openWizard();
     await user.selectOptions(screen.getByLabelText(/target cluster/i), 'machine-rack');
     await user.selectOptions(screen.getByLabelText(/application type/i), 'wordpress');
     for (let next = screen.queryByRole('button', { name: /^Next/ }); next; next = screen.queryByRole('button', { name: /^Next/ })) await user.click(next);
     await user.click(screen.getByRole('button', { name: /Initiate Deployment/ }));
     expect(await screen.findByText('Wordpress-Production waits for rack to come online')).toBeInTheDocument();
-    expect(await screen.findByRole('button', { name: 'Close dashboard' })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { level: 1, name: 'Wordpress-Production' })).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Logs' })).toHaveAttribute('aria-selected', 'true');
+    expect(window.location.hash).toBe('#/apps/d1/logs');
+    expect(screen.queryByText('No app here')).toBeNull();
     expect(screen.queryByText('Deployment Wizard')).toBeNull();
     expect(vi.mocked(deploymentsApi.deployApp).mock.calls[0]?.[0]).toMatchObject({ appType: 'wordpress', clusterId: 'machine-rack' });
   });

@@ -1,4 +1,4 @@
-import type { Cluster } from '../types/cluster'
+import type { Cluster } from '../../infrastructure'
 
 export const deployableTo = (cluster: Pick<Cluster, 'status' | 'machineId'>): boolean =>
   cluster.status === 'healthy' || (cluster.machineId !== undefined && (cluster.status === 'stopped' || cluster.status === 'offline'))

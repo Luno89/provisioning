@@ -1,177 +1,74 @@
 import { TypedTag } from '../AppDeployWizard/TypedTag';
-import { useState, useRef, useEffect } from 'react';
-import { Activity, AlertTriangle, Box, Check, Cpu, Database, ExternalLink, FileText, Gauge, HardDrive, Layers, Loader2, RefreshCw, Server, Settings, Shield, Terminal, Trash2, X, Zap } from 'lucide-react';
-import { AppSignInReveal } from './AppSignInReveal';
-import { AppAccessPanel } from './AppAccessPanel';
-import { signsIn } from '../../lib/app-sign-in';
+import { useState } from 'react';
+import { Activity, AlertTriangle, Box, Check, Cpu, Database, ExternalLink, HardDrive, Layers, Loader2, RefreshCw, Server, X, Zap } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  useDeploymentPods, useHelmStatus, useDiagnostics,
-  useResourcePlan, useInitialLogs, deploymentKeys, useAppCatalogue,
+  useResourcePlan, deploymentKeys, useAppCatalogue,
   exposeDeployment, unexposeDeployment, patchDeploymentConfig, setExposurePath, type ExposureMode,
 } from '../../api/deployments';
 import { useTabbyImageTags } from '../../../models';
-import { useLogSocket } from '../../../platform';
-import { useCan, useShellStore } from '../../../platform';
-import { AppPeople } from '../../../projects';
 import type { Deployment } from '../../types/deployment';
-import type { Cluster } from '../../types/cluster';
-import { AnsiText } from '../../../../shared/components/AnsiText';
+import type { Cluster } from '../../../infrastructure';
 import GameServerSettings from '../GameServerSettings';
-import { AppHealth } from '../../../monitoring';
-import { ClusterHealth } from '../../../monitoring';
 import { NO_WEB_UI_APP_TYPES } from '../../lib/app-ui';
 import { getVolumeDescription, refusedResizeText, sizesTyped } from '../../lib/app-volumes';
 import { safeHref } from '../../../../shared/lib/safe-href';
-import { nothingRead, unreadOf } from '../../../../shared/lib/unread';
+import { unreadOf } from '../../../../shared/lib/unread';
 import ReadFailed from '../../../../shared/components/ReadFailed';
 import { configInputsOf } from '../../lib/app-config-inputs';
 import { countOnVendor, gpuPicksOf, type GpuVendor } from '../../lib/gpu-choices';
 import { GpuPick } from './GpuPick';
-import { recognitionPicks, recognitionSaid } from '../../lib/photo-recognition';
+import { recognitionPicks } from '../../lib/photo-recognition';
 import { errorMessage } from '../../../../api/client';
 import { toolCallingBlocks } from '../../lib/vllm-tool-calling';
 import { useVllmToolCalling } from '../../hooks/useVllmToolCalling';
 import { VllmToolCalling } from '../VllmToolCalling';
-import { ModelStartupPanel } from '../ModelStartupPanel';
 
 const gpuVendorOf = (picked: string): GpuVendor => (picked === 'amd' ? 'amd' : 'nvidia');
 
-export type LogTab = 'general' | 'health' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'storage';
-
-export interface AppDashboardProps {
-  target: { type: 'cluster' | 'app'; id: string };
-  deployment: Deployment | null;
+export interface AppConfigProps {
+  deployment: Deployment;
   deployments: Deployment[];
   clusters: Cluster[];
-  cluster: Cluster | null;
-  onClose: () => void;
-  initialTab?: LogTab;
+  onSaved: () => void;
 }
 
-export default function AppDashboard({
-  target, deployment: currentDeployment, deployments, clusters, onClose,
-  initialTab = 'general',
-}: AppDashboardProps) {
-  const qc = useQueryClient();
-  const queryClient = qc;
-  const logEndRef = useRef<HTMLDivElement | null>(null);
-  const showLogModal = target;
-
-  const [logTab, setLogTab] = useState<LogTab>(initialTab);
-  const [selectedPod, setSelectedPod] = useState<string | null>(null);
-  const [socketLogs, setSocketLogs] = useState('');
-  const [kubeLogs, setKubeLogs] = useState('');
-  const [lastLogAt, setLastLogAt] = useState<number | null>(null);
+export function AppConfig({ deployment: currentDeployment, deployments, clusters, onSaved }: AppConfigProps) {
+  const queryClient = useQueryClient();
   const [storageInputs, setStorageInputs] = useState<Record<string, string>>({});
-  const [exposurePathInput, setExposurePathInput] = useState('');
 
-  const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy);
-  const can = useCan();
-
-  const isApp = showLogModal.type === 'app';
-
-  const { pods, namespace, checkedAt: podsCheckedAt, unread: podsUnread } = useDeploymentPods(
-    showLogModal.id, isApp && logTab === 'app',
-  );
-  const helmRead = useHelmStatus(showLogModal.id, isApp && logTab === 'helm');
-  const helmStatus = helmRead.data;
-  const diagnosticsRead = useDiagnostics(showLogModal.id, isApp && logTab === 'diagnostics');
-  const diagnostics = diagnosticsRead.data;
   const resourcePlanRead = useResourcePlan(currentDeployment);
   const resourcePlan = resourcePlanRead.data;
   const resourcePlanUnread = unreadOf({ 'memory plan': resourcePlanRead });
   const catalogueRead = useAppCatalogue();
   const catalogue = catalogueRead.data ?? [];
-  const catalogueUnread = unreadOf({ 'app catalogue': catalogueRead });
   const hasDatabaseFor = (appType: string | undefined) =>
     Boolean(catalogue.find((c) => c.id === (appType || 'odoo'))?.uiDefaults?.hasDatabase);
   const pinnedBuildOf = (appType: string | undefined) => catalogue.find((c) => c.id === appType)?.uiDefaults?.pinned;
   const tabbyToolFormats = catalogue.find((c) => c.id === 'tabbyapi')?.uiDefaults?.toolFormats ?? [];
   const { options: tabbyImageTagOptions, loading: loadingTabbyImageTags, unread: tabbyTagsUnread, stale: tabbyTagsStale, cachedUnread: tabbyCachedUnread } = useTabbyImageTags(
-    currentDeployment?.appType === 'tabbyapi',
+    currentDeployment.appType === 'tabbyapi',
   );
-
-  const initialLogsRead = useInitialLogs(
-    showLogModal,
-    logTab === 'provision'
-      || (isApp && currentDeployment?.status === 'failed' && logTab === 'general'),
-  );
-  const initialLogs = initialLogsRead.data;
-  const logUnread = logTab === 'provision' ? unreadOf({ 'provisioning logs': initialLogsRead })
-    : logTab === 'helm' ? unreadOf({ release: helmRead })
-    : logTab === 'diagnostics' ? unreadOf({ diagnostics: diagnosticsRead })
-    : undefined;
-
-  useLogSocket({
-    room: showLogModal.id,
-    onChunk: (chunk) => setSocketLogs((prev) => prev + chunk),
-    onReconnect: () => setSocketLogs(''),
-  });
-
-  const tailing = isApp && logTab === 'app' && selectedPod && namespace;
-  useLogSocket({
-    room: tailing ? showLogModal.id : null,
-    event: 'kube-log',
-    join: tailing
-      ? { emit: 'tail-pod', payload: { resourceId: showLogModal.id, podName: selectedPod, namespace } }
-      : undefined,
-    onChunk: (chunk) => { setKubeLogs((prev) => prev + chunk); setLastLogAt(Date.now()); },
-    onReconnect: () => { setKubeLogs(''); setLastLogAt(null); },
-  });
-
-  useEffect(() => {
-    if (showLogModal.type === 'app' && logTab === 'app' && pods.length > 0) {
-      const exists = pods.some((p) => p?.metadata?.name === selectedPod);
-      if (!selectedPod || !exists) {
-        // eslint-disable-next-line react-hooks/set-state-in-effect
-        setSelectedPod(pods[0]?.metadata?.name ?? null);
-        setKubeLogs('');
-        setLastLogAt(null);
-      }
-    }
-  }, [showLogModal, logTab, pods, selectedPod]);
-
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (currentDeployment) setExposurePathInput(currentDeployment.exposurePath || '');
-  }, [currentDeployment?.id]);
-
-  useEffect(() => {
-    if (logTab === 'diagnostics') return;
-    if (logEndRef.current) logEndRef.current.scrollIntoView({ behavior: 'smooth' });
-  }, [socketLogs, kubeLogs, helmStatus, diagnostics, logTab]);
-
-  const invalidate = () => qc.invalidateQueries({ queryKey: deploymentKeys.all });
-
-  const exposeApp = useMutation({
-    mutationFn: ({ id, mode }: { id: string; mode: ExposureMode }) => exposeDeployment(id, mode),
-    onSuccess: invalidate,
-  });
-  const unexposeApp = useMutation({
-    mutationFn: ({ id, mode }: { id: string; mode: ExposureMode }) => unexposeDeployment(id, mode),
-    onSuccess: invalidate,
-  });
 
   const [configInputs, setConfigInputs] = useState(() => configInputsOf(currentDeployment));
-  const [configSeededFor, setConfigSeededFor] = useState(currentDeployment?.id);
-  if (configSeededFor !== currentDeployment?.id) {
-    setConfigSeededFor(currentDeployment?.id);
+  const [configSeededFor, setConfigSeededFor] = useState(currentDeployment.id);
+  if (configSeededFor !== currentDeployment.id) {
+    setConfigSeededFor(currentDeployment.id);
     setConfigInputs(configInputsOf(currentDeployment));
   }
-  const itsCluster = clusters.find((c) => c.id === currentDeployment?.clusterId);
-  const recognition = currentDeployment?.appType === 'immich' && itsCluster ? recognitionPicks(itsCluster, configInputs.immichGpu) : undefined;
+  const itsCluster = clusters.find((c) => c.id === currentDeployment.clusterId);
+  const recognition = currentDeployment.appType === 'immich' && itsCluster ? recognitionPicks(itsCluster, configInputs.immichGpu) : undefined;
   const vllmGpuVendor = gpuVendorOf(configInputs.vllmGpuVendor);
   const vllmGpus = gpuPicksOf('vllm', itsCluster, { vendor: vllmGpuVendor, count: configInputs.vllmGpuCount });
   const tabbyGpus = gpuPicksOf('tabbyapi', itsCluster, { vendor: 'nvidia', count: configInputs.tabbyGpuCount });
   const radianceGpus = gpuPicksOf('radiance', itsCluster, { vendor: 'amd', count: configInputs.radianceGpuCount });
-  const vllmVendor: 'amd' | 'nvidia' | undefined = currentDeployment?.vllmGpuVendor === 'amd' || currentDeployment?.vllmGpuVendor === 'nvidia' ? currentDeployment.vllmGpuVendor : undefined;
+  const vllmVendor: 'amd' | 'nvidia' | undefined = currentDeployment.vllmGpuVendor === 'amd' || currentDeployment.vllmGpuVendor === 'nvidia' ? currentDeployment.vllmGpuVendor : undefined;
   const vllmParserScope = {
     appType: 'vllm' as const,
     ...(vllmVendor ? { vendor: vllmVendor } : {}),
-    ...(typeof currentDeployment?.webTag === 'string' && currentDeployment.webTag ? { webTag: currentDeployment.webTag } : {}),
+    ...(typeof currentDeployment.webTag === 'string' && currentDeployment.webTag ? { webTag: currentDeployment.webTag } : {}),
   };
-  const vllmToolCallingState = useVllmToolCalling(configInputs.vllmModel, configInputs.vllmToolCallingEnabled && currentDeployment?.appType === 'vllm', configInputs.vllmToolCallParser, configInputs.vllmHfToken, vllmParserScope);
+  const vllmToolCallingState = useVllmToolCalling(configInputs.vllmModel, configInputs.vllmToolCallingEnabled && currentDeployment.appType === 'vllm', configInputs.vllmToolCallParser, configInputs.vllmHfToken, vllmParserScope);
   const vllmToolCalling = vllmToolCallingState.calling;
   const [gameSettings, setGameSettings] = useState<Record<string, string>>({});
 
@@ -179,94 +76,12 @@ export default function AppDashboard({
     mutationFn: ({ id, patch }: { id: string; patch: Record<string, unknown> }) => patchDeploymentConfig(id, patch),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['deployments'] });
-      setLogTab('provision');
-    }
-  });
-
-  const updateExposurePath = useMutation({
-    mutationFn: ({ id, path }: { id: string, path: string }) => setExposurePath(id, path),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ['deployments'] });
+      onSaved();
     }
   });
 
   return (
-
-    <div className="fixed inset-0 bg-black/70 backdrop-blur-md flex items-center justify-center p-6 z-50">
-      <div className="bg-slate-800 border border-slate-700 rounded-2xl p-8 w-full max-w-6xl h-[85vh] flex flex-col shadow-2xl animate-in zoom-in-95 duration-300">
-        <div className="flex justify-between items-start mb-6">
-          <div className="space-y-2 flex-1">
-            <h3 className="text-2xl font-bold flex items-center gap-3">
-              <FileText className="text-blue-500" />
-              {showLogModal.type === 'app' ? `${currentDeployment?.name || 'Application'} Dashboard` : 'Execution Tracing'}
-            </h3>
-            {showLogModal.type === 'app' && currentDeployment && signsIn(currentDeployment.appType) && (
-              <div className="flex flex-wrap items-start gap-2"><AppSignInReveal deploymentId={currentDeployment.id} /></div>
-            )}
-            {showLogModal.type === 'app' && catalogueUnread && <ReadFailed unread={catalogueUnread} />}
-            <div className="flex gap-4 border-b border-slate-700">
-              {showLogModal.type === 'app' ? (
-                <>
-                  <button onClick={() => setLogTab('general')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'general' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Server size={14} /> General</button>
-                  <button onClick={() => setLogTab('health')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'health' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Gauge size={14} /> Health</button>
-                  <button onClick={() => setLogTab('provision')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'provision' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Terminal size={14} /> Provisioning</button>
-                  <button onClick={() => setLogTab('app')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'app' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Cpu size={14} /> Container Logs</button>
-                  <button onClick={() => setLogTab('helm')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'helm' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Layers size={14} /> Helm Status</button>
-                  <button onClick={() => setLogTab('diagnostics')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'diagnostics' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><AlertTriangle size={14} /> Diagnostics</button>
-                  <button onClick={() => setLogTab('storage')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'storage' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Settings size={14} /> Config</button>
-                </>
-              ) : (
-                <>
-                <button onClick={() => setLogTab('provision')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'provision' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Terminal size={14} /> Infrastructure</button>
-                <button onClick={() => setLogTab('health')} className={`pb-2 px-1 text-sm font-bold transition-all flex items-center gap-1.5 ${logTab === 'health' ? 'text-blue-500 border-b-2 border-blue-500' : 'text-slate-500 hover:text-slate-300'}`}><Gauge size={14} /> Health</button>
-                </>
-              )}
-            </div>
-          </div>
-          <div className="flex items-center gap-3">
-            {showLogModal.type === 'app' && (
-              <button
-                onClick={() => {
-                  setConfirmDestroy({
-                    type: 'app',
-                    id: showLogModal.id,
-                    name: currentDeployment?.name || 'this app',
-                    isAbort: currentDeployment?.status === 'deploying',
-                  });
-                }}
-                className="px-4 py-2 bg-slate-700/50 hover:bg-red-600 border border-slate-600 hover:border-red-500 text-slate-300 hover:text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
-              >
-                <Trash2 size={14} /> Destroy
-              </button>
-            )}
-            <button onClick={() => {onClose(); setSelectedPod(null);}} aria-label="Close dashboard" className="text-slate-400 hover:text-white"><X size={24} /></button>
-          </div>
-        </div>
-        <div className="flex-1 flex gap-6 min-h-0">
-           {logTab === 'health' && (
-             <div className="flex-1 min-h-0 overflow-y-auto">
-               {showLogModal.type === 'app' ? <AppHealth deploymentId={showLogModal.id} /> : <ClusterHealth clusterId={showLogModal.id} />}
-             </div>
-           )}
-           {showLogModal.type === 'app' && logTab === 'app' && (
-             <div className="w-64 bg-slate-900/50 rounded-xl border border-slate-700 p-4 overflow-y-auto">
-                <div className="flex items-center justify-between mb-4">
-                  <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-2"><Cpu size={12} /> Active Pods</div>
-                  {podsCheckedAt ? <span className="text-[9px] text-slate-600" title="Last time the pod list was refreshed">checked {new Date(podsCheckedAt).toLocaleTimeString()}</span> : null}
-                </div>
-                <div className="space-y-2">
-                   {podsUnread && <ReadFailed unread={podsUnread} />}
-                   {nothingRead(podsUnread) ? null : pods.length > 0 ? pods.map((p, i) => (
-                     <button key={p?.metadata?.name ?? `pod-${i}`} onClick={() => {setSelectedPod(p.metadata?.name ?? null); setKubeLogs(''); setLastLogAt(null);}} className={`w-full text-left p-3 rounded-lg text-xs transition-all border ${selectedPod === p?.metadata?.name ? 'bg-blue-600/20 border-blue-500 text-blue-100' : 'bg-slate-800 border-slate-700 text-slate-400 hover:border-slate-500'}`}>
-                       <div className="font-bold truncate">{p?.metadata?.name || 'Unknown'}</div>
-                       <div className="flex items-center gap-1.5 mt-1 opacity-70"><div className={`w-1.5 h-1.5 rounded-full ${p?.status?.phase === 'Running' ? 'bg-green-500' : 'bg-yellow-500'}`}></div>{p?.status?.phase || 'Pending'}</div>
-                     </button>
-                   )) : <div className="text-[10px] text-slate-600 italic text-center py-4">No pods detected.</div>}
-                </div>
-             </div>
-           )}
-           {logTab === 'storage' && currentDeployment && (
-              <div className="flex-1 flex flex-col gap-8 overflow-y-auto pr-2 custom-scrollbar min-h-0">
+              <div className="flex flex-col gap-8">
                  <div className="flex justify-between items-center">
                      <div>
                        <h4 className="text-xl font-bold">Application Configuration</h4>
@@ -743,135 +558,11 @@ export default function AppDashboard({
                  )}
                  </div>
               </div>
-            )}
-           {logTab === 'general' && currentDeployment && (
-             <div className="flex-1 flex flex-col gap-6 overflow-y-auto pr-2 custom-scrollbar">
-                {(currentDeployment.deployNotes ?? []).length > 0 && (
-                  <ul data-testid="deploy-notes" className="bg-amber-950/20 border border-amber-500/30 rounded-2xl p-4 flex flex-col gap-2 text-[12px] text-amber-200/90">
-                    {(currentDeployment.deployNotes ?? []).map((line) => (
-                      <li key={line} className="flex gap-2"><AlertTriangle size={14} className="shrink-0 text-amber-400" />{line}</li>
-                    ))}
-                  </ul>
-                )}
-                {currentDeployment.status === 'running' && currentDeployment.healthReason && (
-                  <div role="status" aria-label="What of it does not run" className="bg-amber-950/20 border border-amber-500/30 rounded-2xl p-4 flex gap-2 text-[12px] text-amber-200/90 whitespace-pre-wrap">
-                    <AlertTriangle size={14} className="shrink-0 text-amber-400" aria-hidden />{currentDeployment.healthReason}
-                  </div>
-                )}
-                {currentDeployment.appType === 'immich' && (
-                  <div className="bg-slate-900/50 border border-slate-700/60 rounded-2xl p-5 flex items-start gap-3 text-xs text-slate-300">
-                    <Cpu size={16} className="text-sky-400 shrink-0 mt-0.5" aria-hidden />
-                    <p data-testid="photo-recognition">{recognitionSaid(currentDeployment, itsCluster)}</p>
-                  </div>
-                )}
-                {currentDeployment.status === 'deploying' && currentDeployment.startup && (
-                  <ModelStartupPanel startup={currentDeployment.startup} />
-                )}
-                {currentDeployment.appType === 'radiance' && (
-                  <div className="bg-slate-900/50 border border-slate-700/60 rounded-2xl p-5 flex items-start gap-3 text-xs text-slate-300">
-                    <Shield size={16} className="text-amber-400 shrink-0 mt-0.5" aria-hidden />
-                    <div className="space-y-1">
-                      <div className="font-bold text-slate-200">{pinnedBuildOf('radiance') ? `Runs ${pinnedBuildOf('radiance')}, the build Koala pins.` : 'Runs the pinned Radiance build.'}</div>
-                      <p className="text-slate-400">
-                        Only Radiance&apos;s pods run with <span className="font-mono text-slate-200">seccomp=unconfined</span> and unlimited <span className="font-mono text-slate-200">memlock</span> (<span className="font-mono text-slate-200">IPC_LOCK</span>), which Radiance requires to start on AMD GPUs.
-                      </p>
-                    </div>
-                  </div>
-                )}
-                {currentDeployment.status === 'unhealthy' && (
-                  <div className="bg-amber-950/20 border-2 border-amber-500/30 rounded-2xl p-6 flex flex-col gap-4 animate-in fade-in duration-300">
-                    <div className="flex items-center gap-3 text-amber-400">
-                      <AlertTriangle size={24} />
-                      <h4 className="font-bold text-lg">{currentDeployment.serverStopped ? 'Stopped: the model server will not start as it is set up' : 'Deployed, but not running'}</h4>
-                    </div>
-                    {currentDeployment.serverStopped ? (
-                      <p className="text-slate-300 text-sm">
-                        It crashed the same way at the same point of its start twice, so it would only
-                        crash again. Koala stopped it so it no longer holds the GPU. Below is what
-                        failed, in the server's own words. Change its settings and deploy it again.
-                      </p>
-                    ) : (
-                      <p className="text-slate-300 text-sm">
-                        The deploy finished and the Kubernetes objects were created correctly — the
-                        container inside them isn't staying up. Below is why, as Koala read it from
-                        its pod: the container's state, how it last ended, the pod's warnings and the
-                        end of the log it wrote before it last ended. The pod is left in place; destroy
-                        this deployment when you're done looking.
-                      </p>
-                    )}
-                    {currentDeployment.healthReason && (
-                      <div className="bg-slate-950 rounded-xl p-4 font-mono text-[11px] whitespace-pre-wrap border border-amber-500/20 text-amber-200/90 leading-relaxed shadow-inner">
-                        {currentDeployment.healthReason}
-                      </div>
-                    )}
-                    {currentDeployment.serverStopped && (
-                      <div className="flex justify-end">
-                        <button
-                          onClick={() => setLogTab('storage')}
-                          className="px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5"
-                        >
-                          <Settings size={14} /> Change its settings and deploy again
-                        </button>
-                      </div>
-                    )}
-                  </div>
-                )}
-                {currentDeployment.status === 'failed' && (
-                  <div className="bg-red-950/20 border-2 border-red-500/30 rounded-2xl p-6 flex flex-col gap-4 animate-in fade-in duration-300">
-                    <div className="flex items-center gap-3 text-red-400">
-                      <AlertTriangle size={24} />
-                      <h4 className="font-bold text-lg">Deployment Failed</h4>
-                    </div>
-                    {currentDeployment.failure && (
-                      <div data-testid="deploy-failure" className="bg-slate-950 rounded-xl p-4 font-mono text-[11px] overflow-y-auto whitespace-pre-wrap border border-red-500/20 text-red-200/90 leading-relaxed max-h-96 shadow-inner">{currentDeployment.failure}</div>
-                    )}
-                    <p className="text-slate-300 text-sm">
-                      Below is the end of the deployment logs:
-                    </p>
-                    <div className="bg-slate-950 rounded-xl p-4 font-mono text-[11px] overflow-y-auto whitespace-pre-wrap border border-red-500/20 text-red-200/90 leading-relaxed max-h-60 shadow-inner">
-                      {initialLogs?.content ? initialLogs.content.trim().split('\n').slice(-15).join('\n') : 'No provisioning logs found.'}
-                    </div>
-                    <div className="flex justify-end">
-                      <button
-                        onClick={() => setLogTab('provision')}
-                        className="px-4 py-2 bg-red-600 hover:bg-red-500 text-white rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 shadow-lg shadow-red-950/50"
-                      >
-                        <Terminal size={14} /> View Full Logs
-                      </button>
-                    </div>
-                  </div>
-                )}
-               <div className="grid grid-cols-4 gap-6">
-                 <div className="bg-slate-900/50 border border-slate-700/60 p-6 rounded-2xl">
-                   <div className="text-[10px] font-black uppercase text-slate-500 tracking-wider mb-1">Status</div>
-                   <div className="flex items-center gap-2">
-                     <div className={`w-2.5 h-2.5 rounded-full ${currentDeployment.status === 'running' ? 'bg-green-500' : currentDeployment.status === 'deploying' ? 'bg-yellow-500 animate-pulse' : currentDeployment.status === 'unhealthy' ? 'bg-amber-500' : 'bg-red-500'}`}></div>
-                     <span className="font-bold text-lg uppercase text-slate-200">{currentDeployment.status}</span>
-                   </div>
-                 </div>
-                 <div className="bg-slate-900/50 border border-slate-700/60 p-6 rounded-2xl">
-                   <div className="text-[10px] font-black uppercase text-slate-500 tracking-wider mb-1">Application Type</div>
-                   <span className="font-bold text-lg text-slate-200 uppercase">{currentDeployment.appType || 'odoo'}</span>
-                 </div>
-                 <div className="bg-slate-900/50 border border-slate-700/60 p-6 rounded-2xl">
-                   <div className="text-[10px] font-black uppercase text-slate-500 tracking-wider mb-1">Orchestration</div>
-                   <span className="font-bold text-lg text-slate-200 uppercase">{currentDeployment.strategy || 'helm'}</span>
-                 </div>
-                 <div className="bg-slate-900/50 border border-slate-700/60 p-6 rounded-2xl">
-                    <div className="text-[10px] font-black uppercase text-slate-500 tracking-wider mb-1">VPN Routing</div>
-                    <span className="font-bold text-lg text-slate-200 uppercase flex items-center gap-1.5">
-                      {currentDeployment.vpnEnabled ? (
-                        <span className="text-green-400 flex items-center gap-1">
-                          <Shield size={16} /> Active ({currentDeployment.vpnProtocol})
-                        </span>
-                      ) : (
-                        <span className="text-slate-500">Disabled</span>
-                      )}
-                    </span>
-                  </div>
-               </div>
+  );
+}
 
-               {NO_WEB_UI_APP_TYPES.has(currentDeployment.appType || '') ? (
+export function GameConnect({ meshIp }: { meshIp: string | undefined }) {
+  return (
                  <div className="bg-gradient-to-r from-blue-950/30 to-indigo-950/30 border border-blue-500/20 rounded-2xl p-8 flex flex-col gap-4">
                    <h4 className="text-xl font-bold flex items-center gap-2"><Zap className="text-blue-400" size={20} /> How players connect</h4>
                    <p className="text-slate-400 text-sm leading-relaxed max-w-2xl">
@@ -880,7 +571,7 @@ export default function AppDashboard({
                    </p>
                    <div className="flex items-center gap-3">
                      <code className="px-4 py-2 rounded-xl bg-slate-950 border border-slate-800 text-blue-300 font-mono text-sm">
-                       {(clusters.find((c) => c.id === currentDeployment.clusterId)?.meshIp) || '<node-ip>'}:8211
+                       {meshIp || '<node-ip>'}:8211
                      </code>
                      <span className="text-[11px] text-slate-500">
                        Enter this under “Join via IP” in Palworld.
@@ -891,10 +582,38 @@ export default function AppDashboard({
                      where the machine's own network lets 8211/udp in.
                    </p>
                  </div>
-               ) : (
-               <div className="bg-gradient-to-r from-blue-950/30 to-indigo-950/30 border border-blue-500/20 rounded-2xl p-8 flex flex-col gap-6">
+  );
+}
+
+export function AppAddress({ deployment: currentDeployment }: { deployment: Deployment }) {
+  const queryClient = useQueryClient();
+  const [exposurePathInput, setExposurePathInput] = useState(currentDeployment.exposurePath || '');
+  const [pathSeededFor, setPathSeededFor] = useState(currentDeployment.id);
+  if (pathSeededFor !== currentDeployment.id) {
+    setPathSeededFor(currentDeployment.id);
+    setExposurePathInput(currentDeployment.exposurePath || '');
+  }
+
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: deploymentKeys.all });
+
+  const exposeApp = useMutation({
+    mutationFn: ({ id, mode }: { id: string; mode: ExposureMode }) => exposeDeployment(id, mode),
+    onSuccess: invalidate,
+  });
+  const unexposeApp = useMutation({
+    mutationFn: ({ id, mode }: { id: string; mode: ExposureMode }) => unexposeDeployment(id, mode),
+    onSuccess: invalidate,
+  });
+  const updateExposurePath = useMutation({
+    mutationFn: ({ id, path }: { id: string, path: string }) => setExposurePath(id, path),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['deployments'] });
+    }
+  });
+
+  return (
+               <div className="flex flex-col gap-6">
                  <div>
-                   <h4 className="text-xl font-bold mb-2 flex items-center gap-2"><Zap className="text-blue-400" size={20} /> Network Exposure</h4>
                    <p className="text-slate-400 text-sm leading-relaxed max-w-2xl">
                      Expose this app on this computer at its own .localhost address, or publicly at its own address where this instance has a domain — both behind Koala sign-in unless you make it public. Either or both.
                    </p>
@@ -1020,33 +739,9 @@ export default function AppDashboard({
                             Edit the sub-path appended to the exposure URL (e.g. <code>/web/database/selector</code>). Saves automatically on blur or pressing Enter.
                           </span>
                         </div>
-                        <AppAccessPanel deployment={currentDeployment} />
-                        {can('manage-people') && <AppPeople app={currentDeployment.id} name={currentDeployment.name} />}
                       </div>
                     )}
                  </div>
                </div>
-               )}
-             </div>
-           )}
-{logTab !== 'general' && logTab !== 'storage' && logTab !== 'health' && (
-              <div className={`flex-1 bg-slate-950 rounded-xl p-6 font-mono text-[11px] overflow-y-auto border border-slate-700/50 shadow-inner custom-scrollbar text-blue-100/90 leading-relaxed relative ${logTab === 'diagnostics' ? 'overflow-x-auto whitespace-pre' : 'whitespace-pre-wrap'}`}>
-                 {logTab === 'app' && selectedPod && (
-                   <div className="sticky top-0 float-right ml-4 mb-2 text-[9px] text-slate-600 bg-slate-950/90 px-2 py-1 rounded-lg border border-slate-800" title="Last time a new log line arrived over the socket">
-                     {lastLogAt ? `last log ${new Date(lastLogAt).toLocaleTimeString()}` : 'waiting for logs...'}
-                   </div>
-                 )}
-                 {logUnread && <ReadFailed unread={logUnread} />}
-                 {nothingRead(logUnread) ? null :
-                 logTab === 'provision' ? <AnsiText text={((initialLogs?.content || '') + socketLogs) || 'Loading flow...'} /> :
-                 logTab === 'helm' ? <AnsiText text={helmStatus?.content || 'Fetching Helm...'} /> :
-                 logTab === 'diagnostics' ? <AnsiText text={diagnostics?.content || 'Scanning cluster for errors...'} /> :
-                 (selectedPod ? <AnsiText text={kubeLogs || `Connected...`} /> : 'Select a pod to begin tailing.')}
-                <div ref={logEndRef} />
-              </div>
-            )}
-        </div>
-      </div>
-    </div>
   );
 }

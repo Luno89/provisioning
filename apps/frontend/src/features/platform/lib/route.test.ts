@@ -76,9 +76,14 @@ describe('links that outlived their view', () => {
 
 describe('the pages folded into Infrastructure', () => {
   it('open Infrastructure', () => {
-    for (const gone of ['clusters', 'apps', 'services', 'running', 'monitoring']) {
+    for (const gone of ['clusters', 'services', 'running', 'monitoring']) {
       expect(RETIRED_VIEWS[gone], gone).toBe('infrastructure')
       expect(resolveView(gone, ['infrastructure'], 'chat'), gone).toBe('infrastructure')
     }
+  })
+
+  it('no longer count Apps among them, which has pages of its own', () => {
+    expect(RETIRED_VIEWS.apps).toBeUndefined()
+    expect(resolveView('apps', ['infrastructure', 'apps'], 'chat')).toBe('apps')
   })
 })

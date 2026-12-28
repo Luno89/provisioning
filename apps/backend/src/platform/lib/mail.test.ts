@@ -18,10 +18,10 @@ describe('which alerts are emailed', () => {
 });
 
 describe('an alert email', () => {
-  it('says what fired and links to the app\'s health', () => {
+  it('says what fired and links to the app\'s own page, where its health is', () => {
     const mail = alertMail(episode, 'fired', 'https://app.koala.dev/');
     expect(mail.subject).toBe('Alert: books has not answered for 5 minutes');
-    expect(mail.text).toContain('See its health: https://app.koala.dev/#/infrastructure/app/books');
+    expect(mail.text).toContain('See its health: https://app.koala.dev/#/apps/books\n');
   });
 
   it('links an alert about Koala itself, or root, to the page that shows its health, and a cluster\'s to the cluster', () => {

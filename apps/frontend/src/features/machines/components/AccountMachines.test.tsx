@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { waitingSaid } from '../../infrastructure'
+import { waitingSaid } from '../../apps'
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MACHINE_JOINS_CHANGED } from '@koala/engine-core/machine-join'

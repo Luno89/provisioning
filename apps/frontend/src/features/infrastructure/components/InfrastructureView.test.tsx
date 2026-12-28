@@ -67,9 +67,10 @@ const shell = {
     { id: 'shop', name: 'Shop', appType: 'odoo', clusterId: 'machine-koala', status: 'running', listing: { checked: true, onCluster: false } },
     { id: 'new', name: 'New', appType: 'wordpress', clusterId: 'c2', status: 'deploying', listing: { checked: false, why: 'edge is stopped until something runs on it' } },
   ],
+  appsRead: true,
   providers: [],
   setShowAppModal: vi.fn(),
-  openDashboard: vi.fn(),
+  openClusterLogs: vi.fn(),
 } as unknown as ShellContext
 
 const show = (context: ShellContext = shell) => render(
@@ -318,7 +319,7 @@ describe('the Infrastructure page', () => {
     expect(within(attention).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
       '#/infrastructure/cluster/machine-desk',
       '#/projects/project/p1',
-      '#/infrastructure/app/shop',
+      '#/apps/shop',
       '#/infrastructure/cluster/machine-koala',
       '#/infrastructure/cluster/machine-koala',
       '#/projects/tree/t1',
@@ -377,11 +378,12 @@ describe('the Infrastructure page', () => {
     expect(await screen.findByText('Everything is healthy, and nothing waits on you.')).toBeInTheDocument()
   })
 
-  it('lists every app with its health, deploys a new one, and manages or destroys each', async () => {
+  it('lists every app with its health, deploys a new one, opens each app\'s own page to manage it, and destroys each', async () => {
     show()
     await waitFor(() => expect(screen.getAllByTestId('app-row')[0]).toHaveTextContent('Shop'))
     const rows = screen.getAllByTestId('app-row')
     expect(rows.map((row) => within(row).getAllByRole('link')[0]?.textContent)).toEqual(['Shop', 'Books', 'New'])
+    expect(rows.map((row) => within(row).getAllByRole('link')[0]?.getAttribute('href'))).toEqual(['#/apps/shop', '#/apps/books', '#/apps/new'])
     expect(rows[1]).toHaveTextContent('200 ms')
     expect(rows[1]).toHaveTextContent('3.0/s')
     expect(within(rows[1]!).getByRole('link', { name: /Open/ })).toHaveAttribute('href', 'http://books.local')
@@ -392,8 +394,7 @@ describe('the Infrastructure page', () => {
     expect(within(rows[2]!).getByTestId('app-not-checked')).toHaveTextContent('Not checked just now, so this may be out of date: edge is stopped until something runs on it')
     fireEvent.click(screen.getByRole('button', { name: /Deploy an app/ }))
     expect(shell.setShowAppModal).toHaveBeenCalledWith(true)
-    fireEvent.click(within(rows[1]!).getByRole('button', { name: 'Manage Books' }))
-    expect(shell.openDashboard).toHaveBeenCalledWith('app', 'books')
+    expect(within(rows[1]!).getByRole('link', { name: 'Manage Books' })).toHaveAttribute('href', '#/apps/books')
     fireEvent.click(within(rows[2]!).getByRole('button', { name: 'Destroy New' }))
     expect(useShellStore.getState().confirmDestroy).toEqual({ type: 'app', id: 'new', name: 'New', isAbort: true })
   })
@@ -510,7 +511,7 @@ describe('the Infrastructure page', () => {
     expect(cards[0]).toHaveTextContent('this Koala runs here')
     expect(within(cards[0]!).queryByRole('button')).toBeNull()
     fireEvent.click(within(cards[1]!).getByRole('button', { name: 'Logs of edge' }))
-    expect(shell.openDashboard).toHaveBeenCalledWith('cluster', 'c2')
+    expect(shell.openClusterLogs).toHaveBeenCalledWith('c2')
     expect(within(cards[1]!).queryByRole('button', { name: /Destroy|Abort/ })).toBeNull()
     expect(screen.queryByRole('button', { name: /Provision a cluster/ })).toBeNull()
     const section = document.getElementById('infrastructure-clusters')!
@@ -524,7 +525,7 @@ describe('the Infrastructure page', () => {
     params.id = cluster.id
     show()
     const apps = await screen.findByTestId('workload-group-apps')
-    expect(within(apps).getByRole('link', { name: 'Shop' })).toHaveAttribute('href', '#/infrastructure/app/shop')
+    expect(within(apps).getByRole('link', { name: 'Shop' })).toHaveAttribute('href', '#/apps/shop')
     expect(within(apps).getByText('512 MB')).toBeInTheDocument()
     const koala = screen.getByTestId('workload-group-koala')
     expect(within(koala).getByRole('link', { name: 'its tree' })).toHaveAttribute('href', '#/projects/tree/t1')
@@ -572,32 +573,12 @@ describe('the Infrastructure page', () => {
     expect(screen.queryByTestId('gpu-panel')).toBeNull()
   })
 
-  it('shows one app\'s health: what Koala reads, its charts, its alerts, and removes a rule after a confirm', async () => {
+  it('has no page of its own for one app, whose health is on the app\'s page', async () => {
     params.kind = 'app'
     params.id = 'books'
     show()
-    expect(await screen.findByText('Books is healthy.')).toBeInTheDocument()
-    expect(screen.getByRole('figure', { name: 'Answering' })).toBeInTheDocument()
-    expect(screen.getByText('Dashed lines: deployed abcdef12.')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: /Open in Grafana/ })).toHaveAttribute('href', expect.stringContaining('/clusters/machine-koala/proxy/grafana/'))
-    expect(screen.getByRole('list', { name: 'Alert history' })).toHaveTextContent('Books is not answering')
-    expect(screen.getByRole('link', { name: /Infrastructure/ })).toHaveAttribute('href', '#/infrastructure')
-    expect(screen.getByRole('link', { name: '← Apps' })).toHaveAttribute('href', '#/infrastructure/apps')
-    fireEvent.click(screen.getByRole('button', { name: /Manage/ }))
-    expect(shell.openDashboard).toHaveBeenCalledWith('app', 'books')
-
-    fireEvent.click(screen.getByRole('button', { name: /Remove/ }))
-    expect(monitoringApi.removeAlertRule).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Remove it' }))
-    await waitFor(() => expect(monitoringApi.removeAlertRule).toHaveBeenCalledWith('r1'))
-  })
-
-  it('asks for another range when one is picked', async () => {
-    params.kind = 'app'
-    params.id = 'books'
-    show()
-    fireEvent.click(await screen.findByRole('button', { name: 'Week' }))
-    await waitFor(() => expect(monitoringApi.getAppHealth).toHaveBeenCalledWith('books', '7d'))
+    expect(await screen.findByTestId('infrastructure-overview')).toBeInTheDocument()
+    expect(monitoringApi.getAppHealth).not.toHaveBeenCalled()
   })
 
   it('lets whoever owns a cluster change how long it keeps history, and nobody else', async () => {
@@ -616,21 +597,13 @@ describe('the Infrastructure page', () => {
     expect(screen.queryByRole('spinbutton')).toBeNull()
   })
 
-  it('offers Grafana only to whoever owns the cluster, on the cluster and on an app on it', async () => {
+  it('offers Grafana only to whoever owns the cluster, on the cluster', async () => {
     const notOwned = { ...cluster.history, can: [] as 'change'[] }
     params.kind = 'cluster'
     params.id = cluster.id
     vi.mocked(monitoringApi.getClusterHealth).mockResolvedValue({ cluster: { ...cluster, history: notOwned }, lines: [], range: '24h', series: [], firing: [], episodes: [], apps: [] })
-    const { unmount } = show()
-    expect(await screen.findByText('Only whoever owns this cluster can change it.')).toBeInTheDocument()
-    expect(screen.queryByRole('link', { name: /Open in Grafana/ })).toBeNull()
-    unmount()
-
-    params.kind = 'app'
-    params.id = 'books'
-    vi.mocked(monitoringApi.getAppHealth).mockResolvedValue({ ...appView, history: notOwned })
     show()
-    expect(await screen.findByText('Books is healthy.')).toBeInTheDocument()
+    expect(await screen.findByText('Only whoever owns this cluster can change it.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Open in Grafana/ })).toBeNull()
   })
 
@@ -679,7 +652,7 @@ describe('the Infrastructure page', () => {
     show()
     expect(await screen.findByRole('link', { name: 'Goes when its machine is removed under My Machines' })).toHaveAttribute('href', '#/mesh')
     fireEvent.click(screen.getByRole('button', { name: /Logs/ }))
-    expect(shell.openDashboard).toHaveBeenCalledWith('cluster', 'c2')
+    expect(shell.openClusterLogs).toHaveBeenCalledWith('c2')
   })
 
   it('says why what is on a cluster could not be read, rather than showing it empty, and shows it once Try again reads it', async () => {
@@ -700,16 +673,6 @@ describe('the Infrastructure page', () => {
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByTestId('cluster-health')).toBeNull()
     await saysItCouldNotRead('monitoring', 'Prometheus on machine-koala is not answering since 09:00: its pod is not ready', () => screen.findByTestId('cluster-health'))
-  })
-
-  it('says why an app\'s monitoring could not be read, and shows it once Try again reads it', async () => {
-    params.kind = 'app'
-    params.id = 'books'
-    vi.mocked(monitoringApi.getAppHealth).mockRejectedValueOnce(refused('Prometheus on machine-koala is not answering since 09:00: its pod is not ready'))
-    show()
-    expect(await screen.findByRole('alert')).toBeInTheDocument()
-    expect(screen.queryByTestId('app-health')).toBeNull()
-    await saysItCouldNotRead('monitoring', 'Prometheus on machine-koala is not answering since 09:00: its pod is not ready', () => screen.findByTestId('app-health'))
   })
 
   it('says it could not read the clusters on a cluster\'s page rather than leaving out its logs and how it goes, and offers them once Try again reads them', async () => {

@@ -212,6 +212,9 @@ async function main(): Promise<void> {
       assert.equal(answer.status(), 202, `the deploy answered ${answer.status()}: ${await answer.text()}`);
       deploymentId = ((await answer.json()) as { id: string }).id;
       console.log(`  deploying ${NAME} (${deploymentId})`);
+      await expect(page.getByRole('heading', { level: 1, name: NAME }), 'the deploy did not open the new app\'s page').toBeVisible({ timeout: 60_000 });
+      await expect(page.getByRole('tab', { name: 'Logs' }), 'the new app\'s page did not open on its logs').toHaveAttribute('aria-selected', 'true');
+      await page.goto(`${devKoalaPage}/#/infrastructure`);
       appRow = page.getByTestId('app-row').filter({ hasText: NAME });
       await expect(appRow).toBeVisible({ timeout: 60_000 });
       const running = await until(`${NAME} running`, async () => {
@@ -222,11 +225,11 @@ async function main(): Promise<void> {
       });
       await page.reload();
       await expect(appRow.getByText(/running|healthy/i).first()).toBeVisible({ timeout: 60_000 });
-      await appRow.getByRole('button', { name: `Manage ${NAME}` }).click();
-      const close = page.getByRole('button', { name: 'Close dashboard' });
-      await expect(close).toBeVisible();
-      await expect(page.getByText(NAME).first()).toBeVisible();
-      await close.click();
+      await appRow.getByRole('link', { name: `Manage ${NAME}` }).click();
+      await expect(page.getByRole('heading', { level: 1, name: NAME })).toBeVisible();
+      await expect(page.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+      await page.getByRole('button', { name: 'Back to Apps' }).click();
+      await expect(appRow).toBeVisible({ timeout: 60_000 });
       console.log(`  ${NAME} is running in ${running.namespace ?? NAME}, shown on Infrastructure and its page`);
       const images = (await devKubectl(running.namespace ?? NAME, 'get', 'pods', '-o', 'jsonpath={.items[*].spec.containers[*].image}')).split(/\s+/);
       assert.ok(images.includes(image), `${app.app} runs ${images.join(', ')}, not the build Koala pins for ${label}, ${image}`);
@@ -310,7 +313,7 @@ async function main(): Promise<void> {
       await page.getByRole('button', { name: 'Confirm Delete' }).click();
       await gone(api, before);
       await expect(row).toHaveCount(0, { timeout: 60_000 });
-      await expect(page.getByRole('button', { name: 'Close dashboard' }), 'the destroyed app\'s dashboard did not close once it was gone').toHaveCount(0, { timeout: 60_000 });
+      await expect(page.getByRole('heading', { level: 1, name: NAME }), 'the destroyed app\'s page stayed open once it was gone').toHaveCount(0, { timeout: 60_000 });
       deploymentId = undefined;
       stopWatching();
       stopWatching = () => undefined;

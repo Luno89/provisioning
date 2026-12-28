@@ -1,15 +1,12 @@
 import { ExternalLink, Plus, Settings2, Shield, Trash2 } from 'lucide-react'
-import { deployStatusClass } from '../lib/deploy-status'
-import { NO_WEB_UI_APP_TYPES } from '../lib/app-ui'
+import { NO_WEB_UI_APP_TYPES, appHash, askSaid, deployStatusClass, machineWaitSaid, useAskAgain, useWithdrawAsk } from '../../apps'
 import { useCan, useShellStore } from '../../platform'
 import { Section, StateBadge } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
-import { Button } from '../../../shared/components/Button'
-import { appRows, bytes, healthHash, percent, rate, seconds, useInfrastructure } from '../shared'
+import { Button, ButtonLink } from '../../../shared/components/Button'
+import { appRows, bytes, percent, rate, seconds, useInfrastructure } from '../shared'
 import { safeHref } from '../../../shared/lib/safe-href'
 import { errorMessage } from '../../../api/client'
-import { askSaid, machineWaitSaid } from '../lib/app-ask'
-import { useAskAgain, useWithdrawAsk } from '../api/deployments'
 
 export function AppsSection() {
   const ctx = useShellContext()
@@ -55,7 +52,7 @@ export function AppsSection() {
                   <td className="px-3 py-2">
                     <div className="flex items-center gap-2">
                       <span className="rounded border border-[var(--bark-600)] px-1.5 text-[10px] uppercase text-slate-400">{app.appType || 'odoo'}</span>
-                      <a href={healthHash('app', app.id)} className="font-semibold text-slate-100 hover:underline">{app.name}</a>
+                      <a href={appHash(app.id)} className="font-semibold text-slate-100 hover:underline">{app.name}</a>
                       {app.vpnEnabled && <span className="inline-flex items-center gap-0.5 text-[10px] text-emerald-300"><Shield size={10} /> VPN</span>}
                     </div>
                     <div className="text-[11px] text-slate-500">{clusterName(app.clusterId)} · {app.strategy || 'helm'}</div>
@@ -95,7 +92,7 @@ export function AppsSection() {
                   <td className="px-3 py-2 text-slate-300">{percent(health?.cpuShare)}</td>
                   <td className="px-3 py-2">
                     <div className="flex justify-end gap-1.5">
-                      <Button small onClick={() => ctx.openDashboard('app', app.id)} label={`Manage ${app.name}`}><Settings2 size={11} /> Manage</Button>
+                      <ButtonLink small href={appHash(app.id)} label={`Manage ${app.name}`}><Settings2 size={11} /> Manage</ButtonLink>
                       <Button small look="danger"onClick={() => setConfirmDestroy({ type: 'app', id: app.id, name: app.name, isAbort: app.status === 'deploying' })} label={`Destroy ${app.name}`}><Trash2 size={11} /> {app.status === 'deploying' ? 'Abort' : 'Destroy'}</Button>
                     </div>
                   </td>

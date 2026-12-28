@@ -2,6 +2,7 @@ import { AlertTriangle, BellRing, Boxes, CheckCircle2, Eye, Hourglass, KeyRound,
 import type { ConversationNotice, NoticeKind } from '../../api/chat-pack.js';
 import { OpenApp } from '../../../releases';
 import { formatHash } from '../../../platform';
+import { healthHash } from '../../../monitoring';
 
 const LOOK: Record<NoticeKind, { icon: typeof Eye; tone: string }> = {
   'preview-ready': { icon: Eye, tone: 'text-amber-300' },
@@ -66,7 +67,7 @@ export function ChatNotice({ notice, at, onOpenTree, onOpenStory, times = 1, onI
           </button>
         )}
         {(deploymentId || clusterId) && goes('open-monitoring') && (
-          <button type="button" onClick={() => { window.location.hash = formatHash('infrastructure', deploymentId ? ['app', deploymentId] : ['cluster', clusterId!]) }} className="rounded border border-[var(--bark-600)] px-2 py-0.5 text-[11px] text-slate-200 hover:bg-[var(--bark-700)] cursor-pointer">
+          <button type="button" onClick={() => { window.location.hash = deploymentId ? healthHash('app', deploymentId) : healthHash('cluster', clusterId!) }} className="rounded border border-[var(--bark-600)] px-2 py-0.5 text-[11px] text-slate-200 hover:bg-[var(--bark-700)] cursor-pointer">
             Open its health
           </button>
         )}

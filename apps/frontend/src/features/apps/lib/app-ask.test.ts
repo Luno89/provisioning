@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { askSaid, machineWaitSaid, waitingSaid } from './app-ask'
-import { shownTime } from './dependency-lines'
+import { shownTime } from '../../../shared/lib/shown-time'
 
 describe('what an app shows of a job asked for that has not started', () => {
   it('says the job waits for Temporal, since when and why, and that it starts when Temporal answers', () => {

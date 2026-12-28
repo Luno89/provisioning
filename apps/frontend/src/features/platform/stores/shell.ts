@@ -6,7 +6,7 @@ export const PLATFORM_VIEWS = [
   'accounts', 'temporal', 'settings',
 ] as const
 
-export const KOALA_VIEWS = ['chat', 'studio', 'infrastructure'] as const
+export const KOALA_VIEWS = ['chat', 'apps', 'studio', 'infrastructure'] as const
 
 export const KNOWN_VIEWS = [...PLATFORM_VIEWS, ...KOALA_VIEWS] as const
 

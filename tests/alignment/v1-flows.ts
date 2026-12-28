@@ -163,14 +163,14 @@ export const V1_FLOWS: Flow[] = [
         id: 'E1',
         does: 'Infrastructure\'s sections are clearly divided, and with no app yet, deploying one is the obvious thing on the page. Deploy opens the catalogue; they pick TabbyAPI or vLLM, the machine, the model and how many GPUs, the GPUs offered from the machine\'s own report.',
         screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/AppsSection.tsx#AppsSection` },
-        code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#listAppCatalogue', 'apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp'],
+        code: ['apps/frontend/src/features/apps/api/deployments.ts#listAppCatalogue', 'apps/frontend/src/features/apps/api/deployments.ts#deployApp'],
         decisions: ['deploy-from-a-catalogue', 'gpu-is-core', 'cluster-on-demand'],
       },
       {
         id: 'E2',
         does: 'GPUs asked for but unusable: the deploy is refused with what to fix. A model server asking for 0 GPUs is refused.',
-        screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDeployWizard/index.tsx#AppDeployWizard` },
-        code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#deployApp'],
+        screen: { on: 'instance', component: `${UI}/apps/components/AppDeployWizard/index.tsx#AppDeployWizard` },
+        code: ['apps/frontend/src/features/apps/api/deployments.ts#deployApp'],
         decisions: ['gpu-unusable', 'cluster-on-demand'],
       },
       {
@@ -191,20 +191,20 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'E5',
         does: 'The model downloads on that machine, into its own cache, and the app\'s page shows the download.',
-        screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDashboard/index.tsx#AppDashboard` },
+        screen: { on: 'instance', route: '/apps/$id', component: `${UI}/apps/components/AppPage/index.tsx#AppPage` },
         decisions: ['gpu-is-core', 'download-shown', 'cluster-on-demand'],
       },
       {
         id: 'E6',
         does: 'The app runs and answers; its page shows its health and address.',
-        screen: { on: 'instance', component: `${UI}/infrastructure/components/AppDashboard/index.tsx#AppDashboard` },
+        screen: { on: 'instance', route: '/apps/$id', component: `${UI}/apps/components/AppPage/index.tsx#AppPage` },
         decisions: ['monitoring-per-person', 'exposing-apps', 'cluster-on-demand', 'immich-cpu-unless-picked'],
       },
       {
         id: 'E7',
         does: 'Apps reads each cluster as it lists. An app on a cluster just read shows what was read, its namespace there or not; an app on a stopped or unreachable machine stays listed, marked as not checked with why. Reading never deletes or marks synced.',
         screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/AppsSection.tsx#AppsSection` },
-        code: ['apps/frontend/src/features/infrastructure/api/deployments.ts#listDeployments'],
+        code: ['apps/frontend/src/features/apps/api/deployments.ts#listDeployments'],
         decisions: ['what-apps-show', 'saved-only-when-true', 'cluster-on-demand', 'agents-on-the-host', 'immich-cpu-unless-picked'],
       },
       {

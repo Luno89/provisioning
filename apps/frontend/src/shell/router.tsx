@@ -7,7 +7,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { RootLayout } from './RootLayout';
-import { LandingRoute, ProjectsRoute, VpsCatalogRoute } from './ShellRoutes';
+import { AppRoute, LandingRoute, ProjectsRoute, VpsCatalogRoute } from './ShellRoutes';
 import { ChatPage } from '../features/engine';
 import { TemporalPanel } from '../features/infrastructure';
 import { InfrastructureView } from '../features/infrastructure';
@@ -162,6 +162,8 @@ const toTab = (tab: string) => () => <Navigate to="/infrastructure/$tab" params=
 
 export const clustersRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/clusters', component: toTab('clusters') });
 export const appsRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/apps', component: toTab('apps') });
+export const appRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/$id', component: AppRoute });
+export const appTabRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/$id/$tab', component: AppRoute });
 export const servicesRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/services', component: toTab('clusters') });
 export const runningRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/running', component: toTab('running') });
 export const monitoringRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/monitoring', component: () => <Navigate to="/infrastructure" replace /> });
@@ -399,6 +401,8 @@ export const routeTree = rootRoute.addChildren([
   infrastructureDetailRoute,
   clustersRedirect,
   appsRedirect,
+  appRoute,
+  appTabRoute,
   servicesRedirect,
   runningRedirect,
   monitoringRedirect,

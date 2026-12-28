@@ -1,5 +1,5 @@
 import { GPU_VENDOR_LABELS } from '@koala/engine-core/machine-gpus'
-import type { Cluster } from '../types/cluster'
+import type { Cluster } from '../../infrastructure'
 import type { Deployment } from '../types/deployment'
 import { gpuChoicesOf, type GpuVendor } from './gpu-choices'
 

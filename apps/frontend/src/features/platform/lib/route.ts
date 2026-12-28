@@ -34,7 +34,6 @@ export const RETIRED_VIEWS: Record<string, string> = {
   evals: 'studio',
   engine: 'studio',
   clusters: 'infrastructure',
-  apps: 'infrastructure',
   services: 'infrastructure',
   running: 'infrastructure',
   monitoring: 'infrastructure',

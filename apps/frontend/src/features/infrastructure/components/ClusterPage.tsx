@@ -165,7 +165,7 @@ export function ClusterPage({ clusterId }: { clusterId: string }) {
   const health = infrastructure.data?.monitoring.clusters.find((row) => row.id === clusterId)
   const actions = cluster && nothingRead(infrastructureUnread) ? <ReadFailed unread={infrastructureUnread} /> : cluster && health && !health.own && ctx ? (
     <>
-      <Button small onClick={() => ctx.openDashboard('cluster', cluster.id)}><FileText size={11} /> Logs</Button>
+      <Button small onClick={() => ctx.openClusterLogs(cluster.id)}><FileText size={11} /> Logs</Button>
       <a href={formatHash('mesh')} className="text-[11px] text-blue-300 hover:underline">Goes when its machine is removed under My Machines</a>
     </>
   ) : undefined

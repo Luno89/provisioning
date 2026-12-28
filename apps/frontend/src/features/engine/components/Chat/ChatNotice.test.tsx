@@ -42,10 +42,10 @@ describe('a notice that a build waits for the client\'s database', () => {
 })
 
 describe('a notice about an alert', () => {
-  it('opens the app\'s health when it fires', () => {
+  it('opens the app\'s own page, where its health is, when it fires', () => {
     render(<ChatNotice notice={{ key: 'alert:e1:fired', kind: 'alert-firing', text: 'Alert: Books is not answering.', refs: { clusterId: 'c1', deploymentId: 'books' }, actions: ['open-monitoring'] }} />)
     fireEvent.click(screen.getByRole('button', { name: 'Open its health' }))
-    expect(window.location.hash).toBe('#/infrastructure/app/books')
+    expect(window.location.hash).toBe('#/apps/books')
   })
 
   it('opens the cluster\'s health for a machine alert, and shows when one resolves', () => {

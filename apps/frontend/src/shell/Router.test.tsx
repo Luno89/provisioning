@@ -8,7 +8,7 @@ import { hashFor } from '../features/infrastructure/lib/opens';
 import { router } from './router';
 import * as authApi from '../features/platform/api';
 import * as clustersApi from '../features/infrastructure/api/clusters';
-import * as deploymentsApi from '../features/infrastructure/api/deployments';
+import * as deploymentsApi from '../features/apps/api/deployments';
 import * as credentialsApi from '../features/infrastructure/api/credentials';
 import * as groveApi from '../features/projects/api/grove';
 import * as identityApi from '../features/instances/api/identity';
@@ -16,7 +16,7 @@ import * as identityApi from '../features/instances/api/identity';
 vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout'));
 vi.mock('../features/instances/api/identity', async (importOriginal) => (await import('../test/mocked-module')).withResolved(importOriginal<typeof identityApi>, { getMyInstance: { instance: null, servesTenants: true } }));
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withResolved(importOriginal<typeof clustersApi>, { listClusters: [] }));
-vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withResolved(importOriginal<typeof deploymentsApi>, { listDeployments: [] }));
+vi.mock('../features/apps/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withResolved(importOriginal<typeof deploymentsApi>, { listDeployments: [] }));
 vi.mock('../features/infrastructure/api/credentials', async (importOriginal) => (await import('../test/mocked-module')).withResolved(importOriginal<typeof credentialsApi>, { listProviders: [] }));
 vi.mock('../features/projects/api/grove', async (importOriginal) => ({
   ...(await importOriginal<typeof groveApi>()),
@@ -62,7 +62,7 @@ describe('TanStack Router configuration and route matching', () => {
     );
     await screen.findByRole('button', { name: /infrastructure/i });
 
-    for (const [from, to] of [['/clusters', '/infrastructure/clusters'], ['/apps', '/infrastructure/apps'], ['/services', '/infrastructure/clusters'], ['/running', '/infrastructure/running'], ['/monitoring', '/infrastructure'], ['/monitoring/app/books', '/infrastructure/app/books']] as const) {
+    for (const [from, to] of [['/clusters', '/infrastructure/clusters'], ['/apps', '/infrastructure/apps'], ['/services', '/infrastructure/clusters'], ['/running', '/infrastructure/running'], ['/monitoring', '/infrastructure'], ['/monitoring/cluster/c1', '/infrastructure/cluster/c1'], ['/monitoring/app/books', '/apps/books'], ['/apps/books/modules', '/apps/books']] as const) {
       await act(async () => { await router.navigate({ to: from as never }); });
       await waitFor(() => expect(router.state.location.pathname, from).toBe(to));
     }

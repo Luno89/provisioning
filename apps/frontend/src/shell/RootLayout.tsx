@@ -12,11 +12,11 @@ import { usePhoneWidth } from '../shared/lib/use-phone-width';
 import { ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
 import { JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
-import { AppDeployWizard } from '../features/infrastructure';
-import { AppDashboard } from '../features/infrastructure';
+import { AppDeployWizard } from '../features/apps';
+import { ClusterLogs } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
-import { useCan, useShellStore, startHistorySync } from '../features/platform';
+import { parseHash, useCan, useShellStore, startHistorySync } from '../features/platform';
 import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSessionChanged, useSocketEvent } from '../features/platform';
 import { againAsked, getMe, logout, projectsOnPlace, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
@@ -26,7 +26,7 @@ import { RemoveAccountPage } from '../features/accounts';
 import { FirstModel, defaultModelKeys, providerKeys } from '../features/models';
 import { infrastructureKeys, runningKeys } from '../features/infrastructure';
 import { listClusters, clusterKeys } from '../features/infrastructure';
-import { listDeployments, deploymentKeys, deployApp as deployAppApi, destroyResource as destroyResourceApi } from '../features/infrastructure';
+import { listDeployments, deploymentKeys, deployApp as deployAppApi, destroyResource as destroyResourceApi } from '../features/apps';
 import { listProviders, credentialKeys } from '../features/infrastructure';
 import { useGroveChanges } from '../features/projects';
 import { safeHref } from '../shared/lib/safe-href';
@@ -58,7 +58,7 @@ export function RootLayout() {
 
   const [leaving, setLeaving] = useState(false);
   const [showAppModal, setShowAppModal] = useState(false);
-  const [showLogModal, setShowLogModal] = useState<{ type: 'cluster' | 'app', id: string } | null>(null);
+  const [clusterLogs, setClusterLogs] = useState<string | null>(null);
   const confirmDestroy = useShellStore((s) => s.confirmDestroy);
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy);
   const notifications = useShellStore((s) => s.notifications);
@@ -68,7 +68,6 @@ export function RootLayout() {
   const appDeploy = useShellStore((s) => s.appDeploy);
   const closeAppDeploy = useShellStore((s) => s.closeAppDeploy);
   
-  const [logTab, setLogTab] = useState<'general' | 'provision' | 'helm' | 'app' | 'diagnostics' | 'storage'>('general');
   const [removeModelFor, setRemoveModelFor] = useState<string | null>(null);
   const removeModel = Boolean(confirmDestroy && removeModelFor === confirmDestroy.id);
 
@@ -163,8 +162,6 @@ export function RootLayout() {
   const providers = providersRead.data ?? [];
   const shellUnread = unreadOf({ clusters: clustersRead, apps: deploymentsRead, 'cloud providers': providersRead });
 
-  const currentDeployment = showLogModal?.type === 'app' ? deployments.find((d) => d.id === showLogModal.id) : null;
-  const currentCluster = showLogModal?.type === 'cluster' ? clusters.find((c) => c.id === showLogModal.id) : null;
   const destroyingDeployment = confirmDestroy ? deployments.find((d) => d.id === confirmDestroy.id) : undefined;
   const destroyingModel = destroyingDeployment?.appType === 'vllm'
     ? destroyingDeployment.vllmModel
@@ -205,7 +202,8 @@ export function RootLayout() {
       pushNotification({ type: 'info', message: `${data.name ?? 'App'} was destroyed and its downloaded model was removed from the machine.` });
     }
 
-    setShowLogModal((current) => (current && current.id === data.id) ? null : current);
+    const at = parseHash(window.location.hash);
+    if (at?.view === 'apps' && at.path[0] === data.id) void navigate({ to: '/infrastructure/$tab', params: { tab: 'apps' } });
     clearDestroyFor(data.id);
 
     void heardChange(queryClient, { queryKey: ['clusters'] });
@@ -245,9 +243,9 @@ export function RootLayout() {
     onSuccess: (res) => { 
       void queryClient.invalidateQueries({ queryKey: ['deployments'] }); 
       if (res.state === 'waiting') pushNotification({ type: 'info', message: res.message });
-      setShowAppModal(false); 
-      setShowLogModal({ type: 'app', id: res.id }); 
-      setLogTab('provision'); 
+      setShowAppModal(false);
+      closeAppDeploy();
+      void navigate({ to: '/apps/$id/$tab', params: { id: res.id, tab: 'logs' } });
     },
     onError: reportFailure('Could not deploy the app'),
   });
@@ -260,16 +258,10 @@ export function RootLayout() {
       void queryClient.invalidateQueries({ queryKey: ['deployments'] });
       setRemoveModelFor(null);
       setConfirmDestroy(null);
-      setShowLogModal({ type: 'app', id: variables.id });
-      setLogTab('provision');
+      void navigate({ to: '/apps/$id/$tab', params: { id: variables.id, tab: 'logs' } });
     },
     onError: reportFailure('Could not destroy that'),
   });
-
-  const openDashboard = (type: 'cluster' | 'app', id: string) => {
-    setShowLogModal({ type, id });
-    setLogTab(type === 'app' ? 'general' : 'provision');
-  };
 
   if (leaving) {
     return (
@@ -384,9 +376,10 @@ export function RootLayout() {
   const shellContext: ShellContext = {
     clusters,
     deployments,
+    appsRead: deploymentsRead.isSuccess && !deploymentsRead.isFetching,
     providers,
     setShowAppModal,
-    openDashboard,
+    openClusterLogs: setClusterLogs,
   };
 
   return (
@@ -468,18 +461,7 @@ export function RootLayout() {
         </div>
       )}
 
-      {showLogModal && (
-        <AppDashboard
-          key={showLogModal.id}
-          target={showLogModal}
-          deployment={currentDeployment ?? null}
-          deployments={deployments}
-          clusters={clusters}
-          cluster={currentCluster ?? null}
-          initialTab={logTab}
-          onClose={() => setShowLogModal(null)}
-        />
-      )}
+      {clusterLogs && <ClusterLogs key={clusterLogs} clusterId={clusterLogs} onClose={() => setClusterLogs(null)} />}
 
       {(showAppModal || appDeploy) && (
         <AppDeployWizard

@@ -5,7 +5,7 @@ import { io } from 'socket.io-client';
 import App from '../App';
 import { disconnectShared, useShellStore } from '../features/platform';
 import * as clustersApi from '../features/infrastructure/api/clusters';
-import * as deploymentsApi from '../features/infrastructure/api/deployments';
+import * as deploymentsApi from '../features/apps/api/deployments';
 import * as credentialsApi from '../features/infrastructure/api/credentials';
 import * as authApi from '../features/platform/api';
 import * as identityApi from '../features/instances/api/identity';
@@ -22,7 +22,7 @@ import { signedInShell } from '../test/signed-in';
 import { DESKTOP_WIDTH, PHONE_WIDTH, pageIsWide } from '../test/width';
 
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof clustersApi>, 'listClusters'));
-vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
+vi.mock('../features/apps/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
 vi.mock('../features/infrastructure/api/credentials', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof credentialsApi>, 'listProviders'));
 vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'projectsOnPlace', 'signInPlace'));
 vi.mock('../features/accounts/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof accountsApi>, 'getInvitation', 'joinProject', 'listProjectsOn'));
@@ -676,5 +676,27 @@ describe('confirming app destruction', () => {
 
     emit('resource-destroyed', { id: 'vllm-3', name: 'mistral', modelError: 'permission denied' });
     expect(await screen.findByText('mistral was destroyed, but its downloaded model could not be removed: permission denied')).toBeInTheDocument();
+  });
+
+  it('opens the app\'s logs, where its removal is told, once the backend took the removal', async () => {
+    await openDestroy({ id: 'odoo-1', name: 'shop', appType: 'odoo', clusterId: 'machine-desk', status: 'running' });
+    fireEvent.click(await screen.findByRole('button', { name: 'Confirm Delete' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/apps/odoo-1/logs'));
+    expect(await screen.findByRole('tab', { name: 'Logs', selected: true })).toBeInTheDocument();
+    expect(screen.queryByText('Confirm Destruction')).toBeNull();
+    act(() => { router.history.push('/'); });
+  });
+
+  it('leaves the page of an app the backend says is gone, and stays where it is when another app goes', async () => {
+    const emit = captureSocket();
+    await openDestroy({ id: 'odoo-1', name: 'shop', appType: 'odoo', clusterId: 'machine-desk', status: 'running' });
+    act(() => { router.history.push('/apps/odoo-1/settings'); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/apps/odoo-1/settings'));
+    emit('resource-destroyed', { id: 'other', name: 'blog' });
+    expect(await screen.findByText(/blog/)).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/apps/odoo-1/settings');
+    emit('resource-destroyed', { id: 'odoo-1', name: 'shop' });
+    await waitFor(() => expect(router.state.location.pathname).not.toMatch(/^\/apps\/odoo-1/));
+    act(() => { router.history.push('/'); });
   });
 });

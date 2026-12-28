@@ -59,7 +59,7 @@ export function ClustersSection() {
               <span>{health ? `${health.apps} app${health.apps === 1 ? '' : 's'} · ${health.history.kept ?? health.history.days} days kept` : ''}</span>
               {!health?.own && (
                 <span className="flex gap-1.5">
-                  <Button small onClick={() => ctx.openDashboard('cluster', cluster.id)} label={`Logs of ${cluster.name}`}><FileText size={11} /> Logs</Button>
+                  <Button small onClick={() => ctx.openClusterLogs(cluster.id)} label={`Logs of ${cluster.name}`}><FileText size={11} /> Logs</Button>
                 </span>
               )}
             </div>

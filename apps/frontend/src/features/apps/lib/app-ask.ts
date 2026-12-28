@@ -1,5 +1,5 @@
 import type { AppAsk, AppJobAction, DependencyWait, MachineWait } from '../types/deployment'
-import { shownTime } from './dependency-lines'
+import { shownTime } from '../../../shared/lib/shown-time'
 
 const JOBS: Record<AppJobAction, string> = {
   'app-deploy': 'The deploy',

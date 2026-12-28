@@ -6,8 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import AppDeployWizard, { type AppDeployWizardProps } from './index';
 import * as modelsApi from '../../../models/api';
 import * as deploymentsApi from '../../api/deployments';
-import * as credentialsApi from '../../api/credentials';
-import type { Cluster } from '../../types/cluster';
+import * as credentialsApi from '../../../infrastructure/api/credentials';
+import type { Cluster } from '../../../infrastructure/types/cluster';
 import type { Deployment } from '../../types/deployment';
 import type { CatalogueEntry } from '../../api/deployments';
 
@@ -67,7 +67,7 @@ vi.mock('../../api/deployments', async (importOriginal) => ({
   useDeployPlan: vi.fn(() => ({ data: undefined, isFetching: false, isError: false, error: null })),
 }));
 
-vi.mock('../../api/credentials', async (importOriginal) => ({
+vi.mock('../../../infrastructure/api/credentials', async (importOriginal) => ({
   ...(await importOriginal<typeof credentialsApi>()),
   listProviders: vi.fn(() => Promise.resolve([])),
 }));
