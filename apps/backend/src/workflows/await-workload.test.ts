@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CheckWorkloadArgs, CheckWorkloadResult } from '../activities/CheckWorkloadActivity.js';
 
-const temporal = vi.hoisted(() => ({ answers: [] as CheckWorkloadResult[], asked: [] as CheckWorkloadArgs[], slept: 0 }));
+const temporal = vi.hoisted(() => ({ answers: [] as CheckWorkloadResult[], asked: [] as CheckWorkloadArgs[], slept: [] as string[] }));
 
 vi.mock('@temporalio/workflow', () => ({
   proxyActivities: () => ({
@@ -12,7 +12,7 @@ vi.mock('@temporalio/workflow', () => ({
       return answer;
     },
   }),
-  sleep: async () => { temporal.slept += 1; },
+  sleep: async (how: string) => { temporal.slept.push(how); },
   log: { info: () => undefined, warn: () => undefined },
 }));
 
@@ -24,7 +24,7 @@ describe('waiting for an app\'s workload in its deploy', () => {
   beforeEach(() => {
     temporal.answers = [];
     temporal.asked = [];
-    temporal.slept = 0;
+    temporal.slept = [];
   });
 
   it('hands each check the crash tries the one before counted and what the person was last told, and ends unhealthy once a check says so', async () => {
@@ -40,7 +40,13 @@ describe('waiting for an app\'s workload in its deploy', () => {
       { ...ARGS, told: 'shop-a (init container setup) crashed 1 of 3 tries', tries: once },
       { ...ARGS, told: 'shop-a (init container setup) crashed 2 of 3 tries', tries: once },
     ]);
-    expect(temporal.slept).toBe(2);
+    expect(temporal.slept).toHaveLength(2);
+  });
+
+  it('looks every few seconds while an app usually comes up, and less often at one that takes long', async () => {
+    temporal.answers = [...Array.from({ length: 26 }, () => ({ health: 'starting' as const, reason: 'its page does not answer yet' })), { health: 'healthy', reason: '' }];
+    await awaitWorkload(ARGS);
+    expect(temporal.slept).toEqual([...Array.from({ length: 24 }, () => '5 seconds'), '30 seconds', '30 seconds']);
   });
 
   it('says the model server was stopped when the check that judged it would never start stopped it', async () => {
