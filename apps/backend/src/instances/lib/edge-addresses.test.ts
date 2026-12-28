@@ -34,6 +34,15 @@ describe('the addresses an instance gives its apps', () => {
     expect(site.indexOf('forward_auth')).toBeLessThan(site.indexOf('reverse_proxy 100.64.0.9:31080'));
   });
 
+  it('asks whether someone may in without passing on that they ask for a live connection, which only the app opens', () => {
+    const site = edgeSite(['shop-luno.koala.dev'], '100.64.0.9:31080', 'https', { authBackend: '127.0.0.1:3001' });
+    const [asking, passingOn] = site.slice(site.indexOf('forward_auth')).split('reverse_proxy');
+    for (const header of ['Upgrade', 'Connection']) {
+      expect(asking).toContain(`header_up -${header}\n`);
+      expect(passingOn).not.toContain(`header_up -${header}`);
+    }
+  });
+
   it('refuses to render a private site without an explicit authBackend', () => {
     expect(() => edgeSite(['shop-luno.koala.dev'], '100.64.0.9:31080')).toThrow(/authBackend/);
   });
