@@ -463,10 +463,10 @@ async function main(): Promise<void> {
       const instance = new URL(devKoalaPage).origin;
       const root = new URL(devRootPage).origin;
       const before = seenPage.navigations ?? 0;
-      const signedBackIn: Ended = async () => ((seenPage.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Log Out' }).isVisible()
+      const signedBackIn: Ended = async () => ((seenPage.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Sign out', exact: true }).isVisible()
         ? `the browser is back on the instance at ${page.url()}, signed in again without a password`
         : undefined);
-      await page.getByRole('button', { name: 'Log Out' }).click();
+      await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       await seen(seenPage, 'root asking for the password again, or saying this browser is signed out', page.getByLabel('Password').or(page.getByText('This browser is signed out of Koala.')), signedBackIn);
       assert.equal(new URL(page.url()).origin, root, `the browser ended at ${page.url()}, not on root`);
       const after = await page.request.get(`${instance}/api/auth/me`);

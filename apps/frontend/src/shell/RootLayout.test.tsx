@@ -295,7 +295,7 @@ describe('signing out of a Koala', () => {
     disconnectShared();
     vi.mocked(io).mockReturnValue(socket as never);
     show();
-    (await screen.findByRole('button', { name: 'Log Out' })).click();
+    (await screen.findByRole('button', { name: 'Sign out' })).click();
     expect(await screen.findByText('Signing you out of Koala…')).toBeInTheDocument();
     expect(assign.mock.calls).toEqual([[END]]);
     expect(socket.disconnect).toHaveBeenCalled();
@@ -311,12 +311,12 @@ describe('signing out of a Koala', () => {
     useShellStore.setState({ notifications: [] });
     const page = show();
     act(() => { router.history.push('/projects'); });
-    fireEvent.click(await screen.findByRole('button', { name: 'Log Out' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/api/auth/oidc/start'));
-    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
     page.unmount();
     show();
-    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     await waitFor(() => expect(router.state.location.pathname).toBe(home));
     expect(useShellStore.getState().notifications).toEqual([]);
     act(() => { router.history.push('/'); });
@@ -351,35 +351,35 @@ describe('signing out of a Koala', () => {
   it('goes to sign in when the person was signed out elsewhere', async () => {
     const refuse = refusedConnection();
     show();
-    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     vi.mocked(authApi.getMe).mockResolvedValue(null);
     refuse();
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/api/auth/oidc/start'));
-    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
   });
 
   it('keeps the page when the person is still signed in', async () => {
     const refuse = refusedConnection();
     show();
-    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     const asked = vi.mocked(authApi.getMe).mock.calls.length;
     refuse();
     await waitFor(() => expect(vi.mocked(authApi.getMe).mock.calls.length).toBeGreaterThan(asked));
     await vi.mocked(authApi.getMe).mock.results.at(-1)?.value;
-    expect(screen.getByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
   });
 
   it('is told why when Koala could not say who is signed in after the sign-in changed in another tab, and has its page back once it can', async () => {
     const emit = captureSocket();
     show();
-    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     vi.mocked(authApi.getMe).mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 500'), { response: { status: 500, data: { error: 'the session store did not answer' } } }));
     act(() => { emit(SESSION_CHANGED); });
     expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not tell who is signed in: the session store did not answer');
-    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
     act(() => { emit(SESSION_CHANGED); });
-    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(screen.queryByText(/could not tell who is signed in/)).toBeNull();
     expect(assign).not.toHaveBeenCalled();
   });
@@ -387,11 +387,11 @@ describe('signing out of a Koala', () => {
   it('goes to sign in once the sign-in ended in another tab', async () => {
     const emit = captureSocket();
     show();
-    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     vi.mocked(authApi.getMe).mockResolvedValue(null);
     act(() => { emit(SESSION_CHANGED); });
     await waitFor(() => expect(assign).toHaveBeenCalledWith('/api/auth/oidc/start'));
-    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
   });
 });
 
@@ -414,7 +414,7 @@ describe('someone who has only an app of the owner\'s', () => {
     show();
     await waitFor(() => expect(assign).toHaveBeenCalledWith(AT_ROOT));
     expect(screen.getByRole('status').textContent).toBe('Opening what is shared with you…');
-    expect(screen.queryByRole('button', { name: 'Log Out' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
   });
 
   it('is told when Koala could not read where to send them, and is sent there once it can', async () => {
@@ -427,7 +427,7 @@ describe('someone who has only an app of the owner\'s', () => {
   it('leaves someone on a project in the Koala', async () => {
     vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use: false }, projects: [{ id: 'p1' }] });
     show();
-    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
   });
 });
@@ -498,7 +498,7 @@ describe('a notice that says where to look', () => {
   it('names the page that shows a regression, a proposed prompt change and an alert today', async () => {
     const emit = captureSocket();
     show();
-    expect(await screen.findByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     act(() => {
       emit('bench-regression', { runId: 'b1', regressions: ['koala-cluster'] });
       emit('agent-change-ready', { agent: 'koala', better: ['a'], worse: [] });

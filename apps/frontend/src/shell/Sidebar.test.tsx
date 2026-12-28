@@ -180,8 +180,16 @@ describe('what the nav offers', () => {
 
   it('claims nothing about whether the system is up, since nothing here checks it', () => {
     setup();
-    expect(screen.getByRole('button', { name: 'Log Out' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     expect(screen.queryByText(/online/i)).toBeNull();
+  });
+
+  it('says who is signed in beside Sign out, in those words', () => {
+    setup();
+    const foot = screen.getByRole('group', { name: 'Signed in' });
+    expect(within(foot).getByText('u@example.com')).toBeInTheDocument();
+    expect(within(foot).getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(screen.queryByText(/log out/i)).toBeNull();
   });
 
   it('has no Forest group, and no entries for the pages folded elsewhere', () => {
@@ -228,9 +236,9 @@ describe('what clicking does', () => {
     expect(view()).toBe('accounts');
   });
 
-  it('logs out', () => {
+  it('signs out', () => {
     const { onLogout } = setup();
-    fireEvent.click(screen.getByText('Log Out'));
+    fireEvent.click(screen.getByText('Sign out'));
     expect(onLogout).toHaveBeenCalled();
   });
 

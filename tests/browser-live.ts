@@ -76,10 +76,10 @@ async function settingsThenSignsOut(stack: SplitStack, watching: Watched): Promi
 
   const before = watching.navigations ?? 0;
   const signedBackIn: Ended = async () => (await down()) ?? (
-    (watching.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Log Out' }).isVisible()
+    (watching.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Sign out', exact: true }).isVisible()
       ? `the browser is back on the instance at ${page.url()}, signed in again without a password`
       : undefined);
-  await page.getByRole('button', { name: 'Log Out' }).click();
+  await page.getByRole('button', { name: 'Sign out', exact: true }).click();
   await seen(watching, 'root asking for the password again, or saying this browser is signed out', page.getByLabel('Password').or(page.getByText('This browser is signed out of Koala.')), signedBackIn);
   assert.equal(new URL(page.url()).origin, root, `the browser ended at ${page.url()}, not on root`);
   const me = await page.request.get(`${instance}/api/auth/me`);

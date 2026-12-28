@@ -11,6 +11,7 @@ import { itemChatAddress } from '../features/projects';
 import { useRunning } from '../features/infrastructure';
 import { isAt, menuFor, type MenuEntry } from './menu';
 import { useMenu } from './useMenu';
+import SignedIn from './SignedIn';
 
 export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const koalaOpen = useShellStore((s) => s.koalaOpen);
@@ -248,13 +249,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
         {projectsOn.data && (
           <a href={projectsOn.data} className="block px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-slate-100">Projects you&apos;re on</a>
         )}
-        <button
-          type="button"
-          onClick={onLogout}
-          className="w-full flex items-center gap-2 px-3 py-1.5 text-red-400 hover:bg-red-500/10 rounded-md transition-colors cursor-pointer text-xs font-medium"
-        >
-          Log Out
-        </button>
+        <SignedIn onSignOut={onLogout} />
       </div>
     </aside>
   );
