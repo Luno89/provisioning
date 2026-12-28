@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'http';
 import Provider, { errors, type Adapter, type AdapterPayload, type ClientMetadata, type Configuration, type InteractionResults, type KoaContextWithOIDC, type ResourceServer } from 'oidc-provider';
 import { machinesKoalaOf } from '../lib/instances.js';
 import { decodeProtectedHeader, SignJWT } from 'jose';
-import { appRoleOf, decryptValue, encryptValue, formActionAlso, reopening, shareKept, type AccessRevoked, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
+import { appRoleOf, decryptValue, encryptValue, formActionAlso, reopening, sharedInviteOf, shareKept, type AccessRevoked, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
   ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLAIMS_SECONDS, clientAt, clientMetadata, claimsFor, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
@@ -773,8 +773,14 @@ export class RootProvider {
     const clientIds = await this.store.instances.oidcForgetAccount(event.personId, event.kept?.rootSid);
     const own = (await this.store.instances.getInstances(event.personId)).filter((instance) => instance.signIn).map((instance) => instance.id);
     const joined = (await this.store.accounts.shares({ personId: event.personId })).map((share) => share.instanceId);
-    for (const clientId of new Set([...clientIds, ...own, ...joined])) await this.enqueueLogout(clientId, event.personId, event.at, event.because);
+    const everJoined = event.because === 'account-removed' ? await this.koalasEverJoined(event.personId) : [];
+    for (const clientId of new Set([...clientIds, ...own, ...joined, ...everJoined])) await this.enqueueLogout(clientId, event.personId, event.at, event.because);
     void this.deliverAndSchedule();
+  }
+
+  private async koalasEverJoined(personId: string): Promise<string[]> {
+    const used = (await this.store.accounts.getInvites()).filter((invite) => invite.usedBy === personId);
+    return used.flatMap((invite) => sharedInviteOf(invite)?.instanceId ?? []);
   }
 
   async removedFrom(share: Share, at: string): Promise<void> {

@@ -501,6 +501,25 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(await world.instanceDb.accounts.getUserById('u1')).toBeTruthy();
   });
 
+  it('tells a Koala someone had already left that their account was removed, and not of a sign-out that no longer concerns it', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    await world.signInAs('u2');
+    const member = await world.rootDb.accounts.removeShare({ instanceId: 'inst-u1', to: { kind: 'project', id: 'p1' }, personId: 'u2' });
+    await world.provider.removedFrom(member!, world.revokedAt());
+    await world.provider.deliverLogouts();
+    await world.rootDb.instances.oidcForgetAccount('u2');
+    expect(world.heard).toEqual([having({ personId: 'u2', because: 'removed-from-project' })]);
+
+    await world.provider.revoke({ personId: 'u2', at: world.revokedAt(), because: 'signed-out-everywhere' });
+    await world.provider.deliverLogouts();
+    expect(world.heard).toHaveLength(1);
+
+    await world.provider.revoke({ personId: 'u2', at: world.revokedAt(), because: 'account-removed' });
+    await world.provider.deliverLogouts();
+    expect(world.heard).toEqual([having({ because: 'removed-from-project' }), having({ personId: 'u2', because: 'account-removed' })]);
+  });
+
   it('renews the tokens it holds through root once they run out, as the same session, and the session ends once root has revoked it', async () => {
     await world.signIn.register();
     const { instanceJar } = await world.signInAs('u1');
