@@ -3,7 +3,8 @@ import { join } from 'node:path';
 import { withScratch } from '@koala/engine-core/files';
 import { succeeded } from '@koala/engine-core/processes';
 import { renderChart } from '../coupling/chart-trace.js';
-import { CHART_VALUES, chartFiles, chosenRules, judgeScan, readReviewed, readScan, REVIEWED_FILE, ruleMessages, scanCommand, scanSaid } from './code-scan.js';
+import { CHART_VALUES, chartFiles, chosenRules, judgeScan, readReviewed, readScan, REVIEWED_FILE, ruleMessages, scanArgs, scanSaid } from './code-scan.js';
+import { hostContainers } from './dead-states.js';
 import { ciTool } from './gate-runs.js';
 import { pinnedImage } from './pinned-image.js';
 import { here } from './processes.js';
@@ -43,7 +44,7 @@ export async function scanCode(repo: string, commit: string): Promise<string[]> 
     renderInto(tree);
     const rules = ciTool(repo, 'semgrep-rules');
     const { folders, messages } = rulesAt(rules);
-    const output = await succeeded(here, scanCommand({ image: pinnedImage('semgrep/semgrep'), tree, rules, folders, user: `${process.getuid!()}:${process.getgid!()}` }));
+    const output = await hostContainers.runToEnd(scanArgs({ image: pinnedImage('semgrep/semgrep'), tree, rules, folders, user: `${process.getuid!()}:${process.getgid!()}` }));
     const read = readScan(output, (file) => readFileSync(join(tree, file), 'utf8'), messages);
     return scanSaid(judgeScan(read.findings, readReviewed(readFileSync(join(tree, REVIEWED_FILE), 'utf8'))), read);
   });

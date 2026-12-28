@@ -1,5 +1,6 @@
 import { resolve } from 'node:path';
 import { minutesSince } from './lib/app-image.js';
+import { scanFailureSaid } from './lib/code-scan.js';
 import { scanCode } from './lib/code-scan-runs.js';
 import { changedNow, git } from './lib/gate-runs.js';
 
@@ -16,6 +17,6 @@ async function main(): Promise<void> {
 }
 
 main().catch((err: Error) => {
-  console.error(`\n✗ scan:code: ${err.message}`);
+  console.error(`\n✗ scan:code: ${scanFailureSaid(err)}`);
   process.exit(1);
 });

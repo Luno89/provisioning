@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { dirname } from 'node:path';
-import type { ProcessRun } from '@koala/engine-core/processes';
+import { CommandFailed } from '@koala/provision';
 import { isMap, parse, parseDocument } from 'yaml';
 
 export const REVIEWED_FILE = 'semgrep.toml';
@@ -22,18 +22,19 @@ export function chosenRules(folders: readonly string[]): string[] {
 
 export interface ScanPlaces { image: string; tree: string; rules: string; folders: readonly string[]; user: string }
 
-export function scanCommand({ image, tree, rules, folders, user }: ScanPlaces): ProcessRun {
-  return {
-    command: 'docker',
-    args: [
-      'run', '--rm', '--network', 'none', '--cpus', '2', '--memory', '4g', '--user', user, '--env', 'HOME=/tmp', '--tmpfs', '/tmp',
-      '--volume', `${tree}:${SOURCE}:ro`, '--volume', `${rules}:${RULES}:ro`, image,
-      'semgrep', 'scan', '--metrics=off', '--disable-version-check', '--oss-only', '--json', '--verbose', '--no-git-ignore', '--jobs', '2', '--timeout', '0',
-      ...LEFT_OUT.flatMap((pattern) => ['--exclude', pattern]),
-      ...folders.flatMap((folder) => ['--config', `${RULES}/${folder}`]),
-      SOURCE,
-    ],
-  };
+export function scanArgs({ image, tree, rules, folders, user }: ScanPlaces): string[] {
+  return [
+    '--network', 'none', '--cpus', '2', '--memory', '4g', '--user', user, '--env', 'HOME=/tmp', '--tmpfs', '/tmp',
+    '--volume', `${tree}:${SOURCE}:ro`, '--volume', `${rules}:${RULES}:ro`, image,
+    'semgrep', 'scan', '--metrics=off', '--disable-version-check', '--oss-only', '--json', '--verbose', '--no-git-ignore', '--jobs', '2', '--timeout', '0',
+    ...LEFT_OUT.flatMap((pattern) => ['--exclude', pattern]),
+    ...folders.flatMap((folder) => ['--config', `${RULES}/${folder}`]),
+    SOURCE,
+  ];
+}
+
+export function scanFailureSaid(failure: Error): string {
+  return failure instanceof CommandFailed ? [failure.message, ...failure.tail].join('\n') : failure.message;
 }
 
 export interface Finding { rule: string; file: string; line: number; code: string; message: string }

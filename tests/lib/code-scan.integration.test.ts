@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { scanCode } from './code-scan-runs.js';
 
 const CHART = resolve(import.meta.dirname, '..', '..', 'charts', 'instance');
-const HANDLER = "const handler = (req, res) => {\n  require('child_process').exec('ls ' + req.query.folder);\n  res.end();\n};\nmodule.exports = handler;\n";
+const HANDLER = "const child = require('child_process');\n\nfunction handler(req, res) {\n  child.exec('ls ' + req.query.folder);\n  res.end();\n}\nmodule.exports = handler;\n";
 
 const repos: string[] = [];
 afterEach(() => { for (const repo of repos.splice(0)) rmSync(repo, { recursive: true, force: true }); });

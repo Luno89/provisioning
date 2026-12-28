@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { CommandFailed } from '@koala/provision';
 import { describe, expect, it } from 'vitest';
-import { CHART_VALUES, chartFiles, chosenRules, judgeScan, readReviewed, REVIEWED_FILE, readScan as readWith, ruleMessages, scanCommand, scanSaid, type Finding } from './code-scan.js';
+import { CHART_VALUES, chartFiles, chosenRules, judgeScan, readReviewed, REVIEWED_FILE, readScan as readWith, ruleMessages, scanArgs, scanFailureSaid, scanSaid, type Finding } from './code-scan.js';
 
 const sha = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 16);
 
@@ -27,18 +28,17 @@ describe('which rules the scan runs', () => {
 });
 
 describe('how Semgrep is run', () => {
-  const run = scanCommand({ image: 'semgrep/semgrep:1@sha256:abc', tree: '/scratch/tree', rules: '/tools/rules', folders: ['html/security', 'generic/secrets'], user: '1000:1000' });
+  const args = scanArgs({ image: 'semgrep/semgrep:1@sha256:abc', tree: '/scratch/tree', rules: '/tools/rules', folders: ['html/security', 'generic/secrets'], user: '1000:1000' });
 
   it('runs in the pinned image as the person, with no network, both folders read-only, on two processors and four gigabytes', () => {
-    const text = run.args.join(' ');
-    expect(run.command).toBe('docker');
-    expect(text).toMatch(/^run --rm --network none --cpus 2 --memory 4g --user 1000:1000 /);
+    const text = args.join(' ');
+    expect(text).toMatch(/^--network none --cpus 2 --memory 4g --user 1000:1000 /);
     expect(text).toContain('--volume /scratch/tree:/src:ro --volume /tools/rules:/rules:ro');
-    expect(run.args).toContain('semgrep/semgrep:1@sha256:abc');
+    expect(args).toContain('semgrep/semgrep:1@sha256:abc');
   });
 
   it('asks Semgrep nothing of its own: no metrics, no version check, only the rules handed to it', () => {
-    const asked = run.args.slice(run.args.indexOf('semgrep/semgrep:1@sha256:abc') + 1);
+    const asked = args.slice(args.indexOf('semgrep/semgrep:1@sha256:abc') + 1);
     expect(asked.slice(0, 2)).toEqual(['semgrep', 'scan']);
     for (const flag of ['--metrics=off', '--disable-version-check', '--oss-only', '--json']) expect(asked).toContain(flag);
     expect(asked.flatMap((arg, at) => (arg === '--config' ? [asked[at + 1]] : []))).toEqual(['/rules/html/security', '/rules/generic/secrets']);
@@ -46,7 +46,18 @@ describe('how Semgrep is run', () => {
   });
 
   it('leaves out the generated provider bindings and source maps', () => {
-    expect(run.args.flatMap((arg, at) => (arg === '--exclude' ? [run.args[at + 1]] : []))).toEqual(['/packages/cdktf-infra/.gen', '*.map']);
+    expect(args.flatMap((arg, at) => (arg === '--exclude' ? [args[at + 1]] : []))).toEqual(['/packages/cdktf-infra/.gen', '*.map']);
+  });
+});
+
+describe('a scan that could not be made', () => {
+  it('says the command that failed and the last lines it printed, so the reason is not lost', () => {
+    const failed = new CommandFailed(['docker', 'run', 'semgrep'], { code: 125 }, ['docker: Cannot connect to the Docker daemon']);
+    expect(scanFailureSaid(failed)).toBe('docker run semgrep exited with 125\ndocker: Cannot connect to the Docker daemon');
+  });
+
+  it('says any other failure as it is', () => {
+    expect(scanFailureSaid(new Error('the pinned Semgrep rules have no folder generic/secrets'))).toBe('the pinned Semgrep rules have no folder generic/secrets');
   });
 });
 
