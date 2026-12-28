@@ -335,7 +335,7 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
     if (moved) throw new Error(`${moved} while ${step.name} ran, so what it tested is not this commit; run it again once the checkout is back`);
     if (result.status !== 0) {
       const after = failuresNow();
-      const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: failedDuring(before, after), files: failedFilesDuring(before, after) };
+      const failed = { name: step.name, script: step.script, at: new Date().toISOString(), why: failedDuring(before, after), files: failedFilesDuring(before, after), minutes };
       console.log(`━━ ✗ ${stepFailed(step, minutes)}; the run carries on`);
       hooks.onFail?.(failed);
       return { failed };
@@ -408,9 +408,11 @@ async function runInWorld(repo: string, commit: string, entry: RoundEntry, env: 
   return results;
 }
 
-export async function runRounds(repo: string, commit: string, rounds: readonly RoundEntry[][], env: Record<string, string>): Promise<RoundResult[]> {
+export const VM_LOGS = 'tests/.vm-logs';
+
+export async function runRounds(repo: string, commit: string, rounds: readonly RoundEntry[][], env: Record<string, string>, onResult: (result: RoundResult) => void = () => undefined): Promise<RoundResult[]> {
   refuseWithoutRoom(repo, Math.max(1, ...rounds.map((round) => round.length)), true);
-  const logs = join(repo, 'tests/.vm-logs');
+  const logs = join(repo, VM_LOGS);
   mkdirSync(logs, { recursive: true });
   const logOf = (name: string): string => join(logs, `${name.replace(/[:/]/g, '-')}-${new Date().toISOString().replace(/[:.]/g, '-')}.log`);
   const results: RoundResult[] = [];
@@ -426,6 +428,7 @@ export async function runRounds(repo: string, commit: string, rounds: readonly R
     trimTimings(timingsFileOf(repo));
     const moved = checkoutProblem(repo, commit);
     if (moved) throw new Error(`${moved} while round ${index + 1} ran, so what it tested is not this commit; run it again once the checkout is back`);
+    for (const result of finished) onResult(result);
   }
   return results;
 }

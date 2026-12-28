@@ -111,6 +111,7 @@ export function ledgerEntriesOf(script: string, record: StepsRecord): { name: st
   return record.failures.map((failure) => ({ name: `tests/${script}.ts#${failure.id}`, why: `${failure.title}: ${failure.lines.slice(0, 1).join('')}; its logs are in ${failure.logs}` }));
 }
 
-export function failedRunEntries(script: string, folder: string, outcome: { outcome: string; why: string }, record: StepsRecord | undefined): { name: string; why: string }[] {
-  return [{ name: `tests/${script}.ts`, why: `${outcome.outcome}: ${outcome.why}; kept in ${folder}` }, ...(record ? ledgerEntriesOf(script, record) : [])];
+export function failedRunEntries(script: string, folder: string, outcome: { outcome: string; why: string }, record: StepsRecord | undefined, cause?: readonly string[]): { name: string; why: string }[] {
+  const first = cause && cause.length > 0 ? `${cause.join(': ')}; ` : '';
+  return [{ name: `tests/${script}.ts`, why: `${outcome.outcome}: ${first}${outcome.why}; kept in ${folder}` }, ...(record ? ledgerEntriesOf(script, record) : [])];
 }

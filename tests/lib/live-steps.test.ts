@@ -132,4 +132,11 @@ describe('what the ledger of failures takes from a suite', () => {
       { name: 'tests/mesh-live.ts', why: 'stopped: stopped by SIGTERM; kept in /runs/m' },
     ]);
   });
+
+  it('says under the suite\'s own name the first cause its log named, never only how it exited', () => {
+    const cause = ['✗ root moves onto the release (root-on-previous) failed', '[seed] failed: MongoServerError: An existing index has the same name'];
+    expect(failedRunEntries('release-live', '/runs/r', { outcome: 'failed', why: 'exited with code 1' }, undefined, cause)).toEqual([
+      { name: 'tests/release-live.ts', why: 'failed: ✗ root moves onto the release (root-on-previous) failed: [seed] failed: MongoServerError: An existing index has the same name; exited with code 1; kept in /runs/r' },
+    ]);
+  });
 });

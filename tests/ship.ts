@@ -6,6 +6,8 @@ import { ANSWERS } from './alignment/answers.js';
 import { currentDrift } from './alignment/drift-run.js';
 import { gateOf, gateRefusal } from './alignment/gate.js';
 import { minutesSince } from './lib/app-image.js';
+import { FAILURES_FILE } from './lib/audits.js';
+import { summarising, summaryRows, summarySaid, withSummary } from './lib/run-summary.js';
 import { carriedLine, changedNow,codeCommitOf, commitLedger, git, ignoredIn, leaksIn, reportSlower, pushedGates, readRecord, runSteps, vulnerabilityCheck, writeRecord } from './lib/gate-runs.js';
 
 const REPO = resolve(new URL('.', import.meta.url).pathname, '..');
@@ -90,16 +92,19 @@ async function main(): Promise<void> {
     let kept = [...passedBefore.filter((passed) => !run.steps.some((step) => step.script === passed.script))];
     if (unchanged.length > 0) writeRecord(REPO, { ...codeRecord, checked: kept });
     const book: StepBook = { kept, failed: (codeRecord.failed ?? []).filter((failed) => !run.steps.some((step) => step.script === failed.script)) };
-    const booking = bookingHooks(book, scopes, (now) => {
+    const booking = summarising('ship', bookingHooks(book, scopes, (now) => {
       kept = now.kept;
       failures = now.failed;
       writeRecord(REPO, { ...(readRecord(REPO, code) ?? codeRecord), checked: kept, failed: failures.length > 0 ? failures : undefined });
-    });
+    }), (line) => console.log(`\n━━ ${line}`));
     let failures: StepFailed[] = book.failed;
-    const { stopped } = runSteps(REPO, commit, run.steps, {}, { ...booking, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) });
-    reportSlower(REPO, commit);
+    let stopped: string | undefined;
+    const summary = (ended: string | undefined): string => `\n${summarySaid('ship', commit, summaryRows(ONLY ? run.steps : SHIP_STEPS, { kept, failed: failures }, booking.ran(), { commit, ...(ended === undefined ? {} : { ended }), ...(stopped === undefined ? {} : { stopped }) }), minutesSince(started), [`every failed test with why: ${FAILURES_FILE}`])}`;
+    await withSummary(async () => {
+      stopped = runSteps(REPO, commit, run.steps, {}, { ...booking, argsFor: (step: GateStep) => argsOfStep(step, scopes[step.script]) }).stopped;
+      reportSlower(REPO, commit);
+    }, summary, console.log);
     if (failures.length > 0 || stopped) {
-      if (failures.length > 0) console.log(`\n${failuresSaid(failures, 'this commit ships')}`);
       if (stopped) console.log(`\n${stopped}; ${run.steps.filter((step) => !kept.some((passed) => passed.script === step.script) && !failures.some((failed) => failed.script === step.script)).map((step) => shortName(step.script)).join(', ')} did not run`);
       if (commitLedger(REPO, `The live ledger records ${commit.slice(0, 12)} failing ${failures.map((failed) => shortName(failed.script)).join(', ') || 'before its steps ran'}`)) console.log('the live ledger is committed on top');
       throw new Error(`${commit.slice(0, 12)} does not ship: fix every failure above, commit, and ship again; what failed runs again in full and only what the fix reaches runs besides`);

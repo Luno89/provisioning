@@ -71,7 +71,7 @@ export type StepScope =
 
 export interface StepPassed { name: string; script: string; minutes: number; at?: string | undefined; scope?: StepScope | undefined }
 
-export interface StepFailed { name: string; script: string; at: string; why: string[]; files?: string[] | undefined }
+export interface StepFailed { name: string; script: string; at: string; why: string[]; files?: string[] | undefined; minutes?: number | undefined; log?: string | undefined }
 
 export interface Passed { at: string; steps: StepPassed[]; hotfix?: true | undefined }
 
