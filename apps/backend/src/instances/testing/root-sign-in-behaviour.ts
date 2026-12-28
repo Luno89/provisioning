@@ -520,6 +520,25 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect(world.heard).toEqual([having({ because: 'removed-from-project' }), having({ personId: 'u2', because: 'account-removed' })]);
   });
 
+  it('signs in someone who took an email another person had here, whose record keeps it as a former one until root says their new one', async () => {
+    await world.signIn.register();
+    await joinedProject(world, 'u2', 'p1');
+    const owner = await world.signInAs('u1');
+    const renamed = async (id: string, email: string): Promise<void> => world.rootDb.accounts.saveUser({ ...(await world.rootDb.accounts.getUserById(id))!, email });
+    await renamed('u1', 'moved@example.com');
+    await renamed('u2', 'u1@example.com');
+
+    const taker = await world.signInAs('u2');
+
+    expect(taker.landed.status).toBe(302);
+    expect((await world.whoami(taker.instanceJar)).status).toBe(200);
+    expect(await world.instanceDb.accounts.getUserById('u2')).toMatchObject({ email: 'u1@example.com' });
+    expect(await world.instanceDb.accounts.getUserById('u1')).toMatchObject({ email: '', formerEmails: ['u1@example.com'], everyEmailKept: true });
+
+    expect(await world.sessions.renewOf('u1', world.signIn)).toEqual({ renewed: [sessionIdOf(owner.instanceJar)], ended: [], kept: [] });
+    expect(await world.instanceDb.accounts.getUserById('u1')).toMatchObject({ email: 'moved@example.com', formerEmails: ['u1@example.com'], everyEmailKept: true });
+  });
+
   it('renews the tokens it holds through root once they run out, as the same session, and the session ends once root has revoked it', async () => {
     await world.signIn.register();
     const { instanceJar } = await world.signInAs('u1');

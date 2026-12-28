@@ -65,7 +65,7 @@ export function conversationBinding(db: BindingSources) {
     const conversation = await db.engine.getConversation(ownerId, conversationId);
     const subject = await subjectOf(ownerId, conversation);
     if (!subject || !conversation?.kind) return subject;
-    const who = (await db.accounts.getUserById(ownerId))?.email ?? SOMEONE;
+    const who = (await db.accounts.getUserById(ownerId))?.email || SOMEONE;
     const chat = chatFraming({ kind: conversation.kind, item: conversation.leafId ? 'story' : conversation.branchId ? 'feature' : undefined }, who);
     return chat ? { chat, ...subject } : subject;
   };

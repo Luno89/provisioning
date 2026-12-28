@@ -57,7 +57,7 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     const names: Record<string, string> = {};
     for (const id of peopleIn(settled.messages)) {
       const person = id === principal.id ? undefined : await db.accounts.getUserById(id);
-      if (person) names[id] = person.email;
+      if (person?.email) names[id] = person.email;
     }
     res.json(withAuthorNames(settled, principal.id, names));
   }));

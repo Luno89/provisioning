@@ -20,7 +20,10 @@ paths:
   a stranger whether an address has an account.
 - **Who may do what is decided in one place**, the permissions table, which every route, socket handler, service and tool call
   asks, and the browser asks the same answers. A person is a set of claims (operator, instance owner, collaborator on a project),
-  never an `isAdmin` shortcut. Adding a permission is a row in the table and a call where the action happens.
+  never an `isAdmin` shortcut. Adding a permission is a row in the table and a call where the action happens. A page and an
+  agent's tool that show or do the same thing name the same row of what it asks (`PROJECT_ASKS`), never an action each.
+- **An email on a Koala is what root last said.** Whoever root says has it now takes it; the earlier holder's record stays, with
+  no current email until root says theirs.
 - **Every signed token says what it is for**, and a session ends on the server when signed out. Revocation is one event: signing
   out everywhere, a password or two-factor change, an account's removal, or a person's removal from a project ends that person's
   sessions, connections and runs' grants at once (for a project, those on its Koala and its grants), on root and on every client.

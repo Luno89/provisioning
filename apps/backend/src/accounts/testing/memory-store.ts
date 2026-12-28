@@ -40,8 +40,15 @@ export class MemoryAccountsStore implements AccountsStore {
   async ensureIndexes(): Promise<void> {}
 
   private putUser(user: UserMetadata): void {
-    if (this.users.all().some((other) => other.id !== user.id && other.email === user.email)) throw duplicateEmail();
+    if (user.email !== '' && this.users.all().some((other) => other.id !== user.id && other.email === user.email)) throw duplicateEmail();
     this.users.put(asStored(user));
+  }
+
+  async saveUserTakingEmail(user: UserMetadata): Promise<void> {
+    for (const other of this.users.all()) {
+      if (other.id !== user.id && other.email === user.email) this.users.put({ ...other, formerEmails: [other.email, ...(other.formerEmails ?? [])], email: '' });
+    }
+    this.putUser(user);
   }
 
   private userWhere(match: (user: UserMetadata) => boolean): UserMetadata | undefined {
@@ -63,7 +70,7 @@ export class MemoryAccountsStore implements AccountsStore {
 
   async getUserByEmail(email: string): Promise<UserMetadata | undefined> {
     const wanted = email.trim().toLowerCase();
-    return this.userWhere((user) => user.email === wanted);
+    return wanted ? this.userWhere((user) => user.email === wanted) : undefined;
   }
 
   async getUserBySignInLink(issuer: string, subject: string): Promise<UserMetadata | undefined> {
