@@ -70,6 +70,20 @@ const askEdge = (host: string, path: string, headers: Record<string, string> = {
     req.end();
   });
 
+const openedLive = (host: string, path: string, headers: Record<string, string> = {}): Promise<{ status: number; said: string }> =>
+  new Promise((done, failed) => {
+    const req = http.request(`http://127.0.0.1:${edgePort}${path}`, {
+      headers: { Host: host, Connection: 'Upgrade', Upgrade: 'websocket', 'Sec-WebSocket-Version': '13', 'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==', ...headers },
+    }, (res) => { res.resume(); done({ status: res.statusCode ?? 0, said: '' }); });
+    req.on('upgrade', (res, socket, head) => {
+      const hello = (chunk: Buffer): void => { socket.destroy(); done({ status: res.statusCode ?? 0, said: chunk.toString('utf8') }); };
+      if (head.length > 0) hello(head);
+      else socket.once('data', hello);
+    });
+    req.on('error', failed);
+    req.end();
+  });
+
 beforeAll(async () => {
   const sessionSecret = generateKey();
   const dataKey = generateKey();
@@ -160,6 +174,7 @@ beforeAll(async () => {
     },
   }));
   authServer = http.createServer(authApp);
+  authServer.on('upgrade', (_req, socket) => { socket.destroy(); });
   await new Promise<void>((done) => authServer!.listen(0, '127.0.0.1', done));
   authPort = (authServer.address() as AddressInfo).port;
 
@@ -167,6 +182,10 @@ beforeAll(async () => {
     upstreamCalls.push({ url: req.url ?? '', headers: req.headers });
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ url: req.url, headers: req.headers }));
+  });
+  upstreamServer.on('upgrade', (req, socket) => {
+    upstreamCalls.push({ url: req.url ?? '', headers: req.headers });
+    socket.write('HTTP/1.1 101 Switching Protocols\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n\r\nlive');
   });
   await new Promise<void>((done) => upstreamServer!.listen(0, '127.0.0.1', done));
   upstreamPort = (upstreamServer.address() as AddressInfo).port;
@@ -238,6 +257,16 @@ describe('real instance edge Caddy enforcing Edge Identity', () => {
     expect(page.headers['content-security-policy']).toMatch(/script-src 'nonce-/);
     expect(page.body).toContain('session of alice@example.com in dep-music');
     expect(upstreamCalls.map((call) => call.url)).toEqual(['/app/']);
+  });
+
+  it('opens an app\'s live connection for someone who may use it, as them, and refuses it to anyone else before the app hears of it', async () => {
+    upstreamCalls.length = 0;
+    expect(await openedLive('erp-luno.koala.dev', '/websocket')).toEqual({ status: 401, said: '' });
+    expect(await openedLive('erp-luno.koala.dev', '/websocket', { Authorization: 'Bearer nobody' })).toEqual({ status: 401, said: '' });
+    expect(upstreamCalls).toHaveLength(0);
+
+    expect(await openedLive('erp-luno.koala.dev', '/websocket', { Authorization: 'Bearer valid-app-jwt', 'X-Koala-Email': 'attacker@evil.example' })).toEqual({ status: 101, said: 'live' });
+    expect(upstreamCalls).toEqual([{ url: '/websocket', headers: expect.objectContaining({ upgrade: 'websocket', 'x-koala-email': 'alice@example.com' }) as unknown }]);
   });
 
   it('blocks unauthenticated API and browser requests, completes /.koala/auth/callback, strips spoofed headers, and forwards verified identity', async () => {

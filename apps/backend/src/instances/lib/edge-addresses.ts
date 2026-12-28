@@ -95,6 +95,8 @@ ${signIn}
 			forward_auth ${authBackend} {
 				uri /api/edge/auth
 				header_up X-Forwarded-Proto ${proto}
+				header_up -Upgrade
+				header_up -Connection
 				copy_headers ${copyHeaders}
 			}
 ${proxyBlock(backendTarget, proto, '\t\t\t')}
