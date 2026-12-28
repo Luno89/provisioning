@@ -1765,6 +1765,10 @@
   {
    "at": "2026-12-28T04:15:00.566Z",
    "why": "stopped: stopped by SIGINT; kept in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T04-06-33-411Z"
+  },
+  {
+   "at": "2026-12-28T04:59:23.153Z",
+   "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T04-57-09-579Z"
   }
  ],
  "tests/sharing-live.ts#straight-to-it": [
@@ -1781,6 +1785,10 @@
   {
    "at": "2026-12-28T02:28:47.842Z",
    "why": "signed in to the app again as its admin, they lose that role when the owner gives them the normal one back: their open session in the app ends at once, and they come back as a user: AssertionError [ERR_ASSERTION]: the page reported more than being refused once their admin session in the app ended; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T02-26-53-590Z/run.log"
+  },
+  {
+   "at": "2026-12-28T04:59:23.157Z",
+   "why": "signed in to the app again as its admin, they lose that role when the owner gives them the normal one back: their open session in the app ends at once, and they come back as a user: AssertionError [ERR_ASSERTION]: the page reported more than being refused once their admin session in the app ended; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/sharing-live-2026-12-28T04-57-09-579Z/run.log"
   }
  ],
  "tests/sharing-live.ts#photos-deployed": [
