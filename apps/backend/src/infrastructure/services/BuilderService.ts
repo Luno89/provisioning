@@ -1,6 +1,7 @@
 import { BaseService, CommandFailedError, type Database } from '../../platform/index.js';
 import fs from 'fs/promises';
 import path from 'path';
+import { customModulesFolder, notModuleName } from '../lib/custom-modules.js';
 import { InfrastructureService, type ExecuteOptions } from './InfrastructureService.js';
 import { fileURLToPath } from 'url';
 import { elapsedSeconds, koalaMetrics } from '@koala/engine-core/telemetry';
@@ -27,8 +28,9 @@ export class BuilderService extends BaseService {
     const sanitizedAppType = appType ? appType.toLowerCase() : 'odoo';
     const tag = `${sanitizedAppType}-custom:${(resourceId ?? 'build').slice(0, 8)}-${buildId}`;
     
-    const folderName = sanitizedAppType === 'odoo' ? 'odoo-custom-modules' : `${sanitizedAppType}-custom-plugins`;
-    const sourceRepo = path.join(this.sourceRoot, folderName);
+    const wrongName = notModuleName(modules);
+    if (wrongName) throw new Error(wrongName);
+    const sourceRepo = path.join(this.sourceRoot, customModulesFolder(sanitizedAppType));
 
     this.logger.info(`Building custom ${sanitizedAppType} image ${tag} from ${baseImage}`);
     if (io && resourceId) io.to(resourceId).emit('log', `\n--- STARTING BUILD: ${tag} ---\n`);

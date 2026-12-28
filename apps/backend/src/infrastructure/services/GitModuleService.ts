@@ -3,6 +3,7 @@ import { BaseService, textAt } from '../../platform/index.js';
 import fs from 'fs/promises';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { customModulesFolder } from '../lib/custom-modules.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -82,8 +83,7 @@ const MOCK_MODULES: Record<string, OdooModule[]> = {
 
 export class GitModuleService extends BaseService {
   private getRepoPath(appType: string): string {
-    const folderName = appType === 'odoo' ? 'odoo-custom-modules' : `${appType}-custom-plugins`;
-    return path.join(PROJECT_ROOT, '..', folderName);
+    return path.join(PROJECT_ROOT, '..', customModulesFolder(appType));
   }
 
   async listAvailableModules(appType: string = 'odoo'): Promise<OdooModule[]> {

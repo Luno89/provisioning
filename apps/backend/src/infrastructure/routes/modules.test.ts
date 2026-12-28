@@ -14,4 +14,12 @@ describe('/api/modules', () => {
     const answer = await (await on(modulesRouter({ gitModuleService }))).get('/api/modules?appType=odoo');
     expect(answer.data).toEqual([{ name: 'sale_extra' }]);
   });
+
+  it.each(['appType=../../secrets', 'appType=a/b', 'appType=..', 'appType=odoo&appType=wordpress'])('refuses %s, which names no app type, reading no folder', async (query) => {
+    const gitModuleService = mock<GitModuleService>();
+    const answer = await (await on(modulesRouter({ gitModuleService }))).get(`/api/modules?${query}`);
+    expect(answer.status).toBe(400);
+    expect(answer.data).toEqual({ error: 'appType must be the name of an app type' });
+    expect(gitModuleService.listAvailableModules).not.toHaveBeenCalled();
+  });
 });
