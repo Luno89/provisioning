@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, resolve } from 'node:path';
@@ -37,6 +37,33 @@ describe('the one file koala is', () => {
   });
 });
 
+describe('koala login stopped with Ctrl-C', () => {
+  it('ends the program at once, saying nobody was signed in, though the browser is still open', async () => {
+    await withScratch('koala-stopped', async (dir) => {
+      await promisify(execFile)(process.execPath, [resolve(import.meta.dirname, '../scripts/bundle-cli.mjs'), dir]);
+      writeFileSync(join(dir, 'xdg-open'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      const root = createServer((_req, res) => {
+        const issuer = `${rootUrl}/oidc`;
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ issuer, authorization_endpoint: `${issuer}/auth`, token_endpoint: `${issuer}/token`, jwks_uri: `${issuer}/jwks`, response_types_supported: ['code'], id_token_signing_alg_values_supported: ['Ed25519'] }));
+      });
+      await new Promise<void>((listening) => { root.listen(0, '127.0.0.1', listening); });
+      const rootUrl = `http://127.0.0.1:${(root.address() as AddressInfo).port}`;
+      try {
+        const koala = spawn(join(dir, 'koala.mjs'), ['login', '--root', rootUrl], { env: { PATH: `${dir}:${process.env.PATH}`, HOME: dir, XDG_CONFIG_HOME: join(dir, 'config') } });
+        let stderr = '';
+        koala.stderr.on('data', (text: Buffer) => { stderr += text.toString(); });
+        koala.stdout.on('data', (text: Buffer) => { if (text.toString().includes('Ctrl-C')) koala.kill('SIGINT'); });
+        const ended = await new Promise((done) => { koala.once('close', (code, signal) => done({ code, signal })); });
+        expect({ ended, stderr }).toEqual({ ended: { code: 130, signal: null }, stderr: 'you stopped the sign-in, so this computer is not signed in\n' });
+      } finally {
+        root.closeAllConnections();
+        await new Promise((closed) => { root.close(closed); });
+      }
+    });
+  });
+});
+
 describe('the listener a sign-in comes back to', () => {
   it('goes on waiting when something else calls, and takes the one it is waiting for', async () => {
     const here = await loopback();
@@ -49,7 +76,7 @@ describe('the listener a sign-in comes back to', () => {
       const browser = fetch(`${at}/signed-in?code=c&state=right`);
       const { url, answer } = await back;
       expect(url.searchParams.get('code')).toBe('c');
-      answer(200, 'You are signed in.');
+      await answer(200,'You are signed in.');
       expect(await (await browser).text()).toBe('You are signed in.');
     } finally {
       await here.close();

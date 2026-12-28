@@ -5,7 +5,8 @@ import { scratchFolder } from '@koala/engine-core/files';
 import { CLI_ROOT, fakeCliRoot, jsonOf, rootDown, signInWith, type FakeCliRoot } from '@koala/engine-core/testing/cli-root';
 import { koalaResourceOf, TOKEN_EXCHANGE } from '@koala/engine-core/root-client';
 import { loadCliConfig, saveCliConfig, type CliConfig } from './cli-config.js';
-import { run } from './run.js';
+import { run, STOPPED } from './run.js';
+import { SignInStopped } from './stopping.js';
 
 const NOW = 1_000_000;
 const OWN = { id: 'inst-ada', url: 'https://ada.koala.test' };
@@ -22,9 +23,16 @@ let down: Set<string>;
 let bearers: Array<{ at: string; token: string }>;
 let said: string[];
 let warned: string[];
+let stop: AbortController;
+let heard: (line: string) => void;
+let silent: (() => void) | undefined;
 
 const reach: typeof fetch = async (input, init) => {
   const url = new URL(input instanceof Request ? input.url : input);
+  if (silent) {
+    silent();
+    return new Promise(() => undefined);
+  }
   if (down.has(url.origin)) return rootDown(input);
   if (!url.pathname.startsWith('/api/')) return root.reach(input, init);
   bearers.push({ at: `${url.origin}${url.pathname}`, token: new Headers(init?.headers).get('authorization') ?? 'none' });
@@ -41,7 +49,12 @@ const alone = <T>(_lock: string, work: () => Promise<T>): Promise<T> => {
 };
 
 const koala = (...argv: string[]): Promise<number> => run(argv, {
-  folder, reach, alone, now: () => NOW, say: (line) => said.push(line), warn: (line) => warned.push(line), openBrowser: async () => { throw new Error('there is no browser here'); },
+  folder, reach, alone, now: () => NOW, warn: (line) => warned.push(line), openBrowser: async () => { throw new Error('there is no browser here'); },
+  say: (line) => {
+    said.push(line);
+    heard(line);
+  },
+  stoppable: (work) => work(stop.signal),
 });
 
 beforeEach(async () => {
@@ -58,6 +71,7 @@ beforeEach(async () => {
   };
   down = new Set();
   [bearers, said, warned] = [[], [], []];
+  [stop, heard, silent] = [new AbortController(), () => undefined, undefined];
   last = Promise.resolve();
 });
 afterEach(() => { rmSync(folder, { recursive: true, force: true }); });
@@ -97,6 +111,20 @@ describe('signing in and out', () => {
     expect(warned.join('\n')).toContain('koala login --root https://');
     expect(await koala('login', '--root', 'not an address')).toBe(1);
     expect(warned.at(-1)).toContain('not an address');
+  });
+
+  it('ends when the person stops it while it waits for a code to be allowed', async () => {
+    heard = (line) => { if (line.startsWith('Waiting for you')) stop.abort(new SignInStopped()); };
+    expect(await koala('login', '--root', CLI_ROOT, '--device')).toBe(STOPPED);
+    expect(warned).toEqual(['you stopped the sign-in, so this computer is not signed in']);
+    expect(await loadCliConfig(folder)).toBeUndefined();
+    expect(root.asked.map(({ path }) => path)).toEqual(['/oidc/device/auth']);
+  });
+
+  it('ends when the person stops it while root takes the question and never answers', async () => {
+    silent = () => stop.abort(new SignInStopped());
+    expect(await koala('login', '--root', CLI_ROOT, '--device')).toBe(STOPPED);
+    expect(warned).toEqual(['you stopped the sign-in, so this computer is not signed in']);
   });
 
   it('says there was nothing to sign out of when there was nothing', async () => {

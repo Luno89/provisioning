@@ -6,6 +6,7 @@ import http from 'http';
 import type { AddressInfo } from 'net';
 import { run } from '@koala/cli/run';
 import { loadCliConfig, saveCliConfig } from '@koala/cli/cli-config';
+import { stoppedByPerson } from '@koala/cli/stopping';
 import { scratchFolder } from '@koala/engine-core/files';
 import { oneAtATime } from '@koala/engine-core/one-at-a-time';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
@@ -16,7 +17,7 @@ import { rootTokenOf } from '../wiring/sign-in.js';
 import { InstanceWatchSetting } from './InstanceWatchSetting.js';
 import { InstanceUpdates } from './InstanceUpdates.js';
 import { appSignInThroughRoot, joinedProject, machinesThroughRoot, rootSignInWorld, runBearersThroughRoot, runTokensThroughRoot, signingInThroughRoot, sessionsThroughRoot, logoutKeptFromAPrivateAddress, type Served } from '../testing/root-sign-in-behaviour.js';
-import { allowedOnTheDevicePage, browserOf, rootServesTheCli, theCliThroughRoot, visit } from '../testing/cli-through-root.js';
+import { allowedAtRoot, allowedOnTheDevicePage, browserOf, rootServesTheCli, theCliThroughRoot } from '../testing/cli-through-root.js';
 
 const freshInstanceDb = await emptiedEachTime();
 const freshRootDb = await emptiedEachTime();
@@ -99,9 +100,10 @@ describe('the koala command against a real root and a real Koala', () => {
     folder, reach: pollsQuickly, alone: oneAtATime, now: () => Date.now(),
     say: over.say ?? ((line) => said.push(line)), warn: (line) => warned.push(line),
     openBrowser: over.openBrowser ?? (async () => { throw new Error('there is no browser here'); }),
+    stoppable: stoppedByPerson,
   });
   const browserOpens = (person: string) => async (url: string): Promise<void> => {
-    const back = await visit(await browserOf(world, person), url);
+    const back = await allowedAtRoot(await browserOf(world, person), url);
     void fetch(back.url).then((answer) => answer.text()).then((shown) => said.push(`browser: ${shown}`));
   };
   const allowing = (person: string) => {

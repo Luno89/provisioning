@@ -10,7 +10,9 @@ const provider = {
   issuer: 'http://root.test/oidc',
   proxied: false,
   continueInteraction: async () => undefined,
-} as unknown as Pick<RootProvider, 'provider' | 'continueInteraction' | 'issuer' | 'proxied'>;
+  programAsking: async () => undefined,
+  answerProgram: async () => 'gone',
+} as unknown as Pick<RootProvider, 'provider' | 'continueInteraction' | 'programAsking' | 'answerProgram' |'issuer' | 'proxied'>;
 
 const noSession = { sessionHandle: (_req: unknown, _res: unknown, next: (err?: unknown) => void) => next(), sessionOf: async () => undefined };
 

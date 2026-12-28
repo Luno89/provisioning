@@ -67,9 +67,11 @@ const openedFrom = async (jar: Jar, device: DeviceRequest): Promise<Page> => {
 const polled = (cli: CliClient, device: DeviceRequest): Promise<CliTokens> =>
   cli.pollDevice({ ...device, interval: 0.02 }, (line) => { throw new Error(line); });
 
+export const allowedAtRoot = async (jar: Jar, authorizeUrl: string): Promise<Page> => submit(jar, await visit(jar, authorizeUrl), { answer: 'allow' });
+
 export const cliSignedInFrom = async <S extends Served>(world: SignInWorld<S>, jar: Jar): Promise<CliTokens> => {
   const session = await new CliClient({ rootUrl: world.root.url }).startLoopback(4517);
-  return session.finish((await visit(jar, session.authorizeUrl)).url);
+  return session.finish((await allowedAtRoot(jar, session.authorizeUrl)).url);
 };
 
 export const allowedOnTheDevicePage = async (jar: Jar, page: string): Promise<Page> => submit(jar, await submit(jar, await visit(jar, page)));
@@ -98,6 +100,53 @@ function cliSignsInThroughRoot<S extends Served>(world: SignInWorld<S>): void {
     const renewed = await new CliClient({ rootUrl: world.root.url }).refresh(tokens.refreshToken);
     expect(renewed.person).toEqual(tokens.person);
     expect(renewed.refreshToken).not.toBe(tokens.refreshToken);
+  });
+
+  const grantsOfTheCli = async (person: string): Promise<number> => (await world.rootDb.instances.oidcGrantsOf(person)).filter((grant) => grant.clientId === CLI_CLIENT_ID).length;
+
+  it('asks the person in their browser before it lets a program on their computer in, naming the CLI and who it would act as, every time it signs in', async () => {
+    const jar = await browserOf(world, 'u1');
+    for (const already of [0, 1]) {
+      const session = await new CliClient({ rootUrl: world.root.url }).startLoopback(4517);
+      const asking = await visit(jar, session.authorizeUrl);
+      expect([asking.status, asking.url.origin]).toEqual([200, new URL(world.root.url).origin]);
+      for (const named of ['The Koala CLI', 'u1@example.com']) expect(asking.html).toContain(named);
+      worksUnderItsPolicy(asking);
+      expect(asking.policy).toContain("form-action 'self' http://127.0.0.1:4517");
+      expect(await grantsOfTheCli('u1')).toBe(already);
+      expect((await session.finish((await submit(jar, asking, { answer: 'allow' })).url)).person.id).toBe('u1');
+    }
+  });
+
+  it('gives the CLI nothing when the person refuses it in their browser, and the CLI says it was refused', async () => {
+    const jar = await browserOf(world, 'u1');
+    const session = await new CliClient({ rootUrl: world.root.url }).startLoopback(4517);
+    const refused = await submit(jar, await visit(jar, session.authorizeUrl), { answer: 'refuse' });
+    expect(refused.url.port).toBe('4517');
+    await expect(session.finish(refused.url)).rejects.toThrow("the sign-in was refused on root's page");
+    expect(await grantsOfTheCli('u1')).toBe(0);
+  });
+
+  it('takes only an answer the page gives, once: anything else is refused and lets nothing in', async () => {
+    const jar = await browserOf(world, 'u1');
+    const session = await new CliClient({ rootUrl: world.root.url }).startLoopback(4517);
+    const asking = await visit(jar, session.authorizeUrl);
+    expect((await submit(jar, asking)).status).toBe(400);
+    expect((await submit(new Map(), asking, { answer: 'allow' })).status).toBe(410);
+    expect(await grantsOfTheCli('u1')).toBe(0);
+    expect((await submit(jar, asking, { answer: 'allow' })).url.port).toBe('4517');
+    expect((await submit(jar, asking, { answer: 'allow' })).status).toBe(410);
+  });
+
+  it('still asks when the password is given again on the way: signing in is not agreeing', async () => {
+    const jar = await browserOf(world, 'u1');
+    const session = await new CliClient({ rootUrl: world.root.url }).startLoopback(4517);
+    const asking = await visit(jar, session.authorizeUrl);
+    const signedIn = await fetch(new URL(`${asking.url.pathname}/login`, world.root.url), { method: 'POST', headers: { 'content-type': 'application/json', cookie: cookieOf(jar) }, body: JSON.stringify({ email: 'u1@example.com', password: SIGN_IN_PASSWORD }) });
+    remember(jar, signedIn);
+    const { next } = await signedIn.json() as { next: string };
+    expect(await visit(jar, new URL(next, world.root.url))).toMatchObject({ status: 200, html: expect.stringContaining('The Koala CLI') as string });
+    expect(await grantsOfTheCli('u1')).toBe(0);
   });
 
   it('signs a person in with a code: root\'s page says what is asking, with the code and from where, and the CLI has its sign-in once they allow it', async () => {
@@ -309,7 +358,7 @@ function cliReachesAKoala<S extends Served>(world: SignInWorld<S>): void {
       return answer;
     };
     const session = await new CliClient({ rootUrl: world.root.url, reach: watching }).startLoopback(4517);
-    await session.finish((await visit(await browserOf(world, person), session.authorizeUrl)).url);
+    await session.finish((await allowedAtRoot(await browserOf(world, person), session.authorizeUrl)).url);
     return { identity: given.id_token!, refresh: given.refresh_token! };
   };
   const exchangedIdentity = (identity: string, koalaId: string): Promise<Response> => fetch(`${world.root.url}/oidc/token`, {

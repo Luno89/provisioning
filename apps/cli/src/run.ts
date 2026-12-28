@@ -4,6 +4,7 @@ import { login } from './login.js';
 import { logout } from './logout.js';
 import { signedIn, type CliIo } from './signed-in.js';
 import { apps, models, status } from './status.js';
+import { SignInStopped } from './stopping.js';
 import { machines, whoami } from './whoami.js';
 
 export interface Answer {
@@ -58,6 +59,7 @@ const USAGE = ['usage:', ...COMMANDS.map((command) => `  ${usageOf(command)}\n  
 
 const REFUSED = 2;
 const FAILED = 1;
+export const STOPPED = 130;
 
 function parsed(command: Command, args: string[]): { values: Record<string, unknown>; words: string[] } | { refused: string } {
   try {
@@ -93,6 +95,6 @@ export async function run(argv: readonly string[], io: CliIo): Promise<number> {
     return 0;
   } catch (err) {
     io.warn((err as Error).message);
-    return FAILED;
+    return err instanceof SignInStopped ? STOPPED : FAILED;
   }
 }

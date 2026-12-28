@@ -8,7 +8,8 @@
   "files": ["dist/koala.mjs"],
   "exports": {
     "./run": { "types": "./src/run.ts", "default": "./src/run.ts" },
-    "./cli-config": { "types": "./src/cli-config.ts", "default": "./src/cli-config.ts" }
+    "./cli-config": { "types": "./src/cli-config.ts", "default": "./src/cli-config.ts" },
+    "./stopping": { "types": "./src/stopping.ts", "default": "./src/stopping.ts" }
   },
   "scripts": {
     "start": "tsx src/index.ts",

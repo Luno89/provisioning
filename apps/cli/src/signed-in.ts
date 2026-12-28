@@ -12,6 +12,7 @@ export interface CliIo {
   say(line: string): void;
   warn(line: string): void;
   openBrowser(url: string): Promise<void>;
+  stoppable<T>(work: (stopped: AbortSignal) => Promise<T>): Promise<T>;
 }
 
 const FRESH_FOR_MS = 60_000;

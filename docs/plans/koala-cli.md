@@ -318,7 +318,9 @@ so it declares it and runs after the suite that provisions the shared model (CLA
 
 Steps 1 to 3 are built in part, and none is done: `cli-live` is not written and nothing here has run on the dev stack.
 
-- **Step 1**: `koala login` in a browser and with a code, `logout`, `whoami`. Left: `cli-live`.
+- **Step 1**: `koala login` in a browser and with a code, `logout`, `whoami`. Both ways, root asks the person before the CLI gets
+  anything, naming the CLI, every time. The wait ends when they allow it, when they refuse it, or when they press Ctrl-C; a browser
+  that was only closed tells the terminal nothing, so the terminal shows the address again and how to stop. Left: `cli-live`.
 - **Step 2**: root answers the CLI's token, `koala use`, `koala machines`. Left: each machine's GPUs, cores and memory, which the
   machine reports to its Koala and root does not hold; `cli-live`.
 - **Step 3**: the Koala token, the instance's bearer, `status`, `apps list`, `models list`. Left: sockets (`sessionOf` and
@@ -345,12 +347,16 @@ Where it departs from the design above, for the owner to accept or turn down:
 
 ## Open questions, as the person would see them
 
-Checked first: `npm run said` and the register. Nothing there settles these.
+Checked first: `npm run said` and the register. Nothing there settles the first. The second was found after this plan was signed
+off: "How this was made" says the owner had settled nothing about where the CLI lives, and the register did hold an answer.
 
 1. **The name on npm.**
    - The binary is `koala` either way.
    - Unless you say otherwise, the npm package is `koala-cli` (unscoped); if you have an npm org the releases should publish
      under, it is that org's scope.
+2. **Where the CLI lives.** On 2026-11-19, asked "Where should the `koala` CLI live?", the owner answered "In the machine agent's
+   program (Recommended)" (register, `koala-develops-itself`). Section 6 here, signed off on 2026-12-23, makes it a program of its
+   own, `apps/cli`. Which stands is the owner's to say.
 
 ## Later, pinned by the owner
 

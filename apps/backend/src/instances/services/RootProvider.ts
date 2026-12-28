@@ -7,12 +7,12 @@ import { BROWSER_ONLY_AT_ROOT, CLI_REACHES_AT_ROOT } from '../lib/cli-reaches.js
 import { appRoleOf, asPerson, decryptValue, encryptValue, formActionAlso, reaches, reopening, shareKept, type AccessRevoked, type BearerSignIn, type Claim, type SharedThing, type Database, type Reopening, type SecretKey, type Watching } from '../../platform/index.js';
 import type { IdentityKeyPair } from '../lib/identity-token.js';
 import {
-  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLI_CLIENT, CLI_SIGN_IN_ENDED, CLI_TOKEN_SCOPE, CLI_TOKEN_SECONDS, CLAIMS_SECONDS, clientAt, cliMetadata, cliRefusal, clientMetadata, claimsFor, DEVICE_CODE_SECONDS, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, NO_KOALA_FOR_THE_CLI, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
+  ACCESS_TOKEN_TYPE, APP_SCOPE, APP_SSO_SCOPES, APP_TOKEN_SECONDS, appApiClientMetadata, appResourceOf, appSsoClientMetadata, basicSecretOf, CLI_CLIENT, CLI_NAME,CLI_SIGN_IN_ENDED, CLI_TOKEN_SCOPE, CLI_TOKEN_SECONDS, CLAIMS_SECONDS, clientAt, cliMetadata, cliRefusal, clientMetadata, claimsFor, DEVICE_CODE_SECONDS, instanceClient, INTERACTION_PATH, KOALA_CLAIMS, NO_KOALA_FOR_THE_CLI, KOALA_SCOPE, LOGOUT_TYP, MACHINE_TOKEN_SECONDS, OWNER_TOKEN_TYPE, PROFILE_SCOPE, RSA_SIGNING_ALG, rsaPrivateJwkOf, RUN_SCOPE, RUN_TOKEN_SECONDS, runResourceOf, TOKEN_EXCHANGE,
   logoutClaims, logoutPage, privateJwkOf, registeredKeyOf, REGISTRATION_POLICY, rootWebMetadata, type AppLogoutWaiting, type AppOAuthClient, type AppOAuthClientView, type PublicJwk, SERVICE_SCOPE, SERVICE_TOKEN_SECONDS, SESSION_SECONDS, SIGN_IN_SCOPES, SIGNING_ALG, signInRefusal,
   appsOnKoala, machineClientMetadata, metricsClientMetadata, NO_SHARES, projectAppShares, refusedClientOf, tokenRefusalLine, webSessionVouches, withOwnAppShares, type AppShareOn, type AppSignInClientUpdate, type ProjectShareOn, type SharesAt, type TokenRefusal, type ClientAt, type ClientKind, type ClientRegistration, type RegisteringClient, type SignInKey,
 } from '../lib/oidc.js';
 import { MACHINE_SCOPE, machineKeyEnds, machineOfMetricsClient, METRICS_CLIENT_FIELDS, METRICS_SCOPE, metricsClientIdOf, type KeyReplacement } from '@koala/engine-core/root-client';
-import { deviceCodePage, deviceConfirmPage, deviceDonePage } from '../lib/device-pages.js';
+import { deviceCodePage, deviceConfirmPage, deviceDonePage, programApprovalPage } from '../lib/device-pages.js';
 import type { LocalAgentDeviceMetadata, Share, UserMetadata } from '../../platform/index.js';
 import type { AppOnKoala, AppRoleChoice } from '../../accounts/index.js';
 import type { LogoutDelivery } from '../lib/sign-in-state.js';
@@ -115,6 +115,10 @@ const assertionKid = (ctx: KoaContextWithOIDC | undefined): string | undefined =
 };
 
 export type InteractionHeld = Record<string, unknown>;
+
+type InteractionDetails = Awaited<ReturnType<Provider['interactionDetails']>>;
+
+const REFUSED_AT_ROOT = "the sign-in was refused on root's page";
 
 export interface PendingInteraction {
   uid: string;
@@ -630,11 +634,35 @@ export class RootProvider {
     };
   }
 
-  private async resultFor(details: Awaited<ReturnType<Provider['interactionDetails']>>, accountId: string, signedInAt?: number | undefined): Promise<{ result: InteractionResults; merge: boolean }> {
+  private async asksThePerson(details: InteractionDetails): Promise<boolean> {
+    const client = await this.provider.Client.find(String(details.params.client_id ?? ''));
+    return details.prompt.name === 'consent' && !details.deviceCode && kindOf(client).kind === 'cli';
+  }
+
+  async programAsking(req: IncomingMessage, res: ServerResponse): Promise<{ page: string; returns: string } | undefined> {
+    const details = await this.provider.interactionDetails(req, res);
+    const user = details.session?.accountId && await this.asksThePerson(details) ? await this.store.accounts.getUserById(details.session.accountId) : undefined;
+    if (!user) return undefined;
+    return { page: programApprovalPage({ asking: CLI_NAME, email: user.email, action: `${INTERACTION_PATH}/${details.uid}/approval` }), returns: String(details.params.redirect_uri) };
+  }
+
+  async answerProgram(req: IncomingMessage, res: ServerResponse, allowed: boolean): Promise<'answered' | 'gone'> {
+    if (!(await this.pendingInteraction(req, res))) return 'gone';
+    const details = await this.provider.interactionDetails(req, res);
+    const accountId = details.session?.accountId;
+    if (!accountId || !(await this.asksThePerson(details))) return 'gone';
+    const { result, merge } = allowed
+      ? await this.resultFor(details, accountId, undefined, true)
+      : { result: { error: 'access_denied', error_description: REFUSED_AT_ROOT }, merge: false };
+    await this.provider.interactionFinished(req, res, result, { mergeWithLastSubmission: merge });
+    return 'answered';
+  }
+
+  private async resultFor(details: InteractionDetails, accountId: string, signedInAt?: number | undefined, allowed = false): Promise<{ result: InteractionResults; merge: boolean }> {
     const client = await this.provider.Client.find(String(details.params.client_id ?? ''));
     const refusal = client ? signInRefusal(kindOf(client), accountId, await this.sharesAt(client, accountId)) : 'root does not know what is asking you to sign in';
     if (refusal) return { result: { error: 'access_denied', error_description: refusal }, merge: false };
-    if (details.prompt.name === 'login') return { result: { login: { accountId, ...(signedInAt === undefined ? {} : { ts: signedInAt }) } }, merge: false };
+    if (details.prompt.name === 'login' || (await this.asksThePerson(details) && !allowed)) return { result: { login: { accountId, ...(signedInAt === undefined ? {} : { ts: signedInAt }) } }, merge: false };
     const kind = kindOf(client!);
     const held = kind.kind === 'cli' ? undefined : details.grantId;
     const grant = (held ? await this.provider.Grant.find(held) : undefined) ?? new this.provider.Grant({ clientId: client!.clientId, accountId });

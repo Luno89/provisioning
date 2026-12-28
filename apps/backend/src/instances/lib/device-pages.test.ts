@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { deviceCodePage, deviceConfirmPage, deviceDonePage } from './device-pages.js';
+import { deviceCodePage, deviceConfirmPage, deviceDonePage, programApprovalPage } from './device-pages.js';
 
 const FORM = '<form id="op.deviceInputForm" method="post" action="/oidc/device"><input type="text" name="user_code" placeholder="Enter code" onfocus="this.select(); this.onfocus = undefined;" autofocus></input></form>';
 const CONFIRM = '<form id="op.deviceConfirmForm" method="post" action="/oidc/device"><input type="hidden" name="confirm" value="yes"/></form>';
@@ -50,5 +50,20 @@ describe('root\'s pages for signing a terminal in with a code', () => {
 
   it('says who is signed in now and that the page is done with', () => {
     expect(deviceDonePage('The Koala CLI')).toMatch(/The Koala CLI is signed in/);
+  });
+});
+
+describe('root\'s page for a program on the person\'s own computer', () => {
+  it('says which program asks, as whom and what it would reach, and offers to allow or refuse it', () => {
+    const html = programApprovalPage({ asking: 'The Koala CLI', email: 'ada@example.com', action: '/oidc/interaction/x/approval' });
+    for (const named of ['The Koala CLI', 'ada@example.com', 'your projects and your machines', 'koala login']) expect(html).toContain(named);
+    expect(html).toContain('action="/oidc/interaction/x/approval"');
+    expect(html).toMatch(/<button[^>]*name="answer" value="allow"/);
+    expect(html).toMatch(/<button[^>]*name="answer" value="refuse"/);
+    expect(html).not.toMatch(/<script|\son[a-z]+=/);
+  });
+
+  it('shows an email as text, never as markup', () => {
+    expect(programApprovalPage({ asking: 'x', email: '"<b>a</b>"@example.com', action: '/x' })).not.toContain('<b>a');
   });
 });

@@ -45,5 +45,16 @@ export const deviceConfirmPage = (form: string, { asking, code, from }: DeviceAs
     + '<p>If you did not start this yourself, refuse it.</p>'
     + `${form}<button type="submit" form="op.deviceConfirmForm">Sign it in</button><button type="submit" form="op.deviceConfirmForm" name="abort" value="yes">Refuse</button>`);
 
-export const deviceDonePage = (asking: string): string =>
+export interface ProgramAsking {
+  asking: string;
+  email: string;
+  action: string;
+}
+
+export const programApprovalPage = ({ asking, email, action }: ProgramAsking): string =>
+  page(`Sign in ${shown(asking)}?`, `<p>A program on this computer, ${shown(asking)}, is asking to be signed in as you, ${shown(email)}. It will reach your Koala, your projects and your machines until you sign it out.</p>`
+    + '<p>If you did not just run koala login in a terminal on this computer, refuse it.</p>'
+    + `<form method="post" action="${shown(action)}"><button type="submit" name="answer" value="allow">Sign it in</button><button type="submit" name="answer" value="refuse">Refuse</button></form>`);
+
+export const deviceDonePage =(asking: string): string =>
   page('Signed in', `<p>${shown(asking)} is signed in as you. Go back to your terminal; you can close this page.</p>`);
