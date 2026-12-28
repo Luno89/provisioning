@@ -8,6 +8,7 @@ export { readiedForProviderLink } from './lib/provider-sign-in.js';
 export { signInProvidersFrom, signInReturnUrlFrom } from './lib/sign-in-providers.js';
 export { breachedFrom } from './lib/passwords.js';
 export { emailProblem, normalEmail } from './lib/sign-up.js';
+export { ACCOUNTS_WITHOUT_EMAIL, accountsLeftWithoutEmail } from './lib/taken-emails.js';
 export { AUTH_OPEN, authRouter } from './routes/auth.js';
 export { ACCOUNT_OPEN } from './routes/account.js';
 export { devicesFor } from './routes/device.js';

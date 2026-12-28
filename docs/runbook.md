@@ -171,6 +171,13 @@ Instances on automatic updates move back to root's release at their next check-i
 one again; an owner who picked it by hand keeps it and is emailed once. Disk snapshots are **not** a rollback: they
 take Mongo, Temporal and Headscale back too.
 
+A rollback puts code back, never data: Mongo keeps what the newer release wrote. Before anything changes, `update.sh`
+asks the release root runs whether the one named can run root's data, and refuses with the reason when it cannot (for
+example, once two accounts have no current email because someone else took the address each had, a release from before
+that could happen does not start). A failed update asks the same before it rolls itself back, and when the answer is no
+it stops and says what root holds. From there root goes forward, onto a release that fixes what is wrong; the only way
+back is section 5, which takes back everything root recorded since that backup.
+
 ## 5. Restoring root from backup
 
 On a freshly bootstrapped root (bootstrap first, then restore):
