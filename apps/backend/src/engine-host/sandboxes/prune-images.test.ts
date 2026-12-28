@@ -1,5 +1,7 @@
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, describe, it, expect, vi } from 'vitest';
 import { createImagePruner, PRUNE_GRACE_MS, type RegistryImageTag } from './prune-images.js';
+
+afterEach(() => { vi.useRealTimers(); });
 
 const NOW = Date.parse('2026-09-30T12:00:00Z');
 const DAY = 24 * 60 * 60_000;
@@ -99,5 +101,18 @@ describe('letting go of the images nothing would run', () => {
     });
 
     expect((await pruner.prune()).removed).toEqual(['an-hour-old']);
+  });
+
+  it('tells an image\'s age from the clock when no time is given, letting go of it once its grace window ends', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const pruner = createImagePruner({
+      tags: async () => [{ fingerprint: 'unused', createdAt: aged(0) }],
+      wanted: async () => [],
+      remove: async () => undefined,
+    });
+    vi.setSystemTime(NOW + PRUNE_GRACE_MS - 1);
+    expect((await pruner.prune()).tooNew).toEqual(['unused']);
+    vi.setSystemTime(NOW + PRUNE_GRACE_MS);
+    expect((await pruner.prune()).removed).toEqual(['unused']);
   });
 });
