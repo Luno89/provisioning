@@ -19,6 +19,7 @@ import { INSTANCE_GO_URL } from '../features/instances';
 import { replacedLocation } from '../test/location';
 import { router } from './router';
 import { signedInShell } from '../test/signed-in';
+import { DESKTOP_WIDTH, PHONE_WIDTH, pageIsWide } from '../test/width';
 
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof clustersApi>, 'listClusters'));
 vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
@@ -59,6 +60,67 @@ const captureSocket = () => {
     for (const listener of listeners.get(event) ?? []) listener(payload);
   };
 };
+
+describe('the frame at the width of a phone', () => {
+  beforeEach(() => {
+    signedInShell();
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true });
+    useShellStore.getState().closeMore();
+    window.history.replaceState({}, '', '/');
+  });
+
+  const barPlaces = async () => within(await screen.findByRole('navigation', { name: 'Main' })).getAllByRole('button').map((button) => button.textContent);
+
+  it('has a bar across the bottom with More, a slim bar naming Koala at the top, and no sidebar', async () => {
+    pageIsWide(PHONE_WIDTH);
+    show();
+    expect(await barPlaces()).toEqual(['Projects', 'Chat', 'Infrastructure', 'More']);
+    expect(screen.getByRole('heading', { level: 1, name: 'Koala' })).toBeInTheDocument();
+    for (const inSidebar of ['Cloud providers', 'Studio', 'Sign out']) expect(screen.queryByRole('button', { name: inSidebar }), inSidebar).toBeNull();
+    expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
+  });
+
+  it('opens More over the page, goes to the place chosen there and closes it', async () => {
+    pageIsWide(PHONE_WIDTH);
+    show();
+    await barPlaces();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'More' })).getByRole('button', { name: 'Open Cloud providers' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/accounts'));
+    expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'More' })).toHaveAttribute('aria-current', 'page');
+    act(() => { router.history.push('/'); });
+  });
+
+  it('offers someone who only works on projects a bar with Projects and More', async () => {
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use: false }, projects: [{ id: 'p1' }] });
+    pageIsWide(PHONE_WIDTH);
+    show();
+    expect(await barPlaces()).toEqual(['Projects', 'More']);
+    act(() => { router.history.push('/'); });
+  });
+
+  it('has its sidebar, and neither the bar nor More, on a desktop', async () => {
+    show();
+    expect(await screen.findByRole('button', { name: 'Cloud providers' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
+    expect(screen.getAllByRole('heading', { level: 1, name: 'Koala' })).toHaveLength(1);
+  });
+
+  it('changes from one to the other as the window is made narrower and wider, and a wider page never opens on More', async () => {
+    show();
+    expect(await screen.findByRole('button', { name: 'Cloud providers' })).toBeInTheDocument();
+    act(() => pageIsWide(PHONE_WIDTH));
+    expect(screen.queryByRole('button', { name: 'Cloud providers' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+    expect(screen.getByRole('region', { name: 'More' })).toBeInTheDocument();
+    act(() => pageIsWide(DESKTOP_WIDTH));
+    expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Cloud providers' })).toBeInTheDocument();
+    act(() => pageIsWide(PHONE_WIDTH));
+    expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
+  });
+});
 
 describe('where a signed-in person lands', () => {
   beforeEach(signedInShell);
@@ -320,6 +382,15 @@ describe('signing out of a Koala', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe(home));
     expect(useShellStore.getState().notifications).toEqual([]);
     act(() => { router.history.push('/'); });
+  });
+
+  it('signs out from More on a phone, where there is no sidebar to hold Sign out', async () => {
+    pageIsWide(PHONE_WIDTH);
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'More' }));
+    fireEvent.click(within(screen.getByRole('region', { name: 'More' })).getByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('Signing you out of Koala…')).toBeInTheDocument();
+    expect(assign.mock.calls).toEqual([[END]]);
   });
 
   it('signs out at root someone who opened an invite for another address and chose to sign out', async () => {

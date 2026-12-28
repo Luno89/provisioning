@@ -1,7 +1,6 @@
 import { Fragment } from 'react';
-import { projectsOnPlace, useCan, useShellStore } from '../features/platform';
+import { useCan, useShellStore } from '../features/platform';
 import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
-import { Koala } from '../shared/components/Koala';
 import ReadFailed from '../shared/components/ReadFailed';
 import { unreadOf } from '../shared/lib/unread';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -12,6 +11,8 @@ import { useRunning } from '../features/infrastructure';
 import { isAt, menuFor, type MenuEntry } from './menu';
 import { useMenu } from './useMenu';
 import SignedIn from './SignedIn';
+import ProjectsOn from './ProjectsOn';
+import Brand from './Brand';
 
 export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const koalaOpen = useShellStore((s) => s.koalaOpen);
@@ -22,7 +23,6 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const { pathname, go } = useMenu();
   const uses = useCan()('use');
   const entries = menuFor(uses);
-  const projectsOn = useQuery({ queryKey: ['auth', 'projects-on'], queryFn: projectsOnPlace, staleTime: Infinity });
 
   const activeConvId = pathname.startsWith('/chat/') ? pathname.split('/')[2] : undefined;
   const activeTreeId = pathname.startsWith('/projects/tree/') ? pathname.split('/')[3] : undefined;
@@ -56,7 +56,6 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const leaves = leavesRead.data ?? [];
   const chatsUnread = unreadOf({ 'recent chats': conversationsRead, stories: leavesRead });
   const treesUnread = unreadOf({ projects: treesRead });
-  const projectsOnUnread = unreadOf({ 'place of the projects you are on': projectsOn });
 
   const runningRead = useRunning({ enabled: uses })
   const running = runningRead.data?.items.length ?? 0
@@ -234,8 +233,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   return (
     <aside className="w-56 flex-none bg-[var(--bark-800)] border-r border-[var(--bark-600)] px-2.5 py-3.5 flex flex-col z-20 font-sans select-none">
       <div className="flex items-center gap-2.5 px-2 pb-3.5">
-        <Koala size={32} mood="idle" />
-        <h1 className="text-base font-bold leading-none tracking-tight text-slate-100">Koala</h1>
+        <Brand size={32} />
       </div>
 
       <nav aria-label="Main" className="space-y-0.5 flex-1 overflow-y-auto">
@@ -245,10 +243,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
       </nav>
 
       <div className="pt-3 border-t border-[var(--bark-600)] space-y-2">
-        {projectsOnUnread && <ReadFailed unread={projectsOnUnread} className="px-3 py-1 text-xs" />}
-        {projectsOn.data && (
-          <a href={projectsOn.data} className="block px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-slate-100">Projects you&apos;re on</a>
-        )}
+        <ProjectsOn />
         <SignedIn onSignOut={onLogout} />
       </div>
     </aside>

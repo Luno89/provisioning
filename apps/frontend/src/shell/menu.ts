@@ -42,5 +42,11 @@ export const MENU: readonly MenuEntry[] = [
 
 export const menuFor = (uses: boolean): readonly MenuEntry[] => MENU.filter((entry) => uses || entry.for === 'everyone');
 
-export const isAt = (link: MenuLink, where: { pathname: string }): boolean =>
+const ON_THE_BAR = 3;
+
+export const barOf = (entries: readonly MenuEntry[]): readonly MenuEntry[] => entries.slice(0, ON_THE_BAR);
+
+export const moreOf = (entries: readonly MenuEntry[]): readonly MenuEntry[] => entries.slice(ON_THE_BAR);
+
+export const isAt =(link: MenuLink, where: { pathname: string }): boolean =>
   where.pathname === `/${link.id}` || where.pathname.startsWith(`/${link.id}/`);

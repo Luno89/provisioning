@@ -34,6 +34,10 @@ Enforced by lint; each is here because something broke without it.
 - No component contains a URL. No `props: any`. Pass a named intent, never a raw `setState`.
 - PascalCase files export a component, kebab-case files none. Logic that needs no React is a pure, tested `lib` function.
 - Imports are extensionless.
+- The sidebar, the phone's bar and More are drawn from the one list in `shell/menu.ts`. A place gets its entry there in the step that
+  builds its page, never before.
+- A page takes its header, card, buttons, rows and tabs from `shared/components/`: green for its one main action, a quiet outline
+  for the rest, a red outline only for removing.
 
 **TypeScript**: `verbatimModuleSyntax`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess` are on. Typecheck is necessary
 and not sufficient: run the suite and hit the route.

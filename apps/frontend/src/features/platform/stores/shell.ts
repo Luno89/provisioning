@@ -42,6 +42,10 @@ interface ShellState {
   projectsOpen: boolean
   setProjectsOpen: (open: boolean | ((open: boolean) => boolean)) => void
 
+  moreOpen: boolean
+  toggleMore: () => void
+  closeMore: () => void
+
   user: AppUser | null
   setUser: (user: AppUser | null) => void
   authLoading: boolean
@@ -98,6 +102,10 @@ export const useShellStore = create<ShellState>((set) => ({
   setProjectsOpen: (open) => set((s) => ({
     projectsOpen: typeof open === 'function' ? open(s.projectsOpen) : open,
   })),
+
+  moreOpen: false,
+  toggleMore: () => set((s) => ({ moreOpen: !s.moreOpen })),
+  closeMore: () => set((s) => (s.moreOpen ? { moreOpen: false } : s)),
 
   user: null,
   setUser: (user) => set({ user }),

@@ -127,3 +127,28 @@ describe('who is signed in when the page opens', () => {
     }
   })
 })
+
+describe('the phone\'s More list', () => {
+  beforeEach(() => { useShellStore.getState().closeMore() })
+
+  it('starts closed', async () => {
+    vi.resetModules()
+    const fresh = await import('./shell')
+    expect(fresh.useShellStore.getState().moreOpen).toBe(false)
+  })
+
+  it('opens when More is pressed and closes when it is pressed again', () => {
+    useShellStore.getState().toggleMore()
+    expect(useShellStore.getState().moreOpen).toBe(true)
+    useShellStore.getState().toggleMore()
+    expect(useShellStore.getState().moreOpen).toBe(false)
+  })
+
+  it('closes when told to, and stays closed when it already was', () => {
+    useShellStore.getState().toggleMore()
+    useShellStore.getState().closeMore()
+    expect(useShellStore.getState().moreOpen).toBe(false)
+    useShellStore.getState().closeMore()
+    expect(useShellStore.getState().moreOpen).toBe(false)
+  })
+})

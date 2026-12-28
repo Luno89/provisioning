@@ -25,7 +25,7 @@ export function PendingApprovals() {
   if (!unread && approvals.length === 0) return null;
 
   return (
-    <div className="fixed bottom-6 right-6 z-[70] space-y-3 w-full max-w-sm">
+    <div className="fixed bottom-6 right-6 z-[70] space-y-3 w-full max-w-sm max-[760px]:bottom-20 max-[760px]:right-3 max-[760px]:w-[calc(100%-1.5rem)]">
       {unread && <ReadFailed unread={unread} className="bg-slate-900 border border-amber-500/40 rounded-lg shadow-2xl p-4" />}
       {approvals.map((a) => (
         <div key={a.id} className="bg-slate-900 border border-amber-500/40 rounded-lg shadow-2xl p-4 animate-in slide-in-from-bottom">

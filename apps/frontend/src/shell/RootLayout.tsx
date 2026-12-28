@@ -5,6 +5,10 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { AlertTriangle, BellRing, Loader2, X } from 'lucide-react';
 import { releaseNotice, toastOf, type ToastKind } from '../features/platform';
 import Sidebar from './Sidebar';
+import Brand from './Brand';
+import More from './More';
+import PhoneBar from './PhoneBar';
+import { usePhoneWidth } from '../shared/lib/use-phone-width';
 import { ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
 import { JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
@@ -48,6 +52,9 @@ export function RootLayout() {
   const setAuthLoading = useShellStore((s) => s.setAuthLoading);
 
   useEffect(() => startHistorySync(), []);
+
+  const phone = usePhoneWidth();
+  const showsMore = useShellStore((s) => s.moreOpen) && phone;
 
   const [leaving, setLeaving] = useState(false);
   const [showAppModal, setShowAppModal] = useState(false);
@@ -383,36 +390,40 @@ export function RootLayout() {
   };
 
   return (
-    <div className="h-screen max-h-screen bg-[var(--bark-900)] canopy text-slate-100 flex font-sans overflow-hidden">
-      <Sidebar onLogout={handleLogout} />
+    <div className={`h-screen max-h-screen bg-[var(--bark-900)] canopy text-slate-100 flex ${phone ? 'flex-col' : ''} font-sans overflow-hidden`}>
+      {phone
+        ? <header className="flex flex-none items-center gap-2 border-b border-[var(--bark-600)] bg-[var(--bark-800)] px-3.5 py-2.5"><Brand size={24} /></header>
+        : <Sidebar onLogout={handleLogout} />}
       {tenant && <PendingApprovals />}
 
-      <main className={`flex-1 min-w-0 h-full min-h-0 ${isFullBleed ? 'p-0 overflow-hidden' : 'p-10 overflow-y-auto'} relative flex flex-col`}>
-        <div className="fixed top-6 right-6 z-[60] space-y-3">
-          {notifications.map((n) => {
-            const toast = toastOf(n);
-            const tone = TOAST_TONE[toast.kind];
-            return (
-              <div key={n.nid} className={`bg-slate-800 border-l-4 ${tone.border} p-4 rounded-lg shadow-2xl flex items-center gap-4 min-w-[300px] max-w-[420px] animate-in slide-in-from-right`}>
-                <BellRing className={`${tone.icon} shrink-0`} size={20} />
-                <div className="flex-1 min-w-0">
-                  <div className="text-[10px] font-black uppercase text-slate-500 tracking-tighter">{toast.label}</div>
-                  <div className="text-sm font-bold break-words">{toast.text}</div>
-                </div>
-                <button onClick={() => dismissNotification(n.nid)} aria-label="Dismiss" className="text-slate-500 hover:text-slate-200 shrink-0 self-start">
-                  <X size={14} />
-                </button>
+      <div className="fixed top-6 right-6 z-[60] space-y-3 max-[760px]:left-3 max-[760px]:right-3 max-[760px]:top-3">
+        {notifications.map((n) => {
+          const toast = toastOf(n);
+          const tone = TOAST_TONE[toast.kind];
+          return (
+            <div key={n.nid} className={`bg-slate-800 border-l-4 ${tone.border} p-4 rounded-lg shadow-2xl flex items-center gap-4 min-w-[300px] max-w-[420px] animate-in slide-in-from-right`}>
+              <BellRing className={`${tone.icon} shrink-0`} size={20} />
+              <div className="flex-1 min-w-0">
+                <div className="text-[10px] font-black uppercase text-slate-500 tracking-tighter">{toast.label}</div>
+                <div className="text-sm font-bold break-words">{toast.text}</div>
               </div>
-            );
-          })}
-        </div>
+              <button onClick={() => dismissNotification(n.nid)} aria-label="Dismiss" className="text-slate-500 hover:text-slate-200 shrink-0 self-start">
+                <X size={14} />
+              </button>
+            </div>
+          );
+        })}
+      </div>
 
+      {showsMore && <More onSignOut={handleLogout} />}
+      <main hidden={showsMore} className={`flex-1 min-w-0 min-h-0 ${phone ? '' : 'h-full'} ${isFullBleed ? 'p-0 overflow-hidden' : `${phone ? 'p-4' : 'p-10'} overflow-y-auto`} relative flex flex-col`}>
         {tenant && shellUnread && <ReadFailed unread={shellUnread} className="border-b border-[var(--bark-700)] px-4 py-2" />}
         {tenant && <FirstModel />}
         <ShellContextInstance.Provider value={shellContext}>
           <Outlet />
         </ShellContextInstance.Provider>
       </main>
+      {phone && <PhoneBar />}
 
       {confirmDestroy && (
         <div className="fixed inset-0 bg-red-950/40 backdrop-blur-md flex items-center justify-center p-6 z-[70]">

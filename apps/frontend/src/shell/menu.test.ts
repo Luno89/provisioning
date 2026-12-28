@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MENU, isAt, menuFor } from './menu';
+import { MENU, barOf, isAt, menuFor, moreOf } from './menu';
 
 const labels = (entries: readonly { label: string }[]) => entries.map((entry) => entry.label);
 
@@ -28,6 +28,25 @@ describe('the menu', () => {
     const links = MENU.flatMap((entry) => [entry, ...(entry.under ?? [])]);
     expect(new Set(links.map((link) => link.id)).size).toBe(links.length);
     for (const link of links) expect(link.path, link.label).toMatch(/^\/[a-z-]+(\/[a-z-]+)?$/);
+  });
+});
+
+describe('the menu on a phone', () => {
+  it('puts the first places on the bar and the rest under More, losing none', () => {
+    const owner = menuFor(true);
+    expect(labels(barOf(owner))).toEqual(['Projects', 'Chat', 'Infrastructure']);
+    expect(labels(moreOf(owner))).toEqual(['My Machines', 'Cloud providers', 'Studio', 'Settings']);
+    expect([...barOf(owner), ...moreOf(owner)]).toHaveLength(owner.length);
+  });
+
+  it('leaves room on the bar for More beside its places', () => {
+    expect(barOf(menuFor(true)).length).toBeLessThanOrEqual(4);
+  });
+
+  it('gives someone who only works on projects a bar with Projects, and nothing under More', () => {
+    const collaborator = menuFor(false);
+    expect(labels(barOf(collaborator))).toEqual(['Projects']);
+    expect(moreOf(collaborator)).toEqual([]);
   });
 });
 
