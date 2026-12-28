@@ -7,7 +7,7 @@ Passed 2026-12-28 00:55 UTC. Its steps that failed twice have audits of their ow
   cause was the prompt to give Koala a model, which covered the page.
 - 2026-12-19 20:45, stopped (product): root's page did not send the owner on when their Koala answered again.
 - 2026-12-20 11:21, stopped at root's sign-in form, whose page showed no text: not established.
-- 2026-12-20 13:36: the owner's Koala stopped answering during sign-in: not established.
+- 2026-12-20 13:36: the owner's Koala restarted while they were signing in, as the ledger's commit of that day says (d3463fcde).
 - 2026-12-20 14:20, stopped waiting for the scripted answer: not established.
 - 2026-12-20 19:48, stopped (suite): it waited for an address nobody had asked for. A project's app gets one when its owner presses Open app.
 - 2026-12-27 21:05, stopped at People's address box with no text on the page: not established. The next run passed that step.
