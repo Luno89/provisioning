@@ -1,10 +1,10 @@
 import {
-  DEFAULT_EMAIL, alertMail, emailWanted, isEmailChoice, type EmailChoice, type NotificationSettings,
+  DEFAULT_EMAIL, alertMail, emailWanted, isEmailChoice, rootAlertMail, type EmailChoice, type NotificationSettings,
   type MailService,
 } from '../../platform/index.js';
 import type { AlertEpisode } from '../lib/monitoring-records.js';
 import type { MonitoringStore } from '../store.js';
-import { alertPush } from '../lib/web-push.js';
+import { alertPush, rootAlertPush } from '../lib/web-push.js';
 import type { PushService } from './PushService.js';
 
 export interface NotificationView {
@@ -18,6 +18,7 @@ export class NotificationService {
     mail: Pick<MailService, 'available' | 'toOwner'>;
     push?: Pick<PushService, 'toPerson'> | undefined;
     publicUrl?: string | undefined;
+    atRoot?: boolean | undefined;
     now?: () => string;
     log?: (message: string) => void;
   }) {}
@@ -40,12 +41,12 @@ export class NotificationService {
   async alert(episode: AlertEpisode, change: 'fired' | 'resolved'): Promise<boolean> {
     const wanted = emailWanted(await this.choiceOf(episode.ownerId), episode);
     if (wanted && this.deps.push) {
-      await this.deps.push.toPerson(episode.ownerId, alertPush(episode, change))
+      await this.deps.push.toPerson(episode.ownerId, this.deps.atRoot ? rootAlertPush(episode, change) : alertPush(episode, change))
         .catch((err: Error) => this.deps.log?.(`[alerts] could not push to ${episode.ownerId}: ${err.message}`));
     }
     if (!this.deps.mail.available().ok) return false;
     if (!wanted) return false;
-    await this.deps.mail.toOwner(episode.ownerId, alertMail(episode, change, this.deps.publicUrl));
+    await this.deps.mail.toOwner(episode.ownerId, (this.deps.atRoot ? rootAlertMail : alertMail)(episode, change, this.deps.publicUrl));
     return true;
   }
 }

@@ -26,6 +26,29 @@ const notifications = (withPush = false) => new NotificationService({
   log: (message) => { logged.push(message); },
 });
 
+describe('where an alert sends the person', () => {
+  const alerted = async (atRoot: boolean, about: AlertEpisode['about']) => {
+    await new NotificationService({ store: db.monitoring, mail, push, publicUrl: 'https://app.koala.dev', atRoot }).alert({ ...episode, about }, 'fired');
+    return { text: mail.toOwner.mock.lastCall![1].text, path: push.toPerson.mock.lastCall![1].path };
+  };
+
+  it('is root\'s own Health page at root, which has no Infrastructure page and no Settings, whatever the alert is about', async () => {
+    for (const about of [{ kind: 'koala' }, { kind: 'cluster' }] as const) {
+      const { text, path } = await alerted(true, about);
+      expect(text).toContain('See its health: https://app.koala.dev/#/monitoring\n');
+      expect(text).toContain('email alerts are on under Notifications on root\'s admin page.');
+      expect(path).toBe('/#/monitoring');
+    }
+  });
+
+  it('is the cluster\'s own page on a person\'s Koala, and Infrastructure from a push', async () => {
+    const { text, path } = await alerted(false, { kind: 'cluster' });
+    expect(text).toContain('See its health: https://app.koala.dev/#/infrastructure/cluster/c\n');
+    expect(text).toContain('email alerts are on in Settings → Notifications.');
+    expect(path).toBe('/#/infrastructure');
+  });
+});
+
 beforeEach(() => {
   db = memoryDatabase();
   mail = mock<Pick<MailService, 'available' | 'toOwner'>>();

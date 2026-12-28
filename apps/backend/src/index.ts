@@ -168,7 +168,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   });
   const vapid = vapidKeysFrom(typeof keys.data === 'string' ? keys.data : keys.data.current);
   const push = new PushService({ store: db.monitoring, vapid, send: webPushSend(vapid, vapidSubject(settings.mail.kind === 'smtp' ? settings.mail.from : undefined, PUBLIC_URL)), log: (message) => console.warn(message) });
-  const notifications = new NotificationService({ store: db.monitoring, mail, push, publicUrl: PUBLIC_URL, log: (message) => console.warn(message) });
+  const notifications = new NotificationService({ store: db.monitoring, mail, push, publicUrl: PUBLIC_URL, atRoot: role.role === 'root', log: (message) => console.warn(message) });
   const tenants = servesTenants(role);
   const koalaClusterId = koalasClusterId(settings.clusters.here);
   const setUp = new SetUpPieces(koalaClusterId ? { store: db.infrastructure, clusterId: koalaClusterId } : { off: NO_CLUSTER_OF_ITS_OWN }, (line) => console.warn(line));
