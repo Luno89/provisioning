@@ -8,9 +8,7 @@ import { ago } from '../../projects'
 import { EpisodeList, FiringList, RuleList, Section, StateBadge } from '../../monitoring'
 import { useAlerts } from '../../monitoring'
 import { hashFor } from '../lib/opens'
-import { formatHash } from '../../platform'
 import { appLogoutLine, dependencyLines, dependencyTestId, egressBehindLine, memoryKeepingLine } from '../lib/dependency-lines'
-import { ClustersSection } from './ClustersSection'
 import { KoalaSection } from './KoalaSection'
 import { ModelTrafficSection } from './ModelTrafficSection'
 import { ProvisioningCard } from './ProvisioningCard'
@@ -102,7 +100,7 @@ function NeedsAttention() {
           ))}
           {unreadClusters.map((cluster) => (
             <li key={cluster.clusterId}>
-              <a href={formatHash('infrastructure', ['cluster', cluster.clusterId])} className={`${row} hover:bg-[var(--bark-800)]`}>
+              <a href={healthHash('cluster', cluster.clusterId)} className={`${row} hover:bg-[var(--bark-800)]`}>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-300"><XCircle size={11} /> Cluster unavailable</span>
                 <span className="font-semibold text-slate-100">{cluster.clusterName}</span>
                 <span className="text-slate-400">What runs on it could not be read: {cluster.problem}.</span>
@@ -181,7 +179,6 @@ export function Overview({ focus }: { focus?: SectionId }) {
   return (
     <div className="scroll-mt-24 space-y-6" id={OVERVIEW_TOP} data-testid="infrastructure-overview">
       <NeedsAttention />
-      <ClustersSection />
       <RunningSection />
       <ModelTrafficSection />
       <ProvisioningCard />

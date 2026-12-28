@@ -73,13 +73,13 @@ describe('a unit\'s journal', () => {
     expect(said[0]).toContain('{"MESSAGE": "cut off');
   });
 
-  it('ends saying to run the command from My Machines again when the sudo rule does not let it read the journal yet, and with the journal\'s own words otherwise', async () => {
+  it('ends saying to run the command from Machines again when the sudo rule does not let it read the journal yet, and with the journal\'s own words otherwise', async () => {
     const refused = fakeJournal();
     const first = heardBy();
     unitJournal(refused.follow, 'k3s', { sudo: true })(first.listener);
     await turn();
     refused.followed[0]!.end(1, 'sudo: a password is required\n');
-    expect(await first.whenBroken).toBe('this machine\'s sudo rule does not let Koala read the journal of k3s yet, so the end of its unit cannot be heard: run the command from My Machines again (sudo: a password is required)');
+    expect(await first.whenBroken).toBe('this machine\'s sudo rule does not let Koala read the journal of k3s yet, so the end of its unit cannot be heard: run the command from Machines again (sudo: a password is required)');
     const other = fakeJournal();
     const second = heardBy();
     unitJournal(other.follow, 'k3s', { sudo: true })(second.listener);

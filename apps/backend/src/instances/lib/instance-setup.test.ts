@@ -33,7 +33,7 @@ describe('what root keeps of a Koala setting itself up after its chart', () => {
     expect(setupSaid(back, 'desk')).toEqual({ status: 'installing', detail: 'Koala on desk is setting itself up: Going back to the release it ran before' });
   });
 
-  it('says what the person sees on My Machines, naming the machine when Koala is on one', () => {
+  it('says what the person sees on Machines, naming the machine when Koala is on one', () => {
     expect(setupSaid(working, 'desk')).toEqual({ status: 'installing', detail: 'Koala on desk is setting itself up: Gitea, your repositories and images, waiting for statefulset/gitea in gitea: 0 of 1 ready' });
     expect(setupSaid({ ...working, line: undefined }, undefined)).toEqual({ status: 'installing', detail: 'Koala is setting itself up: Gitea, your repositories and images' });
     expect(setupSaid({ ...working, state: 'failed', line: undefined, why: 'pod gitea-0 is Init:Error' }, 'desk')).toEqual({ status: 'failed', detail: 'Koala on desk stopped setting itself up at Gitea, your repositories and images: pod gitea-0 is Init:Error' });

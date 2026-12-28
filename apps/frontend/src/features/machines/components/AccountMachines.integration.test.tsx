@@ -36,7 +36,7 @@ const openPanel = () => {
 const home = await mkdtemp(path.join(tmpdir(), 'koala-account-machines-'))
 afterAll(() => rm(home, { recursive: true, force: true }))
 
-describe('My Machines at root follows what happens to a person\'s machines while it is open', () => {
+describe('Machines at root follows what happens to a person\'s machines while it is open', () => {
   it('shows a machine joining with the command made elsewhere as soon as the machine reports its step', async () => {
     const { panel, on } = openPanel()
     await on(() => screen.queryByRole('button', { name: /Add a machine/ }), asItOpens)
@@ -108,7 +108,7 @@ describe('My Machines at root follows what happens to a person\'s machines while
     const row = alert.closest('li')!
     expect(row.textContent).toContain(`Joining ${backend.origin}`)
     expect(row.textContent).toContain(`${settings} is not the settings Koala writes (`)
-    expect(row.textContent).toContain(`If this machine is on My Machines already, remove it there; then delete ${settings} and run this command again.`)
+    expect(row.textContent).toContain(`If this machine is on Machines already, remove it there; then delete ${settings} and run this command again.`)
     expect(screen.queryByText('stray')).toBeNull()
     panel.unmount()
   })

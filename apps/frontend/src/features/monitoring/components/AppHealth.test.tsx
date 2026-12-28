@@ -45,7 +45,7 @@ describe('an app\'s health', () => {
     expect(screen.getByRole('figure', { name: 'Answering' })).toBeInTheDocument()
     expect(screen.getByText('Dashed lines: deployed abcdef12.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: /Open in Grafana/ })).toHaveAttribute('href', expect.stringContaining('/clusters/machine-koala/proxy/grafana/'))
-    expect(screen.getByRole('link', { name: 'on machine-koala' })).toHaveAttribute('href', '#/infrastructure/cluster/machine-koala')
+    expect(screen.getByRole('link', { name: 'on machine-koala' })).toHaveAttribute('href', '#/machines/machine-koala/details')
     expect(screen.getByRole('list', { name: 'Alert history' })).toHaveTextContent('Books is not answering')
 
     fireEvent.click(screen.getByRole('button', { name: /Remove/ }))

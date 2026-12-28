@@ -86,7 +86,7 @@ export function DownloadedOnMachines() {
     <section className="space-y-2">
       <div className="flex items-center justify-between gap-2">
         <h3 className="text-[11px] font-semibold uppercase tracking-wide text-slate-400">Downloaded on your machines</h3>
-        <button type="button" className={quiet} onClick={() => setView('mesh')}>Remove in My Machines</button>
+        <button type="button" className={quiet} onClick={() => setView('machines')}>Remove in Machines</button>
       </div>
       <p className="text-[11px] text-slate-500">Weights kept on each machine, ready to run again without downloading. A run using one keeps it.</p>
       {unread && <ReadFailed unread={unread} />}

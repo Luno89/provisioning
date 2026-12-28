@@ -52,6 +52,6 @@ describe('a notice about an alert', () => {
     render(<ChatNotice notice={{ key: 'alert:e2:resolved', kind: 'alert-resolved', text: 'Resolved: The disk is filling up.', refs: { clusterId: 'c1' }, actions: ['open-monitoring'] }} />)
     expect(screen.getByText('Resolved: The disk is filling up.')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Open its health' }))
-    expect(window.location.hash).toBe('#/infrastructure/cluster/c1')
+    expect(window.location.hash).toBe('#/machines/c1/details')
   })
 })

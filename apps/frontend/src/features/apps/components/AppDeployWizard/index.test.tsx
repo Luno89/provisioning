@@ -175,15 +175,15 @@ describe('reaching the parent on deploy', () => {
   });
 });
 
+async function walkToModelStep(user: ReturnType<typeof userEvent.setup>, appType: string) {
+  choose(appType);
+  await user.selectOptions(screen.getByLabelText(/target cluster/i), 'gpu1');
+  await user.click(screen.getByRole('button', { name: /^Next/ }));
+  await user.click(screen.getByRole('button', { name: /^Next/ }));
+}
+
 describe('the model step for vLLM and TabbyAPI', () => {
   const useModelSearch = vi.mocked(modelsApi.useModelSearch);
-
-  async function walkToModelStep(user: ReturnType<typeof userEvent.setup>, appType: string) {
-    choose(appType);
-    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'gpu1');
-    await user.click(screen.getByRole('button', { name: /^Next/ }));
-    await user.click(screen.getByRole('button', { name: /^Next/ }));
-  }
 
   it.each(['vllm', 'tabbyapi', 'radiance'])('runs the model search on the step that renders it (%s)', async (appType) => {
     const { user } = setup();
@@ -762,10 +762,7 @@ describe('picking a model server backend for Open WebUI and Hermes', () => {
     ['hermes', 'hermesTargetId'],
   ] as const)('offers only running same-cluster model servers and sends the picked backend (%s)', async (appType, field) => {
     const { user, onDeploy } = setup(clusters, existing);
-    choose(appType);
-    await user.selectOptions(screen.getByLabelText(/target cluster/i), 'gpu1');
-    await user.click(screen.getByRole('button', { name: /^Next/ }));
-    await user.click(screen.getByRole('button', { name: /^Next/ }));
+    await walkToModelStep(user, appType);
 
     const picker = screen.getByLabelText(/LLM Backend/i) as HTMLSelectElement;
     const values = Array.from(picker.options, (option) => option.value).filter(Boolean);

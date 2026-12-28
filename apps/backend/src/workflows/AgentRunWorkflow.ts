@@ -373,7 +373,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
         const merged = await gitOnDevice({ kind: 'merge', repo: checkout.repo, branch: now.branch, folder: checkout.folder });
         await engine.EngineMachineDropActivity(now);
         if (!merged.ok) return { ok: false, why: merged.error };
-        if (!merged.conflicts) return { ok: false, why: `the machine agent on ${machineName} is older than this Koala and cannot merge; run the command from My Machines on it again to update it` };
+        if (!merged.conflicts) return { ok: false, why: `the machine agent on ${machineName} is older than this Koala and cannot merge; run the command from Machines on it again to update it` };
         return { ok: true, conflicts: merged.conflicts };
       };
       const toMerge = (conflicts: string[]): string => conflicts.length
@@ -489,7 +489,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
           }
           if (at.state === 'calls') {
             if (!Array.isArray(at.calls)) {
-              return { ...at, state: 'failed', error: `the machine agent on ${machineName} is older than this Koala; run the command from My Machines on it again to update it`, events: [] };
+              return { ...at, state: 'failed', error: `the machine agent on ${machineName} is older than this Koala; run the command from Machines on it again to update it`, events: [] };
             }
             for (const call of at.calls) start(call);
             at = await step({ kind: 'continue', within: MACHINE_GATHER_MS });

@@ -1,6 +1,6 @@
 import { Navigate, useNavigate, useParams } from '@tanstack/react-router';
 import { AppAt, AppCatalogue, AppNew, AppsPage, appTabOf, type AppTab } from '../features/apps';
-import { VpsCatalog } from '../features/infrastructure';
+import { MachineAdd, MachineAt, MachineRent, MachinesPage, machineTabOf, type MachineTab } from '../features/machines';
 import { Projects } from '../features/projects';
 import { useShellContext } from '../features/infrastructure';
 import { useCan } from '../features/platform';
@@ -10,35 +10,56 @@ export function LandingRoute() {
   return <Navigate to={uses ? '/chat' : '/projects'} replace />;
 }
 
-export function VpsCatalogRoute() {
-  return <VpsCatalog />;
+export function MachinesRoute() {
+  const ctx = useShellContext();
+  return <MachinesPage clusters={ctx?.clusters ?? []} />;
+}
+
+export function MachineAddRoute() {
+  const navigate = useNavigate();
+  return <MachineAdd onBack={() => void navigate({ to: '/machines' })} />;
+}
+
+export function MachineRentRoute() {
+  const navigate = useNavigate();
+  return <MachineRent onBack={() => void navigate({ to: '/machines' })} />;
+}
+
+function useOpened<Tab extends string>(place: '/apps' | '/machines', tabOf: (name: string | undefined) => Tab | undefined) {
+  const { id, tab } = useParams({ strict: false }) as { id: string; tab?: string };
+  const navigate = useNavigate();
+  const named = tabOf(tab);
+  return {
+    id,
+    tab: named,
+    unknown: tab !== undefined && named === undefined,
+    onTab: (next: Tab) => void navigate(next === 'overview' ? { to: `${place}/$id`, params: { id } } : { to: `${place}/$id/$tab`, params: { id, tab: next } }),
+    onBack: () => void navigate({ to: place }),
+  };
+}
+
+type Opened<Tab extends string> = { id: string; tab: Tab; onTab: (next: Tab) => void; onBack: () => void };
+
+export function MachineRoute() {
+  const opened = useOpened('/machines', machineTabOf);
+  if (opened.unknown) return <Navigate to="/machines/$id" params={{ id: opened.id }} replace />;
+  return <MachineShown id={opened.id} tab={opened.tab ?? 'overview'} onTab={opened.onTab} onBack={opened.onBack} />;
+}
+
+function MachineShown(opened: Opened<MachineTab>) {
+  const ctx = useShellContext();
+  return <MachineAt {...opened} clusters={ctx?.clusters ?? []} deployments={ctx?.deployments ?? []} />;
 }
 
 export function AppRoute() {
-  const { id, tab } = useParams({ strict: false }) as { id: string; tab?: string };
-  const named = appTabOf(tab);
-  if (tab !== undefined && named === undefined) return <Navigate to="/apps/$id" params={{ id }} replace />;
-  return <AppShown id={id} tab={named ?? 'overview'} />;
+  const opened = useOpened('/apps', appTabOf);
+  if (opened.unknown) return <Navigate to="/apps/$id" params={{ id: opened.id }} replace />;
+  return <AppShown id={opened.id} tab={opened.tab ?? 'overview'} onTab={opened.onTab} onBack={opened.onBack} />;
 }
 
-function AppShown({ id, tab }: { id: string; tab: AppTab }) {
+function AppShown(opened: Opened<AppTab>) {
   const ctx = useShellContext();
-  const navigate = useNavigate();
-  const onTab = (next: AppTab) => {
-    if (next === 'overview') void navigate({ to: '/apps/$id', params: { id } });
-    else void navigate({ to: '/apps/$id/$tab', params: { id, tab: next } });
-  };
-  return (
-    <AppAt
-      id={id}
-      tab={tab}
-      deployments={ctx?.deployments ?? []}
-      read={ctx?.appsRead ?? false}
-      clusters={ctx?.clusters ?? []}
-      onTab={onTab}
-      onBack={() => void navigate({ to: '/apps' })}
-    />
-  );
+  return <AppAt {...opened} deployments={ctx?.deployments ?? []} read={ctx?.appsRead ?? false} clusters={ctx?.clusters ?? []} />;
 }
 
 export function AppsRoute() {

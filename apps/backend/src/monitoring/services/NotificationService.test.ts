@@ -43,7 +43,7 @@ describe('where an alert sends the person', () => {
 
   it('is the cluster\'s own page on a person\'s Koala, and Infrastructure from a push', async () => {
     const { text, path } = await alerted(false, { kind: 'cluster' });
-    expect(text).toContain('See its health: https://app.koala.dev/#/infrastructure/cluster/c\n');
+    expect(text).toContain('See its health: https://app.koala.dev/#/machines/c/details\n');
     expect(text).toContain('email alerts are on in Settings → Notifications.');
     expect(path).toBe('/#/infrastructure');
   });

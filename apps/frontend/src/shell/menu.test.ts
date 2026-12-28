@@ -6,8 +6,9 @@ const labels = (entries: readonly { label: string }[]) => entries.map((entry) =>
 describe('the menu', () => {
   it('lists Projects above Chat, then Apps and today\'s other places, with Studio and Settings below the line', () => {
     const owner = menuFor(true);
-    expect(labels(owner.filter((entry) => entry.group === 'main'))).toEqual(['Projects', 'Chat', 'Apps', 'Infrastructure', 'My Machines', 'Cloud providers']);
+    expect(labels(owner.filter((entry) => entry.group === 'main'))).toEqual(['Projects', 'Chat', 'Apps', 'Machines', 'Infrastructure', 'Cloud providers']);
     expect(MENU.find((entry) => entry.id === 'apps')).toMatchObject({ view: 'apps', path: '/apps', for: 'owner' });
+    expect(MENU.find((entry) => entry.id === 'machines')).toMatchObject({ view: 'machines', path: '/machines', for: 'owner' });
     expect(labels(owner.filter((entry) => entry.group === 'below'))).toEqual(['Studio', 'Settings']);
     expect(labels(owner)).toEqual(labels(MENU));
   });
@@ -36,7 +37,7 @@ describe('the menu on a phone', () => {
   it('puts the first places on the bar and the rest under More, losing none', () => {
     const owner = menuFor(true);
     expect(labels(barOf(owner))).toEqual(['Projects', 'Chat', 'Apps']);
-    expect(labels(moreOf(owner))).toEqual(['Infrastructure', 'My Machines', 'Cloud providers', 'Studio', 'Settings']);
+    expect(labels(moreOf(owner))).toEqual(['Machines', 'Infrastructure', 'Cloud providers', 'Studio', 'Settings']);
     expect([...barOf(owner), ...moreOf(owner)]).toHaveLength(owner.length);
   });
 
@@ -59,7 +60,8 @@ describe('where the person is', () => {
     expect(isAt(entry('chat'), { pathname: '/chat/c-1' })).toBe(true);
     expect(isAt(entry('projects'), { pathname: '/projects/tree/t-1/board' })).toBe(true);
     expect(isAt(entry('projects'), { pathname: '/chat' })).toBe(false);
-    expect(isAt(entry('mesh'), { pathname: '/meshes' })).toBe(false);
+    expect(isAt(entry('machines'), { pathname: '/machinery' })).toBe(false);
+    for (const pathname of ['/machines', '/machines/add', '/machines/rent', '/machines/desk/details']) expect(isAt(entry('machines'), { pathname }), pathname).toBe(true);
     for (const pathname of ['/apps', '/apps/books/logs', '/apps/new', '/apps/new/immich']) expect(isAt(entry('apps'), { pathname }), pathname).toBe(true);
     expect(isAt(entry('infrastructure'), { pathname: '/apps/books' })).toBe(false);
   });

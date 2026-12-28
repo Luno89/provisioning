@@ -132,7 +132,7 @@ async function main(): Promise<void> {
   madeCookie = sessionFrom(exchange.setCookies) ?? '';
   });
 
-  steps.dependent('second-machine-joins', 'a second machine of the owner\'s, with no Node.js, a coding agent that speaks ACP (gemini), and Claude Code and Codex without their adapters, runs the command from their Koala\'s My Machines: it joins the mesh, brings Koala\'s own Node.js, lists the agents it found without installing an adapter (--adapters none), and runs as a service that starts with the machine', async () => {
+  steps.dependent('second-machine-joins', 'a second machine of the owner\'s, with no Node.js, a coding agent that speaks ACP (gemini), and Claude Code and Codex without their adapters, runs the command from their Koala\'s Machines: it joins the mesh, brings Koala\'s own Node.js, lists the agents it found without installing an adapter (--adapters none), and runs as a service that starts with the machine', async () => {
   const machineVm = await labMachineVm(`mesh-mach-${STAMP}`, root, { memoryMB: 6144, diskGB: 20, address: MACHINE_LAN, keep, reboots: true });
   madeMachineVm = machineVm;
   await login(machineVm, `mkdir -p ~/agents && printf '%s\\n' 'export PATH="$HOME/agents:$PATH"' >> ~/.profile`);
@@ -150,7 +150,7 @@ async function main(): Promise<void> {
   assert.match(installed, /it starts when this machine starts, without you logging in/);
   assert.doesNotMatch(installed, /KOALA_DEVICE_TOKEN|"token"/);
   assert.match(installed, /✓ Gemini CLI \(Stub Agent\) 1\.2\.3/);
-  assert.match(installed, /Install Claude Code, Codex, Goose later with Install adapter on My Machines\./);
+  assert.match(installed, /Install Claude Code, Codex, Goose later with Install adapter on Machines\./);
   assert.equal((await login(machineVm, 'stat -c %a ~/.config/koala/machine.json')).trim(), '600');
   const settings = JSON.parse(await login(machineVm, 'cat ~/.config/koala/machine.json')) as { deviceId: string };
   madeInstalled = installed;
@@ -167,7 +167,7 @@ async function main(): Promise<void> {
   assert.equal(joined.agents.find((agent) => agent.id === 'gemini')?.version, '1.2.3');
   const first = await served();
   assert.equal((await agentOnMachine()).bundle, first, 'the join did not record the bundle it installed');
-  assert.deepEqual((await until('My Machines saying its agent is up to date', updateIs('current'), goneOr(updateFailed))).agentUpdate, { state: 'current', current: first, running: first });
+  assert.deepEqual((await until('Machines saying its agent is up to date', updateIs('current'), goneOr(updateFailed))).agentUpdate, { state: 'current', current: first, running: first });
   note(`its agent is ${first.slice(0, 12)}, the bundle its Koala serves`);
   madeJoined = joined;
   madeFirst = first;
@@ -197,16 +197,16 @@ async function main(): Promise<void> {
   assert.equal(claude.state, 'ready', `the adapter installed but ${claude.state}: ${claude.reason ?? ''}`);
   });
 
-  steps.dependent('old-agent-refused', `an agent from before machines joined through root (${BEFORE_SELF_UPDATE.slice(0, 9)}) cannot reach the Koala: it says to run the command again, and My Machines shows the machine offline`, async () => {
+  steps.dependent('old-agent-refused', `an agent from before machines joined through root (${BEFORE_SELF_UPDATE.slice(0, 9)}) cannot reach the Koala: it says to run the command again, and Machines shows the machine offline`, async () => {
   await inVm(machineVmOf(), 'cat > /tmp/old-agent.tgz', false, agentBefore(BEFORE_SELF_UPDATE).toString('base64'));
   await onMachine(`systemctl --user stop koala-machine && rm -rf ${AGENT_DIR} && mkdir -p ${AGENT_DIR} && base64 -d /tmp/old-agent.tgz | tar -xz -C ${AGENT_DIR} && cd ${AGENT_DIR} && PATH="$(dirname ${NODE_ON_VM}):$PATH" npm ci --omit=dev --ignore-scripts --no-audit --no-fund --loglevel=error >/dev/null && systemctl --user start koala-machine`);
-  const tooOld = await until('My Machines showing the machine offline', async () => { const found = await mine(); return found?.online === false ? found : waiting(found ? 'it is still online' : 'it is not listed'); }, gone);
+  const tooOld = await until('Machines showing the machine offline', async () => { const found = await mine(); return found?.online === false ? found : waiting(found ? 'it is still online' : 'it is not listed'); }, gone);
   const oldSaid = await until('the old agent saying what to do', async () => {
     const log = await onMachine('journalctl --user -u koala-machine --no-pager -o cat -n 40 2>/dev/null || true');
-    return /run the command from My Machines/.test(log) ? log : waiting(`the last journal line is '${(log.trim().split('\n').pop() ?? '').slice(0, 200)}'`);
+    return /run the command from Machines/.test(log) ? log : waiting(`the last journal line is '${(log.trim().split('\n').pop() ?? '').slice(0, 200)}'`);
   }, gone);
   assert.equal((await agentOnMachine()).bundle, 'none');
-  note(`offline; it said: ${oldSaid.split('\n').find((line) => /run the command from My Machines/.test(line))?.trim()}`);
+  note(`offline; it said: ${oldSaid.split('\n').find((line) => /run the command from Machines/.test(line))?.trim()}`);
   madeTooOld = tooOld;
   });
 
@@ -229,13 +229,13 @@ async function main(): Promise<void> {
   madeMachine = machine;
   });
 
-  steps.dependent('mismatched-bundle-refused', 'Koala names a bundle its download does not match: the agent refuses it, keeps running as it is, and My Machines says why', async () => {
+  steps.dependent('mismatched-bundle-refused', 'Koala names a bundle its download does not match: the agent refuses it, keeps running as it is, and Machines says why', async () => {
   const first = made(madeFirst, 'the bundle the machine first ran');
   const before = await agentOnMachine();
   const named = 'f'.repeat(64);
   await backend(`printf '%s  machine-agent.tgz\\n' ${named} > "$DATA_DIR/machine-agent/machine-agent.tgz.sha256"`);
   await onMachine('systemctl --user restart koala-machine');
-  const refused = await until('My Machines saying the update failed', updateIs('failed'), gone);
+  const refused = await until('Machines saying the update failed', updateIs('failed'), gone);
   assert.equal(refused.agentUpdate?.current, named);
   assert.equal(refused.agentUpdate?.running, first);
   assert.match(refused.agentUpdate?.reason ?? '', /the agent Koala sent is not the one it named \(its sha256 is [0-9a-f]{12}, Koala named f{12}\)/);
@@ -251,7 +251,7 @@ async function main(): Promise<void> {
   madeKept = kept;
   });
 
-  steps.dependent('session-holds-update', 'a chat turn holds a session open on the machine\'s gemini when its Koala comes to serve a newer agent, which it names to the machine when the machine connects again: the agent keeps the session and waits, and My Machines says what it waits for', async () => {
+  steps.dependent('session-holds-update', 'a chat turn holds a session open on the machine\'s gemini when its Koala comes to serve a newer agent, which it names to the machine when the machine connects again: the agent keeps the session and waits, and Machines says what it waits for', async () => {
   const machine = made(madeMachine, 'the machine as it joined again');
   const first = made(madeFirst, 'the bundle the machine first ran');
   const held = await onKoala('/api/conversations', { method: 'POST', body: { title: 'A session held through an update' } });
@@ -273,7 +273,7 @@ async function main(): Promise<void> {
   await until('the Koala seeing the machine\'s connection gone', async () => ((await mine())?.online ? waiting('it is still online') : true), gone);
   await onMachine(`sudo iptables -D OUTPUT ${cut}`);
   const seen = new Set<string>();
-  const holdingUp = await until('My Machines saying the newer agent waits for the session', updateIs('waiting', seen), goneOr(updateFailed));
+  const holdingUp = await until('Machines saying the newer agent waits for the session', updateIs('waiting', seen), goneOr(updateFailed));
   assert.equal(holdingUp.agentUpdate?.current, newer);
   assert.ok(holdingUp.agentUpdate?.busyWith?.includes('a session of gemini'), JSON.stringify(holdingUp.agentUpdate));
   await sleep(10_000);

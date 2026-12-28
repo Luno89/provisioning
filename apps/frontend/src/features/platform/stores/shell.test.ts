@@ -74,9 +74,9 @@ describe('back and forward', () => {
   it('stops listening when told to', () => {
     const stop = startHistorySync()
     stop()
-    setHash('#/mesh')
+    setHash('#/machines')
     window.dispatchEvent(new PopStateEvent('popstate'))
-    expect(useShellStore.getState().view).not.toBe('mesh')
+    expect(useShellStore.getState().view).not.toBe('machines')
   })
 })
 

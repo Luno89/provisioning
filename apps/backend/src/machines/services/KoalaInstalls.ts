@@ -178,7 +178,7 @@ export class KoalaInstalls {
     if (!token) return { ok: false, status: 401, error: 'send this machine\'s own token as the bearer credential' };
     const caller = await this.deps.callers.machineCaller(token);
     const device = caller ? (await this.deps.devices()).find((candidate) => candidate.id === caller.deviceId && candidate.ownerId === caller.ownerId) : undefined;
-    if (!device) return { ok: false, status: 401, error: 'this machine is not one of Koala\'s: run the command from My Machines again' };
+    if (!device) return { ok: false, status: 401, error: 'this machine is not one of Koala\'s: run the command from Machines again' };
     return { ok: true, value: device };
   }
 

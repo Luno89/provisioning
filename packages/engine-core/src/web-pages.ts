@@ -4,4 +4,4 @@ export const INFRASTRUCTURE_PAGE = '/infrastructure';
 
 export const ROOT_HEALTH_PAGE = '/monitoring';
 
-export const healthPage = (kind: 'app' | 'cluster', id: string): string => (kind === 'app' ? apiPath`/apps/${id}` : apiPath`/infrastructure/cluster/${id}`);
+export const healthPage = (kind: 'app' | 'cluster', id: string): string => (kind === 'app' ? apiPath`/apps/${id}` : apiPath`/machines/${id}/details`);

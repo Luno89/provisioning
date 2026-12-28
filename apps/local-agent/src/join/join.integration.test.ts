@@ -358,7 +358,7 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     writeFileSync(settings, kept);
     expect(fifth.code, fifth.said).toBe(1);
     expect(fifth.said).toContain(`failed: ${settings} is not the settings Koala writes (`);
-    expect(fifth.said).toContain(`If this machine is on My Machines already, remove it there; then delete ${settings} and run this command again.`);
+    expect(fifth.said).toContain(`If this machine is on Machines already, remove it there; then delete ${settings} and run this command again.`);
     expect(joins).toHaveLength(made);
     const failed = heard.find((entry) => entry.progress.state === 'failed');
     expect(failed?.progress).toMatchObject({ stage: 'join', state: 'failed' });
@@ -447,10 +447,10 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     expect(heard).toEqual([]);
   });
 
-  it('refuses to start as a service an agent the command from My Machines did not install, and says so', async () => {
+  it('refuses to start as a service an agent the command from Machines did not install, and says so', async () => {
     heard.length = 0;
     const ran = await agentJoin(['--no-cluster', '--adapters', 'none', 'unbundled-code'], machineEnv());
-    const why = `${path.join(import.meta.dirname, '..', 'bundle.sha256')} is not there, so this agent was not installed by the command from My Machines: run that command`;
+    const why = `${path.join(import.meta.dirname, '..', 'bundle.sha256')} is not there, so this agent was not installed by the command from Machines: run that command`;
     expect(ran.code, ran.said).toBe(1);
     expect(ran.said).toContain(why);
     expect(heard.at(-1)?.progress).toEqual({ stage: 'service', title: 'Starting the machine agent, now and whenever you log in', state: 'failed', why: `its check failed after applying: ${why}` });

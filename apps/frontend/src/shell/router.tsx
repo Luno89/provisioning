@@ -7,14 +7,12 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { RootLayout } from './RootLayout';
-import { AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, ProjectsRoute, VpsCatalogRoute } from './ShellRoutes';
+import { AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ProjectsRoute } from './ShellRoutes';
 import { ChatPage } from '../features/engine';
 import { TemporalPanel } from '../features/infrastructure';
 import { InfrastructureView } from '../features/infrastructure';
-import { HostKoala } from '../features/infrastructure';
 import { MonitoringDetailRedirect } from '../features/infrastructure';
 import { CloudAccounts } from '../features/infrastructure';
-import { MyMachines } from '../features/machines';
 import { Cpu, Puzzle } from 'lucide-react';
 import { ProcedureExplorer } from '../features/engine';
 import { AgentExplorer } from '../features/engine';
@@ -152,21 +150,18 @@ export const infrastructureTabRoute = createRoute({
   component: InfrastructureView,
 });
 
-export const infrastructureDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/infrastructure/$kind/$id',
-  component: InfrastructureView,
-});
-
 const toTab = (tab: string) => () => <Navigate to="/infrastructure/$tab" params={{ tab }} replace />;
 
-export const clustersRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/clusters', component: toTab('clusters') });
 export const appsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps', component: AppsRoute });
 export const appCatalogueRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/new', component: AppCatalogueRoute });
 export const appNewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/new/$appType', component: AppNewRoute });
 export const appRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/$id', component: AppRoute });
 export const appTabRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/$id/$tab', component: AppRoute });
-export const servicesRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/services', component: toTab('clusters') });
+export const machinesRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines', component: MachinesRoute });
+export const machineAddRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/add', component: MachineAddRoute });
+export const machineRentRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/rent', component: MachineRentRoute });
+export const machineRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/$id', component: MachineRoute });
+export const machineTabRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/$id/$tab', component: MachineRoute });
 export const runningRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/running', component: toTab('running') });
 export const monitoringRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/monitoring', component: () => <Navigate to="/infrastructure" replace /> });
 
@@ -182,12 +177,6 @@ export const accountsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/accounts',
   component: CloudAccounts,
-});
-
-export const meshRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/mesh',
-  component: MyMachines,
 });
 
 export const engineRedirect = createRoute({
@@ -343,18 +332,6 @@ export const oldProcedureRedirect = createRoute({
   },
 });
 
-export const vpsCatalogRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/vps-catalog',
-  component: VpsCatalogRoute,
-});
-
-export const hostKoalaRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/host-koala',
-  component: HostKoala,
-});
-
 export const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/settings',
@@ -400,20 +377,21 @@ export const routeTree = rootRoute.addChildren([
   treeLeafRoute,
   infrastructureRoute,
   infrastructureTabRoute,
-  infrastructureDetailRoute,
-  clustersRedirect,
   appsRoute,
   appCatalogueRoute,
   appNewRoute,
   appRoute,
   appTabRoute,
-  servicesRedirect,
+  machinesRoute,
+  machineAddRoute,
+  machineRentRoute,
+  machineRoute,
+  machineTabRoute,
   runningRedirect,
   monitoringRedirect,
   monitoringDetailRedirect,
   temporalRoute,
   accountsRoute,
-  meshRoute,
   engineRedirect,
   evalsRedirect,
   memoriesRedirect,
@@ -439,8 +417,6 @@ export const routeTree = rootRoute.addChildren([
   studioExtensionsRoute,
   studioModelsRoute,
   oldProcedureRedirect,
-  vpsCatalogRoute,
-  hostKoalaRoute,
   settingsRoute,
   groveRedirect,
   treesRedirect,

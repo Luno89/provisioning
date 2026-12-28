@@ -44,7 +44,7 @@ async function main(): Promise<void> {
   steps.independent('koala-on-machine', 'the owner\'s Koala, put on a machine of theirs at root: root\'s join installed k3s and helm there, registered the instance and gave it a credential, its agent installed the chart, and the chart\'s setup jobs installed the services it uses', async () => {
   const hostname = (await sh(instanceVm, 'hostname')).trim();
   const listed = json<{ machines: Array<{ id: string; name: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines'));
-  assert.ok(listed.machines.some((machine) => machine.name === hostname && machine.holdsKoala), `My Machines does not list ${hostname} holding the owner's Koala: ${JSON.stringify(listed)}`);
+  assert.ok(listed.machines.some((machine) => machine.name === hostname && machine.holdsKoala), `Machines does not list ${hostname} holding the owner's Koala: ${JSON.stringify(listed)}`);
   });
 
   steps.dependent('sign-in', 'the owner signs in at root and is handed to their instance', async () => {

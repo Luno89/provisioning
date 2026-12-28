@@ -23,7 +23,7 @@ export interface GpuChoices { vendors: VendorChoice[]; problem?: string }
 
 const VENDORS: readonly { vendor: GpuVendor; label: string }[] = [{ vendor: 'nvidia', label: 'NVIDIA' }, { vendor: 'amd', label: 'AMD' }]
 
-const CDI_HINT = 'Run the command from My Machines again on it, which offers to install it (the NVIDIA Container Toolkit).'
+const CDI_HINT = 'Run the command from Machines again on it, which offers to install it (the NVIDIA Container Toolkit).'
 
 const plural = (count: number, label: string): string => `${count} ${label} GPU${count === 1 ? '' : 's'}`
 

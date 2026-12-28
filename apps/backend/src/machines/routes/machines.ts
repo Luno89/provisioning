@@ -125,7 +125,7 @@ export function machinesRouter(deps: { accounts?: Pick<MachineAccounts, 'join' |
   }));
 
   router.post('/join', asyncRoute(async (req: Request, res: Response) => {
-    if (!deps.accounts) return res.status(404).type('text/plain').send('machines join at root, which holds accounts: run the command from My Machines');
+    if (!deps.accounts) return res.status(404).type('text/plain').send('machines join at root, which holds accounts: run the command from Machines');
     const body = (req.body ?? {}) as { code?: unknown; hostname?: unknown; rootDir?: unknown; os?: unknown; replaces?: unknown; neverRegistered?: unknown };
     const outcome = await deps.accounts.join(body.code, { hostname: body.hostname, rootDir: body.rootDir, os: body.os, replaces: body.replaces, neverRegistered: body.neverRegistered });
     if (!outcome.ok) return res.status(outcome.status).type('text/plain').send(outcome.error);

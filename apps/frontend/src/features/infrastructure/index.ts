@@ -7,6 +7,7 @@ export { allowEgress, dismissEgress, egressKeys, listEgressGrants, listEgressReq
 export { infrastructureKeys } from './api/infrastructure'
 export { runningKeys } from './api/running'
 export { default as ClusterLogs } from './components/ClusterLogs'
+export { ClusterPage } from './components/ClusterPage'
 export { default as CloudAccounts } from './components/CloudAccounts'
 export { default as GoogleDriveCard } from './components/GoogleDriveCard'
 export { InfrastructureView } from './components/InfrastructureView'

@@ -92,7 +92,7 @@ export function NewProjectDialog({ clusters, onClose, onCreated }: {
             {machinesUnread && <ReadFailed unread={machinesUnread} className="mt-1" />}
             {machinesRead.isSuccess && localAgents.length === 0 && (
               <p className="text-[11px] text-slate-500 mt-1">
-                No machines registered yet — add one under My Machines to run leaves locally instead.
+                No machines registered yet — add one under Machines to run leaves locally instead.
               </p>
             )}
           </div>

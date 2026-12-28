@@ -4,7 +4,7 @@ import type { ClusterContents, Workload } from '../api/infrastructure'
 import { clusterDashboardUrl } from '../api/clusters'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
-import { formatHash, useCan } from '../../platform'
+import { useCan } from '../../platform'
 import { ClusterHealth } from '../../monitoring'
 import { Section } from '../../monitoring'
 import { useShellContext } from '../hooks/shell-context'
@@ -164,16 +164,13 @@ export function ClusterPage({ clusterId }: { clusterId: string }) {
   const contentsUnread = unreadOf({ 'cluster contents': contents })
   const health = infrastructure.data?.monitoring.clusters.find((row) => row.id === clusterId)
   const actions = cluster && nothingRead(infrastructureUnread) ? <ReadFailed unread={infrastructureUnread} /> : cluster && health && !health.own && ctx ? (
-    <>
-      <Button small onClick={() => ctx.openClusterLogs(cluster.id)}><FileText size={11} /> Logs</Button>
-      <a href={formatHash('mesh')} className="text-[11px] text-blue-300 hover:underline">Goes when its machine is removed under My Machines</a>
-    </>
+    <Button small onClick={() => ctx.openClusterLogs(cluster.id)}><FileText size={11} /> Logs</Button>
   ) : undefined
 
   return (
     <div className="space-y-6" data-testid="cluster-page">
       {cluster && infrastructureUnread?.since && <ReadFailed unread={infrastructureUnread} />}
-      <ClusterHealth clusterId={clusterId} standalone actions={actions} />
+      <ClusterHealth clusterId={clusterId} actions={actions} />
       {contents.isPending && <div className="flex items-center gap-2 text-[12px] text-slate-400"><Loader2 size={14} className="animate-spin" /> Reading what is on it…</div>}
       {contentsUnread && <ReadFailed unread={contentsUnread} />}
       {contents.data && (

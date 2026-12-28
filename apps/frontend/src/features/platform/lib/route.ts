@@ -33,8 +33,6 @@ export const RETIRED_VIEWS: Record<string, string> = {
   'tree-types': 'studio',
   evals: 'studio',
   engine: 'studio',
-  clusters: 'infrastructure',
-  services: 'infrastructure',
   running: 'infrastructure',
   monitoring: 'infrastructure',
 };

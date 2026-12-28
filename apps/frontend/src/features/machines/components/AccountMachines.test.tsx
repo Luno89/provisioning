@@ -87,7 +87,7 @@ describe('a person\'s machines at root', () => {
   })
 })
 
-describe('My Machines on root, while a machine joins', () => {
+describe('Machines on root, while a machine joins', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     handlers.clear()
@@ -163,7 +163,7 @@ describe('My Machines on root, while a machine joins', () => {
   })
 })
 
-describe('My Machines on root, while Koala is put on a machine', () => {
+describe('Machines on root, while Koala is put on a machine', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     handlers.clear()

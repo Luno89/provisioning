@@ -111,7 +111,7 @@ describe('an app\'s page', () => {
     expect(within(where).getByRole('link', { name: 'https://odoo.example.com/web' })).toHaveAttribute('href', 'https://odoo.example.com/web');
     expect(within(where).getByRole('link', { name: 'http://odoo.localhost/web' })).toHaveAttribute('href', 'http://odoo.localhost/web');
     expect(within(where).getByText('Private: Koala sign-in required')).toBeInTheDocument();
-    expect(within(where).getByRole('link', { name: 'Open dev' })).toHaveAttribute('href', '#/infrastructure/cluster/c1');
+    expect(within(where).getByRole('link', { name: 'Open dev' })).toHaveAttribute('href', '#/machines/c1/details');
     await user.click(within(where).getByRole('button', { name: 'People' }));
     expect(tabNamed('People')).toHaveAttribute('aria-selected', 'true');
   });

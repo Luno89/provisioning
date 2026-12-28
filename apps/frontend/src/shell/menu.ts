@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Bot, Cloud, Cpu, GitBranch, LayoutGrid, Layers, MessageSquare, Network, Puzzle, Server, Settings, Trees, Wrench } from 'lucide-react';
+import { Bot, Cloud, Cpu, GitBranch, LayoutGrid, Layers, MessageSquare, Monitor, Network, Puzzle, Server, Settings, Trees, Wrench } from 'lucide-react';
 import type { ViewName } from '../features/platform';
 
 export type MenuIcon = ComponentType<{ size?: number; className?: string }>;
@@ -24,8 +24,8 @@ export const MENU: readonly MenuEntry[] = [
   { id: 'projects', label: 'Projects', icon: Trees, view: 'projects', path: '/projects', for: 'everyone', group: 'main' },
   { id: 'chat', label: 'Chat', icon: MessageSquare, view: 'chat', path: '/chat', for: 'owner', group: 'main' },
   { id: 'apps', label: 'Apps', icon: LayoutGrid, view: 'apps', path: '/apps', for: 'owner', group: 'main' },
+  { id: 'machines', label: 'Machines', icon: Monitor, view: 'machines', path: '/machines', for: 'owner', group: 'main' },
   { id: 'infrastructure', label: 'Infrastructure', icon: Server, view: 'infrastructure', path: '/infrastructure', for: 'owner', group: 'main' },
-  { id: 'mesh', label: 'My Machines', icon: Network, view: 'mesh', path: '/mesh', for: 'owner', group: 'main' },
   { id: 'accounts', label: 'Cloud providers', icon: Cloud, view: 'accounts', path: '/accounts', for: 'owner', group: 'main' },
   {
     id: 'studio', label: 'Studio', icon: Layers, view: 'studio', path: '/studio/agents', for: 'owner', group: 'below',

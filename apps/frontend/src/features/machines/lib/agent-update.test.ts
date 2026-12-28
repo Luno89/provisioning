@@ -3,7 +3,7 @@ import { agentUpdateLine } from './agent-update'
 
 const B = 'b'.repeat(64)
 
-describe('what My Machines says about a machine\'s agent', () => {
+describe('what Machines says about a machine\'s agent', () => {
   it('says nothing when Koala has nothing to say', () => {
     expect(agentUpdateLine(undefined, true)).toBeUndefined()
   })
@@ -30,7 +30,7 @@ describe('what My Machines says about a machine\'s agent', () => {
   })
 
   it('tells the person to run the command again when the agent is too old, or not running as its service', () => {
-    expect(agentUpdateLine({ state: 'too-old', current: B }, true)).toEqual({ tone: 'warn', text: 'Its agent is too old to update itself. Run the command from My Machines on it again to install the current one, which keeps itself up to date.' })
-    expect(agentUpdateLine({ state: 'not-a-service', current: B }, true)?.text).toMatch(/not started as its service.*Run the command from My Machines on it again/)
+    expect(agentUpdateLine({ state: 'too-old', current: B }, true)).toEqual({ tone: 'warn', text: 'Its agent is too old to update itself. Run the command from Machines on it again to install the current one, which keeps itself up to date.' })
+    expect(agentUpdateLine({ state: 'not-a-service', current: B }, true)?.text).toMatch(/not started as its service.*Run the command from Machines on it again/)
   })
 })

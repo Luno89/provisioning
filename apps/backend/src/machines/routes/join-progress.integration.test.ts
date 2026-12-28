@@ -64,7 +64,7 @@ describe('a joining machine reporting its progress to root', () => {
     expect(((await axios.get(site.url('/api/my-machines'))).data as { joins: unknown[] }).joins).toEqual([]);
     const after = await report(site, code, { stage: 'k3s', title: 'Installing k3s', state: 'started' });
     expect(after.status).toBe(401);
-    expect(after.data).toBe('that command has expired, or its join has finished or was dismissed: make a new one on My Machines');
+    expect(after.data).toBe('that command has expired, or its join has finished or was dismissed: make a new one on Machines');
   });
 
   it('hears a spent code only while its join is under way: not after it failed, nor after its last stage is done', async () => {
@@ -81,7 +81,7 @@ describe('a joining machine reporting its progress to root', () => {
     expect((await report(site, finishing, { stage: 'service', title: 'Starting the service', state: 'done' })).status).toBe(204);
     const after = await report(site, finishing, { stage: 'k3s', title: 'Installing k3s', state: 'failed', why: 'made up' });
     expect(after.status).toBe(401);
-    expect(after.data).toBe('that command has expired, or its join has finished or was dismissed: make a new one on My Machines');
+    expect(after.data).toBe('that command has expired, or its join has finished or was dismissed: make a new one on Machines');
   });
 
   it('refuses a report without the join code, or with one root never gave', async () => {

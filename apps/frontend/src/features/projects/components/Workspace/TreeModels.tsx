@@ -78,7 +78,7 @@ function Row({ treeId, row, models }: { treeId: string; row: TreeModelRow; model
           onSelect={(id) => save.mutate(id)}
           inheritOption={{ label: fixed || 'problem' in row.own ? 'Its own' : own, onSelect: () => save.mutate(null) }}
           onConfigure={() => setView('studio', ['models'])}
-          {...(row.noMachine ? {} : { machines: { onManage: () => setView('mesh') } })}
+          {...(row.noMachine ? {} : { machines: { onManage: () => setView('machines') } })}
           autoFocus
         />
       )}
@@ -133,7 +133,7 @@ function EveryAgent({ treeId, rows, models }: { treeId: string; rows: TreeModelR
           onSelect={(id) => save.mutate(id)}
           {...(anyChosen ? { inheritOption: { label: 'Each on its own again', onSelect: () => save.mutate(null) } } : {})}
           onConfigure={() => setView('studio', ['models'])}
-          machines={{ onManage: () => setView('mesh') }}
+          machines={{ onManage: () => setView('machines') }}
           autoFocus
         />
       )}

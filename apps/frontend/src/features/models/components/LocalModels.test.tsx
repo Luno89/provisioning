@@ -81,12 +81,12 @@ describe('the models running on a person\'s machines', () => {
 })
 
 describe('what is downloaded on each machine', () => {
-  it('goes to My Machines, where downloaded weights are removed', async () => {
+  it('goes to Machines, where downloaded weights are removed', async () => {
     useShellStore.getState().setView('settings')
     get.mockResolvedValueOnce({ data: [device('desk', true)] }).mockResolvedValueOnce({ data: weights })
     show()
-    fireEvent.click(await screen.findByRole('button', { name: 'Remove in My Machines' }))
-    expect(useShellStore.getState().view).toBe('mesh')
+    fireEvent.click(await screen.findByRole('button', { name: 'Remove in Machines' }))
+    expect(useShellStore.getState().view).toBe('machines')
   })
 
   it('lists each machine\'s weights with their size and what uses them, and calls unfinished ones partial', async () => {

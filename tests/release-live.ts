@@ -738,7 +738,7 @@ async function main(): Promise<void> {
     }, gone);
     await until(`https://${instanceHost} through root's Caddy after the restart`, async () => { const answer = await https(instanceHost, '/api/auth/sign-in'); return answer.status === 200 ? true : waiting(`${answer.status}: ${answer.body.slice(0, 200)}`); }, gone);
     c.cookie = await handoff();
-    restarted = await until("the instance's My Machines showing the machine connected again", async () => {
+    restarted = await until("the instance's Machines showing the machine connected again", async () => {
       const seen = await instanceMachine(machineId);
       return seen?.online && seen.connectedAt !== beforeRestart.connectedAt ? seen : waiting(seen ? `${seen.online ? 'online' : 'offline'}, connected at ${seen.connectedAt}` : 'it is not listed');
     }, gone);
@@ -763,7 +763,7 @@ async function main(): Promise<void> {
     }, gone);
     assert.equal(rejoined.id, machineId, `running the join again made a new machine, ${rejoined.id}, in place of ${machineId}`);
     const atRoot = json<{ machines: Array<{ id: string; holdsKoala: boolean }> }>(await asOwner('/api/my-machines')).machines;
-    assert.deepEqual(atRoot.map((machine) => [machine.id, machine.holdsKoala]), [[machineId, true]], `root's My Machines does not list the one machine holding Koala: ${JSON.stringify(atRoot)}`);
+    assert.deepEqual(atRoot.map((machine) => [machine.id, machine.holdsKoala]), [[machineId, true]], `root's Machines does not list the one machine holding Koala: ${JSON.stringify(atRoot)}`);
     assert.equal((await https(instanceHost, '/api/auth/sign-in')).status, 200, 'the instance stopped answering once the join ran again');
     note(`still one machine, ${machineId}, holding the owner's Koala`);
 

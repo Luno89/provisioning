@@ -169,7 +169,7 @@ async function main(): Promise<void> {
   let products: Map<string, number> | undefined;
   let onGpus: OnGpus | undefined;
   const gpusFound = (): { reported: MachineGpu[]; vendor: GpuVendor; second: Served } => {
-    if (!reported || !sharedFound) throw new Error('My Machines never said which GPUs this computer reports');
+    if (!reported || !sharedFound) throw new Error('Machines never said which GPUs this computer reports');
     return { reported, vendor: sharedFound.gpuVendor, second: SECOND_SERVER[sharedFound.appType] };
   };
   const serversFound = (): { servers: Served[]; products: Map<string, number>; onGpus: OnGpus } => {
@@ -370,7 +370,7 @@ async function main(): Promise<void> {
       console.log('  asked for a first model, which the owner puts off until their own is deployed');
     });
 
-    steps.dependent('my-machines', 'My Machines shows this computer online with the GPUs it reports, usable, as does its cluster card (the join itself is mesh-live\'s, on a VM)', async () => {
+    steps.dependent('my-machines', 'Machines shows this computer online with the GPUs it reports, usable, as does its own page (the join itself is mesh-live\'s, on a VM)', async () => {
       const device = ((await api.get('/api/mesh/local-agents')).data as Device[]).find((entry) => entry.id === machineId);
       assert.ok(device, `this computer, ${machineId}, is not among the owner's machines`);
       const cluster = ((await api.get('/api/clusters')).data as Cluster[]).find((entry) => entry.id === clusterId);
@@ -381,25 +381,25 @@ async function main(): Promise<void> {
       assert.ok(!('why' in shared), `v1 deploys its model servers on this computer's GPUs, and ${'why' in shared ? shared.why : ''}`);
       sharedFound = shared;
       const shown = reported.map((gpu) => new RegExp(`^GPUs: ${gpu.count} × ${literally(gpu.model)}, ${Math.round(gpu.memoryMiB / 1024)} GiB each$`));
-      await page.goto(`${devKoalaPage}/#/mesh`);
-      const row = page.locator('div.rounded-2xl', { hasText: device.name }).first();
-      await expect(row).toBeVisible();
-      await expect(row.getByText('online', { exact: true })).toBeVisible();
-      for (const line of shown) await expect(row.getByText(line)).toBeVisible();
-      await expect(row.getByText(/^GPUs:/)).toHaveCount(shown.length);
-      await expect(row.getByText(/not usable yet|could not be read/)).toHaveCount(0);
-      const gpusOnMyMachines = (await row.getByText(/^GPUs:/).allInnerTexts()).join('; ');
-      await page.goto(`${devKoalaPage}/#/infrastructure`);
-      const card = page.getByTestId('cluster-card').filter({ hasText: cluster.name });
+      await page.goto(`${devKoalaPage}/#/machines`);
+      const card = page.getByTestId('machine-card').filter({ hasText: device.name });
+      await expect(card).toBeVisible();
+      await expect(card.getByTestId('machine-online')).toHaveText('Online');
       for (const line of shown) await expect(card.getByText(line)).toBeVisible({ timeout: 60_000 });
       await expect(card.getByText(/^GPUs:/)).toHaveCount(shown.length);
       await expect(card.getByText(/not usable yet|could not be read/)).toHaveCount(0);
+      const gpusOnMyMachines = (await card.getByText(/^GPUs:/).allInnerTexts()).join('; ');
+      await page.goto(`${devKoalaPage}/#/machines/${machineId}`);
+      const now = page.getByTestId('machine-now');
+      for (const line of shown) await expect(now.getByText(line)).toBeVisible({ timeout: 60_000 });
+      await expect(now.getByText(/^GPUs:/)).toHaveCount(shown.length);
+      await expect(now.getByText(/not usable yet|could not be read/)).toHaveCount(0);
       const contents = (await api.get(`/api/infrastructure/clusters/${clusterId}`)).data as { workloads: Array<{ namespace: string; name: string; group: string }>; services?: Array<{ id: string; state: string }> };
       const koalasOwn = contents.workloads.filter((workload) => workload.namespace === DEV_NAMESPACE);
       assert.ok(koalasOwn.length > 0, `the cluster page lists none of Koala's own pods in ${DEV_NAMESPACE}`);
       assert.deepEqual(koalasOwn.filter((workload) => workload.group !== 'platform').map((workload) => `${workload.name} (${workload.group})`), [], 'Koala\'s own pods are listed as something other than the platform');
-      console.log(`  ${device.name} online; ${gpusOnMyMachines}, on My Machines and its cluster card`);
-      nothingWentWrong(seenPage, 'My Machines and the cluster card');
+      console.log(`  ${device.name} online; ${gpusOnMyMachines}, on Machines and its own page`);
+      nothingWentWrong(seenPage, 'Machines and the machine\'s page');
     });
 
     steps.dependent('earlier-runs-removed', 'the model servers an earlier v1-live run left on this machine are destroyed the way Infrastructure destroys an app, and gone, and nothing else of the owner\'s is touched', async () => {

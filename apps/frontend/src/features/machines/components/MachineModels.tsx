@@ -42,15 +42,10 @@ export default function MachineModels({ device }: { device: LocalAgentDevice }) 
   const models = data?.models ?? [];
 
   return (
-    <div className="mt-3 pl-6">
-      <div className="flex items-center gap-2 mb-1">
-        <span className="text-[10px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1">
-          <HardDrive size={11} /> Downloaded models
-        </span>
-        {device.online && data && models.length > 0 && (
-          <span className="text-[10px] font-mono text-slate-400">{bytes(data.totalBytes)} total</span>
-        )}
-      </div>
+    <div>
+      {device.online && data && models.length > 0 && (
+        <div className="mb-1 flex items-center gap-1.5 font-mono text-[11px] text-slate-400"><HardDrive size={11} /> {bytes(data.totalBytes)} total</div>
+      )}
 
       {!device.online && (
         <p className="text-[11px] text-slate-500">

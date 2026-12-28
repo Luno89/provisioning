@@ -26,7 +26,7 @@ describe('an alert email', () => {
 
   it('links an alert about Koala itself, or root, to the page that shows its health, and a cluster\'s to the cluster', () => {
     expect(alertMail({ ...episode, about: { kind: 'koala' } }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/infrastructure\n');
-    expect(alertMail({ ...episode, about: { kind: 'cluster' }, clusterId: 'c1' }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/infrastructure/cluster/c1');
+    expect(alertMail({ ...episode, about: { kind: 'cluster' }, clusterId: 'c1' }, 'fired', 'https://app.koala.dev').text).toContain('See its health: https://app.koala.dev/#/machines/c1/details');
   });
 
   it('says when it resolved', () => {

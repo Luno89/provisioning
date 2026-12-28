@@ -42,7 +42,7 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
     accounts = mock<MachineAccountSide>();
   });
 
-  describe('what My Machines shows of a machine', () => {
+  describe('what Machines shows of a machine', () => {
     it('lists only the person\'s own machines, with whether each is connected, and never a token', async () => {
       await db.machines.saveLocalAgentDevice(device({ id: 'mine', lastSeenAt: '2026-10-30T11:00:00Z', os: 'Linux', agentsAt: '2026-10-30T11:00:00Z', signIn: machineSignInKey() }));
       await db.machines.saveLocalAgentDevice(device({ id: 'theirs', ownerId: 'cy' }));
@@ -83,7 +83,7 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
     it('refuses a choice of a machine that is not the person\'s, one without the agent, and one that is not ready or connected', async () => {
       const machines = service();
       await db.machines.saveLocalAgentDevice(device({ id: 'mine', agents: [{ id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found' }, { id: 'claude', title: 'Claude Code', state: 'needs-adapter', source: 'found' }] }));
-      expect(await machines.choiceProblem('cy', { deviceId: 'mine', agent: 'gemini' })).toBe('that machine is not one of yours any more; pick another on My Machines or in the model list');
+      expect(await machines.choiceProblem('cy', { deviceId: 'mine', agent: 'gemini' })).toBe('that machine is not one of yours any more; pick another on Machines or in the model list');
       expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'goose' })).toBe('Desk has no agent called goose');
       expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'claude' })).toContain('is not ready');
       expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'gemini' })).toBe('Desk is not connected, so Gemini CLI cannot answer');
@@ -180,7 +180,7 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
     it('keeps the choice on the machine, tells the machine to look again, shows it at once and hands it to the machine', async () => {
       await db.machines.saveLocalAgentDevice(signsIn());
       const machines = service();
-      expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'antigravity' })).toBe('choose how Antigravity signs in on desk, on My Machines');
+      expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'antigravity' })).toBe('choose how Antigravity signs in on desk, on Machines');
       expect(await machines.setAgentSignIn('bo', 'mine', 'antigravity', 'oauth-personal')).toMatchObject({ ok: true, value: { agentSignIns: { antigravity: 'oauth-personal' } } });
       expect(devices.tell).toHaveBeenCalledWith('mine', 'agents:changed');
       expect((await machines.list('bo'))[0]?.agentSignIns).toEqual({ antigravity: 'oauth-personal' });

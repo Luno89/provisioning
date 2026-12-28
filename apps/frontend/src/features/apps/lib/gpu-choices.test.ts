@@ -20,7 +20,7 @@ describe('the GPUs a model server can be given on a machine', () => {
     const bare = [{ vendor: 'nvidia', device: 'GA102 [GeForce RTX 3090]', count: 1 }]
     expect(gpuChoicesOf({ name: 'rig', machineId: 'rig', gpus: [], gpuProblems: [], gpusWithoutDriver: bare }).problem).toBe('rig has 1 × NVIDIA GA102 [GeForce RTX 3090] whose driver is not installed. It cannot run there until then.')
     expect(gpuChoicesOf({ name: 'rig', machineId: 'rig', gpus: [{ vendor: 'amd', model: 'RX 7900 XTX', count: 1, runtime: true }], gpusWithoutDriver: bare }, { runsOn: ['nvidia'] }).problem).toBe('rig has 1 × NVIDIA GA102 [GeForce RTX 3090] whose driver is not installed. It cannot run there until then.')
-    expect(gpuChoicesOf({ ...rig, gpus: [{ ...rig.gpus[0]!, runtime: false }] }).problem).toBe('rig has 2 NVIDIA GPUs, and pods there cannot be given them yet: NVIDIA\'s CDI support is not installed. Run the command from My Machines again on it, which offers to install it (the NVIDIA Container Toolkit). It cannot run there until then.')
+    expect(gpuChoicesOf({ ...rig, gpus: [{ ...rig.gpus[0]!, runtime: false }] }).problem).toBe('rig has 2 NVIDIA GPUs, and pods there cannot be given them yet: NVIDIA\'s CDI support is not installed. Run the command from Machines again on it, which offers to install it (the NVIDIA Container Toolkit). It cannot run there until then.')
     expect(gpuChoicesOf({ name: 'koala', gpus: rig.gpus }).problem).toBe('Only a machine\'s own cluster runs apps on GPUs, and koala is not one. It cannot run there until then.')
   })
 

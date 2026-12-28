@@ -115,7 +115,7 @@ export function DefaultModelPicker() {
         defaultModelId={currentId}
         onConfigure={() => document.getElementById('model-providers')?.scrollIntoView({ block: 'start' })}
         onSelect={(id) => save.mutate(id)}
-        machines={{ onManage: () => setView('mesh') }}
+        machines={{ onManage: () => setView('machines') }}
       />
 
       {currentId && (

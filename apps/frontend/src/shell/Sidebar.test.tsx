@@ -133,7 +133,7 @@ describe('what a collaborator\'s nav offers', () => {
     setup({ uses: false, view: 'projects' });
     expect(await screen.findByRole('button', { name: /Shop/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Projects/ })).toBeInTheDocument();
-    for (const owners of [/^Chat/, /Studio/, /Infrastructure/, /My Machines/, /Cloud providers/]) expect(screen.queryByRole('button', { name: owners })).toBeNull();
+    for (const owners of [/^Chat/, /Studio/, /Infrastructure/, /Machines/, /Cloud providers/]) expect(screen.queryByRole('button', { name: owners })).toBeNull();
     expect(chatPackApi.listChatConversations).not.toHaveBeenCalled();
     expect(fetchedRunning).not.toHaveBeenCalled();
     vi.mocked(groveApi.listTrees).mockResolvedValue([]);
@@ -150,7 +150,7 @@ describe('what the nav offers', () => {
 
   it('renders the Koala entries', () => {
     setup();
-    for (const label of ['Chat', 'Projects', 'Apps', 'Studio', 'Agents', 'Tools', 'Procedures', 'Tree Types', 'Extensions', 'Models', 'Infrastructure', 'My Machines', 'Cloud providers', 'Settings']) {
+    for (const label of ['Chat', 'Projects', 'Apps', 'Studio', 'Agents', 'Tools', 'Procedures', 'Tree Types', 'Extensions', 'Models', 'Infrastructure', 'Machines', 'Cloud providers', 'Settings']) {
       expect(screen.getByText(label), label).toBeInTheDocument();
     }
   });
@@ -158,7 +158,7 @@ describe('what the nav offers', () => {
   it('lists Projects above Chat, then Apps and today\'s other places, and Studio and Settings below a line', () => {
     setup();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    const places = ['Projects', 'Chat', 'Apps', 'Infrastructure', 'My Machines', 'Cloud providers', 'Studio', 'Settings'];
+    const places = ['Projects', 'Chat', 'Apps', 'Machines', 'Infrastructure', 'Cloud providers', 'Studio', 'Settings'];
     expect(within(nav).getAllByRole('button').map((button) => button.textContent ?? '').filter((label) => places.includes(label))).toEqual(places);
     const line = within(nav).getByRole('separator');
     expect(within(nav).getByRole('button', { name: 'Cloud providers' }).compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -175,7 +175,7 @@ describe('what the nav offers', () => {
   it('says which entry is the page the person is on', () => {
     setup({ view: 'accounts' });
     expect(screen.getByRole('button', { name: 'Cloud providers' })).toHaveAttribute('aria-current', 'page');
-    expect(screen.getByRole('button', { name: 'My Machines' })).not.toHaveAttribute('aria-current');
+    expect(screen.getByRole('button', { name: 'Machines' })).not.toHaveAttribute('aria-current');
   });
 
   it('claims nothing about whether the system is up, since nothing here checks it', () => {
@@ -292,7 +292,7 @@ describe('what the current view looks like', () => {
   it('marks the active page too', () => {
     setup({ view: 'accounts' });
     expect(screen.getByText('Cloud providers').closest('button')?.className).toMatch(/bg-\[var\(--leaf-stem\)\]/);
-    expect(screen.getByText('My Machines').closest('button')?.className).not.toMatch(/bg-\[var\(--leaf-stem\)\]/);
+    expect(screen.getByText('Machines').closest('button')?.className).not.toMatch(/bg-\[var\(--leaf-stem\)\]/);
   });
 
   it('renders recent chat conversations under Chat when on chat view', async () => {

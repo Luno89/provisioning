@@ -41,7 +41,7 @@ export interface MachineHost extends ClusterHost {
   metricsClient(): Promise<string | undefined>;
 }
 
-export const METRICS_CLIENT_MISSING = 'this machine holds no sign-in at root for its Prometheus, so its cluster could not send its metrics: run the command from My Machines again';
+export const METRICS_CLIENT_MISSING = 'this machine holds no sign-in at root for its Prometheus, so its cluster could not send its metrics: run the command from Machines again';
 
 
 
