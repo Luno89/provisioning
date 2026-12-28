@@ -94,6 +94,7 @@ async function main(): Promise<void> {
   let secondId: string | undefined;
   let link: string | undefined;
   let odooAt: string | undefined;
+  const appAddresses = new Set<string>();
   const pages = () => ({ owners: got(owners, 'the owner\'s page'), theirs: got(theirs, 'the invited person\'s page') });
   const steps = liveSteps('collaborators-live', {
     whenFailed: async () => {
@@ -108,8 +109,8 @@ async function main(): Promise<void> {
   });
   try {
     browser = await chromium.launch();
-    owners = await watched(await browser.newContext());
-    theirs = await watched(await browser.newContext());
+    owners = await watched(await browser.newContext(), process.env, appAddresses);
+    theirs = await watched(await browser.newContext(), process.env, appAddresses);
 
     steps.dependent('owner-signs-in', 'the owner signs in on root\'s page and lands on their own Koala', async () => {
       const { page } = pages().owners;
@@ -344,7 +345,7 @@ async function main(): Promise<void> {
       const koalaPage = watching.page;
       const sessionBefore = (await koalaPage.context().cookies(KOALA)).find((cookie) => cookie.name.endsWith('koala_sid'))?.value;
       assert.ok(sessionBefore, 'their browser holds no session on the Koala');
-      const joining = await watched(koalaPage.context());
+      const joining = await watched(koalaPage.context(), process.env, appAddresses);
       try {
         await joining.page.goto(secondLink);
         await seen(joining, 'the second invite naming its project', joining.page.getByText(`Join ${SECOND}`), settled(joining));
@@ -413,6 +414,7 @@ async function main(): Promise<void> {
         const address = app?.publicExposureUrl ?? app?.localExposureUrl;
         return live && address && app?.signInStatus === 'applied' ? new URL(address).origin : waiting(`live: ${live}, the app: ${JSON.stringify(app ?? null)}`);
       }, either(releaseFailed, signInNeverFollowed, settled(owners)));
+      appAddresses.add(odooAt);
       console.log(`  the project's Odoo is live at ${odooAt} with its sign-in through root applied`);
     });
 

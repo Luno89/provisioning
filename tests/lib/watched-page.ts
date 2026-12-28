@@ -4,7 +4,8 @@ import { join } from 'node:path';
 import type { BrowserContext, CDPSession, Locator, Page } from '@playwright/test';
 import type { Found, Waiting } from '@koala/provision';
 import { measurePage, type PageMeasure } from '../coupling/browser-measure.js';
-import { measuring } from '../coupling/live.js';
+import { LIVE, measuring } from '../coupling/live.js';
+import { ROOT } from '../coupling/artifacts.js';
 import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { until, waiting } from './until.js';
 
@@ -21,7 +22,7 @@ const remember = (list: string[], line: string): void => {
   if (list.length > RECENT) list.shift();
 };
 
-export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = process.env): Promise<Watched> {
+export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = process.env, apps: ReadonlySet<string> = new Set()): Promise<Watched> {
   context.setDefaultTimeout(0);
   context.setDefaultNavigationTimeout(0);
   const page = await context.newPage();
@@ -41,7 +42,7 @@ export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = 
   });
   page.on('requestfailed', (request) => { remember(recent.responses, `failed ${request.method()} ${new URL(request.url()).pathname}: ${request.failure()!.errorText}`); });
   const evidence = env[EVIDENCE_VARIABLE];
-  const watching: Watched = { page, problems, reader: await context.newCDPSession(page), navigations: 0, recent, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page) } : {}) };
+  const watching: Watched = { page, problems, reader: await context.newCDPSession(page), navigations: 0, recent, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page, LIVE, ROOT, apps) } : {}) };
   page.on('framenavigated', (frame) => { if (frame === page.mainFrame()) watching.navigations = (watching.navigations ?? 0) + 1; });
   return watching;
 }

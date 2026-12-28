@@ -19,11 +19,11 @@ function mapOf(dataUrl: string): SourceMapInput {
   return JSON.parse(dataUrl.slice(0, comma).endsWith(';base64') ? Buffer.from(body, 'base64').toString('utf8') : decodeURIComponent(body)) as SourceMapInput;
 }
 
-export function pageCoverage(scripts: readonly PageScript[], documents: readonly string[], root: string): RawCoverage & { unmapped: string[] } {
+export function pageCoverage(scripts: readonly PageScript[], documents: readonly string[], root: string, apps: ReadonlySet<string> = new Set()): RawCoverage & { unmapped: string[] } {
   const pages = new Set(documents.map(withoutHash));
   const coverage: RawCoverage & { unmapped: string[] } = { result: [], 'source-map-cache': {}, unmapped: [] };
   for (const script of scripts) {
-    if (pages.has(withoutHash(script.url))) continue;
+    if (pages.has(withoutHash(script.url)) || apps.has(new URL(script.url).origin)) continue;
     const file = fileOfScript(script.url, root);
     if (file === undefined || !kept(file)) continue;
     if (script.sourceMapURL?.startsWith('data:')) {
@@ -43,7 +43,7 @@ interface Navigated { frame: { parentId?: string; url: string } }
 
 export interface PageMeasure { readonly problems: readonly string[]; end(): Promise<void> }
 
-export async function measurePage(context: BrowserContext, page: Page, dir = LIVE, root = ROOT): Promise<PageMeasure> {
+export async function measurePage(context: BrowserContext, page: Page, dir = LIVE, root = ROOT, apps: ReadonlySet<string> = new Set()): Promise<PageMeasure> {
   const cdp: CDPSession = await context.newCDPSession(page);
   const into = browserFolder(dir);
   const parsed = new Map<string, Parsed>();
@@ -70,7 +70,7 @@ export async function measurePage(context: BrowserContext, page: Page, dir = LIV
       const sourceMapURL = seen?.url === script.url ? seen.sourceMapURL : undefined;
       scripts.push({ url: script.url, source: await sourceOf(script.scriptId, script.url), functions: script.functions, ...(sourceMapURL ? { sourceMapURL } : {}) });
     }
-    writeFileSync(join(into, `${randomUUID()}.json`), JSON.stringify(pageCoverage(scripts, documents, root)));
+    writeFileSync(join(into, `${randomUUID()}.json`), JSON.stringify(pageCoverage(scripts, documents, root, apps)));
   };
 
   const queued = (step: () => Promise<void>): void => {
