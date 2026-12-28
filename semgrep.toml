@@ -2559,3 +2559,9 @@ rule = "detect-non-literal-regexp"
 file = "scripts/pins-write.mjs"
 code = "ccc679c0b6414929"
 reason = "the patterns are written in dependencies.pins.json, in this repository"
+
+[[Reviewed]]
+rule = "generic-api-key"
+file = "apps/backend/src/infrastructure/services/context-plan.ts"
+code = "5bef116d1548c239"
+reason = "a table of which setting holds each model server's context length: names of fields, no value of anything"
