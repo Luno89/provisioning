@@ -44,4 +44,5 @@ paths:
   (`apps/backend/src/scripts/can-go-back.ts`); a name is never removed. Before any code is swapped, the release root holds
   is asked about the release it would move to, and a no refuses the move, or a failed update's rollback, with the reason.
   An index an earlier release makes under Mongo's default name is never made with other options under that name.
-- **An upgrade drops no request**: it drains on events.
+- **An upgrade drops no request**: it drains on events. Koala starting never applies or restarts a person's app whose running pod
+  already carries what its sign-in needs.

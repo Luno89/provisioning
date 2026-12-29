@@ -32,7 +32,7 @@ export interface AppAddressing {
   domain?: (() => string | undefined) | undefined;
   authBackend?: string | undefined;
   signIn?: (() => Pick<AppSignIn, 'syncHosts'> | undefined) | undefined;
-  onSignInChanged?: ((deploymentId: string) => Promise<void>) | undefined;
+  onSignInChanged?: ((deploymentId: string, why: 'changed' | 'asked') => Promise<void>) | undefined;
   onNotPlaced?: ((dep: DeploymentMetadata, why: string) => Promise<void>) | undefined;
 }
 
@@ -75,7 +75,7 @@ export class AppExposureService extends BaseService<AppExposureDb> {
   private readonly ingressDomain: () => string | undefined;
   private readonly authBackend: string | undefined;
   private readonly signIn: () => Pick<AppSignIn, 'syncHosts'> | undefined;
-  private readonly onSignInChanged: ((deploymentId: string) => Promise<void>) | undefined;
+  private readonly onSignInChanged: AppAddressing['onSignInChanged'];
   private readonly onNotPlaced: AppAddressing['onNotPlaced'];
 
   constructor(db: AppExposureDb, private readonly clusters: ExposureClusters, private readonly io?: SocketServer, addressing: AppAddressing = {}) {
@@ -349,7 +349,7 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     }
     const result = await signIn.syncHosts(dep.id);
     if (result.needsConfigSync && this.onSignInChanged) {
-      await this.onSignInChanged(dep.id);
+      await this.onSignInChanged(dep.id, 'changed');
     }
   }
 
@@ -368,7 +368,7 @@ export class AppExposureService extends BaseService<AppExposureDb> {
     tellDeploymentChanged(this.io, dep.ownerId);
     try {
       const result = await signIn.syncHosts(dep.id);
-      if (result.synced) await following(dep.id);
+      if (result.synced) await following(dep.id, 'asked');
     } catch (err) {
       await this.db.infrastructure.saveDeploymentInfo({ id, signInStatus: 'failed', signInReason: (err as Error).message });
       tellDeploymentChanged(this.io, dep.ownerId);

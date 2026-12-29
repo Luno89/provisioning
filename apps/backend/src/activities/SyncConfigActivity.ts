@@ -7,7 +7,7 @@ import type { ClusterSteps } from './cluster-steps.js';
 import { handedReach } from './handed-reach.js';
 import { appServiceType, appStackName, NO_STACK_ID, placedOnPool } from '../infrastructure/index.js';
 import { ApplicationFailure } from '@temporalio/common';
-import type { AppSettings } from '../platform/index.js';
+import { at, listAt, textAt, type AppSettings } from '../platform/index.js';
 import type { AppStackArgs } from './stack-args.js';
 
 export interface SyncConfigArgs extends AppSettings, AppStackArgs {
@@ -23,6 +23,7 @@ export interface SyncConfigArgs extends AppSettings, AppStackArgs {
   webTag?: string | undefined;
   dbRepo?: string | undefined;
   dbTag?: string | undefined;
+  signInOnly?: boolean | undefined;
 }
 
 export interface SyncConfigResult {
@@ -31,6 +32,8 @@ export interface SyncConfigResult {
   namespace: string;
 }
 
+const podsMadeFrom = (deployments: string): Map<string, string> => new Map(listAt(JSON.parse(deployments), 'items')
+  .map((deployment) => [textAt(deployment, 'metadata', 'name') ?? '', JSON.stringify(at(deployment, 'spec', 'template'))]));
 
 const SANITIZE = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '-').replace(/-+/g, '-').replace(/^-|-$/g, '');
 
@@ -71,8 +74,11 @@ export async function SyncConfigActivity(args: SyncConfigArgs, steps: ClusterSte
     storageEnv,
   });
 
+  const pods = async () => podsMadeFrom(await kubectl(['get', 'deployments', '-n', namespace, '-o', 'json']));
+  const before = await pods();
   await applyApp(steps, appStackName(physicalName, deploymentId), { logFile, env }, { what: args.name, reach, namespace, signal });
-  await kubectl(['rollout', 'restart', 'deployment', '-n', namespace]);
+  const leftAsTheyWere = [...await pods()].filter(([name, made]) => before.get(name) === made).map(([name]) => `deployment/${name}`);
+  if (leftAsTheyWere.length > 0) await kubectl(['rollout', 'restart', ...leftAsTheyWere, '-n', namespace]);
 
   return { status: 'synced', msg: `Config synced and restart triggered for ${args.name}`, namespace };
 }

@@ -3005,7 +3005,7 @@
       "source": "ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4, published by the dependency image workflow from docker/odoo (Odoo 20.0 with the koala_oidc addon, koala-sign-in-setup, koala-account and PyJWT)",
       "uses": [
         {
-          "file": "packages/cdktf-infra/constructs/odoo-native.ts",
+          "file": "packages/cdktf-infra/lib/odoo-database.ts",
           "pattern": "ODOO_IMAGE = \"ghcr\\.io/luno89/nowrinkles/odoo:([\\w.-]+)@sha256"
         },
         {
@@ -3015,7 +3015,7 @@
       ],
       "shaUses": [
         {
-          "file": "packages/cdktf-infra/constructs/odoo-native.ts",
+          "file": "packages/cdktf-infra/lib/odoo-database.ts",
           "pattern": "ODOO_IMAGE = \"ghcr\\.io/luno89/nowrinkles/odoo:[\\w.-]+@sha256:([0-9a-f]{64})\""
         },
         {

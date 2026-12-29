@@ -3,7 +3,8 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "n
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { ODOO_DB_IMAGE, ODOO_IMAGE } from "./constructs/odoo-native.js";
+import { ODOO_DB_IMAGE } from "./constructs/odoo-native.js";
+import { ODOO_IMAGE } from "./lib/odoo-database.js";
 
 const HERE = import.meta.dirname;
 const TSX = join(HERE, "..", "..", "node_modules", ".bin", "tsx");

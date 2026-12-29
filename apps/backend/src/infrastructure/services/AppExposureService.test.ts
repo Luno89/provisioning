@@ -37,7 +37,7 @@ async function setUp(
     groups?: Map<string, string>;
     told?: string[];
     signIn?: { syncHosts: (id: string) => Promise<{ synced: boolean; needsConfigSync: boolean }> };
-    onSignInChanged?: (id: string) => Promise<void>;
+    onSignInChanged?: (id: string, why: 'changed' | 'asked') => Promise<void>;
     onNotPlaced?: (dep: DeploymentMetadata, why: string) => Promise<void>;
   } = {},
 ) {
@@ -107,6 +107,18 @@ let domain: string | undefined;
 beforeEach(() => { domain = undefined; });
 afterEach(() => { domain = undefined; });
 
+describe('an app Koala learnt to sign people in to after it was deployed, when Koala starts on its new release', () => {
+  it('has its sign-in brought up to date as something Koala found changed, not as something its owner asked for', async () => {
+    const followed: string[] = [];
+    const { service } = await setUp([app({ appType: 'audiobookshelf', ownerId: 'bo', isExposedLocally: true, localExposureUrl: 'http://shop.localhost:8000' })], {
+      signIn: { syncHosts: async () => ({ synced: true, needsConfigSync: true }) },
+      onSignInChanged: async (id, why) => { followed.push(`${id} ${why}`); },
+    });
+    await service.syncExposedApps();
+    expect(followed).toEqual(['d1abcdef changed']);
+  });
+});
+
 describe('setting an app\'s own sign-in up again', () => {
   it('says at once that sign-in is being set up, then makes the client and runs the same setup as a deploy, even when the address did not change', async () => {
     const told: string[] = [];
@@ -115,7 +127,7 @@ describe('setting an app\'s own sign-in up again', () => {
     const { service, stored } = await setUp([app({ appType: 'odoo', ownerId: 'bo', signInStatus: 'failed', signInReason: 'Name or service not known' })], {
       told,
       signIn: { syncHosts: async (id) => { synced.push(id); return { synced: true, needsConfigSync: false }; } },
-      onSignInChanged: async (id) => { configSynced.push(id); },
+      onSignInChanged: async (id, why) => { configSynced.push(id); expect(why).toBe('asked'); },
     });
     expect(await service.signInAgain('d1abcdef')).toMatchObject({ id: 'd1abcdef', signInStatus: 'running', signInReason: '' });
     expect(await stored()).toMatchObject({ signInStatus: 'running', signInReason: '' });

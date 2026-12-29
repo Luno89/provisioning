@@ -1,3 +1,4 @@
+export const ODOO_IMAGE = "ghcr.io/luno89/nowrinkles/odoo:20.0-84ec12a2b2f4@sha256:d4f8d483a2d849bbda8d82be77d520c9ddf3a179127f50f9aefa9f14f977f368";
 export const ODOO_ADMIN_PASSWORD_ENV = 'KOALA_ODOO_ADMIN_PASSWORD';
 
 const SETUP = `

@@ -115,24 +115,30 @@ describe('sign-in following an app to its new address', () => {
           return outcome;
         },
       },
-      configs: { syncConfig: async (id) => { done.push(`sync ${id}`); } },
+      configs: { syncConfig: async (id) => { done.push(`sync ${id}`); }, syncSignIn: async (id) => { done.push(`sign-in of ${id}`); } },
     });
     return { follows, done, recorded };
   };
 
-  it('syncs an app\'s config again, which carries its sign-in', async () => {
+  it('has only its sign-in brought up to date when Koala finds it changed, never the whole app applied again, which would stop it', async () => {
     const { follows, done } = following();
-    await follows.changed('dep-shop');
+    await follows.changed('dep-shop', 'changed');
+    expect(done).toEqual(['sign-in of dep-shop']);
+  });
+
+  it('syncs an app\'s config again, which carries its sign-in, when the person has it set up again', async () => {
+    const { follows, done } = following();
+    await follows.changed('dep-shop', 'asked');
     expect(done).toEqual(['sync dep-shop']);
   });
 
   it('has a project\'s Odoo released with its sign-in again, shows it being set up from then on, and shows on its page when that waits', async () => {
     const started = following();
-    await started.follows.changed('dep-p');
+    await started.follows.changed('dep-p', 'changed');
     expect(started.done).toEqual(['sign in again u1 p1']);
     expect(started.recorded).toEqual([['dep-p', { status: 'running' }]]);
     const waiting = following({ waiting: 'a release of acme is running' });
-    await waiting.follows.changed('dep-p');
+    await waiting.follows.changed('dep-p', 'changed');
     expect(waiting.recorded).toEqual([['dep-p', { status: 'running' }], ['dep-p', { status: 'waiting', why: 'a release of acme is running' }]]);
   });
 
@@ -143,15 +149,15 @@ describe('sign-in following an app to its new address', () => {
       deployments: { getDeployments: async () => [project] },
       signIn: { recordApplied: async (_id, state) => { recorded.push(state.status); } },
       releases: { signInAgain: async () => { recorded.push('the run applied it'); return { started: true }; } },
-      configs: { syncConfig: async () => undefined },
+      configs: { syncConfig: async () => undefined, syncSignIn: async () => undefined },
     });
-    await follows.changed('dep-p');
+    await follows.changed('dep-p', 'changed');
     expect(recorded).toEqual(['running', 'the run applied it']);
   });
 
   it('shows on a project\'s Odoo why its sign-in could not be started, and says so to whoever asked', async () => {
     const refused = following(new Error('the project\'s cluster is gone, so sign-in cannot follow its address'));
-    await expect(refused.follows.changed('dep-p')).rejects.toThrow('the project\'s cluster is gone, so sign-in cannot follow its address');
+    await expect(refused.follows.changed('dep-p', 'changed')).rejects.toThrow('the project\'s cluster is gone, so sign-in cannot follow its address');
     expect(refused.recorded).toEqual([
       ['dep-p', { status: 'running' }],
       ['dep-p', { status: 'failed', error: 'the project\'s cluster is gone, so sign-in cannot follow its address' }],
@@ -160,16 +166,16 @@ describe('sign-in following an app to its new address', () => {
 
   it('does nothing for an app that is gone', async () => {
     const { follows, done } = following();
-    await follows.changed('dep-gone');
+    await follows.changed('dep-gone', 'changed');
     expect(done).toEqual([]);
   });
 
   it('says why it cannot follow a project\'s app with no project recorded, or on a Koala with no client of root', async () => {
-    await expect(following().follows.changed('dep-lost')).rejects.toThrow('lost is a project\'s app with no project or owner recorded, so sign-in cannot follow its address');
-    await expect(following({ started: true }, false).follows.changed('dep-p')).rejects.toThrow('this Koala holds no client of root, so it cannot sign anyone in to an app');
+    await expect(following().follows.changed('dep-lost', 'changed')).rejects.toThrow('lost is a project\'s app with no project or owner recorded, so sign-in cannot follow its address');
+    await expect(following({ started: true }, false).follows.changed('dep-p', 'changed')).rejects.toThrow('this Koala holds no client of root, so it cannot sign anyone in to an app');
   });
 
   it('says it cannot follow an address before Koala has finished starting', async () => {
-    await expect(new SignInFollowing().changed('dep-shop')).rejects.toThrow('sign-in cannot follow an app\'s address before Koala has finished starting');
+    await expect(new SignInFollowing().changed('dep-shop', 'changed')).rejects.toThrow('sign-in cannot follow an app\'s address before Koala has finished starting');
   });
 });

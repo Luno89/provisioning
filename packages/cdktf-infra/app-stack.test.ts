@@ -1,8 +1,9 @@
 import { Testing } from "cdktf";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { AppStack } from "./app-stack.js";
-import { ODOO_DB_IMAGE, ODOO_IMAGE } from "./constructs/odoo-native.js";
+import { ODOO_DB_IMAGE } from "./constructs/odoo-native.js";
 import { IMMICH_VOLUMES } from "./lib/immich-images.js";
+import { ODOO_IMAGE } from "./lib/odoo-database.js";
 import { NATIVE_VOLUMES } from "./lib/volume-sizes.js";
 
 interface Synthesised {
