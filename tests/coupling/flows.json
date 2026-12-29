@@ -790,6 +790,24 @@
     ]
   },
   {
+    "name": "start-project-chat",
+    "title": "Someone whose role may ask Koala starts another chat in a project",
+    "entries": [
+      "apps/frontend/src/features/projects/api/project-channel.ts#startProjectChat"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Talk lists the chat among the project's rooms for everyone on it",
+        "entries": [
+          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectRooms"
+        ]
+      }
+    ]
+  },
+  {
     "name": "remove-collaborator",
     "title": "The owner removes someone from a project, or withdraws their invite",
     "entries": [

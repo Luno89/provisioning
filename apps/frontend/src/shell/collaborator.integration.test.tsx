@@ -153,6 +153,15 @@ describe('the pages of someone the owner put on one project', () => {
     expect(refused).toEqual([])
   })
 
+  it('start another chat in the project, kept with its owner as one of the project\'s rooms', async () => {
+    await opened(`/projects/${SHOP.id}`, () => screen.queryByRole('button', { name: '+ New chat' }))
+    fireEvent.click(screen.getByRole('button', { name: '+ New chat' }))
+    await getConfig().asyncWrapper(() => showing(() => screen.queryByRole('button', { name: 'New chat', current: 'page' })))
+    const started = (await backend.db.engine.getConversations()).filter((chat) => chat.projectId === SHOP.id && chat.kind === undefined)
+    expect(started).toMatchObject([{ ownerId: 'owner-1', title: 'New chat', messages: [] }])
+    expect(refused).toEqual([])
+  })
+
   it('show who wrote the owner\'s message in the channel, and post theirs there as themselves', async () => {
     await opened(`/projects/${SHOP.id}`, () => screen.queryByText('Checkout goes live Friday'))
     expect(within(screen.getByTestId('project-channel')).queryByText('ann@example.com')).not.toBeNull()

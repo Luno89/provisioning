@@ -11,7 +11,7 @@ import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn() }))
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
-vi.mock('../../api/project-channel', async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn() }))
+vi.mock('../../api/project-channel', async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn(), startProjectChat: vi.fn() }))
 vi.mock('../../../engine/api/chat-pack', async (orig) => ({ ...(await orig<typeof chatPackApi>()), createChatConversation: vi.fn(), listChatConversations: vi.fn(async () => []) }))
 vi.mock('../Workspace/ProjectChannel', () => ({ ProjectChannel: ({ projectId }: { projectId: string }) => <div data-testid="channel">{projectId}</div> }))
 vi.mock('../People/ProjectMembers', () => ({ ProjectMembers: ({ projectId }: { projectId: string }) => <div data-testid="members">{projectId}</div> }))
@@ -33,6 +33,8 @@ const rooms = () => within(screen.getByRole('navigation', { name: 'Rooms' }))
 beforeEach(() => {
   onRoom.mockClear()
   onBoard.mockClear()
+  vi.mocked(roomsApi.startProjectChat).mockReset()
+  vi.mocked(chatPackApi.createChatConversation).mockReset()
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
   vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'Shop', projectIds: ['p1'] }, { id: 't2', name: 'Paper' }] as never)
   vi.mocked(groveApi.listBranches).mockResolvedValue([
@@ -99,17 +101,29 @@ describe('a project\'s talk', () => {
     expect(await screen.findByText(/This chat is not one of the rooms here/)).toBeInTheDocument()
   })
 
-  it('starts another chat about the project\'s plan for its owner and opens it', async () => {
-    vi.mocked(chatPackApi.createChatConversation).mockResolvedValue({ id: 'c2', title: 'New chat' } as never)
+  it('starts another chat in the project for someone the owner invited whose role may ask Koala, and opens it', async () => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: {} })
+    vi.mocked(roomsApi.startProjectChat).mockResolvedValue({ id: 'c2', title: 'New chat' })
     renderTalk()
     await screen.findByTestId('channel')
     fireEvent.click(await rooms().findByRole('button', { name: '+ New chat' }))
     await waitFor(() => expect(onRoom).toHaveBeenLastCalledWith('c2'))
-    expect(chatPackApi.createChatConversation).toHaveBeenCalledWith('New chat', { treeId: 't1' })
+    expect(roomsApi.startProjectChat).toHaveBeenCalledWith('p1')
+    expect(chatPackApi.createChatConversation).not.toHaveBeenCalled()
   })
 
-  it('gives someone the owner invited the same rooms, with no way to start a chat, and their chats bound to the project', async () => {
+  it('says why a chat could not be started', async () => {
+    vi.mocked(roomsApi.startProjectChat).mockRejectedValue(new Error('Your role on this project does not let you ask Koala in it.'))
+    renderTalk()
+    await screen.findByTestId('channel')
+    fireEvent.click(await rooms().findByRole('button', { name: '+ New chat' }))
+    expect(await rooms().findByRole('alert')).toHaveTextContent('Your role on this project does not let you ask Koala in it.')
+    expect(onRoom).not.toHaveBeenCalled()
+  })
+
+  it('gives someone whose role may not ask Koala the same rooms, with no way to start a chat, and their chats bound to the project', async () => {
     useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: {} })
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ ...shop, can: ['see', 'message'] }] as never)
     renderTalk({ room: 'c1' })
     expect(await screen.findByTestId('chat')).toHaveTextContent('c1 tree=undefined project=p1')
     expect(rooms().getByRole('button', { name: '# general' })).toBeInTheDocument()

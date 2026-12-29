@@ -6,7 +6,8 @@ import { Card } from '../../../../shared/components/Card'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 import { firstUnread, nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import { errorMessage } from '../../../../api/client'
-import { getProjectRooms, projectRoomKeys } from '../../api/project-channel'
+import { getProjectRooms, projectRoomKeys, startProjectChat } from '../../api/project-channel'
+import { canOn } from '../../../platform'
 import { useProjectWork } from '../../hooks/useProjectWork'
 import { STATE_DOT, STATE_LABEL, CANCELLED_DOT, stateFor, type Leaf } from '../../lib/leaf-types'
 import { GENERAL, epicRoom, roomOf, storyRoom } from '../../lib/project-place'
@@ -50,8 +51,8 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
 }) {
   const client = useQueryClient()
   const source = useWorkSource()
-  const starts = source.can('threads')
   const { tree, project, projectTrees, branches, leaves, reading, unread: workUnread } = useProjectWork({ treeId, projectId })
+  const starts = project ? canOn(project, 'ask') : source.can('threads')
   const rooms = useQuery({ queryKey: projectRoomKeys.of(project?.id ?? ''), queryFn: () => getProjectRooms(project!.id), enabled: Boolean(project), refetchInterval: 15_000 })
   const plansChats = useQuery({ queryKey: chatPackKeys.conversations(), queryFn: listChatConversations, enabled: !project && Boolean(tree) && starts, refetchInterval: 15_000 })
   const chats = project
@@ -60,7 +61,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
   const epics = useMemo(() => epicsOf(projectTrees.map((entry) => entry.id), branches, leaves), [projectTrees, branches, leaves])
   const binding: ConversationBinding | undefined = tree ? { treeId: tree.id } : project ? { projectId: project.id } : undefined
   const begin = useMutation({
-    mutationFn: () => createChatConversation('New chat', binding),
+    mutationFn: () => (project ? startProjectChat(project.id) : createChatConversation('New chat', binding)),
     onSuccess: (made) => {
       void client.invalidateQueries({ queryKey: chatPackKeys.conversations() })
       if (project) void client.invalidateQueries({ queryKey: projectRoomKeys.of(project.id) })

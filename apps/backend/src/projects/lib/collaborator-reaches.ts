@@ -9,6 +9,7 @@ export const COLLABORATOR_REACHES: readonly Reachable[] = [
   { method: 'GET', path: '/projects/:id/releases/:releaseId/files' },
   { method: 'GET', path: '/logs/pipeline/:id' },
   { method: 'GET', path: '/projects/:id/rooms' },
+  { method: 'POST', path: '/projects/:id/rooms' },
   { method: 'GET', path: '/projects/:id/members' },
   { method: 'GET', path: '/projects/:id/files' },
   { method: 'GET', path: '/projects/:id/files/content' },

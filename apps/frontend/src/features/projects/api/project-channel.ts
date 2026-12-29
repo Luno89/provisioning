@@ -19,6 +19,9 @@ export const projectRoomKeys = {
 export const getProjectRooms = (projectId: string): Promise<ProjectRooms> =>
   api.get<ProjectRooms>(apiPath`/projects/${projectId}/rooms`).then((r) => r.data)
 
+export const startProjectChat = (projectId: string): Promise<{ id: string; title: string }> =>
+  api.post<{ id: string; title: string }>(apiPath`/projects/${projectId}/rooms`, {}).then((r) => r.data)
+
 export const postChannelMessage = (conversationId: string, content: string, attachments: SentAttachment[] = []): Promise<void> =>
   api.post(apiPath`/conversations/${conversationId}/messages`, { content, ...(attachments.length ? { attachments } : {}) }).then(() => undefined)
 

@@ -25,8 +25,33 @@ async function setUp(conversations: Conversation[], user: HarnessUser = TEST_USE
   for (const held of conversations) await db.engine.saveConversation(held);
   const router = projectRoomsRouter({ channels, db, projectReach: projectReachIn(db.projects) });
   const routes = await routesInProcess({ prefix: '/', db, router: () => router, user });
-  return { channels, routes };
+  return { channels, routes, db };
 }
+
+const BO: HarnessUser = { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] };
+const anns = (roles: ProjectMetadata['roles']): ProjectMetadata => ({ ...project, ownerId: 'ann', roles });
+
+describe('starting a chat in a project', () => {
+  it('makes a room the project carries, kept with its owner, for the owner and for someone whose role may ask Koala', async () => {
+    const owners = await setUp([]);
+    const made = await owners.routes.post('/p1/rooms', { title: '  Pricing ideas ' });
+    expect(made).toMatchObject({ status: 201, data: { title: 'Pricing ideas' } });
+    const theirs = await setUp([], BO, anns([COLLABORATOR_ROLE]));
+    const started = await theirs.routes.post('/p1/rooms', {});
+    expect(started).toMatchObject({ status: 201, data: { title: 'New chat' } });
+    const id = (started.data as { id: string }).id;
+    expect(await theirs.db.engine.getConversation('ann', id)).toMatchObject({ id, ownerId: 'ann', projectId: 'p1', title: 'New chat', messages: [] });
+    expect(((await theirs.routes.get('/p1/rooms')).data as { chats: { id: string }[] }).chats.map((chat) => chat.id)).toEqual([id]);
+  });
+
+  it('refuses someone whose role may not ask Koala, told why, and someone who is not on the project, and makes nothing', async () => {
+    const reader = await setUp([], BO, anns([{ id: 'reader', name: 'Reader', actions: ['message'], default: true }]));
+    expect(plain(await reader.routes.post('/p1/rooms', {}))).toEqual({ status: 403, body: { error: 'Your role on this project does not let you ask Koala in it.' } });
+    const elsewhere = await setUp([], { id: 'cy', email: 'cy@example.com', collaboratesOn: ['p2'] }, anns([COLLABORATOR_ROLE]));
+    expect(plain(await elsewhere.routes.post('/p1/rooms', {}))).toEqual({ status: 404, body: { error: 'Project not found' } });
+    expect([await reader.db.engine.getConversations(), await elsewhere.db.engine.getConversations()]).toEqual([[], []]);
+  });
+});
 
 describe('a project\'s rooms', () => {
   it('answers the room for everyone and the other chats about the project or its plan, newest first', async () => {
