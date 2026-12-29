@@ -12,6 +12,8 @@ import { groveKeys, listTreeTypes } from '../../api/grove'
 import type { LeafStatus } from '../../lib/leaf-types'
 import { GENERAL, epicRoom, storyRoom } from '../../lib/project-place'
 import { asksOf } from '../../lib/tree-run'
+import { useProjectDesigns } from '../../hooks/useDesigns'
+import { storyMarks } from '../../lib/designs'
 import { useProjectWork } from '../../hooks/useProjectWork'
 import { ProjectStoredFiles } from '../../../files'
 import { keyedBy, useWorkSource } from '../../lib/work-source'
@@ -92,7 +94,8 @@ export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRo
   const endings = storyEndings.endings
 
   const treeTypes = useQuery({ queryKey: groveKeys.treeTypes(), queryFn: listTreeTypes, staleTime: Infinity, enabled: source.pushed && source.can('see-owners-records') })
-  const marksUnread = firstUnread(unreadOf({ tasks, releases, builds: runs, 'tree types': treeTypes }), treeRuns.unread, storyEndings.unread)
+  const shown = useProjectDesigns(project?.id)
+  const marksUnread =firstUnread(unreadOf({ tasks, releases, builds: runs, 'tree types': treeTypes }), treeRuns.unread, storyEndings.unread, shown.unread)
   const epics = useMemo(() => buildBoard({
     trees: projectTrees,
     types: treeTypes.data,
@@ -103,7 +106,8 @@ export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRo
     runs: runs.data,
     asking,
     endings,
-  }), [projectTrees, treeTypes.data, branches, leaves, tasks.data, releases.data, runs.data, asking, endings])
+    designs: storyMarks(shown.designs),
+  }), [projectTrees, treeTypes.data, branches, leaves, tasks.data, releases.data, runs.data, asking, endings, shown.designs])
 
   const order = useBoardOrder()
   const [view, setView] = useState<BoardView>('Board')

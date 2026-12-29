@@ -41,6 +41,17 @@ describe('a notice that a build waits for the client\'s database', () => {
   })
 })
 
+describe('a notice that someone approved a design, or took it back', () => {
+  it('shows what was done in the room, with nothing to press', () => {
+    for (const kind of ['design-approved', 'design-taken-back'] as const) {
+      const { unmount } = render(<ChatNotice notice={{ key: `design:d1:${kind}`, kind, text: `bo@example.com, ${kind}`, refs: { projectId: 'p1' }, actions: [] }} />)
+      expect(screen.getByRole('status')).toHaveTextContent(`bo@example.com, ${kind}`)
+      expect(screen.queryByRole('button')).toBeNull()
+      unmount()
+    }
+  })
+})
+
 describe('a notice about an alert', () => {
   it('opens the app\'s own page, where its health is, when it fires', () => {
     render(<ChatNotice notice={{ key: 'alert:e1:fired', kind: 'alert-firing', text: 'Alert: Books is not answering.', refs: { clusterId: 'c1', deploymentId: 'books' }, actions: ['open-monitoring'] }} />)

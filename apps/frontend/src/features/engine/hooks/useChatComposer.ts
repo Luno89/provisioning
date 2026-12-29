@@ -128,6 +128,7 @@ export function useChatComposer({ conv, binding, channel, writes, externalConvId
     posts,
     asks,
     changesMessages,
+    approvesDesigns: canOn(chatProject, 'approve-designs'),
     attachments,
     activePack,
     modelLabel,

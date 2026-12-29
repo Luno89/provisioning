@@ -7,6 +7,7 @@ const read = (over: Partial<HomeRead> = {}): HomeRead => ({
   approvals: { ok: true, value: [] },
   reviews: { ok: true, value: [] },
   releases: { ok: true, value: [] },
+  designs: { ok: true, value: [] },
   named: { ok: true, value: [] },
   ...over,
 });
@@ -27,6 +28,16 @@ describe('what needs the person, put together from every source', () => {
     }));
     expect(lines.map((line) => line.id)).toEqual(['release:r1', 'named:channel-p1:m1', 'named:channel-p1:m2', 'memory-keeping']);
     expect(lines[1]).toEqual({ id: 'named:channel-p1:m1', kind: 'named', message: message('m1', '2026-12-28T10:01:00Z'), opens: { kind: 'room', projectId: 'p1', room: 'general' } });
+  });
+
+  it('has a line for each design that waits for a yes, oldest first, leading to the room it was shown in, or to its project once that room is gone', () => {
+    const design = (designId: string, since: string, over: object = {}) => ({ designId, title: 'Portal', projectId: 'p1', project: 'Shop', room: 'general', roomTitle: '# general', since, ...over });
+    const gone = design('d2', '2026-12-28T10:02:00Z', { room: undefined, roomTitle: 'a room since deleted' });
+    const { lines } = needsYou(read({ designs: { ok: true, value: [gone, design('d1', '2026-12-28T10:01:00Z')] } }));
+    expect(lines).toEqual([
+      { id: 'design:d1', kind: 'design', design: design('d1', '2026-12-28T10:01:00Z'), opens: { kind: 'room', projectId: 'p1', room: 'general' } },
+      { id: 'design:d2', kind: 'design', design: gone, opens: { kind: 'project', id: 'p1' } },
+    ]);
   });
 
   it('puts what waits for a yes first, oldest first, then what is broken in the order the attention list had', () => {

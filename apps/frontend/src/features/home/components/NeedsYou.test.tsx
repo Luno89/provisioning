@@ -130,6 +130,15 @@ describe('Needs you, on Home', () => {
     expect(within(line).getByRole('link', { name: 'Open its releases: A release of Shop' })).toHaveAttribute('href', '#/projects/p1/releases')
   })
 
+  it('names a design that waits for a yes with its project and room, opening the room', async () => {
+    shows([{ id: 'design:d1', kind: 'design', design: { designId: 'd1', title: 'Portal colours', projectId: 'p1', project: 'Shop', room: 'c1', roomTitle: 'Portal talk', since: new Date().toISOString() }, opens: { kind: 'room', projectId: 'p1', room: 'c1' } }])
+    const line = await screen.findByTestId('needs-design')
+    expect(line).toHaveTextContent('Waits for a yes')
+    expect(line).toHaveTextContent('A design waits for a yes in Shop')
+    expect(line).toHaveTextContent('Portal colours · just now in Portal talk')
+    expect(within(line).getByRole('link')).toHaveAttribute('href', '#/projects/p1/talk/c1')
+  })
+
   it('shows root not answering with where it is and what still works, on an instance that cannot reach it', async () => {
     shows([
       { id: 'dependency:root', kind: 'dependency', downs: [{ dependency: 'root', name: 'Koala\'s root', since: '2026-10-29T10:00:00.000Z', reason: 'this instance\'s connection to it is closed', process: 'backend', where: 'https://app.koala.dev' }], opens: KOALA },

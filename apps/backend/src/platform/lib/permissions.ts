@@ -75,7 +75,7 @@ export const holds = (principal: Principal, role: 'operator' | 'instance-owner')
 export const operatorsAmong = <T extends ClaimedUser & { space?: unknown }>(users: readonly T[], settings: ClaimSettings): T[] =>
   users.filter((user) => !user.space && holds(principalOf(user, settings), 'operator'));
 
-export const PROJECT_ACTIONS = ['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite'] as const;
+export const PROJECT_ACTIONS = ['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'approve-designs', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite'] as const;
 
 export type ProjectAction = typeof PROJECT_ACTIONS[number];
 
@@ -107,7 +107,7 @@ export interface ProjectRole {
   default?: true | undefined;
 }
 
-export const COLLABORATOR_ROLE: ProjectRole = { id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true };
+export const COLLABORATOR_ROLE: ProjectRole = { id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds', 'approve-designs'], default: true };
 
 export interface Actions {
   install: 'administer' | 'manage-accounts' | 'see-all-work' | 'use-operator-credentials' | 'open-platform-namespaces' | 'see-platform-dependencies' | 'set-up-again' | 'use';
@@ -210,6 +210,7 @@ export const PERMISSIONS: { readonly [K in ResourceKind]: { readonly [A in Actio
     propose: MEMBER('Your role on this project does not let you propose changes to it.'),
     work: MEMBER('Your role on this project does not let you work on its board and plans.'),
     'see-builds': MEMBER('Your role on this project does not let you see its builds and what is live.'),
+    'approve-designs': MEMBER('Your role on this project does not let you approve its designs.'),
     build: MEMBER('Your role on this project does not let you build it.'),
     promote: MEMBER('Your role on this project does not let you put its builds live.'),
     'see-secrets': MEMBER('Your role on this project does not let you see its secrets.'),

@@ -18,6 +18,8 @@ const LOOK: Record<NoticeKind, { icon: typeof Eye; tone: string }> = {
   'alert-firing': { icon: BellRing, tone: 'text-rose-300' },
   'alert-resolved': { icon: CheckCircle2, tone: 'text-emerald-300' },
   'run-revoked': { icon: ShieldOff, tone: 'text-amber-300' },
+  'design-approved': { icon: CheckCircle2, tone: 'text-emerald-300' },
+  'design-taken-back': { icon: Hourglass, tone: 'text-amber-300' },
 };
 
 const timeOf = (at: string | undefined): string => {

@@ -14,9 +14,14 @@ import { DATA_KEY, machinesOf, type Machines } from './machines'
 import { outsideThisTier } from './outside'
 import { projectsRouter } from '../../../../backend/src/projects/routes/projects'
 import { TalkService } from '../../../../backend/src/projects/services/TalkService'
+import { DesignService } from '../../../../backend/src/projects/services/DesignService'
+import { designBookFor, type DesignBook } from '../../../../backend/src/projects/services/DesignBook'
+import { designsRouter } from '../../../../backend/src/projects/routes/designs'
+import { storedFilesTwin } from '../../../../backend/src/files/testing/stored-files-twin'
+import { ConversationNoticeService } from '../../../../backend/src/engine/services/ConversationNoticeService'
 import { talkRouter } from '../../../../backend/src/projects/routes/talk'
 import { projectTalkRouter } from '../../../../backend/src/projects/routes/project-talk'
-import { notifyConversationMessage, notifyGroveChanged, notifyRoomRead } from '../../../../backend/src/engine-host/temporal/stream-worker'
+import { notifyConversationMessage, notifyConversationNotice, notifyGroveChanged, notifyRoomRead } from '../../../../backend/src/engine-host/temporal/stream-worker'
 import { projectRoomsRouter } from '../../../../backend/src/projects/routes/project-rooms'
 import { itemChatsRouter } from '../../../../backend/src/projects/routes/item-chats'
 import { treesRouter } from '../../../../backend/src/projects/routes/trees'
@@ -188,6 +193,7 @@ export interface ProjectsSide {
   root: RootServingPeople
   models: ModelService
   groveRuns: GroveRunService
+  designBook: DesignBook
 }
 
 export interface OwnersPeople {
@@ -278,6 +284,9 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   const talk = new TalkService({ db })
   api.use('/talk', talkRouter({ talk }))
   api.use('/projects', projectTalkRouter({ talk, projectReach }))
+  const designBook = designBookFor(db, storedFilesTwin().files)
+  const notices = new ConversationNoticeService({ conversations: () => db.engine.getConversations(), append: (ownerId, conversationId, message) => db.engine.appendNotice(ownerId, conversationId, message), told: notifyConversationNotice(site.io) })
+  api.use('/projects', designsRouter({ designs: new DesignService({ db, book: designBook, notices, changed: notifyGroveChanged(site.io) }), projectReach }))
   api.use('/conversations', conversationsRouter({
     db,
     ownedConversations: async (userId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === userId),
@@ -326,7 +335,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     ownNamespaces: ownNamespacesFrom(db.infrastructure),
   }))
   api.use('/secret-requests', secretRequestsRouter({ secrets: new SecretRequestService({ store: db.projects, vault: outsideThisTier('Infisical') }) }))
-  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, projectReach, root, models, groveRuns }
+  return { machines, temporal, bridge, clusters, runs, registry, agents, channels, projectReach, root, models, groveRuns, designBook }
 }
 
 export interface ReleasesSide {

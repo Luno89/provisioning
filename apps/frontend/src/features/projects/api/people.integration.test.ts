@@ -41,7 +41,7 @@ describe('the people on a project, as People in its settings asks root for them'
   it('keeps the project\'s roles, gives someone on it one of them, and lists them holding it', async () => {
     const id = await ownersProject('Studio')
     const builder: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'build'] }
-    expect(await getProjectRoles(id)).toEqual([{ id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true }])
+    expect(await getProjectRoles(id)).toEqual([{ id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds', 'approve-designs'], default: true }])
     const roles = await saveProjectRoles(id, [...await getProjectRoles(id), builder])
     expect(roles.map((role) => role.id)).toEqual(['collaborator', 'builder'])
     await inviteToProject(id, 'dee@example.com')

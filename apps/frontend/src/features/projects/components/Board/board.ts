@@ -20,6 +20,7 @@ export interface Story {
   attempts: number
   revoked?: string
   reached?: Reached | undefined
+  design?: 'waiting' | 'approved'
 }
 
 export interface Feature {
@@ -140,6 +141,7 @@ export function buildBoard(input: {
   runs?: readonly Pick<PipelineRun, 'startedAt' | 'promotedAt'>[] | undefined
   asking?: readonly TreeAsk[] | undefined
   endings?: readonly RunEnding[] | undefined
+  designs?: ReadonlyMap<string, 'waiting' | 'approved'> | undefined
 }): Epic[] {
   const tasks = new Map((input.tasks ?? []).map((task) => [task.id, task]))
   const asked = new Map((input.asking ?? []).filter((ask) => ask.leafId).map((ask) => [ask.leafId!, ask]))
@@ -150,7 +152,8 @@ export function buildBoard(input: {
       for (const leaf of input.leaves.filter((candidate) => candidate.branchId === branch.id).sort(byRank)) {
         const story = storyOf(leaf, input.leaves, tasks, input.releases ?? [], input.runs ?? [], asked.get(leaf.id), input.endings)
         if (!story) continue
-        columns[story.state].push(story)
+        const design = input.designs?.get(leaf.id)
+        columns[story.state].push(design ? { ...story, design } : story)
         totals[story.state] += 1
       }
       return { id: branch.id, title: branch.title, ...(branch.priority !== undefined ? { priority: branch.priority } : {}), columns, total: BOARD_COLUMNS.reduce((sum, column) => sum + columns[column.id].length, 0) }

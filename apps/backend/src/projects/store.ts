@@ -1,4 +1,5 @@
-import { type AreaStore, type Identified, fromDoc, toDoc } from '../platform/lib/collection.js';
+import { type AreaStore, type Identified, fieldChanges, fromDoc, toDoc } from '../platform/lib/collection.js';
+import type { Design, DesignApproval } from './lib/designs.js';
 import type { Branch, Leaf } from './lib/leaves.js';
 import type { Collection, Db, Document } from 'mongodb';
 import type { GiteaAccount } from './lib/projects.js';
@@ -60,6 +61,9 @@ export interface ProjectsStore extends AreaStore {
   getPlanProposal(ownerId: string, id: string): Promise<PlanProposal | undefined>;
   savePlanProposal(proposal: PlanProposal): Promise<void>;
   deletePlanProposal(ownerId: string, id: string): Promise<void>;
+  getDesigns(ownerId: string): Promise<Design[]>;
+  saveDesign(design: Design, over?: string): Promise<boolean>;
+  setDesignApproval(ownerId: string, id: string, approval: DesignApproval | undefined): Promise<boolean>;
   getSecretRequests(ownerId: string, filter?: SecretRequestFilter): Promise<SecretRequest[]>;
   getSecretRequest(ownerId: string, id: string): Promise<SecretRequest | undefined>;
   saveSecretRequest(request: SecretRequest): Promise<void>;
@@ -83,6 +87,10 @@ export class MongoProjectsStore implements ProjectsStore {
 
   private get branches(): Collection<Stored> {
     return this.db().collection<Stored>('branches');
+  }
+
+  private get designs(): Collection<Stored> {
+    return this.db().collection<Stored>('designs');
   }
 
   private get giteaAccounts(): Collection<Stored> {
@@ -126,6 +134,7 @@ export class MongoProjectsStore implements ProjectsStore {
   }
 
   async ensureIndexes(): Promise<void> {
+    await this.designs.createIndex({ ownerId: 1, createdAt: 1 });
     await this.planProposals.createIndex({ ownerId: 1, conversationId: 1, createdAt: 1 });
     await this.projectVisits.createIndex({ projectId: 1 });
     await this.secretRequests.createIndex({ ownerId: 1, projectId: 1, key: 1 });
@@ -320,7 +329,7 @@ export class MongoProjectsStore implements ProjectsStore {
 
   async removeProjectRecords(projectId: string): Promise<Record<string, number>> {
     const removed: Record<string, number> = {};
-    for (const name of ['pipelineRuns', 'odooReleases', 'corpus', 'secretRequests', 'pendingApprovals', 'projectVisits', 'tasks']) {
+    for (const name of ['pipelineRuns', 'odooReleases', 'corpus', 'designs','secretRequests', 'pendingApprovals', 'projectVisits', 'tasks']) {
       const { deletedCount } = await this.db().collection(name).deleteMany({ projectId });
       if (deletedCount) removed[name] = deletedCount;
     }
@@ -364,6 +373,23 @@ export class MongoProjectsStore implements ProjectsStore {
 
   async deletePlanProposal(ownerId: string, id: string): Promise<void> {
     await this.planProposals.deleteOne({ _id: id, ownerId });
+  }
+
+  async getDesigns(ownerId: string): Promise<Design[]> {
+    const docs = await this.designs.find({ ownerId }).sort({ createdAt: 1 }).toArray();
+    return docs.map((d) => fromDoc<Design>(d));
+  }
+
+  async saveDesign(design: Design, over?: string): Promise<boolean> {
+    const { id, approval: _approval, ...fields } = design;
+    const kept = over === undefined
+      ? await this.designs.updateOne({ _id: id }, fieldChanges(fields), { upsert: true })
+      : await this.designs.updateOne({ _id: id, updatedAt: over }, fieldChanges(fields));
+    return kept.matchedCount + kept.upsertedCount === 1;
+  }
+
+  async setDesignApproval(ownerId: string, id: string, approval: DesignApproval | undefined): Promise<boolean> {
+    return (await this.designs.updateOne({ _id: id, ownerId }, fieldChanges({ approval }))).matchedCount === 1;
   }
 
   async getSecretRequests(ownerId: string, filter: SecretRequestFilter = {}): Promise<SecretRequest[]> {

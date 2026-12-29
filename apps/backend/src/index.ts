@@ -525,7 +525,8 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     setInterval(() => { void sweepPayloads(); }, PRUNE_INTERVAL_MS).unref();
   }
 
-  const { treeModels, groveRuns, talk } = wireProjects({
+  const { treeModels, groveRuns, talk, designs } = wireProjects({
+    designFiles: instanceFiles?.storedFiles ?? { none: `${role.role} keeps no person's files` },
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
     temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
     workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken, presence,
@@ -543,7 +544,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     egress,
     appLogouts: appSignInOfInstance?.clients,
   });
-  wireHome({ tenant, db, io, attention, talk });
+  wireHome({ tenant, db, io, attention, talk, designs });
   let provisioning: { close(): Promise<void> } | undefined;
   if (role.role === 'instance' && role.instance && settings.instance) {
     if (!instanceReporter) throw new Error('this instance has its client settings but no sign-in through root to get a service token with');

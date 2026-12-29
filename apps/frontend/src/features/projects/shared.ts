@@ -26,7 +26,7 @@ export interface ProjectListProject {
  * one for the person through the project's roles and sends the answers as `can`. `api/projects.integration.test.ts` holds the
  * two equal.
  */
-export const PROJECT_ACTIONS = ['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite'] as const
+export const PROJECT_ACTIONS = ['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'approve-designs', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite'] as const
 
 export type ProjectAction = typeof PROJECT_ACTIONS[number]
 

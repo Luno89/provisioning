@@ -30,6 +30,8 @@ paths:
   last there is kept. Both are told to the project's people alone, and typing only from someone who may write in that room.
 - Points are off until someone who works the board turns them on. While they are off no screen, tool or word of Koala's speaks of
   them; an estimate of Koala's is a card like any other change, and touches no sandbox, run or document.
+- A design's pages are HTML somebody else wrote: they reach a browser only through the designs route and are shown only in
+  `LockedFrame`, never by a file route or as a link of their own. Koala builds a story to a design only once someone approved it.
 - A picture from a link is fetched by Koala once, through `publicFetch`, after the room is checked; judged by its own bytes and
   kept with the room's files, so no reader's browser calls the other site. An attached picture is shown in place.
 - A route a collaborator uses is listed in `COLLABORATOR_REACHES`, and its test goes through that guard: without the line they

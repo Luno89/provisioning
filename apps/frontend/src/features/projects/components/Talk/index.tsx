@@ -11,6 +11,10 @@ import { makeTreeProject } from '../../api/grove'
 import { canOn } from '../../../platform'
 import { useProjectWork } from '../../hooks/useProjectWork'
 import { useTalk } from '../../hooks/useTalk'
+import { useProjectDesigns } from '../../hooks/useDesigns'
+import { designsIn, standsSaid } from '../../lib/designs'
+import type { ProjectDesign } from '../../api/designs'
+import { State } from '../../../../shared/components/State'
 import { KeptFromTalk } from './KeptFromTalk'
 import { SearchTalk } from './SearchTalk'
 import { UnreadCount } from './UnreadCount'
@@ -36,12 +40,13 @@ function epicsOf(treeIds: readonly string[], branches: readonly Branch[], leaves
     .map((epic) => ({ epic, stories: leaves.filter((leaf) => leaf.branchId === epic.id).sort(byRank) }))
 }
 
-function RoomHead({ title, about, state, onBoard, onSearch }: { title: string; about?: string | undefined; state?: string | undefined; onBoard?: (() => void) | undefined; onSearch: (() => void) | undefined }) {
+function RoomHead({ title, about, state, design, onBoard, onSearch }: { title: string; about?: string | undefined; state?: string | undefined; design: ProjectDesign | undefined; onBoard?: (() => void) | undefined; onSearch: (() => void) | undefined }) {
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--bark-700)] px-3 py-2" data-testid="room-head">
       <h2 className="min-w-0 break-words text-sm font-semibold text-slate-100">{title}</h2>
       {about && <span className="text-xs text-slate-400">{about}</span>}
       {state && <span className="text-xs text-slate-300" data-testid="room-state">{state}</span>}
+      {design && <State tone={design.stands === 'approved' ? 'good' : 'warn'} testId="room-design">{standsSaid(design)}</State>}
       <span className="ml-auto flex items-center gap-2">
         {onBoard && <Button small onClick={onBoard}>Open on the board</Button>}
         {onSearch && <Button small label="Search this project’s talk" onClick={onSearch}>Search</Button>}
@@ -90,13 +95,16 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
   const counts = talk.of(project?.id)
   const countOf = (one: string) => <UnreadCount counted={counts?.rooms.find((entry) => entry.room === one)} className="ml-auto" />
 
-  const unread = firstUnread(workUnread, project ? talk.unread : undefined,unreadOf(project ? { rooms } : { chats: plansChats }))
+  const shown = useProjectDesigns(project?.id)
+
+  const unread = firstUnread(workUnread, project ? talk.unread : undefined, shown.unread, unreadOf(project ? { rooms } : { chats: plansChats }))
   if (nothingRead(workUnread)) return <ReadFailed unread={workUnread} className="p-4" />
   if (reading) return <Reading label="Opening its rooms…" className="p-4" />
   if (!tree && !project) return <p className="p-4 text-[13px] text-slate-400">There is nothing here: it may have been deleted.</p>
 
   const at = roomOf(room)
   const current = at.kind === 'general' ? GENERAL : room!
+  const design = designsIn(shown.designs, current).find((held) => held.stands !== 'set-aside')
   const openStory = (story: StoryAddress) => onRoom(storyRoom(story.leafId))
   const storysEpic = at.kind === 'story' ? epics.find((entry) => entry.stories.some((leaf) => leaf.id === at.leafId)) : undefined
   const story = at.kind === 'story' ? storysEpic?.stories.find((leaf) => leaf.id === at.leafId) : undefined
@@ -150,7 +158,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
         {project && searching && <SearchTalk projectId={project.id} onRoom={onRoom} onClose={() => setSearching(false)} />}
         {at.kind === 'general' && project && (
           <>
-            <RoomHead title="# general" about="Everyone on this project" onSearch={onSearch} />
+            <RoomHead title="# general" about="Everyone on this project" design={design} onSearch={onSearch} />
             <div className="min-h-0 flex-1"><ProjectChannel projectId={project.id} onOpenStory={openStory} /></div>
           </>
         )}
@@ -168,7 +176,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
         )}
         {at.kind === 'story' && story && (
           <>
-            <RoomHead title={story.title} about={storysEpic ? storysEpic.epic.title : ''} state={storyState ? STATE_LABEL[storyState] : 'Cancelled'} onBoard={() => onBoard({ branchId: story.branchId, leafId: story.id })} onSearch={onSearch} />
+            <RoomHead title={story.title} about={storysEpic ? storysEpic.epic.title : ''} state={storyState ? STATE_LABEL[storyState] : 'Cancelled'} design={design} onBoard={() => onBoard({ branchId: story.branchId, leafId: story.id })} onSearch={onSearch} />
             <div className="min-h-0 flex-1">
               <ItemChat key={story.id} kind="story" id={story.id} intro={<p className="text-[12px]">Ask Koala about &ldquo;{story.title}&rdquo;.</p>} onOpenStory={openStory} />
             </div>
@@ -177,7 +185,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
         {at.kind === 'story' && !story && <p className="p-4 text-[13px] text-slate-400">This story is no longer on the board.</p>}
         {at.kind === 'feature' && epic && (
           <>
-            <RoomHead title={epic.epic.title} about={`${epic.stories.length} ${epic.stories.length === 1 ? 'story' : 'stories'}`} onBoard={() => onBoard({ branchId: epic.epic.id })} onSearch={onSearch} />
+            <RoomHead title={epic.epic.title} about={`${epic.stories.length} ${epic.stories.length === 1 ? 'story' : 'stories'}`} design={design} onBoard={() => onBoard({ branchId: epic.epic.id })} onSearch={onSearch} />
             <div className="min-h-0 flex-1">
               <ItemChat key={epic.epic.id} kind="feature" id={epic.epic.id} intro={<p className="text-[12px]">Ask Koala about the epic &ldquo;{epic.epic.title}&rdquo;.</p>} onOpenStory={openStory} />
             </div>
@@ -186,7 +194,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
         {at.kind === 'feature' && !epic && <p className="p-4 text-[13px] text-slate-400">This epic is no longer on the board.</p>}
         {at.kind === 'chat' && chat && (
           <>
-            <RoomHead title={chat.title} onSearch={onSearch} />
+            <RoomHead title={chat.title} design={design} onSearch={onSearch} />
             <div className="min-h-0 flex-1">
               <ChatSurface key={chat.id} conversationId={chat.id} binding={starts ? binding : project ? { projectId: project.id } : undefined} hideSidebar pinned onOpenStory={openStory} />
             </div>

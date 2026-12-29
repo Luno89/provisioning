@@ -100,6 +100,11 @@ function saidIn(message: ConversationMessage, source: TalkSource): LastSaid {
   return { ...(by ? { by } : {}), said: inOneLine(message), at: message.at };
 }
 
+export const placeOf = (conversation: Pick<Conversation, 'id' | 'kind' | 'title'>): { room: string; title: string } =>
+  (conversation.kind === 'channel' ? { room: GENERAL, title: `# ${GENERAL}` } : { room: conversation.id, title: conversation.title });
+
+export const ROOM_GONE = 'a room since deleted';
+
 function roomsIn(source: TalkSource): RoomRow[] {
   const { project, reader, trees, conversations, reads } = source;
   const within = inProject(project, plansOf(project, trees), reader.owner);
@@ -108,11 +113,9 @@ function roomsIn(source: TalkSource): RoomRow[] {
   const cameAt = held.flatMap((conversation) => readOf.get(conversation.id)?.firstAt ?? []).sort()[0];
   return held.map((conversation) => {
     const read = readOf.get(conversation.id);
-    const everyones = conversation.kind === 'channel';
     return {
       conversation,
-      room: everyones ? GENERAL : conversation.id,
-      title: everyones ? `# ${GENERAL}` : conversation.title,
+      ...placeOf(conversation),
       unread: unreadIn(conversation.messages, read, reader, cameAt),
       last: lastSaid(conversation.messages, reader),
       read,
@@ -165,7 +168,7 @@ export function keptIn(source: TalkSource, memories: readonly MemoryItem[]): Kep
       text: memory.text,
       by: talk.by.length ? talk.by.map((id) => (id === reader.id ? 'You' : emails[id] ?? 'Someone')) : ['Koala'],
       at: talk.at,
-      ...(row ? { room: row.room, title: row.title } : { title: 'a room since deleted' }),
+      ...(row ? { room: row.room, title: row.title } : { title: ROOM_GONE }),
     }];
   }).sort(newestFirst);
 }

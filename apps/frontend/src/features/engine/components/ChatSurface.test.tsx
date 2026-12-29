@@ -17,6 +17,7 @@ import * as plansApi from '../../projects/api/plans';
 import { planKeys } from '../../projects/api/plans';
 import * as channelApi from '../../projects/api/project-channel.js';
 import * as projectsApi from '../../projects/api/projects.js';
+import * as designsApi from '../../projects/api/designs';
 import * as filesApi from '../../files/api/files';
 import * as modelsApi from '../../models/api';
 import * as agentsApi from '../api/agents';
@@ -89,6 +90,8 @@ vi.mock('../../projects/api/projects', async (orig) => ({
   ...(await orig<typeof import('../../projects/api/projects.js')>()),
   listProjects: vi.fn().mockResolvedValue([]),
 }));
+
+vi.mock('../../projects/api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesigns: vi.fn().mockResolvedValue([]) }));
 
 vi.mock('../../projects/api/project-channel', async (orig) => ({
   ...(await orig<typeof import('../../projects/api/project-channel.js')>()),
@@ -385,6 +388,49 @@ describe('ChatSurface in a channel', () => {
     for (const owners of [chatPackApi.listChatConversations, chatPackApi.getConversationContext, chatPackApi.patchChatConversation, agentsApi.listAgents, modelsApi.listModels, mcpApi.listMcpServers, mcpApi.listMcpRequests]) {
       expect(vi.mocked(owners)).not.toHaveBeenCalled();
     }
+  });
+
+  describe('a design Koala showed in the room', () => {
+    const version = { number: 1, by: 'Koala', at: '2026-10-11T18:00:04.000Z', pages: ['Sign in'] };
+    const design = { id: 'd1', title: 'Portal colours', conversationId: 'channel-p1', room: 'general', roomTitle: '# general', stands: 'waiting' as const, createdAt: version.at, updatedAt: version.at, options: [{ id: 'o1', name: 'Green', versions: [version] }] };
+    afterEach(() => { vi.mocked(designsApi.getDesigns).mockResolvedValue([]); });
+    const inRoom = async (can: string[]) => {
+      useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+      vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can }] as never);
+      channelThread();
+      renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+      return screen.findByTestId('design-card');
+    };
+
+    it('stands where it was shown for everyone in the room, and one shown elsewhere does not', async () => {
+      vi.mocked(designsApi.getDesigns).mockResolvedValue([design, { ...design, id: 'd2', title: 'Elsewhere', conversationId: 'c9' }]);
+      const card = await inRoom([]);
+      expect(screen.getAllByTestId('design-card')).toHaveLength(1);
+      expect(screen.getByText('@koala what is live?').compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(card.compareDocumentPosition(screen.getByText('Slot a.')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(within(card).queryByRole('button', { name: 'Ask for a change' })).toBeNull();
+      expect(within(card).queryByRole('button', { name: 'Approve this design' })).toBeNull();
+    });
+
+    it('is approved by whoever\'s role may, and a change to it is asked of Koala in this room', async () => {
+      vi.mocked(designsApi.getDesigns).mockResolvedValue([design]);
+      const card = await inRoom(['message', 'ask', 'approve-designs']);
+      expect(await within(card).findByRole('button', { name: 'Approve this design' })).toBeEnabled();
+      vi.mocked(engineApi.startRun).mockClear();
+      fireEvent.click(within(card).getByRole('button', { name: 'Ask for a change' }));
+      fireEvent.change(within(card).getByRole('textbox', { name: 'What should change?' }), { target: { value: 'darker' } });
+      fireEvent.click(within(card).getByRole('button', { name: 'Ask Koala' }));
+      await waitFor(() => expect(engineApi.startRun).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'channel-p1', message: 'Change the design “Portal colours” (design d1): darker' })));
+    });
+
+    it('says so when the designs could not be read', async () => {
+      vi.mocked(designsApi.getDesigns).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue([design]);
+      vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can: [] }] as never);
+      useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+      channelThread();
+      renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+      await saysItCouldNotRead('designs', 'Request failed with status code 502', () => screen.findByTestId('design-card'));
+    });
   });
 
   it('tells someone who may only read an empty channel what lands there, not to write in it', async () => {

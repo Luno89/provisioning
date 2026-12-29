@@ -1,5 +1,5 @@
 import type { Database, Mounts } from '../../platform/index.js';
-import type { TalkService } from '../../projects/index.js';
+import type { DesignService, TalkService } from '../../projects/index.js';
 import { userRoom, type SocketLike } from '../../engine-host/temporal/stream-worker.js';
 import { HOME_CHANGED } from '../lib/needs-you.js';
 import { approvalsWaiting, releasesWaiting, storiesToReview } from '../lib/sources.js';
@@ -12,6 +12,7 @@ export interface HomeWiringDeps {
   io: SocketLike;
   attention: HomeDeps['attention'];
   talk: Pick<TalkService, 'naming'>;
+  designs: Pick<DesignService, 'waiting'>;
 }
 
 export function wireHome(deps: HomeWiringDeps): { home: HomeService } {
@@ -31,6 +32,7 @@ export function wireHome(deps: HomeWiringDeps): { home: HomeService } {
         return releasesWaiting(releases, projects);
       },
     },
+    designs: deps.designs,
     named: { waiting: (viewer) => deps.talk.naming(viewer) },
     tell: (ownerId, said) => { io.to(userRoom(ownerId)).emit(HOME_CHANGED, said); },
     now: () => new Date(),

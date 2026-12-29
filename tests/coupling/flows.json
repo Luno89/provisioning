@@ -1077,6 +1077,59 @@
     ]
   },
   {
+    "name": "show-a-design",
+    "title": "Someone on a project asks Koala how something could look, and Koala shows a design in the room",
+    "entries": [
+      "apps/frontend/src/features/engine/api/engine.ts#startRun",
+      "apps/backend/src/projects/services/DesignBook.ts#DesignBook.show"
+    ],
+    "concepts": [
+      "store",
+      "work",
+      "files"
+    ],
+    "endings": [
+      {
+        "title": "The design is on a card in the room and among the project's files, and each option opens page by page in a locked frame",
+        "entries": [
+          "apps/frontend/src/features/projects/api/designs.ts#getDesigns",
+          "apps/frontend/src/features/projects/api/designs.ts#getDesignPages"
+        ]
+      },
+      {
+        "title": "Home says to the owner that a design waits for a yes",
+        "entries": [
+          "apps/frontend/src/features/home/api/home.ts#getHome"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "approve-a-design",
+    "title": "Someone whose role allows it approves one version of a design, or takes the approval back",
+    "entries": [
+      "apps/frontend/src/features/projects/api/designs.ts#approveDesign",
+      "apps/frontend/src/features/projects/api/designs.ts#takeDesignBack"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The card, the room's head, the story's card and the project's files say who approved which option, or that it waits again",
+        "entries": [
+          "apps/frontend/src/features/projects/api/designs.ts#getDesigns"
+        ]
+      },
+      {
+        "title": "The room is told who did it",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
     "name": "add-a-story",
     "title": "Someone who works a project's board makes an epic and adds a story to it by hand",
     "entries": [

@@ -12,6 +12,8 @@ import { buildWebTools } from '../engine/wiring/web-tools.js';
 import { grantHeld, grantsHeldInMemory, hostGrants } from '../engine/testing/run-grants.js';
 import { runsFingerprint, type McpServerRecord, type ServerRuns } from '../engine/lib/mcp-servers.js';
 import { CustomizationsService, type CustomizationsDeps } from '../releases/services/CustomizationsService.js';
+import { storedFilesTwin } from '../files/testing/stored-files-twin.js';
+import { designBookFor } from '../projects/services/DesignBook.js';
 import { GiteaService } from '../projects/services/GiteaService.js';
 import { ProjectRepoService } from '../projects/services/ProjectRepoService.js';
 import { TREE_REPO } from '../projects/lib/plan-documents.js';
@@ -54,7 +56,7 @@ afterAll(async () => {
   if (scratch) await rm(scratch, { recursive: true, force: true });
 });
 
-const IN_ITS_FOLDER = 'mkdir -p "$0" && cd "$0" && exec "$@"';
+const IN_ITS_FOLDER = 'mkdir -p "$0/work" && cd "$0/work" && exec "$@"';
 
 function clusterInAFolder(root: string): KoalasCluster {
   const started = new Set<string>();
@@ -117,6 +119,7 @@ async function world() {
     workspaceBuild: async (_ownerId, treeId, commit) => { builds.push({ treeId, commit }); return { started: true, runId: 'build-run' }; },
     documents: documentReposOf(repos),
     repoFor: createWorkspaceRepoResolver({ trees: () => db.projects.getTrees(), projects: () => db.projects.getProjects(), accountOf: async (ownerId) => (await db.projects.getGiteaAccount(ownerId))?.username }),
+    designs: designBookFor(db, storedFilesTwin().files),
     customizations: new CustomizationsService(mock<CustomizationsDeps>({ projects: () => db.projects.getProjects() })),
     mcpHostedUrl: async () => undefined,
     web: await buildWebTools({ settings: {} }),
@@ -349,6 +352,46 @@ describe('what Koala puts on a card for the person', () => {
 
     await db.infrastructure.saveEgressGrant({ id: 'g1', ownerId: 'bo', agentSlug: 'executor', host: 'maps.example.com', createdAt: AT } as never);
     expect(await ask('maps.example.com')).toMatchObject({ ok: true, digest: 'maps.example.com: already granted' });
+  });
+});
+
+describe('a design Koala shows on a project', () => {
+  const portal = (html: string, over: Record<string, unknown> = {}) => ({ title: 'Invoice look', leafId: 't1-l', options: [{ name: 'Green', pages: [{ name: 'Invoice', html }] }], ...over });
+  const inWorktree = async ({ operation, call }: Awaited<ReturnType<typeof world>>) => {
+    const opened = await operation('grove.open-tree', { treeId: 't1' });
+    const { tree, environment } = opened.outputs as Record<string, unknown>;
+    const prepared = await operation('grove.prepare-worktrees', { tree, environment, leaves: [{ id: 't1-l', title: 'Invoice PDF' }] });
+    const [item] = (prepared.outputs as { items: Record<string, unknown>[] }).items;
+    const read = await call('executor', 'run_command', { command: 'cd /work/trees/t1-l && cat leaves/t1-l.design/*; git status --porcelain; git log -1 --format=%s' }, { treeId: 't1' });
+    return { said: item?.design, read: (read.content ?? '').trim() };
+  };
+
+  it('is kept for the people of the project, and once approved its pages are in the story\'s own worktree until the approval is taken back', async () => {
+    const made = await world();
+    const { db, call } = made;
+    const shown = await call('koala', 'show_design', portal('<h1>Green</h1>'), { conversationId: 't1-chat' });
+    expect(shown.ok, shown.content).toBe(true);
+    const [design] = await db.projects.getDesigns('bo');
+    expect(design).toMatchObject({ projectId: 'p1', leafId: 't1-l', conversationId: 't1-chat' });
+    expect((await inWorktree(made)).said).toBeUndefined();
+
+    await db.projects.setDesignApproval('bo', design!.id, { optionId: 'o1', version: 1, by: 'bo', at: AT });
+    const approved = await inWorktree(made);
+    expect(approved.said).toContain('leaves/t1-l.design/1.html (Invoice)');
+    expect(approved.read).toBe('<h1>Green</h1>the design this leaf is built to');
+
+    await db.projects.setDesignApproval('bo', design!.id, undefined);
+    const back = await inWorktree(made);
+    expect(back.said).toBeUndefined();
+    expect(back.read).not.toContain('<h1>Green</h1>');
+  });
+
+  it('is refused for a collaborator who may not ask Koala here, for another project\'s story, and in a chat of no project', async () => {
+    const { db, call } = await world();
+    expect(await call('koala', 'show_design', portal('<p>x</p>'), { as: collaboratorOn('p1'), conversationId: 't1-chat' })).toMatchObject({ ok: false });
+    expect(await call('koala', 'show_design', portal('<p>x</p>', { leafId: 't2-l' }), { conversationId: 't1-chat' })).toMatchObject({ ok: false, content: 'no such story in this project: t2-l. Nothing was shown.' });
+    expect(await call('koala', 'show_design', portal('<p>x</p>'), { conversationId: 'chat' })).toMatchObject({ ok: false, content: 'This chat belongs to no project, so no design can be shown in it. Show it in one of the project\'s rooms. Nothing was shown.' });
+    expect(await db.projects.getDesigns('bo')).toEqual([]);
   });
 });
 

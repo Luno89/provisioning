@@ -18,7 +18,7 @@ import { SoughtLine } from './Chat/SoughtLine.js';
 import { TypingLine } from './Chat/TypingLine.js';
 import { catchUpAsk } from '../lib/catch-up';
 import { type ConversationBinding, type SinceLastHere } from '../api/chat-pack.js';
-import { addressOf } from '../../projects';
+import { DesignCard, addressOf, designAt, useProjectDesigns } from '../../projects';
 import { ChatFiles } from '../../files';
 import { type ChatMessageRecord } from './Chat/chat-stream.js';
 import { useChatScroll } from '../hooks/useChatScroll.js';
@@ -136,7 +136,7 @@ export default function ChatSurface({
     },
   });
   const messageChanges = useMessageChanges(conv.selectedConvId, setError);
-  const { posts, asks, changesMessages, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
+  const { posts, asks, changesMessages, approvesDesigns, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
   const since = useRoomRead({ conversation: conv.activeConversation, fetching: conv.loadingConversation, atBottom: isAtBottom, onRefused: setError });
   const sought = useSoughtMessage({
     conversationId: conv.selectedConvId,
@@ -146,11 +146,15 @@ export default function ChatSurface({
   const leaveBottom = useCallback(() => setIsAtBottom(false), [setIsAtBottom]);
   const [typing, setTyping] = useState(false);
   useSayTyping(posts && conv.activeConversation?.projectId ? conv.activeConversation.id : undefined, typing);
-  const catchUp = (missed: SinceLastHere) => {
+  const askKoalaHere = (text: string) => {
     setError(null);
     setIsAtBottom(true);
-    void conv.sendConversationTurn(catchUpAsk(missed, renderedMessages.find((message) => message.id === missed.messageId)?.content ?? ''));
+    void conv.sendConversationTurn(text);
   };
+  const catchUp = (missed: SinceLastHere) => askKoalaHere(catchUpAsk(missed, renderedMessages.find((message) => message.id === missed.messageId)?.content ?? ''));
+  const projectId = conv.activeConversation?.projectId ?? binding?.projectId;
+  const shown = useProjectDesigns(projectId);
+  const roomDesigns = useMemo(() => shown.designs.filter((design) => design.conversationId === conv.selectedConvId).map((design) => ({ design, at: designAt(design) })), [shown.designs, conv.selectedConvId]);
   const askedFor = useAskedStore((state) => state.asked?.conversationId);
   const askedHere = writes && !streaming && conv.selectedConvId !== null && askedFor === conv.selectedConvId ? conv.selectedConvId : undefined;
   const sendAsked = useEffectEvent((conversation: string) => {
@@ -162,11 +166,11 @@ export default function ChatSurface({
   }, [askedHere]);
   const chatAttachments = composerState.attachments;
   const storyChats = useStoryChats({ conversations: conv.conversations, reading: showHistory && onOpenStoryChat !== undefined });
-  const unreads = [conv.conversationsUnread, composerState.unread, storyChats.unread, ...from.unreads].filter((unread) => unread !== undefined);
+  const unreads = [conv.conversationsUnread, composerState.unread, storyChats.unread, shown.unread, ...from.unreads].filter((unread) => unread !== undefined);
   const openPersonaDrawer = () => setShowPersonaDrawer(true);
 
   const isLoadingThread = conv.loadingConversation && renderedMessages.length === 0 && !streaming;
-  const isConversationEmpty = renderedMessages.length === 0 && !streaming && !isLoadingThread;
+  const isConversationEmpty = renderedMessages.length === 0 && roomDesigns.length === 0 && !streaming && !isLoadingThread;
 
   const localFrom = renderedMessages.length - conv.localMessages.length;
 
@@ -176,7 +180,11 @@ export default function ChatSurface({
   const [cardFocus, setCardFocus] = useState<CardFocus | undefined>(undefined);
   const repeats = useMemo(() => noticeRepeats(renderedMessages), [renderedMessages]);
   const cardsAt = useMemo(() => cardMarkers(renderedMessages, cards), [renderedMessages, cards]);
-  const waitingCards = cards.filter(isWaiting).length;
+  const designsAt = useMemo(() => cardMarkers(renderedMessages, roomDesigns), [renderedMessages, roomDesigns]);
+  const designsAfter = (index: number): ReactNode => (designsAt.get(index) ?? []).map(({ design }) => (
+    <DesignCard key={design.id} projectId={projectId!} design={design} approves={approvesDesigns} onAsk={asks && !streaming ? askKoalaHere : undefined} />
+  ));
+  const waitingCards =cards.filter(isWaiting).length;
   const showing = cardsLayout === 'tab' && cards.length > 0 ? cardsTab : 'chat';
   const showCard = (id: string) => {
     setCardsTab('cards');
@@ -358,6 +366,8 @@ export default function ChatSurface({
 
                 {renderedMessages.length > 0 && (cardsAt.get(-1) ?? []).map((card) => <ChatCardMarker key={`${card.kind} ${card.id}`} card={card} onShow={showCard} />)}
 
+                {designsAfter(-1)}
+
                 {renderedMessages.map((msg, idx) => (
                   <Fragment key={idx}>
                     {sought?.here && msg.id === sought.messageId && <SoughtLine key={sought.time} here onShown={leaveBottom} />}
@@ -378,6 +388,7 @@ export default function ChatSurface({
                         />
                       )}
                     {idx < renderedMessages.length - 1 && (cardsAt.get(idx) ?? []).map((card) => <ChatCardMarker key={`${card.kind} ${card.id}`} card={card} onShow={showCard} />)}
+                    {designsAfter(idx)}
                   </Fragment>
                 ))}
 

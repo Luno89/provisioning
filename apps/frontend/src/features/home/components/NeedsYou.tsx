@@ -97,6 +97,8 @@ function shownOf(shown: Exclude<HomeLine, { kind: 'approval' | 'failure' | 'sign
       return { testId: 'needs-review', badge: said('warn', 'Ready for your review'), title: shown.story.title, detail: `${shown.story.plan} · Koala says it is done and shows its evidence.`, opens, go: 'Review' }
     case 'release':
       return { testId: 'needs-release', badge: said('warn', 'Waits for your yes'), title: `A release of ${shown.release.project}`, detail: `${shown.release.commit.slice(0, 8)} is on its preview since ${shownTime(shown.release.since)}; it goes live when you say so.`, opens }
+    case 'design':
+      return { testId: 'needs-design', badge: said('warn', 'Waits for a yes'), title: `A design waits for a yes in ${shown.design.project}`, detail: `${shown.design.title} · ${ago(shown.design.since)} in ${shown.design.roomTitle}`, opens }
     case 'named':
       return { testId: 'needs-named', badge: said('warn', 'Names you'), title: `${shown.message.by ?? 'Someone'} named you in ${shown.message.project}`, detail: `“${shown.message.said}” · ${ago(shown.message.at)} in ${shown.message.title}`, opens }
     case 'dependency': {

@@ -91,10 +91,10 @@ describe('listing projects', () => {
   it('says on each project what the person may do with it, as the routes that do it decide', async () => {
     const mine = await setUp();
     await mine.db.projects.saveProjectInfo(project);
-    expect(((await mine.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite']);
+    expect(((await mine.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['see', 'message', 'ask', 'propose', 'work', 'see-builds', 'approve-designs', 'build', 'promote', 'see-secrets', 'see-env', 'change', 'invite']);
     const theirs = await setUp(true, COLLABORATOR);
     await theirs.db.projects.saveProjectInfo({ ...project, ownerId: 'someone-else' });
-    expect(((await theirs.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['see', 'message', 'ask', 'work', 'see-builds']);
+    expect(((await theirs.routes.get('/')).data as { can?: string[] }[])[0]?.can).toEqual(['see', 'message', 'ask', 'work', 'see-builds', 'approve-designs']);
   });
 
   it('says what a member\'s own role, with what the owner added or took away for them, lets them do', async () => {
@@ -119,7 +119,7 @@ describe('listing projects', () => {
   it('sends someone on a project only what their pages show of it', async () => {
     expect(await listedTo(COLLABORATOR)).toEqual({
       id: 'proj-1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo', autoDeployOnBuild: true,
-      status: 'build-failed', reason: 'pip could not find shop', can: ['see', 'message', 'ask', 'work', 'see-builds'],
+      status: 'build-failed', reason: 'pip could not find shop', can: ['see', 'message', 'ask', 'work', 'see-builds', 'approve-designs'],
     });
   });
 
@@ -131,7 +131,7 @@ describe('listing projects', () => {
 
   it('says nothing of its builds to someone whose role does not let them see those', async () => {
     expect(await listedTo({ ...TEST_USER, collaboratesOn: [{ project: project.id, minus: ['see-builds'] }] })).toEqual({
-      id: 'proj-1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo', can: ['see', 'message', 'ask', 'work'],
+      id: 'proj-1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo', can: ['see', 'message', 'ask', 'work', 'approve-designs'],
     });
   });
 

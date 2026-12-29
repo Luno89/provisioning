@@ -7,7 +7,8 @@ import type { LastSaid } from '../../projects'
 /**
  * ── DUPLICATED, KNOWINGLY ──
  * Authority: `HomeOpens`, `ApprovalWaiting`, `StoryToReview`, `ReleaseWaiting`, `HomeLine`, `HomeUnread`, `NeedsYou`, `HomeView` and
- * `HOME_CHANGED` in apps/backend/src/home/lib/needs-you.ts, and `NamedMessage` in apps/backend/src/projects/lib/talk.ts.
+ * `HOME_CHANGED` in apps/backend/src/home/lib/needs-you.ts, `NamedMessage` in apps/backend/src/projects/lib/talk.ts, and
+ * `WaitingDesign` in apps/backend/src/projects/services/DesignService.ts.
  * `api/home.integration.test.ts` holds the two equal.
  */
 export type HomeOpens =
@@ -47,6 +48,16 @@ export interface ReleaseWaiting {
   since: string
 }
 
+export interface WaitingDesign {
+  designId: string
+  title: string
+  projectId: string
+  project: string
+  room?: string
+  roomTitle: string
+  since: string
+}
+
 export interface NamedMessage extends LastSaid {
   conversationId: string
   messageId: string
@@ -61,6 +72,7 @@ export type HomeLine ={ id: string; opens?: HomeOpens } & (
   | { kind: 'waiting'; item: RunningItem }
   | { kind: 'review'; story: StoryToReview }
   | { kind: 'release'; release: ReleaseWaiting }
+  | { kind: 'design'; design: WaitingDesign }
   | { kind: 'named'; message: NamedMessage }
   | { kind: 'dependency'; downs: DependencyDown[] }
   | { kind: 'egress'; behind: EgressBehind }

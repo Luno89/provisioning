@@ -1,5 +1,5 @@
 import type { ProjectMetadata } from '../../../platform/index.js';
-import type { ReleaseWays, Tree, ItemChange } from '../../../projects/index.js';
+import type { DesignBook, ReleaseWays, Tree, ItemChange } from '../../../projects/index.js';
 import { randomUUID } from 'node:crypto';
 import { textArgument, type ToolHandler, type ToolOutcome } from '@koala/engine-core';
 import { awaitingReview, settleClaim, type Branch, type Leaf } from '../../../projects/lib/leaves.js';
@@ -32,6 +32,7 @@ export interface GroveStores {
   models?: TreeModelChoices | undefined;
   projects?: (() => Promise<Pick<ProjectMetadata, 'id' | 'usesPoints'>[]>) | undefined;
   actions?: { list(ownerId: string): Promise<ActionProposal[]>; save(proposal: ActionProposal): Promise<void> } | undefined;
+  designs?: Pick<DesignBook, 'show'> | undefined;
 }
 
 export interface TreeModelChoices {
@@ -194,6 +195,20 @@ export function createGroveTools(options: GroveToolOptions): Record<string, Tool
       const outcome = parsePoints(parsed, await treeWorld(caller.ownerId, tree.id));
       if ('problem' in outcome) return refuse(`${outcome.problem}. Nothing was proposed.`);
       return proposeChange(caller, outcome.change, (earlier) => earlier.points !== undefined && earlier.treeId === tree.id);
+    },
+
+    async show_design({ parsed, caller }): Promise<ToolOutcome> {
+      if (!caller.ownerId) return refuse('this run has no owner to show a design to');
+      if (!options.stores.designs) return refuse('designs cannot be shown here: nothing is set up to keep their pages');
+      const shown = await options.stores.designs.show({ ownerId: caller.ownerId, conversationId: caller.conversationId }, parsed);
+      if (!shown.ok) return refuse(`${shown.error}. Nothing was shown.`);
+      const { id, title, options: held } = shown.design;
+      const versions = held.map((option) => `${option.name} (version ${option.versions.length})`).join(', ');
+      return {
+        ok: true,
+        digest: `showed the design “${title}”: ${held.map((option) => option.name).join(', ')}`,
+        content: `The design “${title}” (design ${id}) is on a card in this room with ${versions}. Someone here opens it and approves one option; do not build it before that. To change it, show it again with designId ${id}.`,
+      };
     },
 
     async list_tree_types({ caller }): Promise<ToolOutcome> {
@@ -573,7 +588,7 @@ export function createGroveTools(options: GroveToolOptions): Record<string, Tool
       if (step.kind === 'waiting') return { ok: true, digest: `${leaf.title} waits on its workspace: ${step.reason}`, content: JSON.stringify({ step: 'waiting', reason: step.reason }) };
 
       const task = tasks.find((entry) => entry.id === step.taskIds[0])!;
-      const item = taskItem(leafId, task, asString(parsed, 'siblings'));
+      const item = taskItem(leafId, task, { siblings: asString(parsed, 'siblings') });
       return {
         ok: true,
         digest: `next: ${task.title}${task.runs.length > 0 ? ` (attempt ${task.runs.length + 1})` : ''}`,

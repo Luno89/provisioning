@@ -7,6 +7,7 @@ import { useShellStore } from '../../../platform'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as roomsApi from '../../api/project-channel'
+import * as designsApi from '../../api/designs'
 import { localWorkSourceFor, projectWorkSource, WorkSourceContext } from '../../lib/work-source'
 import * as engineApi from '../../../engine/api/engine'
 import * as releasesApi from '../../../releases/api/releases'
@@ -14,7 +15,8 @@ import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), orderFeatures: vi.fn(async () => undefined), orderStories: vi.fn(async () => undefined), getTreeRun: vi.fn(async () => ({ state: 'none' })), listTreeTypes: vi.fn(async () => []), addEpic: vi.fn(async () => ({ id: 'b9' })), addStory: vi.fn(async () => ({ id: 'l9' })), setStoryPoints: vi.fn(async () => undefined) }))
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn(), listProjectRuns: vi.fn(async () => []), turnPoints: vi.fn(async () => undefined) }))
-vi.mock('../../api/project-channel', async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn(async () => ({ general: { id: 'channel-p1', title: 'general' }, chats: [] })) }))
+vi.mock('../../api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesigns: vi.fn(async () => []) }))
+vi.mock('../../api/project-channel',async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn(async () => ({ general: { id: 'channel-p1', title: 'general' }, chats: [] })) }))
 vi.mock('../../../engine/api/engine', async (orig) => ({ ...(await orig<typeof engineApi>()), listTasks: vi.fn(async () => []), askKoalaIn: vi.fn(async () => ({ runId: 'r1' })) }))
 vi.mock('../../../releases/api/releases', async (orig) => ({ ...(await orig<typeof releasesApi>()), listReleases: vi.fn(async () => ({ releases: [], addresses: {} })) }))
 vi.mock('../Workspace/ProjectChannel', () => ({ ProjectChannel: ({ projectId }: { projectId: string }) => <div data-testid="channel">{projectId}</div> }))
@@ -65,6 +67,13 @@ describe('a project\'s board', () => {
     ])
     expect(screen.queryByTestId('channel')).toBeNull()
     expect(screen.queryByRole('tablist', { name: 'Chat' })).toBeNull()
+  })
+
+  it('marks a story whose design waits for a yes and one built to an approved design, and no other', async () => {
+    const design = (id: string, story: string, stands: 'waiting' | 'approved' | 'set-aside') => ({ id, title: 'Look', conversationId: 'c1', roomTitle: 'c1', story: { id: story, title: story, status: 'pending' }, stands, createdAt: 't', updatedAt: 't', options: [] })
+    vi.mocked(designsApi.getDesigns).mockResolvedValueOnce([design('d1', 'l1', 'approved'), design('d2', 'l1', 'waiting'), design('d3', 'l2', 'waiting')])
+    renderBoard({ treeId: 't1' })
+    await waitFor(() => expect(screen.getAllByTestId('story-design').map((mark) => mark.textContent.trim())).toEqual(['design waits for a yes', 'design approved']))
   })
 
   it('shows a story that went live as live to whoever\'s role sees the project\'s builds', async () => {

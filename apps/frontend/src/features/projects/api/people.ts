@@ -69,7 +69,7 @@ export interface AppRoleHeld {
  * Authority: `GRANTABLE_PROJECT_ACTIONS`, `ProjectRole` and `ProjectShare` in apps/backend/src/platform/lib/permissions.ts;
  * people.integration.test.ts holds them equal.
  */
-export const GRANTABLE_PROJECT_ACTIONS = ['message', 'ask', 'propose', 'work', 'see-builds', 'build', 'promote', 'see-secrets', 'see-env'] as const
+export const GRANTABLE_PROJECT_ACTIONS = ['message', 'ask', 'propose', 'work', 'see-builds', 'approve-designs', 'build', 'promote', 'see-secrets', 'see-env'] as const
 
 export type GrantableAction = typeof GRANTABLE_PROJECT_ACTIONS[number]
 

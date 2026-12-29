@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { projectReachIn } from '../lib/project-reach.js';
 import { GroveItemService } from '../services/GroveItemService.js';
-import { ANN, annsKoala, BO, CY, LEE, type AnnsKoala } from '../testing/talk-world.js';
+import { ANN, annsKoala, answered, BO, CY, LEE, signedIn, type AnnsKoala } from '../testing/talk-world.js';
 import { boardRouter } from './board.js';
 
 let db: AnnsKoala['db'];
@@ -11,14 +11,7 @@ let told: string[];
 
 const NO_WORK = 'Your role on this project does not let you work on its board and plans.';
 
-const as = (user: HarnessUser) => {
-  app.setUser(user);
-  return app;
-};
-const answered = async (sent: Promise<{ status: number; data: unknown }>) => {
-  const { status, data } = await sent;
-  return { status, data };
-};
+const as = (user: HarnessUser) => signedIn(app, user);
 const pointsOf = async (id: string) => (await db.projects.getLeaves()).find((leaf) => leaf.id === id)?.points;
 
 beforeEach(async () => {

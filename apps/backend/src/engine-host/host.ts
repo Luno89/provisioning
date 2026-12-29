@@ -113,6 +113,7 @@ export interface EngineHostOptions {
   dependencies?: ((ownerId: string) => Promise<readonly WorkspaceDependency[]>) | undefined;
   accountDefault?: ((ownerId: string) => Promise<import('../machines/index.js').AccountDefault | undefined>) | undefined;
   treeModels?: import('../extensions/grove/tools/grove-tools.js').TreeModelChoices | undefined;
+  designs?: Pick<import('../projects/index.js').DesignBook, 'show' | 'approvedFor'> | undefined;
   customizations?: Pick<import('../releases/index.js').CustomizationsService, 'drift' | 'propose' | 'exportItems'> | undefined;
   monitoring?: import('../extensions/monitoring/handlers.js').MonitoringReading | undefined;
   files?: import('../extensions/files/handlers.js').FilesToolDeps | undefined;
@@ -368,8 +369,10 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
         ...(options.treeModels ? { models: options.treeModels } : {}),
         ...(stores.projectRecords ? { projects: stores.projectRecords } : {}),
         ...(stores.actions ? { actions: stores.actions } : {}),
+        ...(options.designs ? { designs: options.designs } : {}),
       } },
       operations: {
+        ...(options.designs ? { designs: options.designs } : {}),
         trees: stores.grove.trees,
         branches: stores.grove.branches,
         leaves: stores.grove.leaves,

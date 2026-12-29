@@ -6,6 +6,7 @@ import ProjectFiles from './Files'
 import ProjectList from './ProjectList'
 import * as groveApi from '../api/grove'
 import * as projectsApi from '../api/projects'
+import * as designsApi from '../api/designs'
 import * as machinesApi from '../../machines/api'
 
 vi.mock('../../machines/api', async (orig) => ({ ...(await orig<typeof machinesApi>()), listLocalAgentDevices: vi.fn(async () => []) }))
@@ -17,6 +18,7 @@ vi.mock('../api/grove', async (orig) => ({
   listLeaves: vi.fn(async () => []),
 }))
 vi.mock('../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
+vi.mock('../api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesigns: vi.fn(async () => []) }))
 vi.mock('./Workspace/BuildsDeploysPanel', () => ({ BuildsDeploysPanel: ({ project }: { project: { name: string } }) => <div data-testid="builds">{project.name}</div> }))
 vi.mock('./ProjectEditor/EditorPane.js', () => ({ EditorPane: () => null }))
 vi.mock('../../files', () => ({
@@ -65,6 +67,13 @@ describe('a project that has no repository', () => {
     expect(await screen.findByTestId('no-repository')).toHaveTextContent('This project has no repository. The files people add to it are listed below.')
     expect(screen.queryByTestId('repository-files')).toBeNull()
     expect(screen.getByTestId('stored-files')).toBeInTheDocument()
+  })
+
+  it('lists the mockups Koala made on Files', async () => {
+    const at = '2026-12-28T09:33:00Z'
+    vi.mocked(designsApi.getDesigns).mockResolvedValueOnce([{ id: 'd1', title: 'Portal', conversationId: 'c1', room: 'c1', roomTitle: 'Portal talk', stands: 'waiting', createdAt: at, updatedAt: at, options: [{ id: 'o1', name: 'Green', versions: [{ number: 1, by: 'Koala', at, pages: ['Sign in'] }] }] }])
+    renderIt(<ProjectFiles projectId="p1" />)
+    expect(await screen.findByRole('list', { name: 'Mockups Koala made' })).toHaveTextContent('Portal, Green')
   })
 
   it('says so on Releases in place of its builds', async () => {

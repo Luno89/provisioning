@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { chromium, type Browser } from '@playwright/test';
-import { serveScript } from './lib/scripted-model-server.js';
-import { SCRIPTED_MODEL } from '../apps/backend/src/checks/index.js';
+import { serveScript, type ScriptedModelServer } from './lib/scripted-model-server.js';
+import { SCRIPTED_MODEL, type CheckScript } from '../apps/backend/src/checks/index.js';
 import { NO_ADDRESS_YET } from '../apps/backend/src/instances/index.js';
 import { devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devMailpitApi, devOwner, devOwnerSignIn, devRootApi, devRootPage, type DevOwner } from './lib/dev-stack.js';
 import { DROP_TYPE, dropBody } from '../apps/backend/src/files/lib/drops.js';
@@ -29,7 +29,10 @@ const CHANGED = `The card form needs its expiry field moved, ${randomBytes(3).to
 const NOTES = `card-notes-${randomBytes(3).toString('hex')}.txt`;
 const ASKED = 'does the card form match these notes?';
 const ANSWER = `It matches the notes, ${randomBytes(3).toString('hex')}.`;
-const CHANNEL_BOX = 'Post to the channel — start with @koala to ask Koala';
+const DESIGN = `Card form look ${randomBytes(3).toString('hex')}`;
+const LOOKS = 'how could the card form look?';
+const SHOWN = `Two ways it could look are on the card, ${randomBytes(3).toString('hex')}.`;
+const CHANNEL_BOX ='Post to the channel — start with @koala to ask Koala';
 const KOALA = new URL(devKoalaPage).origin;
 const ROOT = new URL(devRootPage).origin;
 
@@ -85,6 +88,7 @@ async function main(): Promise<void> {
   let theirs: Watched | undefined;
   let projectId: string | undefined;
   let secondId: string | undefined;
+  let designId: string | undefined;
   let link: string | undefined;
   let odooAt: string | undefined;
   const appAddresses = new Set<string>();
@@ -328,12 +332,12 @@ async function main(): Promise<void> {
       console.log('  an epic, two stories and their points by a collaborator, seen by the owner, and none of the points once they are off');
     });
 
-    steps.dependent('asks-koala','they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel', async () => {
+    const koalaScripted = async (rules: CheckScript['rules'], use: (scripted: ScriptedModelServer, unanswered: Ended) => Promise<void>): Promise<void> => {
       const db = await devKoalaDatabase();
       await db.init();
       const meshAddresses = (await db.machines.getLocalAgentDevices()).filter((device) => device.ownerId === owner.id && device.meshIp).map((device) => device.meshIp!);
       assert.equal(meshAddresses.length, 1, `the owner should have this computer as their one machine on the mesh, for the Koala to reach the scripted model on: ${JSON.stringify(meshAddresses)}`);
-      const scripted = await serveScript({ rules: [{ when: { asked: `${ASKED}[\\s\\S]*${NOTES}` }, reply: { say: ANSWER } }] }, { listen: '0.0.0.0', advertise: meshAddresses[0]! });
+      const scripted = await serveScript({ rules }, { listen: '0.0.0.0', advertise: meshAddresses[0]! });
       const defaultBefore = json<{ defaultModelId: string | null }>(await asOwner('/api/models/default')).defaultModelId;
       let scriptedId: string | undefined;
       try {
@@ -343,7 +347,19 @@ async function main(): Promise<void> {
         assert.ok(scriptedId, 'the scripted model is not among the owner\'s models');
         const chosen = await asOwner('/api/models/default', { method: 'PUT', body: { modelId: scriptedId } });
         assert.equal(chosen.status, 200, chosen.body);
-        const unanswered: Ended = async () => (scripted.misses().length ? `the scripted model had no answer for what Koala asked: ${scripted.misses().join(' / ')}` : undefined);
+        await use(scripted, async () => (scripted.misses().length ? `the scripted model had no answer for what Koala asked: ${scripted.misses().join(' / ')}` : undefined));
+        assert.deepEqual(scripted.misses(), [], 'the scripted model had no answer for some of what Koala asked');
+      } finally {
+        const restored = await asOwner('/api/models/default', { method: 'PUT', body: { modelId: defaultBefore } });
+        if (restored.status !== 200) console.log(`  the owner's default model could not be put back to ${defaultBefore}: ${restored.body}`);
+        if (scriptedId) await db.models.deleteModelEndpoint(scriptedId);
+        await scripted.close();
+        await db.close();
+      }
+    };
+
+    steps.dependent('asks-koala','they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel', async () => {
+      await koalaScripted([{ when: { asked: `${ASKED}[\\s\\S]*${NOTES}` }, reply: { say: ANSWER } }], async (scripted, unanswered) => {
         const mine = pages().theirs;
         const channel = mine.page.getByTestId('project-channel');
         await channel.getByLabel('Files to attach').setInputFiles({ name: NOTES, mimeType: 'text/plain', buffer: Buffer.from('The card form takes the number, the expiry and the code.') });
@@ -352,17 +368,52 @@ async function main(): Promise<void> {
         await pressed(mine, 'Send message, asking Koala', channel.getByRole('button', { name: 'Send message' }), either(settled(mine), unanswered));
         await seen(mine, 'the scripted answer in the channel', channel.getByText(ANSWER), either(settled(mine), unanswered));
         await seen(pages().owners, 'the scripted answer on the owner\'s page', pages().owners.page.getByTestId('project-channel').getByText(ANSWER), either(settled(pages().owners), unanswered));
-        assert.deepEqual(scripted.misses(), [], 'the scripted model had no answer for some of what Koala asked');
         nothingWentWrong(mine, 'asking Koala');
         nothingWentWrong(pages().owners, 'watching the collaborator\'s run');
         console.log(`  ${NOTES} went with the question, the scripted model answered ${scripted.answered().length} requests and played the memory keeper ${scripted.keeperTurns()} times, and both pages show the answer`);
-      } finally {
-        const restored = await asOwner('/api/models/default', { method: 'PUT', body: { modelId: defaultBefore } });
-        if (restored.status !== 200) console.log(`  the owner's default model could not be put back to ${defaultBefore}: ${restored.body}`);
-        if (scriptedId) await db.models.deleteModelEndpoint(scriptedId);
-        await scripted.close();
-        await db.close();
-      }
+      });
+    });
+
+    steps.dependent('approves-a-design', 'they ask Koala how the card form could look; it shows two options on a card, they open one in its locked frame and approve it, and the owner\'s open room says who did', async () => {
+      const id = got(projectId, 'the project');
+      const mine = pages().theirs;
+      const owners = pages().owners;
+      const page = (name: string, colour: string) => ({ name, html: `<!DOCTYPE html><html><head><style>h1{color:${colour}}</style></head><body><h1>${name}</h1><a href="/api/auth/me">Me</a><script>document.body.innerHTML = 'the script ran'</script></body></html>` });
+      const rules: CheckScript['rules'] = [
+        { when: { asked: LOOKS, notCalled: ['show_design'] }, reply: { call: [{ tool: 'show_design', arguments: { title: DESIGN, options: [{ name: 'Green', pages: [page('Pay by card', 'green'), page('Paid', 'green')] }, { name: 'Blue', pages: [page('Pay by card', 'blue')] }] } }] } },
+        { when: { asked: LOOKS, called: ['show_design'] }, reply: { say: SHOWN } },
+      ];
+      await koalaScripted(rules, async (_scripted, unanswered) => {
+        const channel = mine.page.getByTestId('project-channel');
+        await channel.getByPlaceholder(CHANNEL_BOX).fill(`@koala ${LOOKS}`);
+        await pressed(mine, 'Send message, asking how it could look', channel.getByRole('button', { name: 'Send message' }), either(settled(mine), unanswered));
+        await seen(mine, 'Koala saying the options are on the card', channel.getByText(SHOWN), either(settled(mine), unanswered));
+      });
+      const cardOn = (watching: Watched) => watching.page.getByTestId('project-channel').getByRole('region', { name: `Design ${DESIGN}` });
+      const card = await seen(mine, 'the design\'s card', cardOn(mine), settled(mine));
+      await seen(owners, 'the card in the owner\'s open room, with no reload', cardOn(owners), settled(owners));
+
+      await pressed(mine, 'Open, on Green', card.getByRole('button', { name: 'Open Green' }), settled(mine));
+      const viewer = mine.page.getByRole('dialog', { name: DESIGN });
+      const inFrame = viewer.frameLocator('iframe');
+      await seen(mine, 'the first page in its frame', inFrame.getByRole('heading', { name: 'Pay by card' }), settledBeneath(mine));
+      assert.equal(await inFrame.getByText('the script ran').count(), 0, 'the design\'s script ran');
+      assert.equal(await inFrame.locator('a[href]').count(), 0, 'the design holds an address');
+      await pressed(mine, 'Next page', viewer.getByRole('button', { name: 'Next page' }), settledBeneath(mine));
+      await seen(mine, 'the second page', inFrame.getByRole('heading', { name: 'Paid' }), settledBeneath(mine));
+      await pressed(mine, 'Phone', viewer.getByRole('button', { name: 'Phone' }), settledBeneath(mine));
+      await pressed(mine, 'Close', viewer.getByRole('button', { name: 'Close' }), settledBeneath(mine));
+
+      await card.getByRole('radio', { name: 'Green' }).check();
+      await pressed(mine, 'Approve this design', card.getByRole('button', { name: 'Approve this design' }), settled(mine));
+      await seen(mine, 'who approved it, on the card', card.getByTestId('design-approved').filter({ hasText: 'Green, approved by you' }), settled(mine));
+      await seen(owners, 'who approved it, on the owner\'s open card', cardOn(owners).getByTestId('design-approved').filter({ hasText: `Green, approved by ${EMAIL}` }), settled(owners));
+      await seen(owners, 'the room told who approved it', owners.page.getByTestId('project-channel').getByTestId('chat-notice').filter({ hasText: `${EMAIL} approved “${DESIGN}”, Green.` }), settled(owners));
+      const listed = await mine.page.request.get(`${KOALA}/api/projects/${id}/designs`);
+      designId = ((await listed.json()) as { designs: Array<{ id: string; title: string }> }).designs.find((design) => design.title === DESIGN)?.id;
+      nothingWentWrong(mine, 'approving a design');
+      nothingWentWrong(owners, 'watching a design being approved');
+      console.log('  two options on a card, one opened with its script gone and approved by a collaborator, and the owner\'s open room says so');
     });
 
     steps.dependent('refused-home', 'Home is refused them: they are told why, back on the projects they are on, and the Koala answers 403 for Home and for what is broken', async () => {
@@ -442,7 +493,7 @@ async function main(): Promise<void> {
       const listed = await page.request.get(`${KOALA}/api/projects`);
       assert.equal(listed.status(), 200, `the Koala answered a collaborator's projects ${listed.status()}`);
       const theirs = ((await listed.json()) as Array<{ id: string; can?: string[] }>).find((project) => project.id === id);
-      assert.deepEqual(theirs?.can, ['see', 'message', 'ask', 'work', 'see-builds'], `what the Koala says they may do on ${id}`);
+      assert.deepEqual(theirs?.can, ['see', 'message', 'ask', 'work', 'see-builds', 'approve-designs'], `what the Koala says they may do on ${id}`);
       for (const path of [`/api/projects/${id}/releases`, `/api/projects/${id}/runs`]) {
         const seenThere = await page.request.get(`${KOALA}${path}`);
         assert.equal(seenThere.status(), 200, `the Koala answered a collaborator's ${path} ${seenThere.status()}: ${await seenThere.text()}`);
@@ -495,7 +546,23 @@ async function main(): Promise<void> {
       console.log('  Builder (write, ask Koala, work the board, see builds, build) made and given; their open session may build, in the same session, and their board offers to work its ready story');
     });
 
-    steps.dependent('builds-by-role', 'given a role without builds, they see no release notice in the room and are told so in People; given Builder back, they see it', async () => {
+    steps.dependent('design-refused-by-role', 'as a Builder, whose role does not approve designs, they still open the design, are told their role only comments, and the Koala refuses their approval', async () => {
+      const id = got(projectId, 'the project');
+      const design = got(designId, 'the design they approved');
+      const watching = pages().theirs;
+      const { page } = watching;
+      const at = `${KOALA}/api/projects/${id}/designs/${design}`;
+      const opened = await page.request.get(`${at}/pages?option=o2&version=1`);
+      assert.equal(opened.status(), 200, `the Koala answered a Builder's opening of the design ${opened.status()}`);
+      const refused = await page.request.post(`${at}/approval`, { data: { option: 'o2', version: 1 } });
+      assert.equal(refused.status(), 403, `the Koala answered a Builder's approval ${refused.status()}: ${await refused.text()}`);
+      assert.deepEqual(await refused.json(), { error: 'Your role on this project does not let you approve its designs.' });
+      await page.goto(`${devKoalaPage}/#/projects/${id}/people`);
+      await seen(watching, 'People saying their role comments on designs', page.getByText('Your role on this project can comment on designs, not approve them.'), settled(watching));
+      console.log('  the pages open for a Builder, the approval is refused, and People says why');
+    });
+
+    steps.dependent('builds-by-role','given a role without builds, they see no release notice in the room and are told so in People; given Builder back, they see it', async () => {
       const id = got(projectId, 'the project');
       const owners = pages().owners;
       const watching = pages().theirs;

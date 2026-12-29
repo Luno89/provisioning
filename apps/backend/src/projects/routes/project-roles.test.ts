@@ -8,7 +8,7 @@ import { projectPeopleRouter } from './people.js';
 import { heldOnProject, NOBODY_HERE, type HeardOnProject } from '../testing/held-on-project.js';
 
 const OWNER: HarnessUser = { id: 'ann', email: 'ann@example.com' };
-const BUILDER: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'build', 'promote'] };
+const BUILDER: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'approve-designs', 'build', 'promote'] };
 type Member = { personId: string; email: string; joinedAt: string } & ProjectShare;
 type ShareSet = { projectId: string; personId: string; change: ProjectShare & { narrowed: boolean } };
 type Heard = HeardOnProject & { shares: ShareSet[] };
@@ -58,7 +58,7 @@ describe('a project\'s roles, as its owner keeps them', () => {
     await refused([COLLABORATOR_ROLE, { ...BUILDER, name: 'collaborator' }], 'Two roles are both named "collaborator"; each role needs its own name.');
     await refused([COLLABORATOR_ROLE, { ...BUILDER, name: ' ' }], 'Each role needs a name.');
     await refused([COLLABORATOR_ROLE, { ...BUILDER, id: 'Has Spaces' }], 'A role\'s id is lowercase letters, digits and dashes: "Has Spaces" is not.');
-    await refused([COLLABORATOR_ROLE, { ...BUILDER, actions: ['build', 'change'] }], 'Builder may not hold change: a role holds only message, ask, propose, work, see-builds, build, promote, see-secrets and see-env; seeing the project comes with every role, and only its owner changes it or invites people.');
+    await refused([COLLABORATOR_ROLE, { ...BUILDER, actions: ['build', 'change'] }], 'Builder may not hold change: a role holds only message, ask, propose, work, see-builds, approve-designs, build, promote, see-secrets and see-env; seeing the project comes with every role, and only its owner changes it or invites people.');
     await refused('everyone', 'Send the project\'s roles as a list.');
     expect((await routes.db.projects.getProjects()).find((project) => project.id === 'p1')).toMatchObject({ roles: [COLLABORATOR_ROLE] });
   });
@@ -118,7 +118,7 @@ describe('the role a person holds on a project', () => {
   it('refuses a role the project does not keep and what no role may hold, and says when the person is not on the project or root cannot be reached', async () => {
     const routes = await koala(OWNER, ON_SHOP, [COLLABORATOR_ROLE, BUILDER]);
     expect(plain(await routes.put('/api/projects/p1/people/bo', { as: 'shipper' }))).toEqual({ status: 400, body: { error: 'Shop has no role called shipper.' } });
-    expect(plain(await routes.put('/api/projects/p1/people/bo', { plus: ['change'] }))).toEqual({ status: 400, body: { error: 'A person\'s own additions and removals are from message, ask, propose, work, see-builds, build, promote, see-secrets and see-env.' } });
+    expect(plain(await routes.put('/api/projects/p1/people/bo', { plus: ['change'] }))).toEqual({ status: 400, body: { error: 'A person\'s own additions and removals are from message, ask, propose, work, see-builds, approve-designs, build, promote, see-secrets and see-env.' } });
     expect(plain(await routes.put('/api/projects/p1/people/cy', { as: 'builder' }))).toEqual({ status: 404, body: { error: 'That person is not on this project' } });
     expect(routes.heard.shares).toEqual([]);
     const down = await koala(OWNER, 'down', [COLLABORATOR_ROLE, BUILDER]);

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { Boxes, CheckSquare, GripVertical, Hand, Link2, ListPlus, RotateCcw, Rocket, Eye, ShieldOff } from 'lucide-react'
+import { Boxes, CheckSquare, GripVertical, Hand, Link2, ListPlus, Palette, RotateCcw, Rocket, Eye, ShieldOff } from 'lucide-react'
 import { STATE_DOT } from '../../lib/leaf-types'
 import { ago } from '../../lib/home-summary'
 import { pointsSaid } from '../../lib/item-change'
@@ -51,6 +51,9 @@ export function StoryCard({ story, points, selected, onOpen, grip }: { story: St
           {points && leaf.points !== undefined && <span className="rounded-full border border-[var(--bark-600)] px-1.5 text-slate-300">{pointsSaid(leaf.points)}</span>}
           {story.asks && (
             <span className="flex items-center gap-0.5 text-amber-300" title={`${story.asks.agent ?? 'Its run'} waits for you to allow ${story.asks.tool}`} data-testid="story-asks"><Hand size={10} aria-hidden="true" /> waits for you to allow {story.asks.tool}</span>
+          )}
+          {story.design && (
+            <span className={`flex items-center gap-0.5 ${story.design === 'approved' ? 'text-emerald-300' : 'text-amber-300'}`} data-testid="story-design"><Palette size={10} aria-hidden="true" /> {story.design === 'approved' ? 'design approved' : 'design waits for a yes'}</span>
           )}
           {story.tasks.total > 0 && (
             <span className="flex items-center gap-0.5" title="Tasks done"><CheckSquare size={10} aria-hidden="true" /> {story.tasks.done}/{story.tasks.total}</span>

@@ -7,6 +7,7 @@ import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as roomsApi from '../../api/project-channel'
 import * as talkApi from '../../api/talk'
+import * as designsApi from '../../api/designs'
 import * as chatPackApi from '../../../engine/api/chat-pack'
 import { useSoughtStore } from '../../../engine/stores/sought'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
@@ -15,7 +16,8 @@ vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>())
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
 vi.mock('../../api/project-channel', async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn(), startProjectChat: vi.fn() }))
 vi.mock('../../api/talk', async (orig) => ({ ...(await orig<typeof talkApi>()), getTalk: vi.fn(async () => ({ projects: [] })), getKept: vi.fn(async () => []), searchTalk: vi.fn() }))
-vi.mock('../../../engine/api/chat-pack', async (orig) => ({ ...(await orig<typeof chatPackApi>()), createChatConversation: vi.fn(), listChatConversations: vi.fn(async () => []) }))
+vi.mock('../../api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesigns: vi.fn(async () => []) }))
+vi.mock('../../../engine/api/chat-pack',async (orig) => ({ ...(await orig<typeof chatPackApi>()), createChatConversation: vi.fn(), listChatConversations: vi.fn(async () => []) }))
 vi.mock('../Workspace/ProjectChannel', () => ({ ProjectChannel: ({ projectId }: { projectId: string }) => <div data-testid="channel">{projectId}</div> }))
 vi.mock('../People/ProjectMembers', () => ({ ProjectMembers: ({ projectId }: { projectId: string }) => <div data-testid="members">{projectId}</div> }))
 vi.mock('../Board/ItemChat', () => ({ ItemChat: ({ kind, id }: { kind: string; id: string }) => <div data-testid="item-chat">{`${kind} ${id}`}</div> }))
@@ -88,6 +90,21 @@ describe('a project\'s talk', () => {
     fireEvent.click(head.getByRole('button', { name: 'Open on the board' }))
     expect(onBoard).toHaveBeenLastCalledWith({ branchId: 'b1', leafId: 'l1' })
     expect(screen.queryByTestId('channel')).toBeNull()
+  })
+
+  it('says at the head of a room whether its design waits or who approved it, in its story\'s room too', async () => {
+    const design = { id: 'd1', title: 'Portal', conversationId: 'c1', room: 'c1', roomTitle: 'Pricing ideas', story: { id: 'l1', title: 'Footer on invoices', status: 'running' }, createdAt: 't', updatedAt: 't', options: [] }
+    vi.mocked(designsApi.getDesigns).mockResolvedValue([{ ...design, stands: 'approved', approval: { optionId: 'o1', version: 1, by: 'bo@example.com', at: 't', canTakeBack: false } }])
+    const story = renderTalk({ room: 'story-l1' })
+    expect(await screen.findByTestId('room-design')).toHaveTextContent('Design approved by bo@example.com')
+    story.unmount()
+    vi.mocked(designsApi.getDesigns).mockResolvedValue([{ ...design, stands: 'waiting' }])
+    const chat = renderTalk({ room: 'c1' })
+    expect(await screen.findByTestId('room-design')).toHaveTextContent('Design waits for a yes')
+    chat.unmount()
+    renderTalk({ room: 'story-l2' })
+    await screen.findByTestId('item-chat')
+    expect(screen.queryByTestId('room-design')).toBeNull()
   })
 
   it('opens an epic\'s room and another chat, and says so when the room in the address is not there', async () => {

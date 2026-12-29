@@ -25,6 +25,16 @@ export interface AnnsKoala {
   room: (id: string, messages: ConversationMessage[], over?: Partial<Conversation>) => Promise<unknown>;
 }
 
+export const signedIn = (app: InProcessRoutes, user: HarnessUser): InProcessRoutes => {
+  app.setUser(user);
+  return app;
+};
+
+export const answered = async (sent: Promise<{ status: number; data: unknown }>): Promise<{ status: number; data: unknown }> => {
+  const { status, data } = await sent;
+  return { status, data };
+};
+
 export async function annsKoala(router: (db: Database, reached: Router) => Router): Promise<AnnsKoala> {
   const db = memoryDatabase();
   for (const id of ['p1', 'p2']) await db.projects.saveProject({ id, name: id === 'p1' ? 'Shop' : 'Garden', ownerId: 'ann', appType: 'gitapp', roles: [COLLABORATOR_ROLE, REVIEWER], createdAt: 't' });

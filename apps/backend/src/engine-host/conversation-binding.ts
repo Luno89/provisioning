@@ -2,7 +2,8 @@ import type { Database, Principal } from '../platform/index.js';
 import { treeOutline } from '../projects/lib/tree-outline.js';
 import { featureOutline, storyOutline } from '../projects/lib/item-outline.js';
 import { usesPoints } from '../projects/lib/points.js';
-import { projectNamed, projectOutline } from '../projects/lib/project-outline.js';
+import { designsOutline } from '../projects/lib/designs.js';
+import { projectNamed,projectOutline } from '../projects/lib/project-outline.js';
 import { chatFraming, seesBuilds, SOMEONE } from '../engine/lib/conversations.js';
 import { primaryProjectId, type Tree } from '../projects/lib/trees.js';
 
@@ -24,13 +25,15 @@ export function conversationBound(db: BindingSources) {
     const projects = (await db.projects.getProjects()).filter((project) => project.ownerId === ownerId && wanted.has(project.id));
     if (projects.length === 0) return { text: '', aboutBuilds: false };
     const runs = await db.releases.getPipelineRuns();
+    const [designs, leaves] = await Promise.all([db.projects.getDesigns(ownerId), db.projects.getLeaves()]);
+    const outlined = designsOutline(designs.filter((design) => wanted.has(design.projectId)), leaves);
     const statuses = await Promise.all(projects.map(async (project) => {
       if (asker && !seesBuilds(asker, { ownerId, projectId: project.id }, [project])) return { text: projectNamed(project), aboutBuilds: false };
       const releases = await db.releases.getOdooReleases(ownerId, project.id);
       const builds = runs.filter((run) => run.projectId === project.id);
       return { text: projectOutline(project, releases, builds), aboutBuilds: releases.length > 0 || builds.length > 0 };
     }));
-    return { text: statuses.map((status) => status.text).join('\n\n'), aboutBuilds: statuses.some((status) => status.aboutBuilds) };
+    return { text: [...statuses.map((status) => status.text), ...(outlined ? [outlined] : [])].join('\n\n'), aboutBuilds: statuses.some((status) => status.aboutBuilds) };
   };
 
   const subjectOf = async (ownerId: string, conversation: Awaited<ReturnType<BindingSources['engine']['getConversation']>>, asker: Principal | undefined): Promise<BoundConversation | undefined> => {

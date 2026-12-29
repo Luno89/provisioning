@@ -43,6 +43,15 @@ describe('what Home reads from the backend', () => {
     ])
   })
 
+  it('has a line for a design that waits, leading to its project once its room is gone', async () => {
+    await backend.db.projects.saveDesign({ id: 'd1', ownerId: 'owner-1', projectId: SHOP.id, conversationId: 'gone', title: 'Portal', options: [], createdAt: 't', updatedAt: 't' })
+    const { lines } = (await getHome()).needsYou
+    await backend.db.projects.setDesignApproval('owner-1', 'd1', { optionId: 'o1', version: 1, by: 'owner-1', at: 't' })
+    expect(lines.filter((line) => line.kind === 'design')).toEqual([
+      { id: 'design:d1', kind: 'design', design: { designId: 'd1', title: 'Portal', projectId: SHOP.id, project: 'Shop', roomTitle: 'a room since deleted', since: 't' }, opens: { kind: 'project', id: SHOP.id } },
+    ])
+  })
+
   it('names what could not be read beside what could, rather than failing or leaving it out', async () => {
     reads.attention = async () => { throw new Error('the clusters did not answer') }
     const home = await getHome()

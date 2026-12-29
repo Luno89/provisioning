@@ -43,6 +43,26 @@ describe('what a run is told of points', () => {
   });
 });
 
+describe('what a run is told of a project\'s designs', () => {
+  it('names each design of the project it is about with where it stands, in every kind of room, and none of another project', async () => {
+    const db = memoryDatabase();
+    for (const id of ['p1', 'p2']) {
+      await db.projects.saveProjectInfo({ id, name: id, ownerId: 'ann' } as never);
+      await db.projects.saveDesign({ id: `d-${id}`, ownerId: 'ann', projectId: id, conversationId: 'c', leafId: 'l1', title: `Look of ${id}`, options: [{ id: 'o1', name: 'Green', versions: [{ number: 1, by: { kind: 'agent', slug: 'koala' }, at: 't', pages: [] }] }], createdAt: 't', updatedAt: 't' });
+    }
+    await db.projects.setDesignApproval('ann', 'd-p1', { optionId: 'o1', version: 1, by: 'bo', at: 't' });
+    await db.projects.saveTree({ id: 't1', ownerId: 'ann', name: 'Shop plan', type: 'software', projectIds: ['p1'], createdAt: 't', updatedAt: 't' });
+    await db.projects.saveBranch({ id: 'b1', ownerId: 'ann', treeId: 't1', title: 'Portal', createdAt: 't', updatedAt: 't' });
+    await db.projects.saveLeaf({ id: 'l1', ownerId: 'ann', branchId: 'b1', title: 'Colours', status: 'pending', createdAt: 't', updatedAt: 't' });
+    for (const [id, about] of Object.entries({ project: { projectId: 'p1' }, tree: { treeId: 't1' }, story: { leafId: 'l1' } })) {
+      await db.engine.saveConversation({ id, ownerId: 'ann', ...about, title: id, messages: [], createdAt: 't', updatedAt: 't' } as never);
+      const told = (await conversationBinding(db)('ann', id))?.project;
+      expect(told, id).toContain('- “Look of p1” (design d-p1) for the story “Colours”: Green (version 1). Approved: Green, version 1.');
+      expect(told, id).not.toContain('Look of p2');
+    }
+  });
+});
+
 describe('what a run is told of a project\'s builds, by who is asking', () => {
   const reviewer: ProjectRole = { id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] };
   const on = (id: string, share: { as?: string } = {}): Principal => ({ kind: 'person', id, claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', ...share }] });

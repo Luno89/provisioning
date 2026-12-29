@@ -32,6 +32,7 @@ async function seed(db: Database, world: World): Promise<void> {
   await db.projects.saveProject({ id: project, ownerId: owner, name: project, giteaOwner: '', giteaRepo: '', appType: 'gitapp', createdAt: at } as never);
   await db.projects.saveTree({ id: tree, ownerId: owner, name: tree, createdAt: at, updatedAt: at } as never);
   await db.projects.savePlanProposal({ id: `proposal-${owner}`, ownerId: owner, conversationId: conversation, createdAt: at } as never);
+  await db.projects.saveDesign({ id: `design-${owner}`, ownerId: owner, projectId: project, conversationId: conversation, title: 'Portal', options: [], createdAt: at, updatedAt: at });
   await db.projects.saveTask({ id: `task-${owner}`, ownerId: owner, projectId: project, treeId: tree } as never);
   await db.projects.saveSecretRequest({ id: `secret-${owner}`, ownerId: owner, projectId: project, key: 'KEY', createdAt: at } as never);
   await db.projects.saveGiteaAccount({ ownerId: owner, username: owner, password: 'x' } as never);
@@ -61,6 +62,7 @@ const ONE_ACCOUNT: Record<string, number> = {
   autoModeSettings: 1,
   clusters: 1,
   conversations: 1,
+  designs: 1,
   fileShares: 1,
   giteaAccounts: 1,
   instances: 1,
@@ -155,6 +157,7 @@ export function databaseContract(make: () => Promise<Database>): void {
       expect(await db.projects.removeProjectRecords(one.project)).toEqual({
         pipelineRuns: 1,
         odooReleases: 1,
+        designs: 1,
         secretRequests: 1,
         pendingApprovals: 1,
         tasks: 1,

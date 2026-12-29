@@ -1,5 +1,5 @@
 import type { Principal } from '../../platform/index.js';
-import type { NamedMessage } from '../../projects/index.js';
+import type { NamedMessage, WaitingDesign } from '../../projects/index.js';
 import { movedFrom, needsYou, type ApprovalWaiting, type AttentionRead, type HomeView, type ReleaseWaiting, type SourceRead, type StoryToReview } from '../lib/needs-you.js';
 
 export interface HomeDeps {
@@ -7,6 +7,7 @@ export interface HomeDeps {
   approvals: { waiting(ownerId: string): Promise<readonly ApprovalWaiting[]> };
   reviews: { waiting(ownerId: string): Promise<readonly StoryToReview[]> };
   releases: { waiting(ownerId: string): Promise<readonly ReleaseWaiting[]> };
+  designs: { waiting(viewer: Principal): Promise<readonly WaitingDesign[]> };
   named: { waiting(viewer: Principal): Promise<readonly NamedMessage[]> };
   tell(ownerId: string, said: { count: number }): void;
   now(): Date;
@@ -26,14 +27,15 @@ export class HomeService {
   constructor(private readonly deps: HomeDeps) {}
 
   async view(viewer: Principal): Promise<HomeView> {
-    const [attention, approvals, reviews, releases, named] = await Promise.all([
+    const [attention, approvals, reviews, releases, designs, named] = await Promise.all([
       readOf(() => this.deps.attention.overview(viewer)),
       readOf(() => this.deps.approvals.waiting(viewer.id)),
       readOf(() => this.deps.reviews.waiting(viewer.id)),
       readOf(() => this.deps.releases.waiting(viewer.id)),
+      readOf(() => this.deps.designs.waiting(viewer)),
       readOf(() => this.deps.named.waiting(viewer)),
     ]);
-    const { lines, unread } = needsYou({ attention, approvals, reviews, releases, named });
+    const { lines, unread } = needsYou({ attention, approvals, reviews, releases, designs, named });
     const ids = lines.map((line) => line.id);
     const moved = movedFrom(this.told.get(viewer.id), ids);
     this.told.set(viewer.id, ids);

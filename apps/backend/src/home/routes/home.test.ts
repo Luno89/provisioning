@@ -5,6 +5,7 @@ import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { COLLABORATOR_REACHES } from '../../projects/lib/collaborator-reaches.js';
+import { DesignService } from '../../projects/services/DesignService.js';
 import { TalkService } from '../../projects/services/TalkService.js';
 import { userRoom } from '../../engine-host/temporal/stream-worker.js';
 import { HOME_CHANGED, type AttentionRead, type HomeView } from '../lib/needs-you.js';
@@ -29,7 +30,7 @@ async function koala(attention: () => Promise<AttentionRead> = async () => quiet
     router: () => {
       const api = Router();
       api.use(projectsOnly(COLLABORATOR_REACHES, OWNER.id));
-      wireHome({ tenant: { use: (path, router) => api.use(path.replace(/^\/api/, ''), router) }, db, io, attention: { overview: async (viewer) => { asked.push(viewer.id); return attention(); } }, talk: new TalkService({ db }) });
+      wireHome({ tenant: { use: (path, router) => api.use(path.replace(/^\/api/, ''), router) }, db, io, attention: { overview: async (viewer) => { asked.push(viewer.id); return attention(); } }, talk: new TalkService({ db }), designs: new DesignService({ db, book: { pagesOf: async () => [] }, notices: { postTo: async () => [] }, changed: () => undefined }) });
       return api;
     },
   });
@@ -69,6 +70,17 @@ describe('GET /api/home', () => {
     const lines = async () => (await routes.get<HomeView>('/api/home')).data.needsYou.lines;
     expect(await lines()).toMatchObject([{ id: 'named:channel-p1:m1', kind: 'named', message: { said: '@dana can you look?', project: 'Shop' }, opens: { kind: 'room', projectId: 'p1', room: 'general' } }]);
     await db.engine.markRoomRead({ personId: OWNER.id, conversationId: 'channel-p1', through: 1, at: 'now' });
+    expect(await lines()).toEqual([]);
+  });
+
+  it('has a line for a design until someone on its project approves it', async () => {
+    const { db, routes } = await koala();
+    await db.projects.saveProject({ id: 'p1', ownerId: OWNER.id, name: 'Shop', roles: [] } as never);
+    await db.engine.saveConversation({ id: 'channel-p1', ownerId: OWNER.id, title: 'Shop', kind: 'channel', projectId: 'p1', messages: [], createdAt: 't', updatedAt: 't' });
+    await db.projects.saveDesign({ id: 'd1', ownerId: OWNER.id, projectId: 'p1', conversationId: 'channel-p1', title: 'Portal', options: [], createdAt: 't', updatedAt: 't' });
+    const lines = async () => (await routes.get<HomeView>('/api/home')).data.needsYou.lines;
+    expect(await lines()).toEqual([{ id: 'design:d1', kind: 'design', design: { designId: 'd1', title: 'Portal', projectId: 'p1', project: 'Shop', room: 'general', roomTitle: '# general', since: 't' }, opens: { kind: 'room', projectId: 'p1', room: 'general' } }]);
+    await db.projects.setDesignApproval(OWNER.id, 'd1', { optionId: 'o1', version: 1, by: 'sam', at: 't' });
     expect(await lines()).toEqual([]);
   });
 

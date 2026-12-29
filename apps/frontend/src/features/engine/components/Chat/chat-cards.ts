@@ -32,8 +32,10 @@ export const approvalCardId = (approval: Pick<ToolApproval, 'runId' | 'callId'>)
 
 const LAST = '~'
 
-const raisedAt = (card: ChatCard): string => card.at ?? LAST
-const earlier = (a: ChatCard, b: ChatCard): number => (raisedAt(a) < raisedAt(b) ? -1 : raisedAt(a) > raisedAt(b) ? 1 : 0)
+interface Raised { at?: string | undefined }
+
+const raisedAt = (card: Raised): string => card.at ?? LAST
+const earlier = (a: Raised, b: Raised): number => (raisedAt(a) < raisedAt(b) ? -1 : raisedAt(a) > raisedAt(b) ? 1 : 0)
 
 const KIND_WORD: Record<ChatCard['kind'], string> = {
   plan: 'Plan',
@@ -110,8 +112,8 @@ export function chatCards(sources: CardSources): ChatCard[] {
   return [...waiting, ...settled]
 }
 
-export function cardMarkers(messages: readonly { at?: string | undefined }[], cards: readonly ChatCard[]): Map<number, ChatCard[]> {
-  const markers = new Map<number, ChatCard[]>()
+export function cardMarkers<T extends Raised>(messages: readonly Raised[], cards: readonly T[]): Map<number, T[]> {
+  const markers = new Map<number, T[]>()
   const raised = [...cards].sort(earlier)
   for (const card of raised) {
     const next = card.at ? messages.findIndex((message) => message.at !== undefined && message.at > card.at!) : -1

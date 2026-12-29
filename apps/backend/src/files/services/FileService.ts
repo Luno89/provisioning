@@ -208,6 +208,7 @@ export class FileService {
   }
 
   async removeProjectFiles(ownerId: string, projectId: string): Promise<number> {
-    return this.deps.files.at(ownerId, { kind: 'project', id: projectId }).removeAll();
+    const kept = await this.deps.files.at(ownerId, { kind: 'project', id: projectId }).removeAll();
+    return kept + await this.deps.files.at(ownerId, { kind: 'design', id: projectId }).removeAll();
   }
 }

@@ -65,6 +65,18 @@ describe('a project\'s People tab', () => {
     expect(screen.queryByTestId('builds-left-out')).toBeNull()
   })
 
+  it('tells someone whose role cannot approve designs that they can comment on them, and lists the ability for whoever can', async () => {
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', can: ['see', 'message'] }] as never)
+    const first = renderIt({ treeId: 't1' })
+    expect(await screen.findByText('Your role on this project can comment on designs, not approve them.')).toBeInTheDocument()
+    first.unmount()
+
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', can: ['see', 'message', 'approve-designs'] }] as never)
+    renderIt({ treeId: 't1' })
+    expect(within(await screen.findByTestId('own-abilities')).getByText('Approve designs')).toBeInTheDocument()
+    expect(screen.queryByText(/can comment on designs/)).toBeNull()
+  })
+
   it('reads who is on it again when root says it changed, and says so when it could not be read', async () => {
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', can: ['see'] }] as never)
     vi.mocked(peopleApi.listProjectMembers).mockRejectedValueOnce(new Error('Request failed with status code 502'))

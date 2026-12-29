@@ -92,6 +92,7 @@ describe('what a call is refused in a run a collaborator asked for', () => {
       store_file: PROJECT_ASKS.changeFiles, remove_stored_file: PROJECT_ASKS.changeFiles,
       read_tree: PROJECT_ASKS.readBoard, ready_leaves: PROJECT_ASKS.readBoard,
       run_tree: PROJECT_ASKS.workBoard, settle_leaf: PROJECT_ASKS.workBoard, propose_points: PROJECT_ASKS.workBoard,
+      show_design: 'ask',
     });
   });
 
