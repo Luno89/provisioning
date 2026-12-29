@@ -1731,4 +1731,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Koala is for a small group of technical friends who want to build something together. That is who the landing page speaks to first and who a paid plan is shaped for; paid work comes in as one friend bringing the others in on something they are paid to do, for opinions and help, not as an agency serving clients.',
   },
+  {
+    id: 'work-goes-through-procedures',
+    subject: 'Who decides which model does a step and where: the procedure',
+    terms: ['where work runs', 'procedure can switch', 'separate box'],
+    words: [
+      { at: '2026-12-29T13:59', text: 'I think the where work runs question is relivant to the procedure questions because thats basically defining how the models interact with everything, so what do we need to decide, if we can host a model and call it from a separate box? that seems like something we should be able to do yes' },
+      { at: '2026-12-29T14:13', text: 'whats an example of a "without a project", yeah we should keep track of it, defining procedures is its own thing that projects run right? I\'m not sure what your saying with your suggestion, for 4 it should all be going through the procedures and the procedure can switch' },
+    ],
+    reading: 'A model hosted on one of a person\'s machines can be called from another. Procedures are defined on their own and projects run them. All of Koala\'s work goes through a procedure, and the procedure can switch, step by step, which model does the step. Work run without a project is kept track of. Not decided: whether a procedure also switches the machine a step\'s commands run on, and whose machines and subscriptions a shared project may use.',
+  },
 ];
