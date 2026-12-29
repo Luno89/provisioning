@@ -1803,4 +1803,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A confined agent or command reads the person\'s home folder except a hidden list of where secrets are kept, and writes only its workspace, temp, its own sign-in folder and the build caches toolchains need; shell startup files and git hooks are never writable. The Docker socket and the cluster\'s admin file stay out of reach. The person can hide more folders per machine, and My Machines shows what is hidden and what is writable. This replaces "each sees its workspace and its own sign-in folder" in cluster-rights.',
   },
+  {
+    id: 'the-owner-is-told-of-a-break-in',
+    subject: 'Knowing that someone broke in, or tried to',
+    terms: ['break-in', 'new sign-in', 'security history', 'intruder', 'access log', 'audit'],
+    words: [
+      { at: '2026-12-29T17:54', text: 'can we do an audit on monitoring, error tracing and security in general? I would need to know if someone broke into anything' },
+      { at: '2026-12-29T18:06', answering: 'Four of these need no decision from you: email the person on a sign-in from an unknown browser, a password or two-factor change, or a new machine; email on every SSH login and sudo on root, and check every few minutes for new keys, users, ports and changed files; turn the egress proxy\'s log on and tell you of repeated refusals; a web access log on root, with tokens in addresses masked. Shall I start those four now?', text: 'Yeah we should start on those' },
+    ],
+    reading: 'The owner must be able to tell that someone broke in or tried to. First: a person is emailed on a sign-in from a browser not seen before, a password or two-factor change, and a new machine on their account; root emails its operator on every SSH sign-in and sudo and checks every few minutes for new keys, users, sudo rules, listening ports and changed release files; the egress proxy keeps its log and repeated refusals are told; root keeps a web access log with tokens in addresses masked. Still to decide: where records go off the server, a security history a person can read, releases verified by signature on every Koala and machine, what a deployed app may reach, and the outside alarm.',
+  },
 ];
