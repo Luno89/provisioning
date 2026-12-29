@@ -895,6 +895,10 @@
   {
    "at": "2026-12-29T02:27:16.044Z",
    "why": "failed: ✗ root: update.sh 8d3c14221475 refuses while a workflow runs on root's Temporal, then updates (root-update) failed: 40:7  warning  Error: Calling setState synchronously within an effect can trigger cascading renders; exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-29T01-42-26-635Z"
+  },
+  {
+   "at": "2026-12-29T04:26:07.061Z",
+   "why": "failed: ✗ from the network, root answers only on SSH, HTTPS and the two ports the lab opens itself (root-ports) failed: AssertionError [ERR_ASSERTION]: of the 39 ports root listens on or its cluster serves (22, 53, 80, 443, 2019, 2525, 3001, 4317, 4318, 5000, 5001, 5005, 5006, 6443, 6444, 7233, 8080, 8891, 9090, 9100, 9187, 9216, 9233, 9465, 9466, 10010, 10248, 10249, 10250, 10256, 10257, 10258, 10259, 27017, 30180, 30325, 50443, 58436, 59780), root answers the instance on 22, 53, 443, 3001, 10258; exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-29T03-43-22-146Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -1273,6 +1277,10 @@
   {
    "at": "2026-12-17T06:28:17.128Z",
    "why": "from the network, root answers only on SSH, HTTP, HTTPS and the two ports the lab opens itself: AssertionError [ERR_ASSERTION]: of the 38 ports root listens on or its cluster serves (22, 53, 443, 2019, 2525, 3001, 4317, 4318, 5000, 5001, 5005, 5006, 6443, 6444, 7233, 8080, 8891, 9090, 9100, 9187, 9216, 9233, 9465, 9466, 10010, 10248, 10249, 10250, 10256, 10257, 10258, 10259, 27017, 31520, 32033, 50443, 58436, 59780), root answers the instance on 22, 53, 443, 3001; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T05-50-07-097Z/run.log"
+  },
+  {
+   "at": "2026-12-29T04:26:07.071Z",
+   "why": "from the network, root answers only on SSH, HTTPS and the two ports the lab opens itself: AssertionError [ERR_ASSERTION]: of the 39 ports root listens on or its cluster serves (22, 53, 80, 443, 2019, 2525, 3001, 4317, 4318, 5000, 5001, 5005, 5006, 6443, 6444, 7233, 8080, 8891, 9090, 9100, 9187, 9216, 9233, 9465, 9466, 10010, 10248, 10249, 10250, 10256, 10257, 10258, 10259, 27017, 30180, 30325, 50443, 58436, 59780), root answers the instance on 22, 53, 443, 3001, 10258; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-29T03-43-22-146Z/run.log"
   }
  ],
  "tests/world-builder-live.ts": [
@@ -1399,6 +1407,10 @@
   {
    "at": "2026-12-17T06:28:17.132Z",
    "why": "the instance upgrades itself through the real check-in, from the release before to the candidate: AssertionError [ERR_ASSERTION]: root did not hear the upgrade, then its setup, then ready; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-17T05-50-07-097Z/run.log"
+  },
+  {
+   "at": "2026-12-29T04:26:07.075Z",
+   "why": "the instance upgrades itself through the real check-in, from the release before to the candidate: AssertionError [ERR_ASSERTION]: root did not hear the upgrade, then its setup, then ready; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-29T03-43-22-146Z/run.log"
   }
  ],
  "tests/restore-live.ts#two-roots": [
