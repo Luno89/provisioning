@@ -5,6 +5,7 @@ export interface ProjectListTree {
   name: string
   branchCount?: number
   projectIds?: string[]
+  createdAt?: string
 }
 
 export interface ProjectListProject {

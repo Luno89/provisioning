@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, within } from '@testing-library/react'
 import { NewProject } from './index'
+import { ProjectList } from '../ProjectList'
 import { listTreeTypes } from '../../api/grove'
 import { listProjectPeople } from '../../api/people'
 import { getProjectRooms } from '../../api/project-channel'
@@ -52,17 +53,24 @@ describe('the New project page, against the Koala it asks', () => {
     page.unmount()
   })
 
-  it('starts the same kind as a plan with no project when the person keeps it to themselves', async () => {
-    const { page, made } = await filledIn('Only mine')
+  it('begins the same kind at once with no project when the person keeps it to themselves, worked by the way every plan is', async () => {
+    const { page, made } = await filledIn('Not used')
     fireEvent.click(screen.getByRole('checkbox', { name: /Just for me/ }))
+    fireEvent.change(screen.getByLabelText('What you want'), { target: { value: 'Which queue suits one computer?' } })
     const projects = (await backend.db.projects.getProjects()).length
 
-    const placeId = await made('Start the plan')
+    const placeId = await made('Ask Koala')
 
-    const tree = (await backend.db.projects.getTrees()).find((entry) => entry.name === 'Only mine')!
-    expect(placeId).toBe(tree.id)
-    expect(tree.projectIds).toEqual([])
+    const tree = (await backend.db.projects.getTrees()).find((entry) => entry.id === placeId)!
+    expect(tree).toMatchObject({ name: 'Which queue suits one computer?', goal: 'Which queue suits one computer?', type: 'research-paper', projectIds: [] })
     expect(await backend.db.projects.getProjects()).toHaveLength(projects)
+    const plan = (await backend.db.projects.getPlanProposals(owner.id)).find((entry) => entry.plan?.treeId === placeId)!
+    expect(plan).toMatchObject({ status: 'adopting', plan: { branches: [{ leaves: [{ body: 'Which queue suits one computer?', tasks: [{ description: 'Which queue suits one computer?' }] }] }] } })
     page.unmount()
+
+    const kept = openPage(<ProjectList onOpen={() => undefined} />, { followsSocket: false })
+    await kept.on(() => screen.queryByText('Koala is beginning'), asItOpens)
+    expect(within(screen.getByRole('region', { name: 'Work without a project' })).getAllByRole('heading', { level: 4 }).map((row) => row.textContent)).toEqual(['Which queue suits one computer?'])
+    kept.page.unmount()
   })
 })

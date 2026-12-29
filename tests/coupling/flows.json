@@ -847,7 +847,7 @@
   },
   {
     "name": "new-project",
-    "title": "The owner makes a project of any kind on the New project page, or starts an answer-producing plan with no project",
+    "title": "The owner makes a project of any kind on the New project page",
     "entries": [
       "apps/frontend/src/features/projects/api/grove.ts#createTree",
       "apps/frontend/src/features/projects/api/projects.ts#createProject"
@@ -867,6 +867,39 @@
         "title": "Koala is asked the first message in the project's room for everyone",
         "entries": [
           "apps/frontend/src/features/engine/api/engine.ts#askKoalaIn"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "asked-without-a-project",
+    "title": "The owner asks Koala for work without a project; it begins at once and they follow it to its result",
+    "entries": [
+      "apps/frontend/src/features/projects/api/grove.ts#askAlone"
+    ],
+    "concepts": [
+      "store",
+      "work",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Its page shows Koala beginning, or why it could not",
+        "entries": [
+          "apps/frontend/src/features/projects/api/plans.ts#listTreePlans"
+        ]
+      },
+      {
+        "title": "Its page shows the story being worked",
+        "entries": [
+          "apps/frontend/src/features/projects/api/grove.ts#getTreeRun"
+        ]
+      },
+      {
+        "title": "The document it wrote is on the page, and it is kept in the list",
+        "entries": [
+          "apps/frontend/src/features/engine/api/documents.ts#readDocument",
+          "apps/frontend/src/features/projects/api/grove.ts#listLeaves"
         ]
       }
     ]

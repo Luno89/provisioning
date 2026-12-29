@@ -6,6 +6,7 @@ import { listTrees, groveKeys } from '../api/grove.js'
 import { listProjects, projectKeys } from '../api/projects.js'
 import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '../../machines'
 import { joinProjectRows, type ProjectListTree, type ProjectListProject, type ProjectRow } from '../shared.js'
+import { AloneList } from './Alone/AloneList'
 import { ProjectCard } from './ProjectCard.js'
 import { useTalk } from '../hooks/useTalk.js'
 import { useWorkSource } from '../lib/work-source.js'
@@ -39,7 +40,7 @@ export function ProjectList({ onOpen, onNew }: {
   const rows = useMemo(() => joinProjectRows(treesRead.data ?? [], projectsRead.data ?? []), [treesRead.data, projectsRead.data])
   const unread = unreadOf({ trees: treesRead, projects: projectsRead })
   const isLoading = treesRead.isLoading || projectsRead.isLoading
-  const alone = rows.filter((row) => !row.project)
+  const alone = rows.flatMap((row) => (row.tree && !row.project ? [row.tree] : []))
   const card = (row: ProjectRow) => (
     <ProjectCard key={row.id} row={row} localAgents={localAgents} talk={talk.of(row.project?.id)} onOpen={() => onOpen(row.tree ? placeIdOfTree(row.tree) : row.id)} />
   )
@@ -81,11 +82,7 @@ export function ProjectList({ onOpen, onNew }: {
             {rows.filter((row) => row.project).map(card)}
           </section>
           {alone.length > 0 && (
-            <section className="space-y-3" aria-label="Plans without a project">
-              <h3 className="text-sm font-semibold text-slate-200">Plans without a project</h3>
-              <p className="text-xs text-slate-400">Only you see these: a plan gets people and a room for everyone once it is made a project, from its Talk.</p>
-              {alone.map(card)}
-            </section>
+            <AloneList trees={alone} onOpen={onOpen} />
           )}
         </>
       )}

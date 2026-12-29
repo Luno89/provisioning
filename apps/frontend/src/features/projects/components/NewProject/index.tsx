@@ -7,7 +7,8 @@ import { PageHeader } from '../../../../shared/components/PageHeader'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 import { unreadOf } from '../../../../shared/lib/unread'
 import { askKoalaIn } from '../../../engine'
-import { createTree, groveKeys, listTreeTypes } from '../../api/grove'
+import { askAlone, createTree, groveKeys, listTreeTypes } from '../../api/grove'
+import { WITHOUT_A_PROJECT } from '../../lib/alone-work'
 import { inviteToProject } from '../../api/people'
 import { getProjectRooms } from '../../api/project-channel'
 import { createProject } from '../../api/projects'
@@ -84,16 +85,19 @@ export function NewProject({ clusters, onOpen, onBack }: {
         const project = await createProject(existingSourcePayload(asked.form, asked.name))
         return { place: project.id, parts: [{ ok: true, text: `${asked.name} was made.` }, ...await partsAfter(project.id, asked)] }
       }
+      if (justMe) {
+        const begun = await askAlone({ question: asked.message, type: kind, ...(version ? { version } : {}) })
+        return { place: begun.id, parts: [] }
+      }
       const tree = await createTree<{ id: string; projectIds?: string[] }>({
         name: asked.name,
         type: kind,
         goal: asked.message,
         ...(version ? { version } : {}),
-        ...(justMe ? {} : { asProject: true }),
+        asProject: true,
       })
       const projectId = tree.projectIds?.[0]
-      if (justMe) return { place: tree.id, parts: [{ ok: true, text: `${asked.name} was started.` }] }
-      if (!projectId) throw new Error(`${asked.name} was started as a plan, but Koala gave it no project, so nobody was invited and nothing was asked. It is listed under Plans without a project.`)
+      if (!projectId) throw new Error(`${asked.name} was started as a plan, but Koala gave it no project, so nobody was invited and nothing was asked. It is listed under ${WITHOUT_A_PROJECT}.`)
       return { place: projectId, parts: [{ ok: true, text: `${asked.name} was made.` }, ...await partsAfter(projectId, asked)] }
     },
     onSuccess: (result) => {
@@ -139,10 +143,12 @@ export function NewProject({ clusters, onOpen, onBack }: {
             make.mutate({ name: name.trim(), emails, message: message.trim(), form: new FormData(event.currentTarget) })
           }}
         >
-          <div>
-            <label className={label} htmlFor="new-project-name">Name</label>
-            <input id="new-project-name" aria-label="Project name" required autoFocus value={name} onChange={(event) => setName(event.target.value)} className={input} />
-          </div>
+          {!justMe && (
+            <div>
+              <label className={label} htmlFor="new-project-name">Name</label>
+              <input id="new-project-name" aria-label="Project name" required autoFocus value={name} onChange={(event) => setName(event.target.value)} className={input} />
+            </div>
+          )}
 
           <div>
             <p className={label}>What it is</p>
@@ -207,16 +213,16 @@ export function NewProject({ clusters, onOpen, onBack }: {
 
           {kind !== EXISTING && (
             <div>
-              <label className={label} htmlFor="new-project-message">{justMe ? 'What it is for' : 'The first message in # general'}</label>
-              <textarea id="new-project-message" aria-label="What you want" rows={3} value={message} onChange={(event) => setMessage(event.target.value)} className={`${input} resize-none`} />
-              <p className="mt-1 text-xs text-slate-500">{justMe ? 'It becomes the plan\'s goal.' : 'It becomes the plan\'s goal, and Koala is asked it in # general so it answers with a plan.'}</p>
+              <label className={label} htmlFor="new-project-message">{justMe ? 'What do you want to know, or have made?' : 'The first message in # general'}</label>
+              <textarea id="new-project-message" aria-label="What you want" rows={3} required={justMe} value={message} onChange={(event) => setMessage(event.target.value)} className={`${input} resize-none`} />
+              <p className="mt-1 text-xs text-slate-500">{justMe ? `Koala begins as soon as you ask, and the next page shows it working and then its result. It is kept under ${WITHOUT_A_PROJECT}.` : 'It becomes the plan\'s goal, and Koala is asked it in # general so it answers with a plan.'}</p>
             </div>
           )}
 
           {problem && <p role="alert" className="text-sm text-rose-300">{problem}</p>}
 
           <div className="flex justify-end">
-            <Button submit look="primary" disabled={!kind || make.isPending}>{make.isPending ? 'Making it…' : justMe ? 'Start the plan' : 'Make the project'}</Button>
+            <Button submit look="primary" disabled={!kind || make.isPending}>{justMe ? (make.isPending ? 'Beginning…' : 'Ask Koala') : make.isPending ? 'Making it…' : 'Make the project'}</Button>
           </div>
         </form>
       </Card>

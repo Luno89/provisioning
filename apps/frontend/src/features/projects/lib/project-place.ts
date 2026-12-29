@@ -14,7 +14,13 @@ const COLLABORATORS: readonly ProjectTab[] = ['talk', 'board', 'files', 'people'
 export const tabsFor = (owner: boolean): readonly { id: ProjectTab; label: string }[] =>
   owner ? PROJECT_TABS : PROJECT_TABS.filter((tab) => COLLABORATORS.includes(tab.id))
 
-export const GENERAL = 'general'
+export const ALONE_TABS: readonly { id: ProjectTab; label: string }[] = [
+  { id: 'talk', label: 'Work' },
+  { id: 'board', label: 'Board' },
+  { id: 'settings', label: 'Settings' },
+]
+
+export const GENERAL ='general'
 
 export const storyRoom = (leafId: string): string => `story-${leafId}`
 export const epicRoom = (branchId: string): string => `feature-${branchId}`

@@ -166,6 +166,20 @@ describe('a project\'s page', () => {
     }
   })
 
+  it('gives work without a project its own page, its board and its settings, and says what comes only with a project', async () => {
+    const work = renderAt({ id: 't-paper', tab: 'talk' })
+    expect(await screen.findByText('Talk for tree:t-paper in general')).toBeInTheDocument()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Work', 'Board', 'Settings'])
+    work.unmount()
+    for (const [tab, said] of [['files', 'Files'], ['releases', 'Releases'], ['people', 'People']] as const) {
+      const shown = renderAt({ id: 't-paper', tab })
+      expect(await screen.findByTestId('talk')).toBeInTheDocument()
+      expect(screen.queryByTestId(tab)).toBeNull()
+      expect(screen.getByRole('status')).toHaveTextContent(`${said} come with a project, and this has none; here is its work.`)
+      shown.unmount()
+    }
+  })
+
   it('asks again for a project the lists it holds lack, as one just made, and says there is none only once the server does not have it either', async () => {
     vi.mocked(projectsApi.listProjects).mockResolvedValueOnce([] as never)
     const made = renderAt({ id: 'p-shop', tab: 'talk' })

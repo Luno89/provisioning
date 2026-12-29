@@ -17,8 +17,8 @@ import ReadFailed from '../../../../shared/components/ReadFailed'
 import { keptForStory, withInstanceEvents } from '../../../engine'
 import type { EngineEvent } from '../../../engine'
 
-export function StoryFeed({ treeId, leaf }: { treeId: string; leaf: Pick<Leaf, 'id' | 'status' | 'runId' | 'claim' | 'updatedAt'> }) {
-  const [open, setOpen] = useState(false)
+export function StoryFeed({ treeId, leaf, startsOpen = false }: { treeId: string; leaf: Pick<Leaf, 'id' | 'status' | 'runId' | 'claim' | 'updatedAt'>; startsOpen?: boolean }) {
+  const [open, setOpen] = useState(startsOpen)
   const source = useWorkSource()
   const run = useQuery({ queryKey: keyedBy(source, groveKeys.run(treeId)), queryFn: () => source.getTreeRun(treeId), refetchInterval: source.pushed ? 10_000 : 3_000 })
   const turnId = run.data && 'turnId' in run.data ? run.data.turnId : undefined

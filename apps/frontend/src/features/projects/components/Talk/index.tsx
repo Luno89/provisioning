@@ -7,7 +7,6 @@ import ReadFailed from '../../../../shared/components/ReadFailed'
 import { firstUnread, nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import { errorMessage } from '../../../../api/client'
 import { getProjectRooms, projectRoomKeys, startProjectChat } from '../../api/project-channel'
-import { makeTreeProject } from '../../api/grove'
 import { canOn } from '../../../platform'
 import { useProjectWork } from '../../hooks/useProjectWork'
 import { useTalk } from '../../hooks/useTalk'
@@ -22,6 +21,7 @@ import { STATE_DOT, STATE_LABEL, CANCELLED_DOT, stateFor, type Leaf } from '../.
 import { GENERAL, epicRoom, roomOf, storyRoom } from '../../lib/project-place'
 import { useWorkSource } from '../../lib/work-source'
 import type { Branch } from '../../types/grove'
+import { AloneWork } from '../Alone/AloneWork'
 import { byRank } from '../Board/board'
 import { ItemChat } from '../Board/ItemChat'
 import Reading from '../Reading'
@@ -81,13 +81,6 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
       onRoom(made.id)
     },
   })
-  const becomes = useMutation({
-    mutationFn: (id: string) => makeTreeProject(id),
-    onSuccess: () => {
-      void client.invalidateQueries({ queryKey: ['trees'] })
-      void client.invalidateQueries({ queryKey: ['projects'] })
-    },
-  })
 
   const [searching, setSearching] = useState(false)
   const onSearch = project ? () => setSearching(true) : undefined
@@ -123,6 +116,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
             <button type="button" aria-current={current === GENERAL ? 'page' : undefined} onClick={() => onRoom(GENERAL)} className={roomButton(current === GENERAL)}># general{countOf(GENERAL)}</button>
           </>
         )}
+        {!project && <button type="button" aria-current={current === GENERAL ? 'page' : undefined} onClick={() => onRoom(GENERAL)} className={roomButton(current === GENERAL)}>The work</button>}
         {epics.map(({ epic: branch, stories }) => (
           <div key={branch.id} className="contents" data-testid="epic-rooms">
             <button type="button" aria-current={current === epicRoom(branch.id) ? 'page' : undefined} onClick={() => onRoom(epicRoom(branch.id))} className={`${roomButton(current === epicRoom(branch.id))} mt-2 text-[11px] font-semibold uppercase tracking-wider !text-slate-400 max-lg:mt-0`}>
@@ -162,18 +156,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
             <div className="min-h-0 flex-1"><ProjectChannel projectId={project.id} onOpenStory={openStory} /></div>
           </>
         )}
-        {at.kind === 'general' && !project && (
-          <div className="space-y-3 p-4 text-[13px] text-slate-400" data-testid="no-general">
-            <p>This plan is yours alone: it has no project and no room for everyone. {starts ? 'Start a chat with Koala about it under Other chats.' : ''}</p>
-            {starts && tree && (
-              <>
-                <p>Make it a project to bring people in: it gets a room for everyone and its own People, and keeps its plan and chats.</p>
-                <Button onClick={() => becomes.mutate(tree.id)} disabled={becomes.isPending}>Make this a project</Button>
-                {becomes.isError && <p role="alert" className="text-rose-300">{errorMessage(becomes.error)}</p>}
-              </>
-            )}
-          </div>
-        )}
+        {at.kind === 'general' && !project && tree && <AloneWork tree={tree} leaves={epics.flatMap((entry) => entry.stories)} onBoard={onBoard} />}
         {at.kind === 'story' && story && (
           <>
             <RoomHead title={story.title} about={storysEpic ? storysEpic.epic.title : ''} state={storyState ? STATE_LABEL[storyState] : 'Cancelled'} design={design} onBoard={() => onBoard({ branchId: story.branchId, leafId: story.id })} onSearch={onSearch} />

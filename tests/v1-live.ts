@@ -308,6 +308,37 @@ async function main(): Promise<void> {
       nothingWentWrong(seen, 'chatting');
     });
 
+    steps.independent(`${position}-server-asked-alone`, `Projects: a question asked without a project is worked at once by the ${position} model server's model, its document is on its page, and it is kept in the list`, async () => {
+      const { seen, page } = serving();
+      const question = `Which HTTP status says a resource moved for good? (${NAME})`;
+      let treeId: string | undefined;
+      try {
+        await page.goto(`${devKoalaPage}/#/projects/new`);
+        await page.getByRole('radio', { name: /^Research paper/ }).click();
+        await page.getByLabel(/Just for me/).check();
+        await page.getByLabel('What you want').fill(question);
+        const [asked] = await Promise.all([
+          page.waitForResponse((response) => new URL(response.url()).pathname === '/api/trees/asked' && response.request().method() === 'POST'),
+          page.getByRole('button', { name: 'Ask Koala' }).click(),
+        ]);
+        assert.equal(asked.status(), 201, `asking answered ${asked.status()}: ${await asked.text()}`);
+        treeId = ((await asked.json()) as { id: string }).id;
+        await page.waitForURL((url) => url.hash.includes(treeId!));
+        await expect(page.getByTestId('alone-question')).toHaveText(question);
+        const ended = page.getByTestId('alone-state').filter({ hasText: /^(Done|It failed|You stopped it|Not being worked:|Koala could not begin|Waiting for you)/ });
+        await ended.waitFor({ timeout: 0 });
+        const { turnId } = (await api.get(`/api/trees/${treeId}/run`)).data as { turnId?: string };
+        if (turnId) runIds.add(turnId);
+        assert.equal(await ended.innerText(), 'Done', 'the question was not worked to its result');
+        await expect(page.getByRole('region', { name: 'The result' }).locator('.kmd')).not.toBeEmpty({ timeout: 60_000 });
+        await page.goto(`${devKoalaPage}/#/projects`);
+        await expect(page.getByRole('region', { name: 'Work without a project' }).getByRole('button', { name: question })).toContainText('Done');
+        nothingWentWrong(seen, 'asking without a project');
+      } finally {
+        if (treeId) assert.ok((await api.delete(`/api/trees/${treeId}`)).status < 300, `the work asked for, ${treeId}, could not be deleted`);
+      }
+    });
+
     steps.dependent(`${position}-server-destroyed`, `Apps: the owner destroys the ${position} model server's app, and it is gone`, async () => {
       const { seen, page, appRow: row } = serving();
       console.log(`  destroying ${NAME}`);

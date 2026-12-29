@@ -10,7 +10,7 @@ import { groveKeys } from '../api/grove'
 import { projectKeys } from '../api/projects'
 import { useProjectPresence } from '../hooks/useProjectPresence'
 import { useProjectWork } from '../hooks/useProjectWork'
-import { PROJECT_TABS, placeIdOfTree, scopeOfPlace, tabsFor, type ProjectAt } from '../lib/project-place'
+import { ALONE_TABS, PROJECT_TABS, placeIdOfTree, scopeOfPlace, tabsFor, type ProjectAt } from '../lib/project-place'
 import { keyedBy, useWorkSource } from '../lib/work-source'
 import { ProjectFaces } from './People/ProjectFaces'
 import { ProjectDeletions } from './ProjectDeletions'
@@ -86,7 +86,8 @@ export function ProjectPage({ at, onGo, onBack }: {
     )
   }
 
-  const tabs = tabsFor(uses)
+  const alone = Boolean(tree) && !project && !tree?.projectIds?.length
+  const tabs = alone ? ALONE_TABS : tabsFor(uses)
   const allowed = tabs.some((tab) => tab.id === at.tab)
   const tab = allowed ? at.tab : 'talk'
   const refused = allowed ? undefined : PROJECT_TABS.find((known) => known.id === at.tab)?.label
@@ -110,7 +111,7 @@ export function ProjectPage({ at, onGo, onBack }: {
       <ProjectDeletions />
       {refused && (
         <div role="status" className="mb-3 shrink-0 rounded-md border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-[12px] text-amber-200">
-          {refused} are only for this project&apos;s owner; here is its talk.
+          {alone ? `${refused} come with a project, and this has none; here is its work.` : `${refused} are only for this project's owner; here is its talk.`}
         </div>
       )}
       {project && <RestoredNotice projectId={project.id} />}

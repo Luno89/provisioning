@@ -120,7 +120,9 @@ export const setTreeModel = (id: string, agent: string, modelId: string | null):
 export const listTrees = (): Promise<Tree[]> => api.get<Tree[]>('/trees').then((r) => r.data)
 export const createTree = <T,>(body: unknown): Promise<T> =>
   api.post<T>('/trees', body).then((r) => r.data)
-export const makeTreeProject = (id: string): Promise<Tree> => api.post<Tree>(apiPath`/trees/${id}/project`, {}).then((r) => r.data)
+export const askAlone = (asked: { question: string; type: string; version?: string }): Promise<{ id: string }> =>
+  api.post<{ id: string }>('/trees/asked', asked).then((r) => r.data)
+export const makeTreeProject =(id: string): Promise<Tree> => api.post<Tree>(apiPath`/trees/${id}/project`, {}).then((r) => r.data)
 export const deleteTree = (id: string) => api.delete<unknown>(apiPath`/trees/${id}`).then((r) => r.data)
 export const listBranches = (): Promise<Branch[]> =>
   api.get<Branch[]>('/branches').then((r) => r.data)

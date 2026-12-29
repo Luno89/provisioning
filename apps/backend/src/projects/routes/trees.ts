@@ -2,10 +2,8 @@ import { Router, type Request, type Response } from 'express';
 import { asyncRoute, type Database, fieldsOf, ownedBy, principalFrom, PROJECT_ASKS } from '../../platform/index.js';
 import { groveSeenBy } from '../lib/grove-view.js';
 import { reachIn } from './grove-reach.js';
-import { v4 as uuidv4 } from 'uuid';
-import { resolveTreeType, versionForNewTree } from '../lib/tree-types.js';
 import { normaliseTreeInput } from '../lib/trees.js';
-import type { Tree } from '../lib/trees.js';
+import { readyTree } from '../services/tree-making.js';
 import type { TreeWorkspaces } from '../../engine-host/sandboxes/tree-workspaces.js';
 import type { GroveDeletionService } from '../services/GroveDeletionService.js';
 import type { GroveRunService } from '../services/GroveRunService.js';
@@ -66,29 +64,9 @@ export function treesRouter(deps: TreesRouterDeps): Router {
     const { asProject } = fieldsOf(req.body);
     if (asProject !== undefined && typeof asProject !== 'boolean') return res.status(400).json({ error: 'asProject is true, false or left out' });
 
-    const typeSpec = await resolveTreeType(db.projects, userId, input.type);
-    if (!typeSpec) {
-      const available = await db.projects.getTreeTypes(userId);
-      return res.status(400).json({
-        error: `There is no project type "${input.type}".`,
-        available: available.map((t) => ({ id: t.id, label: t.label })),
-      });
-    }
-
-    const version = versionForNewTree(typeSpec, input.version);
-    if (!version.ok) return res.status(400).json({ error: version.error });
-
-    const now = new Date().toISOString();
-    const { version: _asked, ...rest } = input;
-    const tree: Tree = {
-      id: uuidv4(),
-      ownerId: userId,
-      ...rest,
-      ...(version.version ? { version: version.version } : {}),
-      projectIds: [],
-      createdAt: now,
-      updatedAt: now,
-    };
+    const ready = await readyTree(db.projects, userId, input);
+    if (!ready.ok) return res.status(400).json({ error: ready.error, ...(ready.available ? { available: ready.available } : {}) });
+    const { tree } = ready;
     await db.projects.saveTree(tree);
     try {
       const homed = asProject ? await deps.home.home(tree, { project: true }) : await deps.home.home(tree);

@@ -25,6 +25,8 @@ import { notifyConversationMessage, notifyConversationNotice, notifyGroveChanged
 import { projectRoomsRouter } from '../../../../backend/src/projects/routes/project-rooms'
 import { itemChatsRouter } from '../../../../backend/src/projects/routes/item-chats'
 import { treesRouter } from '../../../../backend/src/projects/routes/trees'
+import { askedWorkRouter } from '../../../../backend/src/projects/routes/asked-work'
+import { AskedWorkService } from '../../../../backend/src/projects/services/AskedWorkService'
 import { plansRouter } from '../../../../backend/src/projects/routes/plans'
 import { branchesRouter } from '../../../../backend/src/projects/routes/branches'
 import { boardRouter } from '../../../../backend/src/projects/routes/board'
@@ -325,6 +327,12 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     adopter: bridge,
     stories: async (ownerId) => (await db.projects.getLeaves()).filter((leaf) => leaf.ownerId === ownerId).map((leaf) => ({ id: leaf.id, title: leaf.title, status: leaf.status })),
   })
+  const asked = new AskedWorkService({
+    store: db.projects,
+    plans,
+    agentRuns: async (ownerId, agent) => (await registry.runnable(ownerId, agent)) !== undefined,
+  })
+  api.use('/trees', askedWorkRouter({ asked, changed: notifyGroveChanged(site.io) }))
   api.use('/plans', plansRouter({ plans, grove: db.projects }))
   api.use('/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder }))
   api.use('/', boardRouter({ db: db.projects, items: new GroveItemService({ store: db.projects }), projectReach, changed: notifyGroveChanged(site.io) }))

@@ -14,6 +14,7 @@ export interface WorkTree {
   name: string
   goal?: string
   projectIds?: string[]
+  createdAt?: string
 }
 
 function useAskedAgain(listKey: QueryKey, missing: string | undefined): boolean {

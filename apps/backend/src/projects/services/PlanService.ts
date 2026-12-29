@@ -13,7 +13,7 @@ export interface PlanAdopter {
 
 export type PlanDecision =
   | { ok: true; proposal: PlanProposal }
-  | { ok: false; status: 404 | 409 | 503; error: string };
+  | { ok: false; status: 404 | 409 | 503; error: string; why?: string };
 
 const DECIDABLE: PlanProposal['status'][] = ['proposed', 'failed'];
 
@@ -69,11 +69,11 @@ export class PlanService {
       started = await this.deps.adopter.adoptPlan(ownerId, id);
     } catch (err) {
       await this.deps.store.savePlanProposal(proposal);
-      return { ok: false, status: 503, error: `The plan could not be built: ${(err as Error).message}. It is still waiting for approval.` };
+      return { ok: false, status: 503, error: `The plan could not be built: ${(err as Error).message}. It is still waiting for approval.`, why: (err as Error).message };
     }
     if (!started) {
       await this.deps.store.savePlanProposal(proposal);
-      return { ok: false, status: 503, error: 'Temporal is not reachable, so the plan could not be built. It is still waiting for approval.' };
+      return { ok: false, status: 503, error: 'Temporal is not reachable, so the plan could not be built. It is still waiting for approval.', why: 'Temporal is not reachable' };
     }
     this.deps.onSettled?.(ownerId, proposal.conversationId);
     return { ok: true, proposal: adopting };

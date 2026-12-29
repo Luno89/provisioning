@@ -12,13 +12,16 @@ import * as chatPackApi from '../../../engine/api/chat-pack'
 import { useSoughtStore } from '../../../engine/stores/sought'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
 
-vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), makeTreeProject: vi.fn() }))
+vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), makeTreeProject: vi.fn(), getTreeRun: vi.fn(async () => ({ state: 'none' as const })) }))
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
 vi.mock('../../api/project-channel', async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn(), startProjectChat: vi.fn() }))
 vi.mock('../../api/talk', async (orig) => ({ ...(await orig<typeof talkApi>()), getTalk: vi.fn(async () => ({ projects: [] })), getKept: vi.fn(async () => []), searchTalk: vi.fn() }))
 vi.mock('../../api/designs', async (orig) => ({ ...(await orig<typeof designsApi>()), getDesigns: vi.fn(async () => []) }))
 vi.mock('../../../engine/api/chat-pack',async (orig) => ({ ...(await orig<typeof chatPackApi>()), createChatConversation: vi.fn(), listChatConversations: vi.fn(async () => []) }))
 vi.mock('../Workspace/ProjectChannel', () => ({ ProjectChannel: ({ projectId }: { projectId: string }) => <div data-testid="channel">{projectId}</div> }))
+vi.mock('../Strip/ProjectStrip', () => ({ default: () => null }))
+vi.mock('../Workspace/useTreeCards', () => ({ useTreeCards: () => ({ plans: [], count: 0, unreads: [] }) }))
+vi.mock('../LeafDetail', () => ({ default: () => null }))
 vi.mock('../People/ProjectMembers', () => ({ ProjectMembers: ({ projectId }: { projectId: string }) => <div data-testid="members">{projectId}</div> }))
 vi.mock('../Board/ItemChat', () => ({ ItemChat: ({ kind, id }: { kind: string; id: string }) => <div data-testid="item-chat">{`${kind} ${id}`}</div> }))
 vi.mock('../../../engine/components/ChatSurface', () => ({ default: ({ conversationId, binding }: { conversationId: string; binding?: { treeId?: string; projectId?: string } }) => <div data-testid="chat">{`${conversationId} tree=${binding?.treeId} project=${binding?.projectId}`}</div> }))
@@ -151,12 +154,14 @@ describe('a project\'s talk', () => {
     expect(rooms().queryByRole('button', { name: '+ New chat' })).toBeNull()
   })
 
-  it('says a plan that makes no app has no room for everyone, and still lists its stories and the owner\'s chats about it', async () => {
+  it('opens work without a project on the work itself instead of a room for everyone, and still lists its stories and the owner\'s chats about it', async () => {
     vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([{ id: 'c7', title: 'On the method', treeId: 't2', messages: [] }, { id: 'c8', title: 'Elsewhere', treeId: 't1', messages: [] }] as never)
     renderTalk({ treeId: 't2' })
-    expect(await screen.findByTestId('no-general')).toHaveTextContent('it has no project and no room for everyone')
+    expect(await screen.findByTestId('alone-question')).toHaveTextContent('Paper')
+    expect(await screen.findByTestId('alone-state')).toHaveTextContent('Not being worked')
     await rooms().findByRole('button', { name: 'On the method' })
-    expect(rooms().getAllByRole('button').map((button) => button.textContent)).toEqual(['Method', 'Sampling', 'On the method', '+ New chat'])
+    expect(rooms().getAllByRole('button').map((button) => button.textContent)).toEqual(['The work', 'Method', 'Sampling', 'On the method', '+ New chat'])
+    expect(rooms().getByRole('button', { name: 'The work' })).toHaveAttribute('aria-current', 'page')
     expect(roomsApi.getProjectRooms).not.toHaveBeenCalledWith('t2')
     expect(screen.queryByTestId('members')).toBeNull()
   })
@@ -174,7 +179,7 @@ describe('a project\'s talk', () => {
     vi.mocked(groveApi.makeTreeProject).mockRejectedValue(new Error('Paper could not be made a project: You already have 50 projects (limit 50).'))
     renderTalk({ treeId: 't2' })
     fireEvent.click(await screen.findByRole('button', { name: 'Make this a project' }))
-    expect(await within(screen.getByTestId('no-general')).findByRole('alert')).toHaveTextContent('Paper could not be made a project: You already have 50 projects (limit 50).')
+    expect(await within(screen.getByTestId('alone-work')).findByRole('alert')).toHaveTextContent('Paper could not be made a project: You already have 50 projects (limit 50).')
   })
 
   it('counts beside each room what its person has not read, saying when one names them', async () => {
@@ -280,7 +285,7 @@ describe('a project\'s talk', () => {
         one.unmount()
       }
       renderTalk({ treeId: 't2' })
-      await screen.findByTestId('no-general')
+      await screen.findByTestId('alone-work')
       expect(screen.queryByRole('button', { name: 'Search this project’s talk' })).toBeNull()
       expect(screen.queryByRole('heading', { name: 'Kept from the talk' })).toBeNull()
     })

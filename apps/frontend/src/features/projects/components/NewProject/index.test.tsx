@@ -12,6 +12,7 @@ vi.mock('../../api/grove', async (importOriginal) => ({
   ...(await importOriginal<typeof groveApi>()),
   listTreeTypes: vi.fn(),
   createTree: vi.fn(),
+  askAlone: vi.fn(),
   getTreeTypeDescription: vi.fn().mockResolvedValue('Freeform project (type-1): no assumptions'),
 }))
 vi.mock('../../api/people', async (importOriginal) => ({ ...(await importOriginal<typeof peopleApi>()), inviteToProject: vi.fn() }))
@@ -89,18 +90,34 @@ describe('the New project page', () => {
     expect(engineApi.askKoalaIn).not.toHaveBeenCalled()
   })
 
-  it('starts an answer-producing plan just for the person, with no project, nobody to invite and no room for everyone', async () => {
-    vi.mocked(groveApi.createTree).mockResolvedValue({ id: 't3', projectIds: [] })
+  it('begins an answer-producing kind just for the person from their question alone, with no name to give, nobody to invite and no room for everyone, and opens it', async () => {
+    vi.mocked(groveApi.askAlone).mockResolvedValue({ id: 't3' })
     renderPage()
-    await named('Paper', 'Research paper')
+    fireEvent.click(await screen.findByRole('radio', { name: /^Research paper/ }))
     fireEvent.click(screen.getByLabelText(/Just for me/))
+    expect(screen.queryByLabelText('Project name')).toBeNull()
     expect(screen.queryByLabelText('People to invite')).toBeNull()
-    fireEvent.change(screen.getByLabelText('What you want'), { target: { value: 'Which cache' } })
-    fireEvent.click(screen.getByRole('button', { name: 'Start the plan' }))
+    expect(screen.getByText('Koala begins as soon as you ask, and the next page shows it working and then its result. It is kept under Work without a project.')).toBeInTheDocument()
+    expect(screen.getByLabelText('What you want')).toBeRequired()
+    fireEvent.change(screen.getByLabelText('What you want'), { target: { value: ' Which cache ' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Koala' }))
     await waitFor(() => expect(onOpen).toHaveBeenCalledWith('t3'))
-    expect(groveApi.createTree).toHaveBeenCalledWith({ name: 'Paper', type: 'type-2', goal: 'Which cache' })
+    expect(groveApi.askAlone).toHaveBeenCalledWith({ question: 'Which cache', type: 'type-2' })
+    expect(groveApi.createTree).not.toHaveBeenCalled()
     expect(roomsApi.getProjectRooms).not.toHaveBeenCalled()
     expect(engineApi.askKoalaIn).not.toHaveBeenCalled()
+  })
+
+  it('says why Koala could not begin, and keeps the question to ask again', async () => {
+    vi.mocked(groveApi.askAlone).mockRejectedValue(new Error('Koala could not begin: Temporal is not reachable. Nothing was kept, so you can ask again.'))
+    renderPage()
+    fireEvent.click(await screen.findByRole('radio', { name: /^Research paper/ }))
+    fireEvent.click(screen.getByLabelText(/Just for me/))
+    fireEvent.change(screen.getByLabelText('What you want'), { target: { value: 'Which cache' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Ask Koala' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not begin: Temporal is not reachable. Nothing was kept, so you can ask again.')
+    expect(screen.getByLabelText('What you want')).toHaveValue('Which cache')
+    expect(onOpen).not.toHaveBeenCalled()
   })
 
   it('names each part that failed once the project is made, keeps the project and offers to open it', async () => {
@@ -135,7 +152,7 @@ describe('the New project page', () => {
     await named('Survey', 'Research paper')
     fireEvent.change(screen.getByLabelText('People to invite'), { target: { value: 'bo@example.com' } })
     fireEvent.click(screen.getByRole('button', { name: 'Make the project' }))
-    expect(await screen.findByRole('alert')).toHaveTextContent('Survey was started as a plan, but Koala gave it no project, so nobody was invited and nothing was asked. It is listed under Plans without a project.')
+    expect(await screen.findByRole('alert')).toHaveTextContent('Survey was started as a plan, but Koala gave it no project, so nobody was invited and nothing was asked. It is listed under Work without a project.')
     expect(onOpen).not.toHaveBeenCalled()
     expect(peopleApi.inviteToProject).not.toHaveBeenCalled()
   })

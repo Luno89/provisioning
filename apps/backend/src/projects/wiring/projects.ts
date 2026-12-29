@@ -38,6 +38,8 @@ import { projectsRouter } from '../routes/projects.js';
 import { projectRoomsRouter } from '../routes/project-rooms.js';
 import { itemChatsRouter } from '../routes/item-chats.js';
 import { treesRouter } from '../routes/trees.js';
+import { askedWorkRouter } from '../routes/asked-work.js';
+import { AskedWorkService } from '../services/AskedWorkService.js';
 import { plansRouter } from '../routes/plans.js';
 import { branchesRouter } from '../routes/branches.js';
 import { leavesRouter } from '../routes/leaves.js';
@@ -271,6 +273,12 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
     onSettled: deps.concluded,
     stories: async (ownerId) => (await db.projects.getLeaves()).filter((leaf) => leaf.ownerId === ownerId).map((leaf) => ({ id: leaf.id, title: leaf.title, status: leaf.status })),
   });
+  const askedWork = new AskedWorkService({
+    store: db.projects,
+    plans: planService,
+    agentRuns: async (ownerId, agent) => (await deps.registry.runnable(ownerId, agent)) !== undefined,
+  });
+  tenant.use('/api/trees', askedWorkRouter({ asked: askedWork, changed: notifyGroveChanged(io) }));
   tenant.use('/api/plans', plansRouter({ plans: planService, grove: db.projects }));
   tenant.use('/api/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder, changed: notifyGroveChanged(io) }));
   tenant.use('/api/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }));

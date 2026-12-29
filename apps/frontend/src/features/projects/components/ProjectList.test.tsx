@@ -12,7 +12,11 @@ vi.mock('./Strip/ProjectPulse.js', () => ({ ProjectPulse: ({ treeId, projectId }
 vi.mock('../api/grove.js', async (importOriginal) => ({
   ...(await importOriginal<typeof groveApi>()),
   listTrees: vi.fn(),
+  listBranches: vi.fn(async () => []),
+  listLeaves: vi.fn(async () => []),
+  getTreeRun: vi.fn(async () => ({ state: 'none' as const })),
 }))
+vi.mock('./Workspace/useTreeCards', () => ({ useTreeCards: () => ({ plans: [], count: 0, unreads: [] }) }))
 vi.mock('../api/projects.js', async (importOriginal) => ({
   ...(await importOriginal<typeof projectsApi>()),
   listProjects: vi.fn(),
@@ -73,17 +77,17 @@ describe('ProjectList', () => {
 
     const projects = within(await screen.findByRole('region', { name: 'Projects' }))
     expect(projects.getAllByRole('heading', { level: 4 }).map((row) => row.textContent)).toEqual(['shop', 'survey'])
-    const alone = within(screen.getByRole('region', { name: 'Plans without a project' }))
+    const alone = within(screen.getByRole('region', { name: 'Work without a project' }))
     expect(alone.getAllByRole('heading', { level: 4 }).map((row) => row.textContent)).toEqual(['which queue'])
-    expect(alone.getByText('Only you see these: a plan gets people and a room for everyone once it is made a project, from its Talk.')).toBeInTheDocument()
+    expect(alone.getByText('What you asked Koala for yourself. Only you see it; any of it can be made a project.')).toBeInTheDocument()
   })
 
-  it('lists no plans without a project when every plan has one', async () => {
+  it('lists no work without a project when every plan has one', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'shop', branchCount: 1, projectIds: ['p1'] }] as never)
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop' }])
     renderList()
     await screen.findByRole('region', { name: 'Projects' })
-    expect(screen.queryByRole('region', { name: 'Plans without a project' })).toBeNull()
+    expect(screen.queryByRole('region', { name: 'Work without a project' })).toBeNull()
   })
 
   it('opens a plan that has no project by the plan\'s own id', async () => {
