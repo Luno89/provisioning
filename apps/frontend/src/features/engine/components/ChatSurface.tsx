@@ -181,6 +181,7 @@ export default function ChatSurface({
       attachmentsHeld={chatAttachments.held}
       onRemoveAttachment={chatAttachments.remove}
       onAttach={chatAttachments.attach}
+      onAttachLink={chatAttachments.attachLink}
       onStop={handleStop}
       isStreaming={streaming}
       {...(writes ? {

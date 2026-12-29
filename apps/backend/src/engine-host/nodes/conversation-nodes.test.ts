@@ -23,6 +23,15 @@ describe('what Koala hears of messages people reacted to, changed or deleted', (
     ]);
     expect(history).toEqual({ base: 0, ends: [1, 1, 2] });
   });
+
+  it('counts a message that is only a picture as one it heard, so a summary covers the messages it read and no more', () => {
+    const { messages, history } = loadedMessages({ messages: [
+      { ...said('user', ''), attachments: [{ fileId: 'f1', name: 'party.gif', type: 'image/gif' }] },
+      said('assistant', 'nice'),
+    ] });
+    expect(messages).toHaveLength(2);
+    expect(history).toEqual({ base: 0, ends: [1, 2] });
+  });
 });
 
 describe('what Koala hears of a room when the one asking cannot see builds', () => {

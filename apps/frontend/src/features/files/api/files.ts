@@ -37,7 +37,10 @@ export const uploadStoredFile = (scope: FileScope, path: string, file: Blob, onP
     onUploadProgress: (event) => onProgress?.(event.total ? event.loaded / event.total : 0),
   }).then((r) => r.data)
 
-export const dropStoredFiles = (scope: FileScope, dir: string, picked: readonly PickedFile[], replace: boolean, onProgress?: (share: number) => void): Promise<{ files: { path: string; id: string }[] }> =>
+export const fetchStoredPicture = (scope: FileScope, path: string, url: string): Promise<{ id: string; path: string; size: number; type: string }> =>
+  api.post<{ id: string; path: string; size: number; type: string }>(`${base(scope)}/fetched`, { path, url }, { timeout: 0 }).then((r) => r.data)
+
+export const dropStoredFiles =(scope: FileScope, dir: string, picked: readonly PickedFile[], replace: boolean, onProgress?: (share: number) => void): Promise<{ files: { path: string; id: string }[] }> =>
   api.post<{ files: { path: string; id: string }[] }>(`${base(scope)}/drop`, dropBody({ dir, replace }, picked), {
     headers: { 'Content-Type': DROP_TYPE },
     timeout: 0,

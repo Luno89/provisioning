@@ -76,6 +76,20 @@ export function fileServiceBehaviour(make: () => Promise<FileServiceWorld>): voi
       expect(await service.upload(me, channel, 'a.txt', body('two'), 3, 'text/plain', { replace: true })).toEqual({ ok: true, value: { path: 'a.txt', id: first.id } });
     });
 
+    it('keeps a fetched picture under what it is, at the next free name when one is there already, over nothing', async () => {
+      const { service, me, project, kept } = await setUp();
+      await kept(project, 'chats/c1/party.gif', 'the first');
+      const gif = { bytes: Buffer.from('GIF89a again'), type: 'image/gif' as const };
+      const second = await service.keepPicture(me, project, 'chats/c1/party.gif', gif);
+      expect(second).toMatchObject({ ok: true, value: { path: 'chats/c1/party (2).gif', size: 12, type: 'image/gif' } });
+      expect(await service.keepPicture(me, project, 'chats/c1/party.gif', gif)).toMatchObject({ ok: true, value: { path: 'chats/c1/party (3).gif' } });
+      expect(await service.keepPicture(me, project, 'chats/c1/party.gif', { ...gif, type: 'image/png' })).toMatchObject({ ok: true, value: { path: 'chats/c1/party.png' } });
+      const first = await service.download(me, project, 'chats/c1/party.gif');
+      expect(first.ok && (await bytesOf(first.value.stream)).toString()).toBe('the first');
+      const again = await service.download(me, project, 'chats/c1/party (2).gif');
+      expect(again.ok && [again.value.contentType, (await bytesOf(again.value.stream)).toString()]).toEqual(['image/gif', 'GIF89a again']);
+    });
+
     it('lists each file with its id, and folders with none', async () => {
       const { service, me, project, kept } = await setUp();
       const a = await kept(project, 'docs/a.txt', 'a');

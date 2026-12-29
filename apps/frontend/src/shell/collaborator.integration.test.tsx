@@ -22,7 +22,7 @@ const backend = await startBackend(async (site) => {
   site.api.use('/identity', identityRouter({ servesTenants: true }))
   const files = new FileService({ files: await storedFilesOnMinio(site.db), shares: site.db.files })
   engine = mountEngine(site, files)
-  site.api.use('/files', filesRouter({ files, projectReach: projectReachIn(site.db.projects), getOwnedConversation: (ownerId, id) => site.db.engine.getConversation(ownerId, id) }))
+  site.api.use('/files', filesRouter({ files, projectReach: projectReachIn(site.db.projects), getOwnedConversation: (ownerId, id) => site.db.engine.getConversation(ownerId, id), picture: async () => ({ ok: false, status: 400, why: 'no picture is fetched here' }) }))
   const projects = await projectsOf(site, { attachable: (ownerId, fileId) => files.attachable(ownerId, fileId) })
   await projects.root.ownerIs({ id: 'owner-1', email: 'ann@example.com' })
   releasesOf(site, projects)

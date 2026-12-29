@@ -1,9 +1,10 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { Readable } from 'node:stream';
+import { Readable } from 'node:stream';
 import { allowed, asPerson } from '../../platform/index.js';
 import { inside, outside, storedPlaceOf, type FileEntry, type FileScope, type StoredPlace } from '../lib/file-places.js';
 import { shareExpires, shareLive, SHARE_TOKEN, type FileShare, type ShareDays } from '../lib/file-shares.js';
 import { alreadyThere, noRoomFor } from '../lib/file-room.js';
+import { nameForPicture, numberedPath, type Picture, type PictureType } from '../lib/pictures.js';
 import { nameOf, sameScope, type FilesRefusal } from '../lib/stored-files.js';
 import type { FilesStore } from '../store.js';
 import { receiveStoredDrop } from './stored-drop.js';
@@ -36,6 +37,11 @@ export type FilesOutcome<T> = { ok: true; value: T } | FilesRefusal;
 export interface KeptFile {
   path: string;
   id: string;
+}
+
+export interface KeptPicture extends KeptFile {
+  size: number;
+  type: PictureType;
 }
 
 const refused = <T>(status: 400 | 404 | 409, why: string): FilesOutcome<T> => ({ ok: false, status, why });
@@ -115,6 +121,13 @@ export class FileService {
     const stored = await folder.upload(inside(place.under, path), body, size, contentType, { replace: options.replace });
     if (!stored.ok) return stored.exists ? { ...stored, why: alreadyThere([path]), exists: true } : stored;
     return { ok: true, value: { path: outside(place.under, stored.value.path) ?? path, id: stored.value.id } };
+  }
+
+  async keepPicture(ownerId: string, scope: FileScope, path: string, picture: Picture, number = 1): Promise<FilesOutcome<KeptPicture>> {
+    const size = picture.bytes.byteLength;
+    const kept = await this.upload(ownerId, scope, numberedPath(nameForPicture(path, picture.type), number), Readable.from([picture.bytes]), size, picture.type, { replace: false });
+    if (kept.ok) return { ok: true, value: { ...kept.value, size, type: picture.type } };
+    return kept.exists ? this.keepPicture(ownerId, scope, path, picture, number + 1) : kept;
   }
 
   async drop(ownerId: string, scope: FileScope, body: AsyncIterable<Buffer | string>, declared: number | undefined): Promise<FilesOutcome<{ files: KeptFile[] }>> {

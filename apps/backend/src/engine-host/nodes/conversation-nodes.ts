@@ -68,9 +68,11 @@ export interface Speakers {
   names?: Readonly<Record<string, string>> | undefined;
 }
 
+const saysSomething = (message: ConversationMessage): boolean => !message.deletedAt && (message.content.trim() !== '' || Boolean(message.attachments?.length));
+
 export function asChatMessages(stored: readonly ConversationMessage[], speakers: Speakers = {}): ChatMessage[] {
   return heard(stored)
-    .filter((message: ConversationMessage) => message.content.trim() || message.attachments?.length)
+    .filter(saysSomething)
     .map((message: ConversationMessage) => (message.role === 'notice'
       ? { role: 'user' as const, content: `${NOTICE_PREFIX}${message.content}` }
       : { role: message.role, content: heardAs(message, speakers.kind, speakers.names ?? {}) }));
@@ -98,7 +100,7 @@ export function loadedMessages(conversation: Pick<Conversation, 'messages' | 'co
     !(Boolean(answering) && message.role === 'user' && message.runId === answering) && (hears.builds || !aboutBuilds(message));
   let count = lead.length;
   const ends = rest.map((message) => {
-    if (message.content.trim() && heard(message)) count += 1;
+    if (saysSomething(message) && heard(message)) count += 1;
     return count;
   });
   return {

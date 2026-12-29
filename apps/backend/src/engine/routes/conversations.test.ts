@@ -1,8 +1,11 @@
+import { Router } from 'express';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { AttachableFile } from '../lib/attachments.js';
 import type { Conversation } from '../lib/conversations.js';
+import { projectsOnly } from '../../platform/middleware/projects-only.js';
 import { TEST_USER } from '../../platform/routes/test-harness.js';
+import { COLLABORATOR_REACHES } from '../../projects/lib/collaborator-reaches.js';
 import { routesInProcess, type InProcessRoutes } from '../../platform/testing/routes.js';
 import { conversationsRouter, type ConversationsRouterDeps } from './conversations.js';
 
@@ -20,7 +23,7 @@ let binding: Record<string, string> | undefined;
 let attachable: Record<string, AttachableFile> = {};
 
 const mount = (drop: readonly (keyof ConversationsRouterDeps)[] = []) => routesInProcess({
-  prefix: '/api/conversations',
+  prefix: '/api',
   router: (db) => {
     const deps: ConversationsRouterDeps = {
     db,
@@ -35,9 +38,18 @@ const mount = (drop: readonly (keyof ConversationsRouterDeps)[] = []) => routesI
     attachable: async (ownerId, fileId) => attachable[`${ownerId}:${fileId}`],
     };
     for (const key of drop) Reflect.deleteProperty(deps, key);
-    return conversationsRouter(deps);
+    return Router().use('/conversations', conversationsRouter(deps));
   },
 });
+
+const guarded = async (): Promise<InProcessRoutes> => {
+  const { db } = app;
+  return routesInProcess({
+    prefix: '/api',
+    db,
+    router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'ann')).use('/conversations', conversationsRouter({ db, ownedConversations: async (userId) => (await db.engine.getConversations()).filter((one) => one.ownerId === userId) })),
+  });
+};
 
 beforeEach(async () => {
   workspaces = mock<Required<Workspaces>>();
@@ -424,6 +436,18 @@ describe('reactions, and changing or deleting one\'s own message, in a project\'
     expect((await stored('m-koala'))?.reactions).toEqual([{ emoji: '🎉', by: 'ann' }]);
     expect(changed).toEqual(['ann/channel-p1 in p1', 'ann/channel-p1 in p1', 'ann/channel-p1 in p1']);
     expect((await app.db.engine.getConversation('ann', 'channel-p1'))?.updatedAt).toBe('then');
+  });
+
+  it('is let through the guard of the owner\'s Koala for someone on the project, who may do nothing else to a conversation there', async () => {
+    const koala = await guarded();
+    koala.setUser(BO);
+    expect((await koala.put(`${at('m-ann')}/reactions/${thumb}`, {})).status).toBe(200);
+    expect((await koala.delete(`${at('m-ann')}/reactions/${thumb}`)).status).toBe(200);
+    expect((await koala.patch(at('m-bo'), { content: 'looks great' })).status).toBe(200);
+    expect((await koala.delete(at('m-bo'))).status).toBe(200);
+    expect(await stored('m-bo')).toMatchObject({ content: '' });
+    expect((await koala.patch('/api/conversations/channel-p1', { agentSlug: 'other' })).status).toBe(403);
+    expect((await koala.delete('/api/conversations/channel-p1')).status).toBe(403);
   });
 
   it('shows each reader the count, whether they added it and who else did', async () => {

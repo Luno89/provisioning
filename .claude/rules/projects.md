@@ -21,6 +21,10 @@ paths:
   and the others are told in its place that Koala answered about them. A new tool that tells of builds joins `tellsOfBuilds`.
 - Every message has an id from when it is written. Whoever may write in a room may react to a message there with one emoji;
   only its author changes or deletes it, a deleted message stays as a line with nothing in it, and each change tells the room.
+- A picture from a link is fetched by Koala once, through `publicFetch`, after the room is checked; judged by its own bytes and
+  kept with the room's files, so no reader's browser calls the other site. An attached picture is shown in place.
+- A route a collaborator uses is listed in `COLLABORATOR_REACHES`, and its test goes through that guard: without the line they
+  are refused before the route is asked.
 - A collaborator reaches a project only through the one check the permissions table answers; only its owner changes its settings,
   people, secrets and releases.
 - A project's record leaves the server only as its view, where every field says which permission sees it.

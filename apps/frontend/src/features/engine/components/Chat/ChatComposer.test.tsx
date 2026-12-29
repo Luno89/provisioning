@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, within } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import ChatComposer from './ChatComposer.js';
 
@@ -118,6 +118,26 @@ describe('ChatComposer — attachments', () => {
     rerender(<ChatComposer {...base} onSend={onSend} onAttach={onAttach} attachments={[{ key: 'k1', name: 'brief.pdf', state: 'ready', share: 1 }]} />);
     fireEvent.click(screen.getByRole('button', { name: 'Send message' }));
     expect(onSend).toHaveBeenCalledWith('');
+  });
+
+  it('has Koala fetch a pasted link to a gif, and leaves every other paste as words', () => {
+    const onAttachLink = vi.fn(async () => ({ kept: true as const }));
+    render(<ChatComposer {...base} onAttach={vi.fn()} onAttachLink={onAttachLink} />);
+    const box = screen.getByRole('textbox');
+    const paste = (text: string) => fireEvent.paste(box, { clipboardData: { files: [], getData: () => text } });
+    expect(paste('https://pictures.example.test/party.gif?size=big')).toBe(false);
+    expect(onAttachLink).toHaveBeenCalledWith('https://pictures.example.test/party.gif?size=big');
+    expect(paste('look: https://pictures.example.test/party.gif')).toBe(true);
+    expect(paste('https://example.test/page')).toBe(true);
+    expect(onAttachLink).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts the link back into the message when the gif could not be fetched, so nothing pasted is lost', async () => {
+    render(<ChatComposer {...base} onAttach={vi.fn()} onAttachLink={async () => ({ kept: false, why: 'gone' })} />);
+    const box = screen.getByRole<HTMLTextAreaElement>('textbox');
+    fireEvent.change(box, { target: { value: 'ha ' } });
+    fireEvent.paste(box, { clipboardData: { files: [], getData: () => 'https://pictures.example.test/party.gif' } });
+    await waitFor(() => expect(box.value).toBe('ha https://pictures.example.test/party.gif'));
   });
 
   it('says why the attachments are held and sends nothing while they are', () => {

@@ -302,7 +302,23 @@ async function main(): Promise<void> {
       console.log('  told why, on Projects, and the Koala answers 403');
     });
 
-    steps.dependent('sees-builds', 'their default role lets them see the project\'s builds and what is live, and not build it or put a build live', async () => {
+    steps.dependent('gif-plays', 'they post a gif; both see it in place in the channel, from the owner\'s own Koala', async () => {
+      const GIF = `party-${Date.now()}.gif`;
+      const { owners, theirs } = pages();
+      const channel = theirs.page.getByTestId('project-channel');
+      await channel.getByLabel('Files to attach').setInputFiles({ name: GIF, mimeType: 'image/gif', buffer: Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64') });
+      await seen(theirs, `${GIF} attached`, channel.getByRole('button', { name: `Remove ${GIF}` }), settled(theirs));
+      await pressed(theirs, 'Send message, posting a gif', channel.getByRole('button', { name: 'Send message' }), settled(theirs));
+      for (const [who, at] of [['their', theirs], ['the owner\'s', owners]] as const) {
+        const gif = await seen(at, `the gif in the channel on ${who} page`, at.page.getByTestId('project-channel').getByRole('img', { name: GIF }), settled(at));
+        const shown = await gif.evaluate(async (img) => { const picture = img as unknown as { decode(): Promise<void>; naturalWidth: number; src: string; baseURI: string }; await picture.decode(); return { width: picture.naturalWidth, from: new URL(picture.src).origin, page: new URL(picture.baseURI).origin }; });
+        assert.equal(shown.width, 1, `the gif is not drawn on ${who} page`);
+        assert.equal(shown.from, shown.page, `the gif on ${who} page comes from ${shown.from}`);
+        nothingWentWrong(at, 'seeing the gif');
+      }
+    });
+
+    steps.dependent('sees-builds','their default role lets them see the project\'s builds and what is live, and not build it or put a build live', async () => {
       const id = got(projectId, 'the project');
       const { page } = pages().theirs;
       const listed = await page.request.get(`${KOALA}/api/projects`);

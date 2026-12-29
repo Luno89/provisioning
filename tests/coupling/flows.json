@@ -1013,6 +1013,25 @@
     ]
   },
   {
+    "name": "paste-gif-link",
+    "title": "Someone pastes a link to a gif into a room's message, and Koala fetches it, judges it and keeps it with the room's files",
+    "entries": [
+      "apps/frontend/src/features/files/api/files.ts#fetchStoredPicture"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The gif plays in the message for everyone in the room, from Koala's own files",
+        "entries": [
+          "apps/frontend/src/features/files/api/files.ts#storedFileUrl",
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
     "name": "react-to-message",
     "title": "Someone who may write in a room adds a reaction to a message, or takes theirs away",
     "entries": [

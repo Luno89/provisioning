@@ -2,8 +2,9 @@ import React, { useRef, useEffect, useState } from 'react';
 import { Send, Square, Sliders, Cpu, Sparkles, Paperclip, X, MessageSquare, Zap, Smile } from 'lucide-react';
 import EmojiPicker from '../../../../shared/components/EmojiPicker';
 import { goesToKoala } from '../../../projects';
-import { pickedFiles, type PickedFile } from '../../../files';
+import { gifLink, pickedFiles, type PickedFile } from '../../../files';
 import { DropTarget } from '../../../files';
+import type { LinkKept } from '../../hooks/useChatAttachments';
 
 export interface PersonaPackOption {
   id: string;
@@ -36,6 +37,7 @@ export interface ChatComposerProps {
   attachmentsHeld?: string | undefined;
   onRemoveAttachment?: ((key: string) => void) | undefined;
   onAttach?: ((picked: PickedFile[]) => void) | undefined;
+  onAttachLink?: ((link: string) => Promise<LinkKept>) | undefined;
   channelAsk?: { on: boolean; onToggle: () => void } | undefined;
   autoMode?: { on: boolean; switching: boolean; onToggle: () => void } | undefined;
   answering?: boolean | undefined;
@@ -57,6 +59,7 @@ export function ChatComposer({
   attachmentsHeld,
   onRemoveAttachment,
   onAttach,
+  onAttachLink,
   channelAsk,
   autoMode,
   answering,
@@ -120,9 +123,15 @@ export function ChatComposer({
     <div
       className={`w-full bg-[var(--bark-900,#111814)] border border-[var(--bark-700,#24332b)] focus-within:border-emerald-500/70 rounded-lg p-2.5 shadow-sm transition-colors flex flex-col gap-2 font-sans ${className}`}
       onPaste={(event) => {
-        if (!onAttach || !event.clipboardData.files.length) return;
+        if (onAttach && event.clipboardData.files.length) {
+          event.preventDefault();
+          onAttach(pickedFiles(event.clipboardData.files));
+          return;
+        }
+        const gif = onAttachLink ? gifLink(event.clipboardData.getData('text/plain')) : undefined;
+        if (!onAttachLink || !gif) return;
         event.preventDefault();
-        onAttach(pickedFiles(event.clipboardData.files));
+        void onAttachLink(gif.url).then((link) => { if (!link.kept) setInput((written) => `${written}${gif.url}`); });
       }}
     >
       {attachments && attachments.length > 0 && (
