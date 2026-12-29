@@ -76,7 +76,7 @@ describe('the frame at the width of a phone', () => {
     show();
     expect(await barPlaces()).toEqual(['Projects', 'Chat', 'Apps', 'More']);
     expect(screen.getByRole('heading', { level: 1, name: 'Koala' })).toBeInTheDocument();
-    for (const inSidebar of ['Cloud providers', 'Studio', 'Sign out']) expect(screen.queryByRole('button', { name: inSidebar }), inSidebar).toBeNull();
+    for (const inSidebar of ['Infrastructure', 'Studio', 'Sign out']) expect(screen.queryByRole('button', { name: inSidebar }), inSidebar).toBeNull();
     expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
   });
 
@@ -85,8 +85,8 @@ describe('the frame at the width of a phone', () => {
     show();
     await barPlaces();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
-    fireEvent.click(within(screen.getByRole('region', { name: 'More' })).getByRole('button', { name: 'Open Cloud providers' }));
-    await waitFor(() => expect(router.state.location.pathname).toBe('/accounts'));
+    fireEvent.click(within(screen.getByRole('region', { name: 'More' })).getByRole('button', { name: 'Open Settings' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
     expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
     expect(screen.getByRole('button', { name: 'More' })).toHaveAttribute('aria-current', 'page');
     act(() => { router.history.push('/'); });
@@ -102,21 +102,21 @@ describe('the frame at the width of a phone', () => {
 
   it('has its sidebar, and neither the bar nor More, on a desktop', async () => {
     show();
-    expect(await screen.findByRole('button', { name: 'Cloud providers' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Infrastructure' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
     expect(screen.getAllByRole('heading', { level: 1, name: 'Koala' })).toHaveLength(1);
   });
 
   it('changes from one to the other as the window is made narrower and wider, and a wider page never opens on More', async () => {
     show();
-    expect(await screen.findByRole('button', { name: 'Cloud providers' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Infrastructure' })).toBeInTheDocument();
     act(() => pageIsWide(PHONE_WIDTH));
-    expect(screen.queryByRole('button', { name: 'Cloud providers' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Infrastructure' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('region', { name: 'More' })).toBeInTheDocument();
     act(() => pageIsWide(DESKTOP_WIDTH));
     expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Cloud providers' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Infrastructure' })).toBeInTheDocument();
     act(() => pageIsWide(PHONE_WIDTH));
     expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
   });

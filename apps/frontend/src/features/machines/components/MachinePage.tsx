@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../../../api/client'
 import { appHash, appState, type Deployment } from '../../apps'
 import { ClusterPage } from '../../infrastructure'
+import { settingsHash } from '../../platform'
 import { Button, ButtonLink } from '../../../shared/components/Button'
 import { Card } from '../../../shared/components/Card'
 import ConfirmDelete from '../../../shared/components/ConfirmDelete'
@@ -32,7 +33,11 @@ function RunningHere({ machine, deployments }: { machine: MachineCard; deploymen
           </Row>
         )
       })}
-      {machine.own && <Row title="Koala itself" detail="this Koala runs here" />}
+      {machine.own && (
+        <Row title="Koala itself" detail="this Koala runs here">
+          <ButtonLink small href={settingsHash('koala')} label="Open this Koala's settings">Open</ButtonLink>
+        </Row>
+      )}
     </Rows>
   )
 }

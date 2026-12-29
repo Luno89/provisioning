@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { healthPage, INFRASTRUCTURE_PAGE } from '@koala/engine-core/web-pages';
@@ -113,6 +113,35 @@ describe('TanStack Router configuration and route matching', () => {
     );
     await screen.findByRole('button', { name: 'Machines' });
     await landsOnChat(['/mesh', '/host-koala', '/vps-catalog', '/clusters', '/services', '/infrastructure/cluster/c1']);
+  });
+
+  it('opens Settings on You, each section at its own address, and You again at a section Koala does not know', async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <App />
+      </QueryClientProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/settings');
+    const sections = () => screen.getByRole('navigation', { name: 'Settings' });
+    expect(within(sections()).getByRole('link', { name: 'You' })).toHaveAttribute('aria-current', 'page');
+    await act(async () => { await router.navigate({ to: '/settings/$section', params: { section: 'connections' } }); });
+    await waitFor(() => expect(within(sections()).getByRole('link', { name: 'Connections' })).toHaveAttribute('aria-current', 'page'));
+    expect(router.state.location.pathname).toBe('/settings/connections');
+    await act(async () => { await router.navigate({ to: '/settings/$section', params: { section: 'billing' } }); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/settings'));
+    expect(within(sections()).getByRole('link', { name: 'You' })).toHaveAttribute('aria-current', 'page');
+  });
+
+  it('opens no page at the address Cloud providers had, landing on chat instead', async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <App />
+      </QueryClientProvider>
+    );
+    await screen.findByRole('button', { name: 'Machines' });
+    await landsOnChat(['/accounts']);
   });
 
   it('opens Apps from the sidebar, a page of its own with the way to the catalogue and back', async () => {

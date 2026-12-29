@@ -2,6 +2,7 @@ export { listLocalAgentDevices, listMachineModels, localAgentKeys, removeMachine
 export type { LocalAgentDevice, MachineDownloadedModel, MachineModelsList } from './api'
 export { MachineChoices } from './components/MachineChoices'
 export { default as AccountMachines } from './components/AccountMachines'
+export { KoalaMachine } from './components/KoalaMachine'
 export { MachineAdd } from './components/MachineAdd'
 export { MachineAt } from './components/MachineAt'
 export { MachineRent } from './components/MachineRent'

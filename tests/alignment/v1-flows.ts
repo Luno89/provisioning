@@ -282,7 +282,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'H2',
         does: 'Picking a release: their Koala first checks it can start the upgrade, and only then does root record the pick; otherwise nothing is saved and the page says why.',
-        screen: { on: 'instance', route: '/settings', component: `${UI}/instances/components/InstanceUpdates.tsx#InstanceUpdates` },
+        screen: { on: 'instance', route: '/settings/$section', component: `${UI}/instances/components/InstanceUpdates.tsx#InstanceUpdates` },
         code: ['apps/frontend/src/features/instances/api/instance-updates.ts#changeInstanceUpdates'],
         decisions: ['saved-only-when-true'],
       },

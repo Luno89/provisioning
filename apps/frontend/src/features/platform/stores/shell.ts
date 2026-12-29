@@ -3,7 +3,7 @@ import { parseHash, formatHash, shouldReplace, resolveView, type Route } from '.
 
 export const PLATFORM_VIEWS = [
   'projects', 'machines',
-  'accounts', 'temporal', 'settings',
+  'temporal', 'settings',
 ] as const
 
 export const KOALA_VIEWS = ['chat', 'apps', 'studio', 'infrastructure'] as const

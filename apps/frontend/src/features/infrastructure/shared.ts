@@ -12,7 +12,7 @@ export { healthHash, bytes, percent, rate, seconds } from '../monitoring'
 export const INFRASTRUCTURE_POLL_MS = 15_000
 export const CLUSTER_CONTENTS_POLL_MS = 20_000
 
-export const SECTIONS = ['running', 'koala'] as const
+export const SECTIONS = ['running'] as const
 
 export type SectionId = (typeof SECTIONS)[number]
 

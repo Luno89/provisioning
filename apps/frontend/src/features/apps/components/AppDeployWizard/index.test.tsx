@@ -265,7 +265,7 @@ describe('every field the wizard shows', () => {
 });
 
 describe('where a model server\'s Hugging Face token is kept', () => {
-  it.each(['vllm', 'tabbyapi', 'radiance'])('is named by the page\'s own name, Cloud providers (%s)', async (appType) => {
+  it.each(['vllm', 'tabbyapi', 'radiance'])('is named by where its key is kept, Settings › Connections (%s)', async (appType) => {
     const { user } = setup();
     choose(appType);
     const said: string[] = [];
@@ -275,8 +275,9 @@ describe('where a model server\'s Hugging Face token is kept', () => {
       if (!next) break;
       await user.click(next);
     }
-    expect(said.join(' ')).toContain('save it in Cloud providers');
+    expect(said.join(' ')).toContain('save it in Settings › Connections');
     expect(said.join(' ')).not.toContain('Cloud Accounts');
+    expect(said.join(' ')).not.toContain('Cloud providers');
   });
 });
 

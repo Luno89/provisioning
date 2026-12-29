@@ -71,14 +71,14 @@ export function serverOrderBehaviour(database: () => Promise<Database>): void {
       expect(started).toEqual([]);
     });
 
-    it('prices with the OVHcloud keys and DNS credentials the person saved under Cloud providers, and asks for each while it is missing', async () => {
+    it('prices with the OVHcloud keys and DNS credentials the person saved under Settings › Connections, and asks for each while it is missing', async () => {
       await db.accounts.saveUser({ id: 'op', email: 'op@example.com', twoFactorEnabled: false, emailVerified: true, createdAt: new Date().toISOString() });
       const credentials = new CredentialService(db, KEY);
       const saved = make({ credentials });
-      await expect(saved.quote('op', ASK)).rejects.toThrow(/Add your Cloudflare DNS credentials/);
+      await expect(saved.quote('op', ASK)).rejects.toThrow(/Add your Cloudflare DNS credentials under Settings › Connections first/);
       await credentials.saveCredentials('op', 'cloudflare', cf.good);
       await credentials.saveCredentials('op', 'porkbun', pb.good);
-      await expect(saved.quote('op', ASK)).rejects.toThrow(/Add your OVHcloud keys/);
+      await expect(saved.quote('op', ASK)).rejects.toThrow(/Add your OVHcloud keys under Settings › Connections first/);
       await credentials.saveCredentials('op', 'ovh', { ...FAKE_OVH_KEYS, subsidiary: 'AU' });
       expect(await saved.quote('op', ASK)).toMatchObject({ state: 'quoted', subsidiary: 'AU', quote: { currency: 'AUD', withTax: 15.4 }, dns: { domain: 'cloudflare', ingress: 'porkbun' } });
     });

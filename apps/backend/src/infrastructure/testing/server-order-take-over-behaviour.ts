@@ -152,7 +152,7 @@ export function serverOrderTakeOverBehaviour(database: () => Promise<Database>):
       });
       ovhKeys = false;
       expect(await service.setReverseDns(elsewhere)).toEqual({ done: true });
-      expect((await service.get('op', elsewhere)).reverseDns?.said).toMatch(/yours to set \(no OVHcloud keys are saved under Cloud providers to set it with\)/);
+      expect((await service.get('op', elsewhere)).reverseDns?.said).toMatch(/yours to set \(no OVHcloud keys are saved under Settings › Connections to set it with\)/);
       ovhKeys = true;
       ovh.state.addresses.push(ADDRESS);
       const atOvh = await readyAt();

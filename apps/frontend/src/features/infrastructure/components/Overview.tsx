@@ -5,13 +5,10 @@ import { errorMessage } from '../../../api/client'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import { ago } from '../../projects'
-import { EpisodeList, FiringList, RuleList, Section, StateBadge } from '../../monitoring'
-import { useAlerts } from '../../monitoring'
+import { FiringList, Section, StateBadge } from '../../monitoring'
 import { hashFor } from '../lib/opens'
 import { appLogoutLine, dependencyLines, dependencyTestId, egressBehindLine, memoryKeepingLine } from '../lib/dependency-lines'
-import { KoalaSection } from './KoalaSection'
 import { ModelTrafficSection } from './ModelTrafficSection'
-import { ProvisioningCard } from './ProvisioningCard'
 import { Button } from '../../../shared/components/Button'
 import { WorkloadBadge } from './Parts'
 import RunningSection from './RunningSection'
@@ -167,8 +164,6 @@ function NeedsAttention() {
 }
 
 export function Overview({ focus }: { focus?: SectionId }) {
-  const alerts = useAlerts()
-  const alertsUnread = unreadOf({ alerts })
   const loaded = Boolean(useInfrastructure().data)
 
   const settled = focus ? loaded : false
@@ -181,16 +176,6 @@ export function Overview({ focus }: { focus?: SectionId }) {
       <NeedsAttention />
       <RunningSection />
       <ModelTrafficSection />
-      <ProvisioningCard />
-      <KoalaSection />
-
-      <Section title="Alerts set">
-        {alertsUnread && <ReadFailed unread={alertsUnread} />}
-        {alerts.data ? <RuleList rules={alerts.data.rules} /> : alertsUnread ? null : <Loader2 size={12} className="animate-spin text-slate-500" />}
-      </Section>
-      <Section title="Alert history">
-        {alerts.data ? <EpisodeList episodes={alerts.data.episodes} /> : alertsUnread ? null : <Loader2 size={12} className="animate-spin text-slate-500" />}
-      </Section>
     </div>
   )
 }

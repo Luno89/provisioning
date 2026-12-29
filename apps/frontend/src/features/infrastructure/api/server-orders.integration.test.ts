@@ -60,7 +60,7 @@ describe('Host Koala on a server, as its page asks for it', () => {
   })
 
   it('refuses a quote until the DNS provider\'s credentials are stored, saying where to add them', async () => {
-    await expect(quoteServer(ASK)).rejects.toMatchObject({ response: { status: 409, data: { error: containing('Add your Cloudflare DNS credentials under Cloud providers first.') } } })
+    await expect(quoteServer(ASK)).rejects.toMatchObject({ response: { status: 409, data: { error: containing('Add your Cloudflare DNS credentials under Settings › Connections first.') } } })
   })
 
   it('answers 404 for an order that does not exist, whatever is asked of it', async () => {

@@ -6,7 +6,7 @@ const labels = (entries: readonly { label: string }[]) => entries.map((entry) =>
 describe('the menu', () => {
   it('lists Projects above Chat, then Apps and today\'s other places, with Studio and Settings below the line', () => {
     const owner = menuFor(true);
-    expect(labels(owner.filter((entry) => entry.group === 'main'))).toEqual(['Projects', 'Chat', 'Apps', 'Machines', 'Infrastructure', 'Cloud providers']);
+    expect(labels(owner.filter((entry) => entry.group === 'main'))).toEqual(['Projects', 'Chat', 'Apps', 'Machines', 'Infrastructure']);
     expect(MENU.find((entry) => entry.id === 'apps')).toMatchObject({ view: 'apps', path: '/apps', for: 'owner' });
     expect(MENU.find((entry) => entry.id === 'machines')).toMatchObject({ view: 'machines', path: '/machines', for: 'owner' });
     expect(labels(owner.filter((entry) => entry.group === 'below'))).toEqual(['Studio', 'Settings']);
@@ -37,7 +37,7 @@ describe('the menu on a phone', () => {
   it('puts the first places on the bar and the rest under More, losing none', () => {
     const owner = menuFor(true);
     expect(labels(barOf(owner))).toEqual(['Projects', 'Chat', 'Apps']);
-    expect(labels(moreOf(owner))).toEqual(['Machines', 'Infrastructure', 'Cloud providers', 'Studio', 'Settings']);
+    expect(labels(moreOf(owner))).toEqual(['Machines', 'Infrastructure', 'Studio', 'Settings']);
     expect([...barOf(owner), ...moreOf(owner)]).toHaveLength(owner.length);
   });
 

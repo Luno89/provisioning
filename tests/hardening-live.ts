@@ -149,9 +149,9 @@ async function noStubClouds(stack: SplitStack): Promise<void> {
   assert.equal(offered.status, 404, `the instance still answers for cluster providers: ${JSON.stringify(offered.body)}`);
   const providers = (await call(`${stack.instanceUrl}/api/credentials`, { cookie: session })).body as { providers: { provider: string; clusters?: string }[] };
   for (const name of ['aws', 'gcp', 'azure', 'do', 'hetzner']) {
-    assert.ok(!providers.providers.some((entry) => entry.provider === name), `Cloud providers still lists ${name}`);
+    assert.ok(!providers.providers.some((entry) => entry.provider === name), `Settings › Connections still lists ${name}`);
   }
-  assert.ok(!providers.providers.some((entry) => 'clusters' in entry), 'Cloud providers still says which providers make clusters');
+  assert.ok(!providers.providers.some((entry) => 'clusters' in entry), 'Settings › Connections still says which providers make clusters');
   for (const provider of ['aws', 'gcp', 'azure', 'k3d', 'hetzner', 'do']) {
     const asked = await call(`${stack.instanceUrl}/api/clusters`, { method: 'POST', cookie: session, body: JSON.stringify({ name: `hardening-${provider}-${STAMP}`, provider }) });
     assert.equal(asked.status, 404, `asking for a ${provider} cluster: ${JSON.stringify(asked.body)}`);

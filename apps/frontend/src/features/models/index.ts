@@ -3,6 +3,7 @@ export type { ModelProvider, ModelSearchResult, ModelTraffic, RadFile, TagSort, 
 export { FirstModel } from './components/FirstModel'
 export { ModelConfigDrawer } from './components/ModelConfigDrawer'
 export { ModelPicker } from './components/ModelPicker'
+export { ModelProviders } from './components/ModelProviders'
 export { default as ModelSelector } from './components/ModelSelector/ModelSelector'
 export { default as ModelsView } from './components/ModelsView'
 export { modelOptionLabel } from './lib/model-label'

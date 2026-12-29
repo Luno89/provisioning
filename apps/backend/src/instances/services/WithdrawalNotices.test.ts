@@ -21,7 +21,7 @@ describe('telling an owner their release was withdrawn', () => {
     expect(sent).toEqual([{
       ownerId: 'owner-1',
       subject: 'v2026.10.30 was withdrawn',
-      text: 'Your instance name1 is set to run v2026.10.30, which was withdrawn when root rolled back to v2026.10.29. It stays on it until you choose otherwise. Root runs v2026.10.29; you can move to it in your instance\'s Settings → Updates, or switch automatic updates back on.',
+      text: 'Your instance name1 is set to run v2026.10.30, which was withdrawn when root rolled back to v2026.10.29. It stays on it until you choose otherwise. Root runs v2026.10.29; you can move to it in your instance\'s Settings › This Koala, or switch automatic updates back on.',
     }]);
     expect(await notices.tell()).toBe(0);
 

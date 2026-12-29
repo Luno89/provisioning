@@ -451,7 +451,7 @@ async function main(): Promise<void> {
       await (await seen(seenPage, 'Infrastructure in the sidebar', page.getByRole('button', { name: 'Infrastructure' }))).click();
       await seen(seenPage, 'the Infrastructure overview', page.getByTestId('infrastructure-overview'));
       await seen(seenPage, 'the dependencies checked', page.getByText(/^checked /));
-      for (const title of ['Needs attention', 'Model traffic', 'Alerts set', 'Alert history']) await seen(seenPage, `the ${title} section`, page.getByText(title, { exact: true }));
+      for (const title of ['Needs attention', 'Model traffic']) await seen(seenPage, `the ${title} section`, page.getByText(title, { exact: true }));
       assert.equal(await page.getByText('Your own hardware', { exact: true }).count(), 0, 'the instance shows the mesh only root has');
       console.log('  every section rendered, and none of the mesh that only root has');
       nothingWentWrong(seenPage, 'Infrastructure');
@@ -459,10 +459,14 @@ async function main(): Promise<void> {
 
     steps.independent('settings', 'Settings shows the account and the instance\'s own settings', async () => {
       await (await seen(seenPage, 'Settings in the sidebar', page.getByRole('button', { name: 'Settings' }))).click();
-      await seen(seenPage, 'the Settings page', page.getByRole('heading', { name: 'Settings' }));
+      await seen(seenPage, 'the Settings page', page.getByRole('heading', { level: 1, name: 'Settings' }));
       await seen(seenPage, 'the account\'s email', page.getByText(email));
-      for (const section of ['Updates', 'Notifications']) await seen(seenPage, `the ${section} section`, page.getByText(section, { exact: true }));
-      console.log('  the account, its updates and notifications');
+      const sections = page.getByRole('navigation', { name: 'Settings' });
+      for (const [section, shows] of [['This Koala', ['Updates']], ['Alerts', ['Notifications', 'Alerts set', 'Alert history']]] as const) {
+        await (await seen(seenPage, `${section} among the sections of Settings`, sections.getByRole('link', { name: section }))).click();
+        for (const title of shows) await seen(seenPage, `${title} under ${section}`, page.getByText(title, { exact: true }));
+      }
+      console.log('  the account, this Koala\'s updates, and under Alerts the notifications, the alerts set and their history');
       nothingWentWrong(seenPage, 'Settings');
     });
 

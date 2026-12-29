@@ -7,12 +7,11 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { RootLayout } from './RootLayout';
-import { AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ProjectsRoute } from './ShellRoutes';
+import { AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
 import { ChatPage } from '../features/engine';
 import { TemporalPanel } from '../features/infrastructure';
 import { InfrastructureView } from '../features/infrastructure';
 import { MonitoringDetailRedirect } from '../features/infrastructure';
-import { CloudAccounts } from '../features/infrastructure';
 import { Cpu, Puzzle } from 'lucide-react';
 import { ProcedureExplorer } from '../features/engine';
 import { AgentExplorer } from '../features/engine';
@@ -23,7 +22,6 @@ import { ExtensionsView } from '../features/engine';
 import { ModelsView } from '../features/models';
 import { StudioFrame } from '../features/engine';
 import { TreeTypes } from '../features/projects';
-import SettingsView from './SettingsView';
 
 export const rootRoute = createRootRoute({
   component: RootLayout,
@@ -171,12 +169,6 @@ export const temporalRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: '/temporal',
   component: TemporalPanel,
-});
-
-export const accountsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/accounts',
-  component: CloudAccounts,
 });
 
 export const engineRedirect = createRoute({
@@ -332,11 +324,8 @@ export const oldProcedureRedirect = createRoute({
   },
 });
 
-export const settingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/settings',
-  component: SettingsView,
-});
+export const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsRoute });
+export const settingsSectionRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings/$section', component: SettingsRoute });
 
 export const groveRedirect = createRoute({
   getParentRoute: () => rootRoute,
@@ -391,7 +380,6 @@ export const routeTree = rootRoute.addChildren([
   monitoringRedirect,
   monitoringDetailRedirect,
   temporalRoute,
-  accountsRoute,
   engineRedirect,
   evalsRedirect,
   memoriesRedirect,
@@ -418,6 +406,7 @@ export const routeTree = rootRoute.addChildren([
   studioModelsRoute,
   oldProcedureRedirect,
   settingsRoute,
+  settingsSectionRoute,
   groveRedirect,
   treesRedirect,
   boardRedirect,

@@ -261,7 +261,7 @@ export function HostKoala() {
         <p className="text-[12px] text-slate-400">
           Make a server Koala's root: the server people sign in through, with its own domain and the domain people's instances live under.
           Buy an OVHcloud VPS, or take over a server you already have. You need credentials for the DNS provider of each domain (Koala finds which from their nameservers);
-          buying also needs your OVHcloud keys under Cloud providers and a payment method on your OVHcloud account, and nothing is bought until you confirm the price OVHcloud gives.
+          buying also needs your OVHcloud keys under Settings › Connections and a payment method on your OVHcloud account, and nothing is bought until you confirm the price OVHcloud gives.
         </p>
 
         {quoted ? <QuoteCard order={quoted} onBought={(order) => setOpened(order.id)} /> : (

@@ -57,7 +57,7 @@ export async function dnsIssueCheck(argv: readonly string[], deps: DnsIssueCheck
     const fields = await credentials.dnsCredentialsOf(owner, described.name);
     const env = credentialEnvOf(described, fields);
     if (!fields || !env) {
-      log(`  ✗ no ${described.label} credentials are stored under Cloud providers. ${described.setup}`);
+      log(`  ✗ no ${described.label} credentials are stored under Settings › Connections. ${described.setup}`);
       failed = true;
       continue;
     }

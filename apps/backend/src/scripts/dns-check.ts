@@ -36,7 +36,7 @@ export async function dnsCheck(argv: readonly string[], deps: DnsCheckDeps): Pro
     const described = dnsProviderNamed(provider);
     const fields = await credentials.dnsCredentialsOf(owner, provider);
     if (!fields) {
-      deps.log(`  ✗ served by ${described.label}, and no ${described.label} credentials are stored under Cloud providers. ${described.setup}`);
+      deps.log(`  ✗ served by ${described.label}, and no ${described.label} credentials are stored under Settings › Connections. ${described.setup}`);
       failed = true;
       continue;
     }

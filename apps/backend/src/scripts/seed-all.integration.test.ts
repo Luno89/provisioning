@@ -120,7 +120,7 @@ describe('seed-all', () => {
     ]);
   });
 
-  it('forgets every GitHub token saved under Cloud providers once, keeping the other credentials', async () => {
+  it('forgets every GitHub token saved under Settings › Connections once, keeping the other credentials', async () => {
     const db = await testDatabase();
     await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, emailVerified: true, createdAt: '2026-01-01T00:00:00.000Z', credentials: { github: { token: 'sealed' }, huggingface: { hfToken: 'sealed-hf' } } } as never);
 

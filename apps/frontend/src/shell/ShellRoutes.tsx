@@ -3,11 +3,20 @@ import { AppAt, AppCatalogue, AppNew, AppsPage, appTabOf, type AppTab } from '..
 import { MachineAdd, MachineAt, MachineRent, MachinesPage, machineTabOf, type MachineTab } from '../features/machines';
 import { Projects } from '../features/projects';
 import { useShellContext } from '../features/infrastructure';
-import { useCan } from '../features/platform';
+import { settingsSectionOf, settingsSectionsFor, useCan } from '../features/platform';
+import SettingsView from './SettingsView';
 
 export function LandingRoute() {
   const uses = useCan()('use');
   return <Navigate to={uses ? '/chat' : '/projects'} replace />;
+}
+
+export function SettingsRoute() {
+  const { section } = useParams({ strict: false }) as { section?: string };
+  const can = useCan();
+  const named = settingsSectionOf(section);
+  if (named === undefined || !settingsSectionsFor(can).some((one) => one.id === named)) return <Navigate to="/settings" replace />;
+  return <SettingsView section={named} />;
 }
 
 export function MachinesRoute() {

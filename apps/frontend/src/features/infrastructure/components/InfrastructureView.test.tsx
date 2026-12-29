@@ -57,6 +57,7 @@ vi.mock('../api/clusters', async (orig) => ({
 
 const { default: InfrastructureView } = await import('./InfrastructureView')
 const { ClusterPage } = await import('./ClusterPage')
+const { AlertsWatched } = await import('../../monitoring/components/AlertsWatched')
 
 const shell = {
   clusters: [
@@ -162,13 +163,15 @@ describe('the Infrastructure page', () => {
     show()
     expect(await screen.findByRole('list', { name: 'Needs attention' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Running · 1' })).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Needs attention', 'Running · 1', 'Model traffic', 'Setting Koala up', 'Koala', 'Alerts set', 'Alert history'])
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Needs attention', 'Running · 1', 'Model traffic'])
     expect(screen.queryAllByTestId('app-row')).toHaveLength(0)
     expect(screen.queryByRole('link', { name: /Deploy an app/ })).toBeNull()
     expect(screen.queryAllByTestId('cluster-card')).toHaveLength(0)
     expect(screen.queryByText(/A cluster comes with a machine/)).toBeNull()
     expect(await screen.findByRole('link', { name: 'Koala answering' })).toHaveAttribute('href', '#/chat/c1')
-    expect(await screen.findByText('Koala\'s services and monitoring are set up (revision 4).')).toBeDefined()
+    expect(screen.queryByText('Koala\'s services and monitoring are set up (revision 4).')).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Alerts set' })).toBeNull()
+    expect(monitoringApi.getAlerts).not.toHaveBeenCalled()
     expect(screen.queryByRole('navigation', { name: 'Infrastructure' })).toBeNull()
   })
 
@@ -378,21 +381,11 @@ describe('the Infrastructure page', () => {
     const notices = await screen.findAllByRole('alert')
     expect(notices.map((shown) => shown.textContent)).toEqual([
       'Koala could not read its clusters and what runs: Request failed with status code 502Try again',
-      'Koala could not read its report about itself: Request failed with status code 502Try again',
     ])
     const notice = notices[0]!
     expect(screen.queryByText(/Everything is healthy/)).toBeNull()
     fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('list', { name: 'Needs attention' })).toBeInTheDocument()
-  })
-
-  it('says it could not read the alerts rather than reading them for ever, and shows them once Try again reads them', async () => {
-    vi.mocked(monitoringApi.getAlerts).mockRejectedValueOnce(new Error('Request failed with status code 500'))
-    show()
-    const notice = await screen.findByRole('alert')
-    expect(notice).toHaveTextContent('Koala could not read its alerts: Request failed with status code 500')
-    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
-    await waitFor(() => expect(screen.queryByText(/Koala could not read its alerts/)).toBeNull())
   })
 
   it('has no page of its own for one app, whose health is on the app\'s page', async () => {
@@ -428,11 +421,32 @@ describe('the Infrastructure page', () => {
     expect(await screen.findByRole('list', { name: 'Firing alerts' })).toHaveTextContent('Shop is not answeringsince 3h ago')
   })
 
+})
+
+describe('what Koala watches and what it told the person, under Settings', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(monitoringApi.getAlerts).mockResolvedValue({ firing: monitoring.firing, episodes: [], rules })
+  })
+
+  it('lists the alerts set and their history, each under its own heading', async () => {
+    shown(<AlertsWatched />)
+    expect(await screen.findByRole('list', { name: 'Alerts set' })).toHaveTextContent('Books has not answered for 5 minutes')
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Alerts set', 'Alert history'])
+  })
+
+  it('says it could not read the alerts rather than reading them for ever, and shows them once Try again reads them', async () => {
+    vi.mocked(monitoringApi.getAlerts).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    shown(<AlertsWatched />)
+    const notice = await screen.findByRole('alert')
+    expect(notice).toHaveTextContent('Koala could not read its alerts: Request failed with status code 500')
+    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
+    await waitFor(() => expect(screen.queryByText(/Koala could not read its alerts/)).toBeNull())
+  })
+
   it('says why an alert could not be removed, and keeps it listed', async () => {
-    params.kind = 'app'
-    params.id = 'books'
     vi.mocked(monitoringApi.removeAlertRule).mockRejectedValueOnce(refused('the alert could not be removed from machine-koala: the cluster is stopped'))
-    show()
+    shown(<AlertsWatched />)
     fireEvent.click(await screen.findByRole('button', { name: /Remove/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove it' }))
     const rules = screen.getByRole('list', { name: 'Alerts set' })
