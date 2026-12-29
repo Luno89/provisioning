@@ -413,7 +413,7 @@ export const DECISIONS: Decision[] = [
       { at: '2026-11-21T09:10', text: 'I meant everything the procedure touched should be locked with that version and if you wanted to change something that required a new version, what i head in my head was like a docker image' },
       { at: '2026-11-21T09:12', text: 'yep thats what I meant, record it and move to D2' },
     ],
-    reading: 'A version is an image: a sealed snapshot of everything a procedure touches (its graph and node code, the operations it calls at their versions, its agents with their prompts and grants, tool contracts and captured MCP servers, the model and its settings, the workspace image, and the Koala build it runs on), named by its contents and never changed. Changing any part makes a new version; a run uses the image it started with from first step to last, and old images stay while a run uses them. Koala itself is versioned the same way: a run is pinned to the Koala build it started on and the old build\'s workers stay until their runs finish, so no workflow\'s code changes underneath it and the patched() guards go. What cannot be locked (the person\'s data, outside services, root, the machine agent, secrets) carries a version key that is checked, and a mismatch is handled or refused with why, never run silently.',
+    reading: 'A version is an image: a sealed snapshot of everything a procedure touches (its graph and node code, the operations it calls at their versions, its agents with their prompts and grants, tool contracts and captured MCP servers, the model and its settings, the workspace image, and the Koala build it runs on), named by its contents and never changed. Changing any part makes a new version; a run uses the image it started with from first step to last, and old images stay while a run uses them. Koala itself is versioned the same way: a run is pinned to the Koala build it started on and the old build\'s workers stay until their runs finish, so no workflow\'s code changes underneath it and the patched() guards go. What cannot be locked (the person\'s data, outside services, root, the machine agent, secrets) carries a version key that is checked, and a mismatch is handled or refused with why, never run silently. Since 2026-12-29 the sealed image and the pinning of a run to its Koala build are dropped: see a-run-takes-its-own-copy.',
   },
   {
     id: 'engine-review',
@@ -1770,5 +1770,17 @@ export const DECISIONS: Decision[] = [
       { at: '2026-12-29T15:15', answering: 'Can a friend on your project see the procedure it is worked by? Read-only: the drawing of the steps and which step is running now, for the projects they are on. They could not edit it or see your other procedures, agents or tools. Is read-only for friends on that project right?', text: 'Yeah they should be able to see it' },
     ],
     reading: 'Someone on a project sees, read-only, the procedure that project is worked by: its steps and which one is running. They do not edit it and do not see the owner\'s other procedures, agents or tools. Suggesting a change is later, after procedures keep their versions.',
+  },
+  {
+    id: 'a-run-takes-its-own-copy',
+    subject: 'Versions of procedures and agents without a sealed image',
+    terms: ['version', 'image', 'history', 'restore', 'replay', 'snapshot'],
+    words: [
+      { at: '2026-12-29T15:20', text: 'there should be a huge list of discussion about how to version procedures' },
+      { at: '2026-12-29T15:47', text: 'we should do this next, is bubblewrap already underway? and we can talk through anything you have questions about' },
+      { at: '2026-12-29T15:48', text: 'I think we backed away from the procedure image concept, does making it an image actually make sense?' },
+      { at: '2026-12-29T15:52', answering: 'Keep every save and have each run take its own copy at the start (the procedure\'s steps as now, and also the agent\'s prompt, its tools\' definitions and the model settings), recording which saved versions it copied; drop the sealed image, the pinning of a run to its Koala build and the removal of the workflow guards. What is given up: exact replay of an old run on old code, and one name for everything.', text: 'I don\'t think we need a replay on old code, so I think your good with your take' },
+    ],
+    reading: 'Every save of a procedure or an agent is kept as a version that never changes, with history, compare and restore, and a save made from a version that is no longer the newest is refused with why. A run takes its own copy at its start of the procedure\'s steps, the agent\'s prompt, its tools\' definitions and the model settings, so an edit never changes a run already going, and it records which versions it copied. There is no sealed image, a run is not pinned to the Koala build it started on, and the workflow guards stay; an old run is not replayed on old code. This replaces the image of versions-are-images.',
   },
 ];
