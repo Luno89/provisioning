@@ -204,7 +204,7 @@ describe('signing in across root and an instance, each its own process', () => {
       return next;
     };
 
-    const started = await call(`${instance.url}/api/auth/oidc/start?confirm=1&next=${encodeURIComponent('/infrastructure')}`, { cookie: session });
+    const started = await call(`${instance.url}/api/auth/oidc/start?confirm=1&next=${encodeURIComponent('/home')}`, { cookie: session });
     expect(started.status).toBe(302);
     const authorize = new URL(started.location);
     expect(authorize.searchParams.get('max_age')).toBe('1');
@@ -221,7 +221,7 @@ describe('signing in across root and an instance, each its own process', () => {
     expect(callback.origin).toBe(new URL(instance.url).origin);
     const back = await call(`${instance.url}${callback.pathname}${callback.search}`, { cookie: session });
     expect(back.status, JSON.stringify(back.body)).toBe(302);
-    expect(back.location).toBe('/#/infrastructure');
+    expect(back.location).toBe('/#/home');
     expect((await me()).confirmedUntil).toBeGreaterThan(Date.now());
 
     const allowed = await call(`${instance.url}/api/server-orders/kit-order/recovery-kit`, { method: 'POST', body: {}, cookie: session });

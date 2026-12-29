@@ -62,7 +62,7 @@ export const MONITORING_TOOLS: ToolDefinition[] = [
   {
     name: PROPOSE_ALERT,
     summary: 'Propose an alert on one of the person\'s apps, or on Koala itself, or removing one, for the person to apply on a card',
-    guidance: `Use this when the person wants to be told when something happens to an app, or to Koala itself (app "koala", kinds koala_down, model_errors and workflow_failures, only for whoever runs this Koala). Kinds: ${kindLines}. Pick the kind that matches what they said, and a threshold and minutes only when they gave them. A firing alert reaches them as a notice in the project's channel (or this conversation for an app with no project) and on the Infrastructure page. To remove one, give remove with the id app_health lists. Nothing is set until the person applies the card.`,
+    guidance: `Use this when the person wants to be told when something happens to an app, or to Koala itself (app "koala", kinds koala_down, model_errors and workflow_failures, only for whoever runs this Koala). Kinds: ${kindLines}. Pick the kind that matches what they said, and a threshold and minutes only when they gave them. A firing alert reaches them as a notice in the project's channel (or this conversation for an app with no project) and on Home, under Needs you. To remove one, give remove with the id app_health lists. Nothing is set until the person applies the card.`,
     binding: 'platform',
     effect: 'propose',
     idempotent: true,

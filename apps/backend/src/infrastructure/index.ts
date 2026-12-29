@@ -114,6 +114,7 @@ export { WorkerRestart } from './services/WorkerRestart.js';
 export { KoalaPods } from './services/KoalaPods.js';
 export { VpsCatalogService } from './services/VpsCatalogService.js';
 export type { WorkFailureService } from './services/WorkFailureService.js';
+export type { InfrastructureOverview } from './services/InfrastructureViewService.js';
 export { default as WorkerService } from './services/WorkerService.js';
 export type { DeploymentHealth, InfrastructureStore, ProvisioningOpened, ProvisioningPatch } from './store.js';
 export { pushOpenWebUiWebSearchConfig } from './wiring/openwebui-admin.js';

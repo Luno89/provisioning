@@ -615,7 +615,7 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
   });
 
   const signedInAgainAt = async (instanceJar: Jar, rootJar: Jar, password: string): Promise<{ asked: URL; back: Response }> => {
-    const started = await fetch(`${world.instance.url}/api/auth/oidc/start?confirm=1&next=${encodeURIComponent('/infrastructure')}`, { redirect: 'manual', headers: { cookie: cookieOf(instanceJar) } });
+    const started = await fetch(`${world.instance.url}/api/auth/oidc/start?confirm=1&next=${encodeURIComponent('/home')}`, { redirect: 'manual', headers: { cookie: cookieOf(instanceJar) } });
     remember(instanceJar, started);
     expect(started.status, await started.clone().text()).toBe(302);
     const atRoot = async (url: URL, body?: unknown): Promise<Response> => {
@@ -659,7 +659,7 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
     const { asked, back } = await signedInAgainAt(instanceJar, rootJar, SIGN_IN_PASSWORD);
     expect(asked.origin).toBe(new URL(world.root.url).origin);
     expect(asked.searchParams.get('again')).toBe('1');
-    expect([back.status, back.headers.get('location')]).toEqual([302, '/#/infrastructure']);
+    expect([back.status, back.headers.get('location')]).toEqual([302, '/#/home']);
     expect(sessionIdOf(instanceJar)).toBe(id);
     const held = await world.heldConfirmation(instanceJar);
     expect(held?.until).toBeGreaterThan(Date.now() + 4 * 60_000);

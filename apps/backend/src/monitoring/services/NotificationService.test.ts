@@ -32,7 +32,7 @@ describe('where an alert sends the person', () => {
     return { text: mail.toOwner.mock.lastCall![1].text, path: push.toPerson.mock.lastCall![1].path };
   };
 
-  it('is root\'s own Health page at root, which has no Infrastructure page and no Settings, whatever the alert is about', async () => {
+  it('is root\'s own Health page at root, which has no Home and no Settings, whatever the alert is about', async () => {
     for (const about of [{ kind: 'koala' }, { kind: 'cluster' }] as const) {
       const { text, path } = await alerted(true, about);
       expect(text).toContain('See its health: https://app.koala.dev/#/monitoring\n');
@@ -41,11 +41,11 @@ describe('where an alert sends the person', () => {
     }
   });
 
-  it('is the cluster\'s own page on a person\'s Koala, and Infrastructure from a push', async () => {
+  it('is the cluster\'s own page on a person\'s Koala, and Home from a push', async () => {
     const { text, path } = await alerted(false, { kind: 'cluster' });
     expect(text).toContain('See its health: https://app.koala.dev/#/machines/c/details\n');
     expect(text).toContain('email alerts are on in Settings › Alerts.');
-    expect(path).toBe('/#/infrastructure');
+    expect(path).toBe('/#/home');
   });
 });
 

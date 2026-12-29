@@ -1,6 +1,6 @@
 import { apiPath } from './url-path.js';
 
-export const INFRASTRUCTURE_PAGE = '/infrastructure';
+export const HOME_PAGE = '/home';
 
 export const KOALA_PAGE = '/settings/koala';
 
