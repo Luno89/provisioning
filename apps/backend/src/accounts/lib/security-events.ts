@@ -134,6 +134,8 @@ const SUBJECTS: Record<SecurityEventKind, string> = {
   'machine-removed': 'A machine was removed from your Koala account',
 };
 
+export const securitySubject = (event: SecurityEvent): string => SUBJECTS[event.kind];
+
 const WHEN = new Intl.DateTimeFormat('en-GB', { dateStyle: 'long', timeStyle: 'short', timeZone: 'UTC' });
 
 export const whenSaid = (at: string): string => `When: ${WHEN.format(new Date(at))} UTC`;
@@ -177,7 +179,7 @@ function ifNotYou(event: SecurityEvent, mailed: MailedTo): string[] {
 export function securityMail(event: SecurityEvent, mailed: MailedTo): MailMessage {
   const place = placeSaid(event.koala, { ownerId: event.ownerId, koalaOwner: mailed.koalaOwner });
   return {
-    subject: SUBJECTS[event.kind],
+    subject: securitySubject(event),
     text: [
       eventSaid(event),
       '',

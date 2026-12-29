@@ -1,11 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { eventView, keptUntil, mailedTo, type NewSecurityEvent, type SecurityEvent, type SecurityEventView, type SignedFrom } from '../lib/security-events.js';
-import type { AccountsStore, EventsPage } from '../store.js';
+import type { Database, Tx } from '../../platform/index.js';import type { AccountsStore, EventsPage } from '../store.js';
 
 export const EVENTS_SHOWN = 50;
 
+export const newSecurityEvent = (event: NewSecurityEvent, at: Date): SecurityEvent => ({ id: randomUUID(), at: at.toISOString(), ...event });
+
 export interface SecurityRecorder {
-  record(event: NewSecurityEvent, told?: { alreadyMailed: boolean }): Promise<void>;
+  record(events: NewSecurityEvent | readonly NewSecurityEvent[], change?: (tx: Tx) => Promise<void | boolean>): Promise<boolean>;
 }
 
 export interface SecurityEventsShown {
@@ -19,6 +21,7 @@ export interface CollaboratorSignIn extends SignedFrom {
   at: string;
   app?: string | undefined;
   newBrowser?: boolean | undefined;
+  noLongerHere?: boolean | undefined;
 }
 
 export interface CollaboratorSignInsShown {
@@ -42,25 +45,33 @@ function onePage(found: SecurityEvent[]): { shown: SecurityEvent[]; older?: stri
 }
 
 export class SecurityEvents implements SecurityRecorder {
-  constructor(private readonly deps: {
-    store: Pick<AccountsStore, 'addSecurityEvent' | 'queueSecurityMail' | 'getUserById' | 'securityEventsOf' | 'signInsTo' | 'shares'>;
-    now?: (() => Date) | undefined;
-  }) {}
+  private readonly store: Pick<AccountsStore, 'addSecurityEvent' | 'queueSecurityMail' | 'getUserById' | 'securityEventsOf' | 'signInsTo' | 'shares'>;
 
-  async record(given: NewSecurityEvent, told: { alreadyMailed: boolean } = { alreadyMailed: false }): Promise<void> {
-    const { store } = this.deps;
-    const event: SecurityEvent = { id: randomUUID(), at: (this.deps.now?.() ?? new Date()).toISOString(), ...given };
+  constructor(private readonly deps: { db: Pick<Database, 'accounts' | 'transaction'>; now?: (() => Date) | undefined }) {
+    this.store = deps.db.accounts;
+  }
+
+  async record(given: NewSecurityEvent | readonly NewSecurityEvent[], change?: (tx: Tx) => Promise<void | boolean>): Promise<boolean> {
+    const events = [given].flat().map((event) => newSecurityEvent(event, this.deps.now?.() ?? new Date()));
+    return this.deps.db.transaction(async (tx) => {
+      if (await change?.(tx) === false) return false;
+      for (const event of events) await this.write(event, tx);
+      return true;
+    });
+  }
+
+  async write(event: SecurityEvent, tx: Tx, told: { alreadyMailed: boolean } = { alreadyMailed: false }): Promise<void> {
     if (!told.alreadyMailed) {
-      const email = await this.emailOf(event.ownerId) ?? '';
+      const email = (await this.store.getUserById(event.ownerId, tx))?.email ?? '';
       for (const [n, to] of mailedTo(event, email).entries()) {
-        await store.queueSecurityMail({ id: `${event.id}:${n}`, ownerId: event.ownerId, to, event, attempts: 0, expiresAt: keptUntil(event.at) });
+        await this.store.queueSecurityMail({ id: `${event.id}:${n}`, ownerId: event.ownerId, to, event, attempts: 0, expiresAt: keptUntil(event.at) }, tx);
       }
     }
-    await store.addSecurityEvent(event);
+    await this.store.addSecurityEvent(event, tx);
   }
 
   private async emailOf(id: string): Promise<string | undefined> {
-    return (await this.deps.store.getUserById(id))?.email;
+    return (await this.store.getUserById(id))?.email;
   }
 
   private async emailsOf(ids: Iterable<string>): Promise<Map<string, string | undefined>> {
@@ -68,7 +79,7 @@ export class SecurityEvents implements SecurityRecorder {
   }
 
   async mine(ownerId: string, before?: string): Promise<SecurityEventsShown> {
-    const { shown, older } = onePage(await this.deps.store.securityEventsOf(ownerId, { limit: EVENTS_SHOWN + 1, before: beforeFrom(before) }));
+    const { shown, older } = onePage(await this.store.securityEventsOf(ownerId, { limit: EVENTS_SHOWN + 1, before: beforeFrom(before) }));
     const owners = await this.emailsOf(shown.flatMap((event) => (event.koala ? [event.koala.ownerId] : [])));
     return {
       events: shown.map((event) => eventView(event, { ownerId, koalaOwner: event.koala ? owners.get(event.koala.ownerId) : undefined })),
@@ -78,8 +89,8 @@ export class SecurityEvents implements SecurityRecorder {
 
   async collaboratorSignIns(instanceId: string, before?: string): Promise<CollaboratorSignInsShown> {
     const from = beforeFrom(before);
-    const people = [...new Set((await this.deps.store.shares({ instanceId })).map((share) => share.personId))];
-    const { shown, older } = onePage(await this.deps.store.signInsTo(instanceId, people, { limit: EVENTS_SHOWN + 1, before: from }));
+    const here = new Set((await this.store.shares({ instanceId })).map((share) => share.personId));
+    const { shown, older } = onePage(await this.store.signInsTo(instanceId, { limit: EVENTS_SHOWN + 1, before: from }));
     const emails = await this.emailsOf(shown.map((event) => event.ownerId));
     return {
       signIns: shown.map((event) => ({
@@ -90,6 +101,7 @@ export class SecurityEvents implements SecurityRecorder {
         ...(event.device ? { device: event.device } : {}),
         ...(event.koala?.app ? { app: event.koala.app } : {}),
         ...(event.newBrowser ? { newBrowser: true } : {}),
+        ...(here.has(event.ownerId) ? {} : { noLongerHere: true }),
       })),
       ...(older ? { older } : {}),
     };

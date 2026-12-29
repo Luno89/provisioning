@@ -1,16 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import type { UserMetadata } from '../../platform/lib/types.js';
+import type { Tx } from '../../platform/lib/transaction.js';
+import type { NewSecurityEvent } from '../lib/security-events.js';
+import { FROM_FIREFOX as FROM, personWith as person } from '../testing/security.js';
 import { EVENTS_SHOWN, SecurityEvents } from './SecurityEvents.js';
-
-const person = (id: string): UserMetadata => ({ id, email: `${id}@example.com`, twoFactorEnabled: false, emailVerified: true, createdAt: 't' });
-const FROM = { address: '203.0.113.4', device: 'Firefox on Linux' };
 
 async function set() {
   const db = memoryDatabase();
   for (const id of ['ann', 'bo', 'cy', 'dee']) await db.accounts.saveUser(person(id));
   let minute = 0;
-  const events = new SecurityEvents({ store: db.accounts, now: () => new Date(Date.UTC(2026, 11, 29, 14, minute)) });
+  const events = new SecurityEvents({ db, now: () => new Date(Date.UTC(2026, 11, 29, 14, minute)) });
   return { db, events, at: (next: number) => { minute = next; } };
 }
 
@@ -29,12 +28,33 @@ describe('writing down a security event', () => {
     expect((await db.accounts.securityMails()).map((mail) => mail.to)).toEqual(['old@example.com', 'ann@example.com']);
   });
 
-  it('queues nothing for a sign-in from a browser already known, nor for what another email already told', async () => {
+  it('queues nothing for a sign-in from a browser already known', async () => {
     const { db, events } = await set();
     await events.record({ ownerId: 'ann', kind: 'signed-in', ...FROM });
-    await events.record({ ownerId: 'ann', kind: 'password-reset-asked', ...FROM }, { alreadyMailed: true });
     expect(await db.accounts.securityMails()).toEqual([]);
-    expect(await db.accounts.securityEventsOf('ann', { limit: 10 })).toHaveLength(2);
+    expect(await db.accounts.securityEventsOf('ann', { limit: 10 })).toHaveLength(1);
+  });
+
+  it('makes the change and its events one: both are there, or neither when either fails', async () => {
+    const { db, events } = await set();
+    const renamed = (email: string) => (tx: Tx) => db.accounts.saveUser({ ...person('ann'), email }, tx);
+    const told: NewSecurityEvent[] = [{ ownerId: 'ann', kind: 'password-changed' }, { ownerId: 'ann', kind: 'two-factor-off' }];
+    const kept = async () => ({ email: (await db.accounts.getUserById('ann'))?.email, events: (await db.accounts.securityEventsOf('ann', { limit: 10 })).length, mails: (await db.accounts.securityMails()).map((mail) => mail.to) });
+    const add = vi.spyOn(db.accounts, 'addSecurityEvent').mockImplementationOnce(async () => undefined).mockImplementationOnce(async () => { throw new Error('the store refused the write'); });
+    await expect(events.record(told, renamed('new@example.com'))).rejects.toThrow('the store refused the write');
+    expect(await kept()).toEqual({ email: 'ann@example.com', events: 0, mails: [] });
+    add.mockRestore();
+    await expect(events.record(told, async (tx) => { await renamed('new@example.com')(tx); throw new Error('the change failed'); })).rejects.toThrow('the change failed');
+    expect(await kept()).toEqual({ email: 'ann@example.com', events: 0, mails: [] });
+    expect(await events.record(told, renamed('new@example.com'))).toBe(true);
+    expect(await kept()).toEqual({ email: 'new@example.com', events: 2, mails: ['new@example.com', 'new@example.com'] });
+  });
+
+  it('writes nothing of a change that says it changed nothing', async () => {
+    const { db, events } = await set();
+    expect(await events.record({ ownerId: 'ann', kind: 'password-reset' }, async () => false)).toBe(false);
+    expect(await db.accounts.securityEventsOf('ann', { limit: 10 })).toEqual([]);
+    expect(await db.accounts.securityMails()).toEqual([]);
   });
 });
 
@@ -66,24 +86,27 @@ describe('reading security events', () => {
     expect((await events.mine('ann')).events[0]).toMatchObject({ place: 'bo@example.com\'s Koala' });
   });
 
-  it('shows a Koala\'s owner the sign-ins to it of the people it is shared with now, and nothing else of theirs', async () => {
+  it('shows a Koala\'s owner the sign-ins to it of everyone it is or was shared with, marking who is no longer on it, and nothing else of theirs', async () => {
     const { db, events, at } = await set();
     const share = async (personId: string, instanceId: string) => {
       await db.accounts.saveInvite({ id: personId, codeHash: personId, createdBy: 'bo', createdAt: 't', email: `${personId}@example.com`, project: { instanceId, projectId: 'p1', name: 'P', role: 'collaborator' } });
       expect(await db.accounts.joinByInvite(personId, personId, 't')).toBe(true);
     };
     await share('ann', 'i1');
-    await share('cy', 'i2');
+    await share('cy', 'i1');
     const on = (instanceId: string, app?: string) => ({ koala: { instanceId, ownerId: 'bo', ...(app ? { app } : {}) } });
     await events.record({ ownerId: 'ann', kind: 'signed-in', ...on('i1'), ...FROM });
     at(1);
     await events.record({ ownerId: 'ann', kind: 'signed-in', newBrowser: true, ...on('i1', 'Nextcloud'), ...FROM });
     await events.record({ ownerId: 'ann', kind: 'signed-in', ...on('i2'), ...FROM });
     await events.record({ ownerId: 'ann', kind: 'password-changed', ...FROM });
+    at(2);
     await events.record({ ownerId: 'cy', kind: 'signed-in', ...on('i1'), ...FROM });
     await events.record({ ownerId: 'bo', kind: 'signed-in', ...on('i1'), ...FROM });
+    await db.accounts.removeSharesOf('i1', 'cy');
     const seen = await events.collaboratorSignIns('i1');
     expect(seen.signIns.map(({ id: _id, ...rest }) => rest)).toEqual([
+      { person: 'cy@example.com', at: '2026-12-29T14:02:00.000Z', noLongerHere: true, ...FROM },
       { person: 'ann@example.com', at: '2026-12-29T14:01:00.000Z', app: 'Nextcloud', newBrowser: true, ...FROM },
       { person: 'ann@example.com', at: '2026-12-29T14:00:00.000Z', ...FROM },
     ]);

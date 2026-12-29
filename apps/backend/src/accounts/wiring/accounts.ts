@@ -5,6 +5,7 @@ import type { Mounts } from '../../platform/index.js';
 import { AccountRemovalService, temporalKoalaRemovals, temporalRemovalWorkflows } from '../services/AccountRemovalService.js';
 import { ProjectInviteLimitsService } from '../services/ProjectInviteLimitsService.js';
 import type { SecurityEvents } from '../services/SecurityEvents.js';
+import type { SecurityHappenings } from '../services/SecurityHappenings.js';
 import type { SecurityMailer } from '../services/SecurityMailer.js';
 import { OWNER_REMOVING, ROOT_REMOVAL_STEPS, ROOT_REMOVAL_WORKFLOW } from '../lib/account-removal.js';
 import { accountRouter } from '../routes/account.js';
@@ -26,6 +27,7 @@ export interface AccountsWiringDeps {
   sessionKey: SecretKey;
   security: SecurityEvents;
   mailer: SecurityMailer;
+  happenings: SecurityHappenings;
 }
 
 export function wireAccounts(deps: AccountsWiringDeps): AccountRemovalService | undefined {
@@ -48,6 +50,6 @@ export function wireAccounts(deps: AccountsWiringDeps): AccountRemovalService | 
     koalas: temporalKoalaRemovals(deps.temporal, (instanceId) => deps.tellInstance(instanceId, OWNER_REMOVING)),
   });
   app.use('/api/account', accountRouter({ removal, clearSession: deps.clearSession, progressKey: deps.sessionKey, confirmed: deps.devices.confirmed, security: deps.security }));
-  app.use('/api/admin', adminRouter({ db, operatorOnly: deps.operatorOnly, mailer: deps.mailer, inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }), removal }));
+  app.use('/api/admin', adminRouter({ db, operatorOnly: deps.operatorOnly, mailer: deps.mailer, happenings: deps.happenings, inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }), removal }));
   return removal;
 }

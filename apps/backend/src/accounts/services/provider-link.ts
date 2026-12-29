@@ -14,8 +14,9 @@ export async function prepareProviderLink(deps: {
   if (!user) throw new Error(`there is no account ${userId} in this database`);
   const readied = readiedForProviderLink(user, email, await deps.store.getUserByEmail(email));
   if (!readied.ok) throw new Error(readied.why);
-  await deps.store.saveUser(readied.user);
-  if (user.email !== email) await deps.security.record({ ownerId: userId, kind: 'email-changed', by: 'operator', emails: { was: user.email, now: email } });
-  for (const link of user.signInLinks ?? []) await deps.security.record({ ownerId: userId, kind: 'provider-unlinked', by: 'operator', provider: new URL(link.issuer).hostname });
+  await deps.security.record([
+    ...(user.email === email ? [] : [{ ownerId: userId, kind: 'email-changed' as const, by: 'operator' as const, emails: { was: user.email, now: email } }]),
+    ...(user.signInLinks ?? []).map((link) => ({ ownerId: userId, kind: 'provider-unlinked' as const, by: 'operator' as const, provider: new URL(link.issuer).hostname })),
+  ], (tx) => deps.store.saveUser(readied.user, tx));
   return email;
 }

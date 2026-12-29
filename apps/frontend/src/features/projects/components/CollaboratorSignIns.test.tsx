@@ -18,14 +18,15 @@ const show = () => render(<CollaboratorSignIns />, { wrapper: Queried })
 describe('the sign-ins of the people this Koala is shared with, as its owner reads them', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('names who signed in, when, from which device and address, to which app, and marks a new browser', async () => {
-    vi.mocked(api.get).mockResolvedValue({ data: { signIns: [bo, cy] } })
+  it('names who signed in, when, from which device and address, to which app, and marks a new browser and someone no longer on any project', async () => {
+    vi.mocked(api.get).mockResolvedValue({ data: { signIns: [bo, { ...cy, noLongerHere: true }] } })
     show()
     const rows = await screen.findAllByRole('listitem')
     expect(rows.map((row) => row.textContent)).toEqual([
       `bo@example.com · ${SHOWN} · Firefox on Linux · 203.0.113.4 · Books · a new browser`,
-      `cy@example.com · ${SHOWN} · device not known · address not known`,
+      `cy@example.com · ${SHOWN} · device not known · address not known · no longer on any project`,
     ])
+    expect(screen.getByText(/stays here for a year, also after you take the person off everything/)).toBeInTheDocument()
     expect(vi.mocked(api.get)).toHaveBeenCalledWith('/koala-people/sign-ins', { params: {} })
     expect(screen.getByText(/They are told that you see this/)).toBeInTheDocument()
   })

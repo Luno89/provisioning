@@ -12,6 +12,7 @@ const signInLine = (signIn: CollaboratorSignIn): string => [
   signIn.address ?? 'address not known',
   ...(signIn.app ? [signIn.app] : []),
   ...(signIn.newBrowser ? ['a new browser'] : []),
+  ...(signIn.noLongerHere ? ['no longer on any project'] : []),
 ].join(' · ')
 
 export function CollaboratorSignIns() {
@@ -26,7 +27,7 @@ export function CollaboratorSignIns() {
   return (
     <div className="space-y-2" data-testid="collaborator-sign-ins">
       <h4 className="text-lg font-bold text-white">Sign-ins of the people here</h4>
-      <p className="text-xs text-slate-400">When and from where each person you share this Koala with signed in to it or to one of its apps. They are told that you see this.</p>
+      <p className="text-xs text-slate-400">When and from where each person you share this Koala with signed in to it or to one of its apps. Each stays here for a year, also after you take the person off everything. They are told that you see this.</p>
       {unread && <ReadFailed unread={unread} />}
       {signIns?.length === 0 && <p className="text-sm text-slate-400">Nobody you share this Koala with has signed in yet.</p>}
       {signIns && signIns.length > 0 && (

@@ -7,10 +7,13 @@ import { emailProblem, normalEmail } from '../lib/sign-up.js';
 import type { SignedFrom } from '../lib/security-events.js';
 import type { AuthService, SignedInDevice } from './AuthService.js';
 import type { SecurityRecorder } from './SecurityEvents.js';
+import type { SecurityHappening } from './SecurityHappenings.js';
 
 export type Answered<T> = ({ ok: true } & T) | { ok: false; status: number; error: string };
 
 const RESET_GONE = 'This password reset has ended; ask for a new one';
+
+const withPassword = async (user: UserMetadata, password: string): Promise<UserMetadata> => ({ ...user, passwordHash: await hashPassword(password) });
 
 export class PasswordService {
   constructor(private readonly deps: {
@@ -19,6 +22,7 @@ export class PasswordService {
     auth: Pick<AuthService, 'codeDelivery' | 'mailInBackground' | 'passwordChangeProblem' | 'forgetPasswordFailures'>;
     breached: BreachedPasswords;
     security: SecurityRecorder;
+    happenings: SecurityHappening;
     revocations?: Pick<AccessRevocations, 'revoked'> | undefined;
     now?: (() => Date) | undefined;
   }) {}
@@ -36,11 +40,7 @@ export class PasswordService {
     if (delivery.kind === 'refused') return { ok: false, status: 503, error: delivery.why };
     if (!ownerId) return { ok: true };
     const sending = delivery.kind === 'shown' ? Promise.resolve({ ok: true }) : this.deps.auth.mailInBackground(email, resetCodeMail(code, { at: this.now().toISOString(), ...from }));
-    const written = async (): Promise<void> => {
-      const { ok: alreadyMailed } = await sending;
-      if (asked === 'first') await this.deps.security.record({ ownerId, kind: 'password-reset-asked', ...from }, { alreadyMailed });
-    };
-    void written().catch((err: Error) => console.warn(`[accounts] a password reset asked for ${ownerId} was not recorded: ${err.message}`));
+    if (asked === 'first') void sending.then(({ ok: alreadyMailed }) => this.deps.happenings.happened({ ownerId, kind: 'password-reset-asked', ...from }, { alreadyMailed }));
     return { ok: true, ...(delivery.kind === 'shown' ? { devCode: code } : {}) };
   }
 
@@ -92,12 +92,16 @@ export class PasswordService {
       }
       return { ok: false, status: 401, error: 'That code is not the one we sent; check the email and try again' };
     }
-    if (!await this.deps.db.accounts.deletePasswordReset(reset.id)) return { ok: false, status: 410, error: RESET_GONE };
     const user = await this.deps.db.accounts.getUserById(reset.ownerId);
     if (!user || user.removal) return { ok: false, status: 410, error: RESET_GONE };
-    await this.replace(user, input.password as string);
-    await this.deps.security.record({ ownerId: user.id, kind: 'password-reset', ...from });
+    const changed = await withPassword(user, input.password as string);
     await this.deps.auth.forgetPasswordFailures(user.email);
+    const done = await this.deps.security.record({ ownerId: user.id, kind: 'password-reset', ...from }, async (tx) => {
+      if (!await this.deps.db.accounts.deletePasswordReset(reset.id, tx)) return false;
+      await this.deps.db.accounts.saveUser(changed, tx);
+    });
+    if (!done) return { ok: false, status: 410, error: RESET_GONE };
+    await this.endSessions(user.id);
     return { ok: true, email: user.email };
   }
 
@@ -111,15 +115,13 @@ export class PasswordService {
       ...(typeof input.code === 'string' && input.code.trim() ? { code: input.code.trim() } : {}),
     }, device, from);
     if (refused) return { ok: false, ...refused };
-    const changed = await this.replace(user, input.password as string, kept);
-    await this.deps.security.record({ ownerId: user.id, kind: 'password-changed', ...from });
+    const changed = await withPassword(user, input.password as string);
+    await this.deps.security.record({ ownerId: user.id, kind: 'password-changed', ...from }, (tx) => this.deps.db.accounts.saveUser(changed, tx));
+    await this.endSessions(user.id, kept);
     return { ok: true, user: changed };
   }
 
-  private async replace(user: UserMetadata, password: string, kept?: KeptSession): Promise<UserMetadata> {
-    const changed: UserMetadata = { ...user, passwordHash: await hashPassword(password) };
-    await this.deps.db.accounts.saveUser(changed);
-    await this.deps.revocations?.revoked({ personId: user.id, because: 'password-or-2fa', at: this.now().toISOString(), ...(kept ? { kept } : {}) });
-    return changed;
+  private async endSessions(personId: string, kept?: KeptSession): Promise<void> {
+    await this.deps.revocations?.revoked({ personId, because: 'password-or-2fa', at: this.now().toISOString(), ...(kept ? { kept } : {}) });
   }
 }

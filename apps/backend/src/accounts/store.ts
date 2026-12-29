@@ -12,6 +12,7 @@ import type { RememberedBrowser } from './lib/remembered-browsers.js';
 import { RESET_CODES_SENT, type PasswordReset } from './lib/password-reset.js';
 import { keptUntil, type SecurityEvent, type SecurityMail } from './lib/security-events.js';
 import { keepWrittenDocuments, watchWrites, type Watching } from '../platform/lib/change-streams.js';
+import { sessionOf, type Tx } from '../platform/lib/transaction.js';
 
 const INDEX_MADE_OTHERWISE = [85, 86];
 const INDEX_ALREADY_GONE = 27;
@@ -26,14 +27,14 @@ export interface AccountsStore extends AreaStore {
   accountIds(ownerId: string): Promise<AccountIds>;
   removeAccountRecords(ownerId: string, related: AccountRelated): Promise<Record<string, number>>;
   accountLeftovers(ownerId: string): Promise<Record<string, number>>;
-  saveUser(user: UserMetadata): Promise<void>;
+  saveUser(user: UserMetadata, tx?: Tx): Promise<void>;
   saveUserTakingEmail(user: UserMetadata): Promise<void>;
   saveUserList(users: UserMetadata[]): Promise<void>;
   getUserByEmail(email: string): Promise<UserMetadata | undefined>;
   getUserBySignInLink(issuer: string, subject: string): Promise<UserMetadata | undefined>;
   dropGitHubCredentials(): Promise<number>;
   forgetDefaultModels(modelIds: readonly string[]): Promise<void>;
-  getUserById(id: string): Promise<UserMetadata | undefined>;
+  getUserById(id: string, tx?: Tx): Promise<UserMetadata | undefined>;
   deleteUser(id: string): Promise<void>;
   getInvites(): Promise<InviteMetadata[]>;
   getInviteByCode(code: string): Promise<InviteMetadata | undefined>;
@@ -56,7 +57,7 @@ export interface AccountsStore extends AreaStore {
   getPasswordReset(id: string): Promise<PasswordReset | undefined>;
   wrongResetCode(id: string): Promise<number>;
   newResetCode(id: string, codeHash: string, expiresAt: Date): Promise<boolean>;
-  deletePasswordReset(id: string): Promise<boolean>;
+  deletePasswordReset(id: string, tx?: Tx): Promise<boolean>;
   hashInviteCodes(expiresAt: string): Promise<number>;
   claimFirstAdmin(userId: string, at: string): Promise<boolean>;
   saveInvite(invite: InviteMetadata): Promise<void>;
@@ -71,10 +72,11 @@ export interface AccountsStore extends AreaStore {
   removeSharesToKoala(instanceId: string): Promise<Record<string, number>>;
   removeSharesOf(instanceId: string, personId: string): Promise<Share[]>;
   moveProjectMembersToShares(): Promise<{ moved: number }>;
-  addSecurityEvent(event: SecurityEvent): Promise<void>;
+  addSecurityEvent(event: SecurityEvent, tx?: Tx): Promise<void>;
+  hasSecurityEvent(id: string, tx?: Tx): Promise<boolean>;
   securityEventsOf(ownerId: string, page: EventsPage): Promise<SecurityEvent[]>;
-  signInsTo(instanceId: string, personIds: readonly string[], page: EventsPage): Promise<SecurityEvent[]>;
-  queueSecurityMail(mail: SecurityMail): Promise<void>;
+  signInsTo(instanceId: string, page: EventsPage): Promise<SecurityEvent[]>;
+  queueSecurityMail(mail: SecurityMail, tx?: Tx): Promise<void>;
   securityMails(): Promise<SecurityMail[]>;
   securityMailTried(id: string, tried: MailTried): Promise<void>;
   securityMailSent(id: string): Promise<void>;
@@ -206,9 +208,13 @@ export class MongoAccountsStore implements AccountsStore {
     await this.seenBrowsers.createIndex({ ownerId: 1 });
   }
 
-  async addSecurityEvent(event: SecurityEvent): Promise<void> {
+  async addSecurityEvent(event: SecurityEvent, tx?: Tx): Promise<void> {
     const { id, ...rest } = event;
-    await this.securityEvents.insertOne({ _id: id, ...rest, expiresAt: keptUntil(event.at) });
+    await this.securityEvents.insertOne({ _id: id, ...rest, expiresAt: keptUntil(event.at) }, sessionOf(tx));
+  }
+
+  async hasSecurityEvent(id: string, tx?: Tx): Promise<boolean> {
+    return Boolean(await this.securityEvents.findOne({ _id: id }, { projection: { _id: 1 }, ...sessionOf(tx) }));
   }
 
   private async eventsWhere(filter: Record<string, unknown>, page: EventsPage): Promise<SecurityEvent[]> {
@@ -221,13 +227,13 @@ export class MongoAccountsStore implements AccountsStore {
     return this.eventsWhere({ ownerId }, page);
   }
 
-  signInsTo(instanceId: string, personIds: readonly string[], page: EventsPage): Promise<SecurityEvent[]> {
-    return this.eventsWhere({ 'koala.instanceId': instanceId, kind: 'signed-in', ownerId: { $in: [...personIds] } }, page);
+  signInsTo(instanceId: string, page: EventsPage): Promise<SecurityEvent[]> {
+    return this.eventsWhere({ 'koala.instanceId': instanceId, kind: 'signed-in', $expr: { $ne: ['$ownerId', '$koala.ownerId'] } }, page);
   }
 
-  async queueSecurityMail(mail: SecurityMail): Promise<void> {
+  async queueSecurityMail(mail: SecurityMail, tx?: Tx): Promise<void> {
     const { id, ...rest } = mail;
-    await this.mailsWaiting.insertOne({ _id: id, ...rest });
+    await this.mailsWaiting.insertOne({ _id: id, ...rest }, sessionOf(tx));
   }
 
   async securityMails(): Promise<SecurityMail[]> {
@@ -436,8 +442,8 @@ export class MongoAccountsStore implements AccountsStore {
     return sent.modifiedCount === 1;
   }
 
-  async deletePasswordReset(id: string): Promise<boolean> {
-    return (await this.passwordResets.deleteOne({ _id: id as never })).deletedCount === 1;
+  async deletePasswordReset(id: string, tx?: Tx): Promise<boolean> {
+    return (await this.passwordResets.deleteOne({ _id: id as never }, sessionOf(tx))).deletedCount === 1;
   }
 
   async claimFirstAdmin(userId: string, at: string): Promise<boolean> {
@@ -535,9 +541,9 @@ export class MongoAccountsStore implements AccountsStore {
     return (await this.users.find({}).toArray()).map(doc => fromDoc<UserMetadata>(doc));
   }
 
-  async saveUser(user: UserMetadata): Promise<void> {
+  async saveUser(user: UserMetadata, tx?: Tx): Promise<void> {
     const { _id, ...filter } = toDoc(user);
-    await this.users.replaceOne({ _id: user.id }, filter, { upsert: true });
+    await this.users.replaceOne({ _id: user.id }, filter, { upsert: true, ...sessionOf(tx) });
   }
 
   async saveUserTakingEmail(user: UserMetadata): Promise<void> {
@@ -573,8 +579,8 @@ export class MongoAccountsStore implements AccountsStore {
     if (modelIds.length) await this.users.updateMany({ defaultModelId: { $in: [...modelIds] } }, { $unset: { defaultModelId: '' } });
   }
 
-  async getUserById(id: string): Promise<UserMetadata | undefined> {
-    const doc = await this.users.findOne({ _id: id });
+  async getUserById(id: string, tx?: Tx): Promise<UserMetadata | undefined> {
+    const doc = await this.users.findOne({ _id: id }, sessionOf(tx));
     return doc ? fromDoc<UserMetadata>(doc) : undefined;
   }
 

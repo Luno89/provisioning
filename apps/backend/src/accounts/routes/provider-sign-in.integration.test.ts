@@ -81,7 +81,7 @@ const CODE_KEY = 'the-data-key-codes-are-kept-with';
 async function serve(db: Database, { server, url }: { server: http.Server; url: string }, providers: SignInProvider[], returnUrl?: string) {
   const root = rootAuthOver(db, { publicUrl: url, open: openRoutesOf('root'), setupCode: SETUP_CODE });
   const { auth } = root;
-  const authService = new AuthService(db, { codeKey: CODE_KEY, security: root.security });
+  const authService = new AuthService(db, { codeKey: CODE_KEY, security: root.security, happenings: root.happenings });
   const signInProviders = new SignInProviders({ providers, publicUrl: url, returnUrl, accounts: authService });
   const devices = devicesFor({ auth, store: db.accounts, authService, revocations: root.revocations, place: { holdsAccounts: true } });
   const app = express();
@@ -94,7 +94,7 @@ async function serve(db: Database, { server, url }: { server: http.Server; url: 
     revocations: root.revocations,
     providers: signInProviders,
     apiClients: new OwnerApiClients(db.instances),
-    passwords: new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: breachedFrom(''), security: root.security }),
+    passwords: new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: breachedFrom(''), security: root.security, happenings: root.happenings }),
     security: root.security,
   }));
   server.on('request', app);

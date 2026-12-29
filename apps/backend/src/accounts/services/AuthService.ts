@@ -11,6 +11,7 @@ import { signUpCodeMail } from '../lib/sign-up.js';
 import { lockNotice, type LockKind } from '../lib/lock-notice.js';
 import type { SignedFrom } from '../lib/security-events.js';
 import type { SecurityRecorder } from './SecurityEvents.js';
+import type { SecurityHappening } from './SecurityHappenings.js';
 import {
   confirmCodeMail, confirmWith, PROOF_ASKED, passwordChangeNeeds, signInCodeMail, twoFactorCodeId, twoFactorExpiry, twoFactorLive,
   type CodePurpose, type Proof,
@@ -35,6 +36,7 @@ export class AuthService extends BaseService {
   constructor(db: Database, private readonly options: {
     codeKey: SecretKey;
     security: SecurityRecorder | undefined;
+    happenings: SecurityHappening | undefined;
     mail?: CodeMail | undefined;
     production?: boolean | undefined;
     twilio?: { accountSid: string; authToken: string; phoneNumber: string } | undefined;
@@ -63,7 +65,7 @@ export class AuthService extends BaseService {
   }
 
   async tellLocked(ownerId: string, kind: LockKind, from: SignedFrom | undefined): Promise<void> {
-    await this.options.security?.record({ ownerId, kind, ...from }).catch((err: Error) => this.logger.warn(`[AuthService] ${kind} of ${ownerId} was not recorded, so no email about it is sent: ${err.message}`));
+    await this.options.happenings?.happened({ ownerId, kind, ...from });
     await this.options.push?.toPerson(ownerId, lockNotice(kind, from?.address)).catch((err: Error) => this.logger.warn(`[AuthService] ${ownerId} was not told by push that their account is locked: ${err.message}`));
   }
 
@@ -108,7 +110,7 @@ export class AuthService extends BaseService {
     const counted = await this.attempts.failed(twoFactorKeyFor(userId), TWO_FACTOR_LOCKOUT);
     if (!counted.locked) return { kind: 'wrong' };
     await this.db.accounts.dropTwoFactorCodesOf(userId);
-    if (this.options.security) void this.tellLocked(userId, 'codes-locked', from);
+    if (this.options.happenings) void this.tellLocked(userId, 'codes-locked', from);
     return { kind: 'locked', said: (await this.codesLockedSaid(userId)) ?? twoFactorLockedSaid(this.now() + TWO_FACTOR_LOCKOUT.forMs, this.now()) };
   }
 
@@ -188,8 +190,9 @@ export class AuthService extends BaseService {
       user = match.user;
       if (match.link) {
         user = linkedTo(user, person);
-        await this.db.accounts.saveUser(user);
-        await this.options.security?.record({ ownerId: user.id, kind: 'provider-linked', provider: person.provider, ...from });
+        const linked = user;
+        if (this.options.security) await this.options.security.record({ ownerId: linked.id, kind: 'provider-linked', provider: person.provider, ...from }, (tx) => this.db.accounts.saveUser(linked, tx));
+        else await this.db.accounts.saveUser(linked);
       }
     }
     if (user.removal) return { kind: 'refused', why: 'This account is being removed' };

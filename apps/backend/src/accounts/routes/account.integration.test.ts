@@ -18,6 +18,7 @@ const ADMIN = { id: 'ana', email: 'ana@example.com', roles: ['operator' as const
 const PERSON = { ...TEST_USER };
 const PROGRESS_KEY = 'progress-key';
 const mailer = { unsent: async () => [] };
+const happenings = { unrecorded: async () => [] };
 
 let started: string[];
 let states: Map<string, RemovalWorkflowState>;
@@ -54,8 +55,8 @@ const mount = async (prefix: '/api/account' | '/api/admin') => {
       await seedPeople(db);
       const removal = new AccountRemovalService({ store: db, workflows, now: () => 'now', principalFor });
       return prefix === '/api/account'
-        ? accountRouter({ removal, clearSession: (res) => { cleared += 1; res.clearCookie('session'); }, confirmed, progressKey: PROGRESS_KEY, security: new SecurityEvents({ store: db.accounts }) })
-        : adminRouter({ db, operatorOnly, removal, mailer,inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }) });
+        ? accountRouter({ removal, clearSession: (res) => { cleared += 1; res.clearCookie('session'); }, confirmed, progressKey: PROGRESS_KEY, security: new SecurityEvents({ db }) })
+        : adminRouter({ db, operatorOnly, removal, mailer, happenings, inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }) });
     },
   });
 };
@@ -167,7 +168,7 @@ describe('an admin on root', () => {
           now: () => 'now',
           principalFor,
         });
-        return adminRouter({ db, operatorOnly, removal, mailer,inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }) });
+        return adminRouter({ db, operatorOnly, removal, mailer, happenings, inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }) });
       },
     });
     const listed = (await call('get', '/api/admin/people')).data.people as Array<{ id: string; instance?: unknown }>;
@@ -191,7 +192,7 @@ describe('an admin on root, for a person whose Koala the machine join put on the
         const instances = new InstanceService(db, { rootUrl: 'https://app.root.test', rootPublicKeys: () => ['PEM'], ...testInstanceClients, registry: 'r', imageTag: 'v1', domain: 'koala.dev', meshLoginServer: 'https://mesh.koala.dev' });
         await koalaPlacedAndUp(instances, db, PERSON.id, { id: 'desk', name: 'desk', meshIp: '100.64.0.9' }, 'bob');
         const removal = new AccountRemovalService({ store: db, workflows, workflowType: ROOT_REMOVAL_WORKFLOW, steps: ROOT_REMOVAL_STEPS, instances: () => db.instances.getInstances(), now: () => 'now', principalFor });
-        return adminRouter({ db, operatorOnly, removal, mailer,inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }) });
+        return adminRouter({ db, operatorOnly, removal, mailer, happenings, inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor }) });
       },
     });
     const listed = (await call('get', '/api/admin/people')).data.people as Array<{ id: string; instance?: { name?: string; status: string } }>;
@@ -219,7 +220,7 @@ describe('a person removing their own account on root', () => {
           now: () => 'now',
           principalFor,
         });
-        return accountRouter({ removal, clearSession: () => { cleared += 1; }, confirmed, progressKey: PROGRESS_KEY, security: new SecurityEvents({ store: db.accounts }) });
+        return accountRouter({ removal, clearSession: () => { cleared += 1; }, confirmed, progressKey: PROGRESS_KEY, security: new SecurityEvents({ db }) });
       },
     });
     expect((await call('get', '/api/account/removal')).data).toEqual({ email: PERSON.email, blockers: [], instance: { name: 'bob', status: 'ready', url: 'https://bob.koala.dev', autoUpdates: true } });
