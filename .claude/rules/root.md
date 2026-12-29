@@ -26,4 +26,7 @@ paths:
   signer.
 - **Each DNS provider is one description and one client**. Koala never rewrites a DNS record it did not make.
 - Headscale's policy is required; with none it allows everything.
+- Headscale's tracked settings file stays as v2026.12.18 had it, since roots installed then edited it in place; a root gets its
+  mesh address from `MESH_DOMAIN` in its compose settings, and a check of that address asks Headscale what it serves, never the
+  file or the container's environment.
 - Koala keeps no GitHub token.

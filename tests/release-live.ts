@@ -25,6 +25,8 @@ import { droppedPastGap, type Miss } from './lib/dropped-requests.js';
 import { temporalProbeProblems, temporalProbeScript, type TemporalProbeResult } from './lib/temporal-probe.js';
 import { instanceServiceToken } from './lib/instance-token.js';
 import { readyAt } from '../apps/backend/src/platform/testing/ready-at.js';
+import { rootServicesIn } from '../apps/backend/src/platform/wiring/root-services.js';
+import { headscaleAddressCommand } from '../apps/backend/src/platform/testing/headscale-address.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 const UPGRADE_GAP_ALLOWED_MS = 10_000;
@@ -39,6 +41,7 @@ const ROOT_PORT = ROOT_API_PORT;
 const TLS_PORT = 18443;
 const IMAGE_REPO = 'nowrinkles/app';
 const REPO_DIR = ROOT_REPO;
+const ROOT_HEADSCALE = rootServicesIn(REPO_DIR).headscale.url;
 const UPDATE_SH = '/opt/koala-release/update.sh';
 const NAMESPACE = 'nowrinkles';
 const RESUME_FILE = join(REPO, 'tests', '.vm-work', 'release-live-resume.json');
@@ -819,7 +822,7 @@ async function main(): Promise<void> {
   const toCandidate = Date.now();
   await sh(root, `sudo bash ${REPO_DIR}/scripts/root-node/release-watch.sh ${CANDIDATE_REF}`, true);
   note(`release-watch.sh ${CANDIDATE_REF} (${candidateTag}), with the update.sh ${PREVIOUS_LABEL} brought as a real root runs it, took ${minutes(toCandidate)}`);
-  assert.match(await sh(root, `sudo grep '^server_url:' ${REPO_DIR}/headscale/config/config.yaml; sudo docker exec provisioning-headscale printenv HEADSCALE_SERVER_URL || true`), new RegExp(`https://mesh\\.${DOMAIN.replace('.', '\\.')}`), 'root\'s Headscale lost its mesh address in the update');
+  assert.equal((await sh(root, headscaleAddressCommand(ROOT_HEADSCALE))).trim(), `https://mesh.${DOMAIN}`, 'root\'s Headscale lost its mesh address in the update');
   assert.equal(await rootHead(), candidate, 'root is not on the candidate');
   assert.equal(await rootReleaseTag(), candidateTag, 'root does not offer instances the candidate image');
   assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');
@@ -1010,6 +1013,7 @@ async function main(): Promise<void> {
   note(`update.sh ${PREVIOUS_LABEL} took ${minutes(back)}`);
   assert.equal(await rootHead(), previous, 'root is not back on the previous release');
   assert.equal(await rootReleaseTag(), previousTag, 'root does not offer instances the previous image again');
+  assert.equal((await sh(root, headscaleAddressCommand(ROOT_HEADSCALE))).trim(), `https://mesh.${DOMAIN}`, 'root\'s Headscale lost its mesh address in the rollback');
   await until(`root answering on ${PREVIOUS_LABEL}, which says nothing of its own readiness`, previousRootAnswers, gone);
   await keepRootSession(previousTag);
   const previousSplits = run('git', ['ls-tree', '--name-only', previous, 'scripts/root-node/units.sh']).trim() !== ''

@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Client } from '@temporalio/client';
 import protos from '@temporalio/proto';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -17,7 +17,8 @@ import { composedMongoAdmin, mongoClientFor, replicaSetProblem } from '@koala/en
 import { temporalJwks, temporalToken } from '@koala/engine-core/temporal-auth';
 import { OWNER_ATTRIBUTE, PROJECT_ATTRIBUTE } from '../lib/workflow-owner.js';
 import { temporalDial } from '@koala/engine-core/temporal-dial';
-import { COMPOSE, rootServicesWorld } from '../testing/root-services-world.js';
+import { COMPOSE, REPO, rootServicesWorld } from '../testing/root-services-world.js';
+import { headscaleAddressCommand } from '../testing/headscale-address.js';
 import { rootServicesAt, rootServiceSteps, type RootServiceName, type RootServices } from './root-services.js';
 
 const KEY = randomUUID().replaceAll('-', '').repeat(2);
@@ -34,6 +35,8 @@ async function world(): Promise<{ services: RootServices; override: (name: strin
   made.push(down);
   return { services: rootServicesAt(places, program, () => KEY), override };
 }
+
+const headscaleSaysItServes = async (services: RootServices): Promise<string> => (await commands.run({ command: 'bash', args: ['-c', headscaleAddressCommand(services.headscale.url)] }, quiet)).stdout.trim();
 
 async function provisioned(services: RootServices, names: RootServiceName[]): Promise<string[]> {
   const reporter = memoryReporter();
@@ -186,7 +189,19 @@ describe('root\'s services from their pinned compose files, on this computer\'s 
     const named = override('root-env', '');
     await writeFile(named, 'MESH_DOMAIN=mesh.root.example\n');
     expect(await provisioned({ ...services, program: [...services.program, '--env-file', named] }, ['headscale'])).toEqual(['headscale done']);
-    expect(await (await fetch(`${services.headscale.url}/windows`)).text()).toContain('https://mesh.root.example');
+    expect(await headscaleSaysItServes(services)).toBe('https://mesh.root.example');
+  });
+
+  it('Headscale sends them to the address in its settings file where root\'s compose settings name none, as on a root whose first release wrote it there', async () => {
+    const { services, override } = await world();
+    const config = join(dirname(override('headscale-settings', '')), 'headscale-settings');
+    mkdirSync(config);
+    writeFileSync(join(config, 'config.yaml'), readFileSync(join(REPO, 'headscale/config/config.yaml'), 'utf8').replace(/^server_url:.*$/m, 'server_url: https://mesh.first.example'));
+    copyFileSync(join(REPO, 'headscale/config/acl.hujson'), join(config, 'acl.hujson'));
+    const mounted = override('headscale-settings', `services:\n  headscale:\n    volumes: !override [{ type: bind, source: "${config}", target: "/etc/headscale", read_only: true, bind: { create_host_path: false, selinux: z } }, "headscale-data:/var/lib/headscale"]\n`);
+    const withItsFile = { ...services, headscale: { ...services.headscale, files: [...services.headscale.files, mounted] } };
+    expect(await provisioned(withItsFile, ['headscale'])).toEqual(['headscale done']);
+    expect(await headscaleSaysItServes(services)).toBe('https://mesh.first.example');
   });
 
   it('Headscale starts and passes its health check with no internet access', async () => {
