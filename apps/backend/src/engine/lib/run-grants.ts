@@ -25,6 +25,7 @@ export interface RunGrant {
   issuedAt: string;
   endedAt?: string | undefined;
   revokedBecause?: RevokedBecause | undefined;
+  aboutBuilds?: true | undefined;
 }
 
 export interface HeldRunToken {
@@ -42,6 +43,7 @@ export interface GrantRequest {
   startedBy: GrantStartedBy;
   projectId?: string | undefined;
   conversationId?: string | undefined;
+  aboutBuilds?: boolean | undefined;
 }
 
 export interface Revocation {
@@ -59,6 +61,7 @@ export function newRunGrant(input: {
   startedBy: GrantStartedBy;
   projectId?: string | undefined;
   conversationId?: string | undefined;
+  aboutBuilds?: boolean | undefined;
   now: Date;
 }): RunGrant {
   return {
@@ -74,6 +77,7 @@ export function newRunGrant(input: {
     startedBy: input.startedBy,
     state: 'live',
     issuedAt: input.now.toISOString(),
+    ...(input.aboutBuilds ? { aboutBuilds: true } : {}),
   };
 }
 

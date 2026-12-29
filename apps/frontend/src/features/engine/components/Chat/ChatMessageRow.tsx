@@ -24,6 +24,7 @@ export interface ChatMessageData {
   reactions?: import('../../api/chat-pack.js').MessageReaction[] | undefined;
   editedAt?: string | undefined;
   deletedAt?: string | undefined;
+  hidden?: 'builds' | undefined;
 }
 
 export interface MessageChanges {
@@ -112,7 +113,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   const [deleting, setDeleting] = useState(false);
   const messageId = message.id;
   const deleted = Boolean(message.deletedAt);
-  const kept = messageId !== undefined && !isStreaming && !deleted;
+  const hidden = message.hidden !== undefined;
+  const kept = messageId !== undefined && !isStreaming && !deleted && !hidden;
   const reacts = changes && kept ? (emoji: string, on: boolean) => changes.react(messageId, emoji, on) : undefined;
   const mayChange = Boolean(changes && kept && own && isUser);
   const save = () => {
@@ -216,6 +218,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 
         {deleted && <p className="text-[13px] italic text-slate-500" data-testid="message-deleted">This message was deleted.</p>}
 
+        {hidden && <p className="text-[13px] italic text-slate-500" data-testid="message-hidden">Koala answered about the project&apos;s builds, which your role does not show.</p>}
+
         {draft !== undefined && (
           <div className="space-y-1.5">
             <textarea
@@ -232,7 +236,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
           </div>
         )}
 
-        {!deleted && draft === undefined && (parsed.cleanContent || !message.attachments?.length) && (
+        {!deleted && !hidden && draft === undefined && (parsed.cleanContent || !message.attachments?.length) && (
           <div className="text-[13.5px] leading-relaxed text-slate-200 prose prose-invert max-w-none">
             {parsed.cleanContent ? (
               <Markdown asWritten={isUser}>{parsed.cleanContent}</Markdown>

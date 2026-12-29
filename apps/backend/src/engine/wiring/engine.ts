@@ -50,11 +50,11 @@ import { WorkspaceImageService } from '../services/WorkspaceImageService.js';
 import type { ConversationNoticeService } from '../services/ConversationNoticeService.js';
 import type { ArtifactService, FileService, StoredFilesActivities } from '../../files/index.js';
 import {
-  createStoredToolCatalogue, createEngineHost, storesFromDatabase, createStoredAgentRegistry, directoryFromDatabase, createEndpointResolver, createRunStarter, notifyConversationMessage, notifyMessageChanged, startStreamWorker, streamWorkerRun, type StreamWorkerRun,
+  createStoredToolCatalogue, createEngineHost, storesFromDatabase, createStoredAgentRegistry, directoryFromDatabase, createEndpointResolver, createRunStarter, notifyConversationMessage, notifyMessageChanged, startStreamWorker, streamWorkerRun, toWhoSeesBuilds, type StreamWorkerRun,
 } from '../../engine-host/index.js';
 import { createModelNodes, hostNodesFor } from '../../engine-host/nodes/index.js';
 import { createProcedureStore, stepNeedsReader } from '../../engine-host/registries/procedure-store.js';
-import { conversationBinding } from '../../engine-host/conversation-binding.js';
+import { conversationBinding, conversationBound } from '../../engine-host/conversation-binding.js';
 import { createWorkspaceRepoResolver } from '../../engine-host/sandboxes/workspace-repos.js';
 import type { KoalasCluster } from '../../engine-host/sandboxes/kube.js';
 import { PRUNE_FIRST_DELAY_MS, PRUNE_INTERVAL_MS } from '../../engine-host/sandboxes/prune-images.js';
@@ -192,7 +192,7 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
     principal: async (ownerId) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(deps.role)),
     turns: conversationTurns,
     workflows: () => (temporalBridge.isReady() ? temporalWorkflowStarter(temporalBridge.client.workflow) : undefined),
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     machines: (ownerId, choice) => deps.machines.choiceProblem(ownerId, choice),
     models: deps.models,
   });
@@ -325,6 +325,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     runGrants: {
       check: (grantId, tool, projectId) => core.runGrants.check(grantId, tool, projectId),
       grant: (id) => core.runGrants.grant(id),
+      tellsBuilds: (turnId) => core.runGrants.tellsBuilds(turnId),
       keepHandover: (ownerId, runId, handover) => core.runGrants.keepHandover(ownerId, runId, handover),
     },
     dependencies: dependenciesOf,
@@ -580,7 +581,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     read: (userId, repo, path, ref) => projectRepos.readDocument(userId, repo, path, ref),
   });
   tenant.use('/api/documents', documentsRouter({ documents: documentService }));
-  tenant.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }));
+  tenant.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId), aboutBuilds: (turnId) => db.engine.turnAboutBuilds(turnId) }, projects: () => db.projects.getProjects() }));
   tenant.use('/api/memories', memoriesRouter({ db, temporalBridge, indexing: memoryIndexing }));
   const poisoning = new PoisoningService({
     store: db.engine,
@@ -675,6 +676,7 @@ export function startEngineStream(deps: EngineStreamDeps): StreamWorkerRun {
     const worker = await startStreamWorker({
       io,
       turnLogs: db.engine,
+      tellWhoSeesBuilds: toWhoSeesBuilds(io, () => db.projects.getProjects()),
       deletions: {
         store: db.projects,
         titles: async (ownerId) => {

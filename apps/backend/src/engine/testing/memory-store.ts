@@ -179,7 +179,16 @@ export class MemoryEngineStore implements EngineStore {
   async ensureIndexes(): Promise<void> {}
 
   async saveRunGrant(grant: RunGrant): Promise<void> {
-    this.runGrants.put(grant.id, grant);
+    this.runGrants.put(grant.id, { ...grant, ...(this.runGrants.get(grant.id)?.aboutBuilds ? { aboutBuilds: true } : {}) });
+  }
+
+  async markTurnAboutBuilds(turnId: string): Promise<void> {
+    const grant = await this.getRunGrantOfRun(turnId);
+    if (grant) this.runGrants.put(grant.id, { ...grant, aboutBuilds: true });
+  }
+
+  async turnAboutBuilds(turnId: string): Promise<boolean> {
+    return (await this.getRunGrantOfRun(turnId))?.aboutBuilds === true;
   }
 
   async swapRunGrantToken(grantId: string, token: HeldRunToken, fromTurn: number): Promise<boolean> {
@@ -406,7 +415,8 @@ export class MemoryEngineStore implements EngineStore {
   }
 
   async closeTurn({ ownerId, conversationId, runId, reply, now, ...kept }: TurnClosing): Promise<Conversation | undefined> {
-    return this.changedConversation(ownerId, conversationId, (conversation) => closeTurn(conversation, runId, reply, now, kept));
+    const written = { ...reply, ...((await this.turnAboutBuilds(runId)) ? { aboutBuilds: true as const } : {}) };
+    return this.changedConversation(ownerId, conversationId, (conversation) => closeTurn(conversation, runId, written, now, kept));
   }
 
   async changeConversation(ownerId: string, id: string, picks: ConversationPicks & { updatedAt: string }): Promise<Conversation | undefined> {

@@ -130,6 +130,51 @@ describe('a room\'s build notices, read by role', () => {
   });
 });
 
+describe('Koala\'s answers about builds, read by role', () => {
+  const answer = (id: string, over: Partial<Conversation['messages'][number]> = {}): Conversation['messages'][number] =>
+    ({ id, role: 'assistant', author: { kind: 'agent', slug: 'koala' }, runId: `run-${id}`, content: `answer ${id}`, at: 't', toolCalls: [{ id: 'c1', name: 'read_tree', args: '{}', ok: true, digest: id }], ...over });
+
+  beforeEach(async () => {
+    await app.db.engine.saveConversation(chat({
+      id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1',
+      messages: [{ id: 'q', role: 'user', author: { kind: 'person', id: 'ann' }, content: 'did the build pass?', at: 't' }, answer('builds', { aboutBuilds: true }), answer('board')],
+      compaction: { summary: 'the build failed', through: 2 },
+      liveTurn: { runId: 'run-live', startedAt: 't' },
+    }));
+    await app.db.engine.saveRunGrant({ id: 'g-live', ownerId: 'ann', personId: 'ann', runId: 'run-live', principal: { kind: 'person', id: 'ann', claims: [{ role: 'person' }] }, scope: { conversationId: 'channel-p1' }, startedBy: 'person', state: 'live', issuedAt: 't' });
+    await app.db.projects.saveProjectInfo({ id: 'p1', name: 'p1', ownerId: 'ann', appType: 'local', createdAt: 'now', roles: [{ id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true }, { id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] }] });
+  });
+
+  const read = async () => (await app.get<Conversation>('/api/conversations/channel-p1')).data;
+
+  it('are whole for the owner and for a role that sees builds, with the run answering now', async () => {
+    await app.db.engine.markTurnAboutBuilds('run-live');
+    for (const user of [{ id: 'ann', email: 'ann@example.com' }, { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] }]) {
+      app.setUser(user);
+      expect((await read()).messages.map((message) => message.content)).toEqual(['did the build pass?', 'answer builds', 'answer board']);
+      expect((await read()).liveTurn).toEqual({ runId: 'run-live', startedAt: 't' });
+    }
+  });
+
+  it('say only that they are about builds to a role that does not see builds, which still reads the question and every other answer', async () => {
+    app.setUser({ id: 'cy', email: 'cy@example.com', collaboratesOn: [{ project: 'p1', as: 'reviewer' }] });
+    const seen = await read();
+    expect(seen.messages.map((message) => message.id)).toEqual(['q', 'builds', 'board']);
+    expect(seen.messages[1]).toEqual({ id: 'builds', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, runId: 'run-builds', at: 't', content: '', hidden: 'builds' });
+    expect(seen.messages[2]).toMatchObject({ content: 'answer board', toolCalls: [{ name: 'read_tree' }] });
+    expect(JSON.stringify(seen)).not.toContain('the build failed');
+    expect(seen.liveTurn).toEqual({ runId: 'run-live', startedAt: 't' });
+    await app.db.engine.markTurnAboutBuilds('run-live');
+    expect((await read()).liveTurn).toEqual({ runId: 'run-live', startedAt: 't', hidden: 'builds' });
+  });
+
+  it('take no reaction from a role that does not see them, as if they were not there', async () => {
+    app.setUser({ id: 'cy', email: 'cy@example.com', collaboratesOn: [{ project: 'p1', as: 'reviewer' }] });
+    expect(await app.put('/api/conversations/channel-p1/messages/builds/reactions/👍', {})).toMatchObject({ status: 404, data: { error: 'No such message' } });
+    expect((await app.put('/api/conversations/channel-p1/messages/board/reactions/👍', {})).status).toBe(200);
+  });
+});
+
 describe('a conversation bound to something', () => {
   it('binds to a tree the person owns, and refuses one they do not', async () => {
     await app.db.projects.saveTree({ id: 'mine', ownerId: TEST_USER.id, name: 'Mine', type: 'software', projectIds: [], createdAt: 'a', updatedAt: 'a' });

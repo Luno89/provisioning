@@ -15,6 +15,13 @@ describe('ChatMessageRow — User and Assistant turn rendering', () => {
     expect(screen.queryByText('You')).toBeNull();
   });
 
+  it('says that an answer is about builds the reader\'s role does not show, with no reaction to add and nothing else of it', () => {
+    render(<ChatMessageRow packLabel="Koala" conversationId="channel-p1" changes={{ react: vi.fn(), edit: vi.fn(), remove: vi.fn() }} message={{ id: 'a1', role: 'assistant', content: '', hidden: 'builds', at: '2026-12-01T00:00:00.000Z' }} />);
+    expect(screen.getByTestId('message-hidden')).toHaveTextContent('Koala answered about the project\'s builds, which your role does not show.');
+    expect(screen.queryByText('[No textual response]')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
   it('renders assistant message with thinking disclosure and markdown', () => {
     render(
       <ChatMessageRow

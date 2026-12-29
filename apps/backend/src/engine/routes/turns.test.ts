@@ -69,6 +69,22 @@ describe('reading a turn\'s log', () => {
     expect(log.read.mock.calls.map(([ownerId, turnId]) => `${ownerId}:${turnId}`)).toEqual(['ann:channel-turn', 'bo:other-project-turn', 'bo:private-turn']);
   });
 
+  it('gives a turn about builds to a role that sees builds and refuses one that does not, saying why, while a turn about anything else is given to both', async () => {
+    const reviewer = { id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] as const };
+    held = [{ id: 'p1', ownerId: 'ann', roles: [COLLABORATOR_ROLE, { ...reviewer, actions: [...reviewer.actions] }] }];
+    log.place.mockResolvedValue({ ownerId: 'ann', conversationId: 'channel-p1', projectId: 'p1' });
+    log.aboutBuilds.mockImplementation(async (turnId) => turnId === 'build-turn');
+    log.read.mockImplementation(async (ownerId, turnId) => [{ ...entry(1, [], turnId), ownerId }]);
+    const read = async (turnId: string) => { const { status, data } = await app.get<{ entries?: unknown[]; error?: string }>(`/api/turns/${turnId}`); return [status, data.entries?.length ?? data.error]; };
+    app.setUser({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] });
+    expect([await read('build-turn'), await read('board-turn')]).toEqual([[200, 1], [200, 1]]);
+    app.setUser({ id: 'cy', email: 'cy@example.com', collaboratesOn: [{ project: 'p1', as: 'reviewer' }] });
+    expect([await read('build-turn'), await read('board-turn')]).toEqual([[403, 'Your role on this project does not let you see its builds and what is live.'], [200, 1]]);
+    expect((await app.get('/api/turns/build-turn?under=child')).status).toBe(403);
+    app.setUser({ id: 'ann', email: 'ann@example.com' });
+    expect(await read('build-turn')).toEqual([200, 1]);
+  });
+
   it('reads no turn of the owner\'s for a project this Koala no longer has, whatever the collaborator\'s claim says', async () => {
     log.place.calledWith('channel-turn').mockResolvedValue({ ownerId: 'ann', conversationId: 'channel-p1', projectId: 'p1' });
     log.read.mockResolvedValue([]);

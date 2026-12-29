@@ -59,6 +59,7 @@ export interface ChatConversationMessage {
     child?: ChildSteps | undefined;
   }> | undefined;
   interruptedReason?: string | undefined;
+  hidden?: 'builds' | undefined;
 }
 
 export interface ChatConversation {
@@ -78,7 +79,7 @@ export interface ChatConversation {
   branchId?: string | undefined;
   mcpServers?: string[] | undefined;
   projectId?: string | undefined;
-  liveTurn?: { runId: string; startedAt: string; unknown?: string | undefined } | undefined;
+  liveTurn?: { runId: string; startedAt: string; unknown?: string | undefined; hidden?: 'builds' | undefined } | undefined;
   messages?: ChatConversationMessage[] | undefined;
 }
 

@@ -2,7 +2,7 @@ import { attachmentScope, readAttachments, type AttachableFile } from '../lib/at
 import { type Request, type Response, Router } from 'express';
 import { asyncRoute, type Database, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
 import type { Conversation, ConversationPicks, MessageChange } from '../lib/conversations.js';
-import { changedMessage, conversationReach, peopleIn, personMessage, seesBuilds, titleFrom, viewedBy, withoutBuilds } from '../lib/conversations.js';
+import { aboutBuilds, changedMessage, conversationReach, peopleIn, personMessage, seenWithoutBuilds, seesBuilds, titleFrom, viewedBy } from '../lib/conversations.js';
 import { conversationContext } from '../lib/conversation-context.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -49,15 +49,24 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     return res.json(conversationContext(await deps.binding?.(userId, conversation.id)));
   }));
 
-  router.get('/:id', asyncRoute(async (req, res) => {
+  const reachedFor = async (req: Request, res: Response, action: 'see' | 'message') => {
     const principal = principalFrom(req);
     const projects = await db.projects.getProjects();
-    const reached = conversationReach(await db.engine.getConversations(), projects, principal, String(req.params.id), 'see');
-    if (!('found' in reached)) return res.status(reached.status).json({ error: reached.error });
-    const { found } = reached;
+    const reached = conversationReach(await db.engine.getConversations(), projects, principal, String(req.params.id), action);
+    if ('found' in reached) return { principal, projects, found: reached.found };
+    res.status(reached.status).json({ error: reached.error });
+    return undefined;
+  };
+
+  router.get('/:id', asyncRoute(async (req, res) => {
+    const reached = await reachedFor(req, res, 'see');
+    if (!reached) return;
+    const { principal, projects, found } = reached;
     const whole = deps.turns ? await deps.turns.settle(found) : found;
     if (!whole) return res.status(404).json({ error: 'No such conversation' });
-    const settled = seesBuilds(principal, whole, projects) ? whole : { ...whole, messages: withoutBuilds(whole.messages) };
+    const settled = seesBuilds(principal, whole, projects)
+      ? whole
+      : seenWithoutBuilds(whole, whole.liveTurn !== undefined && await db.engine.turnAboutBuilds(whole.liveTurn.runId));
     const names: Record<string, string> = {};
     for (const id of peopleIn(settled.messages)) {
       const person = id === principal.id ? undefined : await db.accounts.getUserById(id);
@@ -95,11 +104,9 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
   }));
 
   router.post('/:id/messages', asyncRoute(async (req, res) => {
-    const principal = principalFrom(req);
-    const projects = await db.projects.getProjects();
-    const reached = conversationReach(await db.engine.getConversations(), projects, principal, String(req.params.id), 'message');
-    if (!('found' in reached)) return res.status(reached.status).json({ error: reached.error });
-    const { found } = reached;
+    const reached = await reachedFor(req, res, 'message');
+    if (!reached) return;
+    const { principal, projects, found } = reached;
     const scope = attachmentScope(found, principal.id, projects);
     if (!scope) return res.status(404).json({ error: 'No such conversation' });
     if (found.kind !== 'channel') return res.status(409).json({ error: 'Only a project\'s channel takes messages without a turn; this conversation answers every message' });
@@ -114,14 +121,13 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     return res.status(201).json({ message });
   }));
 
-  const changing = async (req: Request, res: Response, change: (personId: string) => MessageChange): Promise<Response> => {
-    const principal = principalFrom(req);
-    const reached = conversationReach(await db.engine.getConversations(), await db.projects.getProjects(), principal, String(req.params.id), 'message');
-    if (!('found' in reached)) return res.status(reached.status).json({ error: reached.error });
-    const { found } = reached;
+  const changing = async (req: Request, res: Response, change: (personId: string) => MessageChange): Promise<Response | undefined> => {
+    const reached = await reachedFor(req, res, 'message');
+    if (!reached) return undefined;
+    const { principal, projects, found } = reached;
     const messageId = String(req.params.messageId);
     const message = found.messages.find((held) => held.id !== undefined && held.id === messageId);
-    if (!message) return res.status(404).json({ error: 'No such message' });
+    if (!message || (aboutBuilds(message) && !seesBuilds(principal, found, projects))) return res.status(404).json({ error: 'No such message' });
     const asked = change(principal.id);
     const next = changedMessage(message, asked);
     if ('status' in next) return res.status(next.status).json({ error: next.error });

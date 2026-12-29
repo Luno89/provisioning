@@ -109,7 +109,7 @@ describe('a run a collaborator asks for in a project\'s channel', () => {
   });
 
   it('is told of the conversation\'s subject as the one who asked may hear it, and as its owner when the owner asks', async () => {
-    const binding = vi.fn(async (_ownerId: string, _conversationId: string, _asker?: Principal) => ({ projectId: 'p1', project: 'Project "shop" (p1).' }));
+    const binding = vi.fn(async (_ownerId: string, _conversationId: string, _asker?: Principal) => ({ given: { projectId: 'p1', project: 'Project "shop" (p1).' }, aboutBuilds: false }));
     const start = vi.fn(async (_type: string, _options: { args: unknown[] }) => ({ workflowId: 'x' }));
     const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding });
     const bo: Principal = { kind: 'person', id: 'bo', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'reviewer' }] };
@@ -120,6 +120,19 @@ describe('a run a collaborator asks for in a project\'s channel', () => {
     expect(binding.mock.calls.map((call) => call[2]?.id)).toEqual(['bo', 'ann']);
     expect(binding.mock.calls[0]![2]).toBe(bo);
     expect((start.mock.calls[0]![1].args[0] as ProcedureRunInput).inputs).toMatchObject({ project: 'Project "shop" (p1).' });
+  });
+});
+
+describe('a run told of a project\'s builds when it starts', () => {
+  it('is known as about builds from its first moment, and one told of none is not', async () => {
+    const { grants, start } = startingWithGrants();
+    const started = async (aboutBuilds: boolean) => {
+      const runs = createRunStarter({ ...runsActingAsTheirOwner(grants), registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding: async () => ({ given: { projectId: 'p1' }, aboutBuilds }) });
+      await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'hello', startedBy: 'person', conversationId: 'channel-p1' });
+      return grants.grant((start.mock.calls.at(-1)![1].args[0] as ProcedureRunInput).ticket.grantId);
+    };
+    expect(await started(true)).toMatchObject({ aboutBuilds: true });
+    expect(await started(false)).not.toHaveProperty('aboutBuilds');
   });
 });
 
@@ -138,7 +151,7 @@ describe('a memory keeper run over a conversation others talked in', () => {
 describe('a run that works for a project', () => {
   it('names the project it works for when it starts, so deleting the project refuses and stops what the run still does', async () => {
     const start = vi.fn(async (_type: string, _options: { project?: string | undefined }) => ({ workflowId: 'x' }));
-    const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), binding: async () => ({ projectId: 'p3', treeId: 't3' }) });
+    const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), binding: async () => ({ given: { projectId: 'p3', treeId: 't3' }, aboutBuilds: false }) });
 
     await runs.start({ ownerId: 'u1', agentSlug: 'koala', message: 'grow', startedBy: 'person', projectId: 'p1', bound: { treeId: 't1' } });
     await runs.start({ ownerId: 'u1', agentSlug: 'koala', message: 'release', startedBy: 'person', bound: { projectId: 'p2' } });
@@ -227,7 +240,7 @@ describe('the grant a run starts with', () => {
     const start = async () => ({ workflowId: 'x' });
     const issued: { projectId?: string | undefined }[] = [];
     const grants = { issue: vi.fn(async (request: { projectId?: string | undefined }) => { issued.push(request); return { id: `g${issued.length}` }; }) };
-    const binding = vi.fn(async () => ({ projectId: 'p1', chat: 'the project channel' }));
+    const binding = vi.fn(async () => ({ given: { projectId: 'p1', chat: 'the project channel' }, aboutBuilds: false }));
     const starter = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding, grants: grants as never });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'and the other project?', conversationId: 'channel-p1', startedBy: 'person' });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'Grow the tree.', projectId: 'p1', startedBy: 'person' });

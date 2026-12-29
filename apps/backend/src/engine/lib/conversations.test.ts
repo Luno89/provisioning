@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aboutBuilds, changedMessage, chatFraming, closeTurn, heard, heardAs, MAX_POSTED, MAX_REACTION_EMOJI, noticeMessage, openTurn, peopleIn, personMessage, postedNotToYou, seesBuilds, titleFrom, viewedBy, withoutBuilds, type ConversationMessage, type NoticeKind } from './conversations.js';
+import { aboutBuilds, changedMessage, chatFraming, closeTurn, heard, heardAs, MAX_POSTED, MAX_REACTION_EMOJI, noticeMessage, openTurn, peopleIn, personMessage, postedNotToYou, seenWithoutBuilds, seesBuilds, titleFrom, viewedBy, withoutBuilds, type ConversationMessage, type NoticeKind } from './conversations.js';
 import { COLLABORATOR_ROLE, type Principal } from '../../platform/lib/permissions.js';
 
 describe('naming a thread', () => {
@@ -50,6 +50,19 @@ describe('what a room says of builds to someone whose role cannot see them', () 
     expect(withoutBuilds(messages).map((message) => message.notice?.kind ?? message.role)).toEqual(['user', 'tree-quiet', 'leaf-failed', 'secret-needed', 'workspace-ready', 'workspace-waiting', 'workspace-failed', 'alert-firing', 'alert-resolved', 'run-revoked', 'assistant']);
     expect(every.filter((kind) => aboutBuilds(notice(kind)))).toEqual(['preview-ready', 'release-live', 'release-failed', 'client-database-awaited']);
     expect(aboutBuilds(said)).toBe(false);
+  });
+
+  it('says that Koala answered about builds in place of an answer that is about them, keeping no word, tool, file or reaction of it', () => {
+    const about: ConversationMessage = { ...answered, id: 'a1', runId: 'r1', aboutBuilds: true, content: 'abcdef12 failed', reasoning: 'the build', toolCalls: [{ id: 'c1', name: 'project_releases', args: '{}', ok: true, digest: 'failed' }], attachments: [{ name: 'log.txt', fileId: 'f1' }], interruptedReason: 'the build', reactions: [{ emoji: '👍', by: 'ann' }] };
+    expect(aboutBuilds(about)).toBe(true);
+    expect(withoutBuilds([said, about, answered])).toEqual([said, { id: 'a1', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, at: 't', runId: 'r1', content: '', hidden: 'builds' }, answered]);
+  });
+
+  it('keeps from them a summary made of builds and which run is answering about builds, and keeps a summary made without them', () => {
+    const talk = { messages: [said, notice('release-live'), said], compaction: { summary: 'abcdef12 is live', through: 2 }, liveTurn: { runId: 'r2', startedAt: 't' } };
+    expect(seenWithoutBuilds(talk, true)).toEqual({ messages: [said, said], liveTurn: { runId: 'r2', startedAt: 't', hidden: 'builds' } });
+    expect(seenWithoutBuilds({ ...talk, compaction: { summary: 'they asked', through: 2, withoutBuilds: true } }, false)).toEqual({ messages: [said, said], compaction: { summary: 'they asked', through: 2, withoutBuilds: true }, liveTurn: { runId: 'r2', startedAt: 't' } });
+    expect(seenWithoutBuilds({ messages: [said, notice('release-live')], compaction: { summary: 'they asked', through: 1 } }, false)).toEqual({ messages: [said], compaction: { summary: 'they asked', through: 1 } });
   });
 
   it('shows builds to the owner, to a role that sees them, and to nobody whose role or own share leaves them out', () => {

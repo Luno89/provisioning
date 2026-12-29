@@ -5,6 +5,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { DEFAULT_ENGINE_TASK_QUEUE, RUN_ABOUT_MEMO, RUN_AGENT_MEMO, RUN_CONVERSATION_MEMO, RUN_ID_MEMO, workflowOfRun } from '../temporal/contracts.js';
 import type { SamplingConfig } from '@koala/harness-types';
 import type { AgentRegistry } from './registry.js';
+import type { BoundConversation } from '../conversation-binding.js';
 import { machineChoiceId, type MachineChoice } from '@koala/agent-engine/procedure';
 import type { ProcedureRunInput, RunTicket } from '../temporal/contracts.js';
 import type { Principal } from '../../platform/index.js';
@@ -86,7 +87,7 @@ export interface RunStarterOptions {
   workflows: () => WorkflowStarter | undefined;
   taskQueue?: string | undefined;
   newRunId?: (() => string) | undefined;
-  binding?: ((ownerId: string, conversationId: string, asker: Principal) => Promise<Record<string, string> | undefined>) | undefined;
+  binding?: ((ownerId: string, conversationId: string, asker: Principal) => Promise<BoundConversation | undefined>) | undefined;
   continueAfterEvents?: number | undefined;
   machines: (ownerId: string, choice: MachineChoice) => Promise<string | undefined>;
   models: { route(ownerId: string, modelId?: string | null, endpointId?: string | null): Promise<{ provider: { id: string } }> };
@@ -141,9 +142,10 @@ export function createRunStarter(options: RunStarterOptions) {
 
       const principal = request.asker ?? await options.principal(request.ownerId);
       const askedBy = request.asker && request.asker.id !== request.ownerId ? request.asker.id : undefined;
-      const bound = request.conversationId && options.binding
+      const told = request.conversationId && options.binding
         ? await options.binding(request.ownerId, request.conversationId, principal)
         : undefined;
+      const bound = told?.given;
       const grantProject = request.keptTo ?? request.projectId;
       const grant = await options.grants.issue({
         ownerId: request.ownerId,
@@ -152,6 +154,7 @@ export function createRunStarter(options: RunStarterOptions) {
         startedBy: request.startedBy,
         ...(grantProject ? { projectId: grantProject } : {}),
         ...(request.conversationId ? { conversationId: request.conversationId } : {}),
+        ...(told?.aboutBuilds ? { aboutBuilds: true } : {}),
       });
       const ticket: RunTicket = {
         runId,

@@ -54,7 +54,7 @@ import { createHostNodes, hostNodesFor } from './engine-host/nodes/index.js';
 import { buildWebTools } from './engine/wiring/web-tools.js';
 import { createGroveLauncher } from './engine-host/grove-launcher.js';
 import { createRunStarter } from './engine-host/registries/run-starter.js';
-import { conversationBinding } from './engine-host/conversation-binding.js';
+import { conversationBound } from './engine-host/conversation-binding.js';
 import { storedFilesFor } from './files/wiring/files.js';
 import { bindChatWithItsFiles } from './files/index.js';
 import { treeOfGroveRun, workflowOfRun } from './engine-host/temporal/contracts.js';
@@ -203,6 +203,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     runGrants: {
       check: (grantId, tool, projectId) => runGrants.check(grantId, tool, projectId),
       grant: (id) => runGrants.grant(id),
+      tellsBuilds: (turnId) => runGrants.tellsBuilds(turnId),
       keepHandover: (ownerId, runId, handover) => runGrants.keepHandover(ownerId, runId, handover),
     },
     files: {
@@ -337,7 +338,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     grants: runGrants,
     registry,
     workflows: () => workflowStarter,
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     machines: ownersMachines.problem,
     models,
   });

@@ -43,7 +43,7 @@ import { extensionServiceFor } from '../../../../backend/src/engine/services/Ext
 import { createRunStarter, type WorkflowStarter } from '../../../../backend/src/engine-host/registries/run-starter'
 import { createStoredAgentRegistry } from '../../../../backend/src/engine-host/registries/registry'
 import { directoryFromDatabase } from '../../../../backend/src/engine-host/registries/agent-directory'
-import { conversationBinding } from '../../../../backend/src/engine-host/conversation-binding'
+import { conversationBinding, conversationBound } from '../../../../backend/src/engine-host/conversation-binding'
 import { createGroveLauncher } from '../../../../backend/src/engine-host/grove-launcher'
 import { accountDefaultOf } from '../../../../backend/src/machines/lib/machine-runs'
 import { OwnersMachines } from '../../../../backend/src/machines/services/OwnersMachines'
@@ -227,7 +227,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     registry,
     turns,
     workflows: () => temporal.starter,
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     machines: (ownerId, choice) => machines.machines.choiceProblem(ownerId, choice),
   })
   const projectReach = projectReachIn(db.projects)

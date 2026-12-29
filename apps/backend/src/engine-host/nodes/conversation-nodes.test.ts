@@ -60,6 +60,21 @@ describe('what Koala hears of a room when the one asking cannot see builds', () 
     expect(heard.history.base).toBe(0);
   });
 
+  it('hears none of Koala\'s own answers that were about builds, and says when what it gives tells of them', () => {
+    const talk = [said('user', 'did it pass?'), { ...said('assistant', 'abcdef12 failed'), aboutBuilds: true as const }, said('user', 'and the footer?')];
+    expect(loadedMessages({ messages: talk }, undefined, undefined, { builds: false }).messages.map((message) => message.content)).toEqual(['did it pass?', 'and the footer?']);
+    expect(loadedMessages({ messages: talk }, undefined, undefined, { builds: false }).tellsBuilds).toBe(false);
+    expect(loadedMessages({ messages: talk })).toMatchObject({ tellsBuilds: true });
+    expect(loadedMessages({ messages: talk, compaction: { summary: 'it failed', through: 2 } })).toMatchObject({ tellsBuilds: true });
+    expect(loadedMessages({ messages: talk, compaction: { summary: 'they asked', through: 2, withoutBuilds: true } })).toMatchObject({ tellsBuilds: false });
+    expect(loadedMessages({ messages: [said('user', 'and the footer?')] })).toMatchObject({ tellsBuilds: false });
+  });
+
+  it('starts from the summary it made without builds rather than reading everything again each time', () => {
+    const next = loadedMessages({ messages: stored, compaction: { summary: 'the footer is on the board', through: 4, withoutBuilds: true } }, undefined, undefined, { builds: false });
+    expect(next.messages.map((message) => message.content)).toEqual([expect.stringContaining('the footer is on the board'), `${NOTICE_PREFIX}Work on Shop finished: 1 story landed.`, 'thanks']);
+  });
+
   it('starts from a summary of messages that held no build notice', () => {
     const summarised = { messages: stored, compaction: { summary: 'they asked about the footer', through: 1 } };
     const heard = loadedMessages(summarised, undefined, undefined, { builds: false });

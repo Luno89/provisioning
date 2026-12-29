@@ -979,6 +979,37 @@ describe('a turn drawn from its log', () => {
     await waitFor(() => expect(screen.getByText(/Halfway through and done\./)).toBeInTheDocument());
   });
 
+  it('stops drawing a turn that turns out to be about builds the reader may not see, takes back what it drew, and says Koala is answering about them', async () => {
+    const midTurn = (hidden: boolean) => ({
+      id: 'channel-p1', title: 'Shop', kind: 'channel', projectId: 'p1', liveTurn: { runId: 'run-builds', startedAt: AT, ...(hidden ? { hidden: 'builds' } : {}) },
+      messages: [{ id: 'q', role: 'user', content: 'did the build pass?', at: AT, authorName: 'ann@example.com', runId: 'run-builds' }],
+    });
+    deliver('run-builds', { runId: 'run-builds', at: AT, type: 'content', nodeId: 'turn', delta: 'Let me look ' } as EngineEvent, false);
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue(midTurn(false) as never);
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar />);
+    await waitFor(() => expect(screen.getByText(/Let me look/)).toBeInTheDocument());
+    expect(screen.queryByTestId('answering-hidden')).toBeNull();
+
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue(midTurn(true) as never);
+    act(() => socketHandlers.get('conversation-message')?.({ conversationId: 'channel-p1' }));
+    expect(await screen.findByTestId('answering-hidden')).toHaveTextContent('Koala is answering about the project\'s builds, which your role does not show.');
+    expect(screen.queryByText(/Let me look/)).toBeNull();
+    expect(screen.getByText('did the build pass?')).toBeInTheDocument();
+
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ ...midTurn(true), liveTurn: undefined, messages: [...midTurn(true).messages, { id: 'a', role: 'assistant', content: '', hidden: 'builds', at: AT, runId: 'run-builds' }] } as never);
+    act(() => socketHandlers.get('conversation-message')?.({ conversationId: 'channel-p1' }));
+    expect(await screen.findByText('Koala answered about the project\'s builds, which your role does not show.')).toBeInTheDocument();
+    expect(screen.queryByTestId('answering-hidden')).toBeNull();
+  });
+
+  it('never follows a turn that is about such builds from the start', async () => {
+    const { readTurn } = await import('../api/turns');
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'c-hidden', title: 'Shop', messages: [{ role: 'user', content: 'and now?', at: AT }], liveTurn: { runId: 'run-hidden', startedAt: AT, hidden: 'builds' } } as never);
+    renderWithProviders(<ChatSurface conversationId="c-hidden" hideSidebar />);
+    expect(await screen.findByTestId('answering-hidden')).toBeInTheDocument();
+    expect(readTurn).not.toHaveBeenCalledWith('run-hidden', expect.anything());
+  });
+
   it('fills in what the push missed from the log, so nothing written is lost', async () => {
     renderWithProviders(<ChatSurface conversationId="c1" />);
     fireEvent.change(screen.getByPlaceholderText(/message/i), { target: { value: 'hi' } });

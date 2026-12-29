@@ -109,6 +109,13 @@ export const TOOL_ACCESS: Readonly<Record<string, ToolAccess>> = {
   save_procedure: self('change', 'procedure'),
 };
 
+const TELLS_WHAT_IS_LIVE: ReadonlySet<string> = new Set(['app_drift']);
+
+export const tellsOfBuilds = (tool: string): boolean => {
+  const access = TOOL_ACCESS[tool];
+  return TELLS_WHAT_IS_LIVE.has(tool) || (access?.on === 'project' && access.action === PROJECT_ASKS.readBuilds);
+};
+
 export const OWN_TOOL_ACCESS: ToolAccess = self('change', 'tool');
 
 export const mcpToolAccess = (tool: { effect?: string | undefined }): ToolAccess => project(tool.effect === 'read' ? 'see' : 'change');

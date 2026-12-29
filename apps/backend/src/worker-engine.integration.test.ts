@@ -19,7 +19,7 @@ import { createEndpointResolver, createRunStarter, createStoredAgentRegistry, di
 import { createModelNodes, hostNodesFor } from './engine-host/nodes/index.js';
 import { runCancelledVia } from './engine-host/temporal/run-cancellation.js';
 import { temporalWorkflowStarter } from './engine-host/temporal/workflow-starter.js';
-import { conversationBinding } from './engine-host/conversation-binding.js';
+import { conversationBound } from './engine-host/conversation-binding.js';
 import { storedFilesFor } from './files/wiring/files.js';
 import { ConversationTurnService } from './engine/services/ConversationTurnService.js';
 import { startModelStandIn } from './models/testing/model-stand-in.js';
@@ -62,6 +62,7 @@ const streamingFor = async (settings: EngineWorkerSettings, dependencies: Depend
   const worker = await startStreamWorker({
     io: { to: () => ({ emit: () => true }) },
     turnLogs: db.engine,
+    tellWhoSeesBuilds: async () => undefined,
     deletions: { store: db.projects, titles: async () => (work) => work.type },
     connection: settings,
     services: {
@@ -79,7 +80,7 @@ const streamingFor = async (settings: EngineWorkerSettings, dependencies: Depend
     models,
     registry,
     workflows: () => temporalWorkflowStarter(temporal.workflow),
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     turns: new ConversationTurnService({ store: db.engine, log: db.engine, running: async (runId) => (await temporal.workflow.getHandle(workflowOfRun(runId)).describe()).status.name === 'RUNNING', posted: () => undefined }),
   });
   return { worker, temporal, files: files.storedFiles, fileService: files.fileService, registry, runs, ...watchedRun(worker) };

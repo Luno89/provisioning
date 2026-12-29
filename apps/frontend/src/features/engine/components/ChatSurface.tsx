@@ -354,6 +354,10 @@ export default function ChatSurface({
                   </Fragment>
                 ))}
 
+                {conv.answeringHidden && (
+                  <p className="py-4 text-[13px] italic text-slate-500" data-testid="answering-hidden">Koala is answering about the project&apos;s builds, which your role does not show.</p>
+                )}
+
                 {streaming && (
                   <ChatMessageRow
                     message={{

@@ -366,6 +366,7 @@ async function main(): Promise<void> {
       const owners = pages().owners;
       const watching = pages().theirs;
       const LIVE = `${NAME} abcdef12 is live.`;
+      const ABOUT_BUILDS = `${NAME} abcdef12 passed and went live.`;
       const channel = json<{ general: { id: string } }>(await asOwner(`/api/projects/${id}/rooms`)).general;
       const db = await devKoalaDatabase();
       await db.init();
@@ -374,6 +375,10 @@ async function main(): Promise<void> {
         const key = `release-live:${id}:builds-by-role`;
         const placed = await db.engine.appendNotice(owner.id, channel.id, { role: 'notice', author: { kind: 'platform' }, content: LIVE, at, notice: { key, kind: 'release-live', text: LIVE, refs: { projectId: id }, actions: [] } });
         assert.ok(placed, 'the release notice was not written to the room');
+        const turn = { ownerId: owner.id, conversationId: channel.id, runId: `builds-by-role-${id}` };
+        await db.engine.saveRunGrant({ id: `grant-${turn.runId}`, ownerId: owner.id, personId: owner.id, runId: turn.runId, principal: { kind: 'person', id: owner.id, claims: [{ role: 'person' }] }, scope: { conversationId: channel.id }, startedBy: 'person', state: 'live', issuedAt: at, aboutBuilds: true });
+        await db.engine.openTurn({ ...turn, message: 'did the build pass?', now: at });
+        await db.engine.closeTurn({ ...turn, now: at, reply: { author: { kind: 'agent', slug: 'koala' }, content: ABOUT_BUILDS, at } });
       } finally {
         await db.close();
       }
@@ -384,6 +389,7 @@ async function main(): Promise<void> {
       };
       await watching.page.goto(`${devKoalaPage}/#/projects/${id}`);
       await seen(watching, 'the release notice in the room, as a Builder', watching.page.getByTestId('project-channel').getByText(LIVE), settled(watching));
+      await seen(watching, 'Koala\'s answer about the build, as a Builder', watching.page.getByTestId('project-channel').getByText(ABOUT_BUILDS), settled(watching));
 
       await owners.page.goto(`${devKoalaPage}/#/projects/${id}/people`);
       await (await seen(owners, 'Roles\' way to add a role', owners.page.getByRole('button', { name: 'Add a role' }), settled(owners))).click();
@@ -403,6 +409,8 @@ async function main(): Promise<void> {
       await watching.page.goto(`${devKoalaPage}/#/projects/${id}`);
       await seen(watching, 'the owner\'s message in the room', watching.page.getByTestId('project-channel').getByText(MESSAGE), settled(watching));
       assert.equal(await watching.page.getByTestId('project-channel').getByText(LIVE).count(), 0, 'a Reviewer sees the release notice in the room');
+      await seen(watching, 'that Koala answered about builds, in place of its answer', watching.page.getByTestId('project-channel').getByTestId('message-hidden').first(), settled(watching));
+      assert.equal(await watching.page.getByTestId('project-channel').getByText(ABOUT_BUILDS).count(), 0, 'a Reviewer sees Koala\'s answer about the build');
 
       await owners.page.getByRole('combobox', { name: `Role of ${EMAIL}` }).selectOption({ label: 'Builder' });
       await until('the room showing the release notice to a Builder again', async () => {

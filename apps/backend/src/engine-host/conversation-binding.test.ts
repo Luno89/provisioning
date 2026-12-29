@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { memoryDatabase } from '../platform/testing/memory-database.js';
-import { conversationBinding } from './conversation-binding.js';
+import { conversationBinding, conversationBound } from './conversation-binding.js';
 import { COLLABORATOR_ROLE, type Principal, type ProjectRole } from '../platform/lib/permissions.js';
 
 describe('what a run is told of who is asking in a project\'s channel', () => {
@@ -47,6 +47,22 @@ describe('what a run is told of a project\'s builds, by who is asking', () => {
       expect((await bound('ann', 'channel-p1', asker))?.project).toContain('Last build: success, abcdef12');
       expect((await bound('ann', 'plan-chat', asker))?.project).toContain('Last build: success, abcdef12');
     }
+  });
+
+  it('says that what it tells is about builds when there is a build or a release to tell of, and not to someone who is told none or for a project with none', async () => {
+    const db = memoryDatabase();
+    for (const id of ['p1', 'p2']) {
+      await db.projects.saveProjectInfo({ id, name: id, ownerId: 'ann', roles: [COLLABORATOR_ROLE, reviewer] } as never);
+      await db.projects.saveTree({ id: `t-${id}`, ownerId: 'ann', name: 'Plan', type: 'software', projectIds: [id], createdAt: 't', updatedAt: 't' } as never);
+      await db.engine.saveConversation({ id: `channel-${id}`, ownerId: 'ann', kind: 'channel', projectId: id, title: id, messages: [], createdAt: 't', updatedAt: 't' } as never);
+      await db.engine.saveConversation({ id: `plan-${id}`, ownerId: 'ann', treeId: `t-${id}`, projectId: id, title: 'plan', messages: [], createdAt: 't', updatedAt: 't' } as never);
+    }
+    await db.releases.savePipelineRun({ id: 'run-1', projectId: 'p1', commitSha: 'abcdef1234567890', status: 'success', startedAt: '2026-12-01T10:00:00.000Z' } as never);
+    const tells = async (chat: string, asker?: Principal) => (await conversationBound(db)('ann', chat, asker))?.aboutBuilds;
+    for (const chat of ['channel-p1', 'plan-p1']) expect([await tells(chat), await tells(chat, on('bo')), await tells(chat, on('cy', { as: 'reviewer' }))], chat).toEqual([true, true, false]);
+    for (const chat of ['channel-p2', 'plan-p2']) expect(await tells(chat), chat).toBe(false);
+    expect(await conversationBound(db)('ann', 'never')).toBeUndefined();
+    expect((await conversationBound(db)('ann', 'plan-p1'))?.given).toEqual(await conversationBinding(db)('ann', 'plan-p1'));
   });
 
   it('names the project and says nothing of its builds, releases or what is live when the one asking has a role without them', async () => {

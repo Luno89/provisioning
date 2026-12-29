@@ -5,7 +5,7 @@ import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test
 import { engineRouter, extensionSummary, type EngineRouterDeps } from './engine.js';
 import { createAgentRegistry, createRunStarter, type WorkflowStarter, type Task } from '../../engine-host/index.js';
 import type { Database } from '../../platform/lib/db-interface.js';
-import { conversationBinding } from '../../engine-host/conversation-binding.js';
+import { conversationBound } from '../../engine-host/conversation-binding.js';
 import { INTERACTIVE_CHAT_V4, RESEARCH_V2 } from '@koala/agent-engine/procedure';
 import { ExtensionService } from '../services/ExtensionService.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
@@ -210,7 +210,7 @@ describe('engine routes', () => {
       prefix: '/api/engine',
       router: (database) => {
         db = database;
-        const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => workflows, newRunId: () => 'run-fixed', binding: conversationBinding(database) });
+        const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => workflows, newRunId: () => 'run-fixed', binding: conversationBound(database) });
         return engineRouter({ runs, conversations: () => database.engine.getConversations(), projects: () => database.projects.getProjects(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: { whoseRun: async () => ({ ownerId: TEST_USER.id, askerId: TEST_USER.id }), runOrigin: async () => undefined, allowToolInConversation: async () => true }, runs }) });
       },
     });

@@ -11,6 +11,8 @@ const rooms = () => {
   return { sent, io: { to: (room: string) => ({ emit: (channel: string, payload: unknown) => { sent.push({ room, channel, payload }); } }) } };
 };
 
+const NO_BUILDS = { aboutBuilds: async () => false, tell: async () => { throw new Error('nothing here is about builds'); } };
+
 afterEach(() => { vi.useRealTimers(); });
 
 describe('telling browsers where a project\'s deletion stands', () => {
@@ -115,7 +117,7 @@ describe('telling browsers about a turn', () => {
 
   it('sends a written entry to its owner\'s browsers only, without the owner on it', async () => {
     const { io, sent } = rooms();
-    await notifyTurnLog(io, ownChat)({ turnId: 't1', ownerId: 'u1', seq: 3, events: [], at });
+    await notifyTurnLog(io, ownChat, NO_BUILDS)({ turnId: 't1', ownerId: 'u1', seq: 3, events: [], at });
 
     expect(sent).toEqual([{ room: userRoom('u1'), channel: TURN_LOG_CHANNEL, payload: { turnId: 't1', seq: 3, events: [], at } }]);
   });
@@ -123,7 +125,7 @@ describe('telling browsers about a turn', () => {
   it('sends a turn in a project\'s conversation to everyone on the project too, each entry in order, asking where the turn is once', async () => {
     const { io, sent } = rooms();
     const places = vi.fn(async (turnId: string) => (turnId === 't1' ? { ownerId: 'u1', conversationId: 'channel-p1', projectId: 'p1' } : undefined));
-    const notify = notifyTurnLog(io, places);
+    const notify = notifyTurnLog(io, places, NO_BUILDS);
     const first = notify({ turnId: 't1', ownerId: 'u1', seq: 1, events: [], at });
     await Promise.all([first, notify({ turnId: 't1', ownerId: 'u1', seq: 2, events: [], at })]);
 
@@ -132,16 +134,39 @@ describe('telling browsers about a turn', () => {
     expect(places).toHaveBeenCalledTimes(1);
   });
 
+  it('from the entry that finds the turn about builds, sends it on the project only to those who see builds, in order, and has every page read the room again once', async () => {
+    const { io, sent } = rooms();
+    const told: string[] = [];
+    const known = new Set<number>([3, 4]);
+    let seq = 0;
+    const notify = notifyTurnLog(io, async () => ({ ownerId: 'u1', conversationId: 'channel-p1', projectId: 'p1' }), {
+      aboutBuilds: async () => { seq += 1; const asked = seq; for (let turn = asked; turn < 5; turn += 1) await Promise.resolve(); return known.has(asked); },
+      tell: async (projectId, channel, said) => { told.push(`${projectId} ${channel} ${(said as { seq: number }).seq}`); },
+    });
+    await Promise.all([1, 2, 3, 4].map((each) => notify({ turnId: 't1', ownerId: 'u1', seq: each, events: [], at })));
+
+    expect(sent.filter(({ room, channel }) => room === projectRoom('p1') && channel === TURN_LOG_CHANNEL).map(({ payload }) => (payload as { seq: number }).seq)).toEqual([1, 2]);
+    expect(sent.filter(({ channel }) => channel === CONVERSATION_MESSAGE)).toEqual([{ room: projectRoom('p1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'channel-p1' } }]);
+    expect(told).toEqual([`p1 ${TURN_LOG_CHANNEL} 3`, `p1 ${TURN_LOG_CHANNEL} 4`]);
+    expect(sent.filter(({ room }) => room === userRoom('u1'))).toHaveLength(4);
+  });
+
+  it('tells the project nothing of an entry it could not ask about, since whether it is about builds is not known', async () => {
+    const { io, sent } = rooms();
+    await notifyTurnLog(io, async () => ({ ownerId: 'u1', conversationId: 'channel-p1', projectId: 'p1' }), { aboutBuilds: async () => { throw new Error('the database is away'); }, tell: async () => undefined })({ turnId: 't1', ownerId: 'u1', seq: 1, events: [], at });
+    expect(sent.map(({ room }) => room)).toEqual([userRoom('u1')]);
+  });
+
   it('keeps going when a socket throws', () => {
     const io = { to: () => ({ emit: () => { throw new Error('socket went away'); } }) };
-    expect(() => notifyTurnLog(io, ownChat)({ turnId: 't1', ownerId: 'u1', seq: 1, events: [], at })).not.toThrow();
+    expect(() => notifyTurnLog(io, ownChat, NO_BUILDS)({ turnId: 't1', ownerId: 'u1', seq: 1, events: [], at })).not.toThrow();
   });
 
   it('writes every event to its turn\'s log before any browser hears of it, and nothing goes out raw', async () => {
     vi.useFakeTimers();
     const { io, sent } = rooms();
     const written: TurnLogEntry[] = [];
-    const bus = createTurnLogBus({ io, turnLogs: { appendTurnLog: async (entry) => { written.push(entry); }, lastTurnLogSeq: async () => 0, turnPlace: ownChat } });
+    const bus = createTurnLogBus({ io, turnLogs: { appendTurnLog: async (entry) => { written.push(entry); }, lastTurnLogSeq: async () => 0, turnPlace: ownChat, turnAboutBuilds: NO_BUILDS.aboutBuilds }, tellWhoSeesBuilds: NO_BUILDS.tell });
 
     bus.emit({ type: 'content', runId: 't1', at, nodeId: 'turn', delta: 'hi', ownerId: 'u1', turnId: 't1' } as unknown as EngineEvent);
     expect(sent).toEqual([]);

@@ -6,7 +6,8 @@ import type { OfferedServerTools, ServerTools } from './server-tools.js';
 import { checkedCall, type Checked } from '../../engine/lib/checked-call.js';
 import { isMcpToolName } from '../../engine/lib/mcp-tools.js';
 import { placeArtifacts, treeOfWorkspace } from '../sandboxes/workspace-repos.js';
-import { accessOf, accessProblem, answersCollaborator, projectRefsIn, sourceOf, type ProjectResolution } from '../../engine/lib/tool-access.js';
+import { accessOf, accessProblem, answersCollaborator, projectRefsIn, sourceOf, tellsOfBuilds, type ProjectResolution } from '../../engine/lib/tool-access.js';
+import { turnOf } from '../temporal/contracts.js';
 import { keptToProblem } from '../../engine/lib/acting-for.js';
 import type { Principal } from '../../platform/index.js';
 import type { PoisoningWatch } from './poisoning-watch.js';
@@ -31,7 +32,7 @@ export interface ToolRuntimeOptions {
   digestChars?: number | undefined;
   serverTools?: ServerTools | undefined;
   resources?: ProjectResolver | undefined;
-  grants: { check(grantId: string, tool: string, projectId: string | undefined): Promise<GrantCheck>; grant(grantId: string): Promise<{ principal: Principal } | undefined> };
+  grants: { check(grantId: string, tool: string, projectId: string | undefined): Promise<GrantCheck>; grant(grantId: string): Promise<{ principal: Principal } | undefined>; tellsBuilds(turnId: string): Promise<void> };
   watch?: Pick<PoisoningWatch, 'beforeCall' | 'afterCall'> | undefined;
 }
 
@@ -106,6 +107,7 @@ export function createToolRuntime(options: ToolRuntimeOptions): ToolRuntime {
     if (!args.approved && callNeedsAsking(args.name, { offered: contract ? [contract] : [], environment: where })) {
       return { refused: { ok: false, digest: `${args.name} waits for a person to allow it`, asks: true } };
     }
+    if (tellsOfBuilds(args.name)) await options.grants.tellsBuilds(turnOf(args.ticket));
     return { ready: { agent, parsed, mcp, catalogue, contract, served } };
   };
 

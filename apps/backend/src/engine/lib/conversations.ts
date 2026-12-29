@@ -22,11 +22,29 @@ export interface ConversationNotice {
 
 const BUILD_NOTICES: ReadonlySet<NoticeKind> = new Set(['preview-ready', 'release-live', 'release-failed', 'client-database-awaited']);
 
-export const aboutBuilds = (message: Pick<ConversationMessage, 'role' | 'notice'>): boolean =>
-  message.role === 'notice' && message.notice !== undefined && BUILD_NOTICES.has(message.notice.kind);
+export const aboutBuilds = (message: Pick<ConversationMessage, 'role' | 'notice' | 'aboutBuilds'>): boolean =>
+  message.aboutBuilds === true || (message.role === 'notice' && message.notice !== undefined && BUILD_NOTICES.has(message.notice.kind));
 
-export const withoutBuilds = <M extends Pick<ConversationMessage, 'role' | 'notice'>>(messages: readonly M[]): M[] =>
-  messages.filter((message) => !aboutBuilds(message));
+const HIDDEN_BUILDS = 'builds';
+
+const answerHidden = ({ id, role, author, at, runId }: ConversationMessage): ConversationMessage =>
+  ({ ...(id ? { id } : {}), role, ...(author ? { author } : {}), at, ...(runId ? { runId } : {}), content: '', hidden: HIDDEN_BUILDS });
+
+export const withoutBuilds = (messages: readonly ConversationMessage[]): ConversationMessage[] =>
+  messages.flatMap((message) => (!aboutBuilds(message) ? [message] : message.role === 'notice' ? [] : [answerHidden(message)]));
+
+export const summaryTellsBuilds = ({ messages, compaction }: Pick<Conversation, 'messages' | 'compaction'>): boolean =>
+  compaction !== undefined && !compaction.withoutBuilds && messages.slice(0, compaction.through).some(aboutBuilds);
+
+export function seenWithoutBuilds<C extends Pick<Conversation, 'messages' | 'compaction' | 'liveTurn'>>(conversation: C, liveAboutBuilds: boolean): C {
+  const { compaction, liveTurn, ...rest } = conversation;
+  return {
+    ...rest,
+    messages: withoutBuilds(conversation.messages),
+    ...(compaction && !summaryTellsBuilds(conversation) ? { compaction } : {}),
+    ...(liveTurn ? { liveTurn: liveAboutBuilds ? { ...liveTurn, hidden: HIDDEN_BUILDS } : liveTurn } : {}),
+  } as C;
+}
 
 export const NOTICE_PREFIX = 'From the platform, not the person: ';
 
@@ -55,6 +73,8 @@ export interface ConversationMessage {
   attachments?: MessageAttachment[] | undefined;
   runId?: string;
   interruptedReason?: string;
+  aboutBuilds?: true;
+  hidden?: 'builds';
 }
 
 export interface ConversationToolCall {
@@ -86,8 +106,8 @@ export interface Conversation {
   branchId?: string | undefined;
   mcpServers?: string[] | undefined;
   platformNamespaces?: string[] | undefined;
-  compaction?: { summary: string; through: number } | undefined;
-  liveTurn?: { runId: string; startedAt: string; unknown?: string | undefined } | undefined;
+  compaction?: { summary: string; through: number; withoutBuilds?: true | undefined } | undefined;
+  liveTurn?: { runId: string; startedAt: string; unknown?: string | undefined; hidden?: 'builds' | undefined } | undefined;
   allowedTools?: string[] | undefined;
   autoMode?: boolean | undefined;
   machineSessions?: Record<string, string> | undefined;

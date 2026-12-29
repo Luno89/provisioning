@@ -159,6 +159,7 @@ export interface EngineHostOptions {
 export interface RunGrantChecks {
   check(grantId: string, tool: string, projectId: string | undefined): Promise<import('../engine/index.js').GrantCheck>;
   grant(id: string): Promise<{ principal: import('../platform/index.js').Principal } | undefined>;
+  tellsBuilds(turnId: string): Promise<void>;
   keepHandover(ownerId: string, runId: string, handover: import('../engine/index.js').Handover): Promise<void>;
 }
 
@@ -606,6 +607,8 @@ export function storesFromDatabase(db: Database, index: Pick<HostNodeServices['m
         const grant = await db.engine.getRunGrantOfRun(runId);
         return grant !== undefined && seesBuilds(grant.principal, conversation, await db.projects.getProjects());
       },
+      tellsBuilds: (runId) => db.engine.markTurnAboutBuilds(runId),
+      toldBuilds: (runId) => db.engine.turnAboutBuilds(runId),
     },
     tasks: { list: (ownerId: string) => db.projects.getTasks(ownerId), save: (task) => db.projects.saveTask(task) },
     grove: {

@@ -34,6 +34,8 @@ export interface EngineStore extends AreaStore {
   changeMessage(ownerId: string, conversationId: string, messageId: string, change: MessageChange): Promise<boolean>;
   whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined>;
   turnPlace(turnId: string): Promise<TurnPlace | undefined>;
+  markTurnAboutBuilds(turnId: string): Promise<void>;
+  turnAboutBuilds(turnId: string): Promise<boolean>;
   runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined>;
   saveConversation(conversation: Conversation): Promise<boolean>;
   openTurn(turn: TurnOpening): Promise<Conversation>;
@@ -252,7 +254,15 @@ export class MongoEngineStore implements EngineStore {
 
   async saveRunGrant(grant: RunGrant): Promise<void> {
     const { _id, rest } = keyedDoc(grant);
-    await this.runGrants.updateOne({ _id }, [{ $replaceWith: { $mergeObjects: [{ _id: '$_id' }, { $literal: rest }, { tokens: '$tokens' }] } }], { upsert: true });
+    await this.runGrants.updateOne({ _id }, [{ $replaceWith: { $mergeObjects: [{ _id: '$_id' }, { $literal: rest }, { tokens: '$tokens' }, { $cond: [{ $eq: ['$aboutBuilds', true] }, { aboutBuilds: true }, {}] }] } }], { upsert: true });
+  }
+
+  async markTurnAboutBuilds(turnId: string): Promise<void> {
+    await this.runGrants.updateOne({ runId: turnId }, { $set: { aboutBuilds: true } });
+  }
+
+  async turnAboutBuilds(turnId: string): Promise<boolean> {
+    return (await this.runGrants.countDocuments({ runId: turnId, aboutBuilds: true }, { limit: 1 })) > 0;
   }
 
   async getRunGrant(id: string): Promise<RunGrant | undefined> {
@@ -515,7 +525,8 @@ export class MongoEngineStore implements EngineStore {
   }
 
   async closeTurn(turn: TurnClosing): Promise<Conversation | undefined> {
-    const { ownerId, conversationId, runId, reply, now, compaction, session } = turn;
+    const { ownerId, conversationId, runId, now, compaction, session } = turn;
+    const reply = { ...turn.reply, ...((await this.turnAboutBuilds(runId)) ? { aboutBuilds: true as const } : {}) };
     const answered = { $anyElementTrue: { $map: { input: '$messages', as: 'message', in: { $and: [{ $eq: ['$$message.role', 'assistant'] }, { $eq: ['$$message.runId', runId] }] } } } };
     const doc = await this.conversations.findOneAndUpdate({ _id: conversationId, ownerId }, [{
       $set: {

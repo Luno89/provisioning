@@ -529,6 +529,26 @@ describe('the store a run reads conversations from', () => {
     expect(await heardBy('by-collaborator')).toEqual(all);
     expect(await heardBy('by-reviewer')).toEqual(['Someone posted, not to you: shipping today']);
     expect(await heardBy('a-run-with-no-grant')).toEqual(['Someone posted, not to you: shipping today']);
+    expect(await Promise.all(['by-owner', 'by-collaborator', 'by-reviewer'].map((runId) => db.engine.turnAboutBuilds(runId))), 'a turn that was told of builds is about them').toEqual([true, true, false]);
+  });
+
+  it('says of a summary that covers build notices whether it was made without them, and marks the answer of a turn that heard them', async () => {
+    const db = await testDatabase();
+    const live = said({ role: 'notice', author: { kind: 'platform' }, content: 'abcdef12 is live.', notice: { key: 'k', kind: 'release-live', text: 'abcdef12 is live.', refs: { projectId: 'p1' }, actions: [] } });
+    const kept = storesFromDatabase(db, noMemoryIndex).conversations;
+    const savedAs = async (runId: string, heard: boolean): Promise<Conversation> => {
+      const id = `channel-${runId}`;
+      await db.engine.saveConversation({ id, ownerId: 'user-1', kind: 'channel', projectId: 'p1', title: 'Shop', createdAt: 'x', updatedAt: 'x', messages: [said({ role: 'user', author: { kind: 'person', id: 'ann' }, content: 'shipping today' }), live] });
+      await db.engine.saveRunGrant({ id: `grant-${runId}`, ownerId: 'user-1', personId: 'user-1', runId, principal: { kind: 'person', id: 'user-1', claims: [] }, scope: { conversationId: id }, startedBy: 'person', state: 'live', issuedAt: 'x', ...(heard ? { aboutBuilds: true } : {}) });
+      await nodes(kept).save.run(request('save-conversation', { values: { conversationId: id }, reply: reply({ content: 'done' }), compaction: { summary: 's', through: 1 }, history: { base: 0, ends: [1, 1] } }, { id: '{{values.conversationId}}' }, { identity: { ...run().identity, runId }, launch: { ownerId: 'user-1' } }));
+      return (await db.engine.getConversation('user-1', id))!;
+    };
+    const without = await savedAs('unheard', false);
+    expect(without.compaction).toEqual({ summary: 's', through: 2, withoutBuilds: true });
+    expect(without.messages.at(-1)).not.toHaveProperty('aboutBuilds');
+    const withThem = await savedAs('heard', true);
+    expect(withThem.compaction).toEqual({ summary: 's', through: 2 });
+    expect(withThem.messages.at(-1)).toMatchObject({ content: 'done', aboutBuilds: true });
   });
 });
 

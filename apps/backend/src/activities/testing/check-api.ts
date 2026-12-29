@@ -225,7 +225,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
     traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
     endings: { list: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds) },
   }));
-  app.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }));
+  app.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId), aboutBuilds: (turnId) => db.engine.turnAboutBuilds(turnId) }, projects: () => db.projects.getProjects() }));
   app.use('/api/conversations', conversationsRouter({
     db,
     ownedConversations: async (userId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === userId),

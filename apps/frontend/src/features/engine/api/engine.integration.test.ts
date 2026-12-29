@@ -14,7 +14,7 @@ import { createRunStarter, type StartedRun as BackendStartedRun, type WorkflowSt
 import { createStoredAgentRegistry } from '../../../../../backend/src/engine-host/registries/registry'
 import { directoryFromDatabase } from '../../../../../backend/src/engine-host/registries/agent-directory'
 import { notifyConversationMessage } from '../../../../../backend/src/engine-host/temporal/stream-worker'
-import { conversationBinding } from '../../../../../backend/src/engine-host/conversation-binding'
+import { conversationBinding, conversationBound } from '../../../../../backend/src/engine-host/conversation-binding'
 import { accountDefaultOf } from '../../../../../backend/src/machines/lib/machine-runs'
 import { isOneEmoji, type ConversationSeen, type ReactionSeen } from '../../../../../backend/src/engine/lib/conversations'
 import { EMOJI } from '../../../shared/lib/emoji'
@@ -55,7 +55,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
     registry,
     turns,
     workflows: () => (engine.reachable ? workflows : undefined),
-    binding: conversationBinding(db),
+    binding: conversationBound(db),
     machines: (ownerId, choice) => machines.choiceProblem(ownerId, choice),
     models: new ModelService(db, { getAll: async () => [] } as unknown as AppService, {} as never, {} as never, { read: async () => undefined }, DATA_KEY),
   })

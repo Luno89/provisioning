@@ -419,6 +419,24 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.turnPlace('never')).toBeUndefined();
     });
 
+    it('knows a turn is about builds from when it started with them or was marked, through its grant\'s own saves, and marks its answer so', async () => {
+      const store = await make();
+      await store.saveConversation(conversation());
+      await store.saveRunGrant(grant('g1', { runId: 'turn-1', aboutBuilds: true }));
+      await store.saveRunGrant(grant('g2', { runId: 'turn-2' }));
+      await store.saveRunGrant(grant('g3', { runId: 'turn-3' }));
+      const read = (await store.getRunGrant('g2'))!;
+      await store.markTurnAboutBuilds('turn-2');
+      await store.markTurnAboutBuilds('never');
+      await store.saveRunGrant({ ...read, state: 'ended', endedAt: at(2) });
+      expect(await store.getRunGrant('g2')).toEqual({ ...read, state: 'ended', endedAt: at(2), aboutBuilds: true });
+      expect(await Promise.all(['turn-1', 'turn-2', 'turn-3', 'never'].map((turnId) => store.turnAboutBuilds(turnId)))).toEqual([true, true, false, false]);
+
+      const answer = (runId: string) => store.closeTurn({ ownerId: 'owner-1', conversationId: 'chat-1', runId, now: at(3), reply: { content: runId, at: at(3) } });
+      for (const runId of ['turn-1', 'turn-2', 'turn-3', 'never']) await answer(runId);
+      expect((await store.getConversation('owner-1', 'chat-1'))!.messages.map((message) => message.aboutBuilds)).toEqual([true, true, undefined, undefined]);
+    });
+
     it('knows no one asked for a run whose grant it does not hold', async () => {
       const store = await make();
       await store.appendTurnLog(turn('turn-1', 1, [started('turn-1', 'koala')]));
