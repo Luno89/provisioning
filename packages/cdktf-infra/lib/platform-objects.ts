@@ -29,12 +29,22 @@ export function canonicalQuantity(quantity: string): string {
 }
 
 const QUANTITIES = new Set(["limits", "requests"]);
+const PROBES = new Set(["livenessProbe", "readinessProbe", "startupProbe"]);
+const PROBE_AS_READ_BACK = { periodSeconds: 10, timeoutSeconds: 1, successThreshold: 1, failureThreshold: 3 };
+const HTTP_GET_AS_READ_BACK = { path: "/", scheme: "HTTP" };
+
+function probeAsReadBack(probe: Record<string, unknown>): Record<string, unknown> {
+  const asked = probe.httpGet;
+  const httpGet = asked !== null && typeof asked === "object" ? { httpGet: { ...HTTP_GET_AS_READ_BACK, ...asked } } : {};
+  return { ...PROBE_AS_READ_BACK, ...probe, ...httpGet };
+}
 
 function canonical(value: unknown, within: string | undefined): unknown {
   if (typeof value === "string") return within !== undefined && (QUANTITIES.has(within) || within === "sizeLimit") ? canonicalQuantity(value) : value;
   if (Array.isArray(value)) return value.map((entry) => canonical(entry, undefined));
   if (value === null || typeof value !== "object") return value;
-  return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, canonical(entry, QUANTITIES.has(within ?? "") ? within : key)]));
+  const read = Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, canonical(entry, QUANTITIES.has(within ?? "") ? within : key)]));
+  return PROBES.has(within ?? "") ? probeAsReadBack(read) : read;
 }
 
 export function objectsIn(file: string): KubeObject[] {
