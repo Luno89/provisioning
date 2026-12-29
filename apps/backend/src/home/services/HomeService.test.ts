@@ -12,6 +12,7 @@ function home(over: Partial<HomeDeps> = {}) {
     approvals: { waiting: async () => [] },
     reviews: { waiting: async () => [] },
     releases: { waiting: async () => [] },
+    named: { waiting: async () => [] },
     tell: (ownerId, said) => { told.push({ ownerId, ...said }); },
     now: () => new Date('2026-12-28T10:00:00Z'),
     ...over,
@@ -30,9 +31,10 @@ describe('Home, read for one person', () => {
       approvals: { waiting: async (ownerId) => { asked.push(`approvals:${ownerId}`); return [approval('a1')]; } },
       reviews: { waiting: async (ownerId) => { asked.push(`reviews:${ownerId}`); return []; } },
       releases: { waiting: async (ownerId) => { asked.push(`releases:${ownerId}`); return []; } },
+      named: { waiting: async (viewer) => { asked.push(`named:${viewer.id}`); return []; } },
     });
     const view = await service.view(dana);
-    expect(asked.sort()).toEqual(['approvals:dana', 'attention:dana', 'releases:dana', 'reviews:dana']);
+    expect(asked.sort()).toEqual(['approvals:dana', 'attention:dana', 'named:dana', 'releases:dana', 'reviews:dana']);
     expect(view).toEqual({
       needsYou: { count: 1, lines: [{ id: 'approval:a1', kind: 'approval', approval: approval('a1') }], unread: [] },
       checkedAt: '2026-12-28T10:00:00.000Z',
@@ -44,6 +46,7 @@ describe('Home, read for one person', () => {
     ['approvals', { approvals: { waiting: async () => { throw new Error('mongo is away'); } } }, 'the commands waiting for your yes', 'mongo is away', ['review']],
     ['reviews', { reviews: { waiting: async () => { throw new Error('the board is away'); } } }, 'the stories waiting for your review', 'the board is away', ['approval']],
     ['releases', { releases: { waiting: async () => { throw new Error('the releases are away'); } } }, 'the releases waiting for your yes', 'the releases are away', ['approval', 'review']],
+    ['named', { named: { waiting: async () => { throw new Error('the talk is away'); } } }, 'the messages that name you', 'the talk is away', ['approval', 'review']],
   ] as const)('names %s as not read when it fails, and still answers what the other sources hold', async (_source, failing, what, why, kinds) => {
     const working: Partial<HomeDeps> = { approvals: { waiting: async () => [approval('a1')] }, reviews: { waiting: async () => [{ leafId: 'l1', title: 'A story', branchId: 'b', treeId: 't', plan: 'Shop', claimedAt: 'then' }] } };
     const { service } = home({ ...working, ...failing });

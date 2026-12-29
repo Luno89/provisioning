@@ -1,5 +1,24 @@
 [
   {
+    "name": "read-a-room",
+    "title": "Someone opens a room or comes back to it, and Koala keeps how far they have read",
+    "entries": [
+      "apps/frontend/src/features/engine/api/chat-pack.ts#markRoomRead"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The room says what they missed; the counts go down on every page they have open, and Home drops the messages that named them there",
+        "entries": [
+          "apps/frontend/src/features/projects/api/talk.ts#getTalk",
+          "apps/frontend/src/features/home/api/home.ts#getHome"
+        ]
+      }
+    ]
+  },
+  {
     "name": "change-project-roles",
     "title": "A project's owner changes what its roles may do",
     "entries": [

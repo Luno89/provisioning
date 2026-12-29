@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { MoreHorizontal } from 'lucide-react';
 import { useNeedsYouCount } from '../features/home';
 import { useCan, useShellStore } from '../features/platform';
+import { UnreadCount, countedIn, useTalk } from '../features/projects';
 import { barOf, isAt, menuFor, moreOf } from './menu';
 import { useMenu } from './useMenu';
 
@@ -12,6 +13,7 @@ export default function PhoneBar() {
   const uses = useCan()('use');
   const entries = menuFor(uses);
   const needsYou = useNeedsYouCount({ enabled: uses });
+  const talk = useTalk();
   const { pathname, go } = useMenu();
   const moreOpen = useShellStore((s) => s.moreOpen);
   const toggleMore = useShellStore((s) => s.toggleMore);
@@ -29,6 +31,7 @@ export default function PhoneBar() {
           <button key={entry.id} type="button" aria-current={current ? 'page' : undefined} onClick={() => { closeMore(); go(entry.view, entry.path); }} className={place(current)}>
             <entry.icon size={18} />
             {entry.label}
+            {entry.id === 'projects' && <UnreadCount counted={countedIn(talk.projects ?? [])} className="absolute right-[calc(50%-26px)] top-1" />}
             {entry.id === 'home' && needsYou && (needsYou.count > 0 || needsYou.short) && (
               <span className="absolute right-[calc(50%-22px)] top-1 rounded-full bg-amber-500/90 px-1.5 text-[10px] font-semibold text-[var(--bark-900)]" aria-label={needsYou.said}>{needsYou.count}{needsYou.short ? '+' : ''}</span>
             )}

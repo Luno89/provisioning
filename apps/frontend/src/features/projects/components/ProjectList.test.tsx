@@ -4,6 +4,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { ProjectList } from './ProjectList.js'
 import * as groveApi from '../api/grove.js'
 import * as projectsApi from '../api/projects.js'
+import * as talkApi from '../api/talk.js'
 import * as machinesApi from '../../machines/api.js'
 import { useShellStore } from '../../platform'
 vi.mock('./Strip/ProjectPulse.js', () => ({ ProjectPulse: ({ treeId, projectId }: { treeId?: string; projectId?: string }) => <span data-testid="project-pulse">{treeId ?? ''}{projectId ?? ''}</span> }))
@@ -15,6 +16,10 @@ vi.mock('../api/grove.js', async (importOriginal) => ({
 vi.mock('../api/projects.js', async (importOriginal) => ({
   ...(await importOriginal<typeof projectsApi>()),
   listProjects: vi.fn(),
+}))
+vi.mock('../api/talk.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof talkApi>()),
+  getTalk: vi.fn(async () => ({ projects: [] })),
 }))
 vi.mock('../../machines/api.js', async (importOriginal) => ({
   ...(await importOriginal<typeof machinesApi>()),
@@ -147,6 +152,21 @@ describe('ProjectList', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its machines: Request failed with status code 500')
     expect(screen.getByText('standalone')).toBeInTheDocument()
+  })
+
+  it('says on each project\'s row what was last said in it and how much its person has not read', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop' }, { id: 'p2', name: 'survey' }])
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [
+      { id: 'p1', name: 'shop', unread: 2, named: 0, last: { by: 'bo@example.com', said: 'The price changed', at: new Date().toISOString(), room: 'general' }, rooms: [] },
+      { id: 'p2', name: 'survey', unread: 0, named: 0, rooms: [] },
+    ] })
+
+    renderList()
+
+    const shop = await screen.findByRole('button', { name: /shop.*2 unread/ })
+    expect(shop).toHaveTextContent(/bo@example\.com: The price changed · just now/)
+    expect(screen.getByRole('button', { name: /survey/ })).not.toHaveAccessibleName(/unread/)
   })
 
   it('has one New project button', () => {

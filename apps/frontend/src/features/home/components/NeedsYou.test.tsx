@@ -103,6 +103,15 @@ describe('Needs you, on Home', () => {
     expect(screen.getByTestId('needs-approval')).toBeInTheDocument()
   })
 
+  it('says who named the person, in which project and room and in what words, opening the room', async () => {
+    shows([{ id: 'named:channel-p1:m1', kind: 'named', message: { conversationId: 'channel-p1', messageId: 'm1', projectId: 'p1', project: 'Shop ERP', room: 'general', title: '# general', by: 'sam@example.com', said: '@ann can the slip show the phone number?', at: new Date().toISOString() }, opens: { kind: 'room', projectId: 'p1', room: 'general' } }])
+    const line = await screen.findByTestId('needs-named')
+    expect(line).toHaveTextContent('sam@example.com named you in Shop ERP')
+    expect(line).toHaveTextContent('“@ann can the slip show the phone number?” · just now in # general')
+    expect(within(line).getByRole('link')).toHaveAttribute('href', '#/projects/p1')
+    expect(within(line).getByRole('link')).toHaveTextContent('Open the room')
+  })
+
   it('names a story ready for review with its plan, opening the story', async () => {
     shows([{ id: 'review:l1', kind: 'review', story: { leafId: 'l1', title: 'Invoice footer', branchId: 'b1', treeId: 't1', plan: 'Shop ERP', claimedAt: new Date().toISOString() }, opens: { kind: 'story', treeId: 't1', branchId: 'b1', leafId: 'l1' } }])
     const line = await screen.findByTestId('needs-review')

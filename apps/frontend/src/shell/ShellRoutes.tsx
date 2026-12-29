@@ -4,14 +4,23 @@ import { HomePage } from '../features/home';
 import { AppAt, AppCatalogue, AppNew, AppsPage, appTabOf, type AppTab } from '../features/apps';
 import { MachineAdd, MachineAt, MachineRent, MachinesPage, machineTabOf, type MachineTab } from '../features/machines';
 import { RunModelPage } from '../features/models';
-import { GENERAL, NewProject, ProjectPage, Projects, projectAtFrom, type ProjectAt } from '../features/projects';
+import { GENERAL, NewProject, ProjectPage, Projects, projectAtFrom, useTalk, type ProjectAt } from '../features/projects';
 import { TemporalPanel, useShellContext } from '../features/infrastructure';
 import { settingsSectionOf, settingsSectionsFor, useCan } from '../features/platform';
 import SettingsView from './SettingsView';
 
 export function LandingRoute() {
   const uses = useCan()('use');
-  return <Navigate to={uses ? '/home' : '/projects'} replace />;
+  return uses ? <Navigate to="/home" replace /> : <LastRoom />;
+}
+
+function LastRoom() {
+  const { projects, settled } = useTalk();
+  if (!settled) return <p role="status" className="p-6 text-sm text-slate-400">Opening the room you were last in…</p>;
+  const [last] = (projects ?? []).flatMap(({ id, lastRoom }) => (lastRoom ? [{ id, ...lastRoom }] : [])).sort((a, b) => b.at.localeCompare(a.at));
+  if (!last) return <Navigate to="/projects" replace />;
+  if (last.room === GENERAL) return <Navigate to="/projects/$projectId" params={{ projectId: last.id }} replace />;
+  return <Navigate to="/projects/$projectId/talk/$room" params={{ projectId: last.id, room: last.room }} replace />;
 }
 
 export function HomeRoute() {

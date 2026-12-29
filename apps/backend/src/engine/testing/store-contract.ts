@@ -86,6 +86,26 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.getConversation('owner-1', 'chat-1')).toEqual(conversation({ modelId: 'model-a', messages: [said('hello', 1)] }));
     });
 
+    it('keeps how far each person has read in each room, never moving back, answers what it was before, and forgets it with the room', async () => {
+      const store = await make();
+      await store.saveConversation(conversation());
+      const room = { personId: 'bo', conversationId: 'chat-1' };
+      expect(await store.markRoomRead({ ...room, through: 2, at: at(1) })).toBeUndefined();
+      const first = { id: 'bo:chat-1', ownerId: 'bo', conversationId: 'chat-1', through: 2, firstAt: at(1), seenAt: at(1) };
+      expect(await store.getRoomReads('bo')).toEqual([first]);
+      expect(await store.markRoomRead({ ...room, through: 5, at: at(2) })).toEqual(first);
+      expect(await store.markRoomRead({ ...room, through: 3, at: at(3) })).toEqual({ ...first, through: 5, seenAt: at(2) });
+      await store.markRoomRead({ personId: 'bo', conversationId: 'chat-2', through: 1, at: at(4) });
+      await store.markRoomRead({ personId: 'ann', conversationId: 'chat-1', through: 9, at: at(5) });
+      expect((await store.getRoomReads('bo')).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+        { ...first, through: 5, seenAt: at(3) },
+        { id: 'bo:chat-2', ownerId: 'bo', conversationId: 'chat-2', through: 1, firstAt: at(4), seenAt: at(4) },
+      ]);
+      await store.deleteConversation('chat-1');
+      expect((await store.getRoomReads('bo')).map((read) => read.conversationId)).toEqual(['chat-2']);
+      expect(await store.getRoomReads('ann')).toEqual([]);
+    });
+
     it('opens a turn with what was asked, once, in a new conversation or one already there, and never in another person\'s', async () => {
       const store = await make();
       const asked = { ownerId: 'owner-1', conversationId: 'chat-1', runId: 'r1', message: '$title costs $5', now: at(1), messageId: 'm1' };

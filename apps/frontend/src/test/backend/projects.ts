@@ -13,7 +13,9 @@ import { COLLABORATOR_ROLE } from '../../../../backend/src/platform/lib/permissi
 import { DATA_KEY, machinesOf, type Machines } from './machines'
 import { outsideThisTier } from './outside'
 import { projectsRouter } from '../../../../backend/src/projects/routes/projects'
-import { notifyConversationMessage, notifyGroveChanged } from '../../../../backend/src/engine-host/temporal/stream-worker'
+import { TalkService } from '../../../../backend/src/projects/services/TalkService'
+import { talkRouter } from '../../../../backend/src/projects/routes/talk'
+import { notifyConversationMessage, notifyGroveChanged, notifyRoomRead } from '../../../../backend/src/engine-host/temporal/stream-worker'
 import { projectRoomsRouter } from '../../../../backend/src/projects/routes/project-rooms'
 import { itemChatsRouter } from '../../../../backend/src/projects/routes/item-chats'
 import { treesRouter } from '../../../../backend/src/projects/routes/trees'
@@ -270,6 +272,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held }))
   api.use('/koala-people', koalaPeopleRouter({ db, people: root.koala() }))
   api.use('/projects', projectRoomsRouter({ channels, db, projectReach }))
+  api.use('/talk', talkRouter({ talk: new TalkService({ db }) }))
   api.use('/conversations', conversationsRouter({
     db,
     ownedConversations: async (userId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === userId),
@@ -277,6 +280,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     ownedProjects: async (userId) => (await db.projects.getProjects()).filter((project) => project.ownerId === userId),
     workspaces: { conclude: async () => undefined },
     turns,
+    read: notifyRoomRead(site.io),
     binding: conversationBinding(db),
     ...(given.attachable ? { attachable: given.attachable } : {}),
   }))

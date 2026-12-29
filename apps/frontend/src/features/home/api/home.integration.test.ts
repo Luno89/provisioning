@@ -34,6 +34,15 @@ describe('what Home reads from the backend', () => {
     ])
   })
 
+  it('has a line for a message that names the owner, leading to its room', async () => {
+    await backend.db.engine.saveConversation({ id: 'channel-p-shop', ownerId: 'owner-1', title: 'Shop', kind: 'channel', projectId: SHOP.id, messages: [{ id: 'm1', role: 'user', author: { kind: 'person', id: 'gone' }, content: '@owner@koala.test look', at: '2026-12-28T10:00:00Z' }], createdAt: 't', updatedAt: 't' })
+    const { lines } = (await getHome()).needsYou
+    await backend.db.engine.deleteConversation('channel-p-shop')
+    expect(lines.filter((line) => line.kind === 'named')).toEqual([
+      { id: 'named:channel-p-shop:m1', kind: 'named', message: { conversationId: 'channel-p-shop', messageId: 'm1', projectId: SHOP.id, project: 'Shop', room: 'general', title: '# general', by: 'Someone', said: '@owner@koala.test look', at: '2026-12-28T10:00:00Z' }, opens: { kind: 'room', projectId: SHOP.id, room: 'general' } },
+    ])
+  })
+
   it('names what could not be read beside what could, rather than failing or leaving it out', async () => {
     reads.attention = async () => { throw new Error('the clusters did not answer') }
     const home = await getHome()

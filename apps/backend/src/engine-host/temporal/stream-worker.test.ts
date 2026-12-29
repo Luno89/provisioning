@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, MESSAGE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyMessageChanged, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, peopleChangedAtRoot, projectRoom, roomsOf, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, MESSAGE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyMessageChanged, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyRoomRead, notifyTurnLog, peopleChangedAtRoot, projectRoom, roomsOf, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
 import { PROJECT_DELETION } from '../../projects/index.js';
 import type { EngineEvent } from '@koala/agent-engine';
 import type { TurnLogEntry } from '../../engine/lib/turn-log.js';
@@ -97,6 +97,18 @@ describe('telling browsers that a message was reacted to, changed or deleted', (
       { room: userRoom('u1'), channel: MESSAGE_CHANGED, payload: { conversationId: 'channel-p1' } },
       { room: projectRoom('p1'), channel: MESSAGE_CHANGED, payload: { conversationId: 'channel-p1' } },
       { room: userRoom('u1'), channel: MESSAGE_CHANGED, payload: { conversationId: 'private' } },
+    ]);
+  });
+});
+
+describe('telling a person\'s other pages how far they have read', () => {
+  it('tells that person and nobody else on the project', () => {
+    const { io, sent } = rooms();
+    notifyRoomRead(io)('bo', 'channel-p1', 'p1');
+    notifyRoomRead(io)('ann', 'private');
+    expect(sent).toEqual([
+      { room: userRoom('bo'), channel: 'read-changed', payload: { conversationId: 'channel-p1', projectId: 'p1' } },
+      { room: userRoom('ann'), channel: 'read-changed', payload: { conversationId: 'private' } },
     ]);
   });
 });

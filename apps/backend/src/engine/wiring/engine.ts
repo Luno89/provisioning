@@ -50,7 +50,7 @@ import { WorkspaceImageService } from '../services/WorkspaceImageService.js';
 import type { ConversationNoticeService } from '../services/ConversationNoticeService.js';
 import type { ArtifactService, FileService, StoredFilesActivities } from '../../files/index.js';
 import {
-  createStoredToolCatalogue, createEngineHost, storesFromDatabase, createStoredAgentRegistry, directoryFromDatabase, createEndpointResolver, createRunStarter, notifyConversationMessage, notifyMessageChanged, startStreamWorker, streamWorkerRun, toWhoSeesBuilds, type StreamWorkerRun,
+  createStoredToolCatalogue, createEngineHost, storesFromDatabase, createStoredAgentRegistry, directoryFromDatabase, createEndpointResolver, createRunStarter, notifyConversationMessage, notifyMessageChanged, notifyRoomRead, startStreamWorker, streamWorkerRun, toWhoSeesBuilds, type StreamWorkerRun,
 } from '../../engine-host/index.js';
 import { createModelNodes, hostNodesFor } from '../../engine-host/nodes/index.js';
 import { createProcedureStore, stepNeedsReader } from '../../engine-host/registries/procedure-store.js';
@@ -566,6 +566,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     turns: conversationTurns,
     posted: notifyConversationMessage(io),
     changed: notifyMessageChanged(io),
+    read: notifyRoomRead(io),
     binding: conversationBinding(db),
     ...attachable,
     ownedConversations,

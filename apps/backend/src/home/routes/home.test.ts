@@ -5,6 +5,7 @@ import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { routesInProcess } from '../../platform/testing/routes.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import { COLLABORATOR_REACHES } from '../../projects/lib/collaborator-reaches.js';
+import { TalkService } from '../../projects/services/TalkService.js';
 import { userRoom } from '../../engine-host/temporal/stream-worker.js';
 import { HOME_CHANGED, type AttentionRead, type HomeView } from '../lib/needs-you.js';
 import { quietAttention as quiet } from '../testing/quiet.js';
@@ -16,6 +17,7 @@ const INSTANCE = { role: 'instance', instanceOwnerId: OWNER.id } as const;
 
 async function koala(attention: () => Promise<AttentionRead> = async () => quiet) {
   const db = memoryDatabase();
+  await db.accounts.saveUser({ id: OWNER.id, email: OWNER.email, emailVerified: true, twoFactorEnabled: false, createdAt: 't' } as never);
   const heard: Array<{ room: string; event: string; said: unknown }> = [];
   const io = { to: (room: string) => ({ emit: (event: string, said: unknown) => heard.push({ room, event, said }) }) };
   const asked: string[] = [];
@@ -27,7 +29,7 @@ async function koala(attention: () => Promise<AttentionRead> = async () => quiet
     router: () => {
       const api = Router();
       api.use(projectsOnly(COLLABORATOR_REACHES, OWNER.id));
-      wireHome({ tenant: { use: (path, router) => api.use(path.replace(/^\/api/, ''), router) }, db, io, attention: { overview: async (viewer) => { asked.push(viewer.id); return attention(); } } });
+      wireHome({ tenant: { use: (path, router) => api.use(path.replace(/^\/api/, ''), router) }, db, io, attention: { overview: async (viewer) => { asked.push(viewer.id); return attention(); } }, talk: new TalkService({ db }) });
       return api;
     },
   });
@@ -58,6 +60,16 @@ describe('GET /api/home', () => {
       { id: 'review:l1', kind: 'review', story: { leafId: 'l1', title: 'Invoice footer', branchId: 'b1', treeId: 't1', plan: 'Shop ERP', claimedAt: '2026-12-28T09:00:00Z' }, opens: { kind: 'story', treeId: 't1', branchId: 'b1', leafId: 'l1' } },
       { id: 'release:r1', kind: 'release', release: { id: 'r1', projectId: 'p1', project: 'Shop', commit: 'abcdef123456', since: '2026-12-28T08:00:00Z' }, opens: { kind: 'project', id: 'p1', tab: 'releases' } },
     ]);
+  });
+
+  it('has a line for a message that names the owner until they have read it', async () => {
+    const { db, routes } = await koala();
+    await db.projects.saveProject({ id: 'p1', ownerId: OWNER.id, name: 'Shop', roles: [] } as never);
+    await db.engine.saveConversation({ id: 'channel-p1', ownerId: OWNER.id, title: 'Shop', kind: 'channel', projectId: 'p1', messages: [{ id: 'm1', role: 'user', author: { kind: 'person', id: 'sam' }, content: '@dana can you look?', at: '2026-12-28T10:00:00Z' }], createdAt: 't', updatedAt: 't' });
+    const lines = async () => (await routes.get<HomeView>('/api/home')).data.needsYou.lines;
+    expect(await lines()).toMatchObject([{ id: 'named:channel-p1:m1', kind: 'named', message: { said: '@dana can you look?', project: 'Shop' }, opens: { kind: 'room', projectId: 'p1', room: 'general' } }]);
+    await db.engine.markRoomRead({ personId: OWNER.id, conversationId: 'channel-p1', through: 1, at: 'now' });
+    expect(await lines()).toEqual([]);
   });
 
   it('refuses someone who is only on a project, saying Home is the owner\'s, and reads nothing for them', async () => {

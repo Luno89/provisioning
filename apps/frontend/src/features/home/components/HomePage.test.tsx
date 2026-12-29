@@ -8,6 +8,7 @@ import * as modelsApi from '../../models/api'
 import * as machinesApi from '../../machines/api'
 import * as groveApi from '../../projects/api/grove'
 import * as projectsApi from '../../projects/api/projects'
+import * as talkApi from '../../projects/api/talk'
 import type { Deployment } from '../../apps'
 import { HomePage } from './HomePage'
 
@@ -17,6 +18,7 @@ vi.mock('../../models/api', async (orig) => ({ ...(await orig<typeof modelsApi>(
 vi.mock('../../machines/api', async (orig) => ({ ...(await orig<typeof machinesApi>()), listLocalAgentDevices: vi.fn() }))
 vi.mock('../../projects/api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn() }))
 vi.mock('../../projects/api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
+vi.mock('../../projects/api/talk', async (orig) => ({ ...(await orig<typeof talkApi>()), getTalk: vi.fn() }))
 
 const deployments = [
   { id: 'shop', name: 'Shop ERP', appType: 'odoo', clusterId: 'c1', status: 'running' },
@@ -44,6 +46,7 @@ const failed: HomeLine = { id: 'failure:run:r1', kind: 'failure', failure: { id:
 beforeEach(() => {
   vi.clearAllMocks()
   needs([])
+  vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [] })
   vi.mocked(runningApi.getRunning).mockResolvedValue({ items: [{ workflowId: 'run-1', kind: 'chat', title: 'Koala answering in "Labels"', since: new Date().toISOString(), opens: { kind: 'chat', id: 'c1' }, cancel: { via: 'run' } }], bench: { paused: false }, keeper: { paused: false, held: 0 } })
   vi.mocked(modelsApi.listModels).mockResolvedValue([qwen])
   vi.mocked(modelsApi.getDefaultModel).mockResolvedValue({ defaultModelId: 'm1', globalModelOverride: false })
@@ -58,10 +61,41 @@ describe('Home, for someone whose Koala has a model', () => {
     expect(await screen.findByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Koala thinks with' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Running now · 1' })).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Needs you', 'Running now · 1', 'Apps', 'Projects', 'Machines', 'Koala thinks with'])
+    expect(screen.getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent)).toEqual(['Needs you', 'Recent talk', 'Running now · 1', 'Apps', 'Projects', 'Machines', 'Koala thinks with'])
     expect(await screen.findByText('Everything is healthy, and nothing waits on you.')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Everything that ran' })).toHaveAttribute('href', '#/activity')
     expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('lists the rooms last spoken in across their projects, newest first and five at most, with what was said, the unread count and a way in', async () => {
+    const room = (id: string, title: string, at: string, unread = 0) => ({ conversationId: id, room: id, title, unread, named: 0, last: { by: 'sam@example.com', said: `about ${title}`, at } })
+    const minutes = (ago: number) => new Date(Date.now() - ago * 60_000).toISOString()
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [
+      { id: 'p1', name: 'Shop ERP', unread: 2, named: 0, rooms: [room('general', '# general', minutes(9)), room('story-l1', 'Invoice footer', minutes(2), 2), { conversationId: 'c9', room: 'c9', title: 'Never used', unread: 0, named: 0 }] },
+      { id: 'p2', name: 'Garden', unread: 0, named: 0, rooms: [room('general', '# general', minutes(5)), room('c1', 'Pumps', minutes(6)), room('c2', 'Soil', minutes(7)), room('c3', 'Old', minutes(90))] },
+    ] })
+    show()
+    const talk = await screen.findByRole('list', { name: 'Recent talk' })
+    expect(within(talk).getAllByRole('listitem').map((row) => row.textContent)).toEqual([
+      'Invoice footer · Shop ERPsam@example.com: “about Invoice footer” · 2m ago 2Open',
+      '# general · Gardensam@example.com: “about # general” · 5m agoOpen',
+      'Pumps · Gardensam@example.com: “about Pumps” · 6m agoOpen',
+      'Soil · Gardensam@example.com: “about Soil” · 7m agoOpen',
+      '# general · Shop ERPsam@example.com: “about # general” · 9m agoOpen',
+    ])
+    expect(within(talk).getByLabelText('2 unread')).toBeInTheDocument()
+    expect(within(talk).getByRole('link', { name: 'Open Invoice footer in Shop ERP' })).toHaveAttribute('href', '#/projects/p1/talk/story-l1')
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [] })
+  })
+
+  it('says so when nothing was said yet, and when the talk could not be read', async () => {
+    const { unmount } = show()
+    expect(await screen.findByText('Nothing has been said in your projects yet.')).toBeInTheDocument()
+    unmount()
+    vi.mocked(talkApi.getTalk).mockRejectedValueOnce(new Error('Request failed with status code 500'))
+    show()
+    expect(await screen.findByText(/Koala could not read its unread messages: Request failed with status code 500/)).toBeInTheDocument()
+    expect(screen.queryByText('Nothing has been said in your projects yet.')).toBeNull()
   })
 
   it('lists each app with its state and where it runs, opening the app', async () => {

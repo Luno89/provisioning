@@ -1,4 +1,5 @@
 import type { Database, Mounts } from '../../platform/index.js';
+import type { TalkService } from '../../projects/index.js';
 import { userRoom, type SocketLike } from '../../engine-host/temporal/stream-worker.js';
 import { HOME_CHANGED } from '../lib/needs-you.js';
 import { approvalsWaiting, releasesWaiting, storiesToReview } from '../lib/sources.js';
@@ -10,6 +11,7 @@ export interface HomeWiringDeps {
   db: { infrastructure: Pick<Database['infrastructure'], 'getPendingApprovals'>; projects: Pick<Database['projects'], 'getLeaves' | 'getBranches' | 'getTrees' | 'getProjects'>; releases: Pick<Database['releases'], 'getOdooReleases'> };
   io: SocketLike;
   attention: HomeDeps['attention'];
+  talk: Pick<TalkService, 'naming'>;
 }
 
 export function wireHome(deps: HomeWiringDeps): { home: HomeService } {
@@ -29,6 +31,7 @@ export function wireHome(deps: HomeWiringDeps): { home: HomeService } {
         return releasesWaiting(releases, projects);
       },
     },
+    named: { waiting: (viewer) => deps.talk.naming(viewer) },
     tell: (ownerId, said) => { io.to(userRoom(ownerId)).emit(HOME_CHANGED, said); },
     now: () => new Date(),
   });

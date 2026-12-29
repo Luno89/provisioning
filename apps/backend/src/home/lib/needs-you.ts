@@ -3,6 +3,7 @@ import type { InfrastructureOverview } from '../../infrastructure/index.js';
 import type { AppLogoutWaiting } from '../../instances/index.js';
 import type { Overview } from '../../monitoring/index.js';
 import type { DependencyDown } from '../../platform/index.js';
+import type { NamedMessage } from '../../projects/index.js';
 
 type Attention = Overview['attention'][number];
 type FiringAlert = Overview['firing'][number];
@@ -19,6 +20,7 @@ export type HomeOpens =
   | { kind: 'plan'; id: string }
   | { kind: 'story'; treeId: string; branchId: string; leafId: string }
   | { kind: 'project'; id: string; tab?: 'releases' | undefined }
+  | { kind: 'room'; projectId: string; room: string }
   | { kind: 'app'; id: string; tab?: 'people' | undefined }
   | { kind: 'machine'; id: string; tab: 'details' }
   | { kind: 'settings'; section: 'koala' }
@@ -55,6 +57,7 @@ export type HomeLine = { id: string; opens?: HomeOpens | undefined } & (
   | { kind: 'waiting'; item: RunningItem }
   | { kind: 'review'; story: StoryToReview }
   | { kind: 'release'; release: ReleaseWaiting }
+  | { kind: 'named'; message: NamedMessage }
   | { kind: 'dependency'; downs: DependencyDown[] }
   | { kind: 'egress'; behind: ProxyBehind }
   | { kind: 'memory-keeping'; down: { since: string; reason: string } }
@@ -97,6 +100,7 @@ export interface HomeRead {
   approvals: SourceRead<readonly ApprovalWaiting[]>;
   reviews: SourceRead<readonly StoryToReview[]>;
   releases: SourceRead<readonly ReleaseWaiting[]>;
+  named: SourceRead<readonly NamedMessage[]>;
 }
 
 export const SOURCES: Record<keyof HomeRead, string> = {
@@ -104,6 +108,7 @@ export const SOURCES: Record<keyof HomeRead, string> = {
   approvals: 'the commands waiting for your yes',
   reviews: 'the stories waiting for your review',
   releases: 'the releases waiting for your yes',
+  named: 'the messages that name you',
 };
 
 const KOALA_ITSELF: HomeOpens = { kind: 'settings', section: 'koala' };
@@ -170,11 +175,13 @@ export function needsYou(read: HomeRead): { lines: HomeLine[]; unread: HomeUnrea
   const approvals = read.approvals.ok ? [...read.approvals.value].sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [];
   const reviews = read.reviews.ok ? [...read.reviews.value].sort((a, b) => a.claimedAt.localeCompare(b.claimedAt)) : [];
   const releases = read.releases.ok ? [...read.releases.value].sort((a, b) => a.since.localeCompare(b.since)) : [];
+  const named = read.named.ok ? [...read.named.value].sort((a, b) => a.at.localeCompare(b.at)) : [];
   const lines: HomeLine[] = [
     ...approvals.map((approval): HomeLine => ({ id: `approval:${approval.id}`, kind: 'approval', approval })),
     ...(attention ? waitingLines(attention) : []),
     ...reviews.map((story): HomeLine => ({ id: `review:${story.leafId}`, kind: 'review', story, opens: { kind: 'story', treeId: story.treeId, branchId: story.branchId, leafId: story.leafId } })),
     ...releases.map((release): HomeLine => ({ id: `release:${release.id}`, kind: 'release', release, opens: { kind: 'project', id: release.projectId, tab: 'releases' } })),
+    ...named.map((message): HomeLine => ({ id: `named:${message.conversationId}:${message.messageId}`, kind: 'named', message, opens: { kind: 'room', projectId: message.projectId, room: message.room } })),
     ...(attention ? brokenLines(attention) : []),
   ];
   const sources = Object.keys(SOURCES) as (keyof HomeRead)[];

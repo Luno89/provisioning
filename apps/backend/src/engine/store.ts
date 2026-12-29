@@ -14,6 +14,7 @@ import { type McpToolHint, hintKey } from './lib/mcp-tool-hints.js';
 import { type ProcedureSource, procedureKey } from './lib/procedure-source.js';
 import type { PublishedWorkspace } from './lib/published-workspace.js';
 import type { RunEffort } from '@koala/agent-engine/procedure';
+import { type RoomMark, type RoomRead, roomReadId } from './lib/room-reads.js';
 import { type StoredNodeTrace, runTraceKey } from './lib/run-traces.js';
 import type { Handover, HeldRunToken, RunEnded, RunGrant } from './lib/run-grants.js';
 import { PRINTS_KEPT, READS_KEPT_DAYS, type PoisoningSignal, type ReadsPart, type RunReads, type SignalState } from './lib/poisoning.js';
@@ -43,6 +44,8 @@ export interface EngineStore extends AreaStore {
   changeConversation(ownerId: string, id: string, picks: ConversationPicks & { updatedAt: string }): Promise<Conversation | undefined>;
   addToConversation(ownerId: string, id: string, added: ConversationAdditions, at: string): Promise<Conversation | undefined>;
   deleteConversation(id: string): Promise<void>;
+  markRoomRead(mark: RoomMark): Promise<RoomRead | undefined>;
+  getRoomReads(personId: string): Promise<RoomRead[]>;
   dropUnkeptAttachments(): Promise<number>;
   getMcpRequests(ownerId: string, conversationId?: string): Promise<McpRequest[]>;
   getMcpRequest(ownerId: string, id: string): Promise<McpRequest | undefined>;
@@ -195,6 +198,10 @@ export class MongoEngineStore implements EngineStore {
     return this.db().collection<Keyed>('publishedWorkspaces');
   }
 
+  private get roomReads(): Collection<Keyed> {
+    return this.db().collection<Keyed>('roomReads');
+  }
+
   private get runEffort(): Collection<Keyed> {
     return this.db().collection<Keyed>('engineRunEffort');
   }
@@ -236,6 +243,8 @@ export class MongoEngineStore implements EngineStore {
   }
 
   async ensureIndexes(): Promise<void> {
+    await this.roomReads.createIndex({ ownerId: 1 });
+    await this.roomReads.createIndex({ conversationId: 1 });
     await this.runReads.createIndex({ runs: 1 });
     await this.runReads.createIndex({ lastReadAt: 1 }, { expireAfterSeconds: READS_KEPT_DAYS * 24 * 60 * 60 });
     await this.poisoningSignals.createIndex({ ownerId: 1, state: 1, at: -1 });
@@ -553,6 +562,21 @@ export class MongoEngineStore implements EngineStore {
 
   async deleteConversation(id: string): Promise<void> {
     await this.conversations.deleteOne({ _id: id });
+    await this.roomReads.deleteMany({ conversationId: id });
+  }
+
+  async markRoomRead(mark: RoomMark): Promise<RoomRead | undefined> {
+    const { personId, conversationId, through, at } = mark;
+    const before = await this.roomReads.findOneAndUpdate(
+      { _id: roomReadId(mark) },
+      { $max: { through }, $set: { seenAt: at }, $setOnInsert: { ownerId: personId, conversationId, firstAt: at } },
+      { upsert: true, returnDocument: 'before' },
+    );
+    return before ? fromDoc<RoomRead>(before) : undefined;
+  }
+
+  async getRoomReads(personId: string): Promise<RoomRead[]> {
+    return (await this.roomReads.find({ ownerId: personId }).toArray()).map((doc) => fromDoc<RoomRead>(doc));
   }
 
   async dropUnkeptAttachments(): Promise<number> {

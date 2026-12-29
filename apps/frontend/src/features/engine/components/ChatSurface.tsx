@@ -13,7 +13,9 @@ import { noticeRepeats } from './Chat/notice-repeats.js';
 import ChatNotice, { type StoryAddress } from './Chat/ChatNotice.js';
 import DocumentPanel from './DocumentPanel.js';
 import type { FileArtifact } from './Chat/ChatToolCallCard.js';
-import { type ConversationBinding } from '../api/chat-pack.js';
+import { SinceLastHereLine } from './Chat/SinceLastHereLine.js';
+import { catchUpAsk } from '../lib/catch-up';
+import { type ConversationBinding, type SinceLastHere } from '../api/chat-pack.js';
 import { addressOf } from '../../projects';
 import { ChatFiles } from '../../files';
 import { type ChatMessageRecord } from './Chat/chat-stream.js';
@@ -29,6 +31,7 @@ import { useCardsLayout } from '../hooks/useCardsLayout.js';
 import { useChatCards } from '../hooks/useChatCards.js';
 import { useChatComposer } from '../hooks/useChatComposer.js';
 import { useMessageChanges } from '../hooks/useMessageChanges.js';
+import { useRoomRead } from '../hooks/useRoomRead.js';
 import { useStoryChats } from '../hooks/useStoryChats.js';
 import { useAskedStore } from '../stores/asked';
 import { channelPlaceholder } from '../lib/chat-composer';
@@ -130,6 +133,12 @@ export default function ChatSurface({
   });
   const messageChanges = useMessageChanges(conv.selectedConvId, setError);
   const { posts, asks, changesMessages, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
+  const since = useRoomRead({ conversation: conv.activeConversation, fetching: conv.loadingConversation, atBottom: isAtBottom, onRefused: setError });
+  const catchUp = (missed: SinceLastHere) => {
+    setError(null);
+    setIsAtBottom(true);
+    void conv.sendConversationTurn(catchUpAsk(missed, renderedMessages.find((message) => message.id === missed.messageId)?.content ?? ''));
+  };
   const askedFor = useAskedStore((state) => state.asked?.conversationId);
   const askedHere = writes && !streaming && conv.selectedConvId !== null && askedFor === conv.selectedConvId ? conv.selectedConvId : undefined;
   const sendAsked = useEffectEvent((conversation: string) => {
@@ -336,6 +345,7 @@ export default function ChatSurface({
 
                 {renderedMessages.map((msg, idx) => (
                   <Fragment key={idx}>
+                    {since && msg.id === since.messageId && <SinceLastHereLine since={since} busy={streaming} onCatchUp={asks ? () => catchUp(since) : undefined} />}
                     {msg.role === 'notice' && msg.notice
                       ? (repeats.get(idx) ?? 1) > 0 && <ChatNotice notice={msg.notice} at={msg.at} onOpenTree={onOpenTree} onOpenStory={onOpenStory} times={repeats.get(idx) ?? 1} onItsPage={Boolean(channel)} />
                       : (

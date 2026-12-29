@@ -9,6 +9,7 @@ import * as deploymentsApi from '../features/apps/api/deployments';
 import * as credentialsApi from '../features/infrastructure/api/credentials';
 import * as authApi from '../features/platform/api';
 import * as identityApi from '../features/instances/api/identity';
+import * as talkApi from '../features/projects/api/talk';
 import * as accountsApi from '../features/accounts/api';
 import { forgetJoin, pendingJoin, rememberJoin } from '../features/accounts/lib/pending-join';
 import * as instancesApi from '../features/instances/api/instances';
@@ -25,6 +26,7 @@ vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (aw
 vi.mock('../features/apps/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
 vi.mock('../features/infrastructure/api/credentials', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof credentialsApi>, 'listProviders'));
 vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'projectsOnPlace', 'signInPlace'));
+vi.mock('../features/projects/api/talk', async (importOriginal) => (await import('../test/mocked-module')).withResolved(importOriginal<typeof talkApi>, { getTalk: { projects: [] } }));
 vi.mock('../features/accounts/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof accountsApi>, 'getInvitation', 'joinProject', 'listProjectsOn'));
 vi.mock('../features/instances/api/identity',async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof identityApi>, 'getMyInstance'));
 vi.mock('../features/instances/api/instances', async (importOriginal) => ({
@@ -525,6 +527,18 @@ describe('a collaborator on the owner\'s Koala', () => {
     act(() => { router.history.push('/projects/t1'); });
     await waitFor(() => expect(router.state.location.pathname).toBe('/projects/t1'));
     act(() => { router.history.push('/'); });
+  });
+
+  it('lands in the room they were last in, across their projects', async () => {
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [
+      { id: 'p1', name: 'Shop', unread: 0, named: 0, lastRoom: { room: 'general', at: '2026-12-27T10:00:00Z' }, rooms: [] },
+      { id: 'p2', name: 'Books', unread: 0, named: 0, lastRoom: { room: 'story-l1', at: '2026-12-28T10:00:00Z' }, rooms: [] },
+    ] });
+    show();
+    act(() => { router.history.push('/'); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/p2/talk/story-l1'));
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [] });
+    act(() => { router.history.push('/projects'); });
   });
 
   it('lands on the projects from the front page without being told anything was refused', async () => {

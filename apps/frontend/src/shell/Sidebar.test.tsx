@@ -5,6 +5,7 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import Sidebar from './Sidebar';
 import * as chatPackApi from '../features/engine/api/chat-pack.js';
 import * as groveApi from '../features/projects/api/grove.js';
+import * as talkApi from '../features/projects/api/talk';
 import * as platformApi from '../features/platform/api';
 
 vi.mock('../features/engine/api/chat-pack.js', async (importOriginal) => ({
@@ -17,6 +18,11 @@ vi.mock('../features/projects/api/grove.js', async (importOriginal) => ({
   ...(await importOriginal<typeof groveApi>()),
   listTrees: vi.fn().mockResolvedValue([]),
   listLeaves: vi.fn().mockResolvedValue([]),
+}));
+
+vi.mock('../features/projects/api/talk', async (importOriginal) => ({
+  ...(await importOriginal<typeof talkApi>()),
+  getTalk: vi.fn(async () => ({ projects: [] })),
 }));
 
 const needing = (count: number, unread: Array<{ what: string; why: string }> = []) => ({
@@ -148,6 +154,38 @@ describe('the projects its person is on elsewhere', () => {
     setup();
     await waitFor(() => expect(platformApi.projectsOnPlace).toHaveBeenCalled());
     expect(screen.queryByRole('link', { name: 'Everything shared with you' })).toBeNull();
+  });
+});
+
+describe('what its person has not read', () => {
+  const unread = (id: string, count: number, named = 0) => ({ id, name: id, unread: count, named, rooms: [] });
+  const tree = (id: string, name: string, project: string) => ({ id, name, type: 'default', branchCount: 7, updatedAt: '2026-08-26T00:00:00Z', projectIds: [project] });
+
+  beforeEach(() => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([tree('t1', 'Shop', 'p1'), tree('t2', 'Books', 'p2')]);
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [unread('p1', 2, 1), unread('p2', 0), unread('p3', 4)] });
+  });
+  afterEach(() => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([]);
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [] });
+  });
+
+  it('is counted beside each project, and on Projects for those not listed under it', async () => {
+    setup();
+    expect(await screen.findByRole('button', { name: 'Shop 2 unread, 1 names you' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Books ?7$/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Projects 4 unread' })).toBeInTheDocument();
+  });
+
+  it('is counted on Projects for all of them while the list is closed', async () => {
+    setup({ projectsOpen: false });
+    expect(await screen.findByRole('button', { name: 'Projects 6 unread, 1 names you' })).toBeInTheDocument();
+  });
+
+  it('says it could not read the counts rather than showing everything as read', async () => {
+    vi.mocked(talkApi.getTalk).mockRejectedValueOnce(new Error('Request failed with status code 500'));
+    setup();
+    expect(await screen.findByText(/Koala could not read its unread messages: Request failed with status code 500/)).toBeInTheDocument();
   });
 });
 

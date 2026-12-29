@@ -11,7 +11,7 @@ import type { Cluster } from '../../infrastructure'
 import { addMachineHash, machineHash, machinesHash, onlineSaid, useMachineChoiceLabel, type LocalAgentDevice } from '../../machines'
 import { modelOptionLabel, type ModelProvider } from '../../models'
 import { formatHash, modelsHash } from '../../platform'
-import { groveKeys, joinProjectRows, listProjects, listTrees, placeIdOfTree, projectHash, projectKeys, type ProjectListProject, type ProjectListTree, type ProjectRow } from '../../projects'
+import { UnreadCount, ago, groveKeys, joinProjectRows, listProjects, listTrees, placeIdOfTree, projectHash, projectKeys, useTalk,type ProjectListProject, type ProjectListTree, type ProjectRow } from '../../projects'
 
 const SHOWN = 5
 
@@ -75,6 +75,31 @@ export function ProjectsList() {
         </Rows>
       )}
       {rows && rows.length > SHOWN && quiet(`and ${rows.length - SHOWN} more`)}
+    </Card>
+  )
+}
+
+export function RecentTalk() {
+  const talk = useTalk()
+  const rooms = (talk.projects ?? [])
+    .flatMap((project) => project.rooms.flatMap(({ last, ...room }) => (last ? [{ ...room, last, project }] : [])))
+    .sort((a, b) => b.last.at.localeCompare(a.last.at))
+    .slice(0, SHOWN)
+  return (
+    <Card title="Recent talk">
+      {talk.unread && <ReadFailed unread={talk.unread} />}
+      {!talk.settled && <p role="status" className="text-sm text-slate-400">Reading what was said…</p>}
+      {talk.projects && rooms.length === 0 && quiet('Nothing has been said in your projects yet.')}
+      {rooms.length > 0 && (
+        <Rows label="Recent talk">
+          {rooms.map(({ conversationId, room, title, unread, named, last, project }) => (
+            <Row key={conversationId} title={`${title} · ${project.name}`} detail={`${last.by ? `${last.by}: ` : ''}“${last.said}” · ${ago(last.at)}`}>
+              <UnreadCount counted={{ unread, named }} className="self-center" />
+              <ButtonLink small href={projectHash({ id: project.id, tab: 'talk', room })} label={`Open ${title} in ${project.name}`}>Open</ButtonLink>
+            </Row>
+          ))}
+        </Rows>
+      )}
     </Card>
   )
 }

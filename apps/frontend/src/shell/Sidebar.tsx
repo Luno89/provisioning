@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import ReadFailed from '../shared/components/ReadFailed';
 import { unreadOf } from '../shared/lib/unread';
 import { useQuery } from '@tanstack/react-query';
-import { listTrees, groveKeys, placeIdOfTree } from '../features/projects';
+import { UnreadCount, countedIn, listTrees, groveKeys, placeIdOfTree, useTalk } from '../features/projects';
 import { useNeedsYouCount } from '../features/home';
 import { isAt, menuFor, type MenuEntry } from './menu';
 import { useMenu } from './useMenu';
@@ -32,6 +32,9 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const projectsListed = trees.filter((tree, at) => tree.projectIds?.length && trees.findIndex((other) => placeIdOfTree(other) === placeIdOfTree(tree)) === at);
 
   const treesUnread = unreadOf({ projects: treesRead });
+  const listedHere = projectsOpen ? projectsListed.slice(0, 6) : [];
+  const talk = useTalk();
+  const notListed = (talk.projects ?? []).filter((project) => !listedHere.some((tree) => placeIdOfTree(tree) === project.id));
 
   const needsYou = useNeedsYouCount({ enabled: uses });
 
@@ -59,9 +62,9 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const plans = (
     <>
       {projectsOpen && treesUnread && <ReadFailed unread={treesUnread} className="ml-3 px-3 py-1 text-xs" />}
-      {projectsOpen && projectsListed.length > 0 && (
+      {listedHere.length > 0 && (
         <div className="ml-3 pl-3 border-l border-[var(--bark-600)] space-y-0.5">
-          {projectsListed.slice(0, 6).map((t) => (
+          {listedHere.map((t) => (
             <button
               key={t.id}
               type="button"
@@ -70,7 +73,9 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
               title={t.name}
             >
               <span className="truncate flex-1">{t.name || 'Untitled'}</span>
-              <span className="text-[10px] text-slate-500 shrink-0">{t.branchCount}</span>
+              {talk.of(placeIdOfTree(t))?.unread
+                ? <UnreadCount counted={talk.of(placeIdOfTree(t))} />
+                : <span className="text-[10px] text-slate-500 shrink-0">{t.branchCount}</span>}
             </button>
           ))}
         </div>
@@ -85,9 +90,11 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
         <button type="button" onClick={() => press(entry)} aria-current={current ? 'page' : undefined} className={groupHeader(current)}>
           <entry.icon size={16} />
           <span className="flex-1 text-left">{entry.label}</span>
+          {entry.id === 'projects' && <UnreadCount counted={countedIn(notListed)} />}
           {entry.id === 'projects' && chevron(projectsOpen)}
           {entry.id === 'home' && needsYou && (needsYou.count > 0 || needsYou.short) && <span className="rounded-full bg-amber-500/90 px-1.5 text-[10px] font-semibold text-[var(--bark-900)]" aria-label={needsYou.said}>{needsYou.count}{needsYou.short ? '+' : ''}</span>}
         </button>
+        {entry.id === 'projects' && talk.unread && <ReadFailed unread={talk.unread} className="ml-3 px-3 py-1 text-xs" />}
         {entry.id === 'projects' && plans}
         {entry.id === 'home' && needsYou?.unread && <ReadFailed unread={needsYou.unread} className="ml-3 px-3 py-1 text-xs" />}
       </Fragment>

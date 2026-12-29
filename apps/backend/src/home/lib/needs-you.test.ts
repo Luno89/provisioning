@@ -7,6 +7,7 @@ const read = (over: Partial<HomeRead> = {}): HomeRead => ({
   approvals: { ok: true, value: [] },
   reviews: { ok: true, value: [] },
   releases: { ok: true, value: [] },
+  named: { ok: true, value: [] },
   ...over,
 });
 
@@ -15,6 +16,17 @@ const down = (dependency: string, since: string, over: object = {}) => ({ depend
 describe('what needs the person, put together from every source', () => {
   it('is nothing, with nothing unread, when every source was read and holds nothing', () => {
     expect(needsYou(read())).toEqual({ lines: [], unread: [] });
+  });
+
+  it('has a line for each message that names the person, oldest first, after what waits for a yes and before what is broken, leading to its room', () => {
+    const message = (messageId: string, at: string) => ({ conversationId: 'channel-p1', messageId, projectId: 'p1', project: 'Shop', room: 'general', title: '# general', by: 'bo@example.com', said: '@ann look', at });
+    const { lines } = needsYou(read({
+      named: { ok: true, value: [message('m2', '2026-12-28T10:02:00Z'), message('m1', '2026-12-28T10:01:00Z')] },
+      releases: { ok: true, value: [{ id: 'r1', projectId: 'p1', project: 'Shop', commit: 'abc', since: 'then' }] },
+      attention: { ok: true, value: { ...quiet, memoryKeepingDown: { since: 'then', reason: 'no model' } } },
+    }));
+    expect(lines.map((line) => line.id)).toEqual(['release:r1', 'named:channel-p1:m1', 'named:channel-p1:m2', 'memory-keeping']);
+    expect(lines[1]).toEqual({ id: 'named:channel-p1:m1', kind: 'named', message: message('m1', '2026-12-28T10:01:00Z'), opens: { kind: 'room', projectId: 'p1', room: 'general' } });
   });
 
   it('puts what waits for a yes first, oldest first, then what is broken in the order the attention list had', () => {

@@ -43,6 +43,8 @@ import { branchesRouter } from '../routes/branches.js';
 import { leavesRouter } from '../routes/leaves.js';
 import { projectPeopleRouter, type HeldOnProject } from '../routes/people.js';
 import { koalaPeopleRouter } from '../routes/koala-people.js';
+import { talkRouter } from '../routes/talk.js';
+import { TalkService } from '../services/TalkService.js';
 import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import type { Mounts } from '../../platform/index.js';
 
@@ -166,6 +168,7 @@ export interface ProjectsWiring {
   groveDeletion: GroveDeletionService;
   groveOrder: GroveOrderService;
   planService: PlanService;
+  talk: TalkService;
 }
 
 export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
@@ -194,6 +197,8 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   tenant.use('/api/koala-people', koalaPeopleRouter({ db, people: peopleAtRoot }));
   tenant.use('/api/items', itemChatsRouter({ items: itemChats, db: db.projects }));
   tenant.use('/api/projects', projectRoomsRouter({ channels, db, projectReach: deps.projectReach }));
+  const talk = new TalkService({ db });
+  tenant.use('/api/talk', talkRouter({ talk }));
 
   const treeModels = new TreeModelsService({ store: db.projects, models: deps.models, agentOf: treeAgentsFrom(deps.registry), machineProblems: new OwnersMachines(db.machines).problems, groups: platformGroups });
   const groveRuns = new GroveRunService({
@@ -256,5 +261,5 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   tenant.use('/api/plans', plansRouter({ plans: planService, grove: db.projects }));
   tenant.use('/api/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder }));
   tenant.use('/api/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }));
-  return { treeModels, groveRuns, groveDeletion, groveOrder, planService };
+  return { treeModels, groveRuns, groveDeletion, groveOrder, planService, talk };
 }

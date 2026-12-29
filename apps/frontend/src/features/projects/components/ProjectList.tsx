@@ -7,6 +7,7 @@ import { listProjects, projectKeys } from '../api/projects.js'
 import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '../../machines'
 import { joinProjectRows, type ProjectListTree, type ProjectListProject, type ProjectRow } from '../shared.js'
 import { ProjectCard } from './ProjectCard.js'
+import { useTalk } from '../hooks/useTalk.js'
 import { useWorkSource } from '../lib/work-source.js'
 import { placeIdOfTree } from '../lib/project-place.js'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread.js'
@@ -32,14 +33,15 @@ export function ProjectList({ onOpen, onNew }: {
     enabled: owners,
   })
   const localAgents = machinesRead.data ?? []
-  const machinesUnread = unreadOf({ machines: machinesRead })
+  const talk = useTalk()
+  const machinesUnread =unreadOf({ machines: machinesRead })
 
   const rows = useMemo(() => joinProjectRows(treesRead.data ?? [], projectsRead.data ?? []), [treesRead.data, projectsRead.data])
   const unread = unreadOf({ trees: treesRead, projects: projectsRead })
   const isLoading = treesRead.isLoading || projectsRead.isLoading
   const alone = rows.filter((row) => !row.project)
   const card = (row: ProjectRow) => (
-    <ProjectCard key={row.id} row={row} localAgents={localAgents} onOpen={() => onOpen(row.tree ? placeIdOfTree(row.tree) : row.id)} />
+    <ProjectCard key={row.id} row={row} localAgents={localAgents} talk={talk.of(row.project?.id)} onOpen={() => onOpen(row.tree ? placeIdOfTree(row.tree) : row.id)} />
   )
 
   return (
@@ -58,6 +60,7 @@ export function ProjectList({ onOpen, onNew }: {
       </header>
 
       {machinesUnread && <ReadFailed unread={machinesUnread} />}
+      {talk.unread && <ReadFailed unread={talk.unread} />}
 
       {unread && <ReadFailed unread={unread} className={nothingRead(unread) ? 'py-8' : ''} />}
       {nothingRead(unread) ? null : isLoading ? (

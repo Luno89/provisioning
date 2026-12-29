@@ -6,12 +6,14 @@ import { useShellStore } from '../../../platform'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as roomsApi from '../../api/project-channel'
+import * as talkApi from '../../api/talk'
 import * as chatPackApi from '../../../engine/api/chat-pack'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), makeTreeProject: vi.fn() }))
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
 vi.mock('../../api/project-channel', async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn(), startProjectChat: vi.fn() }))
+vi.mock('../../api/talk', async (orig) => ({ ...(await orig<typeof talkApi>()), getTalk: vi.fn(async () => ({ projects: [] })) }))
 vi.mock('../../../engine/api/chat-pack', async (orig) => ({ ...(await orig<typeof chatPackApi>()), createChatConversation: vi.fn(), listChatConversations: vi.fn(async () => []) }))
 vi.mock('../Workspace/ProjectChannel', () => ({ ProjectChannel: ({ projectId }: { projectId: string }) => <div data-testid="channel">{projectId}</div> }))
 vi.mock('../People/ProjectMembers', () => ({ ProjectMembers: ({ projectId }: { projectId: string }) => <div data-testid="members">{projectId}</div> }))
@@ -155,6 +157,26 @@ describe('a project\'s talk', () => {
     renderTalk({ treeId: 't2' })
     fireEvent.click(await screen.findByRole('button', { name: 'Make this a project' }))
     expect(await within(screen.getByTestId('no-general')).findByRole('alert')).toHaveTextContent('Paper could not be made a project: You already have 50 projects (limit 50).')
+  })
+
+  it('counts beside each room what its person has not read, saying when one names them', async () => {
+    const counts = (room: string, unread: number, named = 0) => ({ conversationId: room, room, title: room, unread, named })
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [
+      { id: 'p1', name: 'Shop', unread: 6, named: 1, rooms: [counts('general', 3, 1), counts('story-l1', 1), counts('feature-b2', 2), counts('c1', 0)] },
+      { id: 'p2', name: 'Other', unread: 9, named: 0, rooms: [counts('general', 9)] },
+    ] })
+    renderTalk()
+    await screen.findByTestId('channel')
+    expect(await rooms().findByRole('button', { name: '# general 3 unread, 1 names you' })).toBeInTheDocument()
+    expect(rooms().getByRole('button', { name: 'Footer on invoices 1 unread' })).toBeInTheDocument()
+    expect(rooms().getByRole('button', { name: 'Checkout 2 unread' })).toBeInTheDocument()
+    expect(await rooms().findByRole('button', { name: 'Pricing ideas' })).toBeInTheDocument()
+  })
+
+  it('says it could not read what is unread rather than showing every room as read', async () => {
+    vi.mocked(talkApi.getTalk).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ projects: [] })
+    renderTalk()
+    expect(await screen.findByText(/Koala could not read its unread messages: Request failed with status code 502/)).toBeInTheDocument()
   })
 
   it('says it could not read the rooms, with Try again, and lists the other chats once Koala answers', async () => {

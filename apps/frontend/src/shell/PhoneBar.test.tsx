@@ -3,11 +3,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useShellStore, type ViewName } from '../features/platform/stores/shell';
 import * as homeApi from '../features/home/api/home';
+import * as talkApi from '../features/projects/api/talk';
 import PhoneBar from './PhoneBar';
 
 vi.mock('../features/home/api/home', async (importOriginal) => ({ ...(await importOriginal<typeof homeApi>()), getHome: vi.fn() }));
+vi.mock('../features/projects/api/talk', async (importOriginal) => ({ ...(await importOriginal<typeof talkApi>()), getTalk: vi.fn(async () => ({ projects: [] })) }));
 
-const needing = (count: number) => vi.mocked(homeApi.getHome).mockResolvedValue({
+const needing =(count: number) => vi.mocked(homeApi.getHome).mockResolvedValue({
   needsYou: { count, lines: Array.from({ length: count }, (_, at) => ({ id: `egress-${at}`, kind: 'egress' as const, behind: { since: 'then', reason: 'why' } })), unread: [] },
   checkedAt: 'now',
 });
@@ -48,6 +50,13 @@ describe('the bar across the bottom of a phone', () => {
     needing(3);
     const { bar } = setup();
     expect(await within(bar).findByLabelText('3 need you')).toHaveTextContent('3');
+  });
+
+  it('counts on Projects what the person has not read in all of them, for a collaborator too', async () => {
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [{ id: 'p1', name: 'Shop', unread: 2, named: 1, rooms: [] }, { id: 'p2', name: 'Books', unread: 3, named: 0, rooms: [] }] });
+    const { bar } = setup({ uses: false, view: 'projects' });
+    expect(await within(bar).findByRole('button', { name: 'Projects 5 unread, 1 names you' })).toBeInTheDocument();
+    vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [] });
   });
 
   it('says which place the person is on', () => {

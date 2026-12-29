@@ -2,7 +2,7 @@ import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { HOME_CHANGED, getHome, homeKeys } from '../api/home'
 import { heardChange, useSocketEvent } from '../../platform'
-import { GROVE_CHANGED } from '../../projects'
+import { GROVE_CHANGED, READ_CHANGED } from '../../projects'
 import { unreadOf, type Unread } from '../../../shared/lib/unread'
 
 export const HOME_POLL_MS = 15_000
@@ -41,4 +41,7 @@ export function useHomeChanges({ enabled }: { enabled: boolean }): void {
   useSocketEvent(DEPLOYMENT_UPDATED, moved)
   useSocketEvent(RELEASE_UPDATED, moved)
   useSocketEvent(ALERT_CHANGED, moved)
+  useSocketEvent('conversation-message', moved)
+  useSocketEvent('message-changed', moved)
+  useSocketEvent(READ_CHANGED, moved)
 }

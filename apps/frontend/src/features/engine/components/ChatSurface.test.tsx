@@ -43,6 +43,7 @@ vi.mock('../api/chat-pack', async (orig) => ({
   unreactToMessage: vi.fn(),
   editMessage: vi.fn(),
   deleteMessage: vi.fn(),
+  markRoomRead: vi.fn().mockResolvedValue(undefined),
 }));
 
 vi.mock('../api/mcp', async (orig) => ({
@@ -1200,6 +1201,85 @@ describe('ChatSurface naming the model a chat runs on', () => {
     vi.mocked(engineApi.chatModelOf).mockImplementation(async (agent: string) => (agent === 'koala' ? { modelId: 'm2' } : { problem: 'unasked' }));
     renderWithProviders(<ChatSurface conversationId="c1" />);
     expect(await screen.findByRole('button', { name: /m2-model/ })).toBeInTheDocument();
+  });
+});
+
+describe('ChatSurface keeping how far its person has read a room', () => {
+  const said = (id: string, content: string) => ({ id, role: 'user', content, at: AT, authorName: 'bo@example.com' });
+  const holds = (messages: object[], over: object = {}) => vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', kind: 'channel', projectId: 'p1', messages, ...over } as never);
+  const room = () => renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+  const arrives = () => act(() => socketHandlers.get('conversation-message')?.({ conversationId: 'channel-p1' }));
+  const seen = vi.spyOn(document, 'visibilityState', 'get');
+  const pageIs = (state: 'visible' | 'hidden') => act(() => {
+    seen.mockReturnValue(state);
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+
+  beforeEach(() => {
+    seen.mockReturnValue('visible');
+    vi.mocked(chatPackApi.markRoomRead).mockResolvedValue(undefined);
+    vi.mocked(chatPackApi.patchChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', messages: [] });
+  });
+
+  it('marks a room read up to its last message when it opens, and again as each message is seen', async () => {
+    holds([said('m1', 'morning')]);
+    room();
+    await waitFor(() => expect(vi.mocked(chatPackApi.markRoomRead).mock.calls).toEqual([['channel-p1', 'm1']]));
+    holds([said('m1', 'morning'), said('m2', 'anyone here?')]);
+    arrives();
+    await waitFor(() => expect(vi.mocked(chatPackApi.markRoomRead).mock.calls).toEqual([['channel-p1', 'm1'], ['channel-p1', 'm2']]));
+    expect(screen.queryByTestId('since-last-here')).toBeNull();
+  });
+
+  it('marks nothing while the page is out of sight, and says on coming back what was missed', async () => {
+    holds([said('m1', 'morning')]);
+    room();
+    await waitFor(() => expect(chatPackApi.markRoomRead).toHaveBeenCalledTimes(1));
+    pageIs('hidden');
+    holds([said('m1', 'morning'), said('m2', 'anyone here?')]);
+    arrives();
+    await waitFor(() => expect(screen.getByText('anyone here?')).toBeInTheDocument());
+    expect(chatPackApi.markRoomRead).toHaveBeenCalledTimes(1);
+    vi.mocked(chatPackApi.markRoomRead).mockResolvedValue({ at: AT, messageId: 'm2', messages: 1 });
+    pageIs('visible');
+    expect(await screen.findByTestId('since-last-here')).toHaveTextContent('1 message');
+    expect(vi.mocked(chatPackApi.markRoomRead).mock.lastCall).toEqual(['channel-p1', 'm2']);
+  });
+
+  it('draws the line above the first message missed, and asks Koala in that room to catch its person up', async () => {
+    vi.mocked(chatPackApi.markRoomRead).mockResolvedValue({ at: AT, messageId: 'm2', messages: 2 });
+    holds([said('m1', 'morning'), said('m2', 'the price changed'), said('m3', 'to 12 euro')]);
+    room();
+    const line = await screen.findByTestId('since-last-here');
+    expect(line).toHaveTextContent(/Since you were last here, .*: 2 messages\./);
+    expect(line.compareDocumentPosition(screen.getByText('morning')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(line.compareDocumentPosition(screen.getByText('the price changed')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(within(line).getByRole('button', { name: 'Ask Koala to catch me up' }));
+    await waitFor(() => expect(engineApi.startRun).toHaveBeenCalledWith(expect.objectContaining({ conversationId: 'channel-p1', message: 'Catch me up on the last 2 messages here, from “the price changed” on.' })));
+  });
+
+  it('offers no catching up to someone whose role may not ask Koala, and still says what was missed', async () => {
+    useShellStore.getState().setUser({ id: 'cy', email: 'cy@example.com', permissions: { use: false } });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can: ['see', 'message'] }] as never);
+    vi.mocked(chatPackApi.markRoomRead).mockResolvedValue({ at: AT, messageId: 'm1', messages: 1 });
+    holds([said('m1', 'morning')]);
+    room();
+    const line = await screen.findByTestId('since-last-here');
+    expect(within(line).queryByRole('button')).toBeNull();
+  });
+
+  it('says why how far they read could not be kept', async () => {
+    vi.mocked(chatPackApi.markRoomRead).mockRejectedValue(new Error('the database is away'));
+    holds([said('m1', 'morning')]);
+    room();
+    expect(await screen.findByText('Koala could not keep that you read this room: the database is away')).toBeInTheDocument();
+  });
+
+  it('marks nothing in a chat that is in no project', async () => {
+    holds([said('m1', 'morning')], { projectId: undefined, kind: undefined });
+    room();
+    await waitFor(() => expect(screen.getByText('morning')).toBeInTheDocument());
+    expect(chatPackApi.markRoomRead).not.toHaveBeenCalled();
   });
 });
 

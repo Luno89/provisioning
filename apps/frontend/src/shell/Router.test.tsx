@@ -221,6 +221,7 @@ describe('TanStack Router configuration and route matching', () => {
       plan: [hashOf({ kind: 'plan', id: 't1' })],
       story: [hashOf({ kind: 'story', treeId: 't1', branchId: 'b1', leafId: 'l1' })],
       project: [hashOf({ kind: 'project', id: 'p1' }), hashOf({ kind: 'project', id: 'p1', tab: 'releases' })],
+      room: [hashOf({ kind: 'room', projectId: 'p1', room: 'general' }), hashOf({ kind: 'room', projectId: 'p1', room: 'story-l1' })],
       app: [hashOf({ kind: 'app', id: 'books' }), hashOf({ kind: 'app', id: 'books', tab: 'people' })],
       machine: [hashOf({ kind: 'machine', id: 'c1', tab: 'details' })],
       settings: [hashOf({ kind: 'settings', section: 'koala' })],

@@ -19,6 +19,7 @@ let workspaces: ReturnType<typeof mock<Required<Workspaces>>>;
 let turns: ReturnType<typeof mock<Turns>>;
 let posted: string[];
 let changed: string[];
+let read: string[];
 let binding: Record<string, string> | undefined;
 let attachable: Record<string, AttachableFile> = {};
 
@@ -34,6 +35,7 @@ const mount = (drop: readonly (keyof ConversationsRouterDeps)[] = []) => routesI
     turns,
     posted: (ownerId, conversationId, projectId) => { posted.push(`${ownerId}/${conversationId}${projectId ? ` in ${projectId}` : ''}`); },
     changed: (ownerId, conversationId, projectId) => { changed.push(`${ownerId}/${conversationId}${projectId ? ` in ${projectId}` : ''}`); },
+    read: (personId, conversationId, projectId) => { read.push(`${personId} read ${conversationId}${projectId ? ` in ${projectId}` : ''}`); },
     binding: async () => binding,
     attachable: async (ownerId, fileId) => attachable[`${ownerId}:${fileId}`],
     };
@@ -57,6 +59,7 @@ beforeEach(async () => {
   turns.settle.mockImplementation(async (conversation) => conversation);
   posted = [];
   changed = [];
+  read = [];
   binding = undefined;
   attachable = {};
   app = await mount();
@@ -92,6 +95,62 @@ describe('creating, listing and reading conversations', () => {
     expect((await plain.get('/api/conversations/c1')).data).toMatchObject({ id: 'c1' });
   });
 
+});
+
+describe('how far someone has read a room', () => {
+  const ANN = { id: 'ann', email: 'ann@example.com' };
+  const BO = { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] };
+  const posted = (id: string, author: string): Conversation['messages'][number] => ({ id, role: 'user', author: { kind: 'person', id: author }, content: id, at: `2026-12-28T10:00:0${id.slice(-1)}.000Z` });
+  const live = (id: string): Conversation['messages'][number] => ({ id, role: 'notice', author: { kind: 'platform' }, content: 'Live', at: 'x', notice: { key: id, kind: 'release-live', text: 'Live', refs: {}, actions: [] } });
+  const AT = '/api/conversations/channel-p1/read';
+  const reads = async (personId: string) => (await app.db.engine.getRoomReads(personId)).map(({ conversationId, through }) => [conversationId, through]);
+
+  beforeEach(async () => {
+    await app.db.engine.saveConversation(chat({ id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1', messages: [posted('m1', 'ann'), posted('m2', 'bo')] }));
+    await app.db.projects.saveProjectInfo({ id: 'p1', name: 'p1', ownerId: 'ann', appType: 'local', createdAt: 'now' });
+    app.setUser(BO);
+  });
+
+  it('is kept for them up to the message they saw, tells their other pages, and says nothing of a first visit', async () => {
+    expect(await app.post(AT, { upTo: 'm1' })).toMatchObject({ status: 200, data: {} });
+    expect((await app.post(AT, { upTo: 'm1' })).data).toEqual({});
+    expect(await reads('bo')).toEqual([['channel-p1', 1]]);
+    expect(await reads('ann')).toEqual([]);
+    expect(read).toEqual(['bo read channel-p1 in p1']);
+  });
+
+  it('answers what was said since they were last there: when that was, how much, and where it starts', async () => {
+    await app.post(AT, { upTo: 'm2' });
+    const [before] = await app.db.engine.getRoomReads('bo');
+    for (const message of [posted('m3', 'bo'), live('n4'), posted('m5', 'ann'), posted('m6', 'ann')]) await app.db.engine.appendMessage('ann', 'channel-p1', message);
+    app.setUser({ ...BO, collaboratesOn: [{ project: 'p1', minus: ['see-builds'] }] });
+    expect(await app.post(AT, { upTo: 'm6' })).toMatchObject({ status: 200, data: { since: { at: before!.seenAt, messageId: 'm5', messages: 2 } } });
+    expect((await app.post(AT, { upTo: 'm6' })).data).toEqual({});
+    expect(read).toHaveLength(2);
+  });
+
+  it('is only that they came by when the room holds nothing yet', async () => {
+    await app.db.engine.saveConversation(chat({ id: 'thread', ownerId: 'ann', projectId: 'p1' }));
+    expect((await app.post('/api/conversations/thread/read', {})).status).toBe(200);
+    expect(await reads('bo')).toEqual([['thread', 0]]);
+  });
+
+  it('is refused for a room they are not in, and for a message that is not there', async () => {
+    expect(await app.post(AT, { upTo: 'nope' })).toMatchObject({ status: 404, data: { error: 'No such message' } });
+    app.setUser({ id: 'cy', email: 'cy@example.com', collaboratesOn: ['p2'] });
+    expect(await app.post(AT, { upTo: 'm1' })).toMatchObject({ status: 404, data: { error: 'No such conversation' } });
+    expect([await reads('bo'), await reads('cy'), read]).toEqual([[], [], []]);
+  });
+
+  it('needs only that they may see the project, and is let through the guard of the owner\'s Koala', async () => {
+    const koala = await guarded();
+    koala.setUser({ ...BO, collaboratesOn: [{ project: 'p1', minus: ['message'] }] });
+    expect((await koala.post(AT, { upTo: 'm2' })).status).toBe(200);
+    expect(await reads('bo')).toEqual([['channel-p1', 2]]);
+    app.setUser(ANN);
+    expect((await app.post(AT, { upTo: 'm2' })).status).toBe(200);
+    expect(await reads('ann')).toEqual([['channel-p1', 2]]);
+  });
 });
 
 describe('a project\'s conversations, for someone the owner put on the project', () => {

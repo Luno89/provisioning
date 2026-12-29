@@ -11,7 +11,7 @@ import { listLocalAgentDevices, localAgentKeys, machineRows, type LocalAgentDevi
 import { defaultModelKeys, firstModelStep, getDefaultModel, listModels, providerKeys, type ModelProvider } from '../../models'
 import { FirstSteps } from './FirstSteps'
 import { NeedsYou } from './NeedsYou'
-import { AppsList, MachinesList, ProjectsList, ThinksWith } from './ShortLists'
+import { AppsList, MachinesList, ProjectsList, RecentTalk, ThinksWith } from './ShortLists'
 
 const settled = (read: { data: unknown; isError: boolean }): boolean => read.data !== undefined || read.isError
 
@@ -75,6 +75,7 @@ export function HomePage({ deployments, clusters, appsRead, onAsk }: HomePagePro
         <>
           <AskKoala onAsk={onAsk} />
           <NeedsYou />
+          <RecentTalk />
           <RunningSection />
           <div className="grid grid-cols-2 gap-4 max-[760px]:grid-cols-1">
             <AppsList deployments={deployments} clusters={clusters} read={appsRead} />

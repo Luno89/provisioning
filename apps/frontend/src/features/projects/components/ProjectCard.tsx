@@ -1,6 +1,9 @@
 import { Box, Trees as TreesIcon, ShieldCheck, ShieldAlert, Terminal } from 'lucide-react'
 import type { ProjectRow } from '../shared.js'
 import { ProjectStatusBadge } from './StatusBadge.js'
+import type { TalkProject } from '../api/talk.js'
+import { ago } from '../lib/home-summary.js'
+import { UnreadCount } from './Talk/UnreadCount.js'
 import { ProjectPulse } from './Strip/ProjectPulse.js'
 import { useWorkSource } from '../lib/work-source.js'
 
@@ -11,9 +14,10 @@ export interface LocalAgentSummary {
   name: string
 }
 
-export function ProjectCard({ row, onOpen, localAgents = [] }: {
+export function ProjectCard({ row, onOpen, localAgents = [], talk }: {
   row: ProjectRow
   onOpen: () => void
+  talk?: Pick<TalkProject, 'unread' | 'named' | 'last'> | undefined
   localAgents?: readonly LocalAgentSummary[]
 }) {
   const localTarget = row.project?.executionTarget?.kind === 'local-device' ? row.project.executionTarget : undefined
@@ -67,7 +71,9 @@ export function ProjectCard({ row, onOpen, localAgents = [] }: {
           )}
         </div>
         {owners && <ProjectPulse treeId={row.tree?.id} projectId={row.project?.id} />}
+        {talk?.last && <p className="mt-1 truncate text-xs text-slate-400" data-testid="last-said">{talk.last.by ? `${talk.last.by}: ` : ''}{talk.last.said} · {ago(talk.last.at)}</p>}
       </div>
+      <UnreadCount counted={talk} />
       {row.project?.status && <ProjectStatusBadge status={row.project.status} reason={row.project.reason} />}
     </button>
   )

@@ -13,6 +13,12 @@ describe('where a line of Needs you leads', () => {
     expect(hashOf({ kind: 'machine', id: AWKWARD_ID, tab: 'details' })).toBe(`#/machines/${AWKWARD_SEGMENT}/details`)
   })
 
+  it('opens the room a message is in', () => {
+    expect(hashOf({ kind: 'room', projectId: 'p1', room: 'general' })).toBe('#/projects/p1')
+    expect(parseHash(hashOf({ kind: 'room', projectId: 'p1', room: AWKWARD_ID }))).toEqual({ view: 'projects', path: ['p1', 'talk', AWKWARD_ID] })
+    expect(goSaid({ kind: 'room', projectId: 'p1', room: 'general' })).toBe('Open the room')
+  })
+
   it('opens the tab the line is about', () => {
     expect(hashOf({ kind: 'project', id: 'p1', tab: 'releases' })).toBe('#/projects/p1/releases')
     expect(hashOf({ kind: 'app', id: 'a1', tab: 'people' })).toBe('#/apps/a1/people')

@@ -29,7 +29,7 @@ import { infrastructureKeys, runningKeys } from '../features/infrastructure';
 import { listClusters, clusterKeys } from '../features/infrastructure';
 import { listDeployments, deploymentKeys, deployApp as deployAppApi, destroyResource as destroyResourceApi } from '../features/apps';
 import { listProviders, credentialKeys } from '../features/infrastructure';
-import { useGroveChanges } from '../features/projects';
+import { useGroveChanges, useTalkChanges } from '../features/projects';
 import { safeHref } from '../shared/lib/safe-href';
 import { unreadOf } from '../shared/lib/unread';
 import ReadFailed from '../shared/components/ReadFailed';
@@ -148,8 +148,8 @@ export function RootLayout() {
   const projectsOnly = onKoala && !can('use') && !sentOn;
   const inProjects = location.pathname === '/projects' || location.pathname.startsWith('/projects/');
   useEffect(() => {
-    if (!projectsOnly || inProjects) return;
-    if (location.pathname !== '/') pushNotification({ type: 'info', message: `${location.pathname} is only for this Koala's owner; here are the projects you are on.` });
+    if (!projectsOnly || inProjects || location.pathname === '/') return;
+    pushNotification({ type: 'info', message: `${location.pathname} is only for this Koala's owner; here are the projects you are on.` });
     void navigate({ to: '/projects', replace: true });
   }, [projectsOnly, inProjects, navigate, location.pathname, pushNotification]);
   const clustersRead = useQuery({ queryKey: clusterKeys.list(), queryFn: listClusters, refetchInterval: 3000, enabled: tenant });
@@ -218,6 +218,7 @@ export function RootLayout() {
   });
 
   useGroveChanges();
+  useTalkChanges();
   useHomeChanges({ enabled: tenant && can('use') });
 
   useSocketEvent('deployment-updated', () => {

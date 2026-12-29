@@ -4,6 +4,7 @@ import { asyncRoute, type Database, fieldsOf, principalFrom, trimmedText } from 
 import type { Conversation, ConversationPicks, MessageChange } from '../lib/conversations.js';
 import { aboutBuilds, changedMessage, conversationReach, peopleIn, personMessage, seenWithoutBuilds, seesBuilds, titleFrom, viewedBy } from '../lib/conversations.js';
 import { conversationContext } from '../lib/conversation-context.js';
+import { unreadIn } from '../lib/room-reads.js';
 import { v4 as uuidv4 } from 'uuid';
 
 export interface ConversationsRouterDeps {
@@ -18,11 +19,12 @@ export interface ConversationsRouterDeps {
   turns?: { settle(conversation: Conversation): Promise<Conversation | undefined> } | undefined;
   posted?: ((ownerId: string, conversationId: string, projectId?: string) => void) | undefined;
   changed?: ((ownerId: string, conversationId: string, projectId?: string) => void) | undefined;
+  read?: ((personId: string, conversationId: string, projectId?: string) => void) | undefined;
   binding?: ((ownerId: string, conversationId: string) => Promise<Record<string, string> | undefined>) | undefined;
   attachable?: ((ownerId: string, fileId: string) => Promise<AttachableFile | undefined>) | undefined;
 }
 
-const userOf = (req: Request): { id: string } => (req as unknown as { user: { id: string } }).user;
+const userOf = (req: Request): { id: string; email: string } => (req as unknown as { user: { id: string; email: string } }).user;
 
 export function conversationsRouter(deps: ConversationsRouterDeps): Router {
   const { db } = deps;
@@ -101,6 +103,23 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     };
     await db.engine.saveConversation(conversation);
     res.json(conversation);
+  }));
+
+  router.post('/:id/read', asyncRoute(async (req, res) => {
+    const reached = await reachedFor(req, res, 'see');
+    if (!reached) return;
+    const { principal, projects, found } = reached;
+    const upTo = trimmedText(fieldsOf(req.body).upTo);
+    const through = upTo === undefined ? 0 : found.messages.findIndex((message) => message.id === upTo) + 1;
+    if (upTo !== undefined && through === 0) return res.status(404).json({ error: 'No such message' });
+    const at = new Date().toISOString();
+    const before = await db.engine.markRoomRead({ personId: principal.id, conversationId: found.id, through, at });
+    if (!before || through > before.through) deps.read?.(principal.id, found.id, found.projectId);
+    if (!before) return res.json({});
+    const reader = { id: principal.id, email: userOf(req).email, owner: found.ownerId === principal.id, seesBuilds: seesBuilds(principal, found, projects) };
+    const missed = unreadIn(found.messages.slice(0, through), before, reader);
+    const first = missed[0]?.id;
+    return res.json(first ? { since: { at: before.seenAt, messageId: first, messages: missed.length } } : {});
   }));
 
   router.post('/:id/messages', asyncRoute(async (req, res) => {

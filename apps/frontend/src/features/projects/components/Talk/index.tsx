@@ -10,6 +10,8 @@ import { getProjectRooms, projectRoomKeys, startProjectChat } from '../../api/pr
 import { makeTreeProject } from '../../api/grove'
 import { canOn } from '../../../platform'
 import { useProjectWork } from '../../hooks/useProjectWork'
+import { useTalk } from '../../hooks/useTalk'
+import { UnreadCount } from './UnreadCount'
 import { STATE_DOT, STATE_LABEL, CANCELLED_DOT, stateFor, type Leaf } from '../../lib/leaf-types'
 import { GENERAL, epicRoom, roomOf, storyRoom } from '../../lib/project-place'
 import { useWorkSource } from '../../lib/work-source'
@@ -77,7 +79,11 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
     },
   })
 
-  const unread = firstUnread(workUnread, unreadOf(project ? { rooms } : { chats: plansChats }))
+  const talk = useTalk()
+  const counts = talk.of(project?.id)
+  const countOf = (one: string) => <UnreadCount counted={counts?.rooms.find((entry) => entry.room === one)} className="ml-auto" />
+
+  const unread = firstUnread(workUnread, project ? talk.unread : undefined,unreadOf(project ? { rooms } : { chats: plansChats }))
   if (nothingRead(workUnread)) return <ReadFailed unread={workUnread} className="p-4" />
   if (reading) return <Reading label="Opening its rooms…" className="p-4" />
   if (!tree && !project) return <p className="p-4 text-[13px] text-slate-400">There is nothing here: it may have been deleted.</p>
@@ -99,13 +105,13 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
         {project && (
           <>
             <p className={heading}>Everyone</p>
-            <button type="button" aria-current={current === GENERAL ? 'page' : undefined} onClick={() => onRoom(GENERAL)} className={roomButton(current === GENERAL)}># general</button>
+            <button type="button" aria-current={current === GENERAL ? 'page' : undefined} onClick={() => onRoom(GENERAL)} className={roomButton(current === GENERAL)}># general{countOf(GENERAL)}</button>
           </>
         )}
         {epics.map(({ epic: branch, stories }) => (
           <div key={branch.id} className="contents" data-testid="epic-rooms">
             <button type="button" aria-current={current === epicRoom(branch.id) ? 'page' : undefined} onClick={() => onRoom(epicRoom(branch.id))} className={`${roomButton(current === epicRoom(branch.id))} mt-2 text-[11px] font-semibold uppercase tracking-wider !text-slate-400 max-lg:mt-0`}>
-              {branch.title}
+              {branch.title}{countOf(epicRoom(branch.id))}
             </button>
             {stories.map((leaf) => {
               const state = stateFor(leaf, leaves)
@@ -113,6 +119,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
                 <button key={leaf.id} type="button" aria-current={current === storyRoom(leaf.id) ? 'page' : undefined} onClick={() => onRoom(storyRoom(leaf.id))} className={roomButton(current === storyRoom(leaf.id))}>
                   <span className={`h-2 w-2 shrink-0 rounded-full ${state ? STATE_DOT[state] : CANCELLED_DOT}`} title={state ? STATE_LABEL[state] : 'Cancelled'} aria-hidden="true" />
                   <span className="truncate">{leaf.title}</span>
+                  {countOf(storyRoom(leaf.id))}
                 </button>
               )
             })}
@@ -122,6 +129,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
         {chats?.map((entry) => (
           <button key={entry.id} type="button" aria-current={current === entry.id ? 'page' : undefined} onClick={() => onRoom(entry.id)} className={roomButton(current === entry.id)}>
             <span className="truncate">{entry.title}</span>
+            {countOf(entry.id)}
           </button>
         ))}
         {starts && binding && (

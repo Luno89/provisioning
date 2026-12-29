@@ -34,6 +34,8 @@ export const COLLABORATOR_REACHES: readonly Reachable[] = [
   { method: 'POST', path: '/plans/:id/approve' },
   { method: 'POST', path: '/plans/:id/reject' },
   { method: 'GET', path: '/conversations/:id' },
+  { method: 'GET', path: '/talk' },
+  { method: 'POST', path: '/conversations/:id/read' },
   { method: 'POST', path: '/conversations/:id/messages' },
   { method: 'PATCH', path: '/conversations/:id/messages/:messageId' },
   { method: 'DELETE', path: '/conversations/:id/messages/:messageId' },

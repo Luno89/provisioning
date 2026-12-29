@@ -302,7 +302,33 @@ async function main(): Promise<void> {
       console.log('  told why, on Projects, and the Koala answers 403');
     });
 
-    steps.dependent('gif-plays', 'they post a gif; both see it in place in the channel, from the owner\'s own Koala', async () => {
+    steps.dependent('unread-clears', 'the owner names them in the channel while they are on their projects: the count shows on the row and in the menu, the room says what they missed, and the count goes once they have read it', async () => {
+      const { owners, theirs } = pages();
+      const NAMED = `@${EMAIL} is the card form ready?`;
+      const ownersChannel = owners.page.getByTestId('project-channel');
+      await ownersChannel.getByPlaceholder(CHANNEL_BOX).fill(NAMED);
+      await pressed(owners, 'Send message, naming them', ownersChannel.getByRole('button', { name: 'Send message' }), settled(owners));
+      const row = theirs.page.getByRole('region', { name: 'Projects' }).getByRole('button', { name: /1 names you/ });
+      await seen(theirs, 'the count on the project\'s row, with no reload', row, settled(theirs));
+      await seen(theirs, 'the message on the row, as the last thing said', row.getByTestId('last-said').filter({ hasText: NAMED }), settled(theirs));
+      const menu = theirs.page.getByRole('navigation', { name: 'Main' });
+      const naming = theirs.page.getByLabel(/names you/);
+      await seen(theirs, 'the count in the menu', menu.filter({ has: naming }), settled(theirs));
+      await pressed(theirs, 'the project\'s row', row, settled(theirs));
+      const line = theirs.page.getByTestId('project-channel').getByTestId('since-last-here');
+      await seen(theirs, 'the line saying what they missed', line, settled(theirs));
+      await seen(theirs, 'the way to be caught up, which their role has', line.getByRole('button', { name: 'Ask Koala to catch me up' }), settled(theirs));
+      await seen(theirs, 'the menu with the count gone', menu.filter({ hasNot: naming }), settled(theirs));
+      const talk = json<{ projects: Array<{ id: string; unread: number; lastRoom?: { room: string } }> }>({ body: await (await theirs.page.request.get(`${KOALA}/api/talk`)).text() });
+      const [read] = talk.projects.filter((project) => project.id === got(projectId, 'the project'));
+      assert.equal(read?.unread, 0, 'the Koala still counts messages they have read');
+      assert.equal(read?.lastRoom?.room, 'general', 'the room they were last in');
+      nothingWentWrong(theirs, 'reading what they missed');
+      nothingWentWrong(owners, 'naming someone in the channel');
+      console.log('  counted on the row and in the menu, said in the room, and gone once read');
+    });
+
+    steps.dependent('gif-plays','they post a gif; both see it in place in the channel, from the owner\'s own Koala', async () => {
       const GIF = `party-${Date.now()}.gif`;
       const { owners, theirs } = pages();
       const channel = theirs.page.getByTestId('project-channel');

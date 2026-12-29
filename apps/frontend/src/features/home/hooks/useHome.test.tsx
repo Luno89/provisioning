@@ -30,6 +30,9 @@ describe('what makes Home read again', () => {
     [MACHINE_CLUSTER_CHANGED, undefined],
     ['deployment-updated', { id: 'd1' }],
     ['odoo-release-updated', { id: 'r1', projectId: 'p1', state: 'preview' }],
+    ['conversation-message', { conversationId: 'c1' }],
+    ['message-changed', { conversationId: 'c1' }],
+    ['read-changed', { conversationId: 'c1' }],
     ['monitoring-alert', { change: 'fired', episode: { summary: 'books is down' } }],
   ])('is %s', async (event, payload) => {
     const { readAgain } = listening(true)

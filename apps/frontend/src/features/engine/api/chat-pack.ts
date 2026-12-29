@@ -111,7 +111,16 @@ export const createChatConversation = (title?: string, binding: ConversationBind
     ...(binding.projectId ? { projectId: binding.projectId } : {}),
   }).then((r) => r.data);
 
-export const reactToMessage = (conversationId: string, messageId: string, emoji: string): Promise<void> =>
+export interface SinceLastHere {
+  at: string;
+  messageId: string;
+  messages: number;
+}
+
+export const markRoomRead = (conversationId: string, upTo?: string): Promise<SinceLastHere | undefined> =>
+  api.post<{ since?: SinceLastHere }>(apiPath`/conversations/${conversationId}/read`, upTo === undefined ? {} : { upTo }).then((r) => r.data.since);
+
+export const reactToMessage =(conversationId: string, messageId: string, emoji: string): Promise<void> =>
   api.put(apiPath`/conversations/${conversationId}/messages/${messageId}/reactions/${emoji}`, {}).then(() => undefined);
 
 export const unreactToMessage = (conversationId: string, messageId: string, emoji: string): Promise<void> =>

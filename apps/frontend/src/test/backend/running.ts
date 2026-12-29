@@ -15,6 +15,7 @@ import { monitoringRouter } from '../../../../backend/src/monitoring/routes/moni
 import type { MonitoringService } from '../../../../backend/src/monitoring/services/MonitoringService'
 import { MemoryKeeperService } from '../../../../backend/src/memory/services/MemoryKeeperService'
 import { MetricsService } from '../../../../backend/src/platform/services/MetricsService'
+import { TalkService } from '../../../../backend/src/projects/services/TalkService'
 import { runningRecordsOf } from '../../../../backend/src/engine/wiring/running-records'
 
 export interface RunningParts {
@@ -58,7 +59,7 @@ export function runningOf(site: Site, parts: RunningParts): RunningSide {
     keeper: new MemoryKeeperService(outsideThisTier<ConstructorParameters<typeof MemoryKeeperService>[0]>('the memory keeper\'s runs', { store: db, modelMissing })),
     access: parts.clusters.access,
   })
-  wireHome({ tenant: underApi(site.api), db, io: site.io, attention: infrastructure })
+  wireHome({ tenant: underApi(site.api), db, io: site.io, attention: infrastructure, talk: new TalkService({ db }) })
   site.api.use('/infrastructure/provisioning', provisioningRouter({ provisioning: { off: NO_CLUSTER_OF_ITS_OWN } }))
   return { running, monitoring }
 }

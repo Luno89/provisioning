@@ -2,17 +2,20 @@ import { api } from '../../../api/client'
 import type { SignalView } from '../../engine'
 import type { AppLogoutWaiting, BrokenWorkload, DependencyDown, EgressBehind, MemoryKeepingDown, RunningItem, UnreadCluster, WithdrawnBinding, WorkFailure } from '../../infrastructure'
 import type { Overview } from '../../monitoring'
+import type { LastSaid } from '../../projects'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
  * Authority: `HomeOpens`, `ApprovalWaiting`, `StoryToReview`, `ReleaseWaiting`, `HomeLine`, `HomeUnread`, `NeedsYou`, `HomeView` and
- * `HOME_CHANGED` in apps/backend/src/home/lib/needs-you.ts. `api/home.integration.test.ts` holds the two equal.
+ * `HOME_CHANGED` in apps/backend/src/home/lib/needs-you.ts, and `NamedMessage` in apps/backend/src/projects/lib/talk.ts.
+ * `api/home.integration.test.ts` holds the two equal.
  */
 export type HomeOpens =
   | { kind: 'chat'; id: string }
   | { kind: 'plan'; id: string }
   | { kind: 'story'; treeId: string; branchId: string; leafId: string }
   | { kind: 'project'; id: string; tab?: 'releases' }
+  | { kind: 'room'; projectId: string; room: string }
   | { kind: 'app'; id: string; tab?: 'people' }
   | { kind: 'machine'; id: string; tab: 'details' }
   | { kind: 'settings'; section: 'koala' }
@@ -44,11 +47,21 @@ export interface ReleaseWaiting {
   since: string
 }
 
-export type HomeLine = { id: string; opens?: HomeOpens } & (
+export interface NamedMessage extends LastSaid {
+  conversationId: string
+  messageId: string
+  projectId: string
+  project: string
+  room: string
+  title: string
+}
+
+export type HomeLine ={ id: string; opens?: HomeOpens } & (
   | { kind: 'approval'; approval: ApprovalWaiting }
   | { kind: 'waiting'; item: RunningItem }
   | { kind: 'review'; story: StoryToReview }
   | { kind: 'release'; release: ReleaseWaiting }
+  | { kind: 'named'; message: NamedMessage }
   | { kind: 'dependency'; downs: DependencyDown[] }
   | { kind: 'egress'; behind: EgressBehind }
   | { kind: 'memory-keeping'; down: MemoryKeepingDown }
