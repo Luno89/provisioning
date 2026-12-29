@@ -23,7 +23,7 @@ import type { BrowserSessions } from '../../platform/services/BrowserSessions.js
 import { grantsOver } from '../../engine/testing/run-grants.js';
 import { rootWebFor } from './root-web.js';
 import type { InstanceService } from '../services/InstanceService.js';
-import { unwatchedMachineTokens } from './registration-code.js';
+import { unwatchedMachineTokens, unwatchedSignIns } from './registration-code.js';
 import {
   SESSION_ID_COOKIE, cookieOf, remember, rootSigning, servedThroughRoot, sessionIdOf, signInThroughRoot, type Jar, type Served, type ThroughRoot,
 } from './through-root.js';
@@ -358,6 +358,30 @@ export function signingInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     expect([stranger.landed.status, stranger.landed.headers.get('location')]).toEqual([302, `${world.root.url}/#/projects-on?refused=1`]);
     expect(await world.heldPerson(stranger.instanceJar)).toBeUndefined();
     expect((await world.whoami(stranger.instanceJar)).status).toBe(401);
+  });
+
+  it('writes down at root which Koala was signed in to, by whom and from where, and nothing of someone it turned away', async () => {
+    await world.signIn.register();
+    const signedIn = async (id: string) => (await world.rootDb.accounts.securityEventsOf(id, { limit: 10 }))
+      .map((event) => `${event.device} signed in to ${event.koala ? `${event.koala.instanceId} of ${event.koala.ownerId}` : 'root'}${event.newBrowser ? ', a new browser' : ''}`).sort();
+    await world.signInAs('u1');
+    expect(await signedIn('u1')).toEqual(['A browser on a device signed in to inst-u1 of u1', 'A browser on a device signed in to root']);
+    await world.signInAs('u2');
+    expect(await signedIn('u2')).toEqual(['A browser on a device signed in to root']);
+    await joinedProject(world, 'u2', 'p1');
+    await world.signInAs('u2');
+    expect(await signedIn('u2')).toEqual(['A browser on a device signed in to inst-u1 of u1', 'A browser on a device signed in to root', 'A browser on a device signed in to root, a new browser']);
+    expect((await world.rootDb.accounts.securityMails()).map((mail) => mail.to)).toEqual(['u2@example.com']);
+  });
+
+  it('writes down a sign-in to a Koala that root let through without asking, since the browser was signed in there already', async () => {
+    await world.signIn.register();
+    const { rootJar } = await world.signInAs('u1');
+    const toKoala = async () => (await world.rootDb.accounts.securityEventsOf('u1', { limit: 10 })).filter((event) => event.koala).length;
+    expect(await toKoala()).toBe(1);
+    await world.signInAs('u1', world.instance, rootJar);
+    expect(await toKoala()).toBe(2);
+    expect(await world.rootDb.accounts.securityMails()).toEqual([]);
   });
 
   it('signs in someone on a project of this Koala with a claim for that project alone, and a removal from it ends their session here at once', async () => {
@@ -764,7 +788,7 @@ export function sessionsThroughRoot<S extends Served>(world: SignInWorld<S>): vo
 export async function logoutKeptFromAPrivateAddress<S extends Served>(world: SignInWorld<S>, reach: InstanceReach): Promise<void> {
   await world.signIn.register();
   const { instanceJar } = await world.signInAs('u1');
-  const strict = new RootProvider({ issuer: `${world.root.url}/oidc`, signing: rootSigning, cookieKey: 'cookie-key-for-the-round-trip', proxied: false, reach, web: rootWebFor(world.root.url), dataKey: 'a'.repeat(64), machineTokens: unwatchedMachineTokens }, world.rootDb);
+  const strict = new RootProvider({ issuer: `${world.root.url}/oidc`, signing: rootSigning, cookieKey: 'cookie-key-for-the-round-trip', proxied: false, reach, web: rootWebFor(world.root.url), dataKey: 'a'.repeat(64), machineTokens: unwatchedMachineTokens, signIns: unwatchedSignIns }, world.rootDb);
   await strict.revoke({ personId: 'u1', at: world.revokedAt(), because: 'signed-out-everywhere' });
   await strict.deliverLogouts();
   const [waiting] = await world.rootDb.instances.pendingLogouts();
@@ -875,6 +899,7 @@ export function appSignInThroughRoot<S extends Served>(world: SignInWorld<S>): v
     await joinedProject(world, 'u2', 'p1');
     const { instanceJar, rootJar } = await world.signInAs('u2');
     expect(await signInToApp(shop, rootJar)).toEqual({ claims: having({ sub: 'u2', email: 'u2@example.com', koala_role: 'admin' }) });
+    expect((await world.rootDb.accounts.securityEventsOf('u2', { limit: 10 })).map((event) => event.koala?.app).filter((app) => app)).toEqual(['dep-shop']);
     expect(await (await world.whoami(instanceJar)).json()).toMatchObject({ claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }, { role: 'app', app: 'dep-shop', as: 'admin' }] });
   });
 

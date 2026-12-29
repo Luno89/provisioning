@@ -23,7 +23,8 @@ describe('/api/instances/machines, root answering an instance about its owner\'s
     expect((await routes.request('GET', '/api/instances/machines', as('right'))).data).toEqual([{ id: 'm', ownerId: 'bo', name: 'desk', rootDir: '/x', createdAt: 'then' }]);
     const made = await routes.request('POST', '/api/instances/machines/join-code', as('right'));
     expect([made.status, made.data, made.headers['cache-control']]).toEqual([201, { code: 'c', command: 'curl', expiresAt: 'then' }, 'no-store']);
-    expect((await routes.request('DELETE', '/api/instances/machines/m', as('right'))).data).toEqual({ success: true });
+    expect((await routes.request('DELETE', '/api/instances/machines/m', { ...as('right'), body: { from: { address: '203.0.113.4', device: 'Firefox on Linux', password: 'p' } } })).data).toEqual({ success: true });
+    expect(accounts.remove).toHaveBeenLastCalledWith('bo', 'm', { address: '203.0.113.4', device: 'Firefox on Linux' });
     expect((await routes.request('DELETE', '/api/instances/machines/gone', as('right'))).status).toBe(404);
     accounts.adoptFrom.mockResolvedValue({ adopted: 1 });
     expect((await routes.request('POST', '/api/instances/machines/adopt', { ...as('right'), body: { machines: [{ id: 'm' }] } })).data).toEqual({ adopted: 1 });

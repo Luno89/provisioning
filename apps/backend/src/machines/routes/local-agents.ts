@@ -1,5 +1,6 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, principalFrom } from '../../platform/index.js';
+import { signedFrom } from '../../accounts/index.js';
 import type { MachineService, Outcome } from '../services/MachineService.js';
 
 const userOf = (req: Request): { id: string; email: string } =>
@@ -49,7 +50,7 @@ export function localAgentsRouter(deps: {
   }));
 
   router.delete('/:id', asyncRoute(async (req: Request, res: Response) => {
-    if (!(await machines.remove(userOf(req).id, param(req, 'id')))) return res.status(404).json({ error: 'Device not found' });
+    if (!(await machines.remove(userOf(req).id, param(req, 'id'), signedFrom(req)))) return res.status(404).json({ error: 'Device not found' });
     res.json({ success: true });
   }));
 

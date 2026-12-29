@@ -13,6 +13,7 @@ import { askDevice, dropDevice, localAgentStatus, registerDevice, tellDevice, un
 import { ProjectRepoService } from '../../projects/services/ProjectRepoService.js';
 import { unexpectedRefusals } from '../../projects/testing/project-repo-behaviour.js';
 import { MachineService } from '../services/MachineService.js';
+import { SecurityEvents } from '../../accounts/index.js';
 import { MachineAccounts } from '../services/MachineAccounts.js';
 import { machineClientsAt, machineSignInKey, machineTokenAt } from '../../instances/testing/registration-code.js';
 import type { GiteaService } from '../../projects/services/GiteaService.js';
@@ -34,6 +35,7 @@ const machinesOf = (db: Database, mesh = 'https://mesh.koala.test', now?: () => 
   const made: MachineAccounts = new MachineAccounts({
     ...(now ? { now } : {}),
     store: db.machines,
+    security: new SecurityEvents({ store: db.accounts }),
     clients: machineClientsAt(db),
     settings: { url: URL_OF_KOALA, meshLoginServer: mesh },
     koala: { of: async () => ({ url: URL_OF_KOALA, audience: 'inst-1' }), machineAddress: async () => undefined },

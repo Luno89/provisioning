@@ -242,6 +242,40 @@
     ]
   },
   {
+    "name": "security-told",
+    "title": "Something changes how an account is signed in to, or signs in to it from a new browser",
+    "entries": [
+      "apps/frontend/src/features/accounts/api.ts#changePassword",
+      "apps/frontend/src/features/accounts/api.ts#saveTwoFactor",
+      "apps/backend/src/accounts/routes/signed-from.ts#signInsSeenFor",
+      "apps/backend/src/accounts/services/SecurityMailer.ts#SecurityMailer.start"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "The person's own Security list shows it, with when and from where",
+        "entries": [
+          "apps/frontend/src/features/accounts/api.ts#getSecurityEvents"
+        ]
+      },
+      {
+        "title": "An email that could not be sent is listed to root's operator, with why and whether it is still tried",
+        "entries": [
+          "apps/frontend/src/features/instances/api/security-mail.ts#getUnsentSecurityMail"
+        ]
+      },
+      {
+        "title": "A Koala's owner sees the sign-ins of the people it is shared with",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listCollaboratorSignIns"
+        ]
+      }
+    ]
+  },
+  {
     "name": "sign-in",
     "title": "Sign in through root",
     "entries": [

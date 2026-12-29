@@ -7,7 +7,7 @@ import { injectedFetch } from '../../platform/testing/injected-fetch.js';
 import { rootWebFor } from '../testing/root-web.js';
 import { InstanceReach } from './InstanceReach.js';
 import { RootProvider } from './RootProvider.js';
-import { unwatchedMachineTokens } from '../testing/registration-code.js';
+import { unwatchedMachineTokens, unwatchedSignIns } from '../testing/registration-code.js';
 
 const nothingHeld = {
   instances: { getInstances: async () => [], getAppClient: async () => undefined, oidcFind: async () => undefined, oidcFindBy: async () => undefined },
@@ -16,7 +16,7 @@ const nothingHeld = {
 } as unknown as ConstructorParameters<typeof RootProvider>[1];
 
 const url = 'https://root.example';
-const provider = new RootProvider({ issuer: url, signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'a-provider-that-refuses-clients', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(url), dataKey: 'a'.repeat(64), machineTokens: unwatchedMachineTokens }, nothingHeld);
+const provider = new RootProvider({ issuer: url, signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'a-provider-that-refuses-clients', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(url), dataKey: 'a'.repeat(64), machineTokens: unwatchedMachineTokens, signIns: unwatchedSignIns }, nothingHeld);
 const answering = provider.provider.callback();
 const toRoot = injectedFetch((req, res) => { void answering(req, res); });
 
@@ -55,7 +55,7 @@ describe('a client root refuses at its token endpoint', () => {
 describe('the apps of a Koala its owner can share', () => {
   it('are the ones root signs people in to, each with the roles its people can be given and no app of another Koala', async () => {
     const instances = new MemoryInstancesStore();
-    const rp = new RootProvider({ issuer: url, signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'apps-a-koala-shares', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(url), dataKey: 'c'.repeat(64), machineTokens: unwatchedMachineTokens }, { ...nothingHeld, instances });
+    const rp = new RootProvider({ issuer: url, signing: identityKeysFrom(generateIdentityKey()), cookieKey: 'apps-a-koala-shares', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(url), dataKey: 'c'.repeat(64), machineTokens: unwatchedMachineTokens, signIns: unwatchedSignIns }, { ...nothingHeld, instances });
     const signsInTo = (instanceId: string, deploymentId: string, appType: string) =>
       rp.createAppClient({ instanceId, ownerId: 'owner-1', deploymentId, kind: 'app-sso', name: `${deploymentId} sign-in`, appType, redirectUris: [`https://${deploymentId}.example/callback`] });
     await signsInTo('inst-1', 'books', 'audiobookshelf');
@@ -92,6 +92,7 @@ describe('app OAuth clients and RS256 discovery on root', () => {
       web: rootWebFor(url),
       dataKey: 'b'.repeat(64),
       machineTokens: unwatchedMachineTokens,
+      signIns: unwatchedSignIns,
     }, store);
     const call = injectedFetch((req, res) => { void rp.provider.callback()(req, res); });
 

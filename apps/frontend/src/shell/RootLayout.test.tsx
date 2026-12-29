@@ -17,14 +17,15 @@ import { SESSION_CHANGED } from '@koala/engine-core/socket-again';
 import { ROOT_HEALTH_PAGE } from '@koala/engine-core/web-pages';
 import { INSTANCE_GO_URL } from '../features/instances';
 import { replacedLocation } from '../test/location';
-import { router } from './router';
+import { createMemoryHistory } from '@tanstack/react-router';
+import { createProvisioningRouter, router } from './router';
 import { signedInShell } from '../test/signed-in';
 
 vi.mock('../features/infrastructure/api/clusters', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof clustersApi>, 'listClusters'));
 vi.mock('../features/infrastructure/api/deployments', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof deploymentsApi>, 'listDeployments', 'destroyResource'));
 vi.mock('../features/infrastructure/api/credentials', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof credentialsApi>, 'listProviders'));
 vi.mock('../features/platform/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof authApi>, 'getMe', 'logout', 'projectsOnPlace', 'signInPlace'));
-vi.mock('../features/accounts/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof accountsApi>, 'getInvitation', 'joinProject', 'listProjectsOn'));
+vi.mock('../features/accounts/api', async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof accountsApi>, 'getInvitation', 'getSecurityEvents', 'joinProject', 'listProjectsOn', 'listSessions'));
 vi.mock('../features/instances/api/identity',async (importOriginal) => (await import('../test/mocked-module')).withMocked(importOriginal<typeof identityApi>, 'getMyInstance'));
 vi.mock('../features/instances/api/instances', async (importOriginal) => ({
   ...(await importOriginal<typeof instancesApi>()),
@@ -35,9 +36,10 @@ beforeEach(() => {
   vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [], apps: [] });
 });
 
-const show = () => {
+const show = (at?: string) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(<QueryClientProvider client={client}><App /></QueryClientProvider>);
+  const opened = at === undefined ? router : createProvisioningRouter(createMemoryHistory({ initialEntries: [at] }));
+  return render(<QueryClientProvider client={client}><App router={opened} /></QueryClientProvider>);
 };
 
 const captureSocket = () => {
@@ -152,6 +154,26 @@ describe('an owner held back from their Koala', () => {
     act(() => { router.history.push('/'); });
   });
 
+  it('keeps someone with a Koala of their own at root on the page of their account, where its password, two-factor and security history are, and says there what they changed', async () => {
+    vi.mocked(authApi.getMe).mockResolvedValue({ id: 'u1', email: 'u@example.com', permissions: { 'manage-own-account': true } });
+    vi.mocked(accountsApi.listSessions).mockResolvedValue([]);
+    vi.mocked(accountsApi.getSecurityEvents).mockResolvedValue({ events: [{ id: 'e1', kind: 'password-changed', at: '2026-12-29T14:03:00.000Z', said: 'Your Koala password was changed.' }] });
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false });
+    show('/account');
+    expect(await screen.findByRole('heading', { name: 'Your Koala account' })).toBeInTheDocument();
+    expect(await screen.findByText('Your Koala password was changed.')).toBeInTheDocument();
+    for (const part of ['Password', 'Two-factor sign-in', 'Signed-in sessions', 'Signed in elsewhere']) expect(screen.getByRole('heading', { name: part }), part).toBeInTheDocument();
+    act(() => { useShellStore.getState().pushNotification({ type: 'info', message: 'Your password is changed.' }); });
+    expect(await screen.findByText('Your password is changed.')).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+  });
+
+  it('links someone with no Koala of their own to the page of their account', async () => {
+    vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+    show();
+    expect((await screen.findByRole('link', { name: 'Account and security' })).getAttribute('href')).toBe('#/account');
+  });
+
   it('takes someone back to a kept invite once they are signed in, and joins them there', async () => {
     vi.mocked(accountsApi.getInvitation).mockResolvedValue({ projectName: 'Shop', inviterEmail: 'ann@example.com', email: 'u@example.com', state: 'open' });
     vi.mocked(accountsApi.joinProject).mockResolvedValue({ instanceId: 'inst-ann', projectId: 'p1', projectName: 'Shop' });
@@ -215,6 +237,11 @@ describe('where a signed-out person goes', () => {
     show();
     await waitFor(() => expect(assign).toHaveBeenCalledWith(START));
     expect(screen.queryByRole('button', { name: /^sign in$/i })).toBeNull();
+  });
+
+  it('comes back after signing in to the page of root that a security email or a Koala linked to', async () => {
+    show('/account');
+    await waitFor(() => expect(assign).toHaveBeenCalledWith(`${START}?next=${encodeURIComponent('/#/account')}`));
   });
 
   it('shows the sign-in form for the sign-in root is resuming, and goes nowhere by itself', async () => {

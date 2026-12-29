@@ -32,6 +32,7 @@ const SETUP = 'the-setup-code';
 const APP = 'http://localhost:5173';
 const PREFIX = '/api/auth';
 const NOBODY = 'nobody';
+const HERE = { address: '127.0.0.1', device: 'A browser on a device' };
 
 interface Answer {
   status: number;
@@ -88,6 +89,7 @@ function set(options: { accounts?: boolean; withProviders?: boolean } = {}) {
     accounts: options.accounts,
     instanceOwnerId: undefined,
     revocations: root.revocations,
+    security: root.security,
     apiClients: new OwnerApiClients(db.instances),
     providers: options.withProviders === false ? undefined : providers,
   }));
@@ -462,7 +464,35 @@ describe('signing in', () => {
     s.authService.checkPassword.mockResolvedValue({ kind: 'ok' });
     const { interaction, answer } = await loggingIn(s, { email: ' ANN@example.com ', password: 'the-password' });
     expect(await annSignedInBy(s, interaction, answer)).toMatchObject({ email: 'ann@example.com', twoFactorEnabled: false });
-    expect(s.authService.checkPassword).toHaveBeenCalledWith('ann@example.com', expect.objectContaining({ id: 'ann' }), 'the-password', undefined, '127.0.0.1');
+    expect(s.authService.checkPassword).toHaveBeenCalledWith('ann@example.com', expect.objectContaining({ id: 'ann' }), 'the-password', undefined, HERE);
+  });
+
+  it('writes each sign-in down, calling a browser new when the account had only used another, however long ago its sessions ended', async () => {
+    const s = set();
+    await login(s);
+    s.authService.checkPassword.mockResolvedValue({ kind: 'ok' });
+    const kinds = async () => (await s.db.accounts.securityEventsOf('ann', { limit: 10 })).map((event) => (event.newBrowser ? 'new browser' : event.kind));
+    const signedIn = async (jar?: CookieJar) => {
+      const { interaction, answer } = await loggingIn(s, { email: 'ann@example.com', password: 'p' }, jar);
+      return (await interaction.followed(nextOf(answer))).jar;
+    };
+    const laptop = await signedIn();
+    expect(await kinds()).toEqual(['signed-in']);
+    expect(laptop.get('browser')).toMatch(/^[\w-]{43}$/);
+    await s.root.revocations.revoked({ personId: 'ann', because: 'signed-out-everywhere', at: new Date().toISOString() });
+    await signedIn(new Map([['browser', laptop.get('browser')!]]));
+    expect(await kinds()).toEqual(['signed-in', 'signed-in']);
+    expect(await s.db.accounts.securityMails()).toEqual([]);
+    await signedIn();
+    expect(await s.db.accounts.securityMails()).toEqual([expect.objectContaining({ to: 'ann@example.com', event: expect.objectContaining({ kind: 'signed-in', newBrowser: true, ...HERE }) as unknown })]);
+  });
+
+  it('writes nothing down of a wrong password', async () => {
+    const s = set();
+    await login(s);
+    s.authService.checkPassword.mockResolvedValue({ kind: 'wrong' });
+    await loggingIn(s, { email: 'ann@example.com', password: 'p' });
+    expect(await s.db.accounts.securityEventsOf('ann', { limit: 10 })).toEqual([]);
   });
 
   it('passes the browser it knows to the password check', async () => {
@@ -471,7 +501,7 @@ describe('signing in', () => {
     s.authService.checkPassword.mockResolvedValue({ kind: 'ok' });
     await s.db.accounts.saveRememberedBrowser({ id: browserIdOf('the-phone'), ownerId: 'ann', account: 'ann@example.com', expiresAt: rememberedUntil(new Date()) });
     await loggingIn(s, { email: 'ann@example.com', password: 'p' }, new Map([['device', 'the-phone']]));
-    expect(s.authService.checkPassword).toHaveBeenCalledWith('ann@example.com', expect.anything(), 'p', { account: 'ann@example.com', id: browserIdOf('the-phone') }, '127.0.0.1');
+    expect(s.authService.checkPassword).toHaveBeenCalledWith('ann@example.com', expect.anything(), 'p', { account: 'ann@example.com', id: browserIdOf('the-phone') }, HERE);
   });
 
   it('answers a wrong password and an unknown account alike', async () => {
@@ -565,7 +595,7 @@ describe('the second step of signing in', () => {
     s.authService.checkCode.mockResolvedValue({ kind: 'ok' });
     const answer = await answerOf(await interaction.secondFactor('123456'));
     expect(await annSignedInBy(s, interaction, answer)).toMatchObject({ email: 'ann@example.com', twoFactorEnabled: true });
-    expect(s.authService.checkCode).toHaveBeenCalledWith('ann', 'sign-in', '123456');
+    expect(s.authService.checkCode).toHaveBeenCalledWith('ann', 'sign-in', '123456', HERE);
   });
 
   it('asks for the code', async () => {
@@ -792,7 +822,26 @@ describe('two-factor settings', () => {
     expect(await s.holds(here)).toBe('ann');
     expect(cookieOf(answer, 'koala_sid')).toBe(here);
     expect(s.authService.sendingProblem).toHaveBeenCalledWith('sms');
-    expect(s.authService.confirmProblem).toHaveBeenCalledWith(expect.objectContaining({ id: 'ann' }), { password: 'p' }, undefined, '127.0.0.1');
+    expect(s.authService.confirmProblem).toHaveBeenCalledWith(expect.objectContaining({ id: 'ann' }), { password: 'p' }, undefined, HERE);
+  });
+
+  it('tells the person when two-factor is turned on, when where its codes go changes and when it is turned off, and nothing when nothing changed', async () => {
+    const s = set();
+    asks(s);
+    const { here } = await signedInTwice(s, member({ passwordHash: 'h' }));
+    const changes = async () => (await s.db.accounts.securityEventsOf('ann', { limit: 20 })).filter((event) => event.kind.startsWith('two-factor')).map(({ kind, codesGoTo, address, device }) => ({ kind, codesGoTo, address, device })).reverse();
+    await s.post('/2fa/settings', { enabled: true, preferredMethod: 'email', password: 'p' }, { cookie: here });
+    expect(await changes()).toEqual([{ kind: 'two-factor-on', codesGoTo: 'email', ...HERE }]);
+    await s.post('/2fa/settings', { enabled: true, preferredMethod: 'email', password: 'p' }, { cookie: here });
+    expect(await changes()).toHaveLength(1);
+    await s.post('/2fa/settings', { enabled: true, preferredMethod: 'sms', phone: '+15550100', password: 'p' }, { cookie: here });
+    expect((await changes()).at(-1)).toEqual({ kind: 'two-factor-changed', codesGoTo: 'sms', ...HERE });
+    await s.post('/2fa/settings', { enabled: true, phone: '+15550199', password: 'p' }, { cookie: here });
+    expect((await changes()).at(-1)).toEqual({ kind: 'two-factor-changed', codesGoTo: 'sms', ...HERE });
+    await s.post('/2fa/settings', { enabled: false, password: 'p' }, { cookie: here });
+    expect((await changes()).at(-1)).toEqual({ kind: 'two-factor-off', codesGoTo: undefined, ...HERE });
+    expect(await changes()).toHaveLength(4);
+    expect(JSON.stringify(await s.db.accounts.securityEventsOf('ann', { limit: 20 }))).not.toContain('+1555');
   });
 
   it('turns it off, asking nothing of the way codes are sent', async () => {

@@ -18,6 +18,11 @@ vi.mock('../features/accounts', () => ({
   Notifications: () => <div>Notifications</div>,
   OtherSessions: () => <div>Other sessions</div>,
   SignedInSessions: () => <div>Signed-in sessions</div>,
+  Security: () => <div>Security</div>,
+}));
+vi.mock('../features/projects', () => ({
+  KoalaPeople: () => <div>People here</div>,
+  CollaboratorSignIns: () => <div>Their sign-ins</div>,
 }));
 vi.mock('../features/instances', () => ({
   InstanceUpdates: () => <div>Updates</div>,
@@ -40,6 +45,16 @@ describe('Settings shows the operator sections only to the operator', () => {
     expect(screen.getByText('Password')).toBeTruthy();
     expect(screen.getByText('Two-factor')).toBeTruthy();
     expect(screen.getByText('Signed-in sessions')).toBeTruthy();
+  });
+
+  it('shows everyone their own security, and the sign-ins of the people here only to who manages them', () => {
+    const { unmount } = render(<SettingsView />);
+    expect(screen.getByText('Security')).toBeTruthy();
+    expect(screen.queryByText('Their sign-ins')).toBeNull();
+    unmount();
+    allowed.add('manage-people');
+    render(<SettingsView />);
+    expect(screen.getByText('Their sign-ins')).toBeTruthy();
   });
 
   it('shows backups to the operator', () => {

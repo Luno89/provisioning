@@ -4,7 +4,7 @@ import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoo
 
 export interface KoalaPeopleRouterDeps {
   db: Pick<Database, 'projects'>;
-  people: Pick<ProjectPeopleAtRoot, 'everyone' | 'removeEverywhere' | 'shareApp' | 'setAppRole' | 'removeFromApp' | 'withdrawAppInvite'> | undefined;
+  people: Pick<ProjectPeopleAtRoot, 'everyone' | 'signIns' | 'removeEverywhere' | 'shareApp' | 'setAppRole' | 'removeFromApp' | 'withdrawAppInvite'> | undefined;
 }
 
 interface Everyone {
@@ -21,8 +21,8 @@ const answered = <T,>(res: Response, outcome: AtRoot<T>) =>
 export function koalaPeopleRouter(deps: KoalaPeopleRouterDeps): Router {
   const router = Router();
 
-  const owners = (req: Request, res: Response): NonNullable<KoalaPeopleRouterDeps['people']> | undefined => {
-    const decision = authorize(principalFrom(req), 'manage-people', { kind: 'instance-settings' });
+  const owners = (req: Request, res: Response, action: 'manage-people' | 'see-sign-ins' = 'manage-people'): NonNullable<KoalaPeopleRouterDeps['people']> | undefined => {
+    const decision = authorize(principalFrom(req), action, { kind: 'instance-settings' });
     if (!decision.allowed) {
       res.status(decision.status).json({ error: decision.error });
       return undefined;
@@ -45,6 +45,14 @@ export function koalaPeopleRouter(deps: KoalaPeopleRouterDeps): Router {
       people: listed.value.people.map((person) => ({ ...person, projects: person.projects.map((project) => ({ ...project, name: names.get(project.projectId) ?? project.name })) })),
       invites: listed.value.invites.map((invite) => ('projectId' in invite ? { ...invite, projectName: names.get(invite.projectId) ?? invite.projectName } : invite)),
     });
+  }));
+
+  router.get('/sign-ins', asyncRoute(async (req, res) => {
+    const people = owners(req, res, 'see-sign-ins');
+    if (!people) return undefined;
+    const { before } = req.query;
+    res.setHeader('Cache-Control', 'no-store');
+    return answered(res, await people.signIns(typeof before === 'string' ? before : undefined));
   }));
 
   router.delete('/:personId', asyncRoute(async (req, res) => {

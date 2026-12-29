@@ -5,6 +5,7 @@ import { RootMachines } from './RootMachines.js';
 interface Seen { method: string; path: string; instance: string | null; auth: string | null }
 
 const seen: Seen[] = [];
+const removedWith: unknown[] = [];
 const ROOT = 'https://app.example.com/api/instances/machines';
 const machine = { id: 'm-1', ownerId: 'owner', name: 'desk', rootDir: '/home/me/koala', createdAt: '2026-11-04T00:00:00Z' };
 const record = (request: Request) => seen.push({ method: request.method, path: new URL(request.url).pathname, instance: request.headers.get('x-instance-id'), auth: request.headers.get('authorization') });
@@ -24,8 +25,9 @@ interceptHttp(
     const { machines } = await request.json() as { machines: unknown[] };
     return HttpResponse.json({ adopted: machines.length });
   }),
-  http.delete(`${ROOT}/:id`, ({ request, params }) => {
+  http.delete(`${ROOT}/:id`, async ({ request, params }) => {
     record(request);
+    removedWith.push(await request.json());
     return params.id === 'm-1' ? HttpResponse.json({ success: true }) : HttpResponse.json({ error: 'no such machine' }, { status: 404 });
   }),
 );
@@ -49,6 +51,12 @@ describe('an instance asking root about its owner\'s machines', () => {
     seen.length = 0;
     expect(await machines().adopt([machine, { ...machine, id: 'm-2' }])).toEqual({ adopted: 2 });
     expect(seen).toEqual([{ method: 'POST', path: '/api/instances/machines/adopt', instance: 'inst-1', auth: 'Bearer right' }]);
+  });
+
+  it('tells root where the person removed the machine from', async () => {
+    removedWith.length = 0;
+    await machines().remove('ignored', 'm-1', { address: '203.0.113.4', device: 'Firefox on Linux' });
+    expect(removedWith).toEqual([{ from: { address: '203.0.113.4', device: 'Firefox on Linux' } }]);
   });
 
   it('answers false for a machine root does not have, and says why root refused', async () => {

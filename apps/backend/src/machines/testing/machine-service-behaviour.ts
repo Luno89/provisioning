@@ -287,9 +287,10 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
   describe('machines come and go through root', () => {
     it('makes the command and removes a machine through the account side', async () => {
       accounts.createJoinCode.calledWith('bo').mockResolvedValue({ code: 'c', command: 'curl root', expiresAt: 'then' });
-      accounts.remove.calledWith('bo', 'mine').mockResolvedValue(true);
+      accounts.remove.mockResolvedValue(true);
       expect(await service().createJoinCode('bo')).toEqual({ code: 'c', command: 'curl root', expiresAt: 'then' });
-      expect(await service().remove('bo', 'mine')).toBe(true);
+      expect(await service().remove('bo', 'mine', { address: '203.0.113.4' })).toBe(true);
+      expect(accounts.remove).toHaveBeenCalledWith('bo', 'mine', { address: '203.0.113.4' });
     });
 
     it('makes a machine that arrives its project, and forgets one that leaves: closes its connection, deletes its project and its cluster\'s records, root having told the machine', async () => {

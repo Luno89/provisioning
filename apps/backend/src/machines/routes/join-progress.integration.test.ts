@@ -7,6 +7,7 @@ import { machineProgressContract } from '@koala/engine-core/testing/machine-prog
 import { anyOf } from '../../platform/lib/test-matchers.js';
 import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test-harness.js';
 import { machineClientsAt } from '../../instances/testing/registration-code.js';
+import { SecurityEvents } from '../../accounts/index.js';
 import { MachineAccounts } from '../services/MachineAccounts.js';
 import { machinesRouter } from './machines.js';
 import { myMachinesRouter } from './my-machines.js';
@@ -23,7 +24,7 @@ async function root(): Promise<{ site: Harness; accounts: MachineAccounts; told:
     open: true,
     router: (db) => {
       accounts = new MachineAccounts({
-        store: db.machines, clients: machineClientsAt(db), settings: { url: 'http://root.test', meshLoginServer: 'https://mesh.test' },
+        store: db.machines, security: new SecurityEvents({ store: db.accounts }), clients: machineClientsAt(db), settings: { url: 'http://root.test', meshLoginServer: 'https://mesh.test' },
         mesh: { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined, meshAddresses: async () => [] },
         koala: { of: async () => undefined, machineAddress: async () => undefined }, followers: { joined: async () => undefined, removed: async () => undefined, changed: async () => undefined },
         toMachines: { removed: () => false, koala: () => false, online: () => false },

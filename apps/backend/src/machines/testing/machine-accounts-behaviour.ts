@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { Database } from '../../platform/lib/db-interface.js';
+import { SecurityEvents } from '../../accounts/index.js';
 import { MACHINE_CODE_TTL_SECONDS } from '../lib/machines.js';
 import { anyOf, containing } from '../../platform/lib/test-matchers.js';
 import { MachineAccounts, type AccountMachine, type MachineAccountsDeps, type MachineFollowers } from '../services/MachineAccounts.js';
@@ -31,6 +32,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     toMachines: { removed: (deviceId) => { told.push([deviceId, 'machine:removed', undefined]); return true; }, koala: (deviceId, koala) => { told.push([deviceId, 'machine:koala', koala]); return true; } },
     toOwner: { machinesChanged: (ownerId) => { browsersTold.push(ownerId); } },
     mesh,
+    security: new SecurityEvents({ store: db.accounts }),
     clients: { ...machineClientsAt(db), machineRegistrationCode: async (machine) => { registrations.push(machine); return `registration-${registrations.length}`; } },
     now: () => clock,
     ...over,
@@ -114,6 +116,33 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       const long = await joined(machines, 'bo', { hostname: ` ${'h'.repeat(200)} `, rootDir: '/', os: '  ' });
       expect((await stored(long.deviceId))?.name).toHaveLength(80);
       expect((await stored(long.deviceId))?.os).toBeUndefined();
+    });
+
+    it('tells the person of a machine that joined and of one they removed, with where each was done from, and nothing of one that only joined again', async () => {
+      const machines = accounts();
+      const from = { address: '203.0.113.4' };
+      const events = async () => (await db.accounts.securityEventsOf('bo', { limit: 10 })).map(({ id: _id, at: _at, ...event }) => event);
+      const { code } = await machines.createJoinCode('bo');
+      const first = await machines.join(code, { hostname: 'desk', rootDir: '/home/me/koala', os: 'Linux x86_64' }, from);
+      if (!first.ok) throw new Error(first.error);
+      const joinedEvent = { ownerId: 'bo', kind: 'machine-joined', machine: 'desk', address: '203.0.113.4', device: 'Linux x86_64' };
+      expect(await events()).toEqual([joinedEvent]);
+      await joined(machines, 'bo', { hostname: 'desk', rootDir: '/home/me/koala', replaces: await keyProof(first.value.deviceId) });
+      expect(await events()).toEqual([joinedEvent]);
+      expect(await machines.remove('eve', first.value.deviceId, from)).toBe(false);
+      expect(await db.accounts.securityEventsOf('eve', { limit: 10 })).toEqual([]);
+      expect(await events()).toEqual([joinedEvent]);
+      clock = new Date(clock.getTime() + 1000);
+      expect(await machines.remove('bo', first.value.deviceId, { address: '198.51.100.7', device: 'Firefox on Linux' })).toBe(true);
+      expect((await events())).toEqual(expect.arrayContaining([joinedEvent, { ownerId: 'bo', kind: 'machine-removed', machine: 'desk', address: '198.51.100.7', device: 'Firefox on Linux' }]));
+      expect(await events()).toHaveLength(2);
+    });
+
+    it('tells the person of a machine their Koala brought to their account, once', async () => {
+      const machine = { id: 'old', name: 'attic', rootDir: '/home/me', createdAt: '2026-01-01T00:00:00.000Z' };
+      await accounts().adoptFrom('bo', [machine]);
+      await accounts().adoptFrom('bo', [machine]);
+      expect((await db.accounts.securityEventsOf('bo', { limit: 10 })).map((event) => [event.kind, event.machine])).toEqual([['machine-joined', 'attic']]);
     });
 
     it('still joins when its Koala cannot be told, saying so', async () => {

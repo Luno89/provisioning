@@ -5,7 +5,7 @@ import { afterEach } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { peopleAtRoot, type PeopleAtRoot } from '../../accounts/testing/people.js';
-import type { AppOnKoala } from '../../accounts/index.js';
+import { SecurityEvents, type AppOnKoala } from '../../accounts/index.js';
 import { instancesRouter } from '../../instances/routes/instances.js';
 import type { InstanceService } from '../../instances/services/InstanceService.js';
 import type { Database } from '../../platform/index.js';
@@ -38,6 +38,7 @@ export interface RootServingPeople {
   narrowed: PeopleAtRoot['narrowed'];
   removed: PeopleAtRoot['removed'];
   people: PeopleAtRoot['people'];
+  security: SecurityEvents;
   ownerIs(owner: { id: string; email: string }): Promise<void>;
   koala(): ProjectPeopleAtRoot;
   close(): Promise<void>;
@@ -54,7 +55,8 @@ export async function rootServingPeople(owner?: { id: string; email: string }, a
   if (owner) await ownerIs(owner);
   const app = express();
   app.use(express.json());
-  app.use('/api/instances', instancesRouter({ instances: instances as never, chart: async () => '', people }));
+  const security = new SecurityEvents({ store: db.accounts });
+  app.use('/api/instances', instancesRouter({ instances: instances as never, chart: async () => '', people, security }));
   const server = http.createServer(app);
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));
   const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -65,6 +67,7 @@ export async function rootServingPeople(owner?: { id: string; email: string }, a
     narrowed,
     removed,
     people,
+    security,
     ownerIs,
     koala: () => koalaAt(url),
     close: () => new Promise<void>((done) => { server.close(() => done()); }),

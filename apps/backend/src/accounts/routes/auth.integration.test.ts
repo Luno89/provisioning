@@ -38,8 +38,9 @@ async function serve(db: Database, options: { mail?: CodeMail; production?: bool
   const root = rootAuthOver(db, { publicUrl: at, open: openRoutesOf('root'), setupCode: SETUP_CODE });
   const { auth, revocations } = root;
   revocations.listen(async (event: AccessRevoked) => { revoked.push(event); });
-  const authService = new AuthService(db, { ...options, codeKey: CODE_KEY });
-  const passwords = new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: breachedFrom('password1234\n'), revocations });
+  const { security } = root;
+  const authService = new AuthService(db, { ...options, codeKey: CODE_KEY, security });
+  const passwords = new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: breachedFrom('password1234\n'), revocations, security });
   const devices = devicesFor({ auth, store: db.accounts, authService, revocations, place: { holdsAccounts: true } });
   app.use(express.json());
   app.use('/api', auth.requireAuth);
@@ -55,6 +56,7 @@ async function serve(db: Database, options: { mail?: CodeMail; production?: bool
     interactionPath: INTERACTION_PATH,
     instanceOwnerId: undefined,
     revocations,
+    security,
     passwords,
     apiClients: new OwnerApiClients(db.instances),
   }));

@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { clientKeysFrom, clientPublicJwkOf, MACHINE_SCOPE, METRICS_SCOPE, metricsClientIdOf, newClientKey, rootIssuerOf, type ClientPublicJwk } from '@koala/engine-core/root-client';
 import { encryptValue, type Database } from '../../platform/index.js';
+import type { SignInsSeen } from '../../accounts/index.js';
 import { generateIdentityKey, identityKeysFrom, type IdentityKeyPair } from '../lib/identity-token.js';
 import { InstanceReach } from '../services/InstanceReach.js';
 import { RootProvider, type MachineTokens } from '../services/RootProvider.js';
@@ -14,9 +15,10 @@ type RootDb = Pick<Database, 'instances' | 'accounts' | 'machines'>;
 const REGISTRATION_DATA = createHash('sha256').update('a-provider-that-only-makes-a-registration-code').digest('hex');
 
 export const unwatchedMachineTokens: MachineTokens = { issued: async () => undefined };
+export const unwatchedSignIns: SignInsSeen = { signedIn: async () => undefined };
 
 export const rootProviderAt = (root: { db: RootDb; url: string; signing: IdentityKeyPair; machineTokens?: MachineTokens | undefined }): RootProvider =>
-  new RootProvider({ issuer: `${root.url}/oidc`, signing: root.signing, cookieKey: 'a-provider-that-only-makes-a-registration-code', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(root.url), dataKey: REGISTRATION_DATA, machineTokens: root.machineTokens ?? unwatchedMachineTokens }, root.db);
+  new RootProvider({ issuer: `${root.url}/oidc`, signing: root.signing, cookieKey: 'a-provider-that-only-makes-a-registration-code', proxied: false, reach: new InstanceReach({ open: true }), web: rootWebFor(root.url), dataKey: REGISTRATION_DATA, machineTokens: root.machineTokens ?? unwatchedMachineTokens, signIns: unwatchedSignIns }, root.db);
 
 export const machineMetricsClient = (secret = randomBytes(32).toString('base64url')): { secret: string; since: string } =>
   ({ secret: encryptValue(secret, REGISTRATION_DATA), since: new Date().toISOString() });

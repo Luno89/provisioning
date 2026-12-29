@@ -6,6 +6,7 @@ import { allowed, asPerson, type AskWaiting, type LocalAgentDeviceMetadata, type
 import { failureOf } from '@koala/engine-core/failures';
 import { meshRechecked, meshReported, type MeshChange } from '../lib/mesh-trust.js';
 import { runResourceOf, type MachineCaller } from '../../instances/index.js';
+import type { SecurityRecorder, SignedFrom } from '../../accounts/index.js';
 import { machineKeyEnds, type KeyReplacement } from '@koala/engine-core/root-client';
 import type { KeyReplaced } from '../lib/machines.js';
 import type { KoalaInstalls } from './KoalaInstalls.js';
@@ -80,6 +81,7 @@ export interface MachineAccountsDeps {
   installs?: Pick<KoalaInstalls, 'start' | 'machineRemoved' | 'unregisteredOn'> | undefined;
   removals?: MachineRemovals | undefined;
   clients: MachineClients;
+  security: SecurityRecorder;
   mesh?: {
     createPreAuthKey(ownerId: string, opts?: { reusable?: boolean; expirySeconds?: number }): Promise<{ key: string }>;
     removeNode?(ownerId: string, meshIp: string): Promise<void>;
@@ -223,7 +225,7 @@ export class MachineAccounts {
     return (await devices()).find((device) => device.id === neverRegistered && !device.signIn);
   }
 
-  async join(code: unknown, machine: { hostname?: unknown; rootDir?: unknown; os?: unknown; replaces?: unknown; neverRegistered?: unknown }): Promise<Outcome<{ deviceId: string; env: Record<string, string> }>> {
+  async join(code: unknown, machine: { hostname?: unknown; rootDir?: unknown; os?: unknown; replaces?: unknown; neverRegistered?: unknown }, from: SignedFrom = {}): Promise<Outcome<{ deviceId: string; env: Record<string, string> }>> {
     if (typeof code !== 'string' || !code) return { ok: false, status: 400, error: 'send the code from My Machines as "code"' };
     const rootDir = text(machine.rootDir, 500);
     if (!rootDir || !path.isAbsolute(rootDir)) return { ok: false, status: 400, error: 'send the folder Koala may work in as "rootDir", a full path' };
@@ -254,6 +256,7 @@ export class MachineAccounts {
     await this.deps.store.updateMachineJoin(found.hash, { set: { deviceId: id }, unset: ['keptUntil'] });
     await this.deps.store.deleteMachineJoinsOf(id, found.hash);
     this.deps.toOwner.machinesChanged(found.ownerId);
+    if (!replaced) await this.deps.security.record({ ownerId: found.ownerId, kind: 'machine-joined', machine: name, ...(from.address ? { address: from.address } : {}), ...(os ? { device: os } : {}) });
     if (!replaced) await this.deps.followers.joined(accountMachineOf(device)).catch((err: Error) => console.warn(`[machines] ${name} joined, but its Koala could not be told: ${err.message}`));
     const preAuthKey = (await this.deps.mesh.createPreAuthKey(found.ownerId, { reusable: false, expirySeconds: MACHINE_CODE_TTL_SECONDS })).key;
     const registrationCode = await this.deps.clients.machineRegistrationCode({ id, ownerId: found.ownerId });
@@ -282,6 +285,7 @@ export class MachineAccounts {
       const machine = adoptable(record);
       if (!machine || known.has(machine.id)) continue;
       await this.deps.store.saveLocalAgentDevice({ ...machine, ownerId });
+      await this.deps.security.record({ ownerId, kind: 'machine-joined', machine: machine.name });
       known.add(machine.id);
       adopted += 1;
     }
@@ -345,10 +349,11 @@ export class MachineAccounts {
     }
   }
 
-  async remove(ownerId: string, deviceId: string): Promise<boolean> {
+  async remove(ownerId: string, deviceId: string, from: SignedFrom = {}): Promise<boolean> {
     const device = await this.byId(deviceId);
     if (!device || device.ownerId !== ownerId) return false;
     await this.deps.installs?.machineRemoved(device.id);
+    await this.deps.security.record({ ownerId, kind: 'machine-removed', machine: device.name, ...from });
     this.deps.toMachines.removed(device.id);
     await this.forget(device);
     return true;

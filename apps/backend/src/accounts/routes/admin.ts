@@ -2,6 +2,7 @@ import { Router, type Request, type RequestHandler, type Response } from 'expres
 import crypto from 'crypto';
 import { asyncRoute, inviteCodeHash, inviteExpiry, inviteView, newInviteCode, principalFrom, type Database, type InviteMetadata } from '../../platform/index.js';
 import type { AccountRemovalService } from '../services/AccountRemovalService.js';
+import type { SecurityMailer } from '../services/SecurityMailer.js';
 import type { ProjectInviteLimitsService } from '../services/ProjectInviteLimitsService.js';
 import { FIRST_ADMIN_INVITE } from '../store.js';
 
@@ -14,13 +15,14 @@ export interface AdminRouterDeps {
   db: { accounts: Pick<Database['accounts'], 'getInvites' | 'saveInvite'> };
   operatorOnly: RequestHandler;
   inviteLimits: Pick<ProjectInviteLimitsService, 'overview' | 'setLimits' | 'setOwn'>;
-  removal?: Pick<AccountRemovalService, 'people' | 'preview' | 'remove'> | undefined;
+  mailer: Pick<SecurityMailer, 'unsent'>;
+  removal?: Pick<AccountRemovalService, 'people'| 'preview' | 'remove'> | undefined;
 }
 
 const bodyOf = (req: Request): Record<string, unknown> => (req.body ?? {}) as Record<string, unknown>;
 
 export function adminRouter(deps: AdminRouterDeps): Router {
-  const { db, operatorOnly, inviteLimits, removal } = deps;
+  const { db, operatorOnly, inviteLimits, mailer, removal } = deps;
   const router = Router();
 
   router.get('/invites', operatorOnly, asyncRoute(async (_req, res) => {
@@ -41,6 +43,8 @@ export function adminRouter(deps: AdminRouterDeps): Router {
     await db.accounts.saveInvite(invite);
     res.status(201).json({ ...inviteView(invite, now), code });
   }));
+
+  router.get('/security-mail', operatorOnly, asyncRoute(async (_req, res) => res.json({ unsent: await mailer.unsent() })));
 
   const answered = <T>(res: Response, outcome: { ok: true; value: T } | { ok: false; status: number; why: string }) =>
     (outcome.ok ? res.json(outcome.value) : res.status(outcome.status).json({ error: outcome.why }));

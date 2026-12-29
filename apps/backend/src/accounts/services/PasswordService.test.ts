@@ -10,6 +10,8 @@ import { codeHash } from '../lib/codes.js';
 
 const CODE_KEY = 'the-data-key-codes-are-kept-with';
 import type { AuthService } from './AuthService.js';
+import type { NewSecurityEvent } from '../lib/security-events.js';
+import type { SecurityRecorder } from './SecurityEvents.js';
 import { PasswordService } from './PasswordService.js';
 
 const NOW = new Date('2026-11-02T12:00:00.000Z');
@@ -21,11 +23,18 @@ function set(delivery: ReturnType<AuthService['codeDelivery']> = { kind: 'mail' 
   const db = memoryDatabase();
   const auth = mock<Auth>();
   auth.codeDelivery.mockReturnValue(delivery);
+  auth.mailInBackground.mockResolvedValue({ ok: true });
   const revoked: AccessRevoked[] = [];
-  const service = new PasswordService({ db, codeKey: CODE_KEY, auth, breached: breachedFrom('password1234\n'), revocations: { revoked: async (event) => { revoked.push(event); return []; } }, now });
-  const mailed = () => auth.mailInBackground.mock.calls.map(([to, message]) => ({ to, subject: message.subject, code: /\b(\d{6})\b/.exec(message.text)?.[1] }));
-  return { db, auth, service, revoked, mailed };
+  const recorded: Array<NewSecurityEvent & { alreadyMailed: boolean }> = [];
+  let heard: (() => void) | undefined;
+  const security: SecurityRecorder = { record: async (event, told) => { recorded.push({ ...event, alreadyMailed: told?.alreadyMailed ?? false }); heard?.(); } };
+  const service = new PasswordService({ db, codeKey: CODE_KEY, auth, security, breached: breachedFrom('password1234\n'), revocations: { revoked: async (event) => { revoked.push(event); return []; } }, now });
+  const mailed = () => auth.mailInBackground.mock.calls.map(([to, message]) => ({ to, subject: message.subject, text: message.text, code: /\b(\d{6})\b/.exec(message.text)?.[1] }));
+  const nextRecorded = () => new Promise<void>((resolve) => { heard = resolve; });
+  return { db, auth, service, revoked, mailed, recorded, nextRecorded };
 }
+
+const FROM = { address: '198.51.100.4', device: 'Firefox on Linux' };
 
 const ann = (extra: Partial<UserMetadata> = {}): UserMetadata => ({ id: 'ann', email: 'ann@example.com', passwordHash: 'old', twoFactorEnabled: false, emailVerified: true, createdAt: 't', ...extra });
 
@@ -59,6 +68,42 @@ describe('forgetting a password', () => {
     const kept = await db.accounts.getPasswordReset(id);
     expect(kept).toMatchObject({ ownerId: 'ann', email: 'ann@example.com', wrong: 0, sent: 1, codeHash: codeHash(CODE_KEY, id, code!), expiresAt: new Date(NOW.getTime() + 30 * 60_000) });
     expect(JSON.stringify(kept)).not.toContain(code);
+  });
+
+  it('says in the code\'s email when and from where it was asked, and writes the asking down without a second email', async () => {
+    const s = set();
+    await s.db.accounts.saveUser(ann());
+    const written = s.nextRecorded();
+    await s.service.forgot('ann@example.com', FROM);
+    await written;
+    expect(s.mailed()[0]!.text).toContain('When: 2 November 2026 at 12:00 UTC');
+    expect(s.mailed()[0]!.text).toContain('From: Firefox on Linux, at 198.51.100.4');
+    expect(s.recorded).toEqual([{ ownerId: 'ann', kind: 'password-reset-asked', ...FROM, alreadyMailed: true }]);
+    expect(JSON.stringify(s.recorded)).not.toContain(s.mailed()[0]!.code!);
+  });
+
+  it('leaves the asking to be emailed later when the code\'s own email could not be sent', async () => {
+    const s = set();
+    s.auth.mailInBackground.mockResolvedValue({ ok: false, why: 'smtp down' });
+    await s.db.accounts.saveUser(ann());
+    const written = s.nextRecorded();
+    await s.service.forgot('ann@example.com', FROM);
+    await written;
+    expect(s.recorded).toEqual([{ ownerId: 'ann', kind: 'password-reset-asked', ...FROM, alreadyMailed: false }]);
+  });
+
+  it('answers before the asking is written down, so how long the answer takes does not say an account is there, and writes nothing for an address with none', async () => {
+    const s = set();
+    let write!: () => void;
+    s.auth.mailInBackground.mockReturnValue(new Promise<{ ok: true }>((resolve) => { write = () => resolve({ ok: true }); }));
+    await s.db.accounts.saveUser(ann());
+    expect(await s.service.forgot('ann@example.com', FROM)).toMatchObject({ ok: true });
+    expect(await s.service.forgot('nobody@example.com', FROM)).toMatchObject({ ok: true });
+    expect(s.recorded).toEqual([]);
+    const written = s.nextRecorded();
+    write();
+    await written;
+    expect(s.recorded.map((event) => event.ownerId)).toEqual(['ann']);
   });
 
   it('answers an address with no account alike and mails nothing, keeping a code that matches nothing', async () => {
@@ -157,7 +202,9 @@ describe('resetting a password with the emailed code', () => {
   it('replaces the password, ends every session, tells the others, clears the wrong-password count and spends the reset', async () => {
     const s = set();
     const { id, code } = await pending(s);
-    expect(await s.service.reset({ id, code: ` ${code} `, password: GOOD })).toEqual({ ok: true, email: 'ann@example.com' });
+    s.recorded.length = 0;
+    expect(await s.service.reset({ id, code: ` ${code} `, password: GOOD }, FROM)).toEqual({ ok: true, email: 'ann@example.com' });
+    expect(s.recorded).toEqual([{ ownerId: 'ann', kind: 'password-reset', ...FROM, alreadyMailed: false }]);
     const saved = await s.db.accounts.getUserById('ann');
     expect(await passwordMatches(GOOD, saved?.passwordHash)).toBe(true);
     expect(s.revoked).toEqual([{ personId: 'ann', because: 'password-or-2fa', at: NOW.toISOString() }]);
@@ -217,8 +264,9 @@ describe('resetting a password with the emailed code', () => {
     const db = memoryDatabase();
     const auth = mock<Auth>();
     auth.codeDelivery.mockReturnValue({ kind: 'mail' });
+    auth.mailInBackground.mockResolvedValue({ ok: true });
     await db.accounts.saveUser(ann());
-    const service = new PasswordService({ db, codeKey: CODE_KEY, auth, breached: breachedFrom('') });
+    const service = new PasswordService({ db, codeKey: CODE_KEY, auth, security: { record: async () => undefined }, breached: breachedFrom('') });
     const { reset: id } = (await service.forgot('ann@example.com')) as { reset: string };
     const code = /\b(\d{6})\b/.exec(auth.mailInBackground.mock.calls[0]![1].text)![1]!;
     expect(await service.reset({ id, code, password: GOOD })).toMatchObject({ ok: true });
@@ -233,10 +281,11 @@ describe('changing a password while signed in', () => {
     await s.db.accounts.saveUser(ann());
     const device = { account: 'ann@example.com', id: 'phone' };
     s.auth.passwordChangeProblem.mockResolvedValue(undefined);
-    const answer = await s.service.change(ann(), { password: NEW, current: 'the-old-one', code: ' 123456 ' }, device, KEPT, '198.51.100.4');
+    const answer = await s.service.change(ann(), { password: NEW, current: 'the-old-one', code: ' 123456 ' }, device, KEPT, FROM);
     expect(answer).toMatchObject({ ok: true, user: { id: 'ann' } });
+    expect(s.recorded).toEqual([{ ownerId: 'ann', kind: 'password-changed', ...FROM, alreadyMailed: false }]);
     expect(s.revoked).toEqual([{ personId: 'ann', because: 'password-or-2fa', at: NOW.toISOString(), kept: KEPT }]);
-    expect(s.auth.passwordChangeProblem).toHaveBeenCalledWith(expect.objectContaining({ id: 'ann' }), { current: 'the-old-one', code: '123456' }, device, '198.51.100.4');
+    expect(s.auth.passwordChangeProblem).toHaveBeenCalledWith(expect.objectContaining({ id: 'ann' }), { current: 'the-old-one', code: '123456' }, device, FROM);
     expect(await passwordMatches(NEW, (await s.db.accounts.getUserById('ann'))?.passwordHash)).toBe(true);
     expect(s.revoked).toEqual([{ personId: 'ann', because: 'password-or-2fa', at: NOW.toISOString(), kept: KEPT }]);
   });
@@ -248,6 +297,7 @@ describe('changing a password while signed in', () => {
     expect(await s.service.change(ann(), { password: NEW, current: '', code: 7 }, undefined, KEPT)).toEqual({ ok: false, status: 403, error: 'Enter your current password to change it' });
     expect(s.auth.passwordChangeProblem).toHaveBeenCalledWith(expect.anything(), {}, undefined, undefined);
     expect(s.revoked).toEqual([]);
+    expect(s.recorded).toEqual([]);
     expect((await s.db.accounts.getUserById('ann'))?.passwordHash).toBe('old');
   });
 

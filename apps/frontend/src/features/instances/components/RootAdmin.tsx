@@ -7,6 +7,7 @@ import { Notifications } from '../../accounts'
 import { DependenciesSection } from './DependenciesSection'
 import { MailSection } from './MailSection'
 import { RootMonitoring } from './RootMonitoring'
+import { UnsentSecurityMail } from './UnsentSecurityMail'
 
 export default function RootAdmin({ section, onLogout }: { section?: 'dependencies' | 'mail' | 'monitoring' | undefined; onLogout: () => void }) {
   useEffect(() => {
@@ -32,6 +33,7 @@ export default function RootAdmin({ section, onLogout }: { section?: 'dependenci
         <ProjectInvites />
         <DependenciesSection />
         <MailSection />
+        <UnsentSecurityMail />
         <Notifications reach="Root's own alerts (its processes, its services, its disk and memory, its backups) reach every operator." />
       </div>
     </div>

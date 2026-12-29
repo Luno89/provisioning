@@ -85,6 +85,12 @@ describe('the launcher at root', () => {
     expect(screen.queryByRole('button', { name: 'Leave Shop site' })).toBeNull()
   })
 
+  it('tells the person that whoever shares a Koala with them sees when and from where they sign in to it', async () => {
+    vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [shop, garden], apps: [] })
+    renderLauncher()
+    expect(await screen.findByText('The owner of each Koala sees when, and from which device and address, you sign in to it.')).toBeInTheDocument()
+  })
+
   it('shows nothing when nothing is shared with the person', async () => {
     vi.mocked(accountsApi.listProjectsOn).mockResolvedValue(nothing)
     const { container } = renderLauncher()
