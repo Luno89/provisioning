@@ -328,7 +328,7 @@ export function llmCredentialsBehaviour(make: () => Promise<Database>): void {
       openRouterListed();
       const back = await call(`/llm/openrouter/callback?code=the-code&state=${stateOf(location)}`, { cookie });
       expect(back.status).toBe(302);
-      expect(back.headers.location).toBe('https://app.example.com/?openrouterConnected=1#/studio/models');
+      expect(back.headers.location).toBe('https://app.example.com/?openrouterConnected=1#/settings/connections');
       expect(exchange).toMatchObject({ code: 'the-code', code_challenge_method: 'S256' });
       expect(challengeOf(exchange!.code_verifier)).toBe(location.searchParams.get('code_challenge'));
       const rows = await mine();

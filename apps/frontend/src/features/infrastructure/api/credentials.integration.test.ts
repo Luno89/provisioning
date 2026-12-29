@@ -70,7 +70,7 @@ describe('the cloud keys under Settings › Connections, as the page asks for th
   })
 })
 
-describe('model gateways, as Studio → Models asks for them', () => {
+describe('model gateways, as Settings → Connections asks for them', () => {
   it('lists each gateway with how many of the person\'s models it serves', async () => {
     const gateways = await listLlmProviders()
     expect(gateways).toEqual(arrayWith([objectWith({ provider: 'openrouter', label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', modelCount: 0, hasKey: false })]))

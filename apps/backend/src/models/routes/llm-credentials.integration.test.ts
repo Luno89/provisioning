@@ -70,7 +70,7 @@ describe('connecting OpenRouter with the person\'s own account', () => {
     const seen = openRouter({ status: 200, body: JSON.stringify({ key: 'sk-or-v1-from-oauth' }) });
     const back = await get(harness.url(`/api/credentials/llm/openrouter/callback?code=the-code&state=${location.searchParams.get('state')}`), cookie);
     expect(back.status).toBe(302);
-    expect(back.headers.location).toBe('https://app.example.com/?openrouterConnected=1#/studio/models');
+    expect(back.headers.location).toBe('https://app.example.com/?openrouterConnected=1#/settings/connections');
     const exchange = JSON.parse(seen.find((call) => call.url === OPENROUTER_KEYS_URL)!.body!) as { code: string; code_challenge_method: string; code_verifier: string };
     expect(exchange.code).toBe('the-code');
     expect(exchange.code_challenge_method).toBe('S256');
