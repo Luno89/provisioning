@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { ScopeError } from '@koala/engine-core';
 import { createNoneDriver, NoEnvironmentError } from '@koala/engine-core';
 import { createMachineDriver, type MachineBackend } from './machine.js';
+import { createMachineBackend } from './machine-backend.js';
 import { createSandboxDriver, type SandboxBackend } from './sandbox.js';
 import { allowAll, createApprovalGate, denyAll } from '@koala/agent-engine';
 import type { EnvironmentSpec } from '@koala/engine-core';
@@ -111,6 +112,18 @@ describe('machine driver', () => {
 
     expect(backend.exec).toHaveBeenCalledWith(expect.objectContaining({ cwd: '.worktrees/child-2' }));
     expect(backend.readFile).toHaveBeenCalledWith(expect.objectContaining({ path: '.worktrees/child-2/src/a.ts' }));
+  });
+
+  it('names the folder a command may reach, whichever folder in it the command starts in, and hands it to the device', async () => {
+    const { driver, backend } = machine();
+    await driver.exec({ command: 'npm test', cwd: 'src' });
+    expect(backend.exec).toHaveBeenCalledWith(expect.objectContaining({ cwd: 'projects/thing/src', workspace: 'projects/thing' }));
+
+    const exec = vi.fn(async () => ({ stdout: 'ok', stderr: '', exitCode: 0, timedOut: false }));
+    const unused = async (): Promise<never> => { throw new Error('not called'); };
+    await createMachineBackend({ exec, readFile: unused, writeFile: unused, listDir: unused, deleteFile: unused })
+      .exec({ deviceId: 'd', ownerId: 'o', sessionId: 'run', command: 'ls', cwd: 'a/b', workspace: 'a' });
+    expect(exec).toHaveBeenCalledWith('d', 'o', 'run', 'ls', undefined, 'a/b', 'a');
   });
 });
 

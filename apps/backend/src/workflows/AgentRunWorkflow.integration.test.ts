@@ -293,6 +293,12 @@ async function runWorkflow(
   return engineWorker.runUntil(async () => (await streamWorker()).runUntil(async () => (await deviceWorker()).runUntil(start)));
 }
 
+const SCRIPTED_AGENT = fileURLToPath(new URL('../../../local-agent/src/acp-script-agent.ts', import.meta.url));
+const signInFolderOf = (folder: string): string => resolve(folder, 'signed-in');
+const antigravityOf = (scriptPath: string) => ({
+  antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), SCRIPTED_AGENT, scriptPath], signInFolder: signInFolderOf(dirname(scriptPath)) },
+});
+
 const published = (acts: Activities) =>
   acts.stream.EnginePublishActivity.mock.calls.flatMap(([args]) => args.events);
 
@@ -772,7 +778,6 @@ describe('AgentRunWorkflow', () => {
   });
 
   describe('how far a chat\'s machine reaches', () => {
-    const AGENT_SCRIPT = fileURLToPath(new URL('../../../local-agent/src/acp-script-agent.ts', import.meta.url));
     const handsOffFromItsEnvironment = (agent: string): Procedure => ({
       schema: PROCEDURE_SCHEMA,
       id: 'hands-off-provisioned',
@@ -812,7 +817,7 @@ describe('AgentRunWorkflow', () => {
       const documents = resolve(here, 'pod', 'work');
       execFileSync('mkdir', ['-p', bare, documents]);
       git(bare, 'init', '-q', '--bare');
-      const told = resolve(here, 'told.json');
+      const told = resolve(signInFolderOf(here), 'told.json');
       const scriptPath = resolve(here, 'script.json');
       await writeFile(scriptPath, JSON.stringify({ name: 'antigravity-acp', version: '1.4.0', turns: [{ steps: [
         { record: told },
@@ -824,7 +829,7 @@ describe('AgentRunWorkflow', () => {
       const mcp = new LocalMcpServer();
       await mcp.start();
       const machineRoot = resolve(here, 'machine');
-      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT_SCRIPT, scriptPath] } }, segmentMs: 500, mcp });
+      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
       const registry = createAgentRegistry({ toolCatalogue: { list: async () => contractsFor([...BUILDER_TOOLS, ...extensionTools()]) } });
       const resolver = createEnvironmentResolver({
         registry,
@@ -939,7 +944,7 @@ describe('AgentRunWorkflow', () => {
       const mcp = new LocalMcpServer();
       await mcp.start();
       const machineRoot = resolve(here, 'machine');
-      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT_SCRIPT, scriptPath] } }, segmentMs: 500, mcp });
+      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
       const registry = createAgentRegistry({
         agentStore: { list: async () => seededAgents().map((agent) => (agent.slug === 'koala' ? { ...agent, tools: [], agents: ['research'] } : agent)) },
         toolCatalogue: { list: async () => contractsFor([...BUILDER_TOOLS, ...extensionTools()]) },
@@ -1412,14 +1417,13 @@ const EXTERNAL: Procedure = {
 };
 
 describe('an external agent working on someone\'s machine', () => {
-  const AGENT = fileURLToPath(new URL('../../../local-agent/src/acp-script-agent.ts', import.meta.url));
   let root: string;
 
   const machine = async (script: AgentScript) => {
     root = await mkdtemp(resolve(tmpdir(), 'external-run-'));
     const scriptPath = resolve(root, 'script.json');
     await writeFile(scriptPath, JSON.stringify(script));
-    return new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { scripted: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500 });
+    return new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { scripted: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), SCRIPTED_AGENT, scriptPath] } }, segmentMs: 500 });
   };
 
   afterAll(async () => { if (root) await rm(root, { recursive: true, force: true }); });
@@ -1493,11 +1497,11 @@ describe('an external agent working on someone\'s machine', () => {
   it('runs the shipped procedure as the Antigravity agent: the machine\'s antigravity is told its prompt and folder once, what memory holds for the task, then given the task, and looks memories up itself', async () => {
     root = await mkdtemp(resolve(tmpdir(), 'external-run-'));
     const scriptPath = resolve(root, 'script.json');
-    const recorded = resolve(root, 'told.json');
+    const recorded = resolve(signInFolderOf(root), 'told.json');
     await writeFile(scriptPath, JSON.stringify({ name: 'antigravity-acp', version: '1.4.0', turns: [{ steps: [{ record: recorded }, { echo: true }] }] } satisfies AgentScript));
     const mcp = new LocalMcpServer();
     await mcp.start();
-    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
     const registry = createAgentRegistry({ toolCatalogue: { list: async () => contractsFor([...BUILDER_TOOLS, ...extensionTools()]) } });
     const labels = {
       id: 'm-labels', ownerId: 'user-1', category: 'environment_facts', scope: 'global', recommendedScope: 'global', status: 'active',
@@ -1531,7 +1535,7 @@ describe('an external agent working on someone\'s machine', () => {
     await writeFile(scriptPath, JSON.stringify({ name: 'antigravity-acp', version: '1.4.0', turns: [{ steps: [{ echo: true }] }] } satisfies AgentScript));
     const mcp = new LocalMcpServer();
     await mcp.start();
-    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
     const registry = createAgentRegistry({ toolCatalogue: { list: async () => contractsFor([...BUILDER_TOOLS, ...extensionTools()]) } });
     const db = memoryDatabase();
     await db.accounts.saveUser({ id: 'user-1', email: 'owner@example.com', emailVerified: true, createdAt: new Date().toISOString(), defaultModelId: 'machine:desk:antigravity' } as UserMetadata);
@@ -1561,7 +1565,7 @@ describe('an external agent working on someone\'s machine', () => {
     root = await mkdtemp(resolve(tmpdir(), 'external-run-'));
     const scriptPath = resolve(root, 'script.json');
     await writeFile(scriptPath, JSON.stringify({ name: 'antigravity-acp', version: '1.4.0', turns: [{ steps: [{ echo: true }] }] } satisfies AgentScript));
-    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500 });
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500 });
     const conversations = inMemoryConversations();
     const acts = activities({ script: [{ content: 'unused' }], external: sessions, environment: MACHINE, conversations });
     const turn = (message: string): ProcedureRunInput => ({
@@ -1595,7 +1599,7 @@ describe('an external agent working on someone\'s machine', () => {
       { tool: { id: 'ls', title: 'ls addons', kind: 'read' }, output: 'delivery_labels' },
       { say: 'There is one module.' },
     ] }] } satisfies AgentScript));
-    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500 });
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500 });
     const conversations = inMemoryConversations();
     const acts = activities({ script: [{ content: 'unused' }], external: sessions, environment: MACHINE, conversations });
 
@@ -1640,7 +1644,7 @@ describe('an external agent working on someone\'s machine', () => {
     const mcp = new LocalMcpServer();
     await mcp.start();
     const machineRoot = resolve(root, 'machine');
-    const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+    const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
     const sandbox = {
       kind: 'sandbox',
       id: 'engine-tree-t1',
@@ -1764,7 +1768,7 @@ describe('an external agent working on someone\'s machine', () => {
       const machineRoot = resolve(root, 'machine');
       const mcp = new LocalMcpServer();
       await mcp.start();
-      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
       const sandbox = {
         kind: 'sandbox', id: 'engine-tree-t1', worktree: 'trees/l1',
         workspace: { runId: 'tree-t1', ownerId: 'user-1', agent: 'executor', image: 'koala/base', provides: ['git'], lifetimeMs: 60_000, cpu: '1', memory: '1Gi', egress: [], env: [], egressMode: 'declared', repository: 'the project\'s repository' },
@@ -1895,7 +1899,7 @@ describe('an external agent working on someone\'s machine', () => {
     it('gives an executor working a story everything a model would get, the setup it works in, and every tool it is served', async () => {
       root = await mkdtemp(resolve(tmpdir(), 'external-run-'));
       const { bare, machineWork } = await storyFolder(root);
-      const told = resolve(root, 'told.json');
+      const told = resolve(signInFolderOf(root), 'told.json');
       const scriptPath = resolve(root, 'script.json');
       await writeFile(scriptPath, JSON.stringify({ name: 'antigravity-acp', version: '1.4.0', turns: [
         { when: 'Question: Does this verdict', steps: [{ say: 'Yes.' }] },
@@ -1904,7 +1908,7 @@ describe('an external agent working on someone\'s machine', () => {
       const mcp = new LocalMcpServer();
       await mcp.start();
       const machineRoot = resolve(root, 'machine');
-      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
       const registry = createAgentRegistry({ toolCatalogue: { list: async () => contractsFor([...BUILDER_TOOLS, ...extensionTools()]) } });
       const acts = activities({
         registry, script: [{ content: 'The work meets what was asked.' }], external: sessions, environment: storySandbox, machineWork, memories: [remembered],
@@ -1973,7 +1977,7 @@ describe('an external agent working on someone\'s machine', () => {
         { steps: [{ tool: { id: 'ls', title: 'ls -la', kind: 'execute' }, ask: true, output: 'README.md' }, { say: 'Looked.' }] },
       ] } satisfies AgentScript));
       const machineRoot = resolve(root, 'machine');
-      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500 });
+      const sessions = new ExternalAgentSessions({ rootDir: machineRoot, launches: antigravityOf(scriptPath), segmentMs: 500 });
       const acts = activities({
         script: [{ content: 'unused' }], external: sessions, environment: storySandbox, machineWork,
         machineGit: createMachineGit({ rootDir: machineRoot, backendUrl: 'http://koala.test', token: 'device-token', remote: () => bare }),
@@ -1992,12 +1996,12 @@ describe('an external agent working on someone\'s machine', () => {
 
     it('tells an agent working a folder of its own that it is the project\'s own, and offers no run_in_workspace', async () => {
       root = await mkdtemp(resolve(tmpdir(), 'external-run-'));
-      const told = resolve(root, 'told.json');
+      const told = resolve(signInFolderOf(root), 'told.json');
       const scriptPath = resolve(root, 'script.json');
       await writeFile(scriptPath, JSON.stringify({ name: 'antigravity-acp', version: '1.4.0', turns: [{ steps: [{ record: told }, { say: 'Looked.' }] }] } satisfies AgentScript));
       const mcp = new LocalMcpServer();
       await mcp.start();
-      const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+      const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
       const registry = createAgentRegistry({ toolCatalogue: { list: async () => contractsFor([...BUILDER_TOOLS, ...WORKSPACE_TOOLS]) } });
       const acts = activities({ registry, script: [{ content: 'unused' }], external: sessions, environment: MACHINE });
 
@@ -2027,7 +2031,7 @@ describe('an external agent working on someone\'s machine', () => {
     ] }] } satisfies AgentScript));
     const mcp = new LocalMcpServer();
     await mcp.start();
-    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
     const conversations = inMemoryConversations();
     const registry = createAgentRegistry({
       agentStore: { list: async () => seededAgents().map((agent) => (agent.slug === 'koala' ? { ...agent, tools: ['list_references', 'save_procedure'] } : agent)) },
@@ -2075,7 +2079,7 @@ describe('an external agent working on someone\'s machine', () => {
     ] }] } satisfies AgentScript));
     const mcp = new LocalMcpServer();
     await mcp.start();
-    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
     const conversations = inMemoryConversations();
     const registry = createAgentRegistry({
       agentStore: { list: async () => seededAgents().map((agent) => (agent.slug === 'koala' ? { ...agent, tools: [], agents: ['research'] } : agent)) },
@@ -2113,7 +2117,7 @@ describe('an external agent working on someone\'s machine', () => {
     ] }] } satisfies AgentScript));
     const mcp = new LocalMcpServer();
     await mcp.start();
-    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500, mcp });
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500, mcp });
     const registry = createAgentRegistry({
       agentStore: { list: async () => seededAgents().map((agent) => (agent.slug === 'koala' ? { ...agent, tools: ['list_references'] } : agent)) },
       toolCatalogue: { list: async () => contractsFor(BUILDER_TOOLS) },
@@ -2151,7 +2155,7 @@ describe('an external agent working on someone\'s machine', () => {
     root = await mkdtemp(resolve(tmpdir(), 'external-run-'));
     const scriptPath = resolve(root, 'script.json');
     await writeFile(scriptPath, JSON.stringify({ name: 'antigravity-acp', version: '1.4.0', turns: [{ steps: [{ echo: true }] }] } satisfies AgentScript));
-    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500 });
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500 });
     const acts = activities({ script: [{ content: 'unused' }], external: sessions, environment: MACHINE, conversations: inMemoryConversations() });
     const ring = testKeys('machine-payloads-test').payload;
     const { blobs, stored } = testPayloadBlobs();
@@ -2205,7 +2209,7 @@ describe('an external agent working on someone\'s machine', () => {
     root = await mkdtemp(resolve(tmpdir(), 'external-run-'));
     const scriptPath = resolve(root, 'script.json');
     await writeFile(scriptPath, JSON.stringify({ name: 'antigravity-acp', version: '1.4.0', turns: [{ steps: [{ echo: true }] }] } satisfies AgentScript));
-    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: { antigravity: { command: process.execPath, args: ['--import', import.meta.resolve('tsx'), AGENT, scriptPath] } }, segmentMs: 500 });
+    const sessions = new ExternalAgentSessions({ rootDir: resolve(root, 'machine'), launches: antigravityOf(scriptPath), segmentMs: 500 });
     const registry = createAgentRegistry({
       agentStore: { list: async () => seededAgents().map((agent) => (agent.slug === 'research' ? { ...agent, model: { endpointId: 'machine:desk:antigravity' } } : agent)) },
     });

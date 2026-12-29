@@ -1,7 +1,7 @@
 {
   "name": "local-agent",
   "version": "1.0.0",
-  "description": "Runs on a user's own machine, dials out to the Koala backend, and executes leaf commands directly on this host.",
+  "description": "Runs on a user's own machine, dials out to the Koala backend, and runs coding agents and commands on it inside bubblewrap.",
   "main": "src/index.ts",
   "type": "module",
   "scripts": {

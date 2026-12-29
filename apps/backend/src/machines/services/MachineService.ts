@@ -70,6 +70,8 @@ export interface MachineView {
   agents: MachineAgent[];
   agentsAt?: string | undefined;
   agentsNotSetUp?: string | undefined;
+  agentsConfined?: boolean | undefined;
+  agentsRefused?: string | undefined;
   manualAgents: ManualMachineAgent[];
   agentSignIns: Record<string, string>;
   agentUpdate?: AgentUpdateView | undefined;
@@ -119,6 +121,8 @@ export class MachineService {
       agents: device.agents ?? [],
       ...(device.agentsAt ? { agentsAt: device.agentsAt } : {}),
       ...(device.agentsNotSetUp ? { agentsNotSetUp: device.agentsNotSetUp } : {}),
+      ...(device.agentsConfined ? { agentsConfined: true } : {}),
+      ...(device.agentsRefused ? { agentsRefused: device.agentsRefused } : {}),
       manualAgents: device.manualAgents ?? [],
       agentSignIns: device.agentSignIns ?? {},
       ...(agentUpdate ? { agentUpdate } : {}),
@@ -159,10 +163,12 @@ export class MachineService {
     const device = (await this.deps.store.getLocalAgentDevices()).find((candidate) => candidate.id === deviceId);
     if (!device) return;
     const report = machineAgentsReportFrom(raw);
-    if ('refused' in report) throw new Error(`${device.name}'s report of its agents was refused, so the agents recorded before are kept: ${report.refused}`);
+    if ('unreadable' in report) throw new Error(`${device.name}'s report of its agents was refused, so the agents recorded before are kept: ${report.unreadable}`);
+    const said = { agentsNotSetUp: report.notSetUp, agentsConfined: report.confined, agentsRefused: report.refused };
+    const unsaid = (Object.keys(said) as (keyof typeof said)[]).filter((field) => said[field] === undefined);
     await this.deps.store.updateLocalAgentDevice(device.id, {
-      set: { agents: report.agents, agentsAt: this.now().toISOString(), ...(report.notSetUp ? { agentsNotSetUp: report.notSetUp } : {}) },
-      ...(report.notSetUp ? {} : { unset: ['agentsNotSetUp'] }),
+      set: { agents: report.agents, agentsAt: this.now().toISOString(), ...Object.fromEntries(Object.entries(said).filter(([, value]) => value !== undefined)) },
+      unset: unsaid,
     });
   }
 

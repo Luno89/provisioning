@@ -127,6 +127,26 @@ export function machineServiceBehaviour(make: () => Promise<Database>): void {
       expect(after).not.toHaveProperty('agentsNotSetUp');
     });
 
+    it('shows whether a machine runs its agents inside bubblewrap, or why it runs none, as its last report says, and neither for a machine that says neither', async () => {
+      await db.machines.saveLocalAgentDevice(device({ id: 'mine' }));
+      const machines = service();
+      devices.status.mockReturnValue({ online: true });
+      const why = 'bubblewrap is not installed here, and coding agents run only inside it. Install it with: sudo dnf install -y bubblewrap';
+      await machines.recordAgents('mine', { refused: why, agents: [{ id: 'gemini', title: 'Gemini CLI', state: 'refused', source: 'found', reason: why }] });
+      const [refused] = await machines.list('bo');
+      expect(refused).toMatchObject({ agentsRefused: why, agents: [{ id: 'gemini', state: 'refused', reason: why }] });
+      expect(refused).not.toHaveProperty('agentsConfined');
+      expect(await machines.choiceProblem('bo', { deviceId: 'mine', agent: 'gemini' })).toBe(`Gemini CLI on Desk is not ready: ${why}`);
+      await machines.recordAgents('mine', { confined: true, agents: [] });
+      const [confined] = await machines.list('bo');
+      expect(confined).toMatchObject({ agentsConfined: true });
+      expect(confined).not.toHaveProperty('agentsRefused');
+      await machines.recordAgents('mine', { agents: [] });
+      const [older] = await machines.list('bo');
+      expect(older).not.toHaveProperty('agentsConfined');
+      expect(older).not.toHaveProperty('agentsRefused');
+    });
+
     it('notes when a machine was last connected here', async () => {
       await db.machines.saveLocalAgentDevice(device({ id: 'mine' }));
       await service().seen('mine');

@@ -13,7 +13,7 @@ setup() {
   printf 'ID=fedora\nVERSION_ID=44\n' > "$OS_RELEASE"
   echo 8192 > "$INOTIFY_LIVE"
   echo "someone wheel docker ${KVM_GROUP}" > "$GROUPS_OF_SOMEONE"
-  printf '%s\n' curl unzip lsof node docker systemctl firewall-cmd qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh > "$HERE_TOOLS"
+  printf '%s\n' curl unzip lsof bwrap node docker systemctl firewall-cmd qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh > "$HERE_TOOLS"
   found() { grep -qx "$1" "$HERE_TOOLS"; }
   id() {
     case "$1" in
@@ -156,6 +156,14 @@ ran() { sed -n 's/^-- //p' "$SUDO_CALLS" | sed 's/ *$//'; }
   run system_set_up
   assert_success
   [ "$(ran)" = 'dnf -y -q --setopt=install_weak_deps=False install lsof' ]
+}
+
+@test "a computer without bubblewrap, which coding agents run inside, gets its distribution's own package of it" {
+  without bwrap
+  run system_set_up
+  assert_success
+  assert_output --partial 'bubblewrap, which coding agents run inside'
+  [ "$(ran)" = 'dnf -y -q --setopt=install_weak_deps=False install bubblewrap' ]
 }
 
 @test "a computer of another family without unzip is refused, naming it, before anything runs as root" {

@@ -61,6 +61,8 @@ export interface LocalAgentDevice {
   agents: MachineAgent[]
   agentsAt?: string
   agentsNotSetUp?: string
+  agentsConfined?: boolean
+  agentsRefused?: string
   manualAgents: ManualMachineAgent[]
   agentSignIns: Record<string, string>
   agentUpdate?: AgentUpdateView

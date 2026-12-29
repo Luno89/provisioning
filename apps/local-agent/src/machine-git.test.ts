@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { afterAll, describe, expect, it } from 'vitest';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import type { ProcessRun } from '@koala/engine-core/processes';
+import type { Reach } from './confinement.js';
 import { createMachineGit } from './machine-git.js';
+
+const rootDir = realpathSync(mkdtempSync(path.join(tmpdir(), 'machine-git-unit-')));
+afterAll(() => { rmSync(rootDir, { recursive: true, force: true }); });
 
 type Answer = { code: number; stdout?: string; stderr?: string };
 
@@ -16,9 +23,10 @@ const pushing = (failing: (line: string) => Answer | undefined) => {
     if (line.startsWith('diff --cached --quiet')) return { code: 1, stdout: '' };
     return { code: 0, stdout: '' };
   });
-  const git = createMachineGit({ rootDir: '/home/bo/koala', backendUrl: 'http://koala.test', token: 'device-token', processes });
+  const reaches: Reach[] = [];
+  const git = createMachineGit({ rootDir,backendUrl: 'http://koala.test', token: 'device-token', confined: (reach) => { reaches.push(reach); return processes; } });
   const pushed = () => processes.ran.some((run) => run.args?.includes('push'));
-  return { push: () => git({ kind: 'push', repo: 'tree-t1', branch: 'main', folder: 'tree-t1', message: 'Work' }), pushed };
+  return { push: () => git({ kind: 'push', repo: 'tree-t1', branch: 'main', folder: 'tree-t1', message: 'Work' }), pushed, reaches, processes };
 };
 
 const BROKEN: Answer = { code: 128, stderr: 'fatal: index file corrupt' };
@@ -64,5 +72,19 @@ describe('sending a machine\'s work back when git itself fails', () => {
     const world = pushing(() => undefined);
     expect(await world.push()).toMatchObject({ ok: true });
     expect(world.pushed()).toBe(true);
+  });
+});
+
+describe('git run in a folder an agent wrote', () => {
+  it('reaches only that folder, reads settings of Koala\'s own over the ones the agent could write, and runs no hook', async () => {
+    const world = pushing(() => undefined);
+    await world.push();
+    const folder = `${rootDir}/koala-trees/tree-t1`;
+    expect(world.reaches.length).toBeGreaterThan(0);
+    for (const reach of world.reaches) expect(reach).toMatchObject({ workspace: folder, within: rootDir, keeps: [], over: [{ at: `${folder}/.git/config` }] });
+    for (const { env, args } of world.processes.ran) {
+      expect(env, args.join(' ')).toMatchObject({ GIT_DIR: `${folder}/.git`, GIT_COMMON_DIR: `${folder}/.git`, GIT_WORK_TREE: folder });
+      expect(Object.entries(env ?? {}).find(([, value]) => value === 'core.hooksPath')).toBeDefined();
+    }
   });
 });

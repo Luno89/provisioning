@@ -4,8 +4,7 @@ import path from 'path';
 import { clampDualBoundary, DEFAULT_COMPACTION_CONFIG } from '@koala/context-engine';
 import { passedOn, PERSON_SESSION } from '@koala/engine-core/child-env';
 import { execForModel } from '@koala/engine-core/model-exec';
-import { nodeStreams } from '@koala/engine-core/node-processes';
-import type { Streams } from '@koala/engine-core/processes';
+import { confined, type Confined } from './confinement.js';
 import { containedPath, readContained, removablePath, writeContained } from './workspace-path.js';
 
 const NO_EXIT = -1;
@@ -24,7 +23,8 @@ export interface RunCommandOptions {
   subPath?: string | undefined;
   maxOutputChars?: number | undefined;
   headRatio?: number | undefined;
-  streams?: Streams | undefined;
+  workspace?: string | undefined;
+  confined?: Confined | undefined;
 }
 
 export function resolveInRoot(rootDir: string, relativePath: string): string {
@@ -55,13 +55,15 @@ export async function runCommand(
   const clamped = (text: string): string => clampDualBoundary(text, { maxChars: maxOutputChars, headRatio });
 
   let cwd: string;
+  let workspace: string;
   try {
     cwd = targetSubPath ? resolveInRoot(rootDir, targetSubPath) : rootDir;
+    workspace = options.workspace ? resolveInRoot(rootDir, options.workspace) : cwd;
   } catch (err) {
     return { stdout: '', stderr: clamped((err as Error).message), exitCode: NO_EXIT, timedOut: false };
   }
   const ran = await execForModel(
-    { streams: options.streams ?? nodeStreams, shell: ['/bin/sh', '-c'], cwd, env: passedOn(PERSON_SESSION) },
+    { streams: (options.confined ?? confined)({ workspace, within: rootDir }), shell: ['/bin/sh', '-c'], cwd, env: passedOn(PERSON_SESSION) },
     { command, ...(timeoutMs > 0 ? { timeoutMs } : {}) },
   );
   return {

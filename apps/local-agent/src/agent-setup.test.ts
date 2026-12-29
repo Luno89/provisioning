@@ -4,11 +4,12 @@ import type { AcpLaunch } from './acp-session.js';
 import { setUpAgents, type AdapterChoice, type SetupIo } from './agent-setup.js';
 import { yesAnswer } from './terminal-ask.js';
 
-const machine = (onPath: string[]) => {
+const machine = (onPath: string[], refused?: string) => {
   const present = new Set(onPath);
   const discovery: DiscoveryDeps = {
     which: async (command) => (present.has(command) ? `/bin/${command}` : undefined),
     exists: async () => false,
+    refused: async () => refused,
     probe: async (launch: AcpLaunch) => ({ identity: { name: launch.command.replace('/bin/', ''), version: '1.0.0' }, signIn: [] }),
   };
   const installs: AgentInstall[] = [];
@@ -83,6 +84,16 @@ describe('setting up the agents on a machine as it joins', () => {
     expect(installs).toEqual([{ pin: 'goose', into: '~/.local/share/koala/agents/goose' }]);
     expect(agents.map((agent) => [agent.id, agent.state])).toEqual([['goose', 'needs-adapter']]);
     expect(lines[0]).toBe('- Goose is not installed here, and Koala can install it');
+  });
+
+  it('says once why Koala runs no agent here when it cannot confine them, and asks to install none', async () => {
+    const { deps, installs } = machine(['gemini', 'claude'], 'bubblewrap is not installed here');
+    const { io, lines, asked } = recorder([true, true, true]);
+    const agents = await setUpAgents('ask', deps, io);
+    expect(lines).toEqual(['x Koala runs no coding agent here: bubblewrap is not installed here']);
+    expect(asked).toEqual([]);
+    expect(installs).toEqual([]);
+    expect(agents.find((agent) => agent.id === 'gemini')).toMatchObject({ state: 'refused', reason: 'bubblewrap is not installed here' });
   });
 
   it('takes Enter or yes as yes, anything else as no', () => {
