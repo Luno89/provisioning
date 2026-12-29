@@ -1711,4 +1711,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'The fixed hang limits go. Koala keeps a record of how long each test and layer takes and judges a run against its own record, giving it more room in doubling steps, as the shared backoff does, before calling it stuck.',
   },
+  {
+    id: 'koala-earns-from-what-root-does',
+    subject: 'How Koala earns money',
+    terms: ['monetize', 'pricing', 'paid plan', 'billing'],
+    words: [
+      { at: '2026-12-29T06:42', text: 'how should we go about monitizing this?' },
+      { at: '2026-12-29T06:44', answering: 'Charge for what root does, not for the software on people\'s own machines: free for one person on their own machines; a paid monthly plan when other people are involved (inviting collaborators, sharing apps outside, your own domain, more than a couple of machines); reselling servers later; no reselling of model usage, no charge per app or deploy, no marketplace cut yet.', text: 'Yeah thats pretty much exactly what I was thinking' },
+    ],
+    reading: 'Koala charges for what root does. One person on their own machines is free. A paid plan turns on what involves other people or more reach: collaborators, sharing apps outside, an own domain, more machines. Reselling servers comes later. Not decided: the prices, who the buyer is, the licence of the code, and when billing is built.',
+  },
 ];
