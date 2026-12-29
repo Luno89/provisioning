@@ -1,0 +1,135 @@
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { ProjectTalk } from './index'
+import { useShellStore } from '../../../platform'
+import * as groveApi from '../../api/grove'
+import * as projectsApi from '../../api/projects'
+import * as roomsApi from '../../api/project-channel'
+import * as chatPackApi from '../../../engine/api/chat-pack'
+import { saysItCouldNotRead } from '../../../../test/read-failed'
+
+vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn() }))
+vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
+vi.mock('../../api/project-channel', async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn() }))
+vi.mock('../../../engine/api/chat-pack', async (orig) => ({ ...(await orig<typeof chatPackApi>()), createChatConversation: vi.fn(), listChatConversations: vi.fn(async () => []) }))
+vi.mock('../Workspace/ProjectChannel', () => ({ ProjectChannel: ({ projectId }: { projectId: string }) => <div data-testid="channel">{projectId}</div> }))
+vi.mock('../People/ProjectMembers', () => ({ ProjectMembers: ({ projectId }: { projectId: string }) => <div data-testid="members">{projectId}</div> }))
+vi.mock('../Board/ItemChat', () => ({ ItemChat: ({ kind, id }: { kind: string; id: string }) => <div data-testid="item-chat">{`${kind} ${id}`}</div> }))
+vi.mock('../../../engine/components/ChatSurface', () => ({ default: ({ conversationId, binding }: { conversationId: string; binding?: { treeId?: string; projectId?: string } }) => <div data-testid="chat">{`${conversationId} tree=${binding?.treeId} project=${binding?.projectId}`}</div> }))
+
+const shop = { id: 'p1', name: 'Shop', can: ['see', 'message', 'ask'] }
+const onRoom = vi.fn()
+const onBoard = vi.fn()
+
+const renderTalk = (props: Partial<Parameters<typeof ProjectTalk>[0]> = {}) => render(
+  <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <ProjectTalk treeId="t1" onRoom={onRoom} onBoard={onBoard} {...props} />
+  </QueryClientProvider>,
+)
+
+const rooms = () => within(screen.getByRole('navigation', { name: 'Rooms' }))
+
+beforeEach(() => {
+  onRoom.mockClear()
+  onBoard.mockClear()
+  useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
+  vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'Shop', projectIds: ['p1'] }, { id: 't2', name: 'Paper' }] as never)
+  vi.mocked(groveApi.listBranches).mockResolvedValue([
+    { id: 'b2', title: 'Checkout', treeId: 't1', priority: 2 },
+    { id: 'b1', title: 'Invoices', treeId: 't1', priority: 1 },
+    { id: 'b9', title: 'Method', treeId: 't2' },
+  ] as never)
+  vi.mocked(groveApi.listLeaves).mockResolvedValue([
+    { id: 'l1', branchId: 'b1', title: 'Footer on invoices', status: 'running', updatedAt: 't' },
+    { id: 'l2', branchId: 'b2', title: 'Pay by card', status: 'succeeded', verified: true, updatedAt: 't' },
+    { id: 'l9', branchId: 'b9', title: 'Sampling', status: 'pending', updatedAt: 't' },
+  ] as never)
+  vi.mocked(projectsApi.listProjects).mockResolvedValue([shop] as never)
+  vi.mocked(roomsApi.getProjectRooms).mockResolvedValue({ general: { id: 'channel-p1', title: 'Shop' }, chats: [{ id: 'c1', title: 'Pricing ideas', messageCount: 2 }] })
+})
+
+describe('a project\'s talk', () => {
+  it('lists the room for everyone, a room for each story under its epic in the order the work is taken, and the other chats, and opens the room for everyone first', async () => {
+    renderTalk()
+    expect(await screen.findByTestId('channel')).toHaveTextContent('p1')
+    await rooms().findByRole('button', { name: 'Pricing ideas' })
+    expect(rooms().getAllByRole('button').map((button) => button.textContent)).toEqual(['# general', 'Invoices', 'Footer on invoices', 'Checkout', 'Pay by card', 'Pricing ideas', '+ New chat'])
+    expect(rooms().getByRole('button', { name: '# general' })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByTestId('members')).toHaveTextContent('p1')
+    expect(screen.getByTestId('talk-work')).toHaveTextContent('2 stories · 1 verified · 1 running')
+  })
+
+  it('goes to the room the person picks, and to the board from the work summary', async () => {
+    renderTalk()
+    await screen.findByTestId('channel')
+    fireEvent.click(await rooms().findByRole('button', { name: 'Footer on invoices' }))
+    expect(onRoom).toHaveBeenLastCalledWith('story-l1')
+    fireEvent.click(rooms().getByRole('button', { name: 'Invoices' }))
+    expect(onRoom).toHaveBeenLastCalledWith('feature-b1')
+    fireEvent.click(rooms().getByRole('button', { name: 'Pricing ideas' }))
+    expect(onRoom).toHaveBeenLastCalledWith('c1')
+    fireEvent.click(screen.getByRole('button', { name: 'Open the board' }))
+    expect(onBoard).toHaveBeenLastCalledWith()
+  })
+
+  it('opens a story\'s room with its epic and state above its chat, and leads to the story on the board', async () => {
+    renderTalk({ room: 'story-l1' })
+    expect(await screen.findByTestId('item-chat')).toHaveTextContent('story l1')
+    const head = within(screen.getByTestId('room-head'))
+    expect(head.getByRole('heading', { name: 'Footer on invoices' })).toBeInTheDocument()
+    expect(head.getByText('Invoices')).toBeInTheDocument()
+    expect(head.getByTestId('room-state')).toHaveTextContent('Running')
+    fireEvent.click(head.getByRole('button', { name: 'Open on the board' }))
+    expect(onBoard).toHaveBeenLastCalledWith({ branchId: 'b1', leafId: 'l1' })
+    expect(screen.queryByTestId('channel')).toBeNull()
+  })
+
+  it('opens an epic\'s room and another chat, and says so when the room in the address is not there', async () => {
+    const epic = renderTalk({ room: 'feature-b2' })
+    expect(await screen.findByTestId('item-chat')).toHaveTextContent('feature b2')
+    epic.unmount()
+    const chat = renderTalk({ room: 'c1' })
+    expect(await screen.findByTestId('chat')).toHaveTextContent('c1 tree=t1 project=undefined')
+    chat.unmount()
+    const gone = renderTalk({ room: 'story-l9' })
+    expect(await screen.findByText('This story is no longer on the board.')).toBeInTheDocument()
+    gone.unmount()
+    renderTalk({ room: 'nope' })
+    expect(await screen.findByText(/This chat is not one of the rooms here/)).toBeInTheDocument()
+  })
+
+  it('starts another chat about the project\'s plan for its owner and opens it', async () => {
+    vi.mocked(chatPackApi.createChatConversation).mockResolvedValue({ id: 'c2', title: 'New chat' } as never)
+    renderTalk()
+    await screen.findByTestId('channel')
+    fireEvent.click(await rooms().findByRole('button', { name: '+ New chat' }))
+    await waitFor(() => expect(onRoom).toHaveBeenLastCalledWith('c2'))
+    expect(chatPackApi.createChatConversation).toHaveBeenCalledWith('New chat', { treeId: 't1' })
+  })
+
+  it('gives someone the owner invited the same rooms, with no way to start a chat, and their chats bound to the project', async () => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: {} })
+    renderTalk({ room: 'c1' })
+    expect(await screen.findByTestId('chat')).toHaveTextContent('c1 tree=undefined project=p1')
+    expect(rooms().getByRole('button', { name: '# general' })).toBeInTheDocument()
+    expect(rooms().getByRole('button', { name: 'Footer on invoices' })).toBeInTheDocument()
+    expect(rooms().queryByRole('button', { name: '+ New chat' })).toBeNull()
+  })
+
+  it('says a plan that makes no app has no room for everyone, and still lists its stories and the owner\'s chats about it', async () => {
+    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([{ id: 'c7', title: 'On the method', treeId: 't2', messages: [] }, { id: 'c8', title: 'Elsewhere', treeId: 't1', messages: [] }] as never)
+    renderTalk({ treeId: 't2' })
+    expect(await screen.findByTestId('no-general')).toHaveTextContent('it has no project and no room for everyone')
+    await rooms().findByRole('button', { name: 'On the method' })
+    expect(rooms().getAllByRole('button').map((button) => button.textContent)).toEqual(['Method', 'Sampling', 'On the method', '+ New chat'])
+    expect(roomsApi.getProjectRooms).not.toHaveBeenCalledWith('t2')
+    expect(screen.queryByTestId('members')).toBeNull()
+  })
+
+  it('says it could not read the rooms, with Try again, and lists the other chats once Koala answers', async () => {
+    vi.mocked(roomsApi.getProjectRooms).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    renderTalk()
+    await saysItCouldNotRead('rooms', 'Request failed with status code 502', () => rooms().findByRole('button', { name: 'Pricing ideas' }))
+  })
+})

@@ -403,7 +403,7 @@
       {
         "title": "The channel tells what happened",
         "entries": [
-          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectChannel"
+          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectRooms"
         ]
       }
     ]
@@ -780,6 +780,12 @@
         "entries": [
           "apps/frontend/src/features/projects/api/people.ts#listProjectPeople"
         ]
+      },
+      {
+        "title": "Everyone on the project reads who is on it and each one's role",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listProjectMembers"
+        ]
       }
     ]
   },
@@ -933,7 +939,7 @@
       {
         "title": "Everyone on the project sees the message, its files and who wrote it",
         "entries": [
-          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectChannel"
+          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectRooms"
         ]
       },
       {

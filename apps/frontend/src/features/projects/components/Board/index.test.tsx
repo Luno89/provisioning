@@ -1,4 +1,5 @@
 import { render, screen, fireEvent, within, waitFor } from '@testing-library/react'
+import { useState } from 'react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ProjectBoard } from './index'
@@ -7,31 +8,38 @@ import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as engineApi from '../../../engine/api/engine'
 import * as releasesApi from '../../../releases/api/releases'
-import * as chatPackApi from '../../../engine/api/chat-pack'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), orderFeatures: vi.fn(async () => undefined), orderStories: vi.fn(async () => undefined), getTreeRun: vi.fn(async () => ({ state: 'none' })), listTreeTypes: vi.fn(async () => []) }))
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn(), listProjectRuns: vi.fn(async () => []) }))
 vi.mock('../../../engine/api/engine', async (orig) => ({ ...(await orig<typeof engineApi>()), listTasks: vi.fn(async () => []) }))
 vi.mock('../../../releases/api/releases', async (orig) => ({ ...(await orig<typeof releasesApi>()), listReleases: vi.fn(async () => ({ releases: [], addresses: {} })) }))
-vi.mock('../../../engine/api/chat-pack', async (orig) => ({ ...(await orig<typeof chatPackApi>()), createChatConversation: vi.fn() }))
 vi.mock('../Workspace/ProjectChannel', () => ({ ProjectChannel: ({ projectId }: { projectId: string }) => <div data-testid="channel">{projectId}</div> }))
 vi.mock('../Workspace/TreeProposalsPanel', () => ({ TreeProposalsPanel: () => null }))
-vi.mock('../Workspace/TreeConversationsPanel', () => ({ TreeConversationsPanel: ({ onSelect }: { onSelect: (id: string) => void }) => <button type="button" onClick={() => onSelect('conv-1')}>a thread</button> }))
 vi.mock('../LeafDetail', () => ({ default: ({ leaf }: { leaf: { title: string } }) => <div data-testid="leaf-detail">{leaf.title}</div> }))
 vi.mock('./ItemChat', () => ({ ItemChat: ({ kind, id }: { kind: string; id: string }) => <div data-testid="item-chat">{`${kind} ${id}`}</div> }))
-vi.mock('../../../engine/components/ChatSurface', () => ({ default: ({ conversationId }: { conversationId: string }) => <div data-testid="chat">{conversationId}</div> }))
 
 const shop = { id: 'p1', name: 'Shop', giteaOwner: 'o', giteaRepo: 'r', can: ['see-builds', 'build'] }
 const tree = { id: 't1', name: 'Delivery instructions', projectIds: ['p1'] }
 
-const renderBoard = (props: Parameters<typeof ProjectBoard>[0]) => render(
+type Place = { branchId?: string | undefined; leafId?: string | undefined }
+const onOpen = vi.fn<(place: Place) => void>()
+const onRoom = vi.fn<(room: string) => void>()
+
+function Addressed({ treeId, projectId, ...first }: { treeId?: string; projectId?: string } & Place) {
+  const [at, setAt] = useState<Place>(first)
+  return <ProjectBoard treeId={treeId} projectId={projectId} branchId={at.branchId} leafId={at.leafId} onOpen={(place) => { onOpen(place); setAt(place) }} onRoom={onRoom} />
+}
+
+const renderBoard = (props: Parameters<typeof Addressed>[0]) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <ProjectBoard {...props} />
+    <Addressed {...props} />
   </QueryClientProvider>,
 )
 
 beforeEach(() => {
+  onOpen.mockClear()
+  onRoom.mockClear()
   localStorage.clear()
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
   vi.mocked(groveApi.listTrees).mockResolvedValue([tree] as never)
@@ -44,19 +52,16 @@ beforeEach(() => {
 })
 
 describe('a project\'s board', () => {
-  it('shows its epic with each feature\'s stories in their columns, the channel beside it, and no channel once the person closes it', async () => {
-    const { unmount } = renderBoard({ treeId: 't1' })
+  it('shows its epic with each feature\'s stories in their columns, and no chat beside it: the talk is its own tab', async () => {
+    renderBoard({ treeId: 't1' })
     const epic = await screen.findByRole('region', { name: 'Delivery instructions' })
     const lane = await within(epic).findByRole('row', { name: /The field/ })
     expect(within(lane).getAllByTestId('story-card').map((card) => card.textContent)).toEqual([
       expect.stringContaining('Browser spec'),
       expect.stringContaining('Module installs'),
     ])
-    expect(screen.getByTestId('channel')).toHaveTextContent('p1')
-    unmount()
-    renderBoard({ treeId: 't1', chatOpen: false })
-    expect(await screen.findByRole('region', { name: 'Delivery instructions' })).toBeInTheDocument()
     expect(screen.queryByTestId('channel')).toBeNull()
+    expect(screen.queryByRole('tablist', { name: 'Chat' })).toBeNull()
   })
 
   it('shows a story that went live as live to whoever\'s role sees the project\'s builds', async () => {
@@ -79,7 +84,7 @@ describe('a project\'s board', () => {
     expect(screen.queryByTestId('story-run-tree')).not.toBeInTheDocument()
   })
 
-  it('opens a story as its own page with breadcrumbs, its chat beside it, and goes back to the board from them', async () => {
+  it('opens a story as its own page at its own address with breadcrumbs, leads to its room, and goes back to the board from them', async () => {
     renderBoard({ treeId: 't1' })
     fireEvent.click(await screen.findByRole('button', { name: /Module installs/ }))
     expect(screen.getByTestId('story-page')).toHaveTextContent('Module installs')
@@ -87,63 +92,40 @@ describe('a project\'s board', () => {
     const crumbs = screen.getByRole('navigation', { name: 'Breadcrumb' })
     expect(within(crumbs).getAllByRole('listitem').map((item) => item.textContent)).toEqual(['Shop', 'Delivery instructions', 'The field', 'Module installs'])
     expect(within(crumbs).getByText('Module installs')).toHaveAttribute('aria-current', 'page')
-    expect(screen.getByTestId('item-chat')).toHaveTextContent('story l1')
-    fireEvent.click(screen.getByRole('tab', { name: 'Channel' }))
-    expect(screen.getByTestId('channel')).toHaveTextContent('p1')
-    fireEvent.click(screen.getByRole('tab', { name: 'Story chat' }))
-    expect(screen.getByTestId('item-chat')).toHaveTextContent('story l1')
+    expect(onOpen).toHaveBeenLastCalledWith({ branchId: 'b1', leafId: 'l1' })
+    expect(screen.queryByTestId('item-chat')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Open its room' }))
+    expect(onRoom).toHaveBeenLastCalledWith('story-l1')
     fireEvent.click(within(crumbs).getByRole('button', { name: 'Shop' }))
     expect(await screen.findByRole('region', { name: 'Delivery instructions' })).toBeInTheDocument()
-    expect(screen.getByTestId('channel')).toBeInTheDocument()
-    expect(screen.queryByRole('tab', { name: 'Story chat' })).not.toBeInTheDocument()
+    expect(onOpen).toHaveBeenLastCalledWith({})
   })
 
-  it('opens on a story a link pointed at, and lists the threads that open beside it', async () => {
-    renderBoard({ treeId: 't1', initialBranchId: 'b1', initialLeafId: 'l2' })
+  it('opens on a story a link pointed at', async () => {
+    renderBoard({ treeId: 't1', branchId: 'b1', leafId: 'l2' })
     expect(await screen.findByTestId('leaf-detail')).toHaveTextContent('Browser spec')
-    fireEvent.click(screen.getByRole('tab', { name: 'Threads' }))
-    fireEvent.click(screen.getByRole('button', { name: 'a thread' }))
-    expect(screen.getByTestId('chat')).toHaveTextContent('conv-1')
-    fireEvent.click(screen.getByRole('button', { name: '← Threads' }))
-    expect(screen.getByRole('button', { name: 'a thread' })).toBeInTheDocument()
+    expect(onOpen).not.toHaveBeenCalled()
   })
 
-  it('keeps a link to a story in the address while the board is still loading it', async () => {
-    window.history.replaceState(null, '', '#/projects/tree/t1/b1/l2')
-    const replaced = vi.spyOn(window.history, 'replaceState')
-    const pushed = vi.spyOn(window.history, 'pushState')
+  it('keeps a link to a story where it is while the board is still loading it', async () => {
     const leaves = await groveApi.listLeaves()
     let release = () => {}
     vi.mocked(groveApi.listLeaves).mockImplementation(() => new Promise((resolve) => { release = () => resolve(leaves) }))
-    renderBoard({ treeId: 't1', initialBranchId: 'b1', initialLeafId: 'l2' })
+    renderBoard({ treeId: 't1', branchId: 'b1', leafId: 'l2' })
     await waitFor(() => expect(groveApi.listTrees).toHaveBeenCalled())
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(screen.getByRole('status')).toHaveTextContent('Opening the story…')
     expect(screen.queryByText('This story is no longer on the board.')).not.toBeInTheDocument()
     release()
     expect(await screen.findByTestId('story-page')).toHaveTextContent('Browser spec')
-    expect([...replaced.mock.calls, ...pushed.mock.calls].map((call) => call[2])).toEqual([])
-    expect(window.location.hash).toBe('#/projects/tree/t1/b1/l2')
-    replaced.mockRestore()
-    pushed.mockRestore()
+    expect(onOpen).not.toHaveBeenCalled()
   })
 
-  it('collapses the chat beside the board from its handle and brings it back', async () => {
-    renderBoard({ treeId: 't1' })
-    await screen.findByTestId('channel')
-    fireEvent.doubleClick(screen.getByRole('separator', { name: 'Resize the chat panel' }))
-    expect(screen.queryByRole('separator', { name: 'Resize the chat panel' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Expand right panel' }))
-    expect(screen.getByRole('separator', { name: 'Resize the chat panel' })).toBeInTheDocument()
-  })
-
-  it('offers to plan the work of a project that has none yet', async () => {
+  it('offers to plan the work of a project that has none yet, in the project\'s talk', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([] as never)
-    vi.mocked(chatPackApi.createChatConversation).mockResolvedValue({ id: 'conv-new', title: 'New conversation', projectId: 'p1' })
     renderBoard({ projectId: 'p1' })
-    fireEvent.click(await screen.findByRole('button', { name: 'Start a conversation' }))
-    await waitFor(() => expect(chatPackApi.createChatConversation).toHaveBeenCalledWith('New conversation', { projectId: 'p1' }))
-    expect(await screen.findByTestId('chat')).toHaveTextContent('conv-new')
+    fireEvent.click(await screen.findByRole('button', { name: 'Plan it in the talk' }))
+    expect(onRoom).toHaveBeenLastCalledWith('general')
   })
 
   it('opens a feature as its own page with only its stories, and a story from there', async () => {
@@ -153,7 +135,9 @@ describe('a project\'s board', () => {
     expect(within(page).getByRole('heading', { name: 'The field' })).toBeInTheDocument()
     expect(within(page).getByText('2 stories · 1 verified · 0 failed')).toBeInTheDocument()
     expect(within(page).getAllByTestId('story-card')).toHaveLength(2)
-    expect(screen.getByTestId('item-chat')).toHaveTextContent('feature b1')
+    expect(onOpen).toHaveBeenLastCalledWith({ branchId: 'b1' })
+    fireEvent.click(within(page).getByRole('button', { name: 'Open its room' }))
+    expect(onRoom).toHaveBeenLastCalledWith('feature-b1')
     fireEvent.click(within(page).getByRole('button', { name: /Browser spec/ }))
     expect(screen.getByTestId('story-page')).toHaveTextContent('Browser spec')
     fireEvent.click(within(screen.getByRole('navigation', { name: 'Breadcrumb' })).getByRole('button', { name: 'The field' }))
@@ -198,7 +182,7 @@ describe('a project\'s board', () => {
 
   it('says the Koala could not read the stories rather than calling an open story gone', async () => {
     vi.mocked(groveApi.listLeaves).mockRejectedValueOnce(new Error('Request failed with status code 502'))
-    renderBoard({ treeId: 't1', initialBranchId: 'b1', initialLeafId: 'l1' })
+    renderBoard({ treeId: 't1', branchId: 'b1', leafId: 'l1' })
     expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its stories: Request failed with status code 502')
     expect(screen.queryByText('This story is no longer on the board.')).toBeNull()
   })

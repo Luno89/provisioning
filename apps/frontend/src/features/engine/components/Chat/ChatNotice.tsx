@@ -57,12 +57,12 @@ export function ChatNotice({ notice, at, onOpenTree, onOpenStory, times = 1, onI
           </button>
         )}
         {treeId && goes('open-workspace') && (
-          <button type="button" onClick={() => { window.location.hash = formatHash('projects', ['tree', treeId, 'files']) }} className="rounded border border-[var(--bark-600)] px-2 py-0.5 text-[11px] text-slate-200 hover:bg-[var(--bark-700)] cursor-pointer">
+          <button type="button" onClick={() => { window.location.hash = formatHash('projects', [treeId, 'files']) }} className="rounded border border-[var(--bark-600)] px-2 py-0.5 text-[11px] text-slate-200 hover:bg-[var(--bark-700)] cursor-pointer">
             Open the workspace
           </button>
         )}
         {(treeId || projectId) && goes('open-settings') && (
-          <button type="button" onClick={() => { window.location.hash = formatHash('projects', treeId ? ['tree', treeId, 'settings'] : ['project', projectId!, 'settings']) }} className="rounded border border-[var(--bark-600)] px-2 py-0.5 text-[11px] text-slate-200 hover:bg-[var(--bark-700)] cursor-pointer">
+          <button type="button" onClick={() => { window.location.hash = formatHash('projects', [treeId ?? projectId!, 'settings']) }} className="rounded border border-[var(--bark-600)] px-2 py-0.5 text-[11px] text-slate-200 hover:bg-[var(--bark-700)] cursor-pointer">
             Open settings
           </button>
         )}

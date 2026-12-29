@@ -9,7 +9,7 @@ type Store = Pick<Database, 'instances' | 'accounts'>;
 
 export type GoTo = { url: string } | { waiting: string };
 
-export const projectPath = (projectId: string): string => apiPath`/projects/project/${projectId}`;
+export const projectPath = (projectId: string): string => apiPath`/projects/${projectId}`;
 
 export type RootPage = 'remove-account' | 'projects-on';
 

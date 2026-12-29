@@ -103,6 +103,13 @@ describe('a conversation bound to something', () => {
     expect((await app.post('/api/conversations', { treeId: 'nowhere' })).status).toBe(404);
   });
 
+  it('carries the project of the tree it is bound to, so the people on that project reach it as one of its rooms', async () => {
+    await app.db.projects.saveTree({ id: 'homed', ownerId: TEST_USER.id, name: 'Homed', type: 'software', projectIds: ['p-homed'], createdAt: 'a', updatedAt: 'a' });
+    const made = await app.post('/api/conversations', { title: 'Pricing ideas', treeId: 'homed' });
+    expect(made).toMatchObject({ status: 200, data: { treeId: 'homed', projectId: 'p-homed' } });
+    expect((await app.db.engine.getConversation(TEST_USER.id, (made.data as { id: string }).id))?.projectId).toBe('p-homed');
+  });
+
   it('binds to a project the person owns, never to one they do not, and never to a tree and a project at once', async () => {
     await app.db.projects.saveProjectInfo({ id: 'p-mine', name: 'mine', ownerId: TEST_USER.id, appType: 'local', createdAt: 'now' } as never);
     await app.db.projects.saveProjectInfo({ id: 'p-theirs', name: 'theirs', ownerId: 'someone-else', appType: 'local', createdAt: 'now' } as never);

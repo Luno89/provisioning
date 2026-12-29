@@ -14,11 +14,9 @@ import { StoredFilePreview } from '../../../files'
 import { panel, resizeHandle } from '../Workspace/shared.js'
 import { useResizableWidth } from '../Workspace/useResizableWidth.js'
 import { useProjectWork } from '../../hooks/useProjectWork'
-import { useRouteSync } from '../../hooks/useRouteSync'
 
 export default function ProjectFiles({ treeId, projectId }: { treeId?: string | undefined; projectId?: string | undefined }) {
   const { project, reading, unread } = useProjectWork({ treeId, projectId })
-  useRouteSync(treeId ? { kind: 'tree', treeId, page: 'files' } : projectId ? { kind: 'project', projectId, page: 'files' } : undefined)
   const {
     openFiles, activePath, setActivePath, active,
     loadingPath, savingPath, conflictPath,

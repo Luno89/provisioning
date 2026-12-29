@@ -13,11 +13,13 @@ type Member = { personId: string; email: string; joinedAt: string } & ProjectSha
 type ShareSet = { projectId: string; personId: string; change: ProjectShare & { narrowed: boolean } };
 type Heard = HeardOnProject & { shares: ShareSet[] };
 
-function rootWith(members: Member[] | 'down', heard: Heard): Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> {
+type Waiting = { email: string; as?: string };
+
+function rootWith(members: Member[] | 'down', heard: Heard, invites: Waiting[] = []): Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> {
   const refused = <T>(): Promise<AtRoot<T>> => Promise.resolve({ ok: false, status: 500, error: 'not asked here' });
   const down = { ok: false as const, status: 503, error: 'root cannot be reached: ECONNREFUSED' };
   return {
-    list: <T>() => Promise.resolve<AtRoot<T>>(members === 'down' ? down : { ok: true, value: { members, invites: [] } as T }),
+    list: <T>() => Promise.resolve<AtRoot<T>>(members === 'down' ? down : { ok: true, value: { members, invites } as T }),
     setShare: <T>(projectId: string, personId: string, change: ShareSet['change']) => {
       if (members === 'down') return Promise.resolve<AtRoot<T>>(down);
       heard.shares.push({ projectId, personId, change });
@@ -28,9 +30,9 @@ function rootWith(members: Member[] | 'down', heard: Heard): Pick<ProjectPeopleA
   };
 }
 
-async function koala(user: HarnessUser, members: Member[] | 'down' = [], roles: ProjectRole[] = [COLLABORATOR_ROLE]) {
+async function koala(user: HarnessUser, members: Member[] | 'down' = [], roles: ProjectRole[] = [COLLABORATOR_ROLE], invites: Waiting[] = []) {
   const heard: Heard = { ...heldOnProject(), shares: [] };
-  const routes = await routesInProcess({ prefix: '/api/projects', user, claims: { role: 'instance', instanceOwnerId: 'ann' }, router: (db) => projectPeopleRouter({ db, people: rootWith(members, heard), held: heard.held }) });
+  const routes = await routesInProcess({ prefix: '/api/projects', user, claims: { role: 'instance', instanceOwnerId: 'ann' }, router: (db) => projectPeopleRouter({ db, people: rootWith(members, heard, invites), held: heard.held }) });
   await routes.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'gitapp', roles, createdAt: 't' });
   return { ...routes, heard };
 }
@@ -59,6 +61,13 @@ describe('a project\'s roles, as its owner keeps them', () => {
     await refused([COLLABORATOR_ROLE, { ...BUILDER, actions: ['build', 'change'] }], 'Builder may not hold change: a role holds only message, ask, propose, work, see-builds, build, promote, see-secrets and see-env; seeing the project comes with every role, and only its owner changes it or invites people.');
     await refused('everyone', 'Send the project\'s roles as a list.');
     expect((await routes.db.projects.getProjects()).find((project) => project.id === 'p1')).toMatchObject({ roles: [COLLABORATOR_ROLE] });
+  });
+
+  it('keeps a role someone was invited with until the invite is withdrawn or taken up, and lets the standard role change under an invite that named none', async () => {
+    const waiting = await koala(OWNER, [], [COLLABORATOR_ROLE, BUILDER], [{ email: 'dee@example.com', as: 'builder' }, { email: 'eve@example.com' }]);
+    expect(plain(await waiting.put('/api/projects/p1/roles', { roles: [COLLABORATOR_ROLE] }))).toEqual({ status: 409, body: { error: 'dee@example.com is invited as Builder; withdraw the invite before removing it.' } });
+    const { default: _standard, ...plainCollaborator } = COLLABORATOR_ROLE;
+    expect(plain(await waiting.put('/api/projects/p1/roles', { roles: [plainCollaborator, { ...BUILDER, default: true }] }))).toMatchObject({ status: 200 });
   });
 
   it('keeps a role someone holds until they hold another, naming them, and needs root to know who holds it', async () => {

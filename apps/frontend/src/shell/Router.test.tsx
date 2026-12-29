@@ -184,11 +184,17 @@ describe('TanStack Router configuration and route matching', () => {
       </QueryClientProvider>
     );
 
-    await router.navigate({ to: '/projects/tree/$treeId', params: { treeId: 't-test-123' } });
+    await router.navigate({ to: '/projects/$projectId/board/$branchId/$leafId', params: { projectId: 'p-test-123', branchId: 'b1', leafId: 'l1' } });
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/projects/tree/t-test-123');
-      expect(screen.getByText(/back to projects/i)).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/projects/p-test-123/board/b1/l1');
+      expect(screen.getByRole('button', { name: 'Back to Projects' })).toBeInTheDocument();
     });
+
+    await router.navigate({ to: '/projects/$projectId/talk/$room', params: { projectId: 'p-test-123', room: 'story-l1' } });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/p-test-123/talk/story-l1'));
+
+    await router.navigate({ to: '/projects/$projectId/$tab', params: { projectId: 'p-test-123', tab: 'designs' } });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/p-test-123'));
   });
 });

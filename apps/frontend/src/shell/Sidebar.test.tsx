@@ -357,7 +357,8 @@ describe('deleting a conversation', () => {
 describe('the tree list under Projects', () => {
   it('renders trees and navigates to one by hash on click', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([
-      { id: 't-1', name: 'Odoo Rollout', type: 'default', branchCount: 3, updatedAt: '2026-08-26T00:00:00Z' },
+      { id: 't-1', name: 'Odoo Rollout', type: 'default', branchCount: 3, updatedAt: '2026-08-26T00:00:00Z', projectIds: ['p-1'] } as never,
+      { id: 't-3', name: 'Paper', type: 'research', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z' },
     ]);
 
     setup({ view: 'projects' });
@@ -365,38 +366,33 @@ describe('the tree list under Projects', () => {
     await screen.findByText('Odoo Rollout');
     fireEvent.click(screen.getByText('Odoo Rollout'));
 
-    expect(window.location.hash).toBe('#/projects/tree/t-1');
+    expect(window.location.hash).toBe('#/projects/p-1');
+    fireEvent.click(screen.getByText('Paper'));
+    expect(window.location.hash).toBe('#/projects/t-3');
   });
 
-  it('marks the tree matching the URL hash as active', async () => {
+  const onTreeTwosBoard = async (): Promise<void> => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([
       { id: 't-1', name: 'Tree One', type: 'default', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z' },
       { id: 't-2', name: 'Tree Two', type: 'default', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z' },
     ]);
-    window.location.hash = '#/projects/tree/t-2';
-
+    window.location.hash = '#/projects/t-2/board';
     setup({ view: 'projects' });
-
     await screen.findByText('Tree Two');
     expect(screen.getByText('Tree Two').closest('button')!.className).toMatch(/bg-\[var\(--bark-600\)\]/);
+  };
+
+  it('marks the tree matching the URL hash as active', async () => {
+    await onTreeTwosBoard();
     expect(screen.getByText('Tree One').closest('button')!.className).not.toMatch(/bg-\[var\(--bark-600\)\]/);
   });
 
   it('updates the active tree when another tree is clicked while already on projects', async () => {
-    vi.mocked(groveApi.listTrees).mockResolvedValue([
-      { id: 't-1', name: 'Tree One', type: 'default', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z' },
-      { id: 't-2', name: 'Tree Two', type: 'default', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z' },
-    ]);
-    window.location.hash = '#/projects/tree/t-2';
-
-    setup({ view: 'projects' });
-
-    await screen.findByText('Tree Two');
-    expect(screen.getByText('Tree Two').closest('button')!.className).toMatch(/bg-\[var\(--bark-600\)\]/);
+    await onTreeTwosBoard();
 
     fireEvent.click(screen.getByText('Tree One'));
 
-    expect(window.location.hash).toBe('#/projects/tree/t-1');
+    expect(window.location.hash).toBe('#/projects/t-1');
     expect(screen.getByText('Tree One').closest('button')!.className).toMatch(/bg-\[var\(--bark-600\)\]/);
     expect(screen.getByText('Tree Two').closest('button')!.className).not.toMatch(/bg-\[var\(--bark-600\)\]/);
   });

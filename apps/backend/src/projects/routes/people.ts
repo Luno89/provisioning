@@ -1,6 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, authorize, fieldsOf, narrows, principalFrom, projectResource, rolesOn, shareFrom, sharedActions, type Database, type ProjectMetadata, type ProjectResource } from '../../platform/index.js';
-import { heldRoleProblem, movedBy, rolesFrom, rolesMoveAnyone, SHARE_SAID, type Holder } from '../lib/project-roles.js';
+import { heldRoleProblem, invitedRoleProblem, membersView, movedBy, rolesFrom, rolesMoveAnyone, SHARE_SAID, type Holder, type RoleHolder } from '../lib/project-roles.js';
+import { projectReachIn } from '../lib/project-reach.js';
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 
 export interface HeldOnProject {
@@ -9,12 +10,14 @@ export interface HeldOnProject {
 }
 
 export interface ProjectPeopleRouterDeps {
-  db: Pick<Database, 'projects'>;
+  db: Pick<Database, 'projects' | 'accounts'>;
   people: Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> | undefined;
   held: HeldOnProject | undefined;
 }
 
-const NO_ROOT = 'Only a Koala signed in through root has people on its projects';
+const ROLE_BY_ID = 'Send the role by its id.';
+
+const NO_ROOT ='Only a Koala signed in through root has people on its projects';
 
 const answered = <T,>(res: Response, outcome: AtRoot<T>, status = 200) =>
   (outcome.ok ? res.status(status).json(outcome.value) : res.status(outcome.status).json({ error: outcome.error }));
@@ -69,10 +72,10 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
     if ('problem' in asked) return res.status(400).json({ error: asked.problem });
     const before = rolesOn(project);
     const reach = deps.people && deps.held && rolesMoveAnyone(before, asked.value) ? { people: deps.people, held: deps.held } : undefined;
-    const listed = reach ? await reach.people.list<{ members: Holder[] }>(project.id) : undefined;
+    const listed = reach ? await reach.people.list<{ members: Holder[]; invites: RoleHolder[] }>(project.id) : undefined;
     if (listed && !listed.ok) return res.status(listed.status).json({ error: listed.error });
     const members = listed?.value.members ?? [];
-    const held = heldRoleProblem(before, asked.value, members);
+    const held = heldRoleProblem(before, asked.value, members) ?? invitedRoleProblem(before, asked.value, listed?.value.invites ?? []);
     if (held) return res.status(409).json({ error: held });
     await deps.db.projects.saveProjectInfo({ id: project.id, roles: asked.value });
     if (reach) {
@@ -87,7 +90,7 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
     const project = await ownersProject(req, res);
     if (!project) return undefined;
     const body = fieldsOf(req.body);
-    if (body.as !== undefined && typeof body.as !== 'string') return res.status(400).json({ error: 'Send the role by its id.' });
+    if (body.as !== undefined && typeof body.as !== 'string') return res.status(400).json({ error: ROLE_BY_ID });
     const share = shareFrom(body);
     if (!share) return res.status(400).json({ error: SHARE_SAID });
     if (share.as && !rolesOn(project.resource).some((role) => role.id === share.as)) return res.status(400).json({ error: `${project.name} has no role called ${share.as}.` });
@@ -100,6 +103,18 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
     return answered(res, await project.people.setShare(project.id, personId, { ...share, narrowed }));
   }));
 
+  router.get('/:id/members', asyncRoute(async (req, res) => {
+    const reached = await projectReachIn(deps.db.projects)(String(req.params.id ?? ''), principalFrom(req), 'see');
+    if (!reached.ok || reached.project.removal) return res.status(reached.ok ? 404 : reached.status).json({ error: reached.ok ? 'Project not found' : reached.error });
+    const { project } = reached;
+    const account = await deps.db.accounts.getUserById(project.ownerId);
+    if (!account) return res.status(409).json({ error: `The owner of ${project.name} has no account on this Koala, so who is on it cannot be told.` });
+    const owner = { personId: project.ownerId, email: account.email };
+    const listed = deps.people ? await deps.people.list<{ members: (Holder & { joinedAt: string })[] }>(project.id) : undefined;
+    if (listed && !listed.ok) return answered(res, listed);
+    return res.json(membersView(owner, rolesOn(project), listed?.value.members ?? []));
+  }));
+
   router.get('/:id/people', asyncRoute(async (req, res) => {
     const project = await ownersProject(req, res);
     if (!project) return undefined;
@@ -109,7 +124,10 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
   router.post('/:id/people', asyncRoute(async (req, res) => {
     const project = await ownersProject(req, res);
     if (!project) return undefined;
-    return answered(res, await project.people.invite(project.id, project.name, ((req.body ?? {}) as { email?: unknown }).email), 201);
+    const { email, as } = fieldsOf(req.body);
+    if (as !== undefined && typeof as !== 'string') return res.status(400).json({ error: ROLE_BY_ID });
+    if (as !== undefined && !rolesOn(project.resource).some((role) => role.id === as)) return res.status(400).json({ error: `${project.name} has no role called ${as}.` });
+    return answered(res, await project.people.invite(project.id, project.name, email, as), 201);
   }));
 
   router.delete('/:id/invites/:inviteId', asyncRoute(async (req, res) => {

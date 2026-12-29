@@ -5,7 +5,6 @@ import { nothingRead } from '../../../../shared/lib/unread'
 import { AutoModeSwitch, ProjectMcpServers } from '../../../engine'
 import { useTreeAutoMode } from '../../../engine'
 import { useProjectWork } from '../../hooks/useProjectWork'
-import { useRouteSync } from '../../hooks/useRouteSync'
 import { TreeModels } from '../Workspace/TreeModels'
 import { ProjectRelease } from '../../../releases'
 import { LiveCustomizations } from '../../../releases'
@@ -15,9 +14,6 @@ import { TreeDeletePanel } from '../Workspace/TreeDeletePanel'
 import { ProjectDeletePanel } from '../Workspace/ProjectDeletePanel'
 import { TreeWorkspaceFilePanel } from '../Workspace/TreeWorkspaceFilePanel'
 import { TreeSandboxPanel } from '../Workspace/TreeSandboxPanel'
-import { canOn } from '../../../platform'
-import { ProjectPeople } from './ProjectPeople'
-import { ProjectRoles } from './ProjectRoles'
 
 function Section({ title, children, danger = false }: { title: string; children: ReactNode; danger?: boolean }) {
   return (
@@ -45,7 +41,6 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
 }) {
   const { tree, project, reading, unread } = useProjectWork({ treeId, projectId })
   const imported = useClientImport(project?.id)
-  useRouteSync(treeId ? { kind: 'tree', treeId, page: 'settings' } : projectId ? { kind: 'project', projectId, page: 'settings' } : undefined)
 
   if (nothingRead(unread)) return <ReadFailed unread={unread} className="px-3 py-6" />
   if (reading) return <Reading label="Reading its settings…" className="px-3 py-6" />
@@ -74,16 +69,6 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
         {tree && (
           <Section title="Sandbox">
             <TreeSandboxPanel treeId={tree.id} />
-          </Section>
-        )}
-        {project && canOn(project, 'invite') && (
-          <Section title="People">
-            <ProjectPeople projectId={project.id} />
-          </Section>
-        )}
-        {project && canOn(project, 'change') && (
-          <Section title="Roles">
-            <ProjectRoles projectId={project.id} />
           </Section>
         )}
         {project && (

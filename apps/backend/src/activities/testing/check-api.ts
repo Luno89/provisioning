@@ -52,7 +52,7 @@ import { branchesRouter } from '../../projects/routes/branches.js';
 import { itemChatsRouter } from '../../projects/routes/item-chats.js';
 import { leavesRouter } from '../../projects/routes/leaves.js';
 import { plansRouter } from '../../projects/routes/plans.js';
-import { projectChannelRouter } from '../../projects/routes/project-channel.js';
+import { projectRoomsRouter } from '../../projects/routes/project-rooms.js';
 import { projectsRouter } from '../../projects/routes/projects.js';
 import { treeTypesRouter } from '../../projects/routes/tree-types.js';
 import { treesRouter } from '../../projects/routes/trees.js';
@@ -242,7 +242,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
   app.use('/api/plans', plansRouter({ plans, grove: db.projects }));
   app.use('/api/leaves', leavesRouter({ db: db.projects, runs: ports.groveRuns, deletion: ports.groveDeletion }));
   app.use('/api/branches', branchesRouter({ db: db.projects, deletion: ports.groveDeletion, order: ports.groveOrder }));
-  app.use('/api/items', itemChatsRouter({ items: itemChats }));
+  app.use('/api/items', itemChatsRouter({ items: itemChats, db: db.projects }));
   app.use('/api/trees', treesRouter({
     db,
     workspaces: ports.treeWorkspaces,
@@ -256,7 +256,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
   }));
   app.use('/api/tree-types', treeTypesRouter({ db, agents: async () => [], ownNamespaces: async () => new Set<string>() }));
   const projects = Router();
-  projects.use(projectChannelRouter({ channels, conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId), projectReach }));
+  projects.use(projectRoomsRouter({ channels, db, projectReach }));
   projects.use(releasesRouter({ releases: ports.releases, projectReach, signIns: async () => [] }));
   projects.use(projectFilesRouter({ projectRepoService: ports.repos, giteaService: ports.gitea, projectReach, drops: ports.repositoryDrops, storyDrops: ports.storyDrops }));
   projects.use(clientImportRouter({ imports: ports.imports, projectReach }));

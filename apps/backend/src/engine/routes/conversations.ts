@@ -9,7 +9,7 @@ import { v4 as uuidv4 } from 'uuid';
 export interface ConversationsRouterDeps {
   db: Database;
   ownedConversations: (userId: string) => Promise<Conversation[]>;
-  ownedTrees?: (userId: string) => Promise<{ id: string }[]>;
+  ownedTrees?: (userId: string) => Promise<{ id: string; projectIds?: string[] | undefined }[]>;
   ownedProjects?: (userId: string) => Promise<{ id: string }[]>;
   workspaces?: {
     conclude(ownerId: string, conversationId: string): Promise<unknown>;
@@ -68,21 +68,20 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     const treeId = trimmedText(body.treeId);
     const projectId = trimmedText(body.projectId);
     if (treeId && projectId) return res.status(400).json({ error: 'A conversation is about a tree or a project, not both' });
-    if (treeId) {
-      const trees = deps.ownedTrees ? await deps.ownedTrees(userId) : [];
-      if (!trees.some((tree) => tree.id === treeId)) return res.status(404).json({ error: 'No such tree' });
-    }
+    const tree = treeId && deps.ownedTrees ? (await deps.ownedTrees(userId)).find((held) => held.id === treeId) : undefined;
+    if (treeId && !tree) return res.status(404).json({ error: 'No such tree' });
     if (projectId) {
       const projects = deps.ownedProjects ? await deps.ownedProjects(userId) : [];
       if (!projects.some((project) => project.id === projectId)) return res.status(404).json({ error: 'No such project' });
     }
+    const roomOf = projectId ?? tree?.projectIds?.[0];
     const now = new Date().toISOString();
     const conversation: Conversation = {
       id: uuidv4(),
       ownerId: userId,
       title: titleFrom(String(body.title ?? '')),
       ...(treeId ? { treeId } : {}),
-      ...(projectId ? { projectId } : {}),
+      ...(roomOf ? { projectId: roomOf } : {}),
       messages: [],
       createdAt: now,
       updatedAt: now,

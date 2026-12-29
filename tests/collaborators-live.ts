@@ -121,7 +121,7 @@ async function main(): Promise<void> {
       assert.ok(madeProject.status < 300, `the project was not made: ${madeProject.status} ${madeProject.body}`);
       projectId = json<{ id: string }>(madeProject).id;
       projects.made(projectId);
-      const channel = json<{ channel: { id: string } }>(await asOwner(`/api/projects/${projectId}/channel`)).channel;
+      const channel = json<{ general: { id: string } }>(await asOwner(`/api/projects/${projectId}/rooms`)).general;
       const posted = await asOwner(`/api/conversations/${channel.id}/messages`, { method: 'POST', body: { content: MESSAGE } });
       assert.ok(posted.status < 300, `the owner's message did not reach the channel: ${posted.status} ${posted.body}`);
       console.log(`  project ${projectId}, its channel ${channel.id} holding the owner's message`);
@@ -130,7 +130,7 @@ async function main(): Promise<void> {
     steps.dependent('invited', 'the owner invites an address from the project\'s People, which list it waiting, and root emails it the link', async () => {
       const { page } = pages().owners;
       const id = got(projectId, 'the project');
-      await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
+      await page.goto(`${devKoalaPage}/#/projects/${id}/people`);
       await (await seen(pages().owners, 'People\'s address box', page.getByLabel('Email address to invite'), settled(pages().owners))).fill(EMAIL);
       const asked = Date.now();
       await pressed(pages().owners, 'People\'s Invite', page.getByRole('button', { name: 'Invite' }), settled(pages().owners));
@@ -202,7 +202,7 @@ async function main(): Promise<void> {
       await pressed(mine, 'Send message', theirChannel.getByRole('button', { name: 'Send message' }), settled(mine));
       await seen(mine, 'their message in the channel', theirChannel.getByText(POSTED), settled(mine));
       const owners = pages().owners;
-      await owners.page.goto(`${devKoalaPage}/#/projects/project/${id}`);
+      await owners.page.goto(`${devKoalaPage}/#/projects/${id}`);
       const ownersChannel = owners.page.getByTestId('project-channel');
       await seen(owners, 'their message on the owner\'s page', ownersChannel.getByText(POSTED), settled(owners));
       await seen(owners, `their address, ${EMAIL}, on their message`, ownersChannel.getByText(EMAIL).first(), settled(owners));
@@ -277,7 +277,7 @@ async function main(): Promise<void> {
       const id = got(projectId, 'the project');
       const owners = pages().owners;
       const { page } = owners;
-      await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
+      await page.goto(`${devKoalaPage}/#/projects/${id}/people`);
       await (await seen(owners, 'Roles\' way to add a role', page.getByRole('button', { name: 'Add a role' }), settled(owners))).click();
       await page.getByLabel('Name of the new role').fill('Builder');
       const builder = page.getByRole('group', { name: 'Builder' });
@@ -305,7 +305,7 @@ async function main(): Promise<void> {
         await db.projects.saveTree({ id: board.tree, ownerId: owner.id, name: 'Board', type: 'api-service', projectIds: [id], createdAt: at, updatedAt: at });
         await db.projects.saveBranch({ id: board.branch, ownerId: owner.id, treeId: board.tree, title: 'A feature', createdAt: at, updatedAt: at });
         await db.projects.saveLeaf({ id: board.leaf, ownerId: owner.id, branchId: board.branch, title: 'A ready story', status: 'pending', createdAt: at, updatedAt: at });
-        await watching.page.goto(`${devKoalaPage}/#/projects/project/${id}`);
+        await watching.page.goto(`${devKoalaPage}/#/projects/${id}/board`);
         await seen(watching, 'the board offering a Builder to work the ready story', watching.page.getByTestId('project-strip').getByRole('button', { name: /Work them/ }), settled(watching));
       } finally {
         await db.projects.deleteLeaf(board.leaf);
@@ -324,7 +324,7 @@ async function main(): Promise<void> {
       secondId = json<{ id: string }>(made).id;
       projects.made(secondId);
       const { page } = pages().owners;
-      await page.goto(`${devKoalaPage}/#/projects/project/${secondId}/settings`);
+      await page.goto(`${devKoalaPage}/#/projects/${secondId}/people`);
       await (await seen(pages().owners, 'People\'s address box on the second project', page.getByLabel('Email address to invite'), settled(pages().owners))).fill(EMAIL);
       const asked = Date.now();
       await pressed(pages().owners, 'People\'s Invite on the second project', page.getByRole('button', { name: 'Invite' }), settled(pages().owners));
@@ -383,7 +383,7 @@ async function main(): Promise<void> {
         return live && app?.status === 'running' ? true : waiting(`live: ${live}, the app: ${JSON.stringify(app)}`);
       }, either(releaseFailed, settled(owners)));
 
-      await owners.page.goto(`${devKoalaPage}/#/projects/project/${id}`);
+      await owners.page.goto(`${devKoalaPage}/#/projects/${id}/board`);
       await pressed(owners, 'the project\'s Open app', owners.page.getByRole('button', { name: 'Open app' }), either(releaseFailed, settled(owners)));
       const answered = owners.page.waitForResponse((response) => new URL(response.url()).pathname === `/api/projects/${id}/app/open` && response.request().method() === 'POST', { timeout: 0 });
       await pressed(owners, 'Open app\'s expose on this machine', owners.page.getByRole('menuitem', { name: /Expose on this machine and open/ }), either(releaseFailed, settled(owners)));
@@ -450,10 +450,10 @@ async function main(): Promise<void> {
 
     steps.dependent('removed', 'the owner removes them in People from both projects; the page they have open on the Koala loses its session, and root lists nothing for them', async () => {
       const { page } = pages().owners;
-      await pages().theirs.page.goto(`${devKoalaPage}/#/projects/project/${got(projectId, 'the project')}`);
+      await pages().theirs.page.goto(`${devKoalaPage}/#/projects/${got(projectId, 'the project')}`);
       await seen(pages().theirs, 'the project open on their page', pages().theirs.page.getByPlaceholder(CHANNEL_BOX), settled(pages().theirs));
       for (const id of [got(secondId, 'the second project'), got(projectId, 'the project')]) {
-        await page.goto(`${devKoalaPage}/#/projects/project/${id}/settings`);
+        await page.goto(`${devKoalaPage}/#/projects/${id}/people`);
         await pressed(pages().owners, `${EMAIL} among the project's people`, page.getByRole('button', { name: `Remove ${EMAIL}` }), settled(pages().owners));
         await until(`${EMAIL} gone from People`, async () => ((await page.getByRole('button', { name: `Remove ${EMAIL}` }).count()) === 0 ? true : waiting('People still list them')), settled(pages().owners));
       }

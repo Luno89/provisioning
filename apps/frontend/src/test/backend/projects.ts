@@ -14,7 +14,7 @@ import { DATA_KEY, machinesOf, type Machines } from './machines'
 import { outsideThisTier } from './outside'
 import { projectsRouter } from '../../../../backend/src/projects/routes/projects'
 import { notifyConversationMessage, notifyGroveChanged } from '../../../../backend/src/engine-host/temporal/stream-worker'
-import { projectChannelRouter } from '../../../../backend/src/projects/routes/project-channel'
+import { projectRoomsRouter } from '../../../../backend/src/projects/routes/project-rooms'
 import { itemChatsRouter } from '../../../../backend/src/projects/routes/item-chats'
 import { treesRouter } from '../../../../backend/src/projects/routes/trees'
 import { plansRouter } from '../../../../backend/src/projects/routes/plans'
@@ -263,16 +263,12 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   })
   const projectRepos = outsideThisTier<ProjectRepoService>('Gitea')
   api.use('/projects', projectsRouter({ db, projectRepoService: projectRepos, temporalBridge: bridge, projectReach, giteaService: gitea, clusterService: clusters, removal, channels, changed: notifyGroveChanged(site.io) }))
-  api.use('/items', itemChatsRouter({ items: itemChats }))
+  api.use('/items', itemChatsRouter({ items: itemChats, db: db.projects }))
   const root = await rootServingPeople(undefined, [BOOKS])
   afterAll(() => root.close())
   api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held }))
   api.use('/koala-people', koalaPeopleRouter({ db, people: root.koala() }))
-  api.use('/projects', projectChannelRouter({
-    channels,
-    conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),
-    projectReach,
-  }))
+  api.use('/projects', projectRoomsRouter({ channels, db, projectReach }))
   api.use('/conversations', conversationsRouter({
     db,
     ownedConversations: async (userId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === userId),

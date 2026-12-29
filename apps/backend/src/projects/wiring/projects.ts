@@ -35,7 +35,7 @@ import { treeWorkspaceRunId, type createWorkspaceRepoResolver } from '../../engi
 import { BUILD_WORKSPACE } from '../../extensions/workspace/procedures.js';
 import { platformGroups } from '../../extensions/installed.js';
 import { projectsRouter } from '../routes/projects.js';
-import { projectChannelRouter } from '../routes/project-channel.js';
+import { projectRoomsRouter } from '../routes/project-rooms.js';
 import { itemChatsRouter } from '../routes/item-chats.js';
 import { treesRouter } from '../routes/trees.js';
 import { plansRouter } from '../routes/plans.js';
@@ -191,12 +191,8 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   const peopleAtRoot = instance && deps.rootToken ? new ProjectPeopleAtRoot({ rootUrl: instance.rootUrl, instanceId: instance.id, token: deps.rootToken }) : undefined;
   tenant.use('/api/projects', projectPeopleRouter({ db, people: peopleAtRoot, held: deps.held }));
   tenant.use('/api/koala-people', koalaPeopleRouter({ db, people: peopleAtRoot }));
-  tenant.use('/api/items', itemChatsRouter({ items: itemChats }));
-  tenant.use('/api/projects', projectChannelRouter({
-    channels,
-    conversations: async (ownerId) => (await db.engine.getConversations()).filter((conversation) => conversation.ownerId === ownerId),
-    projectReach: deps.projectReach,
-  }));
+  tenant.use('/api/items', itemChatsRouter({ items: itemChats, db: db.projects }));
+  tenant.use('/api/projects', projectRoomsRouter({ channels, db, projectReach: deps.projectReach }));
 
   const treeModels = new TreeModelsService({ store: db.projects, models: deps.models, agentOf: treeAgentsFrom(deps.registry), machineProblems: new OwnersMachines(db.machines).problems, groups: platformGroups });
   const groveRuns = new GroveRunService({

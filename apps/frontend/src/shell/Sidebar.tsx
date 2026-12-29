@@ -6,7 +6,7 @@ import { unreadOf } from '../shared/lib/unread';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { listChatConversations, deleteChatConversation, createChatConversation, chatPackKeys, type ChatConversation } from '../features/engine';
 import { listLeaves, listTrees, groveKeys } from '../features/projects';
-import { itemChatAddress } from '../features/projects';
+import { itemChatAddress, placeIdOfTree } from '../features/projects';
 import { useRunning } from '../features/infrastructure';
 import { isAt, menuFor, type MenuEntry } from './menu';
 import { useMenu } from './useMenu';
@@ -25,7 +25,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const entries = menuFor(uses);
 
   const activeConvId = pathname.startsWith('/chat/') ? pathname.split('/')[2] : undefined;
-  const activeTreeId = pathname.startsWith('/projects/tree/') ? pathname.split('/')[3] : undefined;
+  const activePlaceId = pathname.startsWith('/projects/') ? decodeURIComponent(pathname.split('/')[2] ?? '') : undefined;
   const onChat = pathname === '/chat' || pathname.startsWith('/chat/');
   const onProjects = pathname === '/projects' || pathname.startsWith('/projects/');
 
@@ -178,8 +178,8 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
             <button
               key={t.id}
               type="button"
-              onClick={() => go('projects', `/projects/tree/${t.id}`)}
-              className={`${listed} ${listedLook(onProjects && activeTreeId === t.id)}`}
+              onClick={() => go('projects', `/projects/${placeIdOfTree(t)}`)}
+              className={`${listed} ${listedLook(onProjects && (activePlaceId === t.id || activePlaceId === placeIdOfTree(t)))}`}
               title={t.name}
             >
               <span className="truncate flex-1">{t.name || 'Untitled'}</span>

@@ -4,20 +4,20 @@ import type { SentAttachment } from '../../files'
 
 /**
  * ── DUPLICATED, KNOWINGLY ──
- * Authority: the `channel` and `threads` that GET /api/projects/:id/channel answers in
- * apps/backend/src/projects/routes/project-channel.ts.
+ * Authority: `ProjectRooms`, which GET /api/projects/:id/rooms answers, in
+ * apps/backend/src/projects/lib/project-rooms.ts.
  */
-export interface ProjectChannel {
-  channel: { id: string; title: string }
-  threads: { id: string; title: string; updatedAt?: string; messageCount: number }[]
+export interface ProjectRooms {
+  general: { id: string; title: string }
+  chats: { id: string; title: string; updatedAt?: string; messageCount: number }[]
 }
 
-export const projectChannelKeys = {
-  of: (projectId: string) => ['project-channel', projectId] as const,
+export const projectRoomKeys = {
+  of: (projectId: string) => ['project-rooms', projectId] as const,
 }
 
-export const getProjectChannel = (projectId: string): Promise<ProjectChannel> =>
-  api.get<ProjectChannel>(apiPath`/projects/${projectId}/channel`).then((r) => r.data)
+export const getProjectRooms = (projectId: string): Promise<ProjectRooms> =>
+  api.get<ProjectRooms>(apiPath`/projects/${projectId}/rooms`).then((r) => r.data)
 
 export const postChannelMessage = (conversationId: string, content: string, attachments: SentAttachment[] = []): Promise<void> =>
   api.post(apiPath`/conversations/${conversationId}/messages`, { content, ...(attachments.length ? { attachments } : {}) }).then(() => undefined)

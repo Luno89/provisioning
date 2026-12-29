@@ -7,12 +7,12 @@ import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '..
 import { joinProjectRows, type ProjectListTree, type ProjectListProject } from '../shared.js'
 import { ProjectCard } from './ProjectCard.js'
 import { useWorkSource } from '../lib/work-source.js'
+import { placeIdOfTree } from '../lib/project-place.js'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread.js'
 import ReadFailed from '../../../shared/components/ReadFailed.js'
 
-export function ProjectList({ onOpenTree, onOpenProject, making }: {
-  onOpenTree: (treeId: string) => void
-  onOpenProject: (projectId: string) => void
+export function ProjectList({ onOpen, making }: {
+  onOpen: (id: string) => void
   making?: { onNewTree: () => void; onNewProject: () => void }
 }) {
   const owners = useWorkSource().can('see-owners-records')
@@ -87,7 +87,7 @@ export function ProjectList({ onOpenTree, onOpenProject, making }: {
               key={row.id}
               row={row}
               localAgents={localAgents}
-              onOpen={() => (row.tree ? onOpenTree(row.tree.id) : onOpenProject(row.project!.id))}
+              onOpen={() => onOpen(row.tree ? placeIdOfTree(row.tree) : row.id)}
             />
           ))}
         </div>

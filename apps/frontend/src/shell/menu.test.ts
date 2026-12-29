@@ -57,7 +57,7 @@ describe('where the person is', () => {
   it('is an entry when the address is the entry\'s or beneath it', () => {
     expect(isAt(entry('chat'), { pathname: '/chat' })).toBe(true);
     expect(isAt(entry('chat'), { pathname: '/chat/c-1' })).toBe(true);
-    expect(isAt(entry('projects'), { pathname: '/projects/tree/t-1/board' })).toBe(true);
+    expect(isAt(entry('projects'), { pathname: '/projects/p-1/board' })).toBe(true);
     expect(isAt(entry('projects'), { pathname: '/chat' })).toBe(false);
     expect(isAt(entry('mesh'), { pathname: '/meshes' })).toBe(false);
     for (const pathname of ['/apps', '/apps/books/logs', '/apps/new', '/apps/new/immich']) expect(isAt(entry('apps'), { pathname }), pathname).toBe(true);

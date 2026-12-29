@@ -264,7 +264,7 @@ describe('the Infrastructure page', () => {
     expect(item).toHaveTextContent('Store no longer offered')
     expect(item).toHaveTextContent('Shop')
     expect(item).toHaveTextContent('Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused')
-    expect(item.closest('a')).toHaveAttribute('href', '#/projects/project/p1')
+    expect(item.closest('a')).toHaveAttribute('href', '#/projects/p1')
     expect(screen.queryByText(/Everything is healthy/)).toBeNull()
   })
 
@@ -307,11 +307,11 @@ describe('the Infrastructure page', () => {
     const attention = await screen.findByRole('list', { name: 'Needs attention' })
     expect(within(attention).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
       '#/infrastructure/cluster/machine-desk',
-      '#/projects/project/p1',
+      '#/projects/p1',
       '#/apps/shop',
       '#/infrastructure/cluster/machine-koala',
       '#/infrastructure/cluster/machine-koala',
-      '#/projects/tree/t1',
+      '#/projects/t1',
       '#/temporal',
     ])
     expect(within(attention).getByText('waits for your answer')).toBeInTheDocument()
@@ -439,7 +439,7 @@ describe('the Infrastructure page', () => {
     expect(within(apps).getByRole('link', { name: 'Shop' })).toHaveAttribute('href', '#/apps/shop')
     expect(within(apps).getByText('512 MB')).toBeInTheDocument()
     const koala = screen.getByTestId('workload-group-koala')
-    expect(within(koala).getByRole('link', { name: 'its tree' })).toHaveAttribute('href', '#/projects/tree/t1')
+    expect(within(koala).getByRole('link', { name: 'its tree' })).toHaveAttribute('href', '#/projects/t1')
     expect(koala).toHaveTextContent('left by a check, its project')
     const platform = screen.getByTestId('workload-group-platform')
     expect(within(platform).queryByTestId('workload-row')).toBeNull()

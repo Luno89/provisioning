@@ -65,7 +65,7 @@ describe('a project\'s pages when what they last read could not be refreshed', (
   it.each([
     ['its builds', <ProjectReleases projectId="p1" />, () => screen.getByTestId('builds')],
     ['its files', <ProjectFiles projectId="p1" />, () => screen.getByTestId('project-files')],
-    ['the project in the list', <ProjectList onOpenTree={() => undefined} onOpenProject={() => undefined} />, () => screen.getByRole('button', { name: /Shop/ })],
+    ['the project in the list', <ProjectList onOpen={() => undefined} />, () => screen.getByRole('button', { name: /Shop/ })],
   ] as const)('keep showing %s and say since when, until it answers again', async (_what, page, shown) => {
     heldBefore(page)
     const notice = await screen.findByText(`Koala has not been able to refresh its projects since ${since}, so what is shown may be out of date: Request failed with status code 500`)
