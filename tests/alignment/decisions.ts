@@ -1684,4 +1684,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A fresh dev stack keeps its container images: a wipe empties data, it does not make Koala download the same images again. The other recommendations are agreed: a cheap real-database test that the previous release can start on this code\'s database, one summary at the end of every run with tokens redacted, each live suite leaving the stack as it found it, long suites runnable on their own and chosen by what a change touches, the clean-checkout rule narrowed to what each step reads, the coverage check no longer pruning its own list inside a gate run with run logs out of the tracked files, and the unit tier run once. The coverage check keeps blocking merges for now, and no nightly run is installed yet.',
   },
+  {
+    id: 'old-release-kept-until-new-confirmed',
+    subject: 'What Koala promises about going back a release once data has changed',
+    terms: ['rollback', 'side by side', 'one-way', 'data version'],
+    words: [
+      { at: '2026-12-29T05:52', answering: 'The one-way door, now in two places: what does Koala promise about going back a release once data has changed?', text: '1 - ideally we should have side by side deployments where the old one isn\'t destroyed untill the new version is confirmed live but with limited resources that might not be possible so up to your discretion' },
+    ],
+    reading: 'The aim is that what the release before needs is not destroyed until the new release is confirmed live. Two whole deployments side by side may not fit a person\'s machine, so how far to go is left to Claude\'s judgement.',
+  },
 ];
