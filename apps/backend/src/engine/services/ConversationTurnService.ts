@@ -1,5 +1,4 @@
-import { closeTurn, openTurn, type Conversation } from '../lib/conversations.js';
-import type { MessageAttachment } from '../lib/attachments.js';
+import type { Conversation, TurnClosing, TurnOpening, TurnPlaced } from '../lib/conversations.js';
 import { replyFromLog, type TurnLogEntry } from '../lib/turn-log.js';
 
 export const ENDED_UNSAVED = 'the run ended before it saved its reply';
@@ -7,8 +6,8 @@ export const ENDED_UNSAVED = 'the run ended before it saved its reply';
 export class ConversationTurnService {
   constructor(private readonly deps: {
     store: {
-      getConversation(ownerId: string, id: string): Promise<Conversation | undefined>;
-      saveConversation(conversation: Conversation): Promise<void>;
+      openTurn(turn: TurnOpening): Promise<Conversation>;
+      closeTurn(turn: TurnClosing): Promise<Conversation | undefined>;
     };
     log: { getTurnLog(ownerId: string, turnId: string, after: number): Promise<TurnLogEntry[]> };
     running: (runId: string) => Promise<boolean>;
@@ -20,24 +19,26 @@ export class ConversationTurnService {
     return this.deps.now?.() ?? new Date().toISOString();
   }
 
-  private async save(conversation: Conversation): Promise<void> {
-    await this.deps.store.saveConversation(conversation);
+  private tell(conversation: Conversation): Conversation {
     this.deps.posted(conversation.ownerId, conversation.id, conversation.projectId);
+    return conversation;
   }
 
-  async open(turn: { ownerId: string; conversationId: string; runId: string; message: string; messageId?: string | undefined; asks?: string | undefined; askedBy?: string | undefined; attachments?: MessageAttachment[] | undefined }): Promise<void> {
-    const existing = await this.deps.store.getConversation(turn.ownerId, turn.conversationId);
-    await this.save(openTurn(existing, { ...turn, now: this.now() }));
-  }
-
-  async fail(turn: { ownerId: string; conversationId: string; runId: string }, why: string): Promise<void> {
-    const conversation = await this.deps.store.getConversation(turn.ownerId, turn.conversationId);
-    if (!conversation) return;
+  private async close(turn: TurnPlaced, reply: Omit<TurnClosing['reply'], 'at'>): Promise<Conversation | undefined> {
     const now = this.now();
-    await this.save(closeTurn(conversation, turn.runId, { content: '', at: now, interruptedReason: why }, now));
+    const closed = await this.deps.store.closeTurn({ ...turn, reply: { ...reply, at: now }, now });
+    return closed && this.tell(closed);
   }
 
-  async settle(conversation: Conversation): Promise<Conversation> {
+  async open(turn: Omit<TurnOpening, 'now'>): Promise<void> {
+    this.tell(await this.deps.store.openTurn({ ...turn, now: this.now() }));
+  }
+
+  async fail(turn: TurnPlaced, why: string): Promise<void> {
+    await this.close(turn, { content: '', interruptedReason: why });
+  }
+
+  async settle(conversation: Conversation): Promise<Conversation | undefined> {
     const live = conversation.liveTurn;
     if (!live) return conversation;
     let running: boolean;
@@ -48,15 +49,11 @@ export class ConversationTurnService {
     }
     if (running) return conversation;
     const reply = replyFromLog(await this.deps.log.getTurnLog(conversation.ownerId, live.runId, 0), live.runId);
-    const now = this.now();
-    const settled = closeTurn(conversation, live.runId, {
+    return this.close({ ownerId: conversation.ownerId, conversationId: conversation.id, runId: live.runId }, {
       content: reply.content,
-      at: now,
       ...(reply.reasoning.trim() ? { reasoning: reply.reasoning } : {}),
       ...(reply.toolCalls.length ? { toolCalls: reply.toolCalls } : {}),
       interruptedReason: ENDED_UNSAVED,
-    }, now);
-    await this.save(settled);
-    return settled;
+    });
   }
 }

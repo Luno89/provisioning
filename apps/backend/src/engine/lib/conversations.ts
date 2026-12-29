@@ -106,8 +106,39 @@ export const noteAt = (conversation: Pick<Conversation, 'messages'> | undefined,
   conversation?.messages.findIndex((message) => message.role === 'user' && !message.runId && message.at === at && message.content === content
     && (by === undefined || (message.author?.kind === 'person' && message.author.id === by))) ?? -1;
 
-export function openTurn(existing: Conversation | undefined, turn: { ownerId: string; conversationId: string; runId: string; message: string; now: string; messageId?: string | undefined; asks?: string | undefined; askedBy?: string | undefined; attachments?: MessageAttachment[] | undefined }): Conversation {
-  const base: Conversation = existing ?? { id: turn.conversationId, ownerId: turn.ownerId, title: titleFrom(turn.message), messages: [], createdAt: turn.now, updatedAt: turn.now };
+export interface TurnPlaced {
+  ownerId: string;
+  conversationId: string;
+  runId: string;
+}
+
+export interface TurnOpening extends TurnPlaced {
+  message: string;
+  now: string;
+  title?: string | undefined;
+  messageId?: string | undefined;
+  asks?: string | undefined;
+  askedBy?: string | undefined;
+  attachments?: MessageAttachment[] | undefined;
+}
+
+export type TurnReply = Omit<ConversationMessage, 'role' | 'runId'>;
+
+export interface KeptWithTurn {
+  compaction?: Conversation['compaction'];
+  session?: { key: string; id: string } | undefined;
+}
+
+export interface TurnClosing extends TurnPlaced, KeptWithTurn {
+  reply: TurnReply;
+  now: string;
+}
+
+export type ConversationPicks = Partial<Pick<Conversation, 'modelId' | 'modelReach' | 'agentSlug' | 'mcpServers'>>;
+export type ConversationAdditions = Partial<Pick<Conversation, 'mcpServers' | 'platformNamespaces'>>;
+
+export function openTurn(existing: Conversation | undefined, turn: TurnOpening): Conversation {
+  const base: Conversation = existing ?? { id: turn.conversationId, ownerId: turn.ownerId, title: turn.title || titleFrom(turn.message), messages: [], createdAt: turn.now, updatedAt: turn.now };
   if (base.messages.some((message) => message.runId === turn.runId)) return base;
   const note = turn.asks ? noteAt(base, turn.asks, turn.message, turn.askedBy) : -1;
   if (turn.asks && note === -1) throw new NoNoteToAskError(turn.asks);
@@ -122,11 +153,18 @@ export function openTurn(existing: Conversation | undefined, turn: { ownerId: st
   };
 }
 
-export function closeTurn(conversation: Conversation, runId: string, reply: Omit<ConversationMessage, 'role' | 'runId'>, now: string): Conversation {
+export const repliedWith = (runId: string, reply: TurnReply): ConversationMessage => ({ id: randomUUID(), role: 'assistant', ...reply, runId });
+
+export function closeTurn(conversation: Conversation, runId: string, reply: TurnReply, now: string, kept: KeptWithTurn = {}): Conversation {
   const { liveTurn, ...rest } = conversation;
-  const still = liveTurn && liveTurn.runId !== runId ? { liveTurn } : {};
-  if (conversation.messages.some((message) => message.role === 'assistant' && message.runId === runId)) return { ...rest, ...still };
-  return { ...rest, ...still, messages: [...conversation.messages, { id: randomUUID(), role: 'assistant', ...reply, runId }], updatedAt: now };
+  const closed = {
+    ...rest,
+    ...(liveTurn && liveTurn.runId !== runId ? { liveTurn } : {}),
+    ...(kept.compaction && kept.compaction.through > (conversation.compaction?.through ?? 0) ? { compaction: kept.compaction } : {}),
+    ...(kept.session ? { machineSessions: { ...(conversation.machineSessions ?? {}), [kept.session.key]: kept.session.id } } : {}),
+  };
+  if (conversation.messages.some((message) => message.role === 'assistant' && message.runId === runId)) return closed;
+  return { ...closed, messages: [...conversation.messages, repliedWith(runId, reply)], updatedAt: now };
 }
 
 export type ChatItem = { kind: 'story'; leafId: string } | { kind: 'feature'; branchId: string };

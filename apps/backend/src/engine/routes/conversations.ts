@@ -1,7 +1,7 @@
 import { attachmentScope, readAttachments, type AttachableFile } from '../lib/attachments.js';
 import { type Request, type Response, Router } from 'express';
 import { asyncRoute, type Database, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
-import type { Conversation, MessageChange } from '../lib/conversations.js';
+import type { Conversation, ConversationPicks, MessageChange } from '../lib/conversations.js';
 import { changedMessage, conversationReach, peopleIn, personMessage, seesBuilds, titleFrom, viewedBy, withoutBuilds } from '../lib/conversations.js';
 import { conversationContext } from '../lib/conversation-context.js';
 import { v4 as uuidv4 } from 'uuid';
@@ -15,7 +15,7 @@ export interface ConversationsRouterDeps {
     conclude(ownerId: string, conversationId: string): Promise<unknown>;
     state?(conversationId: string): Promise<'none' | 'running' | 'parked'>;
   } | undefined;
-  turns?: { settle(conversation: Conversation): Promise<Conversation> } | undefined;
+  turns?: { settle(conversation: Conversation): Promise<Conversation | undefined> } | undefined;
   posted?: ((ownerId: string, conversationId: string, projectId?: string) => void) | undefined;
   changed?: ((ownerId: string, conversationId: string, projectId?: string) => void) | undefined;
   binding?: ((ownerId: string, conversationId: string) => Promise<Record<string, string> | undefined>) | undefined;
@@ -56,13 +56,14 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     if (!('found' in reached)) return res.status(reached.status).json({ error: reached.error });
     const { found } = reached;
     const whole = deps.turns ? await deps.turns.settle(found) : found;
+    if (!whole) return res.status(404).json({ error: 'No such conversation' });
     const settled = seesBuilds(principal, whole, projects) ? whole : { ...whole, messages: withoutBuilds(whole.messages) };
     const names: Record<string, string> = {};
     for (const id of peopleIn(settled.messages)) {
       const person = id === principal.id ? undefined : await db.accounts.getUserById(id);
       if (person?.email) names[id] = person.email;
     }
-    res.json(viewedBy(settled, principal.id, names));
+    return res.json(viewedBy(settled, principal.id, names));
   }));
 
   router.post('/', asyncRoute(async (req, res) => {
@@ -152,35 +153,18 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     const found = (await deps.ownedConversations(userId)).find((c) => c.id === req.params.id);
     if (!found) return res.status(404).json({ error: 'No such conversation' });
     const body = fieldsOf(req.body);
-    const next: Conversation = { ...found };
-    let changed = false;
     const modelId = trimmedText(body.modelId);
-    if (modelId) {
-      next.modelId = modelId;
-      changed = true;
-    } else if (body.modelId === null) {
-      delete next.modelId;
-      changed = true;
-    }
-    if (body.modelReach === 'handoffs' || body.modelReach === 'chat') {
-      next.modelReach = body.modelReach;
-      changed = true;
-    } else if (body.modelReach === null) {
-      delete next.modelReach;
-      changed = true;
-    }
+    const modelReach = body.modelReach === 'handoffs' || body.modelReach === 'chat' ? body.modelReach : undefined;
     const agentSlug = trimmedText(body.agentSlug);
-    if (agentSlug) {
-      next.agentSlug = agentSlug;
-      changed = true;
-    } else if (body.agentSlug === null) {
-      delete next.agentSlug;
-      changed = true;
-    }
-    if (!changed) return res.status(400).json({ error: 'Nothing to update' });
-    next.updatedAt = new Date().toISOString();
-    await db.engine.saveConversation(next);
-    res.json(next);
+    const picks: ConversationPicks = {
+      ...(modelId || body.modelId === null ? { modelId } : {}),
+      ...(modelReach || body.modelReach === null ? { modelReach } : {}),
+      ...(agentSlug || body.agentSlug === null ? { agentSlug } : {}),
+    };
+    if (!Object.keys(picks).length) return res.status(400).json({ error: 'Nothing to update' });
+    const kept = await db.engine.changeConversation(userId, found.id, { ...picks, updatedAt: new Date().toISOString() });
+    if (!kept) return res.status(404).json({ error: 'No such conversation' });
+    return res.json(kept);
   }));
 
   return router;

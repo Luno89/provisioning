@@ -25,11 +25,9 @@ export function memoryKeeperBehaviour(database: () => Promise<Database>): void {
   });
 
   const say = async (content: string) => {
-    const existing = await db.engine.getConversation('u1', 'c1');
     const message = { role: 'user' as const, content, at: '2026-10-03T12:00:00Z' };
-    await db.engine.saveConversation(existing
-      ? { ...existing, messages: [...existing.messages, message] }
-      : { id: 'c1', ownerId: 'u1', title: 'chat', messages: [message], createdAt: message.at, updatedAt: message.at });
+    await db.engine.saveConversation({ id: 'c1', ownerId: 'u1', title: 'chat', messages: [], createdAt: message.at, updatedAt: message.at });
+    await db.engine.appendMessage('u1', 'c1', message);
   };
 
   const quiet: LifecycleEvent = { kind: 'conversation-quiet', ownerId: 'u1', conversationId: 'c1' };

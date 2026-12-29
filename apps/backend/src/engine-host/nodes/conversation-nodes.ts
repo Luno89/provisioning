@@ -12,24 +12,35 @@ import {
   type NodeRequest,
   type ToolResult,
 } from '@koala/agent-engine/procedure';
-import { aboutBuilds, closeTurn, heard, heardAs, NOTICE_PREFIX, openTurn, peopleIn, titleFrom, type ChatKind } from '../../engine/lib/conversations.js';
+import { aboutBuilds, closeTurn, heard, heardAs, NOTICE_PREFIX, openTurn, peopleIn, titleFrom, type ChatKind, type TurnClosing, type TurnOpening } from '../../engine/lib/conversations.js';
 import type { Conversation, ConversationMessage, ConversationToolCall } from '../../engine/index.js';
 
 export interface ConversationStore {
   get(ownerId: string, id: string): Promise<Conversation | undefined>;
-  save(conversation: Conversation): Promise<void>;
+  create(conversation: Conversation): Promise<unknown>;
+  open(turn: TurnOpening): Promise<unknown>;
+  close(turn: TurnClosing): Promise<unknown>;
   names?(ids: readonly string[]): Promise<Record<string, string>>;
   hearsBuilds?(runId: string, conversation: Pick<Conversation, 'ownerId' | 'projectId'>): Promise<boolean>;
 }
 
-export function inMemoryConversations(): ConversationStore {
-  const rows: Conversation[] = [];
+export function inMemoryConversations(rows: Conversation[] = []): ConversationStore {
+  const held = (ownerId: string, id: string): number => rows.findIndex((one) => one.id === id && one.ownerId === ownerId);
 
   return {
-    get: async (ownerId, id) => rows.find((one) => one.id === id && one.ownerId === ownerId),
-    save: async (conversation) => {
-      const at = rows.findIndex((one) => one.id === conversation.id && one.ownerId === conversation.ownerId);
-      if (at === -1) rows.push(conversation); else rows[at] = conversation;
+    get: async (ownerId, id) => rows[held(ownerId, id)],
+    create: async (conversation) => {
+      if (held(conversation.ownerId, conversation.id) === -1) rows.push(conversation);
+    },
+    open: async (turn) => {
+      const at = held(turn.ownerId, turn.conversationId);
+      const opened = openTurn(rows[at], turn);
+      if (at === -1) rows.push(opened); else rows[at] = opened;
+    },
+    close: async ({ ownerId, conversationId, runId, reply, now, ...kept }) => {
+      const at = held(ownerId, conversationId);
+      const conversation = rows[at];
+      if (conversation) rows[at] = closeTurn(conversation, runId, reply, now, kept);
     },
   };
 }
@@ -207,25 +218,24 @@ export function createConversationNodes(store: ConversationStore): NodeImplement
         : given || (ending && ending.outcome !== 'ok' ? ending.reason ?? `the turn ended ${ending.outcome} before it answered` : undefined);
 
       const nodeTitle = String(request.node.settings.title ?? '').trim();
-      const base = asked.trim()
-        ? openTurn(existing, { ownerId, conversationId: id, runId, message: asked, now })
-        : existing ?? { id, ownerId, title: '', messages: [], createdAt: now, updatedAt: now };
-      const titled = existing ? base : { ...base, title: nodeTitle || titleFrom(asked) };
-      const closed = closeTurn(titled, runId, {
-        author: { kind: 'agent', slug: request.run.identity.agentId },
-        content: reply.content,
-        at: now,
-        ...(reply.thinking.trim() ? { reasoning: reply.thinking } : {}),
-        ...(toolCalls.length ? { toolCalls } : {}),
-        ...(stopped ? { interruptedReason: stopped } : {}),
-      }, now);
+      const turn = { ownerId, conversationId: id, runId };
+      if (asked.trim()) await store.open({ ...turn, message: asked, now, title: nodeTitle });
+      else if (!existing) await store.create({ id, ownerId, title: nodeTitle || titleFrom(asked), messages: [], createdAt: now, updatedAt: now });
 
-      const summarised = storedCompaction(request.inputs.compaction, request.inputs.history);
-      const compacted = summarised && summarised.through > (closed.compaction?.through ?? 0) ? { ...closed, compaction: summarised } : closed;
-      const session = machineSession(request.inputs.session);
-      const kept = session ? { ...compacted, machineSessions: { ...(compacted.machineSessions ?? {}), [session.key]: session.id } } : compacted;
-
-      await store.save({ ...kept, id, ownerId } as Conversation);
+      await store.close({
+        ...turn,
+        now,
+        reply: {
+          author: { kind: 'agent', slug: request.run.identity.agentId },
+          content: reply.content,
+          at: now,
+          ...(reply.thinking.trim() ? { reasoning: reply.thinking } : {}),
+          ...(toolCalls.length ? { toolCalls } : {}),
+          ...(stopped ? { interruptedReason: stopped } : {}),
+        },
+        compaction: storedCompaction(request.inputs.compaction, request.inputs.history),
+        session: machineSession(request.inputs.session),
+      });
 
       return { exit: 'saved', outputs: { conversation: id } };
     }),

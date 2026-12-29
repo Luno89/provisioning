@@ -9,9 +9,10 @@ const at = '2026-10-05T00:00:00.000Z';
 const world = async (running: boolean | Error, log: TurnLogEntry[] = []) => {
   const db = await testDatabase();
   for (const entry of log) await db.engine.appendTurnLog(entry);
-  const saving = vi.spyOn(db.engine, 'saveConversation');
+  const saved: Conversation[] = [];
+  const keep = <C extends Conversation | undefined>(conversation: C): C => { if (conversation) saved.push(conversation); return conversation; };
   const service = new ConversationTurnService({
-    store: db.engine,
+    store: { openTurn: async (turn) => keep(await db.engine.openTurn(turn)), closeTurn: async (turn) => keep(await db.engine.closeTurn(turn)) },
     log: db.engine,
     running: async () => { if (running instanceof Error) throw running; return running; },
     posted: () => undefined,
@@ -19,7 +20,7 @@ const world = async (running: boolean | Error, log: TurnLogEntry[] = []) => {
   });
   return {
     service,
-    saved: () => saving.mock.calls.map(([conversation]) => conversation),
+    saved: () => saved,
     current: () => db.engine.getConversation('u1', 'c1'),
   };
 };
@@ -62,7 +63,7 @@ describe('a conversation turn on the server', () => {
     const { service, saved, current } = await world(false, log);
     await service.open({ ownerId: 'u1', conversationId: 'c1', runId: 'r1', message: 'hi' });
 
-    const settled = await service.settle(saved()[0]!);
+    const settled = (await service.settle(saved()[0]!))!;
 
     expect(settled.liveTurn).toBeUndefined();
     expect(settled.messages.at(-1)).toMatchObject({ role: 'assistant', runId: 'r1', content: 'Half an answer', interruptedReason: ENDED_UNSAVED, toolCalls: [{ id: 'c1', name: 'get_logs', ok: false }] });
@@ -78,6 +79,59 @@ describe('a conversation turn on the server', () => {
 
     expect((await current())!.liveTurn).toBeUndefined();
     expect((await current())!.messages.at(-1)).toMatchObject({ role: 'assistant', content: '', interruptedReason: 'the run could not start: Temporal is down' });
+  });
+});
+
+describe('a room that people change while a turn in it opens or closes', () => {
+  const room: Conversation = { id: 'c1', ownerId: 'u1', title: 'Shop', kind: 'channel', projectId: 'p1', messages: [{ id: 'm1', role: 'user', author: { kind: 'person', id: 'ann' }, content: 'first', at }], createdAt: at, updatedAt: at };
+  const turn = { ownerId: 'u1', conversationId: 'c1', runId: 'r1' };
+
+  const changedAfterARead = async (before: Conversation) => {
+    const db = await testDatabase();
+    await db.engine.saveConversation(before);
+    const stale = (await db.engine.getConversation('u1', 'c1'))!;
+    await db.engine.changeMessage('u1', 'c1', 'm1', { kind: 'react', emoji: '👍', by: 'bo' });
+    await db.engine.appendMessage('u1', 'c1', { id: 'm2', role: 'user', author: { kind: 'person', id: 'bo' }, content: 'meanwhile', at });
+    vi.spyOn(db.engine, 'getConversation').mockResolvedValueOnce(stale);
+    const service = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => false, posted: () => undefined, now: () => at });
+    const kept = async () => { vi.restoreAllMocks(); return (await db.engine.getConversation('u1', 'c1'))!; };
+    return { service, stale, kept };
+  };
+
+  it('keeps what they said and their reactions as the turn opens', async () => {
+    const { service, kept } = await changedAfterARead(room);
+    await service.open({ ...turn, message: 'and now?' });
+
+    const after = await kept();
+    expect(after.messages.map((one) => one.content)).toEqual(['first', 'meanwhile', 'and now?']);
+    expect(after.messages[0]!.reactions).toEqual([{ emoji: '👍', by: 'bo' }]);
+    expect(after.liveTurn).toEqual({ runId: 'r1', startedAt: at });
+  });
+
+  it('keeps them as the turn opens on a message posted earlier', async () => {
+    const { service, kept } = await changedAfterARead(room);
+    await service.open({ ...turn, message: 'first', asks: at, askedBy: 'ann' });
+
+    const after = await kept();
+    expect(after.messages).toMatchObject([{ id: 'm1', runId: 'r1', reactions: [{ emoji: '👍', by: 'bo' }] }, { id: 'm2' }]);
+    expect(after.messages[1]).not.toHaveProperty('runId');
+  });
+
+  it('keeps them as a turn whose run could not start is closed', async () => {
+    const { service, kept } = await changedAfterARead({ ...room, liveTurn: { runId: 'r1', startedAt: at } });
+    await service.fail(turn, 'the run could not start');
+
+    const after = await kept();
+    expect(after.messages).toMatchObject([{ content: 'first', reactions: [{ emoji: '👍', by: 'bo' }] }, { content: 'meanwhile' }, { role: 'assistant', interruptedReason: 'the run could not start' }]);
+    expect(after.liveTurn).toBeUndefined();
+  });
+
+  it('keeps them, and the answer the run saved after all, as a turn found ended is settled', async () => {
+    const { service, stale, kept } = await changedAfterARead({ ...room, liveTurn: { runId: 'r1', startedAt: at } });
+    const settled = await service.settle(stale);
+
+    expect(settled?.messages.map((one) => one.content)).toEqual(['first', 'meanwhile', '']);
+    expect(await kept()).toEqual(settled);
   });
 });
 

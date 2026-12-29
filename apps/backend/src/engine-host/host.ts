@@ -595,7 +595,9 @@ export function storesFromDatabase(db: Database, index: Pick<HostNodeServices['m
     tools: { list: (ownerId?: string) => db.engine.getEngineTools(ownerId) },
     conversations: {
       get: (ownerId, id) => db.engine.getConversation(ownerId, id),
-      save: (conversation) => db.engine.saveConversation(conversation),
+      create: (conversation) => db.engine.saveConversation(conversation),
+      open: (turn) => db.engine.openTurn(turn),
+      close: (turn) => db.engine.closeTurn(turn),
       names: async (ids) => {
         return Object.fromEntries((await Promise.all(ids.map(async (id) => [id, (await db.accounts.getUserById(id))?.email] as const)))
           .filter((entry): entry is readonly [string, string] => Boolean(entry[1])));

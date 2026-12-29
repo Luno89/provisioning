@@ -1316,7 +1316,7 @@ describe('a remembered conversation, through the workflow', () => {
 
   it('keeps each owner’s conversation to themselves across the boundary', async () => {
     const conversations = inMemoryConversations();
-    await conversations.save({
+    await conversations.create({
       id: 'c-theirs', ownerId: 'somebody-else', title: 'Theirs',
       messages: [{ role: 'user', content: 'private', at: 'x' }], createdAt: 'x', updatedAt: 'x',
     } as never);

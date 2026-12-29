@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import type { AttachableFile } from '../lib/attachments.js';
 import type { Conversation } from '../lib/conversations.js';
@@ -240,6 +240,15 @@ describe('the picks a chat keeps', () => {
     expect(cleared.data).not.toHaveProperty('modelReach');
     expect(await app.patch('/api/conversations/c1', {})).toMatchObject({ status: 400, data: { error: 'Nothing to update' } });
     expect((await app.patch('/api/conversations/c1', { modelReach: 'everyone' })).status).toBe(400);
+  });
+
+  it('changes only the picks, so a message posted at that moment stays', async () => {
+    await app.db.engine.saveConversation(chat());
+    const stale = await app.db.engine.getConversations();
+    await app.db.engine.appendMessage(TEST_USER.id, 'c1', { id: 'm1', role: 'user', content: 'meanwhile', at: 'b' });
+    vi.spyOn(app.db.engine, 'getConversations').mockResolvedValueOnce(stale);
+    expect(await app.patch('/api/conversations/c1', { modelId: 'heron-70b' })).toMatchObject({ status: 200, data: { modelId: 'heron-70b' } });
+    expect(await app.db.engine.getConversation(TEST_USER.id, 'c1')).toMatchObject({ modelId: 'heron-70b', messages: [{ content: 'meanwhile' }] });
   });
 
   it('hides a conversation that is not theirs or not there', async () => {

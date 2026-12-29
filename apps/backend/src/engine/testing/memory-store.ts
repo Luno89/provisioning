@@ -7,7 +7,7 @@ import type { Watching } from '../../platform/lib/change-streams.js';
 import type { AuthoredExtension } from '../lib/authored-extensions.js';
 import { withoutUnkeptAttachments } from '../lib/attachments.js';
 import type { AutoModeSettings } from '../lib/auto-mode.js';
-import { changedMessage, type Conversation, type ConversationMessage, type MessageChange } from '../lib/conversations.js';
+import { changedMessage, closeTurn, type Conversation, type ConversationAdditions, type ConversationMessage, type ConversationPicks, type MessageChange, openTurn, type TurnClosing, type TurnOpening } from '../lib/conversations.js';
 import type { ExtensionSettings } from '../lib/extension-settings.js';
 import type { McpServerRecord } from '../lib/mcp-servers.js';
 import type { McpToolHint } from '../lib/mcp-tool-hints.js';
@@ -383,10 +383,43 @@ export class MemoryEngineStore implements EngineStore {
     return { turnId: found.turnId, ...(agentId ? { agentId: agentId as string } : {}) };
   }
 
-  async saveConversation(conversation: Conversation): Promise<void> {
-    const existing = this.conversations.get(conversation.id);
-    if (existing && existing.ownerId !== conversation.ownerId) throw new Error('You have no conversation with that id.');
+  private heldOrFree(ownerId: string, id: string): Conversation | undefined {
+    const held = this.conversations.get(id);
+    if (held && held.ownerId !== ownerId) throw new Error('You have no conversation with that id.');
+    return held;
+  }
+
+  private async changedConversation(ownerId: string, id: string, change: (conversation: Conversation) => Conversation): Promise<Conversation | undefined> {
+    return this.changeOwnConversation(ownerId, id, change) ? this.conversations.get(id) : undefined;
+  }
+
+  async saveConversation(conversation: Conversation): Promise<boolean> {
+    if (this.heldOrFree(conversation.ownerId, conversation.id)) return false;
     this.conversations.put(conversation.id, conversation);
+    return true;
+  }
+
+  async openTurn(turn: TurnOpening): Promise<Conversation> {
+    const opened = openTurn(this.heldOrFree(turn.ownerId, turn.conversationId), turn);
+    this.conversations.put(opened.id, opened);
+    return opened;
+  }
+
+  async closeTurn({ ownerId, conversationId, runId, reply, now, ...kept }: TurnClosing): Promise<Conversation | undefined> {
+    return this.changedConversation(ownerId, conversationId, (conversation) => closeTurn(conversation, runId, reply, now, kept));
+  }
+
+  async changeConversation(ownerId: string, id: string, picks: ConversationPicks & { updatedAt: string }): Promise<Conversation | undefined> {
+    return this.changedConversation(ownerId, id, (conversation) => ({ ...conversation, ...picks }));
+  }
+
+  async addToConversation(ownerId: string, id: string, added: ConversationAdditions, at: string): Promise<Conversation | undefined> {
+    return this.changedConversation(ownerId, id, (conversation) => ({
+      ...conversation,
+      ...(added.mcpServers ? { mcpServers: withValues(conversation.mcpServers, added.mcpServers) } : {}),
+      ...(added.platformNamespaces ? { platformNamespaces: withValues(conversation.platformNamespaces, added.platformNamespaces) } : {}),
+      updatedAt: at,
+    }));
   }
 
   async deleteConversation(id: string): Promise<void> {

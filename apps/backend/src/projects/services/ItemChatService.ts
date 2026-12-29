@@ -7,7 +7,7 @@ export interface ItemChatDeps {
   branches: () => Promise<Branch[]>;
   trees: () => Promise<Tree[]>;
   conversation: (ownerId: string, id: string) => Promise<Conversation | undefined>;
-  save: (conversation: Conversation) => Promise<void>;
+  save: (conversation: Conversation) => Promise<boolean>;
   now?: (() => string) | undefined;
 }
 
@@ -39,7 +39,6 @@ export class ItemChatService {
       createdAt: at,
       updatedAt: at,
     };
-    await this.deps.save(chat);
-    return chat;
+    return await this.deps.save(chat) ? chat : this.ensure(ownerId, item);
   }
 }

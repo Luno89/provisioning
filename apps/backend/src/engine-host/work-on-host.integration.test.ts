@@ -278,7 +278,7 @@ describe('an MCP server that runs in a workspace', () => {
   it('is started in the run\'s own sandbox when a tool of it is called, and the run is told why it would not start', async () => {
     const { db, call } = await world();
     await db.engine.saveMcpServer(await server());
-    await db.engine.saveConversation({ ...(await db.engine.getConversation('bo', 'chat'))!, mcpServers: ['scales'] });
+    await db.engine.addToConversation('bo', 'chat', { mcpServers: ['scales'] }, 'now');
     expect(await call('koala', 'scales__weigh', {}, { conversationId: 'chat' })).toMatchObject({ ok: false, content: expect.stringMatching(/^scales could not be started in the workspace: .*no such module/s) as string });
   });
 
