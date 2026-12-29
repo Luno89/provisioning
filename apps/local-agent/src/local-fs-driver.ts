@@ -2,8 +2,6 @@ import fs from 'fs/promises';
 import path from 'path';
 import { passedOn, PERSON_SESSION } from '@koala/engine-core/child-env';
 import { execForModel } from '@koala/engine-core/model-exec';
-import { nodeStreams } from '@koala/engine-core/node-processes';
-import type { Streams } from '@koala/engine-core/processes';
 import {
   capabilitiesOf,
   scopedPath,
@@ -15,6 +13,7 @@ import {
   type ExecRequest,
   type ExecResult,
 } from '@koala/engine-core';
+import { confined, type Confined } from './confinement.js';
 import { containedPath, readContained, removablePath, writeContained } from './workspace-path.js';
 
 export interface LocalFsDriverOptions {
@@ -23,7 +22,7 @@ export interface LocalFsDriverOptions {
   scope?: EnvironmentScope | undefined;
   languages?: string[] | undefined;
   shell?: string | undefined;
-  streams?: Streams | undefined;
+  confined?: Confined | undefined;
 }
 
 export function createLocalFsDriver(options: LocalFsDriverOptions): EnvironmentDriver {
@@ -56,7 +55,7 @@ export function createLocalFsDriver(options: LocalFsDriverOptions): EnvironmentD
 
     async exec({ cwd, ...request }: ExecRequest): Promise<ExecResult> {
       return execForModel({
-        streams: options.streams ?? nodeStreams,
+        streams: (options.confined ?? confined)({ workspace: workspace(), within: path.resolve(options.rootDir) }),
         shell: [options.shell ?? '/bin/bash', '-lc'],
         cwd: workingDir(cwd),
         env: passedOn(PERSON_SESSION),

@@ -155,12 +155,27 @@ describe('the Machines page', () => {
     expect(screen.getByText('GPUs: 1 × RTX 4090, 24 GiB each, not usable yet: NVIDIA\'s CDI support is not installed')).toBeDefined()
   })
 
-  it('badges an online machine as raw access, since Koala\'s commands there run on the host, and an offline one not at all', async () => {
-    show([machine(), machine({ id: 'dev-2', name: 'Old Desktop', online: false })], [])
+  it('badges an online machine as raw access while its agent is one from before bubblewrap, and an offline one not at all', async () => {
+    show([machine(), machine({ id: 'dev-2', name: 'Old Desktop', online: false, agentsConfined: true })], [])
     const [laptop, desktop] = await cards('My Laptop')
-    expect(within(laptop!).getByText(/raw access/i)).toHaveAttribute('title', 'Koala\'s commands on this machine run directly on the host, with no isolation')
+    expect(within(laptop!).getByText(/raw access/i)).toHaveAttribute('title', 'This machine\'s agent has not said it runs coding agents and commands inside bubblewrap, so they run directly on the host, with no isolation')
+    expect(within(laptop!).queryByText(/in bubblewrap/i)).toBeNull()
     expect(within(desktop!).queryByText(/raw access/i)).toBeNull()
-    expect(within(desktop!).queryByText(/isolated/i)).toBeNull()
+    expect(within(desktop!).queryByText(/bubblewrap/i)).toBeNull()
+  })
+
+  it('says a machine runs its agents and commands in bubblewrap once its own report does, and what that keeps from them', async () => {
+    show([machine({ agentsConfined: true })], [])
+    const [laptop] = await cards('My Laptop')
+    expect(within(laptop!).getByText('in bubblewrap')).toHaveAttribute('title', 'Coding agents and Koala\'s commands on this machine run inside bubblewrap: each reaches its own workspace and an agent its own sign-in folder, not your other files nor the machine\'s cluster')
+    expect(within(laptop!).queryByText(/raw access/i)).toBeNull()
+  })
+
+  it('says a machine that refuses runs no agents and no commands, and why', async () => {
+    show([machine({ agentsRefused: 'bubblewrap is not installed here' })], [])
+    const [laptop] = await cards('My Laptop')
+    expect(laptop!).toHaveTextContent('Runs no coding agents and no commands for Koala: bubblewrap is not installed here')
+    expect(within(laptop!).queryByText(/raw access/i)).toBeNull()
   })
 
   it('says on each machine whether its agent is up to date, failed to update and why, or is too old to update itself', async () => {

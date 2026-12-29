@@ -49,6 +49,12 @@ describe('agents a person adds by hand', () => {
     expect(manualAgentsOf([{ id: 'agy', title: '  ', command: ' /opt/agy ' }])).toEqual([{ id: 'agy', command: '/opt/agy', args: [] }]);
     expect(manualAgentsOf([{ id: 'agy' }])).toEqual([]);
   });
+
+  it('keeps the folder an agent signs in from, which it is given on the machine', () => {
+    expect(manualAgentsOf([{ id: 'agy', command: '/opt/agy', signInFolder: ' ~/.agy ' }])).toEqual([{ id: 'agy', command: '/opt/agy', args: [], signInFolder: '~/.agy' }]);
+    expect(manualAgentsOf([{ id: 'agy', command: '/opt/agy', signInFolder: ' ' }])).toEqual([{ id: 'agy', command: '/opt/agy', args: [] }]);
+    expect(manualAgentsProblem([{ id: 'agy', command: 'x', signInFolder: 7 }])).toBe("agy's sign-in folder must be text");
+  });
 });
 
 describe('choosing how an agent signs in on a machine', () => {

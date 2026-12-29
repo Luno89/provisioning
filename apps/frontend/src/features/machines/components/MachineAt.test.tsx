@@ -312,6 +312,31 @@ describe('a machine\'s Coding agents', () => {
     ]))
   })
 
+  it('says a machine runs no agents, why, as the machine said it, and has it look again when asked', async () => {
+    const why = 'bubblewrap is not installed here, and coding agents run only inside it. Install it with: sudo dnf install -y bubblewrap'
+    const manualAgents = [{ id: 'mine', command: '/opt/mine', args: [] }]
+    vi.mocked(machinesApi.setMachineAgents).mockResolvedValue(machine() as never)
+    agents([machine({ agentsRefused: why, manualAgents, agents: [{ id: 'gemini', title: 'Gemini CLI', state: 'refused', source: 'found', reason: why }] })])
+    const said = await screen.findByRole('alert')
+    expect(said).toHaveTextContent(`My Laptop runs no coding agents and no commands for Koala: ${why}`)
+    expect(screen.getAllByText(/sudo dnf install/)).toHaveLength(1)
+    expect(screen.getByText('refused')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }))
+    await waitFor(() => expect(machinesApi.setMachineAgents).toHaveBeenCalledWith('dev-1', manualAgents))
+  })
+
+  it('adds an agent by hand with the folder it signs in from', async () => {
+    vi.mocked(machinesApi.setMachineAgents).mockResolvedValue(machine() as never)
+    agents([machine()])
+    fireEvent.click(await screen.findByText(/add an agent by hand/i))
+    fireEvent.change(screen.getByLabelText('Agent id'), { target: { value: 'mine' } })
+    fireEvent.change(screen.getByLabelText('Command'), { target: { value: '/opt/mine' } })
+    fireEvent.change(screen.getByLabelText('Sign-in folder'), { target: { value: '~/.mine' } })
+    expect(screen.getByText(/The agent sees no other folder of yours/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /add it/i }))
+    await waitFor(() => expect(machinesApi.setMachineAgents).toHaveBeenCalledWith('dev-1', [{ id: 'mine', command: '/opt/mine', args: [], signInFolder: '~/.mine' }]))
+  })
+
   it('takes away an agent that was added by hand, and offers that for no agent the machine found', async () => {
     vi.mocked(machinesApi.setMachineAgents).mockResolvedValue(machine() as never)
     agents([machine({

@@ -1,4 +1,4 @@
-import { ShieldAlert } from 'lucide-react'
+import { ShieldAlert, ShieldCheck } from 'lucide-react'
 import { Bar, StateBadge } from '../../monitoring'
 import { gpusSaid, type MachineCard, type Measured } from '../lib/machine-cards'
 import MachineAgentUpdate from './MachineAgentUpdate'
@@ -29,10 +29,19 @@ export function MachineNow({ machine, measured }: { machine: MachineCard; measur
     <div className="space-y-2" data-testid="machine-now">
       <Load machine={machine} measured={measured} />
       {gpusSaid(machine).map((line) => <p key={line} className="text-xs text-slate-400">{line}</p>)}
-      {device?.online && (
+      {device?.agentsRefused && <p className="break-words text-xs text-red-300">Runs no coding agents and no commands for Koala: {device.agentsRefused}</p>}
+      {device?.online && device.agentsConfined && (
+        <span
+          className="inline-flex items-center gap-1 rounded border border-emerald-500/20 bg-emerald-500/10 px-1.5 py-0.5 font-mono text-[10px] text-emerald-400"
+          title="Coding agents and Koala's commands on this machine run inside bubblewrap: each reaches its own workspace and an agent its own sign-in folder, not your other files nor the machine's cluster"
+        >
+          <ShieldCheck size={10} /> in bubblewrap
+        </span>
+      )}
+      {device?.online && !device.agentsConfined && !device.agentsRefused && (
         <span
           className="inline-flex items-center gap-1 rounded border border-amber-500/20 bg-amber-500/10 px-1.5 py-0.5 font-mono text-[10px] text-amber-400"
-          title="Koala's commands on this machine run directly on the host, with no isolation"
+          title="This machine's agent has not said it runs coding agents and commands inside bubblewrap, so they run directly on the host, with no isolation"
         >
           <ShieldAlert size={10} /> raw access
         </span>

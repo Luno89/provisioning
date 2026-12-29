@@ -63,7 +63,7 @@ const placeHere = (stops: Array<() => void>, pins: () => AgentPins = () => AGENT
   service: undefined,
   cluster: noKoalaK3s,
   gate: new IdleGate(),
-  discovery: () => ({ which: async () => undefined, exists: async () => false, probe: async () => { throw new Error('nothing to probe'); } }),
+  discovery: () => ({ which: async () => undefined, exists: async () => false, refused: async () => undefined, probe: async () => { throw new Error('nothing to probe'); } }),
   agentsNotSetUp: async () => undefined,
   startDeviceWorker,
   onStop: (stop) => { stops.push(stop); },
@@ -214,6 +214,12 @@ describe('the machine agent starting its work for its Koala', () => {
     const escaped = await socket.emitWithAck('sandbox:exec', { leafId: 'leaf-1', command: 'pwd', cwd: '../elsewhere' }) as Record<string, unknown>;
     expect(escaped.exitCode).not.toBe(0);
     expect(String(escaped.stderr)).toContain('escapes the root directory');
+    await writeFile(path.join(world.rootDir, 'project', 'notes'), 'the project\n');
+    await mkdir(path.join(world.rootDir, 'project', 'src'), { recursive: true });
+    await writeFile(path.join(world.rootDir, 'another'), 'another project\n');
+    const reaching = await socket.emitWithAck('sandbox:exec', { leafId: 'leaf-1', command: 'cat ../notes; cat ../../another', cwd: 'project/src', workspace: 'project' }) as Record<string, unknown>;
+    expect(reaching).toMatchObject({ stdout: 'the project\n', exitCode: 1 });
+    expect(String(reaching.stderr)).toContain('No such file or directory');
     await new Promise<void>((done) => { void koala.close(() => done()); });
   });
 

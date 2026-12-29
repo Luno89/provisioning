@@ -1,5 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { nodeRunner } from '@koala/engine-core/node-processes';
+import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -98,6 +99,27 @@ describe('a session with an ACP agent', () => {
     await expect(session.prompt('escape')).rejects.toThrow(/outside the session's folder/);
     expect(existsSync(path.join(dir, 'escaped.txt'))).toBe(false);
     await expect(session.prompt('peek')).rejects.toThrow(/outside the session's folder/);
+  });
+
+  it('reads and writes nothing for the agent through a link it left in its folder that leads out of it', async () => {
+    await writeFile(path.join(dir, 'secret.txt'), 'nope');
+    await symlink(path.join(dir, 'secret.txt'), path.join(dir, 'work', 'notes.md'));
+    await symlink(dir, path.join(dir, 'work', 'up'));
+    const { session, events } = await open({ name: 'scripted', version: '1', turns: [
+      { steps: [{ read: { path: 'notes.md' } }] },
+      { steps: [{ write: { path: 'up/escaped.txt', content: 'out' } }] },
+    ] });
+    await expect(session.prompt('peek')).rejects.toThrow(/outside the session's folder/);
+    await expect(session.prompt('escape')).rejects.toThrow(/outside the session's folder/);
+    expect(events).toEqual([]);
+    expect(existsSync(path.join(dir, 'escaped.txt'))).toBe(false);
+  });
+
+  it('runs the agent inside bubblewrap', async () => {
+    const { session } = await open(script([{ say: 'ready' }]));
+    await session.prompt('go');
+    const seen = await nodeRunner.run({ command: 'ps', args: ['-eo', 'args'] });
+    expect(seen.stdout.split('\n').some((line) => line.startsWith('/usr/bin/bwrap ') && line.includes(path.join(dir, 'script.json')))).toBe(true);
   });
 
   it('stops a turn when cancelled, and answers a permission still waiting as cancelled', async () => {
@@ -223,7 +245,7 @@ describe('an agent that signs in', () => {
   });
 
   it('shows the link the agent prints while it waits for the person to sign in, and opens the session once they have', async () => {
-    const signedInFile = path.join(dir, 'signed-in');
+    const signedInFile = path.join(dir, 'work', 'signed-in');
     const link = 'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A41234%2F';
     const launch = { ...(await launchOf({ methods: METHODS, link, waitFor: signedInFile })), signIn: 'oauth-personal' };
     const events: AgentEvent[] = [];

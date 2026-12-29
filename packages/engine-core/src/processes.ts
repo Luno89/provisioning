@@ -37,6 +37,7 @@ export interface Io {
   outputFd?: number | undefined;
   heard?: Heard | undefined;
   group?: boolean | undefined;
+  program?: string | undefined;
 }
 
 export interface Streams {
