@@ -1702,4 +1702,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Images Koala built itself and no longer uses are cleaned up, and an image is built again only when what goes into it changed. This is about what Koala builds, not what it downloads: downloaded images are still never deleted to free disk.',
   },
+  {
+    id: 'stuck-told-from-slow-by-its-own-record',
+    subject: 'How a test run that hangs is told from one that is only slow',
+    terms: ['hang limit', 'stuck', 'slow', 'backoff', 'how long it takes'],
+    words: [
+      { at: '2026-12-29T05:54', answering: 'A clock that stops tests: one unit run was cut off at a four-minute hang limit while the machine was busy, though nothing was failing. Replacing it needs a way to tell stuck from slow that is not a timer.', text: '4 - yeah if there\'s a reasonable way to tell stuck verses slow I\'m down but we have talked about that as well, we should be keeping a record of how long it takes and do the netflix style backoff' },
+    ],
+    reading: 'The fixed hang limits go. Koala keeps a record of how long each test and layer takes and judges a run against its own record, giving it more room in doubling steps, as the shared backoff does, before calling it stuck.',
+  },
 ];
