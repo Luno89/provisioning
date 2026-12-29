@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { USER_OIDC_IN_IMAGE } from 'cdktf-infra/nextcloud-images';
+import { NEXTCLOUD_IMAGE, USER_OIDC_IN_IMAGE } from 'cdktf-infra/nextcloud-images';
+import { ODOO_IMAGE } from 'cdktf-infra/odoo-database';
 import { BUILT_IN_SPECS, CONSTRUCT_BACKED_TYPES } from './app-spec.js';
 import {
   appRoleClaims, appRolesOf, backChannelPathOf, BUILT_IN_APP_SIGN_IN, DEFAULT_DELIVERY_REGISTRY, isBuiltInPkceExempt, renderSignInBundle,
@@ -142,6 +143,14 @@ describe('built-in app sign-in descriptions', () => {
     expect(bundle.env).toContainEqual({ name: 'KOALA_OIDC_CLIENT_SECRET', secretKey: 'KOALA_OIDC_CLIENT_SECRET' });
     expect(bundle.env).toContainEqual({ name: 'KOALA_APP_HOSTS', secretKey: 'KOALA_APP_HOSTS' });
     expect(bundle.secretData.KOALA_APP_HOSTS).toBe(VALUES.KOALA_APP_HOSTS);
+  });
+
+  it('names the image of Koala\'s own whose commands a sign-in runs, for Odoo and Nextcloud, and none for an app set up through its own API', () => {
+    const imageOf = (app: string) => renderSignInBundle(app, BUILT_IN_APP_SIGN_IN[app]!, VALUES).image;
+    expect(imageOf('odoo')).toBe(ODOO_IMAGE);
+    expect(imageOf('nextcloud')).toBe(NEXTCLOUD_IMAGE);
+    expect(imageOf('audiobookshelf')).toBeUndefined();
+    expect(imageOf('navidrome')).toBeUndefined();
   });
 
   it('makes a Nextcloud admin of whoever holds its admin role, by the groups claim user_oidc reads at every sign-in, and an ordinary user of the rest', () => {

@@ -171,6 +171,31 @@ describe('syncing an app\'s config', () => {
   });
 });
 
+describe('bringing only an app\'s sign-in up to date, as Koala does when it starts', () => {
+  const FOLLOW = { ...DEPLOY, signInOnly: true } as unknown as SyncConfigArgs;
+
+  it('sets it up in the running app without applying or restarting it, when the app already carries what it needs', async () => {
+    temporal.answers.AppCarriesSignInActivity = () => true;
+    const outcome = await executeSyncConfigWorkflow(FOLLOW);
+    expect(ran()).toEqual(['EnsureAppSignInActivity', 'AppCarriesSignInActivity', 'CheckWorkloadActivity', 'ApplyAppSignInActivity']);
+    expect(argsOf('AppCarriesSignInActivity')).toEqual({ namespace: 'shop-1a2b3c', clusterId: 'machine-desk', reach: REACH, bundle: BUNDLE });
+    expect(outcome).toMatchObject({ workload: 'healthy' });
+  });
+
+  it('applies the app again when its pod has to be given something it does not hold', async () => {
+    temporal.answers.AppCarriesSignInActivity = () => false;
+    await executeSyncConfigWorkflow(FOLLOW);
+    expect(ran()).toEqual(['EnsureAppSignInActivity', 'AppCarriesSignInActivity', 'SyncConfigActivity', 'CheckWorkloadActivity', 'ApplyAppSignInActivity']);
+    expect(argsOf('SyncConfigActivity')).toMatchObject({ signInBundle: BUNDLE });
+  });
+
+  it('leaves alone an app that turns out to have no sign-in to give', async () => {
+    temporal.answers.EnsureAppSignInActivity = () => ({});
+    await executeSyncConfigWorkflow(FOLLOW);
+    expect(ran()).toEqual(['EnsureAppSignInActivity', 'CheckWorkloadActivity']);
+  });
+});
+
 describe('removing an app', () => {
   const DESTROY: DestroyAppArgs = { name: 'shop', namespace: 'shop-1a2b3c', deploymentRecordId: 'dep-1', clusterId: 'machine-desk', clusterName: 'desk', strategy: 'native', appType: 'odoo', logFile: '/logs/shop.log', reach: REACH };
 

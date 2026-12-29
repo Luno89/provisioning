@@ -1,4 +1,5 @@
 import type { AppApi, Reach, ServiceHttp, SignInBundle, Target } from '../infrastructure/index.js';
+import { carriesSignIn, needsNothingInThePod } from '../infrastructure/index.js';
 import type { AppSignIn } from '../instances/index.js';
 import { listAt, textAt } from '../platform/index.js';
 import type { ClusterSteps } from './cluster-steps.js';
@@ -53,6 +54,20 @@ export async function EnsureAppSignInActivity(
     return {};
   }
   return { bundle: ensured.bundle };
+}
+
+export interface AppCarriesSignInArgs {
+  namespace: string;
+  clusterId: string;
+  reach?: Reach | undefined;
+  bundle: SignInBundle;
+}
+
+export async function AppCarriesSignInActivity(args: AppCarriesSignInArgs, { access }: Pick<ClusterSteps, 'access'>): Promise<boolean> {
+  if (needsNothingInThePod(args.bundle)) return true;
+  const reach = handedReach(args);
+  const secret = await access.kubectl(reach, ['get', 'secret', args.bundle.secretName, '-n', args.namespace, '--ignore-not-found', '-o', 'json']);
+  return carriesSignIn(args.bundle, secret, await access.kubectl(reach, ['get', 'deployments', '-n', args.namespace, '-o', 'json']));
 }
 
 export type AppHttpAt = (cluster: Target, namespace: string, api: AppApi) => Promise<ServiceHttp>;

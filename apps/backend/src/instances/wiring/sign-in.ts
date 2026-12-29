@@ -159,7 +159,7 @@ export interface SignInFollows {
   deployments: Pick<Database['infrastructure'], 'getDeployments'>;
   signIn: Pick<AppSignIn, 'recordApplied'> | undefined;
   releases: { signInAgain(ownerId: string, projectId: string): Promise<{ started: true } | { waiting: string }> };
-  configs: { syncConfig(deploymentId: string): Promise<unknown> };
+  configs: { syncConfig(deploymentId: string): Promise<unknown>; syncSignIn(deploymentId: string): Promise<unknown> };
 }
 
 export class SignInFollowing {
@@ -169,7 +169,7 @@ export class SignInFollowing {
     this.follows = follows;
   }
 
-  readonly changed = async (deploymentId: string): Promise<void> => {
+  readonly changed = async (deploymentId: string, why: 'changed' | 'asked'): Promise<void> => {
     const follows = this.follows;
     if (!follows) throw new Error('sign-in cannot follow an app\'s address before Koala has finished starting');
     const dep = (await follows.deployments.getDeployments()).find((entry) => entry.id === deploymentId);
@@ -186,6 +186,6 @@ export class SignInFollowing {
       if ('waiting' in outcome) await signIn.recordApplied(dep.id, { status: 'waiting', why: outcome.waiting });
       return;
     }
-    await follows.configs.syncConfig(deploymentId);
+    await (why === 'asked' ? follows.configs.syncConfig(deploymentId) : follows.configs.syncSignIn(deploymentId));
   };
 }

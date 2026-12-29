@@ -128,4 +128,5 @@ export type {
   AccountCommand, AppAccounts, AppApi, AppApiSetUp, BackChannelLogout, AppRoles, AfterReadyApiStep, AfterReadyExecStep, AfterReadyStep, AppSignIn, Delivery, DeliveryFileFormat, DeliveryRegistry,
   LogoutConfig, OidcNeeds, PodContribution, SignInBundle, SignInKoalaSetsUp, SignInDelivery, SignInSummary, SignInValueKey, SignInValues,
 } from './lib/sign-in-spec.js';
+export { carriesSignIn, needsNothingInThePod } from './lib/sign-in-carried.js';
 export { SERVING_KINDS, servingOf, type Serving } from './lib/app-serving.js';
