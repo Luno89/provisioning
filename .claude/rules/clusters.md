@@ -29,5 +29,7 @@ paths:
 - A Koala's platform services and monitoring are set up only by the provision procedure: on every new chart revision, when a piece
   is found missing, and when the person asks; root's ready waits for it. Each service is a CDKTF stack applied through that same
   watch, taking over what is already there; their secrets live in Secrets Koala makes, which the stacks read by name.
+- A manifest a stack applies names every field Kubernetes would fill in on anything added to an object an earlier release
+  applied: the provider plans what it is not told as absent, and an upgrade fails on what Kubernetes filled in.
 - An install of Koala is judged only by the setup of the chart revision the machine says it put on: an earlier revision's setup,
   failed or not, is never what anyone sees of the new one.
