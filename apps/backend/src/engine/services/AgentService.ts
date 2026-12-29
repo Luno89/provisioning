@@ -18,7 +18,7 @@ import {
 import type { AgentDirectory, GrantMeta } from '../../engine-host/registries/agent-directory.js';
 import { agentContents } from '../lib/definition-versions.js';
 import type { Comparison, DefinitionRef, DeletedDefinition, MovedOn, OpenedVersion, SaveFrom, VersionView } from './DefinitionVersions.js';
-import { missingGrants, type GroupDefinition, type Procedure } from '@koala/agent-engine/procedure';
+import { missingGrants, whatChanged, type GroupDefinition, type Procedure } from '@koala/agent-engine/procedure';
 import type { ImageStanding } from '../../engine-host/sandboxes/image-builder.js';
 import { platformGroups } from '../../extensions/installed.js';
 import { usesNode } from '../lib/procedure-reach.js';
@@ -59,8 +59,12 @@ export interface AgentServiceOptions {
 }
 
 export type SaveAgentOutcome =
-  | { saved: true; agent: EditableAgent }
+  | { saved: true; agent: EditableAgent; unchanged?: true }
   | { saved: false; problems: string[]; movedOn?: MovedOn | undefined };
+
+export type SavePromptOutcome =
+  | { saved: true }
+  | { saved: false; problems: string[]; stale?: true };
 
 const SLUG = /^[a-z][a-z0-9-]*$/;
 const refOf = (ownerId: string, id: string): DefinitionRef => ({ ownerId, kind: 'agent', id });
@@ -293,7 +297,19 @@ export class AgentService {
 
     const treeTypes = await this.options.treeTypes?.(ownerId) ?? [];
     const usage = agentUsage({ agents: [...agents.filter((one) => one.slug !== agent.slug), agent], procedures, treeTypes, groups: platformGroups() });
-    return { saved: true, agent: { ...agent, contentName: contentNameOf(agentContents(agent)), mine: isFork(agent), recallsMemories: recallsMemories(agent, procedures), usedBy: usage.get(agent.slug) ?? [], toolSources: saved.sources[agent.slug] ?? [], serverSources: saved.serverSources[agent.slug] ?? [], handOffSources: saved.handOffSources[agent.slug] ?? [], ...(image ? { image } : {}) } };
+    return { saved: true, ...(kept.unchanged ? { unchanged: true } : {}), agent: { ...agent, contentName: contentNameOf(agentContents(agent)), mine: isFork(agent), recallsMemories: recallsMemories(agent, procedures), usedBy: usage.get(agent.slug) ?? [], toolSources: saved.sources[agent.slug] ?? [], serverSources: saved.serverSources[agent.slug] ?? [], handOffSources: saved.handOffSources[agent.slug] ?? [], ...(image ? { image } : {}) } };
+  }
+
+  async savePrompt(ownerId: string, slug: string, prompt: string, from: string): Promise<SavePromptOutcome> {
+    const current = await this.get(ownerId, slug);
+    if (!current) return { saved: false, problems: [`there is no agent called "${slug}"`] };
+    if (current.prompt !== from) {
+      const changed = whatChanged('agent', agentContents({ ...current, prompt: from }), agentContents(current)).join(', ');
+      return { saved: false, stale: true, problems: [`The prompt of ${slug} changed since this was proposed, and version ${current.version} is the newest (${changed}). Nothing was saved: dismiss this and ask for a new proposal, or edit the agent yourself.`] };
+    }
+    const saved = await this.save(ownerId, { ...current, prompt }, { by: { kind: 'person', id: ownerId }, from: current.contentName });
+    if (saved.saved) return { saved: true };
+    return saved.movedOn ? { saved: false, stale: true, problems: [saved.movedOn.error] } : { saved: false, problems: saved.problems };
   }
 
   remove(ownerId: string, slug: string): Promise<boolean> {

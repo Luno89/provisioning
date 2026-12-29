@@ -27,6 +27,7 @@ export interface RunLaunch {
   modelId?: string | undefined;
   inPlace?: boolean | undefined;
   sampling?: SamplingConfig | undefined;
+  copy?: string | undefined;
   environment?: unknown;
 }
 

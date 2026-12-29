@@ -9,12 +9,7 @@ import type { TreeType } from '../../types/grove.js';
 const params = vi.hoisted(() => ({ typeId: undefined as string | undefined, part: undefined as string | undefined }));
 const seen = vi.hoisted(() => ({ props: {} as Record<string, unknown> }));
 
-vi.mock('@tanstack/react-router', () => ({
-  useParams: () => params,
-  useNavigate: () => vi.fn(),
-  Link: ({ children, to, params: linked }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
-    <a href={Object.entries(linked ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}));
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router.js')).explorerRouter(params));
 
 vi.mock('./TreeTypeEditor.js', () => ({ TreeTypeEditor: (props: Record<string, unknown>) => { seen.props = props; return <div data-testid="editor" />; } }));
 

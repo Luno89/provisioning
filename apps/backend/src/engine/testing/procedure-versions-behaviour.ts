@@ -145,11 +145,19 @@ export function procedureVersionsBehaviour(make: () => Promise<Database>): void 
       expect(await service.versions(OWNER, ID)).toHaveLength(2);
     });
 
-    it('is a version even when nothing changed, since the person asked for one', async () => {
+    it('makes no version when nothing changed, and says so, restoring what is already there too', async () => {
       const first = await saved(named('One'));
-      const again = await saved(named('One'), first.contentName);
-      expect([again.procedure.version, again.contentName]).toEqual(['2', first.contentName]);
-      expect((await service.versions(OWNER, ID))[0]).toMatchObject({ number: 2, changed: [] });
+      const again = await service.save(OWNER, ID, named('One'), { by: TOOL, from: first.contentName });
+      expect(again).toMatchObject({ saved: true, unchanged: true, procedure: { version: '1' }, contentName: first.contentName });
+      expect(await service.restore(OWNER, ID, '1', { by, from: first.contentName })).toMatchObject({ saved: true, unchanged: true, procedure: { version: '1' } });
+      expect(await service.versions(OWNER, ID)).toHaveLength(1);
+      expect(await saved(named('Two'), first.contentName)).not.toHaveProperty('unchanged');
+    });
+
+    it('still makes a person their own copy of a built-in they have not changed yet', async () => {
+      const builtIn = (await service.get(OWNER, 'research'))!;
+      expect(await saved(builtIn.procedure, builtIn.contentName)).not.toHaveProperty('unchanged');
+      expect(await service.get(OWNER, 'research')).toMatchObject({ mine: true, contentName: builtIn.contentName });
     });
   });
 

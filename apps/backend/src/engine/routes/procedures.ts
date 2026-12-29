@@ -1,7 +1,7 @@
 import { Router, type Request, type Response } from 'express';
 import { asyncRoute, fieldsOf } from '../../platform/index.js';
 import type { ProcedureService } from '../services/ProcedureService.js';
-import { refusedSave, savedFrom, versionsRouter } from './definition-saves.js';
+import { refusedSave, savedAnswer, savedFrom, versionsRouter } from './definition-saves.js';
 
 export interface ProceduresRouterDeps {
   procedures: ProcedureService;
@@ -36,7 +36,6 @@ export function proceduresRouter(deps: ProceduresRouterDeps): Router {
   router.use(versionsRouter({
     kept: deps.procedures,
     restore: (_req, { ownerId, id, version, how }) => deps.procedures.restore(ownerId, id, version, how),
-    answered: ({ procedure, contentName, problems }) => ({ procedure, contentName, problems }),
     noSuchVersion: 'There is no such version of that procedure',
     doesNotHold: 'That version does not check clean today',
   }));
@@ -45,14 +44,14 @@ export function proceduresRouter(deps: ProceduresRouterDeps): Router {
     const ownerId = userOf(req).id;
     const outcome = await deps.procedures.saveBuilderCode(ownerId, String(req.params.id), fieldsOf(req.body).code, savedFrom(req, ownerId));
     if (!outcome.saved) return refusedSave(res, outcome, 'The builder code does not make a procedure that checks clean');
-    return res.json({ procedure: outcome.procedure, contentName: outcome.contentName, problems: outcome.problems });
+    return savedAnswer(res, outcome);
   }));
 
   router.put('/:id', asyncRoute(async (req: Request, res: Response) => {
     const ownerId = userOf(req).id;
     const outcome = await deps.procedures.save(ownerId, String(req.params.id), req.body, savedFrom(req, ownerId));
     if (!outcome.saved) return refusedSave(res, outcome, 'The procedure does not check clean');
-    return res.json({ procedure: outcome.procedure, contentName: outcome.contentName, problems: outcome.problems });
+    return savedAnswer(res, outcome);
   }));
 
   router.delete('/:id', asyncRoute(async (req: Request, res: Response) => {

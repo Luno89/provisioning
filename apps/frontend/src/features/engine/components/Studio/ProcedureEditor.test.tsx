@@ -63,6 +63,7 @@ vi.mock('../../api/engine', async () => {
     listEngineAgents: vi.fn(async () => [{ slug: 'research', name: 'Research', description: '', loop: 'research', tools: [], canDelegateTo: [], inputs: null, mine: false }]),
     startRun: vi.fn(async () => ({ runId: 'run-1', agentSlug: 'research', loopId: 'research' })),
     listRunTraces: vi.fn(async () => []),
+    getRunUsed: vi.fn(async () => null),
     listExtensions: vi.fn(async () => [{ id: 'grove', title: 'Grove', describe: 'Trees of work.', version: '1', requires: [], operations: [PREPARE], groups: [], tools: [], personas: [], procedures: [] }]),
   }
 })
@@ -213,14 +214,36 @@ describe('the versions of the procedure being edited', () => {
   })
 
   it('opens exactly the version a run used', async () => {
-    vi.mocked(engine.listRunTraces).mockResolvedValue([{ sequence: 1, step: 1, node: 'finish', kind: 'finish', role: 'step', durationMs: 1, inputs: {}, outputs: {}, procedureContentName: 'as-run' } as never])
+    vi.mocked(engine.getRunUsed).mockResolvedValue({ procedure: { id: 'research', name: 'as-run' }, agent: { id: 'research', name: 'as-agent', number: 4 }, agents: [], tools: [], servers: [] })
     vi.mocked(versions.openVersion).mockResolvedValue({ name: 'as-run', contents: { id: 'research', name: 'As the run had it' } })
     open(RESEARCH_V2, true)
     await userEvent.click(await screen.findByRole('button', { name: 'Run' }))
     await userEvent.type(screen.getByLabelText('Run message'), 'what is new?{Enter}')
-    await userEvent.click(await screen.findByRole('button', { name: 'Open the version this run used' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'procedure (never saved under a number)' }))
     expect(await screen.findByLabelText(/^What the run used.*whole$/)).toHaveTextContent('As the run had it')
     expect(versions.openVersion).toHaveBeenCalledWith('procedure', 'research', 'as-run')
+    expect(engine.getRunUsed).toHaveBeenCalledWith('run-1')
+
+    await userEvent.click(screen.getByRole('button', { name: 'agent research v4' }))
+    expect(navigate).toHaveBeenCalledWith({ to: '/studio/agents/$slug/$part', params: { slug: 'research', part: 'history' }, search: { version: 'as-agent' } })
+  })
+
+  it('has nothing to save while nothing changed, by its button or by Ctrl+S', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    expect(await screen.findByRole('button', { name: 'Save' })).toBeDisabled()
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    await userEvent.click(screen.getByTitle(/^A piece of text you write/))
+    fireEvent.keyDown(window, { key: 's', ctrlKey: true })
+    await screen.findByRole('status')
+    expect(vi.mocked(api.saveProcedure).mock.calls.map(([sent]) => sent.nodes.length)).toEqual([starterProcedure('fresh', 'Fresh').nodes.length + 1])
+  })
+
+  it('says nothing changed when what it sends is what is already saved', async () => {
+    open(starterProcedure('fresh', 'Fresh'))
+    vi.mocked(api.saveProcedure).mockImplementationOnce(async (procedure) => ({ saved: true, procedure: { ...procedure, version: '1' }, contentName: 'as-opened', problems: [], unchanged: true }))
+    await userEvent.click(await screen.findByTitle(/^A piece of text you write/))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('Nothing changed, so it is still version 1')
   })
 })
 

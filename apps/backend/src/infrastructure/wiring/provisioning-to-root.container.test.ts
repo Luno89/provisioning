@@ -33,8 +33,7 @@ import { Provisioning } from '../services/Provisioning.js';
 import { testWorker } from '../../workflows/testing/test-worker.js';
 import { NO_SETUP } from '../../workflows/testing/no-cluster-setup.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
-import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
-import { runVersionsFor } from '../../engine/services/DefinitionVersions.js';
+import { copiesIn, grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { tokenOfInstance } from '../../instances/testing/placed-koala.js';
 import { nothingRunsHere } from '../testing/setup-cpu.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
@@ -54,7 +53,7 @@ let running: Promise<void>[] = [];
 const closing: (() => Promise<void>)[] = [];
 
 function engineActivities(instance: Database) {
-  const registry = createAgentRegistry();
+  const registry = createAgentRegistry({ copies: { contents: instance.engine } });
   const operations = createProvisionOperations({ records: instance.infrastructure, pieces: provisionPiecesOn({ client: async () => env.client, queue: CLUSTER_QUEUE }) });
   const tracker = createEffortTracker({ models: { resolveBaseUrl: async () => ({ provider: { id: 'none', name: 'none', source: 'deployment', model: 'none', contextTokens: 1 } as ModelProvider, baseUrl: 'http://none.test/v1' }) }, registry, store: { save: async () => undefined } });
   return {
@@ -67,7 +66,7 @@ function engineActivities(instance: Database) {
       EngineAutoModeActivity: async () => false,
       EngineRecordTracesActivity: async () => undefined,
       EngineNodeActivity: createNodeRunner(createHostOpNodes({ operations } as never), undefined),
-      EngineResolveAgentActivity: createEngineActivities({ registry, grants: GRANTS, versions: runVersionsFor(instance.engine), machineProblem: async () => undefined } as never).EngineResolveAgentActivity,
+      EngineResolveAgentActivity: createEngineActivities({ registry, grants: GRANTS, copies: copiesIn(instance.engine), machineProblem: async () => undefined } as never).EngineResolveAgentActivity,
     },
     stream: {
       EngineStreamNodeActivity: createNodeRunner([], undefined),
@@ -148,7 +147,7 @@ describe('Koala setting itself up after its chart, from the backend\'s start to 
       store: instanceDb.infrastructure,
       cpu: nothingRunsHere,
       runs: engineProvisionRuns({
-        runs: createRunStarter({ ...runsActingAsTheirOwner(GRANTS), registry, workflows: () => temporalWorkflowStarter(env.client.workflow), taskQueue: ENGINE_QUEUE }),
+        runs: createRunStarter({ ...runsActingAsTheirOwner(GRANTS), copies: copiesIn(instanceDb.engine), registry, workflows: () => temporalWorkflowStarter(env.client.workflow), taskQueue: ENGINE_QUEUE }),
         client: () => env.client.workflow,
         connected: async () => undefined,
         agent: PROVISION_AGENT,

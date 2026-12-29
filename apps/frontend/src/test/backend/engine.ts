@@ -9,7 +9,7 @@ import { EngineToolService } from '../../../../backend/src/engine/services/Engin
 import { AgentService } from '../../../../backend/src/engine/services/AgentService'
 import { ProcedureService } from '../../../../backend/src/engine/services/ProcedureService'
 import { procedureSavesFor } from '../../../../backend/src/engine/services/ProcedureSaves'
-import { runVersionsFor } from '../../../../backend/src/engine/services/DefinitionVersions'
+import { copiesIn } from '../../../../backend/src/engine/testing/run-grants'
 import { AutoModeService } from '../../../../backend/src/engine/services/AutoModeService'
 import { ApprovalService } from '../../../../backend/src/engine/services/ApprovalService'
 import { McpServerService } from '../../../../backend/src/engine/services/McpServerService'
@@ -65,6 +65,7 @@ export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'at
   const started: StartedEngineWorkflow[] = []
   const indexing = standInMemoryIndex()
   const extensions = extensionServiceFor(db)
+  const copies = copiesIn(db.engine)
   const agentDirectory = directoryFromDatabase(db, { hidden: (ownerId) => extensions.hidden(ownerId) })
   const registry = createStoredAgentRegistry({
     agents: agentDirectory,
@@ -92,7 +93,7 @@ export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'at
     signal: async () => undefined,
   }
   const turns = new ConversationTurnService({ store: db.engine, log: db.engine, running: async () => true, posted: notifyConversationMessage(io) })
-  const runs = createRunStarter({ ...runsActingAsTheirOwner(), versions: runVersionsFor(db.engine), registry, turns, workflows: () => workflows, binding: conversationBinding(db) })
+  const runs = createRunStarter({ ...runsActingAsTheirOwner(), copies, registry, turns, workflows: () => workflows, binding: conversationBinding(db) })
   const autoMode = new AutoModeService({ store: db, agentExists: async (ownerId, slug) => Boolean(await registry.agent(ownerId, slug)) })
   const toolNotes = new PracticeService({ store: db.memory, indexing, category: 'tool_note' })
   const ownedTrees = async (userId: string) => ownedBy(await db.projects.getTrees(), userId)
@@ -123,7 +124,7 @@ export function mountEngine({ api, db, io }: Site, files?: Pick<FileService, 'at
     conversations: () => db.engine.getConversations(),
     registry,
     approvals: new ApprovalService({ store: db.engine, runs, autoMode }),
-    traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
+    traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId), used: (ownerId, runId) => copies.usedByRun(ownerId, runId) },
     tasks: { list: (ownerId) => db.projects.getTasks(ownerId), save: (task) => db.projects.saveTask(task) },
     extensions,
     projects: () => db.projects.getProjects(),

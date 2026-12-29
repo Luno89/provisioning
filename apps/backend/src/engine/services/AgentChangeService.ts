@@ -1,5 +1,6 @@
 import type { EvalRecordStore } from '../../checks/index.js';
 import { handoffMessage, type AgentChange, type AgentChangeStatus, type PromptChange, type PromptComparison } from '../lib/agent-changes.js';
+import type { SavePromptOutcome } from './AgentService.js';
 
 export type AcceptChangeOutcome =
   | { accepted: true; change: AgentChange }
@@ -8,7 +9,7 @@ export type AcceptChangeOutcome =
 export class AgentChangeService {
   constructor(private readonly deps: {
     store: EvalRecordStore;
-    savePrompt: (ownerId: string, agent: string, prompt: string) => Promise<{ saved: true } | { saved: false; problems: string[] }>;
+    savePrompt: (ownerId: string, agent: string, prompt: string, from: string) => Promise<SavePromptOutcome>;
     handOff: (ownerId: string, message: string) => Promise<{ conversationId: string; runId: string }>;
     now?: () => string;
   }) {}
@@ -62,10 +63,10 @@ export class AgentChangeService {
     const prompt = typeof edited === 'string' && edited.trim() ? edited.trim() : change.prompt;
     const accepted: AgentChange = { ...change, prompt, status: 'accepted', decidedAt: this.now() };
     if (!(await this.move(['ready'], accepted))) return this.decidedMeanwhile(ownerId, id);
-    const saved = await this.undoing(accepted, change, () => this.deps.savePrompt(ownerId, change.agent, prompt));
+    const saved = await this.undoing(accepted, change, () => this.deps.savePrompt(ownerId, change.agent, prompt, change.currentPrompt));
     if (saved.saved) return { accepted: true, change: accepted };
     await this.move(['accepted'], change);
-    return { accepted: false, status: 400, problems: saved.problems };
+    return { accepted: false, status: saved.stale ? 409 : 400, problems: saved.problems };
   }
 
   async handOver(ownerId: string, id: string): Promise<AcceptChangeOutcome> {

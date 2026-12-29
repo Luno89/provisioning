@@ -31,6 +31,8 @@ describe('the versions of a procedure, as the browser asks for them', () => {
     const stale = await saveProcedure({ ...procedure, name: 'Mine' }, one.saved ? one.contentName : undefined)
     expect(stale).toMatchObject({ saved: false, movedOn: { newest: { name: two.saved && two.contentName }, since: [{ changed: ['The name went from "One" to "Two"'] }] } })
 
+    expect(await saveProcedure({ ...procedure, name: 'Two' }, two.saved ? two.contentName : undefined)).toMatchObject({ saved: true, unchanged: true, contentName: two.saved && two.contentName })
+
     const versions = await listVersions('procedure', id)
     expect(versions.map((version) => version.by.kind)).toEqual(['person', 'person'])
     const [newest, earlier] = versions

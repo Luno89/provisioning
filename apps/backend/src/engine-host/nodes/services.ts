@@ -9,7 +9,7 @@ import type { Principal } from '../../platform/index.js';
 import type { HandOffChecks } from '../tools/hand-offs.js';
 
 export interface HostNodeServices {
-  registry: Pick<AgentRegistry, 'agent' | 'callable' | 'tools'>;
+  registry: Pick<AgentRegistry, 'agent' | 'callable' | 'tools' | 'ofRun'>;
   models: ModelServiceLike;
   tools: Pick<ToolRuntime, 'run'>;
   grants: { grant(id: string): Promise<{ principal: Principal } | undefined> } & HandOffChecks['grants'];

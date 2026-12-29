@@ -19,7 +19,12 @@ paths:
 - **An agent never lists its tools.** It holds grants: shipped, granted or revoked. A built-in agent stays built in when only its
   tools change. MCP servers are a catalogue of their own, offered only while their capture matches how they run.
 - **Every save of a procedure or an agent is a version, never changed afterwards**, named by a digest of its contents. Every writer
-  goes through the one save path and says which version it edited; a save from an older one is refused. Deleting keeps the versions.
+  goes through the one save path and says which version it edited; a save from an older one is refused, and one that changes nothing
+  makes no version. Versions are kept until the account is removed; deleting the procedure or agent keeps them.
+- **A run works from the copy it took when it started**: its procedure and groups, its agent and every agent it may hand work to,
+  their tools' contracts, MCP tool lists and models. The copy is kept by content name and the run carries only that name. A step
+  reads definitions through `registryFor`, never the live registry. What is taken away applies at once; what is given waits for the
+  next run; a tool that no longer takes what the copy says is refused with why. Secrets are looked up when used, never copied.
 - **Every run works with a grant** that ends with the run or on revocation; every tool call is checked against it.
 - **Asking before a call** is separate from what is allowed: on a person's own machine every call asks, elsewhere a destructive
   tool asks, and auto mode (per agent, tree or chat) turns asking off.

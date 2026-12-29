@@ -15,6 +15,7 @@ const reads = vi.hoisted(() => ({ failing: '' as string, retried: [] as string[]
 
 vi.mock('@tanstack/react-router', () => ({
   useParams: () => params.current,
+  useSearch: () => ({}),
   useNavigate: () => vi.fn(),
   Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
 }))

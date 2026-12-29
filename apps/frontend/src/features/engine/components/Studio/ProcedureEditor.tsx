@@ -54,6 +54,7 @@ import {
   useProcedure,
   useProcedureList,
   useRunTraces,
+  useRunUsed,
   useSaveProcedure,
   useServerProblems,
   useEngineAgents,
@@ -181,7 +182,8 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
     () => withStoredTraces(activeRun ? tracesFromEvents(activeRun.events) : [], stored.data ?? []),
     [stored.data, activeRun],
   )
-  const unread = unreadOf({ procedures: list, 'steps this run took': stored })
+  const used = useRunUsed(activeRunId, finished)
+  const unread = unreadOf({ procedures: list, 'steps this run took': stored, 'versions this run used': used })
   const agentsUnread = unreadOf({ 'agents that can run': agents })
 
   const states = useMemo(() => {
@@ -190,7 +192,7 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
   }, [replayAt, traces, activeRun, path])
 
   const doSave = useCallback(async () => {
-    if (save.isPending) return
+    if (save.isPending || (!dirty && mine)) return
     try {
       const outcome = await save.mutateAsync({ procedure: draft, from: base.contentName })
       if (!outcome.saved) {
@@ -206,11 +208,11 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
       }
       setHistory((current) => (current.present === draft ? { ...current, present: outcome.procedure } : current))
       savedAs({ procedure: outcome.procedure, mine: true, contentName: outcome.contentName })
-      setNotice({ tone: 'saved', text: `Saved as version ${outcome.procedure.version}` })
+      setNotice({ tone: 'saved', text: outcome.unchanged ? `Nothing changed, so it is still version ${outcome.procedure.version}` : `Saved as version ${outcome.procedure.version}` })
     } catch (err) {
       setNotice({ tone: 'failed', text: `Not saved — ${errorMessage(err)}` })
     }
-  }, [draft, save, base.contentName, refused, savedAs])
+  }, [draft, dirty, mine, save, base.contentName, refused, savedAs])
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -532,8 +534,9 @@ function EditorBody({ opened, savedUnread }: { opened: OpenedProcedure; savedUnr
               onStarted={started}
               onPickRun={(runId) => { setActiveRunId(runId); setReplayAt(undefined) }}
               onReplay={replay}
-              ranContents={stored.data?.find((trace) => trace.procedureContentName !== undefined)?.procedureContentName}
-              onOpenVersion={(contentName) => { setUsedByRun(contentName); setView('history') }}
+              used={used.data ?? undefined}
+              onOpenProcedure={(contentName) => { setUsedByRun(contentName); setView('history') }}
+              onOpenAgent={(slug, version) => void navigate({ to: '/studio/agents/$slug/$part', params: { slug, part: 'history' }, search: { version } })}
               onCheckProposed={() => setView('checks')}
             />
           </div>

@@ -4,19 +4,10 @@ import userEvent from '@testing-library/user-event'
 import AgentExplorer from './AgentExplorer'
 import type { Agent } from '../../api/agents'
 
-const params = vi.hoisted(() => ({ slug: undefined as string | undefined, part: undefined as string | undefined }))
-const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
+const params = vi.hoisted(() => ({ slug: undefined as string | undefined, part: undefined as string | undefined, version: undefined as string | undefined }))
+const { seen, stub } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', () => ({
-  useParams: () => params,
-  useNavigate: () => vi.fn(),
-  Link: ({ children, to, params: linked, className }: { children: React.ReactNode; to: string; params?: Record<string, string>; className?: string }) =>
-    <a className={className} href={Object.entries(linked ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}))
-
-const { stub } = vi.hoisted(() => ({
-  stub: (name: string) => ({ default: (props: Record<string, unknown>) => { seen.props[name] = props; return <div data-testid={name} /> } }),
-}))
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter(params))
 vi.mock('./AgentFile', () => stub('file'))
 vi.mock('./AgentEditor', () => stub('editor'))
 vi.mock('./DefinitionHistory', () => stub('history'))
@@ -50,6 +41,7 @@ beforeEach(() => {
   seen.props = {}
   params.slug = undefined
   params.part = undefined
+  params.version = undefined
 })
 
 const tree = () => within(screen.getByRole('complementary', { name: 'Agents' }))
@@ -63,6 +55,14 @@ describe('the agents explorer', () => {
     expect(screen.getByText(/grouped by how they are used/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Models' })).toHaveAttribute('href', '#/studio/models')
     expect(seen.props.file).toBeUndefined()
+  })
+
+  it('opens an agent\'s history at the version its address names, as a run\'s link does', () => {
+    params.slug = 'koala'
+    params.part = 'history'
+    params.version = 'as-the-run-had-it'
+    render(<AgentExplorer />)
+    expect(seen.props.file).toMatchObject({ file: 'history', version: 'as-the-run-had-it' })
   })
 
   it('opens an agent at its overview, with its parts in the tree like files and what needs looking at marked', () => {

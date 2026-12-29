@@ -3,6 +3,8 @@ import type { Procedure } from '@koala/agent-engine/procedure';
 
 export type DefinitionKind = 'procedure' | 'agent';
 
+export type ContentKind = DefinitionKind | 'tool' | 'server' | 'group' | 'run';
+
 export type SavedBy =
   | { kind: 'person'; id: string }
   | { kind: 'agent'; agent: string; runId: string }
@@ -36,7 +38,7 @@ export interface DefinitionHead {
 export interface KeptContents {
   ownerId: string;
   name: string;
-  kind: DefinitionKind;
+  kind: ContentKind;
   contents: string;
 }
 

@@ -18,7 +18,8 @@ import {
   type TaskStatus,
 } from '../../engine-host/index.js';
 import type { StoredNodeTrace } from '../lib/run-traces.js';
-import { decideTask, type TaskAccess } from '../services/TaskDecisions.js';
+import type { UsedByRun } from '../services/RunCopies.js';
+import { decideTask,type TaskAccess } from '../services/TaskDecisions.js';
 import type { WorkspaceImage } from '../../engine-host/sandboxes/warm-images.js';
 import type { PruneReport } from '../../engine-host/sandboxes/prune-images.js';
 import { SwitchedOffError } from '../lib/extension-settings.js';
@@ -29,6 +30,7 @@ export type { TaskAccess } from '../services/TaskDecisions.js';
 
 export interface TraceAccess {
   list(ownerId: string, runId: string): Promise<StoredNodeTrace[]>;
+  used(ownerId: string, runId: string): Promise<UsedByRun | undefined>;
 }
 
 export interface WorkspaceImageAccess {
@@ -266,6 +268,11 @@ export function engineRouter(deps: EngineRouterDeps): Router {
   router.get('/runs/:runId/traces', asyncRoute(async (req: Request, res: Response) => {
     const traces = deps.traces ? await deps.traces.list(userOf(req).id, String(req.params.runId)) : [];
     return res.json({ traces });
+  }));
+
+  router.get('/runs/:runId/used', asyncRoute(async (req: Request, res: Response) => {
+    const used = await deps.traces?.used(userOf(req).id, String(req.params.runId));
+    return res.json({ used: used ?? null });
   }));
 
   router.post('/runs/:runId/answer', asyncRoute(async (req: Request, res: Response) => {

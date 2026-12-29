@@ -15,7 +15,6 @@ export interface VersionRoutes<Outcome extends { saved: true } | Refused> {
     version(ownerId: string, id: string, version: string): Promise<unknown>;
   };
   restore: (req: Request, at: { ownerId: string; id: string; version: string; how: SaveFrom }) => Promise<Outcome | undefined>;
-  answered: (saved: Extract<Outcome, { saved: true }>) => object;
   noSuchVersion: string;
   doesNotHold: string;
 }
@@ -27,6 +26,10 @@ export function savedFrom(req: Request, personId: string): SaveFrom {
 
 export function refusedSave(res: Response, refused: Pick<Refused, 'problems' | 'movedOn'>, error: string): Response {
   return refused.movedOn ? res.status(409).json(refused.movedOn) : res.status(400).json({ error, problems: refused.problems });
+}
+
+export function savedAnswer(res: Response, { saved: _saved, ...answer }: { saved: true }): Response {
+  return res.json(answer);
 }
 
 export function versionsRouter<Outcome extends { saved: true } | Refused>(routes: VersionRoutes<Outcome>): Router {
@@ -56,7 +59,7 @@ export function versionsRouter<Outcome extends { saved: true } | Refused>(routes
     const outcome = await routes.restore(req, { ownerId, id: String(req.params.id), version: String(req.params.version), how: savedFrom(req, ownerId) });
     if (!outcome) return res.status(404).json({ error: noSuchVersion });
     if (!outcome.saved) return refusedSave(res, outcome, routes.doesNotHold);
-    return res.json(routes.answered(outcome as Extract<Outcome, { saved: true }>));
+    return savedAnswer(res, outcome as Extract<Outcome, { saved: true }>);
   }));
 
   return router;

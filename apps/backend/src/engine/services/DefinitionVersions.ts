@@ -1,8 +1,7 @@
 import { canonicalJson } from '@koala/engine-core/canonical';
-import type { Persona } from '@koala/agent-engine';
-import { definitionText, whatChanged, type Procedure } from '@koala/agent-engine/procedure';
+import { definitionText, whatChanged } from '@koala/agent-engine/procedure';
 import { contentNameOf, type Tx } from '../../platform/index.js';
-import { agentContents, procedureContents, type DefinitionContents, type DefinitionKind, type DefinitionVersion, type SavedBy } from '../lib/definition-versions.js';
+import { type DefinitionContents, type DefinitionKind, type DefinitionVersion, type SavedBy } from '../lib/definition-versions.js';
 import type { EngineStore } from '../store.js';
 
 export type VersionStore = Pick<EngineStore, 'addDefinitionVersion' | 'getDefinitionVersions' | 'getDefinitionHeads' | 'keepDefinitionContents' | 'getDefinitionContents'>;
@@ -140,28 +139,6 @@ export class DefinitionVersions {
     if (canonicalJson(newest.by) !== canonicalJson(how.by) || newest.restores !== how.restores) return undefined;
     return newest.from === (typeof how.from === 'number' && before?.number === how.from ? before.name : how.from) ? newest : undefined;
   }
-}
-
-export interface RunContentNames {
-  procedure: string;
-  agent: string;
-}
-
-export interface RunVersions {
-  keep(ownerId: string, run: { agent: Persona; asSaved: Procedure }): Promise<RunContentNames>;
-}
-
-export function runVersionsFor(store: VersionStore): RunVersions {
-  const versions = new DefinitionVersions(store);
-  return {
-    async keep(ownerId, run) {
-      const [procedure, agent] = await Promise.all([
-        versions.keepContents({ ownerId, kind: 'procedure' }, procedureContents(run.asSaved)),
-        versions.keepContents({ ownerId, kind: 'agent' }, agentContents(run.agent)),
-      ]);
-      return { procedure, agent };
-    },
-  };
 }
 
 function savedSince(versions: readonly VersionView[], from: string | number): VersionView[] {

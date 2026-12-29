@@ -39,6 +39,7 @@ import {
 } from '@koala/agent-engine/procedure';
 import { toolSchemas } from '@koala/engine-core';
 import type { ModelKind, SamplingConfig } from '@koala/harness-types';
+import { registryFor } from '../registries/run-registry.js';
 import type { HostNodeServices } from './services.js';
 
 const roomForReply = (binding: ModelBinding, system: string, messages: readonly ChatMessage[]): number => fittedMaxTokens(
@@ -83,14 +84,15 @@ export function createModelNodes(services: ModelNodeServices): NodeImplementatio
     valueImplementation('persona', async ({ run }) => {
       const { ownerId } = run.launch;
       const slug = run.identity.agentId;
-      const persona = await services.registry.agent(ownerId, slug);
+      const reads = await registryFor(services.registry, run.launch);
+      const persona = await reads.agent(ownerId, slug);
       if (!persona) throw new Error(`there is no persona called "${slug}"`);
 
       return {
         outputs: {
           persona,
           prompt: persona.prompt.trim(),
-          delegates: await services.registry.callable(ownerId, slug),
+          delegates: await reads.callable(ownerId, slug),
         },
       };
     }),
@@ -100,7 +102,8 @@ export function createModelNodes(services: ModelNodeServices): NodeImplementatio
       const chosen = typeof node.settings.modelId === 'string' && node.settings.modelId.trim() ? node.settings.modelId.trim() : undefined;
       const onMachine = chosen ? undefined : machineOfRun(run, persona);
       if (onMachine) throw new Error(asksNoModelOnMachine(onMachine));
-      const modelId = chosen ?? run.launch.modelId;
+      const { copied } = await registryFor(services.registry, run.launch);
+      const modelId = chosen ?? run.launch.modelId ?? copied?.modelOf(run.identity.agentId);
       const endpointId = persona.model?.endpointId ?? undefined;
       const { provider } = await services.models.resolveBaseUrl(run.launch.ownerId, modelId, endpointId);
       const temperature = typeof node.settings.temperature === 'number' ? node.settings.temperature : undefined;

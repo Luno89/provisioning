@@ -58,7 +58,7 @@ const runningOnAnInstance = async (over: Record<string, string> = {}) => {
 
 const streamingFor = async (settings: EngineWorkerSettings, dependencies: DependencyStates) => {
   const models = createModelService({ db, dataKey: settings.keys.data, role: settings.role, clusters: settings.clusters, infra: new InfrastructureService(terraformPlacesFor({ off: 'this test runs no Terraform' }, settings.dataDir)), endpointRules: { lab: settings.lab }, dependencies });
-  const registry = createStoredAgentRegistry({ agents: directoryFromDatabase(db), procedures: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) } });
+  const registry = createStoredAgentRegistry({ agents: directoryFromDatabase(db), procedures: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) }, tools: { list: (ownerId?: string) => db.engine.getEngineTools(ownerId) }, copies:{ contents: db.engine } });
   const files = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: settings.tenant.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });
   const worker = await startStreamWorker({
     io: { to: () => ({ emit: () => true }) },

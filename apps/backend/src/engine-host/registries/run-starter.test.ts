@@ -7,10 +7,9 @@ import { directoryFromDatabase } from './agent-directory.js';
 import { ENGINE_TOOL_SEEDS } from '../tools/engine-tool-seeds.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { runVersionsFor } from '../../engine/services/DefinitionVersions.js';
 import { agentServiceOn, saveAgent } from '../../engine/testing/agent-service.js';
 import { byPerson, procedureServiceOn } from '../../engine/testing/procedure-service.js';
-import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
+import { copiesIn, grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { asPerson, type Principal } from '../../platform/lib/permissions.js';
 
 const turns = () => ({ open: vi.fn(async () => undefined), fail: vi.fn(async () => undefined) });
@@ -39,7 +38,7 @@ describe('the versions a run says it used', () => {
       procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },
       published: async () => published,
     });
-    await createRunStarter({ ...runsActingAsTheirOwner(), versions: runVersionsFor(db.engine), registry, workflows: () => ({ start }) }).start({ ownerId: 'u1', agentSlug: 'research', message: 'look it up', startedBy: 'person', ...(procedureId ? { procedureId } : {}) });
+    await createRunStarter({ ...runsActingAsTheirOwner(), copies: copiesIn(db.engine), registry, workflows: () => ({ start }) }).start({ ownerId: 'u1', agentSlug: 'research', message: 'look it up', startedBy: 'person', ...(procedureId ? { procedureId } : {}) });
     return (start.mock.calls[0]![1].args[0] as ProcedureRunInput);
   };
 
@@ -82,6 +81,21 @@ describe('the versions a run says it used', () => {
 
     expect(input.procedure.groups.map((group) => group.id)).toEqual(['loud.call@1']);
     expect(input.contentNames?.procedure).toBe(kept.saved && kept.contentName);
+  });
+
+  it('are in the copy the run takes with it, of which its ticket carries the name alone', async () => {
+    const db = memoryDatabase();
+    const { ticket, contentNames } = await started(db);
+
+    expect(ticket.copy).toMatch(/^[0-9a-f]{64}$/);
+    expect(await copiesIn(db.engine).used('u1', ticket.copy!, { agentSlug: 'research', procedureId: 'research' })).toMatchObject({
+      agent: { id: 'research', name: contentNames!.agent }, procedure: { id: 'research', name: contentNames!.procedure },
+    });
+  });
+
+  it('give the run the built-in operations its procedure steps through, so an updated Koala changes none of them', async () => {
+    const { procedure } = await started(memoryDatabase());
+    expect(procedure.groups.map((group) => group.id)).toContain('model-turn');
   });
 
   it('open too when the run used what came with Koala, which nobody ever saved', async () => {

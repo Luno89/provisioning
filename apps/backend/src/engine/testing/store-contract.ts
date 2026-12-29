@@ -679,6 +679,17 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(await store.getDefinitionContents('owner-2', 'abc')).toBeUndefined();
     });
 
+    it('keeps many contents at once, each once under its name, and gives back those asked for by name', async () => {
+      const store = await make();
+      const one = (name: string, ownerId = 'owner-1') => ({ ownerId, name, kind: 'tool' as const, contents: `{"of":"${name}"}` });
+      await store.keepDefinitionContents(one('a'));
+      await store.keepAllDefinitionContents([{ ...one('a'), contents: '{"of":"another"}' }, one('b'), one('c'), one('a', 'owner-2')]);
+      await store.keepAllDefinitionContents([]);
+      expect((await store.getDefinitionContentsNamed('owner-1', ['a', 'c', 'gone'])).sort((x, y) => x.name.localeCompare(y.name))).toEqual([one('a'), one('c')]);
+      expect(await store.getDefinitionContentsNamed('owner-2', ['a', 'b'])).toEqual([one('a', 'owner-2')]);
+      expect(await store.getDefinitionContentsNamed('owner-1', [])).toEqual([]);
+    });
+
     it('tells whoever follows them of each new version, whole', async () => {
       const store = await make();
       let heard!: (version: DefinitionVersion) => void;

@@ -7,11 +7,13 @@ let db: Database;
 let savedPrompts: [string, string][];
 let handed: string[];
 let refuse: string[] | undefined;
+let promptNow: string;
 
 const changes = () => new AgentChangeService({
   store: db.checks,
-  savePrompt: async (_ownerId, agent, prompt) => {
+  savePrompt: async (_ownerId, agent, prompt, from) => {
     if (refuse) return { saved: false, problems: refuse };
+    if (from !== promptNow) return { saved: false, stale: true, problems: ['its prompt changed since'] };
     savedPrompts.push([agent, prompt]);
     return { saved: true };
   },
@@ -28,6 +30,7 @@ export function agentChangeServiceBehaviour(make: () => Promise<Database>): void
     savedPrompts = [];
     handed = [];
     refuse = undefined;
+    promptNow = 'old prompt';
   });
 
   describe('a proposed prompt change', () => {
@@ -45,6 +48,14 @@ export function agentChangeServiceBehaviour(make: () => Promise<Database>): void
       refuse = ['the prompt is empty'];
       expect(await changes().accept('u1', 'c1')).toEqual({ accepted: false, status: 400, problems: ['the prompt is empty'] });
       expect((await changes().list('u1'))[0]!.status).toBe('ready');
+    });
+
+    it('is refused, and stays waiting, when the prompt it was made from is no longer the agent\'s', async () => {
+      await db.checks.saveEvalRecord('evalAgentChanges', prompt());
+      promptNow = 'a prompt saved since';
+      expect(await changes().accept('u1', 'c1')).toEqual({ accepted: false, status: 409, problems: ['its prompt changed since'] });
+      expect((await changes().list('u1'))[0]!.status).toBe('ready');
+      expect(savedPrompts).toEqual([]);
     });
 
     it('only counts waiting ones as pending for the bench, and can be dismissed', async () => {

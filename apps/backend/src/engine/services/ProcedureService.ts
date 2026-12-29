@@ -45,7 +45,7 @@ export interface ShownProcedure {
 }
 
 export type SaveOutcome =
-  | { saved: true; procedure: Procedure; contentName: string; problems: ProcedureProblem[] }
+  | { saved: true; procedure: Procedure; contentName: string; problems: ProcedureProblem[]; unchanged?: true }
   | { saved: false; problems: ProcedureProblem[]; movedOn?: MovedOn | undefined };
 
 export type ReadyToSave =
@@ -136,7 +136,7 @@ export class ProcedureService {
 
     const kept = await this.options.saves.keep(ownerId, checked.procedure, how, (row) => this.options.procedures.shown(ownerId, id, row));
     if (!kept.kept) return { saved: false, problems: [], movedOn: kept.movedOn };
-    return { saved: true, procedure: kept.procedure, contentName: kept.contentName, problems: checked.problems };
+    return { saved: true, procedure: kept.procedure, contentName: kept.contentName, problems: checked.problems, ...(kept.unchanged ? { unchanged: true } : {}) };
   }
 
   async saveBuilderCode(ownerId: string, id: string, code: unknown, how: SaveFrom): Promise<SaveOutcome> {

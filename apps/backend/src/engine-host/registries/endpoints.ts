@@ -1,6 +1,7 @@
 import { fittedMaxTokens, type ModelProvider, type EngineEndpoint } from '@koala/agent-engine';
 import { FALLBACK_CONTEXT_TOKENS } from '@koala/agent-engine/procedure';
 import type { AgentRegistry } from './registry.js';
+import { registryFor } from './run-registry.js';
 import type { SamplingConfig } from '@koala/harness-types';
 
 export interface ResolvedEndpoint {
@@ -22,7 +23,7 @@ export interface ModelServiceLike {
 
 export interface EndpointResolverOptions {
   models: ModelServiceLike;
-  registry: AgentRegistry;
+  registry: Pick<AgentRegistry, 'agent' | 'ofRun'>;
   defaultReplyTokens?: number | undefined;
 }
 
@@ -44,13 +45,15 @@ export function createEndpointResolver(options: EndpointResolverOptions) {
       agentSlug: string;
       promptChars?: number;
       modelId?: string | undefined;
+      copy?: string | undefined;
     }): Promise<ResolvedEndpoint> {
-      const agent = await options.registry.agent(input.ownerId, input.agentSlug);
+      const reads = await registryFor(options.registry, input);
+      const agent = await reads.agent(input.ownerId, input.agentSlug);
       if (!agent) throw new UnknownAgentError(input.agentSlug);
 
       const { provider, baseUrl, apiKey } = await options.models.resolveBaseUrl(
         input.ownerId,
-        input.modelId,
+        input.modelId ?? reads.copied?.modelOf(input.agentSlug),
         agent.model?.endpointId ?? undefined,
       );
 
