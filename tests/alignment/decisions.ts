@@ -1784,4 +1784,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Every save of a procedure or an agent is kept as a version that never changes, with history, compare and restore, and a save made from a version that is no longer the newest is refused with why. A run takes its own copy at its start of the procedure\'s steps, the agent\'s prompt, its tools\' definitions and the model settings, so an edit never changes a run already going, and it records which versions it copied. Each new run, so each new story of a long project, takes the newest version; a project is not held to the version it started with. A permission taken away is refused at once, also in a run already going. There is no sealed image, a run is not pinned to the Koala build it started on, and the workflow guards stay; an old run is not replayed on old code. This replaces the image of versions-are-images.',
   },
+  {
+    id: 'macs-must-work',
+    subject: 'Macs as machines',
+    terms: ['Mac', 'macOS', 'Apple silicon', 'userbase'],
+    words: [
+      { at: '2026-12-29T16:59', answering: 'Macs have no bubblewrap, and nothing was decided for them: agents, commands and git are refused on a Mac with the reason, so a Mac runs no coding agents until something is chosen for it.', text: 'yeah mac needs to be able to work, its probably going to be the biggest userbase' },
+    ],
+    reading: 'A Mac must work as a machine, coding agents included: Macs are expected to be the largest group of users. Refusing coding agents on a Mac for want of bubblewrap is not an end state; a Mac needs its own confinement.',
+  },
 ];
