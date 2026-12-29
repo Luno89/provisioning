@@ -2,16 +2,17 @@ import { describe, expect, it, vi } from 'vitest';
 import type { PersonaRecord } from '@koala/agent-engine';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import type { HiddenVocabulary } from '../../engine/lib/extension-settings.js';
-import { createAgentDirectory, grantStoreFrom } from './agent-directory.js';
+import { contentNameOf } from '../../platform/lib/canonical.js';
+import { agentContents } from '../../engine/lib/definition-versions.js';
+import { byPerson } from '../../engine/testing/procedure-service.js';
+import { directoryFromDatabase, type KeptAgent } from './agent-directory.js';
 
 const record = (slug: string, ownerId?: string): PersonaRecord => ({ slug, ...(ownerId ? { ownerId } : {}), name: slug } as PersonaRecord);
 const nothingHidden: HiddenVocabulary = { extensions: new Set(), operations: new Set(), groups: new Set(), tools: new Set(), agents: new Set() };
 
 async function directory(over: { hidden?: HiddenVocabulary; onChanged?: (ownerId: string) => void } = {}) {
   const db = await testDatabase();
-  const agents = createAgentDirectory({
-    records: { list: (ownerId) => db.engine.getEnginePersonas(ownerId) },
-    grants: grantStoreFrom(db.engine),
+  const agents = directoryFromDatabase(db, {
     builtIn: () => [{ ...record('executor'), agents: ['judge'] }, record('judge')],
     shipped: () => [{ agent: 'executor', tool: 'run_command' }, { agent: 'executor', tool: 'settle_leaf' }, { agent: 'judge', tool: 'read_file' }],
     hidden: async (ownerId) => (ownerId === 'user-1' && over.hidden ? over.hidden : nothingHidden),
@@ -23,6 +24,11 @@ async function directory(over: { hidden?: HiddenVocabulary; onChanged?: (ownerId
 
 const toolsOf = async (agents: Awaited<ReturnType<typeof directory>>['agents'], ownerId: string, slug: string) =>
   (await agents.agents(ownerId)).find((agent) => agent.slug === slug)?.tools;
+
+const handOver = async (agents: Awaited<ReturnType<typeof directory>>['agents'], slug: string, to: string[]): Promise<KeptAgent> => {
+  const agent = (await agents.agents('user-1')).find((one) => one.slug === slug)!;
+  return agents.save('user-1', { ...agent, agents: to }, { by: byPerson('user-1'), from: contentNameOf(agentContents(agent)) });
+};
 
 describe('the agent directory', () => {
   it('reads every agent with its tools: the built-in ones as shipped, the person\'s own from their grants', async () => {
@@ -74,14 +80,17 @@ describe('the agent directory', () => {
 
   it('forgets an agent\'s grants, or a tool\'s, for one person only', async () => {
     const changed = vi.fn();
-    const { agents } = await directory({ onChanged: changed });
+    const { db, agents } = await directory({ onChanged: changed });
+    await db.engine.saveEnginePersona({ ...record('executor', 'user-1'), name: 'Mine' });
     await agents.setTools('user-1', 'executor', ['browser']);
     await agents.setTools('user-2', 'executor', ['browser']);
     changed.mockClear();
 
     expect(await agents.forgetTool('user-1', 'browser')).toBe(1);
     expect(await toolsOf(agents, 'user-1', 'executor')).toEqual([]);
-    expect(await agents.forgetAgent('user-1', 'executor')).toBe(2);
+    expect(await agents.remove('user-1', 'executor')).toBe(true);
+    expect(await agents.remove('user-2', 'executor')).toBe(false);
+    expect((await db.engine.getToolGrants('user-1'))).toEqual([]);
     expect(await toolsOf(agents, 'user-1', 'executor')).toEqual(['run_command', 'settle_leaf']);
     expect(await toolsOf(agents, 'user-2', 'executor')).toEqual(['browser']);
     expect(changed).toHaveBeenCalledTimes(2);
@@ -94,8 +103,8 @@ describe('the agents an agent may hand work to', () => {
     await db.engine.saveEnginePersona(record('helper', 'user-1'));
     expect((await agents.agents('user-1')).map((agent) => [agent.slug, agent.agents])).toEqual([['executor', ['judge']], ['judge', []], ['helper', []]]);
 
-    expect(await agents.setHandOffs('user-1', 'executor', [])).toBe(true);
-    expect(await agents.setHandOffs('user-1', 'helper', ['judge'])).toBe(true);
+    expect(await handOver(agents, 'executor', [])).toEqual({ kept: true });
+    expect(await handOver(agents, 'helper', ['judge'])).toEqual({ kept: true });
     const sourced = await agents.sourced('user-1');
     expect(sourced.agents.map((agent) => [agent.slug, agent.agents])).toEqual([['executor', []], ['judge', []], ['helper', ['judge']]]);
     expect(sourced.handOffSources.executor).toEqual([{ tool: 'judge', source: 'revoked' }]);
@@ -107,8 +116,9 @@ describe('the agents an agent may hand work to', () => {
     const { db, agents } = await directory();
     await db.engine.saveEnginePersona(record('helper', 'user-1'));
     await db.engine.saveEnginePersona(record('writer', 'user-1'));
-    await agents.setHandOffs('user-1', 'helper', ['writer']);
-    expect(await agents.forgetAgent('user-1', 'writer')).toBe(1);
+    await handOver(agents, 'helper', ['writer']);
+    expect(await db.engine.getToolGrants('user-1')).toHaveLength(1);
+    expect(await agents.remove('user-1', 'writer')).toBe(true);
     expect((await db.engine.getToolGrants('user-1'))).toEqual([]);
   });
 });
@@ -141,9 +151,7 @@ describe('what an agent needs in its workspace', () => {
   it('is what the steps of its procedure declare, read once per procedure', async () => {
     const db = await testDatabase();
     const asked: string[] = [];
-    const agents = createAgentDirectory({
-      records: { list: (ownerId) => db.engine.getEnginePersonas(ownerId) },
-      grants: grantStoreFrom(db.engine),
+    const agents = directoryFromDatabase(db, {
       builtIn: () => [{ ...record('tester'), procedure: 'browser-check' }, { ...record('other'), procedure: 'browser-check' }, { ...record('plain'), procedure: 'tool-rounds' }],
       shipped: () => [],
       stepNeeds: async (_ownerId, procedure) => { asked.push(procedure); return procedure === 'browser-check' ? [{ name: 'koala-e2e', from: 'step:Run Browser Tests' }] : []; },

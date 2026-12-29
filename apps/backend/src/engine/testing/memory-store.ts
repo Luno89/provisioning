@@ -8,6 +8,7 @@ import type { AuthoredExtension } from '../lib/authored-extensions.js';
 import { withoutUnkeptAttachments } from '../lib/attachments.js';
 import type { AutoModeSettings } from '../lib/auto-mode.js';
 import type { Conversation, ConversationMessage } from '../lib/conversations.js';
+import type { DefinitionHead, DefinitionKind, DefinitionVersion, KeptContents, NewDefinitionVersion } from '../lib/definition-versions.js';
 import type { ExtensionSettings } from '../lib/extension-settings.js';
 import type { McpServerRecord } from '../lib/mcp-servers.js';
 import type { McpToolHint } from '../lib/mcp-tool-hints.js';
@@ -130,6 +131,9 @@ export class MemoryEngineStore implements EngineStore {
   private readonly autoModeSettings: Rows<AutoModeSettings>;
   private readonly conversations: Rows<Conversation>;
   private readonly enginePersonas: Rows<EnginePersona>;
+  private readonly definitionContents: Rows<KeptContents>;
+  private readonly definitionHeads: Rows<DefinitionHead>;
+  private readonly definitionVersions: Rows<DefinitionVersion>;
   private readonly engineTools: Rows<EngineTool>;
   private readonly extensionSettings: Rows<ExtensionSettings>;
   private readonly mcpRequests: Rows<McpRequest>;
@@ -154,6 +158,9 @@ export class MemoryEngineStore implements EngineStore {
     this.authoredExtensions = new Rows(collectionIn<AuthoredExtension>(collections, 'authoredExtensions'));
     this.autoModeSettings = new Rows(collectionIn<AutoModeSettings>(collections, 'autoModeSettings'));
     this.enginePersonas = new Rows(collectionIn<EnginePersona>(collections, 'enginePersonas'));
+    this.definitionContents = new Rows(collectionIn<KeptContents>(collections, 'definitionContents'));
+    this.definitionHeads = new Rows(collectionIn<DefinitionHead>(collections, 'definitionHeads'));
+    this.definitionVersions = new Rows(collectionIn<DefinitionVersion>(collections, 'definitionVersions'));
     this.engineTools = new Rows(collectionIn<EngineTool>(collections, 'engineTools'));
     this.extensionSettings = new Rows(collectionIn<ExtensionSettings>(collections, 'extensionSettings'));
     this.mcpRequests = new Rows(collectionIn<McpRequest>(collections, 'mcpRequests'));
@@ -177,6 +184,41 @@ export class MemoryEngineStore implements EngineStore {
   }
 
   async ensureIndexes(): Promise<void> {}
+
+  private readonly versionWatchers = new Set<(version: DefinitionVersion) => void>();
+
+  async addDefinitionVersion(version: NewDefinitionVersion, replaces: number): Promise<DefinitionVersion> {
+    const { ownerId, kind, id, name, at } = version;
+    const key = `${ownerId}:${kind}:${id}`;
+    const last = Math.max(this.definitionHeads.get(key)?.last ?? 0, replaces) + 1;
+    this.definitionHeads.put(key, { ownerId, kind, id, last, name, at });
+    const added: DefinitionVersion = { ...version, number: last };
+    this.definitionVersions.put(`${key}:${last}`, added);
+    for (const watcher of this.versionWatchers) queueMicrotask(() => watcher(copied(added)));
+    return copied(added);
+  }
+
+  async getDefinitionVersions(ownerId: string, kind: DefinitionKind, id: string): Promise<DefinitionVersion[]> {
+    return sorted(this.definitionVersions.all().filter((version) => version.ownerId === ownerId && version.kind === kind && version.id === id), [(version) => version.number, -1]);
+  }
+
+  async getDefinitionHeads(ownerId: string, kind: DefinitionKind): Promise<DefinitionHead[]> {
+    return this.definitionHeads.all().filter((head) => head.ownerId === ownerId && head.kind === kind);
+  }
+
+  async keepDefinitionContents(contents: KeptContents): Promise<void> {
+    const key = `${contents.ownerId}:${contents.name}`;
+    if (!this.definitionContents.has(key)) this.definitionContents.put(key, contents);
+  }
+
+  async getDefinitionContents(ownerId: string, name: string): Promise<KeptContents | undefined> {
+    return this.definitionContents.get(`${ownerId}:${name}`);
+  }
+
+  watchDefinitionVersions(on: (version: DefinitionVersion) => void): Watching {
+    this.versionWatchers.add(on);
+    return { ready: Promise.resolve(), close: async () => { this.versionWatchers.delete(on); } };
+  }
 
   async saveRunGrant(grant: RunGrant): Promise<void> {
     this.runGrants.put(grant.id, grant);

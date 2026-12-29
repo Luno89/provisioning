@@ -1,6 +1,7 @@
 import type { ImageContent } from '../types/image'
 import { api } from '../../../api/client'
 import { apiPath } from '@koala/engine-core/url-path'
+import { savedOver, type DeletedDefinition } from './definition-versions'
 
 export interface AgentImage {
   state: 'ready' | 'building' | 'failed' | 'unbuilt'
@@ -25,6 +26,7 @@ export interface Agent {
   name: string
   description: string
   version: string
+  contentName?: string | undefined
   prompt: string
   guidance: string
   returns: string
@@ -77,6 +79,7 @@ export const agentKeys = {
   all: ['agents'] as const,
   one: (slug: string) => ['agents', slug] as const,
   tools: ['agents', 'tools'] as const,
+  deleted: ['agents', 'deleted'] as const,
 }
 
 export interface Grantable {
@@ -99,9 +102,19 @@ export async function getAgent(slug: string): Promise<Agent> {
   return data.agent
 }
 
+export async function listDeletedAgents(): Promise<DeletedDefinition[]> {
+  const { data } = await api.get<{ deleted: DeletedDefinition[] }>('/agents')
+  return data.deleted
+}
+
 export async function saveAgent(agent: Agent): Promise<Agent> {
-  const { mine: _mine, image: _image, ...body } = agent
-  const { data } = await api.put<{ agent: Agent }>(apiPath`/agents/${agent.slug}`, body)
+  const { mine: _mine, image: _image, contentName, ...body } = agent
+  const { data } = await api.put<{ agent: Agent }>(apiPath`/agents/${agent.slug}`, body, savedOver(contentName))
+  return data.agent
+}
+
+export async function restoreAgent(slug: string, version: string, from?: string): Promise<Agent> {
+  const { data } = await api.post<{ agent: Agent }>(apiPath`/agents/${slug}/versions/${version}/restore`, {}, savedOver(from))
   return data.agent
 }
 

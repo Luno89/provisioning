@@ -8,6 +8,7 @@ import type { Database } from '../../platform/lib/db-interface.js';
 import { conversationBinding } from '../../engine-host/conversation-binding.js';
 import { INTERACTIVE_CHAT_V4, RESEARCH_V2 } from '@koala/agent-engine/procedure';
 import { ExtensionService } from '../services/ExtensionService.js';
+import { procedureSavesFor } from '../services/ProcedureSaves.js';
 import { testDatabase } from '../../platform/lib/test-database.js';
 import { ApprovalService } from '../services/ApprovalService.js';
 import { INSTALLED_EXTENSIONS, platformCatalogue, platformGroups } from '../../extensions/installed.js';
@@ -15,6 +16,8 @@ import { defineGroup } from '@koala/agent-engine/procedure';
 import { ConversationTurnService } from '../services/ConversationTurnService.js';
 import { grantsHeldInMemory, runsActingAsTheirOwner } from '../testing/run-grants.js';
 import { asPerson } from '../../platform/lib/permissions.js';
+import { contentNameOf } from '../../platform/lib/canonical.js';
+import { procedureContents } from '../lib/definition-versions.js';
 
 const runOf = async (db: Database, runId: string, ownerId: string): Promise<void> => {
   await db.engine.appendTurnLog({ turnId: runId, ownerId, seq: 1, at: 'now', events: [] });
@@ -86,7 +89,8 @@ const starter = (): WorkflowStarter & { start: ReturnType<typeof vi.fn>; signal:
 
 describe('engine routes', () => {
   it('serves each installed extension\'s vocabulary and whether the caller has it on, and switches one for them', async () => {
-    const h = await harnessWith(undefined, new ExtensionService({ store: (await testDatabase()).engine, installed: INSTALLED_EXTENSIONS }));
+    const own = await testDatabase();
+    const h = await harnessWith(undefined, new ExtensionService({ store: own.engine, saves: procedureSavesFor(own), installed: INSTALLED_EXTENSIONS }));
     const res = await axios.get<Summary[]>(h.url('/api/engine/extensions'));
 
     expect(res.status).toBe(200);
@@ -109,7 +113,8 @@ describe('engine routes', () => {
   });
 
   it('makes an extension of the caller\'s own, publishes a group into it as versioned operations, and refuses what it must', async () => {
-    const h = await harnessWith(undefined, new ExtensionService({ store: (await testDatabase()).engine, installed: INSTALLED_EXTENSIONS, catalogue: platformCatalogue, sharedGroups: platformGroups }));
+    const own = await testDatabase();
+    const h = await harnessWith(undefined, new ExtensionService({ store: own.engine, saves: procedureSavesFor(own), installed: INSTALLED_EXTENSIONS, catalogue: platformCatalogue, sharedGroups: platformGroups }));
     const shout = defineGroup('shout', {
       title: 'Shout', describe: 'Passes it on.',
       inputs: { text: { type: 'text', describe: 'What to say.', required: true } },
@@ -181,6 +186,7 @@ describe('engine routes', () => {
       ticket: { runId: 'run-fixed', depth: 0, ownerId: 'test-user', grantId: anyOf(String), agentSlug: 'koala', trigger: 'user' },
       procedure: INTERACTIVE_CHAT_V4,
       inputs: { message: 'hello there' },
+      contentNames: { procedure: contentNameOf(procedureContents(INTERACTIVE_CHAT_V4)), agent: anyOf(String) },
     });
     const { grantId } = (options.args[0] as { ticket: { grantId: string } }).ticket;
     expect(await HARNESS_GRANTS.grant(grantId)).toMatchObject({ runId: 'run-fixed', principal: { kind: 'person', id: 'test-user', claims: [{ role: 'person' }] }, startedBy: 'person', state: 'live' });

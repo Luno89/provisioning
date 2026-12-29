@@ -2,6 +2,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import type { Agent } from '../../api/agents'
 import AgentEditor, { type AgentSection } from './AgentEditor'
 import AgentTryIt from './AgentTryIt'
+import DefinitionHistory from './DefinitionHistory'
 import ProcedureEditor from './ProcedureEditor'
 import { useState } from 'react'
 import { Memories } from '../../../memory'
@@ -30,6 +31,7 @@ const SAYS: Partial<Record<AgentFileId, string>> = {
   'hand-offs': 'The agents it may hand work to.',
   workspace: 'The workspace it runs in, and the hosts it may reach from it.',
   settings: 'Its name, what it is for, and how long its answers and conversations run.',
+  history: 'Every version of it that was saved: by whom, when, and what changed.',
   memories: 'Its practices, and the memories it recalls.',
   checks: 'Every check that runs it, hands work to it, or uses its procedure.',
   coverage: 'How reliably it picks its tools, what no check covers yet, and two runs side by side.',
@@ -83,6 +85,7 @@ function Content({ agent, file }: { agent: Agent; file: AgentFileId }) {
       </div>
     )
   }
+  if (file === 'history') return <DefinitionHistory kind="agent" id={agent.slug} current={agent.contentName} />
   if (file === 'try') return <AgentTryIt agent={engineAgents.data?.find((one) => one.slug === agent.slug)} />
   if (file === 'memories') {
     const recalling = (agents.data ?? []).filter((one) => one.recallsMemories && one.slug !== agent.slug).map((one) => one.slug)

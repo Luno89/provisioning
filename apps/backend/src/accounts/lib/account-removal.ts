@@ -99,7 +99,7 @@ export interface RemovalProgress {
 export const ACCOUNT_DATA = {
   byOwner: [
     'accessRequests', 'actionProposals', 'appAccounts', 'appOAuthClients', 'appSpecs', 'artifactChunks', 'artifacts', 'authoredExtensions', 'bindingTypes', 'branches', 'clusters', 'conversations',
-    'corpus', 'deferredConclusions', 'deployments', 'egressGrants', 'egressRequests', 'enginePersonas', 'engineRunEffort', 'engineRunTraces', 'engineTools',
+    'corpus', 'deferredConclusions', 'definitionContents', 'definitionHeads', 'definitionVersions', 'deployments', 'egressGrants', 'egressRequests', 'enginePersonas', 'engineRunEffort', 'engineRunTraces', 'engineTools',
     'evalAgentChanges', 'evalCases', 'evalLevel1Runs', 'evalPrompts', 'evalRuns', 'evalScenarioProposals', 'evalScenarioRuns',
     'evalScenarios', 'fileShares', 'giteaTokensToRevoke', 'hubLinks', 'instanceWatches', 'instances', 'leaves', 'localAgentDevices', 'machineJoinCodes', 'mcpRequests',
     'mcpServers', 'mcpToolHints', 'memories', 'modelEndpoints', 'modelToolParserCache', 'monitoringAlertEpisodes', 'monitoringAlertRules', 'monitoringSettings', 'odooReleases', 'passwordResets', 'pendingApprovals', 'planProposals',

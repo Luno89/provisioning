@@ -213,7 +213,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   await bridge.start()
   const gitea = outsideThisTier<GiteaService>('Gitea')
   const extensions = extensionServiceFor(db)
-  const agents = directoryFromDatabase(db.engine, { hidden: (ownerId) => extensions.hidden(ownerId) })
+  const agents = directoryFromDatabase(db, { hidden: (ownerId) => extensions.hidden(ownerId) })
   const registry = createStoredAgentRegistry({
     agents,
     procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },

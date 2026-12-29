@@ -16,6 +16,7 @@ const { stub } = vi.hoisted(() => ({
   stub: (name: string) => ({ default: (props: Record<string, unknown>) => { seen.props[name] = props; return <div data-testid={name} /> } }),
 }))
 vi.mock('./AgentEditor', () => stub('editor'))
+vi.mock('./DefinitionHistory', () => stub('history'))
 vi.mock('./AgentTryIt', () => stub('try'))
 vi.mock('./ProcedureEditor', () => stub('canvas'))
 vi.mock('../../../memory/components/Memories', () => stub('memories'))
@@ -101,6 +102,11 @@ describe('a part of an agent, opened like a file', () => {
     act(() => { (seen.props.editor!.onSaved as () => void)() })
     expect(screen.queryByTestId('editor')).toBeNull()
     expect(screen.getByRole('button', { name: 'Run a different procedure' })).toBeInTheDocument()
+  })
+
+  it('opens its history, marking what is in use now', () => {
+    render(<AgentFile agent={agent({ contentName: 'as-it-is' })} file="history" />)
+    expect(seen.props.history).toMatchObject({ kind: 'agent', id: 'research', current: 'as-it-is' })
   })
 
   it('says an agent that recalls nothing sees only its practices', () => {

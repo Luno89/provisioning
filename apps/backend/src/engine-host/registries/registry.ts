@@ -27,6 +27,7 @@ export interface ToolCatalogue {
 export interface Runnable {
   agent: AgentDefinition;
   procedure: Procedure;
+  asSaved: Procedure;
   machine?: MachineChoice | undefined;
   inPlace?: boolean | undefined;
 }
@@ -137,7 +138,7 @@ export function createAgentRegistry(options: RegistryOptions = {}): AgentRegistr
       const procedure = onMachine?.inPlace ? own : await procedureStore.get(ownerId, onMachine?.procedureId ?? procedureId ?? found.procedure);
       if (!procedure) return undefined;
 
-      return { agent: found, procedure, ...(onMachine ? { machine: onMachine.machine, inPlace: onMachine.inPlace } : {}) };
+      return { agent: found, procedure, asSaved: procedure, ...(onMachine ? { machine: onMachine.machine, inPlace: onMachine.inPlace } : {}) };
     },
 
     async tools(ownerId: string): Promise<ToolContract[]> {

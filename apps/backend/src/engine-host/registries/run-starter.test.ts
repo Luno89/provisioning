@@ -1,8 +1,16 @@
 import { describe, it, expect, vi } from 'vitest';
 import { createRunStarter, MachineUnavailableError } from './run-starter.js';
 import type { ProcedureRunInput } from '../temporal/contracts.js';
-import { createAgentRegistry } from './registry.js';
-import { grantsHeldInMemory, reachingNoMachineOrModel, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
+import { PROCEDURE_SCHEMA, type GroupDefinition, type Procedure } from '@koala/agent-engine/procedure';
+import { createAgentRegistry, createStoredAgentRegistry } from './registry.js';
+import { directoryFromDatabase } from './agent-directory.js';
+import { ENGINE_TOOL_SEEDS } from '../tools/engine-tool-seeds.js';
+import type { Database } from '../../platform/lib/db-interface.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { runVersionsFor } from '../../engine/services/DefinitionVersions.js';
+import { agentServiceOn, saveAgent } from '../../engine/testing/agent-service.js';
+import { byPerson, procedureServiceOn } from '../../engine/testing/procedure-service.js';
+import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { asPerson, type Principal } from '../../platform/lib/permissions.js';
 
 const turns = () => ({ open: vi.fn(async () => undefined), fail: vi.fn(async () => undefined) });
@@ -20,6 +28,69 @@ describe('the grant every run starts with', () => {
     const { ticket } = start.mock.calls[0]![1].args[0] as ProcedureRunInput;
     expect(ticket).not.toHaveProperty('principal');
     expect(await grants.grant(ticket.grantId)).toMatchObject({ runId: ticket.runId, principal: asPerson('u1'), startedBy: 'person', state: 'live' });
+  });
+});
+
+describe('the versions a run says it used', () => {
+  const started = async (db: Database, published: GroupDefinition[] = [], procedureId?: string) => {
+    const start = vi.fn(async (_type: string, _options: { args: unknown[] }) => ({ workflowId: 'x' }));
+    const registry = createStoredAgentRegistry({
+      agents: directoryFromDatabase(db),
+      procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },
+      published: async () => published,
+    });
+    await createRunStarter({ ...runsActingAsTheirOwner(), versions: runVersionsFor(db.engine), registry, workflows: () => ({ start }) }).start({ ownerId: 'u1', agentSlug: 'research', message: 'look it up', startedBy: 'person', ...(procedureId ? { procedureId } : {}) });
+    return (start.mock.calls[0]![1].args[0] as ProcedureRunInput);
+  };
+
+  it('are the ones saved, by the names their contents have, so each opens as exactly that version', async () => {
+    const db = memoryDatabase();
+    const agents = agentServiceOn(db);
+    const saved = await saveAgent(agents, 'u1', { ...(await agents.get('u1', 'research'))!, prompt: 'Look twice.' });
+    const procedures = procedureServiceOn(db, { known: async () => ({ tools: new Set(ENGINE_TOOL_SEEDS.map((tool) => tool.name)), agents: new Set(['research']) }) });
+    const shown = (await procedures.get('u1', 'research'))!;
+    const kept = await procedures.save('u1', 'research', { ...shown.procedure, name: 'My research' }, { by: byPerson('u1'), from: shown.contentName });
+    expect(kept).toMatchObject({ saved: true });
+
+    const { contentNames } = await started(db);
+
+    expect(contentNames).toEqual({ procedure: kept.saved && kept.contentName, agent: saved.saved && saved.agent.contentName });
+    expect(await procedures.version('u1', 'research', contentNames!.procedure)).toMatchObject({ version: { by: byPerson('u1') }, contents: { name: 'My research' } });
+    expect(await agents.version('u1', 'research', contentNames!.agent)).toMatchObject({ contents: { prompt: 'Look twice.' } });
+  });
+
+  it('name a procedure as it was saved, though the run itself is given the published operations it steps through', async () => {
+    const db = memoryDatabase();
+    const published: GroupDefinition[] = [{
+      id: 'loud.call@1', title: 'Call', describe: 'Calls mark_done.', inputs: [], outputs: [],
+      exits: [{ name: 'done', describe: 'Called.', from: { node: 'call', exit: 'ok' } }],
+      start: 'call', wires: [], flow: [],
+      nodes: [{ id: 'call', kind: 'call-tool', settings: { tool: 'list_tasks', says: 'It lists the tasks.' }, position: { x: 0, y: 0 } }],
+    }];
+    const caller: Procedure = {
+      schema: PROCEDURE_SCHEMA, id: 'caller', version: '1', name: 'Caller', describe: 'calls', budget: {}, start: 'step', groups: [],
+      nodes: [
+        { id: 'step', kind: 'group', group: 'loud.call@1', settings: {}, position: { x: 0, y: 0 } },
+        { id: 'done', kind: 'finish', settings: { outcome: 'ok' }, position: { x: 260, y: 0 } },
+      ],
+      wires: [], flow: [{ from: 'step', exit: 'done', to: 'done' }],
+    };
+    const kept = await procedureServiceOn(db, { published: async () => published }).save('u1', 'caller', caller, { by: byPerson('u1') });
+    expect(kept).toMatchObject({ saved: true, problems: [] });
+
+    const input = await started(db, published, 'caller');
+
+    expect(input.procedure.groups.map((group) => group.id)).toEqual(['loud.call@1']);
+    expect(input.contentNames?.procedure).toBe(kept.saved && kept.contentName);
+  });
+
+  it('open too when the run used what came with Koala, which nobody ever saved', async () => {
+    const db = memoryDatabase();
+    const { contentNames } = await started(db);
+
+    expect(await db.engine.getDefinitionVersions('u1', 'procedure', 'research')).toEqual([]);
+    expect(await procedureServiceOn(db).version('u1', 'research', contentNames!.procedure)).toMatchObject({ contents: { id: 'research' } });
+    expect(await agentServiceOn(db).version('u1', 'research', contentNames!.agent)).toMatchObject({ contents: { slug: 'research' } });
   });
 });
 
@@ -214,7 +285,7 @@ describe('the grant a run starts with', () => {
     const issued: { projectId?: string | undefined }[] = [];
     const grants = { issue: vi.fn(async (request: { projectId?: string | undefined }) => { issued.push(request); return { id: `g${issued.length}` }; }) };
     const binding = vi.fn(async () => ({ projectId: 'p1', chat: 'the project channel' }));
-    const starter = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding, grants: grants as never });
+    const starter = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding, grants: grants as never });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'and the other project?', conversationId: 'channel-p1', startedBy: 'person' });
     await starter.start({ ownerId: 'ann', agentSlug: 'koala', message: 'Grow the tree.', projectId: 'p1', startedBy: 'person' });
     expect(issued.map((request) => request.projectId)).toEqual([undefined, 'p1']);
@@ -241,8 +312,8 @@ describe('two processes starting the same run at once', () => {
       tickets.push((options.args[0] as ProcedureRunInput).ticket.grantId);
       return { workflowId: 'run-same' };
     });
-    const first = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
-    const second = createRunStarter({ ...reachingNoMachineOrModel(), principal: runsActingAsTheirOwner().principal, registry: createAgentRegistry(), workflows: () => ({ start }), grants });
+    const first = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), grants });
+    const second = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), grants });
 
     const [won, lost] = await Promise.allSettled([
       first.start({ ownerId: 'ann', agentSlug: 'research', message: 'look it up', startedBy: 'person', runId: 'run-same' }),

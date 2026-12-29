@@ -9,6 +9,8 @@ import { createEventBus, type EngineEvent } from '@koala/agent-engine';
 import { createAgentRegistry } from '../registries/registry.js';
 import type { RunTicket, ToolCallArgs, ToolCallOutcome } from './contracts.js';
 import { grantHeld, grantsHeldInMemory } from '../../engine/testing/run-grants.js';
+import { runVersionsFor } from '../../engine/services/DefinitionVersions.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 
 const runsUntilStopped = (saw: (signal: AbortSignal) => void) => vi.fn(async (_args: unknown, _attempt: unknown, signal?: AbortSignal) => {
@@ -82,6 +84,7 @@ function services(over: Partial<EngineServices> = {}): { services: EngineService
       tools: { run: vi.fn(async () => ({ ok: true, digest: 'tool digest', content: 'tool content' })), check: vi.fn(async () => undefined), shown: vi.fn(async (_args: ToolCallArgs, outcome: ToolCallOutcome) => outcome) },
       merges: { run: vi.fn(async () => ({ merged: 2 })) },
       grants: grantsHeldInMemory(),
+      versions: runVersionsFor(memoryDatabase().engine),
       bus,
       ...over,
     },
@@ -421,6 +424,7 @@ describe('the run a tree is grown by', () => {
 
     expect(input.ticket).toMatchObject({ runId: matching(/^grove-run-tree-1~[0-9a-z]+$/), agentSlug: 'grove-paper', ownerId: 'user-1' });
     expect(input.procedure.id).toBe('grove-paper-run');
+    expect(input.contentNames).toEqual({ procedure: matching(/^[0-9a-f]{64}$/), agent: matching(/^[0-9a-f]{64}$/) });
     expect(input.inputs).toMatchObject({ treeId: 'tree-1' });
     expect(await grants.grant(input.ticket.grantId)).toMatchObject({ runId: input.ticket.runId, personId: 'user-1', startedBy: 'person', state: 'live' });
   });
