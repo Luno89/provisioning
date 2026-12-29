@@ -62,6 +62,7 @@ const streamingFor = async (settings: EngineWorkerSettings, dependencies: Depend
   const worker = await startStreamWorker({
     io: { to: () => ({ emit: () => true }) },
     turnLogs: db.engine,
+    projects: () => db.projects.getProjects(),
     tellWhoSeesBuilds: async () => undefined,
     deletions: { store: db.projects, titles: async () => (work) => work.type },
     connection: settings,

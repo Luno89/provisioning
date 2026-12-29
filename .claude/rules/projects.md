@@ -17,7 +17,7 @@ paths:
 - Builds follow the role everywhere a room speaks of them: a preview or release notice is read, and heard by Koala, only for
   someone whose role sees builds, and Koala is told of the last build and what is live only when the one asking may see them.
   A turn that was told of builds, heard of them or used a tool that reads them is about builds from that moment, marked on its
-  grant before the first word: its answer, its log, its live words and a summary made of it go only to roles that see builds,
+  grant before the first word, and before the call itself is written to its log or told: its answer, its log, its live words and a summary made of it go only to roles that see builds,
   and the others are told in its place that Koala answered about them. A new tool that tells of builds joins `tellsOfBuilds`.
 - Every message has an id from when it is written. Whoever may write in a room may react to a message there with one emoji;
   only its author changes or deletes it, a deleted message stays as a line with nothing in it, and each change tells the room.

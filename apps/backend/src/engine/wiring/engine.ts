@@ -677,6 +677,7 @@ export function startEngineStream(deps: EngineStreamDeps): StreamWorkerRun {
     const worker = await startStreamWorker({
       io,
       turnLogs: db.engine,
+      projects: () => db.projects.getProjects(),
       tellWhoSeesBuilds: toWhoSeesBuilds(io, () => db.projects.getProjects()),
       deletions: {
         store: db.projects,

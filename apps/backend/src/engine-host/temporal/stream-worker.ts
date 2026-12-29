@@ -10,7 +10,9 @@ import { connectTemporalWorker } from '../../platform/lib/temporal-connection.js
 import type { TemporalPlace } from '@koala/engine-core/temporal-dial';
 import { givenDeletingMarks } from '../../platform/lib/temporal-client.js';
 import { PROJECT_PEOPLE_CHANGED } from '../../instances/index.js';
-import { TurnLogWriter, type ConversationProject, type TurnLogEntry, type TurnPlace } from '../../engine/index.js';
+import { TurnLogWriter, type ConversationProject, type RunGrant, type TurnLogEntry, type TurnPlace } from '../../engine/index.js';
+import { seesBuilds } from '../../engine/lib/conversations.js';
+import { callTellsOfBuilds } from '../../engine/lib/tool-access.js';
 import { PROJECT_DELETION, ProjectDeletionNotices, type ProjectDeletionEvent, type ProjectDeletionNoticesDeps } from '../../projects/index.js';
 
 export interface SocketLike {
@@ -24,7 +26,8 @@ export const projectRoom = (projectId: string): string => `project:${projectId}`
 export interface StreamWorkerOptions {
   services: Omit<StreamServices, 'bus'>;
   io: SocketLike;
-  turnLogs: { appendTurnLog(entry: TurnLogEntry): Promise<void>; lastTurnLogSeq(turnId: string): Promise<number>; turnPlace(turnId: string): Promise<TurnPlace | undefined>; turnAboutBuilds(turnId: string): Promise<boolean> };
+  turnLogs: { appendTurnLog(entry: TurnLogEntry): Promise<void>; lastTurnLogSeq(turnId: string): Promise<number>; turnPlace(turnId: string): Promise<TurnPlace | undefined>; turnAboutBuilds(turnId: string): Promise<boolean>; markTurnAboutBuilds(turnId: string): Promise<void>; getRunGrantOfRun(runId: string): Promise<Pick<RunGrant, 'principal'> | undefined> };
+  projects: () => Promise<readonly ConversationProject[]>;
   tellWhoSeesBuilds: TellWhoSeesBuilds;
   deletions: Omit<ProjectDeletionNoticesDeps, 'emit'>;
   connection: { temporal: TemporalPlace; keys: Pick<PlatformKeys, 'temporal' | 'payload'> };
@@ -139,10 +142,23 @@ export const notifyTurnLog = (io: SocketLike, places: (turnId: string) => Promis
   };
 };
 
-export function createTurnLogBus(options: Pick<StreamWorkerOptions, 'io' | 'turnLogs' | 'tellWhoSeesBuilds'>): EventBus {
+export function createTurnLogBus(options: Pick<StreamWorkerOptions, 'io' | 'turnLogs' | 'projects' | 'tellWhoSeesBuilds'>): EventBus {
+  const { turnLogs } = options;
   const bus = createEventBus({ retain: 0 });
-  const notify = notifyTurnLog(options.io, (turnId) => options.turnLogs.turnPlace(turnId), { aboutBuilds: (turnId) => options.turnLogs.turnAboutBuilds(turnId), tell: options.tellWhoSeesBuilds });
-  const writer = new TurnLogWriter({ store: options.turnLogs, notify: (entry) => { void notify(entry); } });
+  const notify = notifyTurnLog(options.io, (turnId) => turnLogs.turnPlace(turnId), { aboutBuilds: (turnId) => turnLogs.turnAboutBuilds(turnId), tell: options.tellWhoSeesBuilds });
+  const markedIfItTellsOfBuilds = async ({ turnId, events }: TurnLogEntry): Promise<void> => {
+    if (!events.some((event) => event.type === 'tool.called' && callTellsOfBuilds(event))) return;
+    const [grant, place, projects] = await Promise.all([turnLogs.getRunGrantOfRun(turnId), turnLogs.turnPlace(turnId), options.projects()]);
+    if (grant && place && seesBuilds(grant.principal, place, projects)) await turnLogs.markTurnAboutBuilds(turnId);
+  };
+  const store = {
+    lastTurnLogSeq: (turnId: string) => turnLogs.lastTurnLogSeq(turnId),
+    appendTurnLog: async (entry: TurnLogEntry) => {
+      await markedIfItTellsOfBuilds(entry);
+      await turnLogs.appendTurnLog(entry);
+    },
+  };
+  const writer = new TurnLogWriter({ store, notify: (entry) => { void notify(entry); } });
   bus.subscribe((event: EngineEvent) => writer.accept(event));
   return bus;
 }

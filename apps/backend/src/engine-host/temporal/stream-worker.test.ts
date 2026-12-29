@@ -1,5 +1,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, MESSAGE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyMessageChanged, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyRoomRead, notifyTurnLog, peopleChangedAtRoot, projectRoom, roomsOf, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
+import { memoryDatabase } from '../../platform/testing/memory-database.js';
+import { asPerson, COLLABORATOR_ROLE, type Principal } from '../../platform/lib/permissions.js';
 import { PROJECT_DELETION } from '../../projects/index.js';
 import type { EngineEvent } from '@koala/agent-engine';
 import type { TurnLogEntry } from '../../engine/lib/turn-log.js';
@@ -178,7 +180,7 @@ describe('telling browsers about a turn', () => {
     vi.useFakeTimers();
     const { io, sent } = rooms();
     const written: TurnLogEntry[] = [];
-    const bus = createTurnLogBus({ io, turnLogs: { appendTurnLog: async (entry) => { written.push(entry); }, lastTurnLogSeq: async () => 0, turnPlace: ownChat, turnAboutBuilds: NO_BUILDS.aboutBuilds }, tellWhoSeesBuilds: NO_BUILDS.tell });
+    const bus = createTurnLogBus({ io, turnLogs: { appendTurnLog: async (entry) => { written.push(entry); }, lastTurnLogSeq: async () => 0, turnPlace: ownChat, turnAboutBuilds: NO_BUILDS.aboutBuilds, markTurnAboutBuilds: NO_BUILDS.tell, getRunGrantOfRun: async () => undefined }, projects: async () => [], tellWhoSeesBuilds: NO_BUILDS.tell });
 
     bus.emit({ type: 'content', runId: 't1', at, nodeId: 'turn', delta: 'hi', ownerId: 'u1', turnId: 't1' } as unknown as EngineEvent);
     expect(sent).toEqual([]);
@@ -186,6 +188,59 @@ describe('telling browsers about a turn', () => {
 
     expect(written).toHaveLength(1);
     expect(sent.map(({ channel }) => channel)).toEqual([TURN_LOG_CHANNEL]);
+  });
+});
+
+describe('a tool that tells of builds, called in a project\'s room', () => {
+  const REVIEWER = { id: 'reviewer', name: 'Reviewer', actions: ['message' as const, 'ask' as const] };
+
+  const roomAsked = async (askedBy: Principal, call: { name: string; args: string }) => {
+    vi.useFakeTimers();
+    const { engine } = memoryDatabase();
+    await engine.saveConversation({ id: 'channel-p1', ownerId: 'ann', title: 'The shop', kind: 'channel', projectId: 'p1', messages: [], createdAt: at, updatedAt: at });
+    await engine.saveRunGrant({ id: 'g1', ownerId: 'ann', personId: askedBy.id, runId: 't1', principal: askedBy, scope: { conversationId: 'channel-p1' }, startedBy: 'person', state: 'live', issuedAt: at });
+    const { io, sent } = rooms();
+    const markedWhenWritten: boolean[] = [];
+    const told: unknown[] = [];
+    const bus = createTurnLogBus({
+      io,
+      turnLogs: {
+        appendTurnLog: async () => { markedWhenWritten.push(await engine.turnAboutBuilds('t1')); },
+        lastTurnLogSeq: async () => 0,
+        turnPlace: (turnId) => engine.turnPlace(turnId),
+        turnAboutBuilds: (turnId) => engine.turnAboutBuilds(turnId),
+        markTurnAboutBuilds: (turnId) => engine.markTurnAboutBuilds(turnId),
+        getRunGrantOfRun: (runId) => engine.getRunGrantOfRun(runId),
+      },
+      projects: async () => [{ id: 'p1', ownerId: 'ann', roles: [COLLABORATOR_ROLE, REVIEWER] }],
+      tellWhoSeesBuilds: async (_projectId, _channel, said) => { told.push(said); },
+    });
+    bus.emit({ type: 'tool.called', runId: 't1', at, nodeId: 'tools', callId: 'c1', ...call, ownerId: 'ann', turnId: 't1' } as unknown as EngineEvent);
+    await vi.advanceTimersByTimeAsync(200);
+    return { markedWhenWritten, told, toRoom: sent.filter(({ room, channel }) => room === projectRoom('p1') && channel === TURN_LOG_CHANNEL) };
+  };
+
+  it.each([
+    ['Koala', { name: 'project_releases', args: '{"projectId":"p1"}' }],
+    ['a coding agent through Koala\'s own server', { name: 'claude-code.other', args: 'mcp__koala__project_releases {"projectId":"p1"}' }],
+  ])('marks the turn as about builds before the call %s made is written or told, so only those who see builds hear of it', async (_who, call) => {
+    const { markedWhenWritten, told, toRoom } = await roomAsked(asPerson('ann'), call);
+    expect(markedWhenWritten).toEqual([true]);
+    expect(toRoom).toEqual([]);
+    expect(told).toEqual([expect.objectContaining({ turnId: 't1', seq: 1 })]);
+  });
+
+  it('leaves a turn that calls something else as it was', async () => {
+    const { markedWhenWritten, toRoom } = await roomAsked(asPerson('ann'), { name: 'read_tree', args: '{"note":"project_releases"}' });
+    expect(markedWhenWritten).toEqual([false]);
+    expect(toRoom).toHaveLength(1);
+  });
+
+  it('leaves the turn readable to the one asking when their role leaves builds out, since that call is refused and tells nothing', async () => {
+    const reviewer: Principal = { kind: 'person', id: 'di', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'reviewer' }] };
+    const { markedWhenWritten, toRoom } = await roomAsked(reviewer, { name: 'project_releases', args: '{"projectId":"p1"}' });
+    expect(markedWhenWritten).toEqual([false]);
+    expect(toRoom).toHaveLength(1);
   });
 });
 

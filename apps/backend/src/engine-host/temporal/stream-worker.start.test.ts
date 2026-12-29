@@ -19,7 +19,8 @@ describe('a project\'s deletion told through the stream worker', () => {
     await startStreamWorker({
       services: {} as never,
       io: { to: (room) => ({ emit: (channel, event) => { sent.push({ room, channel, seq: (event as ProjectDeletionEvent).progress.seq }); return true; } }) },
-      turnLogs: { appendTurnLog: async () => undefined, lastTurnLogSeq: async () => 0, turnPlace: async () => undefined, turnAboutBuilds: async () => false },
+      turnLogs: { appendTurnLog: async () => undefined, lastTurnLogSeq: async () => 0, turnPlace: async () => undefined, turnAboutBuilds: async () => false, markTurnAboutBuilds: async () => undefined, getRunGrantOfRun: async () => undefined },
+      projects: async () => [],
       tellWhoSeesBuilds: async () => undefined,
       deletions: { store: db.projects, titles: async (ownerId) => (work) => `${ownerId}'s ${work.type}` },
       connection: { temporal: { address: '127.0.0.1:1', namespace: 'default', caPath: '/nowhere' }, keys: testKeys('stream-start') },

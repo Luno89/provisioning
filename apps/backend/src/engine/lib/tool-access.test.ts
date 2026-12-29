@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BUILDER_TOOLS } from '@koala/agent-engine';
 import { INSTALLED_EXTENSIONS } from '../../extensions/installed.js';
 import { asPerson, COLLABORATOR_ROLE, PROJECT_ASKS, projectResource, ruleFor, type Actions, type Principal } from '../../platform/lib/permissions.js';
-import { accessOf, accessProblem, offerable, OWN_TOOL_ACCESS, resourceFor, sourceOf, TOOL_ACCESS, TOOL_SOURCES, withheldWhy } from './tool-access.js';
+import { accessOf, accessProblem, callTellsOfBuilds, offerable, OWN_TOOL_ACCESS, resourceFor, sourceOf, TOOL_ACCESS, TOOL_SOURCES, withheldWhy } from './tool-access.js';
 
 const owner: Principal = { kind: 'person', id: 'owner', claims: [{ role: 'person' }, { role: 'operator' }] };
 const someoneElse = asPerson('cy');
@@ -114,6 +114,19 @@ describe('what a call is refused in a run a collaborator asked for', () => {
   it('says why a tool was held back from the run', () => {
     expect(withheldWhy(collaborator, 'owner')).toBe('it reaches beyond the project the collaborator who asked is on');
     expect(withheldWhy(owner, 'owner')).toBe('it reaches beyond what this run may do');
+  });
+});
+
+describe('which calls tell of builds', () => {
+  it('is a call of a tool that reads builds or what is live, and no other, whatever its arguments mention', () => {
+    expect(['project_releases', 'get_project_url', 'get_project_pipeline', 'app_drift'].map((name) => callTellsOfBuilds({ name, args: '{}' }))).toEqual([true, true, true, true]);
+    expect(['read_tree', 'search_web', 'store_file'].map((name) => callTellsOfBuilds({ name, args: 'koala.project_releases' }))).toEqual([false, false, false]);
+  });
+
+  it('is also a coding agent\'s call of such a tool through Koala\'s own server, however that agent writes its name, and never its other work', () => {
+    const called = (title: string) => callTellsOfBuilds({ name: 'claude-code.other', args: title });
+    expect(['mcp__koala__project_releases {"projectId":"p1"}', 'koala_project_releases', 'koala.get_project_url', 'koala/app_drift {}'].map(called)).toEqual([true, true, true, true]);
+    expect(['mcp__koala__read_tree {"note":"koala.app_drift"}', 'grep koala.project_releases src'].map(called)).toEqual([false, false]);
   });
 });
 

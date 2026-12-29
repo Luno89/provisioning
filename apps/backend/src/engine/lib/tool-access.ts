@@ -116,6 +116,14 @@ export const tellsOfBuilds = (tool: string): boolean => {
   return TELLS_WHAT_IS_LIVE.has(tool) || (access?.on === 'project' && access.action === PROJECT_ASKS.readBuilds);
 };
 
+const THROUGH_KOALAS_SERVER = /^(?:mcp__koala__|koala[_./])(\w+)$/;
+
+export function callTellsOfBuilds({ name, args }: { name: string; args: string }): boolean {
+  if (tellsOfBuilds(name)) return true;
+  const served = name in TOOL_ACCESS ? undefined : THROUGH_KOALAS_SERVER.exec(args.trim().split(/\s/)[0] ?? '')?.[1];
+  return served !== undefined && tellsOfBuilds(served);
+}
+
 export const OWN_TOOL_ACCESS: ToolAccess = self('change', 'tool');
 
 export const mcpToolAccess = (tool: { effect?: string | undefined }): ToolAccess => project(tool.effect === 'read' ? 'see' : 'change');
