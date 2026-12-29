@@ -46,7 +46,7 @@ function carriedSaid(kept: StepPassed, commit: string | undefined): string {
 }
 
 function failedRow(step: GateStep, failed: StepFailed): SummaryRow {
-  const lines = failed.why.flatMap((said) => said.split('\n')).filter((line) => line.trim() !== '');
+  const lines = failed.why.flatMap((said) => said.split('\n').filter((line) => line.trim() !== '').slice(0, 1));
   if (lines[0] !== undefined && NOT_RUN.test(lines[0])) return { step, result: 'not run', said: lines[0].replace(NOT_RUN, '') };
   const own = lines[0]?.startsWith('✗ ') ? CAUSE_LINES : 1;
   return {
