@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ClusterAccess, InfrastructureService, Reach } from '../infrastructure/index.js';
 import { INGRESS_WEBHOOK } from '../infrastructure/lib/platform-provision.js';
 import type { PrivateCluster } from '../infrastructure/testing/private-cluster.js';
+import { podsRefused } from '../infrastructure/testing/no-pods.js';
 import { CannotRollOut } from './watched-apply.js';
 import { provisionPlatformService, type PlatformPlace } from './platform-provision.js';
 import { platformCluster, platformPlan as service } from './testing/platform-cluster.js';
@@ -42,7 +43,7 @@ describe('Koala\'s platform services applied as stacks on a real cluster', () =>
 
   it('stops the moment a service can never start, saying which workload and why', async () => {
     await access.kubectl(own, ['create', 'namespace', 'searxng']);
-    await access.kubectl(own, ['create', 'quota', 'none', '-n', 'searxng', '--hard=pods=0']);
+    await podsRefused((args, input) => access.kubectl(own, args, input), 'searxng');
 
     const failed = await provisionPlatformService({ access, infra }, place, service('searxng'), () => undefined).then(() => undefined, (err: unknown) => err);
 
