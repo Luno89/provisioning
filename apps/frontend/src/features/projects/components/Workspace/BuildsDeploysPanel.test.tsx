@@ -24,18 +24,8 @@ vi.mock('../../../machines/api.js', async (importOriginal) => ({
   listLocalAgentDevices: vi.fn(),
 }))
 
-const laptop: localAgentsApi.LocalAgentDevice = {
-  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {},
-}
-
 const project: LinkedProject = {
   id: 'p1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo',
-}
-
-function withLaptop(projects: Awaited<ReturnType<typeof projectsApi.listProjects>>) {
-  vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([])
-  vi.mocked(projectsApi.listProjects).mockResolvedValue(projects)
-  vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([laptop])
 }
 
 function renderPanel(p: LinkedProject = project) {
@@ -47,108 +37,28 @@ function renderPanel(p: LinkedProject = project) {
   )
 }
 
-describe('BuildsDeploysPanel — execution target', () => {
+describe('BuildsDeploysPanel — what it reads', () => {
   beforeEach(() => { vi.clearAllMocks() })
 
-  it('offers registered devices, alongside the sandboxed default', async () => {
-    withLaptop([project])
-
-    renderPanel()
-
-    expect(await screen.findByRole('option', { name: 'My Laptop' })).toBeInTheDocument()
-    expect(screen.getByRole('option', { name: 'Sandboxed cluster (default)' })).toBeInTheDocument()
-  })
-
-  it('defaults the select to the sandboxed option when no device is set', async () => {
+  it('leaves where the work runs to the project\'s Settings, and asks for neither the machines nor the other projects', async () => {
     vi.mocked(projectsApi.listProjectRuns).mockResolvedValue([])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([project])
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([])
 
     renderPanel()
 
-    expect(await screen.findByDisplayValue('Sandboxed cluster (default)')).toBeInTheDocument()
-  })
-
-  it('calls patchProject with the chosen device on change', async () => {
-    withLaptop([project])
-    vi.mocked(projectsApi.patchProject).mockResolvedValue({})
-
-    renderPanel()
-    await screen.findByRole('option', { name: 'My Laptop' })
-
-    fireEvent.change(screen.getByDisplayValue('Sandboxed cluster (default)'), { target: { value: 'dev-1' } })
-
-    await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('p1', { executionTargetDeviceId: 'dev-1' }))
-  })
-
-  it('shows a device already claimed by another project as disabled', async () => {
-    withLaptop([
-      project,
-      { id: 'p2', name: 'other-project', executionTarget: { kind: 'local-device', deviceId: 'dev-1' } },
-    ])
-
-    renderPanel()
-
-    const option = await screen.findByRole('option', { name: /My Laptop — in use by other-project/ })
-    expect(option).toBeDisabled()
-  })
-
-  it('does not disable a device that is only claimed at a different subfolder', async () => {
-    withLaptop([
-      project,
-      { id: 'p2', name: 'other-project', executionTarget: { kind: 'local-device', deviceId: 'dev-1', path: 'apps/one' } },
-    ])
-
-    renderPanel()
-
-    const option = await screen.findByRole('option', { name: 'My Laptop' })
-    expect(option).not.toBeDisabled()
-  })
-
-  it('says the Koala could not read the machines rather than offering only the sandboxed cluster, and offers them once it answers again', async () => {
-    withLaptop([project])
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockRejectedValueOnce(new Error('Request failed with status code 500'))
-
-    renderPanel()
-
-    const failure = await screen.findByRole('alert')
-    expect(failure).toHaveTextContent('Koala could not read its machines: Request failed with status code 500')
+    expect(await screen.findByText('acme/demo')).toBeInTheDocument()
+    await waitFor(() => expect(projectsApi.listProjectRuns).toHaveBeenCalled())
     expect(screen.queryByRole('combobox')).toBeNull()
-    fireEvent.click(within(failure).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('option', { name: 'My Laptop' })).toBeInTheDocument()
-  })
-
-  it('says the Koala could not read the projects rather than offering a machine another project may hold', async () => {
-    withLaptop([project])
-    vi.mocked(projectsApi.listProjects).mockRejectedValueOnce(new Error('Request failed with status code 502'))
-
-    renderPanel()
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its projects: Request failed with status code 502')
-    expect(screen.queryByRole('combobox')).toBeNull()
+    expect(screen.queryByText('Execution target')).toBeNull()
+    expect(localAgentsApi.listLocalAgentDevices).not.toHaveBeenCalled()
+    expect(projectsApi.listProjects).not.toHaveBeenCalled()
   })
 
   it('says the Koala could not read the builds rather than showing none', async () => {
-    withLaptop([project])
     vi.mocked(projectsApi.listProjectRuns).mockRejectedValueOnce(new Error('Request failed with status code 503'))
 
     renderPanel()
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not read its builds: Request failed with status code 503')
-  })
-
-  it('reverts to the sandboxed default when cleared', async () => {
-    withLaptop([
-      { ...project, executionTarget: { kind: 'local-device', deviceId: 'dev-1' } },
-    ])
-    vi.mocked(projectsApi.patchProject).mockResolvedValue({})
-
-    renderPanel({ ...project, executionTarget: { kind: 'local-device', deviceId: 'dev-1' } })
-    await screen.findByRole('option', { name: 'My Laptop' })
-
-    fireEvent.change(screen.getByDisplayValue('My Laptop'), { target: { value: '' } })
-
-    await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('p1', { executionTargetDeviceId: '' }))
   })
 })
 
@@ -156,11 +66,7 @@ describe('BuildsDeploysPanel — a build Koala refused or that failed', () => {
   const run = (over: Partial<PipelineRun>): PipelineRun => ({ id: 'r1', projectId: 'p1', commitSha: 'abc1234', ref: 'main', status: 'queued', startedAt: '2026-12-01T10:00:00Z', can: ['build'], ...over })
   const refused = run({ refused: { why: 'the builder is not set up', at: '2026-12-01T10:00:01Z' } })
 
-  beforeEach(() => {
-    vi.clearAllMocks()
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([project])
-    vi.mocked(localAgentsApi.listLocalAgentDevices).mockResolvedValue([])
-  })
+  beforeEach(() => { vi.clearAllMocks() })
   afterEach(() => { vi.restoreAllMocks() })
 
   it('asks for a refused build again and shows the build as Koala now has it', async () => {

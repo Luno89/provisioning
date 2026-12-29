@@ -15,6 +15,8 @@ import { TreeDeletePanel } from '../Workspace/TreeDeletePanel'
 import { ProjectDeletePanel } from '../Workspace/ProjectDeletePanel'
 import { TreeWorkspaceFilePanel } from '../Workspace/TreeWorkspaceFilePanel'
 import { TreeSandboxPanel } from '../Workspace/TreeSandboxPanel'
+import { ExecutionTarget } from '../Workspace/ExecutionTarget'
+import { canOn } from '../../../platform'
 
 function Section({ title, children, danger = false }: { title: string; children: ReactNode; danger?: boolean }) {
   return (
@@ -70,6 +72,11 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
         {tree && (
           <Section title="Sandbox">
             <TreeSandboxPanel treeId={tree.id} />
+          </Section>
+        )}
+        {project && canOn(project, 'change') && (
+          <Section title="Where its work runs">
+            <ExecutionTarget project={project} />
           </Section>
         )}
         {project && (

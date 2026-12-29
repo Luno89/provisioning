@@ -3,12 +3,14 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import ProjectSettings from './index'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
+import { pickTarget } from '../../../../test/execution-target'
 import * as groveApi from '../../api/grove'
 import * as projectsApi from '../../api/projects'
 import * as peopleApi from '../../api/people'
 import * as autoModeApi from '../../../engine/api/auto-mode'
 import * as releaseApi from '../../../releases/api/release-settings'
 import * as modelsApi from '../../../models/api'
+import * as machinesApi from '../../../machines/api'
 
 vi.mock('../../api/grove', async (orig) => ({
   ...(await orig<typeof groveApi>()),
@@ -20,7 +22,12 @@ vi.mock('../../api/grove', async (orig) => ({
 vi.mock('../../api/projects', async (orig) => ({
   ...(await orig<typeof projectsApi>()),
   listProjects: vi.fn(),
+  patchProject: vi.fn(async () => ({})),
   getProjectRemoval: vi.fn(async () => ({ project: { id: 'p1', name: 'shop' }, trees: [], apps: [], conversations: [], repositories: [] })),
+}))
+vi.mock('../../../machines/api', async (orig) => ({
+  ...(await orig<typeof machinesApi>()),
+  listLocalAgentDevices: vi.fn(async () => [{ id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {} }]),
 }))
 vi.mock('../../api/people', async (orig) => ({
   ...(await orig<typeof peopleApi>()),
@@ -64,6 +71,33 @@ describe('a tree\'s settings', () => {
     vi.clearAllMocks()
     vi.mocked(groveApi.listTrees).mockResolvedValue([tree])
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', giteaOwner: 'acme', giteaRepo: 'shop' }] as never)
+  })
+
+  it('lets whoever may change a folder project with no repository pick where its work runs, and saves the pick', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'notes', ownerId: 'u1', can: ['change'], executionTarget: { kind: 'local-device', deviceId: 'dev-1' } }] as never)
+    renderIt({ projectId: 'p1' })
+    expect(await screen.findByText('Where its work runs')).toBeInTheDocument()
+    await pickTarget('', 'My Laptop')
+    await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('p1', { executionTargetDeviceId: '' }))
+  })
+
+  it('offers the same pick on a project that has a repository', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['change'], giteaOwner: 'acme', giteaRepo: 'shop' }] as never)
+    renderIt({ projectId: 'p1' })
+    await pickTarget('dev-1', 'Sandboxed cluster (default)')
+    await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('p1', { executionTargetDeviceId: 'dev-1' }))
+  })
+
+  it('offers no pick of where the work runs to someone who may not change the project, and asks for no machines', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['see', 'ask', 'see-builds'], giteaOwner: 'acme', giteaRepo: 'shop' }] as never)
+    renderIt({ projectId: 'p1' })
+    expect(await screen.findByText('Releases')).toBeInTheDocument()
+    expect(screen.queryByText('Where its work runs')).toBeNull()
+    expect(screen.queryByRole('combobox', { name: 'Execution target' })).toBeNull()
+    expect(machinesApi.listLocalAgentDevices).not.toHaveBeenCalled()
   })
 
   it('says a project with no repository has nothing to release, and still offers its MCP servers and deleting it', async () => {
