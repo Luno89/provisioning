@@ -226,12 +226,12 @@ export const V1_FLOWS: Flow[] = [
   {
     id: 'F',
     title: 'Chat with their own model',
-    who: 'Studio, then Koala',
+    who: 'Models, then Koala',
     steps: [
       {
         id: 'F1',
         does: 'The running model is offered as a model; they make it the default.',
-        screen: { on: 'instance', route: '/studio/models', component: `${UI}/models/components/ModelsView.tsx#ModelsView` },
+        screen: { on: 'instance', route: '/models', component: `${UI}/models/components/ModelsPage.tsx#ModelsPage` },
         code: ['apps/frontend/src/features/models/api.ts#setDefaultModel'],
         job: 'Make a model the default',
         decisions: ['v1', 'cluster-on-demand', 'agents-on-the-host'],

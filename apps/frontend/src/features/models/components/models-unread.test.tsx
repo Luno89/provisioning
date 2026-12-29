@@ -6,7 +6,7 @@ import { DefaultModelPicker } from './DefaultModelPicker'
 import { ModelConfigDrawer } from './ModelConfigDrawer'
 import { ModelPicker } from './ModelPicker'
 import ModelSelector from './ModelSelector/ModelSelector'
-import ModelsView from './ModelsView'
+import { ModelProviders } from './ModelProviders'
 import { FirstModel } from './FirstModel'
 import { MachineChoices } from '../../machines'
 import { api as clientApi } from '../../../api/client'
@@ -133,11 +133,11 @@ describe('the model picker when Koala cannot read what it offers', () => {
   })
 })
 
-describe('the models page when Koala cannot read the providers', () => {
+describe('the providers\' keys when Koala cannot read the providers', () => {
   it('says it could not read them, with Try again, and lists them once it answers', async () => {
     answers.set('/credentials/llm', { providers: [{ key: 'openrouter', label: 'OpenRouter', connected: false, fields: [], modelCount: 0 }] })
     failsUntilBack('/credentials/llm')
-    renderIt(<ModelsView />)
+    renderIt(<ModelProviders />)
     await saysUnreadThenShows('model providers', () => screen.findByTestId('model-provider'))
   })
 
@@ -147,7 +147,7 @@ describe('the models page when Koala cannot read the providers', () => {
       fields: [{ key: 'machineId', label: 'Machine', kind: 'machine', placeholder: 'Type an address instead', optional: true }],
     }] })
     failsUntilBack('/mesh/local-agents')
-    renderIt(<ModelsView />)
+    renderIt(<ModelProviders />)
     const card = await screen.findByTestId('model-provider')
     fireEvent.click(within(card).getByRole('button', { name: 'Connect' }))
     const notice = await within(card).findByRole('alert')

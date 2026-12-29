@@ -259,9 +259,9 @@ async function main(): Promise<void> {
       });
     });
 
-    steps.dependent(`${position}-server-default`, `Studio → Models offers the ${position} model server's running model by itself, and the owner makes it the default`, async () => {
+    steps.dependent(`${position}-server-default`, `Models offers the ${position} model server's running model by itself, and the owner makes it the default`, async () => {
       const { served, seen, page } = serving();
-      await page.goto(`${devKoalaPage}/#/studio/models`);
+      await page.goto(`${devKoalaPage}/#/models`);
       await page.getByLabel('Filter models').first().fill(served.model);
       const choice = page.getByRole('button', { name: new RegExp(`^${literally(`${served.model} · ${NAME}`)}`) });
       await expect(choice).toBeVisible({ timeout: 60_000 });

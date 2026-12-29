@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { errorMessage } from '../../../api/client'
 import { appHash, appState, type Deployment } from '../../apps'
 import { ClusterPage } from '../../infrastructure'
-import { settingsHash } from '../../platform'
+import { runModelHash, settingsHash } from '../../platform'
 import { Button, ButtonLink } from '../../../shared/components/Button'
 import { Card } from '../../../shared/components/Card'
 import ConfirmDelete from '../../../shared/components/ConfirmDelete'
@@ -101,7 +101,12 @@ export function MachinePage({ machine, measured, deployments, tab, onTab, onBack
         ? <Card><MachineAgents device={device} /></Card>
         : <p className={quiet}>Its machine is not among your machines, so its coding agents cannot be read.</p>)}
       {tab === 'models' && (device
-        ? <Card><MachineModels device={device} /></Card>
+        ? (
+          <Card>
+            {cluster && <div className="mb-2 flex justify-end"><ButtonLink small href={runModelHash(cluster.id)}>Run a model</ButtonLink></div>}
+            <MachineModels device={device} />
+          </Card>
+        )
         : <p className={quiet}>Its machine is not among your machines, so its downloaded models cannot be read.</p>)}
       {tab === 'details' && (cluster
         ? <ClusterPage clusterId={cluster.id} />

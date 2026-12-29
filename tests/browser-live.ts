@@ -34,6 +34,8 @@ async function chats(stack: SplitStack, watching: Watched, model: ModelStandIn):
   await (await seen(watching, 'the custom endpoint\'s Base URL', custom.getByLabel('Base URL'), down)).fill(model.baseUrl);
   await custom.getByLabel('Model Name').fill(model.model);
   await custom.getByRole('button', { name: 'Connect and fetch models' }).click();
+  await seen(watching, 'the custom endpoint connected', custom.getByText(/^[1-9]\d* models? connected$/), down);
+  await page.goto(`${new URL(page.url()).origin}/#/models`);
   await (await seen(watching, 'the fetched models\' filter', page.getByLabel('Filter models').first(), down)).fill(model.model);
   await (await seen(watching, `${model.model} among the models`, page.getByRole('button', { name: new RegExp(model.model) }), down)).click();
   await seen(watching, `${model.model} as the default`, page.getByText(/^Currently:/).filter({ hasText: model.model }), down);
@@ -54,9 +56,7 @@ async function seesInfrastructure(stack: SplitStack, watching: Watched): Promise
   await (await seen(watching, 'Infrastructure in the sidebar', page.getByRole('button', { name: 'Infrastructure' }), down)).click();
   await seen(watching, 'the Infrastructure overview', page.getByTestId('infrastructure-overview'), down);
   await seen(watching, 'the dependencies checked', page.getByText(/^checked /), down);
-  for (const title of ['Needs attention', 'Model traffic']) {
-    await seen(watching, `the ${title} section`, page.getByText(title, { exact: true }), down);
-  }
+  await seen(watching, 'the Needs attention section', page.getByText('Needs attention', { exact: true }), down);
   assert.equal(await page.getByText('Your own hardware', { exact: true }).count(), 0, 'the instance shows the mesh only root has');
   console.log('  every section rendered, and none of the mesh that only root has');
   nothingWentWrong(watching, 'Infrastructure');
@@ -119,7 +119,7 @@ async function main(): Promise<void> {
     watching = await watched(await browser.newContext());
   });
   steps.dependent('signs-in', 'the owner signs in on root\'s page with their password and lands on their instance, signed in', async () => { const s = started(); await signsIn(s.stack, s.watching); });
-  steps.dependent('chats', 'the owner gives Koala a model through Studio → Models, makes it the default, and Koala answers in a chat', async () => { const s = started(); await chats(s.stack, s.watching, s.model); });
+  steps.dependent('chats', 'the owner connects a model under Settings → Connections, makes it the default on Models, and Koala answers in a chat', async () => { const s = started(); await chats(s.stack, s.watching, s.model); });
   steps.independent('infrastructure', 'Infrastructure shows every section and what needs attention, asking nothing that fails', async () => { const s = started(); await seesInfrastructure(s.stack, s.watching); });
   steps.independent('settings-signs-out', 'Settings shows the account and the instance\'s own settings, and logging out ends the session', async () => { const s = started(); await settingsThenSignsOut(s.stack, s.watching); });
   try {

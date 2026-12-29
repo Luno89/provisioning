@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import * as credentialsApi from '../../infrastructure/api/credentials'
 import type { LlmProviderField, LlmProviderStatus } from '../../infrastructure/api/credentials'
 import * as machinesApi from '../../machines/api'
-import ModelsView from './ModelsView'
+import { ModelProviders } from './ModelProviders'
 
 vi.mock('../../infrastructure/api/credentials', async (orig) => ({
   ...(await orig<typeof credentialsApi>()),
@@ -16,7 +16,6 @@ vi.mock('../../machines/api', async (orig) => ({
   ...(await orig<typeof machinesApi>()),
   useLocalAgentDevices: () => ({ data: [{ id: 'gpu-box', name: 'gpu-box', rootDir: '/home/me', createdAt: 't', online: true, agents: [], manualAgents: [] }] }),
 }))
-vi.mock('./DefaultModelPicker', () => ({ DefaultModelPicker: () => <div data-testid="default-model" /> }))
 
 const key = (placeholder: string): LlmProviderField => ({ key: 'apiKey', label: 'API Key', kind: 'secret', placeholder, optional: false })
 const catalogue = (openRouterModels = 0): LlmProviderStatus[] => [
@@ -43,21 +42,21 @@ const catalogue = (openRouterModels = 0): LlmProviderStatus[] => [
 
 const show = (client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) => render(
   <QueryClientProvider client={client}>
-    <ModelsView />
+    <ModelProviders title="Model providers" />
   </QueryClientProvider>,
 )
 
 const card = async (label: string) => (await screen.findAllByTestId('model-provider')).find((one) => one.textContent?.includes(label))!
 
-describe('the Models page', () => {
+describe('the model providers\' keys, under Settings, Connections', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(credentialsApi.listLlmProviders).mockResolvedValue(catalogue(418))
   })
 
-  it('shows the default model and every provider the server offers, with which are connected', async () => {
+  it('shows every provider the server offers, with which are connected', async () => {
     show()
-    expect(screen.getByTestId('default-model')).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: 'Model providers' })).toBeInTheDocument()
     expect(await card('OpenRouter')).toHaveTextContent('418 models connected')
     expect(await card('Groq')).toHaveTextContent('Not connected')
     expect((await screen.findAllByTestId('model-provider')).map((one) => one.textContent)).toHaveLength(4)
@@ -126,11 +125,11 @@ describe('the Models page', () => {
   })
 
   it('says what happened on the way back from OpenRouter, and takes it off the address', async () => {
-    window.history.replaceState(null, '', `/?openrouterError=${encodeURIComponent('OpenRouter did not give Koala a key.')}#/studio/models`)
+    window.history.replaceState(null, '', `/?openrouterError=${encodeURIComponent('OpenRouter did not give Koala a key.')}#/settings/connections`)
     show()
     expect(await screen.findByRole('status')).toHaveTextContent('OpenRouter did not give Koala a key.')
     expect(window.location.search).toBe('')
-    expect(window.location.hash).toBe('#/studio/models')
+    expect(window.location.hash).toBe('#/settings/connections')
     window.history.replaceState(null, '', '/')
   })
 

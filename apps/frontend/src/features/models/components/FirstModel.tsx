@@ -8,6 +8,7 @@ import { firstModelChoices, firstModelStep } from '../lib/first-model'
 import { formatIntelligence, formatPrice } from '../lib/model-groups'
 import { addMachineHash, useLocalAgentDevices } from '../../machines'
 import { machineRows, type MachineRow } from '../../machines'
+import { settingsHash } from '../../platform'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 
@@ -111,11 +112,11 @@ export function FirstModel() {
               <p className="text-xs text-slate-400">Claude Code, Codex or Gemini CLI, signed in on your machine with your own plan. Add the machine under Machines with one command; once its agent is ready you pick it here. Chats and the agents that can hand their work to a machine run on it; anything that cannot (checks, the bench) still needs a model.</p>
               <a href={addMachineHash()} className={quiet} onClick={putOff}>Add my machine</a>
             </Way>
-            <a href="#/studio/models" className="text-xs text-slate-400 underline hover:text-slate-200" onClick={putOff}>Or paste a key for any OpenAI-compatible provider</a>
+            <a href={settingsHash('connections')} className="text-xs text-slate-400 underline hover:text-slate-200" onClick={putOff}>Or paste a key for any OpenAI-compatible provider</a>
           </>
         ) : (
           <>
-            <p className="text-sm text-slate-300">Pick the model Koala and its agents use unless you choose another for a chat or an agent. You can change it any time in Studio → Models.</p>
+            <p className="text-sm text-slate-300">Pick the model Koala and its agents use unless you choose another for a chat or an agent. You can change it any time on Models.</p>
             {pick.isError && <div role="alert" className="text-sm text-red-300">{errorMessage(pick.error)}</div>}
             {machines.length > 0 && (
               <section className="space-y-2">

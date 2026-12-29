@@ -57,7 +57,7 @@ describe('the agents explorer', () => {
       'You talk to1', 'Run by the platform1', 'Handed work by other agents1', 'Not used yet1',
     ])
     expect(screen.getByText(/grouped by how they are used/)).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'Models' })).toHaveAttribute('href', '#/studio/models')
+    expect(screen.getByRole('link', { name: 'Models' })).toHaveAttribute('href', '#/models')
     expect(seen.props.file).toBeUndefined()
   })
 

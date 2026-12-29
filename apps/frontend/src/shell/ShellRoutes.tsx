@@ -1,6 +1,7 @@
 import { Navigate, useNavigate, useParams } from '@tanstack/react-router';
 import { AppAt, AppCatalogue, AppNew, AppsPage, appTabOf, type AppTab } from '../features/apps';
 import { MachineAdd, MachineAt, MachineRent, MachinesPage, machineTabOf, type MachineTab } from '../features/machines';
+import { RunModelPage } from '../features/models';
 import { Projects } from '../features/projects';
 import { useShellContext } from '../features/infrastructure';
 import { settingsSectionOf, settingsSectionsFor, useCan } from '../features/platform';
@@ -27,6 +28,12 @@ export function MachinesRoute() {
 export function MachineAddRoute() {
   const navigate = useNavigate();
   return <MachineAdd onBack={() => void navigate({ to: '/machines' })} />;
+}
+
+export function ModelRunRoute() {
+  const navigate = useNavigate();
+  const { machine } = useParams({ strict: false }) as { machine?: string };
+  return <RunModelPage key={machine ?? ''} machine={machine} onBack={() => void navigate({ to: '/models' })} />;
 }
 
 export function MachineRentRoute() {

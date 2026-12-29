@@ -67,9 +67,9 @@ describe('ModelConfigDrawer', () => {
     expect(await screen.findByText('[OpenRouter] anthropic/opus')).toBeInTheDocument();
   });
 
-  it('says the account default is set where it is, in Studio → Models', async () => {
+  it('says the account default is set where it is, on Models', async () => {
     setup(null);
-    expect(await screen.findByText(/Set the account default in Studio → Models\./)).toBeInTheDocument();
+    expect(await screen.findByText(/Set the account default on Models\./)).toBeInTheDocument();
   });
 
   it('pins a model and closes', async () => {

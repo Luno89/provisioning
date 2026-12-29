@@ -8,7 +8,6 @@ import { ago } from '../../projects'
 import { FiringList, Section, StateBadge } from '../../monitoring'
 import { hashFor } from '../lib/opens'
 import { appLogoutLine, dependencyLines, dependencyTestId, egressBehindLine, memoryKeepingLine } from '../lib/dependency-lines'
-import { ModelTrafficSection } from './ModelTrafficSection'
 import { Button } from '../../../shared/components/Button'
 import { WorkloadBadge } from './Parts'
 import RunningSection from './RunningSection'
@@ -175,7 +174,6 @@ export function Overview({ focus }: { focus?: SectionId }) {
     <div className="scroll-mt-24 space-y-6" id={OVERVIEW_TOP} data-testid="infrastructure-overview">
       <NeedsAttention />
       <RunningSection />
-      <ModelTrafficSection />
     </div>
   )
 }

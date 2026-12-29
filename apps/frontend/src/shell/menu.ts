@@ -24,6 +24,7 @@ export const MENU: readonly MenuEntry[] = [
   { id: 'projects', label: 'Projects', icon: Trees, view: 'projects', path: '/projects', for: 'everyone', group: 'main' },
   { id: 'chat', label: 'Chat', icon: MessageSquare, view: 'chat', path: '/chat', for: 'owner', group: 'main' },
   { id: 'apps', label: 'Apps', icon: LayoutGrid, view: 'apps', path: '/apps', for: 'owner', group: 'main' },
+  { id: 'models', label: 'Models', icon: Cpu, view: 'models', path: '/models', for: 'owner', group: 'main' },
   { id: 'machines', label: 'Machines', icon: Monitor, view: 'machines', path: '/machines', for: 'owner', group: 'main' },
   { id: 'infrastructure', label: 'Infrastructure', icon: Server, view: 'infrastructure', path: '/infrastructure', for: 'owner', group: 'main' },
   {
@@ -34,7 +35,6 @@ export const MENU: readonly MenuEntry[] = [
       studio('procedures', 'Procedures', Network),
       studio('tree-types', 'Tree Types', GitBranch),
       studio('extensions', 'Extensions', Puzzle),
-      studio('models', 'Models', Cpu),
     ],
   },
   { id: 'settings', label: 'Settings', icon: Settings, view: 'settings', path: '/settings', for: 'owner', group: 'below' },

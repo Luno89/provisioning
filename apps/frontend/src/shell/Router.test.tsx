@@ -134,6 +134,27 @@ describe('TanStack Router configuration and route matching', () => {
     expect(within(sections()).getByRole('link', { name: 'You' })).toHaveAttribute('aria-current', 'page');
   });
 
+  it('opens Models from the sidebar, a page of its own, with running a model on a page that goes back to it, and no longer at the address it had under Studio', async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <App />
+      </QueryClientProvider>
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Models' }));
+    expect(await screen.findByRole('heading', { level: 1, name: 'Models' })).toBeInTheDocument();
+    expect(router.state.location.pathname).toBe('/models');
+    for (const address of ['/models/run', '/models/run/machine-desk']) {
+      await act(async () => { await router.navigate({ to: address as never }); });
+      expect(await screen.findByRole('heading', { level: 1, name: 'Run a model' })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(address);
+      fireEvent.click(screen.getByRole('button', { name: 'Back to Models' }));
+      await waitFor(() => expect(router.state.location.pathname).toBe('/models'));
+    }
+    await act(async () => { await router.navigate({ to: '/studio/models' as never }); });
+    await waitFor(() => expect(router.state.location.pathname).not.toBe('/studio/models'));
+    expect(screen.queryByRole('heading', { level: 1, name: 'Models' })).toBeNull();
+  });
+
   it('opens no page at the address Cloud providers had, landing on chat instead', async () => {
     render(
       <QueryClientProvider client={createTestQueryClient()}>

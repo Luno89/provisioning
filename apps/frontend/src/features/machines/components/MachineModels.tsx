@@ -1,40 +1,20 @@
-import { useState } from 'react';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { HardDrive, Loader2, Trash2 } from 'lucide-react';
-import {
-  listMachineModels, localAgentKeys, removeMachineModel,
-  type LocalAgentDevice, type MachineDownloadedModel,
-} from '../api';
+import { listMachineModels, localAgentKeys, type LocalAgentDevice } from '../api';
 import { bytes } from '../../monitoring';
-import { errorMessage } from '../../../api/client';
-import ConfirmDelete from '../../../shared/components/ConfirmDelete';
 import { unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
-
-const modelKey = (model: Pick<MachineDownloadedModel, 'cache' | 'folder'>): string => `${model.cache}/${model.folder}`;
+import { keptModelKey, useModelRemoval } from '../hooks/useModelRemoval';
+import { engineOfCache } from '../lib/model-engine';
+import { ModelRemovalAsked } from './ModelRemovalAsked';
 
 export default function MachineModels({ device }: { device: LocalAgentDevice }) {
-  const qc = useQueryClient();
-  const [confirming, setConfirming] = useState<string | null>(null);
-  const [removeError, setRemoveError] = useState<string | null>(null);
+  const removal = useModelRemoval(device.id);
 
   const modelsQuery = useQuery({
     queryKey: localAgentKeys.models(device.id),
     queryFn: () => listMachineModels(device.id),
     enabled: device.online,
-  });
-
-  const remove = useMutation({
-    mutationFn: ({ cache, folder }: { cache: string; folder: string }) => removeMachineModel(device.id, cache, folder),
-    onSuccess: () => {
-      setConfirming(null);
-      setRemoveError(null);
-      return qc.invalidateQueries({ queryKey: localAgentKeys.models(device.id) });
-    },
-    onError: (err) => {
-      setConfirming(null);
-      setRemoveError(errorMessage(err) || 'Could not remove the model.');
-    },
   });
 
   const unread = unreadOf({ [`downloaded models on ${device.name}`]: modelsQuery });
@@ -65,26 +45,25 @@ export default function MachineModels({ device }: { device: LocalAgentDevice }) 
         <p className="text-[11px] text-slate-500">No downloaded models on this machine.</p>
       )}
 
-      {removeError && (
+      {removal.failed && (
         <p role="alert" className="text-[11px] text-red-400 mt-1">
-          {removeError}
+          {removal.failed}
         </p>
       )}
 
       {device.online && models.length > 0 && (
         <ul>
           {models.map((model) => {
-            const key = modelKey(model);
             const inUse = model.usedBy.length > 0;
             const usageNames = model.usedBy.map((u) => u.name).join(', ');
             const disabledReason = inUse
               ? `In use by ${usageNames}; destroy ${model.usedBy.length === 1 ? 'that app' : 'those apps'} first`
               : undefined;
             return (
-              <li key={key} className="py-2 border-t border-slate-700/40 first:border-t-0">
+              <li key={keptModelKey(model)} className="py-2 border-t border-slate-700/40 first:border-t-0">
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="text-xs font-mono text-slate-200">{model.folder}</span>
-                  <span className="text-[10px] font-mono text-slate-500 bg-slate-800/80 border border-slate-700/60 px-1.5 py-0.5 rounded">{model.cache}</span>
+                  <span title={model.cache} className="text-[10px] font-mono text-slate-500 bg-slate-800/80 border border-slate-700/60 px-1.5 py-0.5 rounded">{engineOfCache(model.cache)}</span>
                   <span className="text-[11px] font-mono text-slate-300">{bytes(model.sizeBytes)}</span>
                   {!model.complete && (
                     <span className="text-[10px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded">
@@ -96,8 +75,8 @@ export default function MachineModels({ device }: { device: LocalAgentDevice }) 
                     type="button"
                     aria-label={`Remove ${model.folder}`}
                     title={disabledReason ?? `Remove ${model.folder} from ${device.name}`}
-                    disabled={inUse || remove.isPending}
-                    onClick={() => { setRemoveError(null); setConfirming(key); }}
+                    disabled={inUse || removal.pending}
+                    onClick={() => removal.ask(model)}
                     className="px-2 py-1 rounded-lg text-[11px] text-slate-400 hover:text-red-400 hover:bg-red-500/10 disabled:text-slate-600 disabled:hover:bg-transparent disabled:cursor-not-allowed transition-colors flex items-center gap-1"
                   >
                     <Trash2 size={12} /> Remove
@@ -108,17 +87,7 @@ export default function MachineModels({ device }: { device: LocalAgentDevice }) 
                     In use by {usageNames} — destroy {model.usedBy.length === 1 ? 'it' : 'them'} first to remove
                   </div>
                 )}
-                {confirming === key && (
-                  <div className="mt-2">
-                    <ConfirmDelete
-                      prompt={`Remove ${model.folder} (${bytes(model.sizeBytes)}) from ${device.name}'s ${model.cache}? If you deploy this model again later, Koala will download it again.`}
-                      confirmLabel="Remove model"
-                      pending={remove.isPending}
-                      onConfirm={() => remove.mutate({ cache: model.cache, folder: model.folder })}
-                      onCancel={() => setConfirming(null)}
-                    />
-                  </div>
-                )}
+                <div className="mt-2 empty:hidden"><ModelRemovalAsked device={device} model={model} removal={removal} /></div>
               </li>
             );
           })}

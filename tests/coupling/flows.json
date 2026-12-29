@@ -279,7 +279,7 @@
     ],
     "endings": [
       {
-        "title": "Studio → Models shows the default",
+        "title": "Models shows the default under Koala thinks with",
         "entries": [
           "apps/frontend/src/features/models/api.ts#getDefaultModel"
         ]

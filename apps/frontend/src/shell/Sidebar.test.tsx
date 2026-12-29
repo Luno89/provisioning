@@ -224,11 +224,18 @@ describe('what clicking does', () => {
     const { view } = setup();
     fireEvent.click(screen.getByText('Projects'));
     expect(view()).toBe('projects');
-    for (const [label, path] of [['Agents', 'agents'], ['Tools', 'tools'], ['Procedures', 'procedures'], ['Tree Types', 'tree-types'], ['Extensions', 'extensions'], ['Models', 'models']]) {
+    for (const [label, path] of [['Agents', 'agents'], ['Tools', 'tools'], ['Procedures', 'procedures'], ['Tree Types', 'tree-types'], ['Extensions', 'extensions']]) {
       fireEvent.click(screen.getByText(label!));
       expect(view(), label).toBe('studio');
       expect(window.location.hash, label).toBe(`#/studio/${path}`);
     }
+  });
+
+  it('opens Models as a place of its own, no longer under Studio', () => {
+    const { view } = setup();
+    fireEvent.click(screen.getByText('Models'));
+    expect(view()).toBe('models');
+    expect(window.location.hash).toBe('#/models');
   });
 
   it('navigates to a page by its id', () => {

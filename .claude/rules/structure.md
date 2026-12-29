@@ -36,6 +36,8 @@ Enforced by lint; each is here because something broke without it.
 - Imports are extensionless.
 - The sidebar, the phone's bar and More are drawn from the one list in `shell/menu.ts`. A place gets its entry there in the step that
   builds its page, never before.
+- A provider's key is entered only under Settings › Connections; Models lists what answers and links there. A machine's downloaded
+  models are listed once, on its Downloaded models tab.
 - A page takes its header, card, buttons, rows and tabs from `shared/components/`: green for its one main action, a quiet outline
   for the rest, a red outline only for removing.
 

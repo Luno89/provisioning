@@ -42,11 +42,11 @@ describe('More, on a phone', () => {
     expect(within(more).getByRole('heading', { level: 1, name: 'More' })).toBeInTheDocument();
   });
 
-  it('lists every place of the menu that is not on the bar, Studio\'s six among them, in the menu\'s order', () => {
+  it('lists every place of the menu that is not on the bar, Models and Studio\'s five among them, in the menu\'s order', () => {
     const { rows } = setup();
     expect(rows().map((row) => within(row).getByRole('button').getAttribute('aria-label'))).toEqual([
-      'Open Machines', 'Open Infrastructure',
-      'Open Agents', 'Open Tools', 'Open Procedures', 'Open Tree Types', 'Open Extensions', 'Open Models',
+      'Open Models', 'Open Machines', 'Open Infrastructure',
+      'Open Agents', 'Open Tools', 'Open Procedures', 'Open Tree Types', 'Open Extensions',
       'Open Settings',
     ]);
   });

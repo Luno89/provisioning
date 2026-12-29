@@ -381,6 +381,8 @@ describe('a machine\'s Downloaded models', () => {
     expect(screen.getByText('20 GB total')).toBeDefined()
     expect(screen.getByText('partial')).toBeDefined()
     expect(screen.getByText(/in use by qwen-main/i)).toBeDefined()
+    expect(screen.getAllByText('vLLM')).toHaveLength(2)
+    expect(screen.getByRole('link', { name: 'Run a model' })).toHaveAttribute('href', '#/models/run/c-1')
 
     const removeInUse = screen.getByRole('button', { name: 'Remove amd-qwen3-8-27b' })
     expect(removeInUse).toHaveProperty('disabled', true)
@@ -426,7 +428,19 @@ describe('a machine\'s Downloaded models', () => {
     expect(notice.textContent).toBe('Koala could not read its downloaded models on My Laptop: Request failed with status code 502Try again')
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }))
     expect(await screen.findByText('exl2-tiny')).toBeDefined()
+    expect(screen.getByText('TabbyAPI')).toBeDefined()
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('names the engine of a Radiance model, and offers no way to run a model on a machine with no cluster', async () => {
+    vi.mocked(machinesApi.listMachineModels).mockResolvedValue({
+      totalBytes: 3_267_162_194,
+      models: [{ cache: 'radiance-model-cache', folder: 'minicpm5-rad', sizeBytes: 3_267_162_194, complete: false, usedBy: [] }],
+    })
+    show([machine()], { tab: 'models', clusters: [] })
+    expect(await screen.findByText('minicpm5-rad')).toBeDefined()
+    expect(screen.getByText('Radiance')).toBeDefined()
+    expect(screen.queryByRole('link', { name: 'Run a model' })).toBeNull()
   })
 
   it('says downloaded models cannot be read when a machine is offline, and surfaces removal errors clearly', async () => {

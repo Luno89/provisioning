@@ -7,19 +7,19 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { RootLayout } from './RootLayout';
-import { AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
+import { AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ModelRunRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
 import { ChatPage } from '../features/engine';
 import { TemporalPanel } from '../features/infrastructure';
 import { InfrastructureView } from '../features/infrastructure';
 import { MonitoringDetailRedirect } from '../features/infrastructure';
-import { Cpu, Puzzle } from 'lucide-react';
+import { Puzzle } from 'lucide-react';
 import { ProcedureExplorer } from '../features/engine';
 import { AgentExplorer } from '../features/engine';
 import { ToolExplorer } from '../features/engine';
 import { McpServerExplorer } from '../features/engine';
 import { DependencyExplorer } from '../features/engine';
 import { ExtensionsView } from '../features/engine';
-import { ModelsView } from '../features/models';
+import { ModelsPage } from '../features/models';
 import { StudioFrame } from '../features/engine';
 import { TreeTypes } from '../features/projects';
 
@@ -160,7 +160,10 @@ export const machineAddRoute = createRoute({ getParentRoute: () => rootRoute, pa
 export const machineRentRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/rent', component: MachineRentRoute });
 export const machineRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/$id', component: MachineRoute });
 export const machineTabRoute = createRoute({ getParentRoute: () => rootRoute, path: '/machines/$id/$tab', component: MachineRoute });
-export const runningRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/running', component: toTab('running') });
+export const modelsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/models', component: ModelsPage });
+export const modelRunRoute = createRoute({ getParentRoute: () => rootRoute, path: '/models/run', component: ModelRunRoute });
+export const modelRunOnRoute = createRoute({ getParentRoute: () => rootRoute, path: '/models/run/$machine', component: ModelRunRoute });
+export const runningRedirect =createRoute({ getParentRoute: () => rootRoute, path: '/running', component: toTab('running') });
 export const monitoringRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/monitoring', component: () => <Navigate to="/infrastructure" replace /> });
 
 export const monitoringDetailRedirect = createRoute({ getParentRoute: () => rootRoute, path: '/monitoring/$kind/$id', component: MonitoringDetailRedirect });
@@ -309,12 +312,6 @@ export const studioExtensionsRoute = createRoute({
   component: () => <StudioFrame title="Extensions" icon={Puzzle}><ExtensionsView /></StudioFrame>,
 });
 
-export const studioModelsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/models',
-  component: () => <StudioFrame title="Models" icon={Cpu}><ModelsView /></StudioFrame>,
-});
-
 export const oldProcedureRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: '/studio/$procedureId',
@@ -376,6 +373,9 @@ export const routeTree = rootRoute.addChildren([
   machineRentRoute,
   machineRoute,
   machineTabRoute,
+  modelsRoute,
+  modelRunRoute,
+  modelRunOnRoute,
   runningRedirect,
   monitoringRedirect,
   monitoringDetailRedirect,
@@ -403,7 +403,6 @@ export const routeTree = rootRoute.addChildren([
   studioTreeTypePartRoute,
   studioProcedurePartRoute,
   studioExtensionsRoute,
-  studioModelsRoute,
   oldProcedureRedirect,
   settingsRoute,
   settingsSectionRoute,

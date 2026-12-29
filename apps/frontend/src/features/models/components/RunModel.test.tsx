@@ -149,7 +149,7 @@ describe('running a model', () => {
   })
 
   it('opens the app\'s form on the variant a machine keeps, with its revision filled in', async () => {
-    window.location.hash = '#/studio/models'
+    window.location.hash = '#/models/run'
     search = { ...nothing, candidates: [{ repo: 'turboderp/Qwen3-exl3', revision: '6.0bpw', engine: 'tabbyapi', format: 'exl3', onMachine: true, sizeBytes: 2 ** 30 }] }
     await show('machine-rig')
     await run(/turboderp\/Qwen3-exl3 6\.0bpw/)
