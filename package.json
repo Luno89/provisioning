@@ -54,6 +54,7 @@
     "test:integration:coupled": "tsx tests/coupling/gather.ts",
     "test:status": "tsx tests/lib/test-status.ts",
     "worktrees:sweep": "tsx tests/lib/worktree-sweep.ts",
+    "images:sweep": "tsx tests/lib/built-images.ts",
     "test:e2e": "tsx tests/e2e.ts",
     "test:coupling": "tsx tests/coupling/v2-cli.ts --gate",
     "coupling": "tsx tests/coupling/v2-cli.ts",

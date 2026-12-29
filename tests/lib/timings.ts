@@ -1,6 +1,6 @@
 import { appendFileSync, closeSync, existsSync, openSync, readSync, renameSync, writeFileSync } from 'node:fs';
 
-export type TimedKind = 'step' | 'check' | 'file' | 'test';
+export type TimedKind = 'step' | 'check' | 'file' | 'test' | 'hook' | 'setup' | 'teardown' | 'sweep' | 'layer';
 
 export interface Timed {
   at: string;
@@ -18,9 +18,8 @@ export function keepTimings(file: string, rows: readonly Timed[]): void {
   if (rows.length > 0) appendFileSync(file, rows.map((row) => `${JSON.stringify(row)}\n`).join(''));
 }
 
-export function timingsIn(file: string, chunkBytes = 1 << 20): Timed[] {
-  if (!existsSync(file)) return [];
-  const rows: Timed[] = [];
+export function eachTimingIn(file: string, visit: (row: Timed) => void, chunkBytes = 1 << 20): void {
+  if (!existsSync(file)) return;
   const fd = openSync(file, 'r');
   try {
     const chunk = Buffer.alloc(chunkBytes);
@@ -28,12 +27,17 @@ export function timingsIn(file: string, chunkBytes = 1 << 20): Timed[] {
     for (let read = readSync(fd, chunk); read > 0; read = readSync(fd, chunk)) {
       const lines = (rest + chunk.toString('utf8', 0, read)).split('\n');
       rest = lines.pop() ?? '';
-      for (const line of lines) if (line) rows.push(JSON.parse(line) as Timed);
+      for (const line of lines) if (line) visit(JSON.parse(line) as Timed);
     }
-    if (rest) rows.push(JSON.parse(rest) as Timed);
+    if (rest) visit(JSON.parse(rest) as Timed);
   } finally {
     closeSync(fd);
   }
+}
+
+export function timingsIn(file: string, chunkBytes?: number): Timed[] {
+  const rows: Timed[] = [];
+  eachTimingIn(file, (row) => { rows.push(row); }, chunkBytes);
   return rows;
 }
 
@@ -87,6 +91,13 @@ const median = (values: readonly number[]): number => {
 
 const shown = (seconds: number): string => (seconds >= 120 ? `${(seconds / 60).toFixed(1)} min` : `${Math.round(seconds)} s`);
 
+const recentRuns = (rows: readonly Timed[]): Timed[] => [...new Map(rows.map((row) => [row.commit, row])).values()].slice(-SLOWER.runs);
+
+export function usualOf(history: readonly Timed[], kind: TimedKind, name: string): { seconds: number; runs: number } | undefined {
+  const recent = recentRuns(history.filter((row) => row.kind === kind && row.name === name));
+  return recent.length === 0 ? undefined : { seconds: median(recent.map((row) => row.seconds)), runs: recent.length };
+}
+
 export function slowerThanUsual(history: readonly Timed[], commit: string): string[] {
   const latest = new Map<string, Timed>();
   const before = new Map<string, Timed[]>();
@@ -97,7 +108,7 @@ export function slowerThanUsual(history: readonly Timed[], commit: string): stri
   }
   const slower: string[] = [];
   for (const [key, now] of latest) {
-    const earlier = [...new Map((before.get(key) ?? []).map((row) => [row.commit, row])).values()].slice(-SLOWER.runs);
+    const earlier = recentRuns(before.get(key) ?? []);
     if (earlier.length === 0) continue;
     const usual = median(earlier.map((row) => row.seconds));
     if (now.seconds >= usual * SLOWER.factor && now.seconds - usual >= (now.kind === 'test' ? SLOWER.atLeastSecondsForATest : SLOWER.atLeastSeconds)) {
@@ -115,35 +126,29 @@ export const TEST_BUDGET: Record<Tier, number> = { unit: 1, component: 10, contr
 
 export const SETUP_BUDGET: Partial<Record<Tier, number>> = { dependency: 120, container: 120 };
 
-export const HANG_LIMIT: Record<Tier, number> = { unit: 10, component: 60, contract: 60, dependency: 300, container: 300, integration: 300 };
+export const FLAT_AT_LEAST: Record<Tier, number> = { unit: 10, component: 60, contract: 60, dependency: 300, container: 300, integration: 300 };
 
-export const SETUP_HANG_LIMIT = 600;
+export const SETUP_FLAT_AT_LEAST = 600;
+
+export const SWEEP_FLAT_AT_LEAST = 600;
+
+export const TEST_LIMIT_ASKED = 'KOALA_TEST_HANG_LIMIT';
 
 export const SETUP_LIMIT_ASKED = 'KOALA_SETUP_HANG_LIMIT';
 
-export const SWEEP_HANG_LIMIT = 600;
-
 export const SWEEP_LIMIT_ASKED = 'KOALA_SWEEP_HANG_LIMIT';
 
-function limitAsked(variable: string, most: number, what: string, asked: string | undefined): number {
-  if (asked === undefined) return most;
-  const seconds = Number(asked);
-  if (!Number.isFinite(seconds) || seconds <= 0 || seconds > most) throw new Error(`${variable}=${asked} is no number of seconds above zero and at most the ${most} s ${what} may hang; a limit only comes down`);
-  return seconds;
-}
+export const LAYER_LIMIT_ASKED = 'KOALA_LAYER_HANG_LIMIT';
 
-export const setupLimitAsked = (asked: string | undefined): number => limitAsked(SETUP_LIMIT_ASKED, SETUP_HANG_LIMIT, 'a layer\'s global setup', asked);
+const inStep = (step: string | undefined): string => (step === undefined ? 'outside any named step' : `in its step ${step}`);
 
-export const sweepLimitAsked = (asked: string | undefined): number => limitAsked(SWEEP_LIMIT_ASKED, SWEEP_HANG_LIMIT, 'the sweep of what gone test runs left', asked);
+export const sweepWhat = (step: string | undefined): string => `the sweep of what gone test runs left, ${inStep(step)}`;
 
-export const sweepStoppedLine = (seconds: number, step: string | undefined): string =>
-  `the sweep of what gone test runs left was stopped at ${shown(seconds)}, its hang limit, ${step === undefined ? 'outside any named step' : `in its step ${step}`}`;
+export const setupWhat = (layer: string, step: string | undefined): string => `the ${layer} layer's global setup, ${inStep(step)}`;
 
-export const setupStoppedLine = (layer: string, seconds: number, step: string | undefined): string =>
-  `the ${layer} layer's global setup was stopped at ${shown(seconds)}, its hang limit, ${step === undefined ? 'outside any named step' : `in its step ${step}`}`;
+export const teardownWhat = (layer: string, step: string | undefined): string => `the ${layer} layer's global setup teardown, ${inStep(step)}`;
 
-export const teardownStoppedLine = (layer: string, seconds: number, step: string | undefined): string =>
-  `the ${layer} layer's global setup teardown was stopped at ${shown(seconds)}, its hang limit, ${step === undefined ? 'outside any named step' : `in its step ${step}`}`;
+export const layerWhat = (layer: string, workspace: string): string => `the ${layer} layer of ${workspace}`;
 
 export const OVER_BUDGET = 'KOALA_OVER_BUDGET';
 
@@ -157,7 +162,7 @@ export const withoutLayer = (file: string): string => file.replace(LAYER_IN_NAME
 
 export const LAYER_BUDGET: Record<Tier, number> = { unit: 120, component: 300, contract: 300, dependency: 900, container: 900, integration: 900 };
 
-export const layerHangLimit = (budget: number): number => budget * 2;
+export const layerFlatAtLeast = (layer: Tier): number => LAYER_BUDGET[layer] * 2;
 
 const TIER_NAME: Record<Tier, string> = {
   unit: 'a unit test', component: 'a component test', contract: 'a contract test', dependency: 'a dependency test', container: 'a container test', integration: 'an integration test',
@@ -179,11 +184,6 @@ export function setupOverBudget(setups: readonly TestTime[]): string[] {
     .map((setup) => `${setup.name}: its shared setup took ${brief(setup.seconds)}, past the ${setupBudgetOf(setup.tier)} s budget of the setup of ${TIER_NAME[setup.tier]}, ${REPORTED}`);
 }
 
-export const hangLimitOf = (tier: Tier): number => HANG_LIMIT[tier] * 1000;
-
-export const stoppedLine = (name: string, tier: Tier, hook?: string): string =>
-  `${name}${hook ? ` > ${hook}` : ''}: stopped at ${HANG_LIMIT[tier]} s, the hang limit of ${hook ? 'a hook of ' : ''}${TIER_NAME[tier]}`;
-
 export function tierOf(project: string): Tier {
   if (project in TEST_BUDGET) return project as Tier;
   throw new Error(`the test project ${project} is no layer, so it has no budget: name it one of ${Object.keys(TEST_BUDGET).join(', ')}`);
@@ -194,7 +194,7 @@ export function layerOverBudget(layer: Tier, seconds: number, budget: number = L
 }
 
 const notStarted = (ran: readonly string[]): string =>
-  ran.length === 0 ? ', before any of its files had started' : `, after ${ran.join(', ')} had run, before any file of the next had started`;
+  ran.length === 0 ? 'before any of its files had started' : `after ${ran.join(', ')} had run, before any file of the next had started`;
 
-export const layerStoppedLine = (layer: Tier, budget: number, running: readonly string[], ran: readonly string[] = []): string =>
-  `the ${layer} layer was stopped at ${shown(layerHangLimit(budget))}, its hang limit, twice its ${shown(budget)} budget${running.length > 0 ? `, while running:\n${running.map((one) => `  ${one}`).join('\n')}` : notStarted(ran)}`;
+export const layerRunning = (running: readonly string[], ran: readonly string[] = []): string =>
+  (running.length > 0 ? `while running:\n${running.map((one) => `  ${one}`).join('\n')}` : notStarted(ran));

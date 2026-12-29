@@ -6,7 +6,7 @@ import type { Failures } from '../lib/audits.js';
 import { here } from '../lib/processes.js';
 import { RUN_PARENT_VARIABLE, RUN_VARIABLE, WORLD_VARIABLE } from '@koala/environments';
 import { GROUP, RUN_PID } from '../lib/test-runs.js';
-import { SETUP_LIMIT_ASKED } from '../lib/timings.js';
+import { LAYER_LIMIT_ASKED, SETUP_LIMIT_ASKED, SWEEP_LIMIT_ASKED, TEST_LIMIT_ASKED } from '../lib/timings.js';
 import { RECORD_VARIABLE } from './own-dependencies.js';
 import { TIMED_LOCK_HELD, TIMED_LOCKS } from './timed-lock.js';
 import { COLLECTION, COLLECTION_OFF, RUN_TAG } from '../coupling/staged.js';
@@ -36,7 +36,10 @@ export const OUTER_RUN_VARIABLES: readonly string[] = [
   SHARED_VARIABLE,
   TIMED_LOCK_HELD,
   TIMED_LOCKS,
+  TEST_LIMIT_ASKED,
   SETUP_LIMIT_ASKED,
+  SWEEP_LIMIT_ASKED,
+  LAYER_LIMIT_ASKED,
 ];
 
 export type InnerEnv = Record<string, string | undefined>;

@@ -1,14 +1,19 @@
 import { spawn, type ChildProcess, type StdioOptions } from 'node:child_process';
 import { childScopeEnv, statOf, type TestRun } from '@koala/environments';
+import type { PersonsLimit } from '../lib/stuck.js';
+import { stuckSaid, watchStuck, type Ended as WatchEnded } from '../lib/stuck-watch.js';
 import { liveRuns } from '../lib/test-runs.js';
-import { layerHangLimit, layerStoppedLine, type Tier } from '../lib/timings.js';
+import { keepTook, usualOfRun } from '../lib/timing-record.js';
+import { layerFlatAtLeast, layerRunning, layerWhat, type Tier } from '../lib/timings.js';
+import { keepStopped } from './stuck-verdicts.js';
 import { sweepUnderLimit, type Leftovers } from './sweep.js';
 
 export type Ended = { code: number | null } | { stopped: string };
 
 export interface LayerProcess {
   layer: Tier;
-  budget: number;
+  workspace: string;
+  limit?: PersonsLimit | undefined;
   command: string;
   args: readonly string[];
   cwd: string;
@@ -16,7 +21,6 @@ export interface LayerProcess {
   stdio: StdioOptions;
   parent: TestRun;
   leftovers: Leftovers;
-  spent?: number;
   ran?: readonly string[];
 }
 
@@ -47,27 +51,40 @@ async function stillRunning(leader: number): Promise<string[]> {
   return files;
 }
 
+export const layerRecordOf = (layer: Tier, workspace: string): string => `${layer} ${workspace}`;
+
 export function runLayerProcess(layer: LayerProcess): Promise<Ended> {
   endWithThisProcess();
-  const left = layerHangLimit(layer.budget) * 1000 - (layer.spent ?? 0);
+  const record = layerRecordOf(layer.layer, layer.workspace);
+  const usual = usualOfRun(layer.env);
   return new Promise((done, failed) => {
     const child = spawn(layer.command, [...layer.args], { cwd: layer.cwd, env: { ...layer.env, ...childScopeEnv(layer.parent) }, stdio: layer.stdio, detached: true });
     running.add(child);
+    const started = performance.now();
     let stopped: string | undefined;
-    const limit = setTimeout(() => {
+    const stop = (ended: WatchEnded): void => {
       void stillRunning(child.pid!).then((files) => {
-        stopped = layerStoppedLine(layer.layer, layer.budget, files, layer.ran ?? []);
+        const told = { ...ended, line: `${ended.line}, ${layerRunning(files, layer.ran ?? [])}` };
+        stopped = stuckSaid(told);
+        keepStopped(layer.env, `layer: ${record}`, told);
         stopGroup(child);
-      }, (err: unknown) => {
+      }).catch((err: unknown) => {
         stopGroup(child);
         failed(err);
       });
-    }, Math.max(left, 0));
-    child.once('error', (err) => { clearTimeout(limit); running.delete(child); failed(err); });
+    };
+    const watch = watchStuck({
+      watched: { what: () => layerWhat(layer.layer, layer.workspace), usual: () => usual('layer', record), flatAtLeast: layerFlatAtLeast(layer.layer), ...(layer.limit ? { limit: layer.limit } : {}) },
+      roots: () => (child.pid === undefined ? [] : [child.pid]),
+      say: (line) => { process.stderr.write(`\n${line}\n`); },
+      ended: stop,
+    });
+    child.once('error', (err) => { watch.stop(); running.delete(child); failed(err); });
     child.once('exit', (code) => {
-      clearTimeout(limit);
+      watch.stop();
       running.delete(child);
       const ended: Ended = stopped === undefined ? { code } : { stopped };
+      if (stopped === undefined && code === 0) keepTook(layer.env, 'layer', record, (performance.now() - started) / 1000);
       sweepUnderLimit(layer.parent, layer.leftovers).then(() => done(ended), failed);
     });
   });

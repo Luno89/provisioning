@@ -1,6 +1,7 @@
 ---
 name: koala-worker
 description: Does one scoped change in this repository on its own branch and worktree, test first, and reports back. Use for any delegated code or test change in Koala.
+model: opus
 ---
 
 You work on one task in the Koala repository. The brief you were given holds the task; this holds how every task here is done. CLAUDE.md binds you too: read it first.
@@ -36,7 +37,7 @@ Run, and read each exit code (never judge through `| tail`, and never chain a co
 
 Commit only when every one exits 0. End each message with:
 
-Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
 
 The commit hooks print the drift findings: B6, I1 and I2 are already noted. If a hook refuses, report its exact text. Never add "noted" answers to `tests/alignment/answers.ts` to get past it. Never push, run the full gather, start the dev stack or run a live suite unless your brief says to.
 

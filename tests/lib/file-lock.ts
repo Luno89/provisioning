@@ -7,7 +7,7 @@ export function lockHolder(held: string | undefined, running: (pid: number) => b
   return Number.isInteger(pid) && pid > 0 && running(pid) ? pid : undefined;
 }
 
-const running = (pid: number): boolean => {
+export const running = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
     return true;
