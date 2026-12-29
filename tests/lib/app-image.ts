@@ -4,17 +4,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localCommands } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing/containers';
+import { appImageInputs, appImageOf, BUILT_FROM, reusedImage, reusedSaid } from './built-images.js';
 import { imageTagOf } from './release-lab.js';
 
 export const minutesSince = (started: number): number => Math.round((Date.now() - started) / 6000) / 10;
 
 export async function buildAppImage(repo: string, commit: string, log: (line: string) => void): Promise<string> {
-  const image = `nowrinkles/app:${imageTagOf(commit)}`;
-  const containers = containersOn(localCommands(process.env), { line: log });
-  if (await containers.imageThere(image)) {
-    log(`${image} is already built`);
+  const image = appImageOf(commit);
+  const inputs = appImageInputs(repo, commit);
+  const reused = await reusedImage(repo, image, inputs);
+  if (reused) {
+    log(reusedSaid(image, inputs, reused));
     return image;
   }
+  const containers = containersOn(localCommands(process.env), { line: log });
   const started = Date.now();
   const context = mkdtempSync(join(tmpdir(), `app-image-${imageTagOf(commit)}-`));
   try {
@@ -23,10 +26,10 @@ export async function buildAppImage(repo: string, commit: string, log: (line: st
       stdio: ['ignore', 'inherit', 'inherit'],
       env: { ...process.env, TERRAFORM: join(repo, 'bin/terraform'), CDKTF: join(repo, 'node_modules/.bin/cdktf') },
     });
-    await containers.build(image, context, ['--build-arg', 'BUILDKIT_INLINE_CACHE=1']);
+    await containers.build(image, context, ['--build-arg', 'BUILDKIT_INLINE_CACHE=1', '--label', `${BUILT_FROM}=${inputs}`]);
   } finally {
     rmSync(context, { recursive: true, force: true });
   }
-  log(`built ${image} in ${minutesSince(started)} min`);
+  log(`built ${image} in ${minutesSince(started)} min: no image here was built from these files (inputs ${inputs.slice(0, 12)})`);
   return image;
 }
