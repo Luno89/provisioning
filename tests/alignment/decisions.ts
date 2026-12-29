@@ -1762,4 +1762,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Work asked for without a project starts at once: the person types the question, Koala begins, and they land on it working and then on its result. Each is kept, with its question, result and history, in a list beside their projects, and can be made a project later.',
   },
+  {
+    id: 'friends-see-the-procedure-their-project-runs',
+    subject: 'What a collaborator sees of a project\'s procedure',
+    terms: ['watch it work', 'procedure', 'collaborator', 'read-only'],
+    words: [
+      { at: '2026-12-29T15:15', answering: 'Can a friend on your project see the procedure it is worked by? Read-only: the drawing of the steps and which step is running now, for the projects they are on. They could not edit it or see your other procedures, agents or tools. Is read-only for friends on that project right?', text: 'Yeah they should be able to see it' },
+    ],
+    reading: 'Someone on a project sees, read-only, the procedure that project is worked by: its steps and which one is running. They do not edit it and do not see the owner\'s other procedures, agents or tools. Suggesting a change is later, after procedures keep their versions.',
+  },
 ];
