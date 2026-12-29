@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, expect } from 'vitest';
 import { afterTest, dropDoing, keepDoing, RUN_PID, runsDir, testName, type TaskShape } from '../lib/test-runs.js';
 
 declare module 'vitest' {
@@ -20,7 +20,9 @@ beforeEach((context) => {
 });
 
 if (run) {
-  const say = (task: TaskShape, doing: string): void => keepDoing(dir, run, { file: (task.file ?? task).id, doing, since: now() });
+  const path = expect.getState().testPath;
+  if (path !== undefined) keepDoing(dir, run, { file: '', path, doing: 'loading', since: now() });
+  const say = (task: TaskShape, doing: string): void => keepDoing(dir, run, { file: (task.file ?? task).id, ...(path === undefined ? {} : { path }), doing, since: now() });
   beforeAll(({}, file) => say(file as TaskShape, 'beforeAll'));
   beforeEach((context) => say(context.task as TaskShape, testName(context.task as TaskShape)));
   afterEach((context) => say(context.task as TaskShape, afterTest(context.task as TaskShape)));

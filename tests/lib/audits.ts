@@ -9,6 +9,7 @@ export const AUDIT_AFTER = 2;
 export interface Failure {
   at: string;
   why?: string;
+  stuck?: true;
 }
 
 export type Failures = Record<string, Failure[]>;

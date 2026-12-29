@@ -12,7 +12,8 @@ import { auditFileOf, auditHolds, FAILURES_FILE, ledgerCheckout, owedAudits, typ
 import { DEV_OWNER_FILE, devKoalaCheckout, devKoalaRevision, devOwnerSignIn, devRootApi } from './dev-stack.js';
 import { DEV_UP_STEP, devStackProblemOf, devStackState, devStepOf, provisioningFailed, type DevStackLooks } from './dev-stack-state.js';
 import { devFile } from './dev-temporal.js';
-import { keepTimings, slowerThanUsual, TIMINGS_FILE, trimTimings } from './timings.js';
+import { keepTimings, slowerThanUsual, trimTimings } from './timings.js';
+import { timingRecordOf } from './timing-record.js';
 import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { endedFooter, runs } from './running-logs.js';
 import { showGrowing } from './show-growing.js';
@@ -29,7 +30,7 @@ export const git = (repo: string, args: string[]): string => gitOut(repo, args).
 
 export function timingsFileOf(repo: string): string {
   mkdirSync(gatesDir(repo), { recursive: true });
-  return join(gatesDir(repo), TIMINGS_FILE);
+  return timingRecordOf(repo);
 }
 
 const timingEnv = (repo: string, commit: string): Record<string, string> => ({ KOALA_GATE_TIMINGS: timingsFileOf(repo), KOALA_GATE_COMMIT: commit });

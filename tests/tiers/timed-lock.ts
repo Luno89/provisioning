@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { alive, DISK_TESTS, runOf } from '@koala/environments';
+import { dropWaiting, keepWaiting, runsDir } from '../lib/test-runs.js';
 
 export const TIMED_LOCK_HELD = 'KOALA_TIMED_LOCK_HELD';
 export const REFS_LOCK_HELD = 'KOALA_REFS_LOCK_HELD';
@@ -68,12 +69,14 @@ export async function holdLock(run: NamedRun): Promise<void> {
   let said = '';
   const hear = (chunk: Buffer): void => { said += chunk.toString(); };
   child.stderr.on('data', hear);
+  const runs = runsDir();
   await new Promise<void>((done, failed) => {
     const ended = (code: number | null) => failed(new Error(`${notTakenLine(code, said, name)}, in ${run.folder}`));
     child.once('error', failed);
     child.once('close', ended);
     lines.on('line', (line) => {
       if (line === 'waiting') {
+        keepWaiting(runs, process.pid, `the ${name} lock`);
         void holding(holderIn(run.folder, name)).then((holder) => run.say(waitingLine(holder, name)), failed);
         return;
       }
@@ -85,7 +88,7 @@ export async function holdLock(run: NamedRun): Promise<void> {
       child.stderr.destroy();
       done();
     });
-  });
+  }).finally(() => dropWaiting(runs, process.pid));
   const me = await runOf(process.pid, run.folder, run.worktree);
   const holder: Holder = { worktree: run.worktree, command: run.command, pid: process.pid, started: me.started, since: new Date().toISOString() };
   const file = join(run.folder, holderFile(name));

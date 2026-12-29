@@ -29,7 +29,7 @@ async function globalSetups(): Promise<{ where: string; file: string }[]> {
 }
 
 describe('the global setups every layer runs', () => {
-  it('each say what they are, so a setup stopped at its hang limit is named', async () => {
+  it('each say what they are, so a setup called stuck is named', async () => {
     const setups = await globalSetups();
     expect(setups.length).toBeGreaterThan(0);
     const unnamed: string[] = [];

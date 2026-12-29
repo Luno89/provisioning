@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { SETUP_HANG_LIMIT, setupLimitAsked, setupStoppedLine, compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, setupOverBudget, layerOverBudget, layerStoppedLine, layerHangLimit, LAYER_BUDGET, HANG_LIMIT, hangLimitOf, stoppedLine, tierOf } from './timings.js';
+import { SETUP_FLAT_AT_LEAST, SWEEP_FLAT_AT_LEAST, FLAT_AT_LEAST, layerFlatAtLeast, setupWhat, teardownWhat, sweepWhat, layerWhat, layerRunning, TEST_LIMIT_ASKED, SETUP_LIMIT_ASKED, SWEEP_LIMIT_ASKED, LAYER_LIMIT_ASKED, compactTimings, slowerThanUsual, timingsIn, type Timed, overBudget, setupOverBudget, layerOverBudget, LAYER_BUDGET, tierOf } from './timings.js';
 
 const timed = (commit: string, name: string, seconds: number, kind: Timed['kind'] = 'step'): Timed => ({ at: '2026-11-10T00:00:00Z', commit, kind, name, seconds });
 
@@ -60,40 +60,38 @@ describe('tests past their speed budget', () => {
   });
 });
 
-describe('the hang limits that stop a test, a hook or a layer', () => {
-  it('stop a unit test or hook at 10 s, a component or contract one at 60 s, and the rest at 300 s', () => {
-    expect(HANG_LIMIT).toEqual({ unit: 10, component: 60, contract: 60, dependency: 300, container: 300, integration: 300 });
-    expect(hangLimitOf('unit')).toBe(10_000);
-    expect(hangLimitOf('contract')).toBe(60_000);
-    expect(hangLimitOf('integration')).toBe(300_000);
+describe('the least a run must sit flat before it can be called stuck', () => {
+  it('is 10 s for a unit test or hook, 60 s for a component or contract one, and 300 s for the rest', () => {
+    expect(FLAT_AT_LEAST).toEqual({ unit: 10, component: 60, contract: 60, dependency: 300, container: 300, integration: 300 });
   });
 
-  it('say which test or hook was stopped, in which layer, at which hang limit', () => {
-    expect(stoppedLine('a.component.test.ts > hangs', 'component')).toBe('a.component.test.ts > hangs: stopped at 60 s, the hang limit of a component test');
-    expect(stoppedLine('a.container.test.ts', 'container', 'beforeAll')).toBe('a.container.test.ts > beforeAll: stopped at 300 s, the hang limit of a hook of a container test');
-    expect(stoppedLine('a.test.ts', 'unit', 'afterEach')).toBe('a.test.ts > afterEach: stopped at 10 s, the hang limit of a hook of a unit test');
-  });
-
-  it('stop a layer at twice its budget, naming the files still running', () => {
-    expect(layerHangLimit(LAYER_BUDGET.unit)).toBe(240);
-    expect(layerStoppedLine('unit', 120, ['apps/backend/src/a.test.ts: a › hangs'])).toBe('the unit layer was stopped at 4.0 min, its hang limit, twice its 2.0 min budget, while running:\n  apps/backend/src/a.test.ts: a › hangs');
-    expect(layerStoppedLine('container', 900, [])).toBe('the container layer was stopped at 30.0 min, its hang limit, twice its 15.0 min budget, before any of its files had started');
-    expect(layerStoppedLine('unit', 120, [], ['backend', 'frontend'])).toBe('the unit layer was stopped at 4.0 min, its hang limit, twice its 2.0 min budget, after backend, frontend had run, before any file of the next had started');
+  it('is ten minutes for a layer\'s global setup and for the sweep, and twice its budget for a layer', () => {
+    expect(SETUP_FLAT_AT_LEAST).toBe(600);
+    expect(SWEEP_FLAT_AT_LEAST).toBe(600);
+    expect(layerFlatAtLeast('unit')).toBe(240);
+    expect(layerFlatAtLeast('container')).toBe(1800);
   });
 });
 
-describe('the hang limit of a layer\'s global setup', () => {
-  it('is ten minutes, and a run may only bring it down', () => {
-    expect(SETUP_HANG_LIMIT).toBe(600);
-    expect(setupLimitAsked(undefined)).toBe(600);
-    expect(setupLimitAsked('2')).toBe(2);
-    expect(() => setupLimitAsked('601')).toThrow('KOALA_SETUP_HANG_LIMIT=601 is no number of seconds above zero and at most the 600 s a layer\'s global setup may hang; a limit only comes down');
-    expect(() => setupLimitAsked('soon')).toThrow('KOALA_SETUP_HANG_LIMIT=soon is no number');
+describe('what a watched run is called when something is said of it', () => {
+  it('names a layer\'s global setup, its teardown or the sweep with the step it is in', () => {
+    expect(setupWhat('container', 'Temporal, answering over TLS')).toBe('the container layer\'s global setup, in its step Temporal, answering over TLS');
+    expect(setupWhat('unit', undefined)).toBe('the unit layer\'s global setup, outside any named step');
+    expect(teardownWhat('unit', 'a setup whose teardown never ends')).toBe('the unit layer\'s global setup teardown, in its step a setup whose teardown never ends');
+    expect(sweepWhat(undefined)).toBe('the sweep of what gone test runs left, outside any named step');
   });
 
-  it('names the layer and the setup step it was stopped in', () => {
-    expect(setupStoppedLine('container', 600, 'Temporal, answering over TLS')).toBe('the container layer\'s global setup was stopped at 10.0 min, its hang limit, in its step Temporal, answering over TLS');
-    expect(setupStoppedLine('unit', 2, undefined)).toBe('the unit layer\'s global setup was stopped at 2 s, its hang limit, outside any named step');
+  it('names a layer with its workspace, and says which files were running when it was stopped', () => {
+    expect(layerWhat('unit', 'apps/backend')).toBe('the unit layer of apps/backend');
+    expect(layerRunning(['apps/backend/src/a.test.ts: a › hangs'])).toBe('while running:\n  apps/backend/src/a.test.ts: a › hangs');
+    expect(layerRunning([])).toBe('before any of its files had started');
+    expect(layerRunning([], ['backend', 'frontend'])).toBe('after backend, frontend had run, before any file of the next had started');
+  });
+});
+
+describe('the limits a person may set on a run', () => {
+  it('are named for what each stops, and none is set unless the person sets it', () => {
+    expect([TEST_LIMIT_ASKED, SETUP_LIMIT_ASKED, SWEEP_LIMIT_ASKED, LAYER_LIMIT_ASKED]).toEqual(['KOALA_TEST_HANG_LIMIT', 'KOALA_SETUP_HANG_LIMIT', 'KOALA_SWEEP_HANG_LIMIT', 'KOALA_LAYER_HANG_LIMIT']);
   });
 });
 

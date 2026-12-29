@@ -24,20 +24,20 @@ describe('two layers one gather starts, the first of which dies', () => {
     writeFileSync(runsIn, '');
     const gather: TestRun = { ...(await thisRun(process.env)), root: join(place, 'koala-tests') };
     const env = gatherEnv({ ...process.env, ...innerRunEnv({ KOALA_TEST_RUNS: join(place, 'status'), CI: '1', FORCE_COLOR: '0', TMPDIR: place, FIXTURE_RUNS_IN: runsIn }) }, undefined, gather);
-    const layer = async (name: string, budget: number, extra: Record<string, string>) => {
+    const layer = async (name: string, limit: number | undefined, extra: Record<string, string>) => {
       const log = join(place, `${name}.log`);
       const out = openSync(log, 'w');
       try {
-        return { ended: await runLayerProcess({ layer: 'unit', budget, command: VITEST, args: ['run', '--project', 'unit'], cwd: DIES, env: { ...env, ...extra }, stdio: ['ignore', out, out], parent: gather, leftovers: { containers: false, disk: DISK_TESTS } }), said: readFileSync(log, 'utf8') };
+        return { ended: await runLayerProcess({ layer: 'unit', workspace: 'a fixture', limit: limit === undefined ? undefined : { seconds: limit, setBy: 'the test' }, command: VITEST, args: ['run', '--project', 'unit'], cwd: DIES, env: { ...env, ...extra }, stdio: ['ignore', out, out], parent: gather, leftovers: { containers: false, disk: DISK_TESTS } }), said: readFileSync(log, 'utf8') };
       } finally {
         closeSync(out);
       }
     };
-    const first = await layer('first', 5, { FIXTURE_HANGS: '1' });
+    const first = await layer('first', 10, { FIXTURE_HANGS: '1' });
     expect('stopped' in first.ended, first.said).toBe(true);
     const [dead] = readFileSync(runsIn, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Said);
     expect(existsSync(dead!.folder)).toBe(false);
-    const second = await layer('second', 60, {});
+    const second = await layer('second', undefined, {});
     const { said } = second;
     expect(second.ended, said).toEqual({ code: 0 });
     const [, alive] = readFileSync(runsIn, 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line) as Said);

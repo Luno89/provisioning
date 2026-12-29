@@ -4,6 +4,7 @@ import { namedSetup } from '@koala/environments/testing';
 import { CLUSTER_RUN_NEEDS } from '@koala/provision/testing';
 import { memoryNow } from '../lib/memory.js';
 import { here } from '../lib/processes.js';
+import { whileWaiting } from '../lib/test-runs.js';
 import { takeClusterTurn, watchCommand } from './cluster-turn.js';
 import { RUNS_CHECKOUT } from './own-run.js';
 import { thisRun } from './run-stamp.js';
@@ -20,7 +21,7 @@ async function turnOfThisProcess(): Promise<void> {
     take: () => holdTimedLock({ folder: timedLockFolder(process.env), worktree: RUNS_CHECKOUT, command: `vitest ${process.argv.slice(2).join(' ')}`, env: process.env, say }),
     memory: () => memoryNow(),
     sweep: () => sweepUnderLimit(run, MACHINE_LEFTOVERS),
-    again: () => pause(LOOK_EVERY),
+    again: () => whileWaiting('memory for a run that starts clusters', () => pause(LOOK_EVERY)),
     say,
   }, Math.ceil(CLUSTER_RUN_NEEDS / 1024 ** 2));
   await succeeded(here, watchCommand(run, MACHINE_LEFTOVERS, process.env));

@@ -1,13 +1,17 @@
 import { appendFileSync, closeSync, existsSync, openSync, readFileSync, rmSync } from 'node:fs';
 import { watchQuiet } from '../lib/quiet-watch.js';
 import { GROUP } from '../lib/test-runs.js';
-import { LAYER_BUDGET, OVER_BUDGET, tierOf } from '../lib/timings.js';
+import { relative, resolve } from 'node:path';
+import { limitAsked, type PersonsLimit } from '../lib/stuck.js';
+import { LAYER_LIMIT_ASKED, OVER_BUDGET, tierOf } from '../lib/timings.js';
 import type { TestRun } from '@koala/environments';
 import { runLayerProcess } from '../tiers/layer-process.js';
 import type { Leftovers } from '../tiers/sweep.js';
 import { FAILED_NAMES, type LayerRun } from './artifacts.js';
 
-export interface GatherLayer { folder: string; script: string; log: string; env: NodeJS.ProcessEnv; parent: TestRun; leftovers: Leftovers; budget?: number }
+const CHECKOUT = resolve(import.meta.dirname, '..', '..');
+
+export interface GatherLayer { folder: string; script: string; log: string; env: NodeJS.ProcessEnv; parent: TestRun; leftovers: Leftovers; limit?: PersonsLimit }
 
 export async function gatherLayer(one: GatherLayer): Promise<LayerRun> {
   const layer = tierOf(one.script.slice('test:'.length));
@@ -20,7 +24,7 @@ export async function gatherLayer(one: GatherLayer): Promise<LayerRun> {
   const watch = one.env[GROUP] ? undefined : watchQuiet({ progress: true });
   let ended;
   try {
-    ended = await runLayerProcess({ layer, budget: one.budget ?? LAYER_BUDGET[layer], command: 'npm', args: ['run', one.script], cwd: one.folder, env: { ...one.env, ...(watch?.env ?? {}), [FAILED_NAMES]: failedNames, [OVER_BUDGET]: overNames }, stdio: ['ignore', output, output], parent: one.parent, leftovers: one.leftovers });
+    ended = await runLayerProcess({ layer, workspace: `${relative(CHECKOUT, one.folder)}, gathered`, limit: one.limit ?? limitAsked(LAYER_LIMIT_ASKED, one.env[LAYER_LIMIT_ASKED]), command: 'npm', args: ['run', one.script], cwd: one.folder, env: { ...one.env, ...(watch?.env ?? {}), [FAILED_NAMES]: failedNames, [OVER_BUDGET]: overNames }, stdio: ['ignore', output, output], parent: one.parent, leftovers: one.leftovers });
   } finally {
     watch?.stop();
     closeSync(output);
