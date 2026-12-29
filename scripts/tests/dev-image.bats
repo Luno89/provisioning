@@ -106,6 +106,28 @@ setup() {
   assert [ "$output" = "$before" ]
 }
 
+@test "a commit that changes nothing the image is built from leaves the inputs as they were, and one that changes a context file does not" {
+  git -C "$DEV_ROOT" init -q
+  git -C "$DEV_ROOT" -c user.email=t@t -c user.name=t add -A
+  git -C "$DEV_ROOT" -c user.email=t@t -c user.name=t commit -qm base
+  before="$(dev_image_inputs "$DEV_ROOT")"
+  mkdir -p "$DEV_ROOT/tests"
+  echo "a suite passed" > "$DEV_ROOT/tests/LAST-PASSED.md"
+  git -C "$DEV_ROOT" -c user.email=t@t -c user.name=t add -A
+  git -C "$DEV_ROOT" -c user.email=t@t -c user.name=t commit -qm ledger
+  run dev_image_inputs "$DEV_ROOT"
+  assert_success
+  assert [ "$output" = "$before" ]
+  echo "changed" >> "$DEV_ROOT/docker/entrypoint.sh"
+  uncommitted="$(dev_image_inputs "$DEV_ROOT")"
+  assert [ "$uncommitted" != "$before" ]
+  git -C "$DEV_ROOT" -c user.email=t@t -c user.name=t add -A
+  git -C "$DEV_ROOT" -c user.email=t@t -c user.name=t commit -qm entrypoint
+  run dev_image_inputs "$DEV_ROOT"
+  assert_success
+  assert [ "$output" != "$before" ]
+}
+
 @test "the newest input's change time tracks a source file, not a pruned one" {
   mkdir -p "$DEV_ROOT/apps/backend"
   touch -d "+1 hour" "$DEV_ROOT/apps/backend/a.ts"
