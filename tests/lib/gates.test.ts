@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { hotfixFromRecord, ledgerMessage, LEDGER_FILES, LOWER_STEPS, voidedBy, voidedResults, voidSaid, RUN_LOG_FILES, SHIP_LEDGER_FILES, newestReleasable, releaseRefusal, RUNNERS, shippedByRecord, SOAK_STEPS, soakedThrough, soakRun } from './gates.js';
 import { argsOfStep, failedFilesDuring, scriptReaders, bookingHooks, readByGather, readersOf, suiteMeasuring, failedDuring, failedThrough, ranInOrder, failuresSaid, lowerFailures, passedUnchanged, scopeOfStep, scopeSaid, shortName, stepBases, stoppedBy, type GateStep, type StepPassed, type StepPlacing, type StepScope, type SuitePlacing, GATED_STEPS, vmSuiteRefusal, checksToRun, E2E_STEPS, unmetNeeds, shipRun, stepFailed, changedBesidesLedger, HOTFIX_STEPS, productionVulnerabilities, takeNowLines, judgeVulnerabilities, compareVersions, fixOf, waitingLines, ignoredRefusal, leaksRefusal, NO_COMMIT, nextVersion, pushedRange, onlyLedger, pushRefusal, RELEASE_SIGNERS, RELEASE_STEPS, SHIP_STEPS, checkedThrough, stillToRun, roundsOf, suitesBeside, roundEntriesOf, roundsSaid, nextInWorld, WORLD_A, installerSigners, pinnedSigners, signerFingerprints, signingKeyProblem, TAG_SIGNATURE, tagMessage, unsignedTagRefusal } from './gates.js';
 import { mergeChecked, VM_SUITES, vmStepsToRun } from './vm-rounds.js';
+import { startedByGate, suiteStart } from './gates.js';
 import { KOALA_MACHINE_MB } from './lab-root.js';
 
 const shipped = { at: '2026-10-24T01:00:00.000Z', steps: [] };
@@ -643,6 +644,52 @@ describe('a VM suite, the top layer, starting only once every layer below it pas
 
   it('holds every VM suite of the release to it', () => {
     for (const suite of VM_SUITES) expect(vmSuiteRefusal(`test:${suite.script}`, C, gates([]), [])).toBeDefined();
+  });
+});
+
+describe('one suite a person runs by hand, on the commit checked out, whatever the layers below it did there', () => {
+  const C = '4f1c2a9e0b7d3e5f6a8b9c0d1e2f3a4b5c6d7e8f';
+  const step = (script: string) => ({ name: script, script, minutes: 1 });
+  const lower = ['setup:binaries', 'test:unit', 'lint', 'test:integration:coupled', 'test:coupling'].map(step);
+  const gates = (checked: ReturnType<typeof step>[]) => ({ record: { commit: C, checked }, onlyLedgerSinceParent: false });
+  const byHand = { byGate: false, binaries: ['kubectl', 'helm'] };
+  const ALONE = 'release-live runs alone on 4f1c2a9e0b7d: every layer, gathering what each runs; the coupling rules, over the unit and integration tiers have not passed on it, so this run proves release-live alone. A pass is kept in tests/LAST-PASSED.md as run alone and counts toward no ship, soak or release, which run every layer on the commit they judge';
+
+  it('starts a VM suite though lower layers never ran on the commit, saying which have not passed and that the run proves the suite alone', () => {
+    expect(suiteStart('test:release-live', C, gates(lower.slice(0, 3)), [], byHand)).toEqual({ alone: ALONE });
+    expect(suiteStart('test:mesh-live', C, { onlyLedgerSinceParent: false }, [], byHand)).toEqual({ alone: expect.stringMatching(/^mesh-live runs alone on 4f1c2a9e0b7d: the pinned binaries, fetched and checked; typecheck and the unit tier; lint; .* have not passed on it, so this run proves mesh-live alone\./) });
+  });
+
+  it('names a lower layer that failed on the commit among those not passed', () => {
+    const failed = [{ name: 'lint', script: 'lint', at: '2026-12-13T01:00:00.000Z', why: [] }];
+    expect(suiteStart('test:browser-live', C, { record: { commit: C, checked: [lower[0]!, lower[1]!, lower[3]!, lower[4]!], failed }, onlyLedgerSinceParent: false }, [], byHand)).toEqual({ alone: expect.stringMatching(/^browser-live runs alone on 4f1c2a9e0b7d: lint has not passed on it, so this run proves browser-live alone\./) });
+  });
+
+  it('says nothing of running alone once every lower layer passed on the commit', () => {
+    expect(suiteStart('test:release-live', C, gates(lower), [], byHand)).toEqual({});
+  });
+
+  it('still refuses a VM suite a checkout carrying what is not committed', () => {
+    expect(suiteStart('test:release-live', C, gates([]), ['tests/lib/lab-root.ts'], byHand)).toEqual({ refused: 'release-live is a VM suite and runs on a commit, and this checkout carries what is not committed: tests/lib/lab-root.ts' });
+  });
+
+  it('refuses a run alone when no pinned binary is fetched, saying how to fetch them', () => {
+    expect(suiteStart('test:release-live', C, gates([]), [], { byGate: false, binaries: [] })).toEqual({ refused: 'release-live runs the pinned binaries, which have not been fetched into bin on this checkout: run npm run setup:binaries' });
+  });
+
+  it('holds a suite a gate starts to every lower layer having run on the commit, as before', () => {
+    const byGate = { byGate: true, binaries: ['kubectl'] };
+    expect(suiteStart('test:mesh-live', C, gates(lower.slice(0, 3)), [], byGate)).toEqual({ refused: vmSuiteRefusal('test:mesh-live', C, gates(lower.slice(0, 3)), []) });
+    expect(vmSuiteRefusal('test:mesh-live', C, gates(lower.slice(0, 3)), [])).toMatch(/runs only once every layer below it passed/);
+    const failed = [{ name: lower[3]!.script, script: lower[3]!.script, at: '2026-12-13T01:00:00.000Z', why: ['a > b: c'] }];
+    const ran = { record: { commit: C, checked: [...lower.slice(0, 3), lower[4]!], failed }, onlyLedgerSinceParent: false };
+    expect(suiteStart('test:mesh-live', C, ran, [], byGate)).toEqual({ said: lowerFailures('test:mesh-live', C, ran) });
+    expect(suiteStart('test:mesh-live', C, gates(lower), [], byGate)).toEqual({});
+  });
+
+  it('knows a gate started it by what every gate hands the suites it starts', () => {
+    expect(startedByGate({ KOALA_GATE_FAILURES: '/x/tests/test-failures.json' })).toBe(true);
+    expect(startedByGate({})).toBe(false);
   });
 });
 

@@ -512,10 +512,37 @@ export const suiteFileOf = (script: string): string | undefined => (/^test:.+-li
 
 export const LOWER_STEPS: readonly GateStep[] = [...UNIT_STEPS, ...INTEGRATION_STEPS, ...LAYER_STEPS];
 
+const uncommittedRefusal = (script: string, uncommitted: readonly string[]): string | undefined =>
+  RELEASE_STEPS.some((step) => step.script === script) && uncommitted.length > 0
+    ? `${shortName(script)} is a VM suite and runs on a commit, and this checkout carries what is not committed: ${uncommitted.join(', ')}`
+    : undefined;
+
+export const startedByGate = (env: NodeJS.ProcessEnv): boolean => env.KOALA_GATE_FAILURES !== undefined;
+
+export type SuiteStart = { refused: string } | { alone: string } | { said?: string };
+
+export function suiteStart(script: string, commit: string, gates: PushedGates, uncommitted: readonly string[], by: { byGate: boolean; binaries: readonly string[] }): SuiteStart {
+  if (by.byGate) {
+    const refused = vmSuiteRefusal(script, commit, gates, uncommitted);
+    if (refused) return { refused };
+    const said = lowerFailures(script, commit, gates);
+    return said ? { said } : {};
+  }
+  const dirty = uncommittedRefusal(script, uncommitted);
+  if (dirty) return { refused: dirty };
+  const passed = checkedThrough(gates).map((step) => step.script);
+  const lacking = LOWER_STEPS.filter((step) => !passed.includes(step.script));
+  if (lacking.length === 0) return {};
+  const suite = shortName(script);
+  if (by.binaries.length === 0 && lacking.some((step) => step.stopsRun)) return { refused: `${suite} runs the pinned binaries, which have not been fetched into bin on this checkout: run npm run setup:binaries` };
+  return { alone: `${suite} runs alone on ${commit.slice(0, 12)}: ${lacking.map((step) => step.name).join('; ')} ${lacking.length === 1 ? 'has' : 'have'} not passed on it, so this run proves ${suite} alone. A pass is kept in tests/LAST-PASSED.md as run alone and counts toward no ship, soak or release, which run every layer on the commit they judge` };
+}
+
 export function vmSuiteRefusal(script: string, commit: string, gates: PushedGates, uncommitted: readonly string[]): string | undefined {
   if (!RELEASE_STEPS.some((step) => step.script === script)) return undefined;
   const suite = shortName(script);
-  if (uncommitted.length > 0) return `${suite} is a VM suite and runs on a commit, and this checkout carries what is not committed: ${uncommitted.join(', ')}`;
+  const dirty = uncommittedRefusal(script, uncommitted);
+  if (dirty) return dirty;
   const ran = [...checkedThrough(gates), ...failedThrough(gates)].map((step) => step.script);
   const missing = LOWER_STEPS.filter((step) => !ran.includes(step.script));
   if (missing.length === 0) return undefined;
