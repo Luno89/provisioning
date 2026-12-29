@@ -67,7 +67,7 @@ import { testDatabase } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import { AccessRevocations } from '../../platform/services/AccessRevocations.js';
 import type { PlanAdopter } from '../../projects/services/PlanService.js';
-import { grantsOver, refusalsFail, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
+import { copiesIn, grantsOver,refusalsFail, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
 import { RunTokens } from '../../engine/services/RunTokens.js';
 import { bearerApi } from '../../checks/services/CheckToolAccess.js';
 import { InstanceReach } from '../../instances/services/InstanceReach.js';
@@ -141,7 +141,8 @@ export async function mountCheckApi(): Promise<CheckApi> {
     },
   };
   const registry = createAgentRegistry();
-  const runs = createRunStarter({ ...runsActingAsTheirOwner(grantsOver(db.engine)), registry, workflows: () => starter });
+  const copies = copiesIn(db.engine);
+  const runs = createRunStarter({ ...runsActingAsTheirOwner(grantsOver(db.engine)), copies, registry, workflows: () => starter });
 
   const ports: CheckApiPorts = {
     workflows,
@@ -223,7 +224,7 @@ export async function mountCheckApi(): Promise<CheckApi> {
     registry,
     approvals: new ApprovalService({ store: db.engine, runs }),
     tasks,
-    traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) },
+    traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId), used: (ownerId, runId) => copies.usedByRun(ownerId, runId) },
     endings: { list: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds) },
   }));
   app.use('/api/turns', turnsRouter({ log: { read: (ownerId, turnId, after) => db.engine.getTurnLog(ownerId, turnId, after), recent: (ownerId, since, limit) => db.engine.recentTurns(ownerId, since, limit), place: (turnId) => db.engine.turnPlace(turnId) }, projects: () => db.projects.getProjects() }));

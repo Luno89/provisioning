@@ -1,5 +1,7 @@
 import { SwitchedOffError, switchedOffProblems, type HiddenVocabulary } from '../../engine/lib/extension-settings.js';
-import { referencedPublished } from '../../engine/lib/authored-extensions.js';
+import { withGroupsUsed } from '../../engine/lib/run-copy.js';
+import { platformGroups } from '../../extensions/installed.js';
+import { openRunCopy, type CopiedReads, type CopySource } from './run-registry.js';
 import type { GroupDefinition } from '@koala/agent-engine/procedure';
 import {
   resolveAgent,
@@ -40,21 +42,19 @@ export interface AgentRegistry {
   runnable(ownerId: string, slug: string, procedureId?: string, on?: RunOn): Promise<Runnable | undefined>;
   tools(ownerId: string): Promise<ToolContract[]>;
   callable(ownerId: string, slug: string): Promise<AgentDefinition[]>;
+  shelf(ownerId: string): Promise<GroupDefinition[]>;
+  accountDefault(ownerId: string): Promise<AccountDefault | undefined>;
+  ofRun(ownerId: string, copy: string): Promise<RunRegistry>;
 }
+
+export type RunRegistry = Omit<AgentRegistry, 'ofRun' | 'shelf' | 'accountDefault'> & CopiedReads;
 
 export interface RegistryOptions {
   agentStore?: AgentStore | undefined;
-  procedureStore?: ProcedureStore | undefined;
+  procedureStore?: Pick<ProcedureStore, 'list' | 'get'> | undefined;
   toolCatalogue?: ToolCatalogue | undefined;
   accountDefault?: ((ownerId: string) => Promise<AccountDefault | undefined>) | undefined;
-}
-
-export async function withPublished(procedure: Procedure, published: readonly GroupDefinition[]): Promise<Procedure> {
-  const own = new Set(procedure.groups.map((group) => group.id));
-  const wanted = referencedPublished(procedure).filter((id) => !own.has(id));
-  if (wanted.length === 0) return procedure;
-  const byId = new Map(published.map((group) => [group.id, group]));
-  return { ...procedure, groups: [...procedure.groups, ...wanted.flatMap((id) => (byId.has(id) ? [byId.get(id)!] : []))] };
+  copies?: CopySource | undefined;
 }
 
 export function createStoredAgentRegistry(options: {
@@ -65,6 +65,7 @@ export function createStoredAgentRegistry(options: {
   hidden?: ((ownerId: string) => Promise<HiddenVocabulary>) | undefined;
   published?: ((ownerId: string) => Promise<GroupDefinition[]>) | undefined;
   accountDefault?: ((ownerId: string) => Promise<AccountDefault | undefined>) | undefined;
+  copies?: CopySource | undefined;
 }): AgentRegistry {
   const hiddenFor = async (ownerId: string | undefined) => (ownerId && options.hidden ? options.hidden(ownerId) : undefined);
   const tools = catalogueFor(options);
@@ -81,17 +82,49 @@ export function createStoredAgentRegistry(options: {
       },
     } : {}),
   });
-  if (!options.published && !options.hidden) return registry;
-  return {
+  const published = async (ownerId: string): Promise<GroupDefinition[]> => (options.published ? options.published(ownerId) : []);
+  const refusingSwitchedOff = async (ownerId: string, found: Runnable | undefined): Promise<Runnable | undefined> => {
+    const hidden = found && await hiddenFor(ownerId);
+    const refused = hidden ? switchedOffProblems(found.asSaved, hidden) : [];
+    if (found && refused.length > 0) throw new SwitchedOffError(found.procedure.id, refused);
+    return found;
+  };
+  const stored: AgentRegistry = {
     ...registry,
-    async runnable(ownerId: string, slug: string, procedureId?: string, on?: RunOn) {
-      const found = await registry.runnable(ownerId, slug, procedureId, on);
-      if (!found) return found;
-      const hidden = await hiddenFor(ownerId);
-      const refused = hidden ? switchedOffProblems(found.procedure, hidden) : [];
-      if (refused.length > 0) throw new SwitchedOffError(found.procedure.id, refused);
-      return options.published ? { ...found, procedure: await withPublished(found.procedure, await options.published(ownerId)) } : found;
+    async runnable(ownerId, slug, procedureId, on) {
+      const found = await refusingSwitchedOff(ownerId, await registry.runnable(ownerId, slug, procedureId, on));
+      return found && { ...found, procedure: withGroupsUsed(found.procedure, await published(ownerId)) };
     },
+    shelf: async (ownerId) => [...platformGroups(), ...await published(ownerId)],
+    async ofRun(ownerId, copy) {
+      const run = await readsOfRun(options.copies, stored, ownerId, copy);
+      return { ...run, runnable: async (owner, slug, procedureId, on) => refusingSwitchedOff(owner, await run.runnable(owner, slug, procedureId, on)) };
+    },
+  };
+  return stored;
+}
+
+async function readsOfRun(copies: CopySource | undefined, live: AgentRegistry, ownerId: string, copy: string): Promise<RunRegistry> {
+  if (!copies) throw new Error('this registry reads no copies that runs took');
+  const opened = await openRunCopy(copies, live, ownerId, copy);
+  const { agents, callable, procedure, procedures, runnable, tools } = createAgentRegistry({
+    agentStore: opened.agents,
+    procedureStore: opened.procedures,
+    toolCatalogue: { list: opened.tools },
+    accountDefault: opened.account,
+  });
+  return {
+    agents,
+    agent: (_ownerId, slug) => opened.agents.one(slug),
+    callable,
+    procedure,
+    procedures,
+    tools,
+    async runnable(...asked) {
+      const found = await runnable(...asked);
+      return found && { ...found, procedure: await opened.withGroups(found.procedure) };
+    },
+    copied: opened.copied,
   };
 }
 
@@ -121,9 +154,12 @@ export function createAgentRegistry(options: RegistryOptions = {}): AgentRegistr
   const agent = async (ownerId: string, slug: string): Promise<AgentDefinition | undefined> =>
     resolveAgent(await agentStore.list(ownerId), ownerId, slug);
 
-  return {
+  const registry: AgentRegistry = {
     agents,
     agent,
+    shelf: async () => platformGroups(),
+    accountDefault: async (ownerId) => options.accountDefault?.(ownerId),
+    ofRun: (ownerId, copy) => readsOfRun(options.copies, registry, ownerId, copy),
     procedure: (ownerId, id) => procedureStore.get(ownerId, id),
     procedures: (ownerId) => procedureStore.list(ownerId),
 
@@ -152,4 +188,5 @@ export function createAgentRegistry(options: RegistryOptions = {}): AgentRegistr
       return (await agents(ownerId)).filter((candidate) => allowed.has(candidate.slug));
     },
   };
+  return registry;
 }

@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react'
-import { useNavigate, useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { Bot } from 'lucide-react'
 import type { Agent } from '../../api/agents'
 import AgentEditor from './AgentEditor'
@@ -17,6 +17,7 @@ import { checksSummary, waitingFor } from '../../../checks'
 
 export default function AgentExplorer() {
   const { slug, part } = useParams({ strict: false }) as { slug?: string; part?: string }
+  const { version } = useSearch({ strict: false }) as { version?: string }
   const navigate = useNavigate()
   const agents = useAgents()
   const procedures = useProcedureList()
@@ -101,7 +102,7 @@ export default function AgentExplorer() {
       ) : !file ? (
         <p className="text-sm text-slate-400">{agent.name} has no part called “{part}”.</p>
       ) : (
-        <AgentFile key={`${agent.slug}-${file}`} agent={agent} file={file} />
+        <AgentFile key={`${agent.slug}-${file}`} agent={agent} file={file} version={version} />
       )}
     </Explorer>
   )

@@ -5,18 +5,9 @@ import ToolExplorer from './ToolExplorer'
 import { failingReads } from '../../../../test/read-failed'
 
 const params = vi.hoisted(() => ({ name: undefined as string | undefined, part: undefined as string | undefined }))
-const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
+const { seen, stub } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', () => ({
-  useParams: () => params,
-  useNavigate: () => vi.fn(),
-  Link: ({ children, to, params: linked }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
-    <a href={Object.entries(linked ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}))
-
-const { stub } = vi.hoisted(() => ({
-  stub: (name: string) => ({ default: (props: Record<string, unknown>) => { seen.props[name] = props; return <div data-testid={name} /> } }),
-}))
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter(params))
 vi.mock('./ToolEditor', () => stub('editor'))
 vi.mock('../../../checks/components/CheckList', () => stub('checks'))
 vi.mock('../../../checks/components/Coverage', () => stub('coverage'))

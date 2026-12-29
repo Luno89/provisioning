@@ -7,20 +7,11 @@ import type { Procedure } from '@koala/agent-engine/procedure'
 import ProcedureExplorer from './ProcedureExplorer'
 import { failingReads } from '../../../../test/read-failed'
 
-const navigate = vi.fn(async () => undefined)
+const navigate = vi.hoisted(() => vi.fn(async () => undefined))
 const params = vi.hoisted(() => ({ procedureId: undefined as string | undefined, part: undefined as string | undefined }))
-const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
+const { seen, stub } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => navigate,
-  useParams: () => params,
-  Link: ({ children, to, params: linked }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
-    <a href={Object.entries(linked ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}))
-
-const { stub } = vi.hoisted(() => ({
-  stub: (name: string) => ({ default: (props: Record<string, unknown>) => { seen.props[name] = props; return <div data-testid={name} /> } }),
-}))
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter(params, navigate))
 vi.mock('./ProcedureEditor', () => stub('editor'))
 vi.mock('./DefinitionHistory', () => stub('history'))
 vi.mock('../../../platform', async (actual) => ({ ...(await actual<typeof import('../../../platform')>()), useSocketEvent: (await import('../../../../test/socket-events')).useSocketEvent }))

@@ -72,6 +72,34 @@ export function agentVersionsBehaviour(make: () => Promise<Database>): void {
     });
   });
 
+  describe('a save of an agent that changes nothing', () => {
+    it('makes no version and says so', async () => {
+      const first = await saved(digger());
+      expect(await agents.save(OWNER, first, { by: { kind: 'agent', agent: 'koala', runId: 'r1' }, from: first.contentName })).toMatchObject({ saved: true, unchanged: true, agent: { version: '1' } });
+      expect(await numbers('digger')).toEqual([1]);
+    });
+  });
+
+  describe('a new prompt for an agent, made from the prompt it had', () => {
+    it('is saved when that is still its prompt, whatever else changed', async () => {
+      await saved(digger());
+      await directory.setTools(OWNER, 'digger', ['read_file']);
+      expect(await agents.savePrompt(OWNER, 'digger', 'You dig well.', 'You dig.')).toEqual({ saved: true });
+      expect(await shown('digger')).toMatchObject({ prompt: 'You dig well.', version: '3' });
+    });
+
+    it('is refused when its prompt was saved again since, saying what changed, and nothing is lost', async () => {
+      const first = await saved(digger());
+      await saved({ ...first, prompt: 'You dig deeper.' });
+      expect(await agents.savePrompt(OWNER, 'digger', 'You dig well.', 'You dig.')).toEqual({
+        saved: false, stale: true,
+        problems: ['The prompt of digger changed since this was proposed, and version 2 is the newest (The prompt: 1 line added, 1 line removed). Nothing was saved: dismiss this and ask for a new proposal, or edit the agent yourself.'],
+      });
+      expect(await shown('digger')).toMatchObject({ prompt: 'You dig deeper.', version: '2' });
+      expect(await agents.savePrompt(OWNER, 'nobody', 'x', 'y')).toEqual({ saved: false, problems: ['there is no agent called "nobody"'] });
+    });
+  });
+
   describe('a save of an agent made from a version that is no longer the newest', () => {
     it('is refused with who saved what since, and changes neither its settings nor its tools', async () => {
       const first = await saved(digger());

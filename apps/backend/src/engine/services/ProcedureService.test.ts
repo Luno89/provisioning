@@ -48,7 +48,7 @@ describe('a person\'s procedures', () => {
     const db = memoryDatabase();
     const service = serviceOn(db);
     const first = await service.save(OWNER, 'quick-answer', EXAMPLE_PROCEDURE, { by });
-    const second = await service.save(OWNER, 'quick-answer', EXAMPLE_PROCEDURE, { by, from: 1 });
+    const second = await service.save(OWNER, 'quick-answer', { ...EXAMPLE_PROCEDURE, describe: 'Answers in one go.' }, { by, from: 1 });
     expect(first).toMatchObject({ saved: true, procedure: { version: '1' } });
     expect(second).toMatchObject({ saved: true, procedure: { version: '2' } });
     expect(await service.get(OWNER, 'quick-answer')).toMatchObject({ mine: true, procedure: { version: '2' } });
@@ -99,10 +99,11 @@ describe('a person\'s procedures', () => {
 
   it('keeps the places of nodes a person already placed when builder code is saved again', async () => {
     const service = serviceOn(memoryDatabase());
-    const code = procedureToBuilderCode({ ...RESEARCH_V2, id: 'from-code', name: 'From code' }, { catalogue: builtInCatalogue(), groups: BUILT_IN_GROUPS });
-    await service.saveBuilderCode(OWNER, 'from-code', code, { by });
-    const again = await service.saveBuilderCode(OWNER, 'from-code', code, { by, from: 1 });
+    const codeNamed = (name: string) => procedureToBuilderCode({ ...RESEARCH_V2, id: 'from-code', name }, { catalogue: builtInCatalogue(), groups: BUILT_IN_GROUPS });
+    const first = await service.saveBuilderCode(OWNER, 'from-code', codeNamed('From code'), { by });
+    const again = await service.saveBuilderCode(OWNER, 'from-code', codeNamed('From code, renamed'), { by, from: 1 });
     expect(again).toMatchObject({ saved: true, procedure: { version: '2' } });
+    expect('procedure' in again && again.procedure.nodes).toEqual('procedure' in first && first.procedure.nodes);
   });
 
   it('reports each model\'s track record on a procedure, and only the caller\'s own runs', async () => {

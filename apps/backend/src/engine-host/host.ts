@@ -5,6 +5,7 @@ import { BUILT_IN_SCENARIOS } from '../eval/index.js';
 import { environmentHandlers } from '@koala/engine-core';
 import { directoryFromDatabase, type AgentDirectory, type AgentDirectoryExtras } from './registries/agent-directory.js';
 import { createStoredAgentRegistry, type AgentRegistry } from './registries/registry.js';
+import type { CopySource } from './registries/run-registry.js';
 import { createProcedureStore, stepNeedsReader } from './registries/procedure-store.js';
 import { createCheckNeeds, needsOfAccepted, type CheckNeeds } from './check-needs.js';
 import { treeTypeChoices } from '../projects/lib/tree-types.js';
@@ -70,6 +71,7 @@ export interface EngineHostStores {
     efforts(ownerId: string, procedureId: string): Promise<RunEffort[]>;
   };
   tools: { list(ownerId?: string): Promise<ToolDefinition[]> };
+  contents: CopySource['contents'];
   tasks: TaskStore;
   grove: {
     trees: { list(): Promise<import('../projects/index.js').Tree[]>; save(tree: import('../projects/index.js').Tree): Promise<void> };
@@ -202,6 +204,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
     agents,
     procedures: stores.procedures,
     tools: stores.tools,
+    copies: { contents: stores.contents },
     ...(options.hidden ? { hidden: options.hidden } : {}),
     ...(options.published ? { published: options.published } : {}),
     ...(options.accountDefault ? { accountDefault: options.accountDefault } : {}),
@@ -601,6 +604,7 @@ export function storesFromDatabase(db: Database, index: Pick<HostNodeServices['m
       efforts: (ownerId: string, procedureId: string) => db.engine.getRunEffort(ownerId, procedureId),
     },
     tools: { list: (ownerId?: string) => db.engine.getEngineTools(ownerId) },
+    contents: db.engine,
     conversations: {
       get: (ownerId, id) => db.engine.getConversation(ownerId, id),
       save: (conversation) => db.engine.saveConversation(conversation),

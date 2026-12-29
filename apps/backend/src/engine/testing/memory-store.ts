@@ -215,6 +215,14 @@ export class MemoryEngineStore implements EngineStore {
     return this.definitionContents.get(`${ownerId}:${name}`);
   }
 
+  async keepAllDefinitionContents(contents: readonly KeptContents[]): Promise<void> {
+    for (const one of contents) await this.keepDefinitionContents(one);
+  }
+
+  async getDefinitionContentsNamed(ownerId: string, names: readonly string[]): Promise<KeptContents[]> {
+    return [...new Set(names)].flatMap((name) => this.definitionContents.get(`${ownerId}:${name}`) ?? []);
+  }
+
   watchDefinitionVersions(on: (version: DefinitionVersion) => void): Watching {
     this.versionWatchers.add(on);
     return { ready: Promise.resolve(), close: async () => { this.versionWatchers.delete(on); } };

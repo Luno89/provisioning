@@ -109,9 +109,11 @@ describe('the wired procedure tools actually run', () => {
     const harness = wired();
 
     const first = await call(harness.map, 'save_procedure', { source: EXAMPLE_PROCEDURE });
-    const second = await call(harness.map, 'save_procedure', { source: JSON.stringify(EXAMPLE_PROCEDURE), from: 1 });
+    const same = await call(harness.map, 'save_procedure', { source: JSON.stringify(EXAMPLE_PROCEDURE), from: 1 });
+    const second = await call(harness.map, 'save_procedure', { source: JSON.stringify({ ...EXAMPLE_PROCEDURE, describe: 'Answers in one go.' }), from: 1 });
 
     expect(first).toMatchObject({ ok: true, digest: 'saved as your own copy: quick-answer v1' });
+    expect(same).toMatchObject({ ok: true, digest: 'nothing changed, so your own copy is still quick-answer v1' });
     expect(second).toMatchObject({ ok: true, digest: 'saved as your own copy: quick-answer v2' });
     expect((await harness.saved()).map((row) => [row.id, row.ownerId, row.version])).toEqual([['quick-answer', 'user-1', '2']]);
     expect((await harness.registry.procedure('user-1', 'quick-answer'))?.version).toBe('2');

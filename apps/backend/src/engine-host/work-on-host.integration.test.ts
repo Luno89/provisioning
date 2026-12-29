@@ -435,9 +435,10 @@ describe('the work of a tree, as its agents record it', () => {
   it('a procedure the agent builder saves is the person\'s own copy, numbered after the one before', async () => {
     const { db, call } = await world();
     const rounds = seededProcedures().find((procedure) => procedure.id === 'tool-rounds')!;
-    const save = (from: { from?: number }) => call('agent-builder', 'save_procedure', { source: JSON.stringify({ ...rounds, id: 'my-rounds', name: 'My rounds' }), ...from }, { approved: true });
+    const save = ({ name = 'My rounds', ...from }: { from?: number; name?: string }) => call('agent-builder', 'save_procedure', { source: JSON.stringify({ ...rounds, id: 'my-rounds', name }), ...from }, { approved: true });
     expect(await save({})).toMatchObject({ ok: true, digest: 'saved as your own copy: my-rounds v1' });
-    expect(await save({ from: 1 })).toMatchObject({ ok: true, digest: 'saved as your own copy: my-rounds v2' });
+    expect(await save({ from: 1 })).toMatchObject({ ok: true, digest: 'nothing changed, so your own copy is still my-rounds v1' });
+    expect(await save({ from: 1, name: 'My own rounds' })).toMatchObject({ ok: true, digest: 'saved as your own copy: my-rounds v2' });
     expect(await db.engine.getProcedure('bo', 'my-rounds')).toMatchObject({ ownerId: 'bo', version: '2' });
     expect(await db.engine.getDefinitionVersions('bo', 'procedure', 'my-rounds')).toMatchObject([
       { number: 2, by: { kind: 'agent', agent: 'agent-builder', runId: 'r1' } },

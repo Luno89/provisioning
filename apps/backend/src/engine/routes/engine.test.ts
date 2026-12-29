@@ -378,6 +378,13 @@ describe('a run once it is going', () => {
     expect(await bare.get('/api/engine/runs/run-1/traces')).toMatchObject({ status: 200, data: { traces: [] } });
   });
 
+  it('says which versions a run of the person\'s used, and nothing when it took no copy', async () => {
+    const used = { procedure: { id: 'research', name: 'p', number: 3 }, agent: { id: 'research', name: 'a' }, agents: [], tools: [], servers: [] };
+    traces.used.calledWith(TEST_USER.id, 'run-1').mockResolvedValue(used);
+    expect(await app.get('/api/engine/runs/run-1/used')).toMatchObject({ status: 200, data: { used } });
+    expect(await app.get('/api/engine/runs/run-2/used')).toMatchObject({ status: 200, data: { used: null } });
+  });
+
   it('says how runs ended, asking for at most a hundred named', async () => {
     const ending: RunEnding = { runId: 'r1', ownerId: TEST_USER.id };
     endings.list.mockResolvedValue([ending]);

@@ -1,5 +1,5 @@
 import { readProcedure, type Procedure } from '@koala/agent-engine/procedure';
-import type { Database, Tx } from '../../platform/index.js';
+import { contentNameOf, type Database, type Tx } from '../../platform/index.js';
 import { numberOf, procedureContents, type DefinitionContents } from '../lib/definition-versions.js';
 import type { ProcedureSource } from '../lib/procedure-source.js';
 import type { EngineStore } from '../store.js';
@@ -10,7 +10,7 @@ export type ProcedureSaveStore = VersionStore & Pick<EngineStore, 'getProcedure'
 export type OwnedByThem = Procedure & { ownerId?: string | undefined };
 
 export type KeptProcedure =
-  | { kept: true; procedure: Procedure; contentName: string }
+  | { kept: true; procedure: Procedure; contentName: string; unchanged?: true }
   | { kept: false; movedOn: MovedOn };
 
 const refOf = (ownerId: string, id: string): DefinitionRef => ({ ownerId, kind: 'procedure', id });
@@ -50,6 +50,8 @@ export class ProcedureSaves {
       if (already) return { kept: true, procedure: { ...procedure, version: String(already.number) }, contentName: already.name };
       const movedOn = await this.versions.movedOn(of, shown, how.from, tx);
       if (movedOn) return { kept: false, movedOn };
+      const name = contentNameOf(procedureContents(procedure));
+      if (shown?.mine && contentNameOf(shown.contents) === name) return { kept: true, unchanged: true, procedure: { ...procedure, version: String(shown.number) }, contentName: name };
       return { kept: true, ...(await this.replace(tx, ownerId, procedure, how, standingRow(row) ?? shown)) };
     });
   }

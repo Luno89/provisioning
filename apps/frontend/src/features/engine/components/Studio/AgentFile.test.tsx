@@ -4,17 +4,10 @@ import AgentFile from './AgentFile'
 import type { Agent } from '../../api/agents'
 import { failingReads } from '../../../../test/read-failed'
 
-const seen = vi.hoisted(() => ({ props: {} as Record<string, Record<string, unknown>> }))
+const { seen, stub } = await vi.hoisted(() => import('../../../../test/stubbed'))
 
-vi.mock('@tanstack/react-router', () => ({
-  useNavigate: () => vi.fn(),
-  Link: ({ children, to, params }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
-    <a href={Object.entries(params ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
-}))
+vi.mock('@tanstack/react-router', async () => (await import('../../../../test/explorer-router')).explorerRouter({}))
 
-const { stub } = vi.hoisted(() => ({
-  stub: (name: string) => ({ default: (props: Record<string, unknown>) => { seen.props[name] = props; return <div data-testid={name} /> } }),
-}))
 vi.mock('./AgentEditor', () => stub('editor'))
 vi.mock('./DefinitionHistory', () => stub('history'))
 vi.mock('./AgentTryIt', () => stub('try'))
@@ -107,6 +100,9 @@ describe('a part of an agent, opened like a file', () => {
   it('opens its history, marking what is in use now', () => {
     render(<AgentFile agent={agent({ contentName: 'as-it-is' })} file="history" />)
     expect(seen.props.history).toMatchObject({ kind: 'agent', id: 'research', current: 'as-it-is' })
+    expect(seen.props.history?.open).toBeUndefined()
+    render(<AgentFile agent={agent({ contentName: 'as-it-is' })} file="history" version="as-run" />)
+    expect(seen.props.history).toMatchObject({ open: 'as-run' })
   })
 
   it('says an agent that recalls nothing sees only its practices', () => {

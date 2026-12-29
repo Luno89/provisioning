@@ -8,8 +8,7 @@ import type { Task } from '../tools/tasks.js';
 import { createEventBus, type EngineEvent } from '@koala/agent-engine';
 import { createAgentRegistry } from '../registries/registry.js';
 import type { RunTicket, ToolCallArgs, ToolCallOutcome } from './contracts.js';
-import { grantHeld, grantsHeldInMemory } from '../../engine/testing/run-grants.js';
-import { runVersionsFor } from '../../engine/services/DefinitionVersions.js';
+import { copiesIn, grantHeld, grantsHeldInMemory } from '../../engine/testing/run-grants.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 
@@ -84,7 +83,7 @@ function services(over: Partial<EngineServices> = {}): { services: EngineService
       tools: { run: vi.fn(async () => ({ ok: true, digest: 'tool digest', content: 'tool content' })), check: vi.fn(async () => undefined), shown: vi.fn(async (_args: ToolCallArgs, outcome: ToolCallOutcome) => outcome) },
       merges: { run: vi.fn(async () => ({ merged: 2 })) },
       grants: grantsHeldInMemory(),
-      versions: runVersionsFor(memoryDatabase().engine),
+      copies: copiesIn(memoryDatabase().engine),
       bus,
       ...over,
     },

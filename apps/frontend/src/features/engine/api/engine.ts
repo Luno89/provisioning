@@ -76,6 +76,7 @@ export interface EngineTask {
 export const engineKeys = {
   agents: () => ['engine', 'agents'] as const,
   traces: (runId: string) => ['engine', 'traces', runId] as const,
+  used: (runId: string, finished: boolean) => ['engine', 'used', runId, finished] as const,
   endings: (runIds: readonly string[]) => ['engine', 'endings', ...runIds] as const,
   tasks: () => ['engine', 'tasks'] as const,
   extensions: () => ['engine', 'extensions'] as const,
@@ -209,11 +210,39 @@ export async function chatModelOf(agent: string, modelId?: string | null): Promi
 export interface StoredTrace extends NodeTrace {
   procedureContentName?: string
   agentContentName?: string
+  copyContentName?: string
 }
 
 export async function listRunTraces(runId: string): Promise<StoredTrace[]> {
   const { data } = await api.get<{ traces: StoredTrace[] }>(apiPath`/engine/runs/${runId}/traces`)
   return data.traces
+}
+
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `UsedVersion` in apps/backend/src/engine/services/RunCopies.ts.
+ */
+export interface UsedVersion {
+  id: string
+  name: string
+  number?: number
+}
+
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `UsedByRun` in apps/backend/src/engine/services/RunCopies.ts.
+ */
+export interface UsedByRun {
+  procedure?: UsedVersion
+  agent?: UsedVersion
+  agents: UsedVersion[]
+  tools: UsedVersion[]
+  servers: UsedVersion[]
+}
+
+export async function getRunUsed(runId: string): Promise<UsedByRun | null> {
+  const { data } = await api.get<{ used: UsedByRun | null }>(apiPath`/engine/runs/${runId}/used`)
+  return data.used
 }
 
 export async function listRunEndings(runIds: readonly string[]): Promise<RunEnding[]> {

@@ -39,7 +39,13 @@ const SAYS: Partial<Record<AgentFileId, string>> = {
   try: 'Run it with a message and watch what it does.',
 }
 
-export default function AgentFile({ agent, file }: { agent: Agent; file: AgentFileId }) {
+interface AgentFileProps {
+  agent: Agent
+  file: AgentFileId
+  version?: string | undefined
+}
+
+export default function AgentFile({ agent, file, version }: AgentFileProps) {
   if (file === 'procedure') return <ProcedureFile agent={agent} />
   const title = AGENT_FILES.find((entry) => entry.id === file)?.title
   return (
@@ -50,12 +56,12 @@ export default function AgentFile({ agent, file }: { agent: Agent; file: AgentFi
           <p className="text-xs text-slate-500">{SAYS[file]}</p>
         </header>
       )}
-      <Body agent={agent} file={file} />
+      <Body agent={agent} file={file} version={version} />
     </div>
   )
 }
 
-function Body({ agent, file }: { agent: Agent; file: AgentFileId }) {
+function Body({ agent, file, version }: AgentFileProps) {
   const agents = useAgents()
   const engineAgents = useEngineAgents()
   const procedures = useProcedureList()
@@ -63,12 +69,12 @@ function Body({ agent, file }: { agent: Agent; file: AgentFileId }) {
   return (
     <>
       {unread && <ReadFailed unread={unread} />}
-      <Content agent={agent} file={file} />
+      <Content agent={agent} file={file} version={version} />
     </>
   )
 }
 
-function Content({ agent, file }: { agent: Agent; file: AgentFileId }) {
+function Content({ agent, file, version }: AgentFileProps) {
   const navigate = useNavigate()
   const agents = useAgents()
   const engineAgents = useEngineAgents()
@@ -85,7 +91,7 @@ function Content({ agent, file }: { agent: Agent; file: AgentFileId }) {
       </div>
     )
   }
-  if (file === 'history') return <DefinitionHistory kind="agent" id={agent.slug} current={agent.contentName} />
+  if (file === 'history') return <DefinitionHistory key={version ?? ''} kind="agent" id={agent.slug} current={agent.contentName} open={version} />
   if (file === 'try') return <AgentTryIt agent={engineAgents.data?.find((one) => one.slug === agent.slug)} />
   if (file === 'memories') {
     const recalling = (agents.data ?? []).filter((one) => one.recallsMemories && one.slug !== agent.slug).map((one) => one.slug)

@@ -183,7 +183,10 @@ const toRemote = (request: NodeRequest): RemoteNodeRequest => ({
 
 export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentRunOutcome> {
   const { ticket, procedure, contentNames } = input;
-  const ranContents = contentNames ? { procedureContentName: contentNames.procedure, agentContentName: contentNames.agent } : {};
+  const ranContents = {
+    ...(contentNames ? { procedureContentName: contentNames.procedure, agentContentName: contentNames.agent } : {}),
+    ...(ticket.copy ? { copyContentName: ticket.copy } : {}),
+  };
   const catalogue = platformCatalogue();
   const conversationId = typeof input.inputs.conversationId === 'string' && ticket.depth === 0 ? input.inputs.conversationId : undefined;
   const item = input.inputs.item as { leafId?: unknown } | undefined;
@@ -601,6 +604,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
             trigger: 'agent',
             modelId: childModel,
             inPlace: resolved.inPlace === true,
+            copy: resolved.copy,
             ...(ticket.modelReach ? { modelReach: ticket.modelReach } : {}),
           },
           procedure: resolved.procedure,
@@ -734,6 +738,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
       agentSlug: ticket.agentSlug,
       procedure,
       ...(ticket.modelId ? { modelId: ticket.modelId } : {}),
+      ...(ticket.copy ? { copy: ticket.copy } : {}),
     });
     const { modelKey, modelLabel, limits } = resolvedLimits;
     const continueAfter = input.continueAfterEvents ?? CONTINUE_AFTER_EVENTS;

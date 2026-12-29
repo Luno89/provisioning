@@ -1,4 +1,4 @@
-import { anyOf, arrayWith, containing, objectWith } from '../../platform/lib/test-matchers.js';
+import { anyOf, arrayWith, containing, matching, objectWith } from '../../platform/lib/test-matchers.js';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import axios from 'axios';
 import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test-harness.js';
@@ -14,7 +14,7 @@ import { ApprovalService } from '../services/ApprovalService.js';
 import { INSTALLED_EXTENSIONS, platformCatalogue, platformGroups } from '../../extensions/installed.js';
 import { defineGroup } from '@koala/agent-engine/procedure';
 import { ConversationTurnService } from '../services/ConversationTurnService.js';
-import { grantsHeldInMemory, runsActingAsTheirOwner } from '../testing/run-grants.js';
+import { copiesIn, grantsHeldInMemory, runsActingAsTheirOwner } from '../testing/run-grants.js';
 import { asPerson } from '../../platform/lib/permissions.js';
 import { contentNameOf } from '../../platform/lib/canonical.js';
 import { procedureContents } from '../lib/definition-versions.js';
@@ -62,6 +62,8 @@ beforeEach(() => {
 });
 
 
+const roundsOfTools = () => ['model-turn', 'tool-loop'].map((id) => platformGroups().find((group) => group.id === id));
+
 let harnessDb: Database | undefined;
 
 function harnessWith(workflows: WorkflowStarter | undefined, extensions?: EngineRouterDeps['extensions']) {
@@ -77,7 +79,7 @@ function harnessWith(workflows: WorkflowStarter | undefined, extensions?: Engine
     prefix: '/api/engine',
     router: (db) => {
       harnessDb = db;
-      return engineRouter({ runs, conversations: () => db.engine.getConversations(), projects: () => db.projects.getProjects(), registry, approvals: new ApprovalService({ store: db.engine, runs }), tasks: taskAccess, traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId) }, ...(extensions ? { extensions } : {}) });
+      return engineRouter({ runs, conversations: () => db.engine.getConversations(), projects: () => db.projects.getProjects(), registry, approvals: new ApprovalService({ store: db.engine, runs }), tasks: taskAccess, traces: { list: (ownerId, runId) => db.engine.getRunTraces(ownerId, runId), used: (ownerId, runId) => copiesIn(db.engine).usedByRun(ownerId, runId) }, ...(extensions ? { extensions } : {}) });
     },
   });
 }
@@ -183,8 +185,8 @@ describe('engine routes', () => {
 
     const [, options] = workflows.start.mock.calls[0] as [string, { args: [Record<string, unknown>] }];
     expect(options.args[0]).toEqual({
-      ticket: { runId: 'run-fixed', depth: 0, ownerId: 'test-user', grantId: anyOf(String), agentSlug: 'koala', trigger: 'user' },
-      procedure: INTERACTIVE_CHAT_V4,
+      ticket: { runId: 'run-fixed', depth: 0, ownerId: 'test-user', grantId: anyOf(String), agentSlug: 'koala', trigger: 'user', copy: matching(/^[0-9a-f]{64}$/) },
+      procedure: { ...INTERACTIVE_CHAT_V4, groups: roundsOfTools() },
       inputs: { message: 'hello there' },
       contentNames: { procedure: contentNameOf(procedureContents(INTERACTIVE_CHAT_V4)), agent: anyOf(String) },
     });
@@ -202,7 +204,7 @@ describe('engine routes', () => {
     const [, options] = workflows.start.mock.calls[0] as [string, { args: [{ procedure: { id: string } }] }];
 
     expect(res.status).toBe(201);
-    expect(options.args[0].procedure).toEqual(RESEARCH_V2);
+    expect(options.args[0].procedure).toEqual({ ...RESEARCH_V2, groups: roundsOfTools() });
     await expect(axios.post(h.url('/api/engine/runs'), { agent: 'koala', message: 'hi', procedure: 'nowhere' }))
       .rejects.toMatchObject({ response: { status: 404, data: { error: containing('nowhere') } } });
 
@@ -331,7 +333,7 @@ describe('engine routes', () => {
       router: (database) => {
         db = database;
         const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => undefined });
-        return engineRouter({ runs, conversations: () => database.engine.getConversations(), projects: () => database.projects.getProjects(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: database.engine, runs }), traces: { list: (ownerId, runId) => database.engine.getRunTraces(ownerId, runId) } });
+        return engineRouter({ runs, conversations: () => database.engine.getConversations(), projects: () => database.projects.getProjects(), registry: createAgentRegistry(), approvals: new ApprovalService({ store: database.engine, runs }), traces: { list: (ownerId, runId) => database.engine.getRunTraces(ownerId, runId), used: (ownerId, runId) => copiesIn(database.engine).usedByRun(ownerId, runId) } });
       },
     });
     const trace = (sequence: number, ownerId: string) => ({

@@ -42,7 +42,7 @@ import { WorkspaceConclusionService, MemoryKeeperService, PracticeService, memor
 import { AgentService } from '../services/AgentService.js';
 import { AgentChangeService } from '../services/AgentChangeService.js';
 import type { ProcedureService } from '../services/ProcedureService.js';
-import { runVersionsFor } from '../services/DefinitionVersions.js';
+import { runCopiesFor } from '../services/RunCopies.js';
 import { DEFINITION_SAVED, followDefinitionSaves } from './definition-changes.js';
 import { AutoModeService } from '../services/AutoModeService.js';
 import { ApprovalService } from '../services/ApprovalService.js';
@@ -105,6 +105,7 @@ export interface EngineCore {
   agentDirectory: ReturnType<typeof directoryFromDatabase>;
   engineRegistry: ReturnType<typeof createStoredAgentRegistry>;
   conversationTurns: ConversationTurnService;
+  runCopies: ReturnType<typeof runCopiesFor>;
   engineRuns: ReturnType<typeof createRunStarter>;
   workspaceBuilds: WorkspaceBuildService;
   bench: { service?: BenchService };
@@ -160,6 +161,8 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
   const engineRegistry = createStoredAgentRegistry({
     agents: agentDirectory,
     procedures: { list: (ownerId?: string) => db.engine.getProcedures(ownerId) },
+    tools: { list: (ownerId?: string) => db.engine.getEngineTools(ownerId) },
+    copies: { contents: db.engine },
     hidden: (ownerId: string) => extensions.hidden(ownerId),
     published: (ownerId: string) => extensions.groups(ownerId),
     accountDefault: async (ownerId: string) => accountDefaultOf(await db.accounts.getUserById(ownerId)),
@@ -187,9 +190,10 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
     }),
   });
   deps.revocations?.listen((revoked) => runGrants.revokeGrantsOf(revoked));
+  const runCopies = runCopiesFor(db.engine, { models: deps.models });
   const engineRuns = createRunStarter({
     registry: engineRegistry,
-    versions: runVersionsFor(db.engine),
+    copies: runCopies,
     grants: runGrants,
     principal: async (ownerId) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(deps.role)),
     turns: conversationTurns,
@@ -244,7 +248,7 @@ export function engineCore(deps: EngineCoreDeps): EngineCore {
   };
   const runningRecords = runningRecordsOf({ db, checks: deps.checks, agents: agentDirectory });
   return {
-    extensions, dependencyFollowers, workspaceDependencies, dependenciesOf, agentDirectory, engineRegistry, conversationTurns, engineRuns, workspaceBuilds,
+    extensions, dependencyFollowers, workspaceDependencies, dependenciesOf, agentDirectory, engineRegistry, conversationTurns, runCopies, engineRuns, workspaceBuilds,
     bench, agentsHolder, workspaceRepos, workspaceConclusions, memoryKeeper, reportMemory, concluded, modelsChanged, runningRecords, runGrants, runTokens: deps.runTokens,
   };
 }
@@ -372,12 +376,9 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
   const toolNoteService = new PracticeService({ store: db.memory, indexing: memoryIndexing, category: 'tool_note' });
   const agentChanges = new AgentChangeService({
     store: db.checks,
-    savePrompt: async (ownerId, slug, prompt) => {
-      const agents = agentsHolder.service;
-      const current = await agents?.get(ownerId, slug);
-      if (!agents || !current) return { saved: false, problems: [`there is no agent called "${slug}"`] };
-      const saved = await agents.save(ownerId, { ...current, prompt }, { by: { kind: 'person', id: ownerId }, from: current.contentName });
-      return saved.saved ? { saved: true } : { saved: false, problems: saved.movedOn ? [saved.movedOn.error] : saved.problems };
+    savePrompt: async (ownerId, slug, prompt, from) => {
+      if (!agentsHolder.service) throw new Error('the backend is still starting, so no agent can be saved yet');
+      return agentsHolder.service.savePrompt(ownerId, slug, prompt, from);
     },
     handOff: async (ownerId, message) => {
       const at = new Date().toISOString();
@@ -502,7 +503,10 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
       standing: (ownerId?: string) => evalHost.workspaceImages.standing(ownerId),
       prune: async () => evalHost.imagePruner?.prune(),
     },
-    traces: { list: (ownerId: string, runId: string) => db.engine.getRunTraces(ownerId, runId) },
+    traces: {
+      list: (ownerId: string, runId: string) => db.engine.getRunTraces(ownerId, runId),
+      used: (ownerId: string, runId: string) => core.runCopies.usedByRun(ownerId, runId),
+    },
     endings: { list: (ownerId: string, runIds: readonly string[]) => core.runGrants.endings(ownerId, runIds) },
     tasks: {
       list: (ownerId: string) => db.projects.getTasks(ownerId),

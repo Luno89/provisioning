@@ -140,7 +140,8 @@ export function createProcedureTools(options: ProcedureToolOptions): Record<stri
           : unsaved(kept.problems);
       }
 
-      const said = `saved as your own copy: ${kept.procedure.id} v${kept.procedure.version}`;
+      const version = `${kept.procedure.id} v${kept.procedure.version}`;
+      const said = kept.unchanged ? `nothing changed, so your own copy is still ${version}` : `saved as your own copy: ${version}`;
       return { ok: true, digest: said, content: said };
     },
   };

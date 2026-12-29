@@ -44,7 +44,7 @@ export interface SourcedAgents {
   handOffSources: Record<string, SourcedTool[]>;
 }
 
-export type KeptAgent = { kept: true } | { kept: false; movedOn: MovedOn };
+export type KeptAgent = { kept: true; unchanged?: true } | { kept: false; movedOn: MovedOn };
 
 export interface AgentDirectory {
   agents(ownerId: string, options?: AgentReadOptions): Promise<Persona[]>;
@@ -213,6 +213,7 @@ export function createAgentDirectory(options: AgentDirectoryOptions): AgentDirec
         if (await versions.alreadySaved(of, shown, agentContents(agent), how, tx)) return { kept: true };
         const movedOn = await versions.movedOn(of, shown, how.from, tx);
         if (movedOn) return { kept: false, movedOn };
+        if (shown && contentNameOf(shown.contents) === contentNameOf(agentContents(agent))) return { kept: true, unchanged: true };
         const shippedAs = builtIn().find((record) => record.slug === agent.slug);
         await keepingVersions(tx, ownerId, { how, saved: agent.slug }, async () => {
           if (shippedAs && sameDefinition(shippedAs, agent)) await records.remove(ownerId, agent.slug, tx);
@@ -223,7 +224,7 @@ export function createAgentDirectory(options: AgentDirectoryOptions): AgentDirec
         });
         return { kept: true };
       });
-      if (outcome.kept) options.onChanged?.(ownerId);
+      if (outcome.kept && !outcome.unchanged) options.onChanged?.(ownerId);
       return outcome;
     },
 

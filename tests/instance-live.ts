@@ -93,7 +93,7 @@ async function main(): Promise<void> {
   assert.equal(traces.find((trace) => trace.node === 'stamp')?.outputs?.host, 'workspace', 'the code did not run in a sandbox pod');
   });
 
-  steps.independent('procedure-versions', 'every save of a procedure is kept: a save from an older version is refused, a run names exactly the version it used though the procedure changed since, and an old version restored is a new one', async () => {
+  steps.independent('procedure-versions', 'every save of a procedure is kept: a save from an older version is refused, a save with nothing changed makes no version, a run names exactly the versions it copied though the procedure changed since, and an old version restored is a new one', async () => {
   const id = `versions-${STAMP}`;
   const at = `/api/procedures/${id}`;
   type Saved = { procedure: { name: string; version: string }; contentName: string };
@@ -118,6 +118,12 @@ async function main(): Promise<void> {
   assert.equal(used.procedureContentName, first.contentName, 'the run does not name the version it used');
   const opened = await answered<{ version: { number: number }; contents: { name: string } }>(await http(`${at}/versions/${used.procedureContentName}`), 200);
   assert.deepEqual([opened.version.number, opened.contents.name], [1, 'First']);
+  const { used: copied } = await answered<{ used: { procedure?: { id: string; name: string; number?: number }; agent?: { id: string; name: string } } | null }>(await http(`/api/engine/runs/${runId}/used`), 200);
+  assert.deepEqual(copied?.procedure, { id, name: first.contentName, number: 1 }, 'the run does not say its copy held version 1');
+  assert.equal(copied?.agent?.id, 'executor');
+
+  const same = await answered<Saved & { unchanged?: boolean }>(await http(`${at}?from=${second.contentName}`, { method: 'PUT', body: called('Second') }), 200);
+  assert.deepEqual([same.unchanged, same.procedure.version], [true, '2'], 'a save with nothing changed made a version');
 
   assert.equal((await http(at, { method: 'DELETE' })).status, 200);
   const restored = await answered<Saved>(await http(`${at}/versions/1/restore`, { method: 'POST', body: '{}' }), 200);

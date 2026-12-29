@@ -64,6 +64,16 @@ describe('proposed changes', () => {
     await waitFor(() => expect(acceptChange).toHaveBeenCalledWith('c1', 'Check first.'))
   })
 
+  it('says what changed when the prompt was edited since the change was proposed, and keeps the change waiting', async () => {
+    const why = 'The prompt of koala changed since this was proposed, and version 4 is the newest (the prompt changed). Nothing was saved: dismiss this and ask for a new proposal, or edit the agent yourself.'
+    vi.mocked(acceptChange).mockRejectedValue(Object.assign(new Error('Request failed with status code 409'), { isAxiosError: true, response: { status: 409, data: { problems: [why] } } }))
+    show()
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept' }))
+    expect(await screen.findByText(why)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Accept' })).toBeEnabled()
+  })
+
   it('hands a procedure request to the agent builder and opens that conversation', async () => {
     vi.mocked(handOverChange).mockResolvedValue({ ...request, status: 'handed-over', conversationId: 'conv-b' } as never)
     show()

@@ -2,7 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { LANGUAGE_IDS } from '@koala/agent-engine';
 import { asyncRoute, fieldsOf, principalFrom } from '../../platform/index.js';
 import type { AgentService } from '../services/AgentService.js';
-import { refusedSave, savedFrom, versionsRouter } from './definition-saves.js';
+import { refusedSave, savedAnswer, savedFrom, versionsRouter } from './definition-saves.js';
 
 export interface AgentsRouterDeps {
   agents: AgentService;
@@ -37,13 +37,12 @@ export function agentsRouter(deps: AgentsRouterDeps): Router {
     const ownerId = userOf(req).id;
     const outcome = await deps.agents.save(ownerId, req.body, savedFrom(req, ownerId), principalFrom(req));
     if (!outcome.saved) return refusedSave(res, outcome, 'The agent does not hold together');
-    return res.json({ agent: outcome.agent });
+    return savedAnswer(res, outcome);
   }));
 
   router.use(versionsRouter({
     kept: deps.agents,
     restore: (req, { ownerId, id, version, how }) => deps.agents.restore(ownerId, id, version, how, principalFrom(req)),
-    answered: ({ agent }) => ({ agent }),
     noSuchVersion: 'There is no such version of that agent',
     doesNotHold: 'That version does not hold together today',
   }));

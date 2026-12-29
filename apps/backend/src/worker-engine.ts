@@ -2,7 +2,7 @@
 import { DependencyDownError, QUEUES, isOff, reachingMemoryIndex, saidFailures } from './platform/index.js';
 import { dependencyFetch } from '@koala/engine-core/http';
 import { accountDefaultOf, OwnersMachines } from './machines/index.js';
-import { catalogueOf, AutoModeService, mcpReachFrom, extensionServiceFor, RunGrantService, RunTokens, revokeRunSignal, WorkspaceBuildService, hostedMcpUrl, runVersionsFor } from './engine/index.js';
+import { catalogueOf, AutoModeService, mcpReachFrom, extensionServiceFor, RunGrantService, RunTokens, revokeRunSignal, WorkspaceBuildService, hostedMcpUrl, runCopiesFor } from './engine/index.js';
 import { indexerFrom, indexingFrom, indexOnRecovery, indexPendingMemories, searcherFrom } from './memory/index.js';
 import { startOnceQuiet } from './engine-host/grove-launcher.js';
 import { SHIPPED_DEPENDENCIES } from './extensions/workspace-dependencies.js';
@@ -331,10 +331,10 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   });
   let workflowStarter: WorkflowStarter | undefined;
   const principalOfOwner = async (ownerId: string) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(engineRole));
-  const versions = runVersionsFor(db.engine);
+  const copies = runCopiesFor(db.engine, { models });
   const runStarter = createRunStarter({
     principal: principalOfOwner,
-    versions,
+    copies,
     grants: runGrants,
     registry,
     workflows: () => workflowStarter,
@@ -373,7 +373,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
 
   const engine = createEngineActivities({
     grants: runGrants,
-    versions,
+    copies,
     grantFor: async (ownerId, runId) => (await runGrants.issueOnce({ ownerId, runId, principal: await principalOfOwner(ownerId), startedBy: 'person' })).id,
     neverStarted: (runId) => runGrants.neverStarted(runId),
     registry,

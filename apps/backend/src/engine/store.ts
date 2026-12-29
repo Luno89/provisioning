@@ -55,6 +55,8 @@ export interface EngineStore extends AreaStore {
   getDefinitionHeads(ownerId: string, kind: DefinitionKind, tx?: Tx): Promise<DefinitionHead[]>;
   keepDefinitionContents(contents: KeptContents, tx?: Tx): Promise<void>;
   getDefinitionContents(ownerId: string, name: string): Promise<KeptContents | undefined>;
+  keepAllDefinitionContents(contents: readonly KeptContents[]): Promise<void>;
+  getDefinitionContentsNamed(ownerId: string, names: readonly string[]): Promise<KeptContents[]>;
   watchDefinitionVersions(on: (version: DefinitionVersion) => void): Watching;
   getAuthoredExtensions(ownerId: string, tx?: Tx): Promise<AuthoredExtension[]>;
   saveAuthoredExtension(extension: AuthoredExtension, tx?: Tx): Promise<void>;
@@ -302,6 +304,19 @@ export class MongoEngineStore implements EngineStore {
     if (!doc) return undefined;
     const { _id, ...rest } = doc;
     return rest as unknown as KeptContents;
+  }
+
+  async keepAllDefinitionContents(contents: readonly KeptContents[]): Promise<void> {
+    if (contents.length === 0) return;
+    await this.definitionContents.bulkWrite(contents.map((one) => ({
+      updateOne: { filter: { _id: `${one.ownerId}:${one.name}` }, update: { $setOnInsert: { ...one } }, upsert: true },
+    })), { ordered: false });
+  }
+
+  async getDefinitionContentsNamed(ownerId: string, names: readonly string[]): Promise<KeptContents[]> {
+    if (names.length === 0) return [];
+    const docs = await this.definitionContents.find({ _id: { $in: names.map((name) => `${ownerId}:${name}`) } }).toArray();
+    return docs.map(({ _id, ...rest }) => rest as unknown as KeptContents);
   }
 
   watchDefinitionVersions(on: (version: DefinitionVersion) => void): Watching {

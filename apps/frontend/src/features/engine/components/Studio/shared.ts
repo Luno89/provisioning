@@ -16,6 +16,7 @@ import {
   createExtension,
   deleteExtension,
   engineKeys,
+  getRunUsed,
   listEngineAgents,
   listExtensions,
   listRunTraces,
@@ -363,5 +364,15 @@ export function useRunTraces(runId: string | undefined, finished: boolean) {
     queryFn: () => listRunTraces(runId!),
     enabled: Boolean(runId),
     refetchInterval: finished ? false : LIVE_TRACES_MS,
+  })
+}
+
+export function useRunUsed(runId: string | undefined, finished: boolean) {
+  return useQuery({
+    queryKey: engineKeys.used(runId ?? '', finished),
+    queryFn: () => getRunUsed(runId!),
+    enabled: Boolean(runId),
+    placeholderData: (before, query) => (query?.queryKey[2] === runId ? before : undefined),
+    refetchInterval: (query) => (finished || query.state.data ? false : LIVE_TRACES_MS),
   })
 }

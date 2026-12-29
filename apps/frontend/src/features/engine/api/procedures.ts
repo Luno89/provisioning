@@ -61,22 +61,23 @@ export async function checkProcedureOnServer(procedure: Procedure): Promise<Proc
 }
 
 export type SaveOutcome =
-  | { saved: true; procedure: Procedure; contentName: string; problems: ProcedureProblem[] }
+  | { saved: true; procedure: Procedure; contentName: string; problems: ProcedureProblem[]; unchanged?: boolean }
   | { saved: false; problems: ProcedureProblem[]; movedOn?: MovedOn }
 
 interface SavedAnswer {
   procedure: Procedure
   contentName: string
   problems: ProcedureProblem[]
+  unchanged?: boolean
 }
 
 const answered = { validateStatus: (status: number) => status < 300 || status === 400 || status === 409 }
 
 function outcomeOf(response: AxiosResponse<SavedAnswer | MovedOn>): SaveOutcome {
   if (response.status === 409) return { saved: false, problems: [], movedOn: response.data as MovedOn }
-  const { procedure, contentName, problems } = response.data as SavedAnswer
+  const { procedure, contentName, problems, unchanged } = response.data as SavedAnswer
   if (response.status === 400) return { saved: false, problems: problems ?? [] }
-  return { saved: true, procedure, contentName, problems }
+  return { saved: true, procedure, contentName, problems, ...(unchanged ? { unchanged } : {}) }
 }
 
 export async function saveProcedure(procedure: Procedure, from?: string): Promise<SaveOutcome> {
