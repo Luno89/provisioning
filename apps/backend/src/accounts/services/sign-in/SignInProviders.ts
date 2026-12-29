@@ -5,6 +5,7 @@ import {
   offeredProviders, providerCallbackUrl, returnedElsewhere,
   type OfferedProvider, type SignInClient, type SignInProvider, type SignInProviderKind,
 } from '../../lib/sign-in-providers.js';
+import type { SignedFrom } from '../../lib/security-events.js';
 import type { AuthService } from '../AuthService.js';
 import { githubSignIn } from './github.js';
 import { oidcSignIn } from './oidc.js';
@@ -113,7 +114,7 @@ export class SignInProviders {
     }
   }
 
-  async finish(id: string, callback: URL, held: unknown, consumeInvite: ConsumeInvite): Promise<ProviderFinish> {
+  async finish(id: string, callback: URL, held: unknown, consumeInvite: ConsumeInvite, from?: SignedFrom): Promise<ProviderFinish> {
     const found = this.find(id);
     if (!found) return { kind: 'unknown' };
     if (!heldShaped(held) || held.provider !== id || !sameState(held.state, callback.searchParams.get('state'))) return { kind: 'refused', why: NOT_STARTED_HERE };
@@ -128,6 +129,7 @@ export class SignInProviders {
       { provider: label, issuer: found.provider.issuer, ...identity },
       held.invite || undefined,
       consumeInvite,
+      from,
     );
   }
 }

@@ -3,6 +3,7 @@ import {
   asPerson, authorize, type ClusterMetadata, type DeploymentMetadata, type LocalAgentDeviceMetadata,
   type Principal, type ProjectMetadata,
 } from '../../platform/index.js';
+import type { SignedFrom } from '../../accounts/index.js';
 import type { MachineChoice } from '@koala/agent-engine/procedure';
 import {
   MACHINE_MODELS_LIST, MACHINE_MODELS_REMOVE, validateCacheName, validateModelFolder,
@@ -26,7 +27,7 @@ type Store = Pick<MachinesStore, 'getLocalAgentDevices' | 'saveLocalAgentDevice'
 
 export interface MachineAccountSide {
   createJoinCode(ownerId: string): Promise<{ code: string; command: string; expiresAt: string }>;
-  remove(ownerId: string, deviceId: string): Promise<boolean>;
+  remove(ownerId: string, deviceId: string, from?: SignedFrom): Promise<boolean>;
 }
 
 export interface MachineDevices {
@@ -297,8 +298,8 @@ export class MachineService {
     return { removed: false, error: outcome.error };
   }
 
-  remove(ownerId: string, deviceId: string): Promise<boolean> {
-    return this.deps.accounts.remove(ownerId, deviceId);
+  remove(ownerId: string, deviceId: string, from?: SignedFrom): Promise<boolean> {
+    return this.deps.accounts.remove(ownerId, deviceId, from);
   }
 
   async adopt(machine: AccountMachine): Promise<void> {

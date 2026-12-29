@@ -4,7 +4,9 @@ import { codeHash, sameCode } from '../lib/codes.js';
 import { passwordProblem, type BreachedPasswords } from '../lib/passwords.js';
 import { RESET_WRONG_CODES, resetCodeMail, resetExpiry, resetLive } from '../lib/password-reset.js';
 import { emailProblem, normalEmail } from '../lib/sign-up.js';
+import type { SignedFrom } from '../lib/security-events.js';
 import type { AuthService, SignedInDevice } from './AuthService.js';
+import type { SecurityRecorder } from './SecurityEvents.js';
 
 export type Answered<T> = ({ ok: true } & T) | { ok: false; status: number; error: string };
 
@@ -16,6 +18,7 @@ export class PasswordService {
     codeKey: SecretKey;
     auth: Pick<AuthService, 'codeDelivery' | 'mailInBackground' | 'passwordChangeProblem' | 'forgetPasswordFailures'>;
     breached: BreachedPasswords;
+    security: SecurityRecorder;
     revocations?: Pick<AccessRevocations, 'revoked'> | undefined;
     now?: (() => Date) | undefined;
   }) {}
@@ -28,16 +31,20 @@ export class PasswordService {
     return passwordProblem(password, this.deps.breached, email);
   }
 
-  private deliver(email: string, ownerId: string | undefined, code: string): Answered<{ devCode?: string | undefined }> {
+  private deliver(email: string, ownerId: string | undefined, code: string, from: SignedFrom | undefined, asked: 'first' | 'again'): Answered<{ devCode?: string | undefined }> {
     const delivery = this.deps.auth.codeDelivery();
     if (delivery.kind === 'refused') return { ok: false, status: 503, error: delivery.why };
     if (!ownerId) return { ok: true };
-    if (delivery.kind === 'shown') return { ok: true, devCode: code };
-    this.deps.auth.mailInBackground(email, resetCodeMail(code));
-    return { ok: true };
+    const sending = delivery.kind === 'shown' ? Promise.resolve({ ok: true }) : this.deps.auth.mailInBackground(email, resetCodeMail(code, { at: this.now().toISOString(), ...from }));
+    const written = async (): Promise<void> => {
+      const { ok: alreadyMailed } = await sending;
+      if (asked === 'first') await this.deps.security.record({ ownerId, kind: 'password-reset-asked', ...from }, { alreadyMailed });
+    };
+    void written().catch((err: Error) => console.warn(`[accounts] a password reset asked for ${ownerId} was not recorded: ${err.message}`));
+    return { ok: true, ...(delivery.kind === 'shown' ? { devCode: code } : {}) };
   }
 
-  async forgot(given: unknown): Promise<Answered<{ reset: string; devCode?: string | undefined }>> {
+  async forgot(given: unknown, from?: SignedFrom): Promise<Answered<{ reset: string; devCode?: string | undefined }>> {
     const email = normalEmail(given);
     const malformed = emailProblem(email);
     if (malformed) return { ok: false, status: 400, error: malformed };
@@ -56,22 +63,22 @@ export class PasswordService {
       sent: 1,
       expiresAt: resetExpiry(this.now()),
     });
-    const sent = this.deliver(email, ownerId, code);
+    const sent = this.deliver(email, ownerId, code, from, 'first');
     return sent.ok ? { ...sent, reset: id } : sent;
   }
 
-  async resend(id: unknown): Promise<Answered<{ reset: string; devCode?: string | undefined }>> {
+  async resend(id: unknown, from?: SignedFrom): Promise<Answered<{ reset: string; devCode?: string | undefined }>> {
     const reset = typeof id === 'string' && id ? await this.deps.db.accounts.getPasswordReset(id) : undefined;
     if (!resetLive(reset, this.now())) return { ok: false, status: 410, error: RESET_GONE };
     const code = generateOTP();
     if (!await this.deps.db.accounts.newResetCode(reset.id, codeHash(this.deps.codeKey, reset.id, reset.ownerId ? code : randomUUID()), resetExpiry(this.now()))) {
       return { ok: false, status: 429, error: 'We have sent this reset enough codes; ask for a new one' };
     }
-    const sent = this.deliver(reset.email, reset.ownerId, code);
+    const sent = this.deliver(reset.email, reset.ownerId, code, from, 'again');
     return sent.ok ? { ...sent, reset: reset.id } : sent;
   }
 
-  async reset(input: { id: unknown; code: unknown; password: unknown }): Promise<Answered<{ email: string }>> {
+  async reset(input: { id: unknown; code: unknown; password: unknown }, from?: SignedFrom): Promise<Answered<{ email: string }>> {
     if (typeof input.code !== 'string' || !/^\s*\d{6}\s*$/.test(input.code)) return { ok: false, status: 400, error: 'Enter the six digits from the email' };
     const reset = typeof input.id === 'string' && input.id ? await this.deps.db.accounts.getPasswordReset(input.id) : undefined;
     if (!resetLive(reset, this.now())) return { ok: false, status: 410, error: RESET_GONE };
@@ -89,11 +96,12 @@ export class PasswordService {
     const user = await this.deps.db.accounts.getUserById(reset.ownerId);
     if (!user || user.removal) return { ok: false, status: 410, error: RESET_GONE };
     await this.replace(user, input.password as string);
+    await this.deps.security.record({ ownerId: user.id, kind: 'password-reset', ...from });
     await this.deps.auth.forgetPasswordFailures(user.email);
     return { ok: true, email: user.email };
   }
 
-  async change(signedIn: UserMetadata, input: { password: unknown; current: unknown; code: unknown }, device: SignedInDevice, kept: KeptSession, from?: string | undefined): Promise<Answered<{ user: UserMetadata }>> {
+  async change(signedIn: UserMetadata, input: { password: unknown; current: unknown; code: unknown }, device: SignedInDevice, kept: KeptSession, from?: SignedFrom | undefined): Promise<Answered<{ user: UserMetadata }>> {
     const user = await this.deps.db.accounts.getUserById(signedIn.id);
     if (!user || user.removal) return { ok: false, status: 401, error: 'Sign in first' };
     const weak = this.newPasswordProblem(input.password, user.email);
@@ -103,7 +111,9 @@ export class PasswordService {
       ...(typeof input.code === 'string' && input.code.trim() ? { code: input.code.trim() } : {}),
     }, device, from);
     if (refused) return { ok: false, ...refused };
-    return { ok: true, user: await this.replace(user, input.password as string, kept) };
+    const changed = await this.replace(user, input.password as string, kept);
+    await this.deps.security.record({ ownerId: user.id, kind: 'password-changed', ...from });
+    return { ok: true, user: changed };
   }
 
   private async replace(user: UserMetadata, password: string, kept?: KeptSession): Promise<UserMetadata> {

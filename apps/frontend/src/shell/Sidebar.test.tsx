@@ -146,6 +146,20 @@ describe('what a collaborator\'s nav offers', () => {
   });
 });
 
+describe('who sees a person\'s sign-ins to this Koala', () => {
+  const said = 'This Koala\'s owner sees when, and from which device and address, you sign in here.';
+
+  it('tells someone it is shared with that its owner sees them', async () => {
+    setup({ uses: false, view: 'projects' });
+    expect(await screen.findByText(said)).toBeInTheDocument();
+  });
+
+  it('tells its owner nothing of the kind', () => {
+    setup();
+    expect(screen.queryByText(said)).toBeNull();
+  });
+});
+
 describe('what the nav offers', () => {
   it('renders the Koala entries', () => {
     setup();

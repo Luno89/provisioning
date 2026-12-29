@@ -9,6 +9,7 @@ export { dismissSecretRequest, listConversationSecretRequests, secretRequestKeys
 export { projectStatus, withOrder } from './components/Board/board'
 export { ProjectBoard } from './components/Board/index'
 export type { PipelineRun } from './components/PipelineRunRow'
+export { CollaboratorSignIns } from './components/CollaboratorSignIns'
 export { KoalaPeople } from './components/KoalaPeople'
 export { AppPeople } from './components/AppPeople'
 export { Projects } from './components/Projects'

@@ -61,6 +61,7 @@ export function Launcher({ refused = false, goStraight = false }: { refused?: bo
     <section className="space-y-3" data-testid="projects-on">
       {said}
       <p className="text-sm font-semibold">Shared with you</p>
+      <p className="text-xs text-slate-400">The owner of each Koala sees when, and from which device and address, you sign in to it.</p>
       {choice.list.map((group) => (
         <div key={group.ownerEmail} role="group" aria-label={`${group.ownerEmail}'s Koala`} className="space-y-2">
           <div className="flex items-center gap-2">

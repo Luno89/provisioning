@@ -183,6 +183,37 @@ async function main(): Promise<void> {
       console.log('  the board, the files tab and the owner\'s message, and none of the owner\'s pages');
     });
 
+    steps.dependent('sign-ins-told', 'the owner sees when and from where they signed in, and a sign-in of theirs from a browser root has not seen is emailed to them, not one from the browser it has', async () => {
+      const owners = pages().owners;
+      await owners.page.goto(`${devKoalaPage}/#/settings`);
+      const signIns = owners.page.getByTestId('collaborator-sign-ins');
+      await seen(owners, `${EMAIL}'s sign-in among those of the people here`, signIns.getByText(new RegExp(`^${EMAIL} · `)).first(), settled(owners));
+      nothingWentWrong(owners, 'reading the sign-ins of the people here');
+
+      const before = await fetch(`${devMailpitApi}/api/v1/messages`).then((answer) => answer.json()) as { messages: Array<{ Subject: string; To: Array<{ Address: string }> }> };
+      const NEW_BROWSER = 'Your Koala account was used in a new browser';
+      assert.deepEqual(before.messages.filter((message) => message.Subject === NEW_BROWSER && message.To.some((to) => to.Address === EMAIL)), [], 'they were emailed about the browser they made their account in');
+
+      const elsewhere = await watched(await got(browser, 'the browser').newContext(), process.env, appAddresses);
+      try {
+        const { page } = elsewhere;
+        const asked = Date.now();
+        await page.goto(`${devRootPage}/#/account`);
+        await (await seen(elsewhere, 'root\'s sign-in form', page.getByLabel('Email Address'), settled(elsewhere))).fill(EMAIL);
+        await page.getByLabel('Password').fill(PASSWORD);
+        await pressed(elsewhere, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), settled(elsewhere));
+        const account = await seen(elsewhere, 'the page of their account, where the email\'s link goes', page.getByTestId('account-page'), settled(elsewhere));
+        await seen(elsewhere, 'the sign-in in its Security list', account.getByText('Your Koala account was signed in to from a browser it had not been used in before.').first(), settled(elsewhere));
+        const mail = await mailFromMailpit(devMailpitApi, { email: EMAIL, after: asked, subject: NEW_BROWSER, ended: settled(elsewhere) });
+        assert.ok(mail.includes(`${ROOT}/#/account`), `the email does not link to their account's page: ${mail}`);
+        nothingWentWrong(elsewhere, 'signing in from a new browser');
+      } finally {
+        await watchingEnded(elsewhere);
+        await elsewhere.page.context().close();
+      }
+      console.log(`  the owner sees ${EMAIL}'s sign-ins, and ${EMAIL} was emailed about the new browser`);
+    });
+
     steps.dependent('straight-to-the-one', 'with exactly one thing shared and no Koala of their own, root\'s page sends them straight to it', async () => {
       const watching = pages().theirs;
       const { page } = watching;

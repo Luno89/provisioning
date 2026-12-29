@@ -6,6 +6,7 @@ import type { Principal } from '../../platform/lib/permissions.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { OPERATOR, PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { AccountRemovalService } from '../services/AccountRemovalService.js';
+import type { SecurityMailer } from '../services/SecurityMailer.js';
 import type { ProjectInviteLimitsService } from '../services/ProjectInviteLimitsService.js';
 import { FIRST_ADMIN_INVITE } from '../store.js';
 import { adminRouter } from './admin.js';
@@ -17,8 +18,9 @@ async function set(options: { removal?: boolean; operatorOnly?: RequestHandler }
   const db = memoryDatabase();
   const inviteLimits = mock<ProjectInviteLimitsService>();
   const removal = mock<AccountRemovalService>();
-  const routes = await routesInProcess({ prefix: '/api/admin', router: () => adminRouter({ db, operatorOnly: options.operatorOnly ?? letThrough, inviteLimits, removal: options.removal === false ? undefined : removal }), user: PERSON, db });
-  return { db, inviteLimits, removal, routes };
+  const mailer = mock<Pick<SecurityMailer, 'unsent'>>();
+  const routes = await routesInProcess({ prefix: '/api/admin', router: () => adminRouter({ db, operatorOnly: options.operatorOnly ?? letThrough, inviteLimits, mailer, removal: options.removal === false ? undefined : removal }), user: PERSON, db });
+  return { db, inviteLimits, mailer, removal, routes };
 }
 
 const invite = (id: string, extra: object = {}) => ({ id, codeHash: inviteCodeHash(id), createdBy: OPERATOR.id, createdAt: '2026-11-01T00:00:00.000Z', expiresAt: '2099-01-01T00:00:00.000Z', ...extra });
@@ -50,6 +52,22 @@ describe('/api/admin invites', () => {
     expect((await routes.post('/api/admin/invites', undefined, { user: PERSON })).status).toBe(403);
     expect((await routes.get('/api/admin/invites', { user: PERSON })).status).toBe(403);
     expect(await db.accounts.getInvites()).toEqual([]);
+  });
+});
+
+describe('/api/admin/security-mail', () => {
+  const waiting = { id: 'e1:0', to: 'ann@example.com', subject: 'Your Koala password was changed', at: 't', attempts: 3, why: '550 no such user', trying: false };
+
+  it('shows whoever runs root the emails about people\'s accounts that could not be sent', async () => {
+    const { mailer, routes } = await set();
+    mailer.unsent.mockResolvedValue([waiting]);
+    expect((await routes.get('/api/admin/security-mail', { user: OPERATOR })).data).toEqual({ unsent: [waiting] });
+  });
+
+  it('turns away anyone the operator guard turns away', async () => {
+    const { mailer, routes } = await set({ operatorOnly: turnAway });
+    expect((await routes.get('/api/admin/security-mail')).status).toBe(403);
+    expect(mailer.unsent).not.toHaveBeenCalled();
   });
 });
 

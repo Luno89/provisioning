@@ -87,6 +87,10 @@ export function signInRouter(deps: RootClientRouterDeps & {
     res.json({ url: deps.identity.rootPageUrl('remove-account') ?? null });
   });
 
+  router.get('/account-page', (_req: Request, res: Response) => {
+    res.json({ url: deps.identity.rootPageUrl('account') ?? null });
+  });
+
   router.get('/projects-on', (_req: Request, res: Response) => {
     res.json({ url: deps.identity.rootPageUrl('projects-on') ?? null });
   });

@@ -106,7 +106,7 @@ export async function servedThroughRoot(options: ThroughRootOptions): Promise<Th
   const instanceAuth = createAuth({ db: instanceDb, publicUrl: instance.url, role: 'instance', open: openRoutesOf('instance'), instanceOwnerId: ownerId, throughRoot: { sessions, signIn }, bearer: (token) => bearers.signIn(token) });
   const identity = new IdentityService({ role: 'instance', trusted: trustedKeys([publicKeyPem(rootSigning.publicKey)]), instance: { id: instanceId, ownerId, rootUrl: root.url } }, instanceDb);
   instance.app.use('/api', instanceAuth.requireAuth);
-  const confirmations = new AuthService(instanceDb, { codeKey: DATA_KEY, ...(options.now ? { now: options.now } : {}) });
+  const confirmations = new AuthService(instanceDb, { codeKey: DATA_KEY, security: undefined, ...(options.now ? { now: options.now } : {}) });
   instance.app.use('/api/auth', signInRouter({ signIn, sessions, identity, publicUrl: instance.url, confirmations }));
 
   return { provider, rootService, sessions, signIn, instanceAuth, clientKeys, registrationCode, rootAuth, rootRevocations, signInAtRoot, koalaProcess };

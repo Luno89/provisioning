@@ -10,6 +10,8 @@ import { inviteCodeHash } from '../platform/lib/invite-codes.js';
 import type { TwoFactorCode } from './lib/second-factor.js';
 import type { RememberedBrowser } from './lib/remembered-browsers.js';
 import { RESET_CODES_SENT, type PasswordReset } from './lib/password-reset.js';
+import { keptUntil, type SecurityEvent, type SecurityMail } from './lib/security-events.js';
+import { keepWrittenDocuments, watchWrites, type Watching } from '../platform/lib/change-streams.js';
 
 const INDEX_MADE_OTHERWISE = [85, 86];
 const INDEX_ALREADY_GONE = 27;
@@ -69,7 +71,32 @@ export interface AccountsStore extends AreaStore {
   removeSharesToKoala(instanceId: string): Promise<Record<string, number>>;
   removeSharesOf(instanceId: string, personId: string): Promise<Share[]>;
   moveProjectMembersToShares(): Promise<{ moved: number }>;
+  addSecurityEvent(event: SecurityEvent): Promise<void>;
+  securityEventsOf(ownerId: string, page: EventsPage): Promise<SecurityEvent[]>;
+  signInsTo(instanceId: string, personIds: readonly string[], page: EventsPage): Promise<SecurityEvent[]>;
+  queueSecurityMail(mail: SecurityMail): Promise<void>;
+  securityMails(): Promise<SecurityMail[]>;
+  securityMailTried(id: string, tried: MailTried): Promise<void>;
+  securityMailSent(id: string): Promise<void>;
+  watchNewSecurityMails(on: () => void): Watching;
+  browserSeen(ownerId: string, browser: string): Promise<BrowserSeen>;
+  rememberSeenBrowser(ownerId: string, browser: string, at: string): Promise<void>;
 }
+
+export interface EventsPage {
+  limit: number;
+  before?: { at: string; id: string } | undefined;
+}
+
+export interface MailTried {
+  at: string;
+  error: string;
+  refusedUntil?: Date | undefined;
+}
+
+export type BrowserSeen = 'first' | 'new' | 'known';
+
+export const seenBrowserId = (ownerId: string, browser: string): string => `${ownerId}:${browser}`;
 
 export type SharesOf = { instanceId: string; to?: SharedThing | undefined } | { personId: string };
 
@@ -126,6 +153,18 @@ export class MongoAccountsStore implements AccountsStore {
     return this.db().collection<KeyedDoc>('shares');
   }
 
+  private get securityEvents(): Collection<KeyedDoc> {
+    return this.db().collection<KeyedDoc>('securityEvents');
+  }
+
+  private get mailsWaiting(): Collection<KeyedDoc> {
+    return this.db().collection<KeyedDoc>('securityMails');
+  }
+
+  private get seenBrowsers(): Collection<KeyedDoc> {
+    return this.db().collection<KeyedDoc>('seenBrowsers');
+  }
+
   private get projectMembersBefore(): Collection<KeyedDoc> {
     return this.db().collection<KeyedDoc>('projectMembers');
   }
@@ -158,6 +197,66 @@ export class MongoAccountsStore implements AccountsStore {
     await this.sharesHeld.createIndex({ instanceId: 1, 'to.kind': 1, 'to.id': 1, personId: 1 });
     await this.sharesHeld.createIndex({ personId: 1 });
     await this.sharesHeld.createIndex({ ownerId: 1 });
+    await keepWrittenDocuments(this.db(), ['securityMails']);
+    await this.securityEvents.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    await this.securityEvents.createIndex({ ownerId: 1, at: -1, _id: -1 });
+    await this.securityEvents.createIndex({ 'koala.instanceId': 1, at: -1, _id: -1 });
+    await this.mailsWaiting.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 });
+    await this.mailsWaiting.createIndex({ ownerId: 1 });
+    await this.seenBrowsers.createIndex({ ownerId: 1 });
+  }
+
+  async addSecurityEvent(event: SecurityEvent): Promise<void> {
+    const { id, ...rest } = event;
+    await this.securityEvents.insertOne({ _id: id, ...rest, expiresAt: keptUntil(event.at) });
+  }
+
+  private async eventsWhere(filter: Record<string, unknown>, page: EventsPage): Promise<SecurityEvent[]> {
+    const older = page.before ? { $or: [{ at: { $lt: page.before.at } }, { at: page.before.at, _id: { $lt: page.before.id } }] } : {};
+    const found = await this.securityEvents.find({ ...filter, ...older }).sort({ at: -1, _id: -1 }).limit(page.limit).toArray();
+    return found.map(({ _id, expiresAt: _expiresAt, ...rest }) => ({ id: _id, ...rest }) as unknown as SecurityEvent);
+  }
+
+  securityEventsOf(ownerId: string, page: EventsPage): Promise<SecurityEvent[]> {
+    return this.eventsWhere({ ownerId }, page);
+  }
+
+  signInsTo(instanceId: string, personIds: readonly string[], page: EventsPage): Promise<SecurityEvent[]> {
+    return this.eventsWhere({ 'koala.instanceId': instanceId, kind: 'signed-in', ownerId: { $in: [...personIds] } }, page);
+  }
+
+  async queueSecurityMail(mail: SecurityMail): Promise<void> {
+    const { id, ...rest } = mail;
+    await this.mailsWaiting.insertOne({ _id: id, ...rest });
+  }
+
+  async securityMails(): Promise<SecurityMail[]> {
+    const found = await this.mailsWaiting.find({}).sort({ 'event.at': 1, _id: 1 }).toArray();
+    return found.map(({ _id, ...rest }) => ({ id: _id, ...rest }) as unknown as SecurityMail);
+  }
+
+  async securityMailTried(id: string, tried: MailTried): Promise<void> {
+    await this.mailsWaiting.updateOne({ _id: id }, {
+      $inc: { attempts: 1 },
+      $set: { lastTriedAt: tried.at, lastError: tried.error, ...(tried.refusedUntil ? { refused: true, expiresAt: tried.refusedUntil } : {}) },
+    });
+  }
+
+  async securityMailSent(id: string): Promise<void> {
+    await this.mailsWaiting.deleteOne({ _id: id });
+  }
+
+  watchNewSecurityMails(on: () => void): Watching {
+    return watchWrites(() => this.mailsWaiting, { attempts: 0 }, () => on());
+  }
+
+  async browserSeen(ownerId: string, browser: string): Promise<BrowserSeen> {
+    if (await this.seenBrowsers.findOne({ _id: seenBrowserId(ownerId, browser) })) return 'known';
+    return await this.seenBrowsers.findOne({ ownerId }) ? 'new' : 'first';
+  }
+
+  async rememberSeenBrowser(ownerId: string, browser: string, at: string): Promise<void> {
+    await this.seenBrowsers.updateOne({ _id: seenBrowserId(ownerId, browser) }, { $set: { ownerId, browser, lastAt: at }, $setOnInsert: { firstAt: at } }, { upsert: true });
   }
 
   async getInvites(): Promise<InviteMetadata[]> {

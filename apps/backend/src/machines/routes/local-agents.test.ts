@@ -74,7 +74,7 @@ describe('/api/mesh/local-agents', () => {
   it('removes a machine the person owns, and says when there is none', async () => {
     machines.remove.mockResolvedValueOnce(true);
     expect(await app.delete('/api/mesh/local-agents/dev-delete-me')).toMatchObject({ status: 200, data: { success: true } });
-    expect(machines.remove).toHaveBeenCalledWith(PERSON.id, 'dev-delete-me');
+    expect(machines.remove).toHaveBeenCalledWith(PERSON.id, 'dev-delete-me', expect.objectContaining({ address: expect.any(String) as string }));
     machines.remove.mockResolvedValueOnce(false);
     expect(await app.delete('/api/mesh/local-agents/dev-not-mine')).toMatchObject({ status: 404, data: { error: 'Device not found' } });
   });

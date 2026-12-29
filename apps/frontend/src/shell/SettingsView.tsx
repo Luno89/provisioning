@@ -1,5 +1,5 @@
 import { useCan, useShellStore } from '../features/platform';
-import { ChangePassword, DeleteAccount, TwoFactorSettings } from '../features/accounts';
+import { ChangePassword, DeleteAccount, Security, TwoFactorSettings } from '../features/accounts';
 import { People } from '../features/accounts';
 import { Invites } from '../features/accounts';
 import { InstanceAddresses } from '../features/accounts';
@@ -7,7 +7,7 @@ import { InstanceUpdates, InstanceWatch } from '../features/instances';
 import { Notifications } from '../features/accounts';
 import { OtherSessions, SignedInSessions } from '../features/accounts';
 import { OwnFiles } from '../features/files'
-import { KoalaPeople } from '../features/projects'
+import { CollaboratorSignIns, KoalaPeople } from '../features/projects'
 import { GoogleDriveCard } from '../features/infrastructure';
 
 export default function SettingsView() {
@@ -38,9 +38,11 @@ export default function SettingsView() {
       <TwoFactorSettings />
       <SignedInSessions />
       <OtherSessions />
+      <Security />
       {can('change-instance-settings') && <InstanceAddresses />}
       {can('change-instance-settings') && <InstanceUpdates />}
       {can('manage-people') && <KoalaPeople />}
+      {can('manage-people') && <CollaboratorSignIns />}
       <Notifications />
       <InstanceWatch />
       <OwnFiles />

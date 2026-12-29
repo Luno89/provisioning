@@ -69,6 +69,16 @@ describe('the permissions table', () => {
     expect(allowed(person('cy', [{ role: 'collaborator', project: 'p1' }]), 'manage-people', { kind: 'instance-settings' })).toBe(false);
   });
 
+  it('shows the sign-ins of the people on a Koala to its owner alone, and hides from anyone else that they are kept', () => {
+    expect(allowed(instanceOwner, 'see-sign-ins', { kind: 'instance-settings' })).toBe(true);
+    for (const other of [operator, someone, person('cy', [{ role: 'collaborator', project: 'p1' }])]) expect(authorize(other, 'see-sign-ins', { kind: 'instance-settings' })).toEqual({ allowed: false, status: 404, error: 'Not found' });
+  });
+
+  it('shows what happened to an account to its own person alone, not even to the operator', () => {
+    expect(allowed(someone, 'see-security-events', { kind: 'account', id: 'someone' })).toBe(true);
+    for (const other of [operator, instanceOwner]) expect(authorize(other, 'see-security-events', { kind: 'account', id: 'someone' })).toEqual({ allowed: false, status: 404, error: 'Not found' });
+  });
+
   it('lets a person remove their own account, and only the operator anyone else\'s', () => {
     expect(allowed(someone, 'remove', { kind: 'account', id: 'someone' })).toBe(true);
     expect(authorize(someone, 'remove', { kind: 'account', id: 'other' })).toEqual({ allowed: false, status: 403, error: 'Only an admin can remove someone else\'s account' });

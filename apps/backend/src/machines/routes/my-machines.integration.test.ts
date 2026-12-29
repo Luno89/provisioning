@@ -2,6 +2,7 @@ import axios from 'axios';
 import { afterEach, describe, expect, it } from 'vitest';
 import { mountRouter, TEST_USER, type Harness } from '../../platform/routes/test-harness.js';
 import { InstanceService } from '../../instances/services/InstanceService.js';
+import { SecurityEvents } from '../../accounts/index.js';
 import { MachineAccounts } from '../services/MachineAccounts.js';
 import { KoalaInstalls } from '../services/KoalaInstalls.js';
 import { koalaOfOwner } from '../wiring/machines.js';
@@ -23,7 +24,7 @@ async function root(): Promise<{ site: Harness; accounts: MachineAccounts }> {
     router: (db) => {
       const instances = new InstanceService(db, { rootUrl: 'http://root.test', rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' });
       accounts = new MachineAccounts({
-        store: db.machines, clients: machineClientsAt(db), settings: { url: 'http://root.test', meshLoginServer: 'https://mesh.test' },
+        store: db.machines, security: new SecurityEvents({ store: db.accounts }), clients: machineClientsAt(db), settings: { url: 'http://root.test', meshLoginServer: 'https://mesh.test' },
         mesh: { createPreAuthKey: async () => ({ key: 'k' }), removeNode: async () => undefined, meshAddresses: async () => ['100.64.0.7'] },
         koala: { of: async () => undefined, machineAddress: (machine) => instances.machineAddress(machine) }, followers: { joined: async () => undefined, removed: async () => undefined, changed: async () => undefined },
         toOwner: { machinesChanged: () => undefined },

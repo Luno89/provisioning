@@ -78,7 +78,7 @@ export async function rootSidesOf(site: Site): Promise<RootSides> {
   return { role, sides, started, places, headscale }
 }
 
-export async function machinesOf({ db, origin }: Site): Promise<Machines> {
+export async function machinesOf({ db, origin, security }: Site): Promise<Machines> {
   const { headscale, mesh } = await meshStandIn()
   const instances = new InstanceService(db, { rootUrl: origin, rootPublicKeys: () => ['PEM'], ...testInstanceClients, meshLoginServer: 'https://mesh.koala.test', registry: '100.64.0.1:5001', imageTag: 'v1', domain: '' })
   const machines: MachineService = new MachineService({
@@ -90,6 +90,7 @@ export async function machinesOf({ db, origin }: Site): Promise<Machines> {
   const accounts: MachineAccounts = new MachineAccounts({
     store: db.machines,
     clients: machineClientsAt(db),
+    security,
     settings: { url: origin, meshLoginServer: 'https://mesh.koala.test' },
     mesh,
     koala: { of: async () => ({ url: origin, audience: 'site-instance' }), machineAddress: (machine) => instances.machineAddress(machine) },

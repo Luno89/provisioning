@@ -5,6 +5,7 @@ import { RESET_CODES_SENT, type PasswordReset } from '../lib/password-reset.js';
 import { SIGN_UP_CODES_SENT, type PendingSignUp } from '../lib/sign-up.js';
 import type { TwoFactorCode } from '../lib/second-factor.js';
 import type { RememberedBrowser } from '../lib/remembered-browsers.js';
+import type { SecurityEvent, SecurityMail } from '../lib/security-events.js';
 import type { AccountsStore } from '../store.js';
 import type { ProjectMemberBefore } from '../lib/shares.js';
 
@@ -19,6 +20,8 @@ const signUp = (id: string): PendingSignUp => ({ id, email: `${id}@example.com`,
 const reset = (id: string): PasswordReset => ({ id, ownerId: 'owner-1', email: 'owner@example.com', codeHash: 'c1', wrong: 0, sent: 1, expiresAt: later(0) });
 const twoFactor = (id: string, ownerId = 'owner-1'): TwoFactorCode => ({ id, ownerId, codeHash: 'h1', expiresAt: later(5) });
 const browser = (id: string, ownerId: string): RememberedBrowser => ({ id, ownerId, account: `${ownerId}@example.com`, expiresAt: later(5) });
+const happened = (id: string, ownerId: string, minute: number, extra: Partial<SecurityEvent> = {}): SecurityEvent => ({ id, ownerId, kind: 'signed-in', at: new Date(Date.UTC(2026, 11, 29, 14, minute)).toISOString(), ...extra });
+const waitingMail = (id: string, minute: number): SecurityMail => ({ id, ownerId: 'ann', to: 'ann@example.com', event: happened(id, 'ann', minute), attempts: 0, expiresAt: later(5) });
 
 interface CodeKind<T extends { id: string; wrong: number; sent: number; codeHash: string; expiresAt: Date }> {
   noun: string;
@@ -513,6 +516,106 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>, fromBe
       expect(await store.moveProjectMembersToShares()).toEqual({ moved: 0 });
       expect(await store.accountLeftovers('bo')).toEqual({ shares: 1 });
     });
+  });
+
+  describe('the record of security events', () => {
+    it('gives a person their own events, newest first, and older ones after the last one shown', async () => {
+      const store = await make();
+      for (const minute of [1, 3, 2]) await store.addSecurityEvent(happened(`e${minute}`, 'ann', minute));
+      await store.addSecurityEvent(happened('e2b', 'ann', 2));
+      await store.addSecurityEvent(happened('b1', 'bo', 9));
+      const ids = async (page: Parameters<AccountsStore['securityEventsOf']>[1]) => (await store.securityEventsOf('ann', page)).map((event) => event.id);
+      expect(await ids({ limit: 10 })).toEqual(['e3', 'e2b', 'e2', 'e1']);
+      expect(await ids({ limit: 2 })).toEqual(['e3', 'e2b']);
+      expect(await ids({ limit: 10, before: { at: happened('e2b', 'ann', 2).at, id: 'e2b' } })).toEqual(['e2', 'e1']);
+      expect(await store.securityEventsOf('nobody', { limit: 10 })).toEqual([]);
+    });
+
+    it('hands an event back as it was written, and never writes over one', async () => {
+      const store = await make();
+      const event = happened('e1', 'ann', 1, { newBrowser: true, koala: { instanceId: 'i1', ownerId: 'bo', app: 'Nextcloud' }, address: '203.0.113.4', device: undefined });
+      await store.addSecurityEvent(event);
+      await expect(store.addSecurityEvent({ ...event, kind: 'password-changed' })).rejects.toThrow();
+      const { device: _device, ...written } = event;
+      expect(await store.securityEventsOf('ann', { limit: 1 })).toEqual([written]);
+    });
+
+    it('finds the sign-ins to one Koala by the people named, and no other event', async () => {
+      const store = await make();
+      const on = (instanceId: string) => ({ koala: { instanceId, ownerId: 'bo' } });
+      await store.addSecurityEvent(happened('ann-1', 'ann', 1, on('i1')));
+      await store.addSecurityEvent(happened('cy-2', 'cy', 2, on('i1')));
+      await store.addSecurityEvent(happened('dee-3', 'dee', 3, on('i1')));
+      await store.addSecurityEvent(happened('ann-4', 'ann', 4, on('i2')));
+      await store.addSecurityEvent(happened('ann-5', 'ann', 5));
+      await store.addSecurityEvent(happened('ann-6', 'ann', 6, { kind: 'password-changed' }));
+      const ids = async (people: string[], page: Parameters<AccountsStore['signInsTo']>[2] = { limit: 10 }) => (await store.signInsTo('i1', people, page)).map((event) => event.id);
+      expect(await ids(['ann', 'cy'])).toEqual(['cy-2', 'ann-1']);
+      expect(await ids(['ann', 'cy'], { limit: 10, before: { at: happened('cy-2', 'cy', 2).at, id: 'cy-2' } })).toEqual(['ann-1']);
+      expect(await ids([])).toEqual([]);
+    });
+  });
+
+  describe('security emails waiting to be sent', () => {
+    it('keeps each until it is sent, oldest first, counting the tries and the last reason', async () => {
+      const store = await make();
+      await store.queueSecurityMail(waitingMail('m2', 2));
+      await store.queueSecurityMail(waitingMail('m1', 1));
+      expect((await store.securityMails()).map((mail) => mail.id)).toEqual(['m1', 'm2']);
+      await store.securityMailTried('m1', { at: '2026-12-29T15:00:00.000Z', error: 'the mail server did not answer' });
+      await store.securityMailTried('m1', { at: '2026-12-29T15:01:00.000Z', error: 'still nothing' });
+      expect((await store.securityMails())[0]).toEqual({ ...waitingMail('m1', 1), attempts: 2, lastTriedAt: '2026-12-29T15:01:00.000Z', lastError: 'still nothing' });
+      await store.securityMailTried('m2', { at: '2026-12-29T15:02:00.000Z', error: 'no such mailbox', refusedUntil: later(9) });
+      expect((await store.securityMails())[1]).toEqual({ ...waitingMail('m2', 2), attempts: 1, lastTriedAt: '2026-12-29T15:02:00.000Z', lastError: 'no such mailbox', refused: true, expiresAt: later(9) });
+      await store.securityMailSent('m1');
+      expect((await store.securityMails()).map((mail) => mail.id)).toEqual(['m2']);
+    });
+
+    it('is heard when a new one is written, by whichever process writes it, and not when one is tried', async () => {
+      const store = await make();
+      const heard: number[] = [];
+      let finish!: () => void;
+      const done = new Promise<void>((resolve) => { finish = resolve; });
+      const watching = store.watchNewSecurityMails(() => { heard.push(heard.length + 1); if (heard.length === 2) finish(); });
+      await watching.ready;
+      await store.queueSecurityMail(waitingMail('m1', 1));
+      await store.securityMailTried('m1', { at: '2026-12-29T15:00:00.000Z', error: 'no answer' });
+      await store.queueSecurityMail(waitingMail('m2', 2));
+      await done;
+      await watching.close();
+      expect(heard).toEqual([1, 2]);
+    });
+  });
+
+  describe('the browsers an account was ever signed in from', () => {
+    it('calls the very first one first, another new, and one seen before known, for each account apart', async () => {
+      const store = await make();
+      expect(await store.browserSeen('ann', 'laptop')).toBe('first');
+      await store.rememberSeenBrowser('ann', 'laptop', '2026-12-29T14:00:00.000Z');
+      expect(await store.browserSeen('ann', 'laptop')).toBe('known');
+      expect(await store.browserSeen('ann', 'phone')).toBe('new');
+      expect(await store.browserSeen('bo', 'laptop')).toBe('first');
+      await store.rememberSeenBrowser('ann', 'laptop', '2026-12-30T14:00:00.000Z');
+      expect(await store.accountLeftovers('ann')).toEqual({ seenBrowsers: 1 });
+    });
+
+    it('still knows it once every session and remembered browser of the account has ended', async () => {
+      const store = await make();
+      await store.rememberSeenBrowser('ann', 'laptop', '2026-12-29T14:00:00.000Z');
+      await store.forgetBrowsersOf('ann');
+      expect(await store.browserSeen('ann', 'laptop')).toBe('known');
+    });
+  });
+
+  it('removes with an account its security events, the emails about them still waiting, and the browsers it was seen in', async () => {
+    const store = await make();
+    await store.addSecurityEvent(happened('e1', 'ann', 1));
+    await store.addSecurityEvent(happened('b1', 'bo', 1));
+    await store.queueSecurityMail(waitingMail('m1', 1));
+    await store.rememberSeenBrowser('ann', 'laptop', '2026-12-29T14:00:00.000Z');
+    expect(await store.removeAccountRecords('ann', nothingRelated)).toEqual({ securityEvents: 1, securityMails: 1, seenBrowsers: 1 });
+    expect(await store.accountLeftovers('ann')).toEqual({});
+    expect(await store.securityEventsOf('bo', { limit: 10 })).toHaveLength(1);
   });
 
   describe('removing an account', () => {

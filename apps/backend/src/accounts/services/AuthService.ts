@@ -8,7 +8,9 @@ import { v4 as uuidv4 } from 'uuid';
 import { randomBytes } from 'node:crypto';
 import { linkedTo, providerMatch, type ProviderPerson } from '../lib/provider-sign-in.js';
 import { signUpCodeMail } from '../lib/sign-up.js';
-import { lockNotice } from '../lib/lock-notice.js';
+import { lockNotice, type LockKind } from '../lib/lock-notice.js';
+import type { SignedFrom } from '../lib/security-events.js';
+import type { SecurityRecorder } from './SecurityEvents.js';
 import {
   confirmCodeMail, confirmWith, PROOF_ASKED, passwordChangeNeeds, signInCodeMail, twoFactorCodeId, twoFactorExpiry, twoFactorLive,
   type CodePurpose, type Proof,
@@ -32,6 +34,7 @@ export class AuthService extends BaseService {
 
   constructor(db: Database, private readonly options: {
     codeKey: SecretKey;
+    security: SecurityRecorder | undefined;
     mail?: CodeMail | undefined;
     production?: boolean | undefined;
     twilio?: { accountSid: string; authToken: string; phoneNumber: string } | undefined;
@@ -46,7 +49,7 @@ export class AuthService extends BaseService {
     this.attempts = new SignInAttemptLog(db.platform, this.now);
   }
 
-  async checkPassword(account: string, user: UserMetadata | undefined, password: string, device: SignedInDevice, from?: string | undefined): Promise<Checked> {
+  async checkPassword(account: string, user: UserMetadata | undefined, password: string, device: SignedInDevice, from?: SignedFrom | undefined): Promise<Checked> {
     const key = attemptsKeyFor(account, device);
     const locked = await this.attempts.lockedUntil(key, LOCKOUT);
     if (locked !== undefined) return { kind: 'locked', said: lockedSaid(locked, this.now()) };
@@ -55,15 +58,13 @@ export class AuthService extends BaseService {
       return { kind: 'ok' };
     }
     const counted = await this.attempts.failed(key, LOCKOUT);
-    if (counted.locked && user && key.startsWith(ACCOUNT_KEY)) void this.tellLocked(user, from);
+    if (counted.locked && user && key.startsWith(ACCOUNT_KEY)) void this.tellLocked(user.id, 'password-locked', from);
     return { kind: 'wrong' };
   }
 
-  async tellLocked(user: UserMetadata, from: string | undefined): Promise<void> {
-    const notice = lockNotice(from);
-    const told = (how: string) => (err: Error) => this.logger.warn(`[AuthService] ${user.id} was not told by ${how} that their account is locked: ${err.message}`);
-    if (this.options.mail?.available().ok) await this.options.mail.toAddress(user.email, notice.mail).catch(told('email'));
-    await this.options.push?.toPerson(user.id, notice.push).catch(told('push'));
+  async tellLocked(ownerId: string, kind: LockKind, from: SignedFrom | undefined): Promise<void> {
+    await this.options.security?.record({ ownerId, kind, ...from }).catch((err: Error) => this.logger.warn(`[AuthService] ${kind} of ${ownerId} was not recorded, so no email about it is sent: ${err.message}`));
+    await this.options.push?.toPerson(ownerId, lockNotice(kind, from?.address)).catch((err: Error) => this.logger.warn(`[AuthService] ${ownerId} was not told by push that their account is locked: ${err.message}`));
   }
 
   async forgetPasswordFailures(account: string): Promise<void> {
@@ -95,7 +96,7 @@ export class AuthService extends BaseService {
     return this.sendCode(user, 'confirm');
   }
 
-  async checkCode(userId: string, purpose: CodePurpose, code: string): Promise<Checked> {
+  async checkCode(userId: string, purpose: CodePurpose, code: string, from?: SignedFrom | undefined): Promise<Checked> {
     const locked = await this.codesLockedSaid(userId);
     if (locked) return { kind: 'locked', said: locked };
     const id = twoFactorCodeId(userId, purpose);
@@ -107,10 +108,11 @@ export class AuthService extends BaseService {
     const counted = await this.attempts.failed(twoFactorKeyFor(userId), TWO_FACTOR_LOCKOUT);
     if (!counted.locked) return { kind: 'wrong' };
     await this.db.accounts.dropTwoFactorCodesOf(userId);
+    if (this.options.security) void this.tellLocked(userId, 'codes-locked', from);
     return { kind: 'locked', said: (await this.codesLockedSaid(userId)) ?? twoFactorLockedSaid(this.now() + TWO_FACTOR_LOCKOUT.forMs, this.now()) };
   }
 
-  private async proven(user: UserMetadata, proof: Proof, device: SignedInDevice, by: 'password' | 'code', from?: string | undefined): Promise<Refusal | undefined> {
+  private async proven(user: UserMetadata, proof: Proof, device: SignedInDevice, by: 'password' | 'code', from?: SignedFrom | undefined): Promise<Refusal | undefined> {
     if (by === 'password') {
       if (!proof.password) return { status: 403, error: PROOF_ASKED.password };
       const checked = await this.checkPassword(user.email, user, proof.password, device, from);
@@ -118,12 +120,12 @@ export class AuthService extends BaseService {
       return checked.kind === 'ok' ? undefined : { status: 403, error: 'That is not your password' };
     }
     if (!proof.code) return { status: 403, error: PROOF_ASKED[confirmWith(user)] };
-    const checked = await this.checkCode(user.id, 'confirm', proof.code);
+    const checked = await this.checkCode(user.id, 'confirm', proof.code, from);
     if (checked.kind === 'locked') return { status: 429, error: checked.said };
     return checked.kind === 'ok' ? undefined : { status: 403, error: 'That code is not the one we sent, or it has expired; ask for a new one' };
   }
 
-  async confirmProblem(user: UserMetadata, proof: Proof, device: SignedInDevice, from?: string | undefined): Promise<Refusal | undefined> {
+  async confirmProblem(user: UserMetadata, proof: Proof, device: SignedInDevice, from?: SignedFrom | undefined): Promise<Refusal | undefined> {
     return this.proven(user, proof, device, confirmWith(user) === 'password' ? 'password' : 'code', from);
   }
 
@@ -143,14 +145,14 @@ export class AuthService extends BaseService {
     return checked.kind === 'ok' ? undefined : asked;
   }
 
-  async passwordChangeProblem(user: UserMetadata, proof: Proof & { current?: string | undefined }, device: SignedInDevice, from?: string | undefined): Promise<Refusal | undefined> {
+  async passwordChangeProblem(user: UserMetadata, proof: Proof & { current?: string | undefined }, device: SignedInDevice, from?: SignedFrom | undefined): Promise<Refusal | undefined> {
     const needs = passwordChangeNeeds(user);
     if (needs.current) {
       if (!proof.current) return { status: 403, error: 'Enter your current password to change it' };
       const refused = await this.proven(user, { password: proof.current }, device, 'password', from);
       if (refused) return refused.error === 'That is not your password' ? { ...refused, error: 'That is not your current password' } : refused;
     }
-    return needs.code ? this.proven(user, proof, device, 'code') : undefined;
+    return needs.code ? this.proven(user, proof, device, 'code', from) : undefined;
   }
 
   private shownToDeveloper(where: string, code: string): void {
@@ -162,6 +164,7 @@ export class AuthService extends BaseService {
     person: ProviderPerson,
     invite: string | undefined,
     consumeInvite: (code: string | undefined, userId: string, isFirstUser: boolean, email?: string) => Promise<string | null>,
+    from?: SignedFrom | undefined,
   ): Promise<{ kind: 'refused'; why: string } | { kind: 'signed-in'; user: UserMetadata } | { kind: 'second-factor'; user: UserMetadata }> {
     const match = providerMatch(person, await this.db.accounts.getUserBySignInLink(person.issuer, person.subject), await this.db.accounts.getUserByEmail(person.email));
     if (match.kind === 'refused') return match;
@@ -186,6 +189,7 @@ export class AuthService extends BaseService {
       if (match.link) {
         user = linkedTo(user, person);
         await this.db.accounts.saveUser(user);
+        await this.options.security?.record({ ownerId: user.id, kind: 'provider-linked', provider: person.provider, ...from });
       }
     }
     if (user.removal) return { kind: 'refused', why: 'This account is being removed' };
@@ -226,8 +230,16 @@ export class AuthService extends BaseService {
     return { kind: 'shown' };
   }
 
-  mailInBackground(email: string, message: MailMessage): void {
-    this.options.mail?.toAddress(email, message).catch((err: Error) => this.logger.warn(`[AuthService] "${message.subject}" did not reach ${email}: ${err.message}`));
+  async mailInBackground(email: string, message: MailMessage): Promise<{ ok: true } | { ok: false; why: string }> {
+    try {
+      if (!this.options.mail) throw new Error('this server was given no way to send email');
+      await this.options.mail.toAddress(email, message);
+      return { ok: true };
+    } catch (err) {
+      const why = (err as Error).message;
+      this.logger.warn(`[AuthService] "${message.subject}" did not reach ${email}: ${why}`);
+      return { ok: false, why };
+    }
   }
 
   sendSignUpCode(email: string, code: string): ReturnType<AuthService['emailCode']> {

@@ -1,9 +1,9 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
-  changePassword, endOtherSessions, getApiClientsRevoked, listSessions, forgotPassword, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople,
+  changePassword, endOtherSessions, getApiClientsRevoked, getSecurityEvents, listSessions, forgotPassword, getPersonRemoval, getProjectInviteLimits, getRemovalPreview, listInvites, listPeople,
   getMyRemovalProgress, mintInvite, removeMyAccount, removePerson, resendPasswordReset, resetPassword, saveTwoFactor, sendConfirmCode, setOwnInviteAccounts, setProjectInviteLimits,
 } from './api'
-import type { Invite, PersonEntry, ProjectInviteLimits, RemovalPreview, SessionListed } from './types'
+import type { Invite, PersonEntry, ProjectInviteLimits, RemovalPreview, SecurityEventsShown, SessionListed } from './types'
 import { getMe, signIn } from '../platform'
 import { PASSWORD, startBackend } from '../../test/backend/site'
 import { followedTemporal, mountAccounts } from '../../test/backend/accounts'
@@ -12,6 +12,7 @@ import { anyOf, objectWith } from '../../../../backend/src/platform/lib/test-mat
 import type { InviteView } from '../../../../backend/src/platform/lib/invite-codes'
 import type { SessionListed as BackendSessionListed } from '../../../../backend/src/platform/lib/browser-session'
 import type { PersonEntry as BackendPersonEntry } from '../../../../backend/src/accounts/services/AccountRemovalService'
+import type { SecurityEventsShown as BackendSecurityEventsShown } from '../../../../backend/src/accounts/services/SecurityEvents'
 import type { InviteLimits } from '../../../../backend/src/accounts/lib/project-invite-limits'
 import type { ProjectInvitePerson } from '../../../../backend/src/accounts/services/ProjectInviteLimitsService'
 
@@ -21,6 +22,7 @@ const NEW_PASSWORD = 'a different integration password'
 
 expectTypeOf<Wire<InviteView>>().toExtend<Invite>()
 expectTypeOf<Wire<BackendSessionListed>>().toExtend<SessionListed>()
+expectTypeOf<Wire<BackendSecurityEventsShown>>().toEqualTypeOf<SecurityEventsShown>()
 expectTypeOf<Wire<BackendPersonEntry>>().toExtend<PersonEntry>()
 expectTypeOf<Wire<InviteLimits & { people: ProjectInvitePerson[] }>>().toExtend<ProjectInviteLimits>()
 expectTypeOf<Wire<{ email: string; blockers: string[] }>>().toExtend<RemovalPreview>()
@@ -88,6 +90,14 @@ describe('a person\'s own password, second factor and sessions, combined', () =>
     expect(counted).toEqual({ revokedApiClients: anyOf(Number) })
     expect(await endOtherSessions()).toEqual(objectWith({ revokedApiClients: counted.revokedApiClients }))
     expect(await getMe()).toMatchObject({ email: 'owner@koala.test' })
+  })
+
+  it('reads what happened to the security of the account, the newest first, with where each came from', async () => {
+    const { events, older } = await getSecurityEvents()
+    expect(older).toBeUndefined()
+    expect(events.map((event) => event.kind)).toEqual(['password-changed', 'signed-in'])
+    expect(events[0]).toEqual({ id: anyOf(String), kind: 'password-changed', at: anyOf(String), said: 'Your Koala password was changed.', address: anyOf(String), device: anyOf(String) })
+    await expect(getSecurityEvents('nowhere')).rejects.toMatchObject({ response: { status: 400, data: { error: 'That is not a place in this list; open the list again' } } })
   })
 
   it('turns two-factor on with the password as proof, after which a confirmation code is mailed', async () => {

@@ -6,7 +6,7 @@ import { appSigningKeysFrom, generateAppSigningKey, generateIdentityKey, identit
 import { INTERACTION_PATH, OIDC_PATH } from '../lib/oidc.js';
 import { InstanceReach } from '../services/InstanceReach.js';
 import { RootProvider } from '../services/RootProvider.js';
-import { unwatchedMachineTokens } from './registration-code.js';
+import { unwatchedMachineTokens, unwatchedSignIns } from './registration-code.js';
 import { rootWebFor } from './root-web.js';
 
 export interface RootOnLoopback {
@@ -34,6 +34,7 @@ export async function rootOnLoopback(db: Database, cookieKey: string, signingIn:
     web: rootWebFor(rootUrl),
     dataKey,
     machineTokens: unwatchedMachineTokens,
+    signIns: unwatchedSignIns,
   }, db);
   rootApp.get(`${INTERACTION_PATH}/:uid`, (req, res, next) => {
     const who = signingIn();

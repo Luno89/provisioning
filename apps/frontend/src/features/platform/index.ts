@@ -1,5 +1,5 @@
 export { projectsOnPlace } from './api'
-export { accountRemovalPlace,confirmAgainUrl, confirmSecondFactor, getMe, logout, providerSignInUrl, register, resendSignUpCode, signIn, signInKeys, signInPlace, verifySignUp } from './api'
+export { accountPagePlace, accountRemovalPlace, confirmAgainUrl, confirmSecondFactor, getMe, logout, providerSignInUrl, register, resendSignUpCode, signIn, signInKeys, signInPlace, verifySignUp } from './api'
 export type { ConfirmWith, InteractionPath, SessionUser, SignInAnswer, SignInPlace, SignInProvider, SignUpAnswer, SignUpCode } from './api'
 export { useCan } from './hooks/useCan'
 export type { Can } from './hooks/useCan'

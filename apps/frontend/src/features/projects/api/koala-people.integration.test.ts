@@ -1,5 +1,7 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { inviteToProject, listKoalaPeople, removeFromApp, removeFromKoala, setAppRole, shareApp, withdrawAppInvite, type AppRoleHeld, type KoalaPeopleList } from './people'
+import { inviteToProject, listCollaboratorSignIns, listKoalaPeople, removeFromApp, removeFromKoala, setAppRole, shareApp, withdrawAppInvite, type AppRoleHeld, type CollaboratorSignInsShown, type KoalaPeopleList } from './people'
+import type { CollaboratorSignInsShown as BackendSignInsShown } from '../../../../../backend/src/accounts/services/SecurityEvents'
+import { KOALA_ID } from '../../../../../backend/src/projects/testing/root-people'
 import { ownersPeople } from '../../../test/backend/projects'
 import type { Wire } from '../../../test/backend/wire'
 import type { KoalaPeopleView } from '../../../../../backend/src/accounts/lib/project-people'
@@ -9,6 +11,7 @@ import { joinCodeIn } from '../../../../../backend/src/accounts/testing/people'
 const { side, ownersProject } = await ownersPeople({ role: 'instance' })
 
 expectTypeOf<Wire<KoalaPeopleView>>().toExtend<KoalaPeopleList>()
+expectTypeOf<Wire<BackendSignInsShown>>().toEqualTypeOf<CollaboratorSignInsShown>()
 expectTypeOf<Wire<BackendAppRoleHeld>>().toEqualTypeOf<AppRoleHeld>()
 
 describe('everyone the Koala shares something with, as People in its settings asks root for them', () => {
@@ -30,6 +33,20 @@ describe('everyone the Koala shares something with, as People in its settings as
     await removeFromKoala('bo')
     expect((await listKoalaPeople()).people).toEqual([])
     await expect(removeFromKoala('bo')).rejects.toMatchObject({ response: { status: 404, data: { error: 'Nothing on this Koala is shared with that person' } } })
+  })
+
+  it('reads the sign-ins to this Koala of the people it is shared with, and of nobody else', async () => {
+    const shop = await ownersProject('Till')
+    await side.root.db.accounts.saveUser({ id: 'fay', email: 'fay@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true })
+    await inviteToProject(shop, 'fay@example.com')
+    expect(await side.root.people.join(joinCodeIn(side.root.sent.at(-1)!.message.text), { id: 'fay', email: 'fay@example.com' })).toMatchObject({ ok: true })
+    const koala = { instanceId: KOALA_ID, ownerId: 'owner-1' }
+    await side.root.security.record({ ownerId: 'fay', kind: 'signed-in', koala, address: '203.0.113.4', device: 'Firefox on Linux', newBrowser: true })
+    await side.root.security.record({ ownerId: 'stranger', kind: 'signed-in', koala })
+    await side.root.security.record({ ownerId: 'fay', kind: 'signed-in', koala: { ...koala, instanceId: 'inst-other' } })
+    expect(await listCollaboratorSignIns()).toEqual({ signIns: [{ id: expect.any(String) as unknown, person: 'fay@example.com', at: expect.any(String) as unknown, address: '203.0.113.4', device: 'Firefox on Linux', newBrowser: true }] })
+    await removeFromKoala('fay')
+    expect(await listCollaboratorSignIns()).toEqual({ signIns: [] })
   })
 
   it('shares an app on its own with its normal role, lists it with the apps that can be shared, changes the role, and takes it away', async () => {

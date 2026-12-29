@@ -1,3 +1,5 @@
+import { fromSaid, whenSaid, type SignedFrom } from './security-events.js';
+
 export const RESET_MINUTES = 30;
 export const RESET_WRONG_CODES = 5;
 export const RESET_CODES_SENT = 5;
@@ -17,9 +19,9 @@ export const resetExpiry = (now: Date): Date => new Date(now.getTime() + RESET_M
 export const resetLive = (reset: Pick<PasswordReset, 'expiresAt'> | undefined, now: Date): reset is PasswordReset =>
   reset !== undefined && reset.expiresAt.getTime() > now.getTime();
 
-export const resetCodeMail = (code: string): { subject: string; text: string } => ({
+export const resetCodeMail = (code: string, asked: SignedFrom & { at: string }): { subject: string; text: string } => ({
   subject: 'Your Koala password reset code',
-  text: `Your Koala password reset code is ${code}. Enter it where you asked to reset your password, with your new password; it works for ${RESET_MINUTES} minutes.\n\nResetting your password signs you out everywhere. If you did not ask, ignore this email and nothing changes.`,
+  text: `Your Koala password reset code is ${code}. Enter it where you asked to reset your password, with your new password; it works for ${RESET_MINUTES} minutes.\n\nIt was asked for:\n${whenSaid(asked.at)}\n${fromSaid(asked)}\n\nResetting your password signs you out everywhere. If you did not ask, ignore this email and nothing changes.`,
 });
 
 export const takenAddressMail = (appUrl: string): { subject: string; text: string } => ({

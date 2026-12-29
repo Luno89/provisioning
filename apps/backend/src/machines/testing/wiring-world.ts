@@ -162,8 +162,9 @@ export async function untilWhile<T>(going: Promise<unknown>, look: () => T | und
   });
 }
 
-export function quietAccountSides(rootUrl = 'http://root.test', meshHeld: string[] = []): Pick<MachineAccountsDeps, 'settings' | 'mesh' | 'koala' | 'followers' | 'toOwner' | 'toMachines'> {
+export function quietAccountSides(rootUrl = 'http://root.test', meshHeld: string[] = []): Pick<MachineAccountsDeps, 'settings' | 'mesh' | 'koala' | 'followers' | 'toOwner' | 'toMachines' | 'security'> {
   return {
+    security: { record: async () => undefined },
     settings: { url: rootUrl, meshLoginServer: 'https://mesh.test' },
     mesh: { createPreAuthKey: async () => ({ key: 'hskey' }), removeNode: async () => undefined, meshAddresses: async () => meshHeld },
     koala: { of: async () => undefined, machineAddress: async () => undefined },

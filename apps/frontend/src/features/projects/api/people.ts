@@ -42,6 +42,26 @@ export interface KoalaPeopleList {
   apps: ShareableApp[]
 }
 
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `CollaboratorSignIn` and `CollaboratorSignInsShown` in apps/backend/src/accounts/services/SecurityEvents.ts,
+ * which GET /api/koala-people/sign-ins answers; koala-people.integration.test.ts holds them equal.
+ */
+export interface CollaboratorSignIn {
+  id: string
+  person: string
+  at: string
+  address?: string
+  device?: string
+  app?: string
+  newBrowser?: boolean
+}
+
+export interface CollaboratorSignInsShown {
+  signIns: CollaboratorSignIn[]
+  older?: string
+}
+
 export interface AppRoleHeld {
   app: string
   name: string
@@ -84,12 +104,16 @@ export const peopleKeys = {
   of: (projectId: string) => ['project-people', projectId] as const,
   roles: (projectId: string) => ['project-roles', projectId] as const,
   everyone: () => ['koala-people'] as const,
+  signIns: () => ['koala-sign-ins'] as const,
 }
 
 export const listKoalaPeople = (): Promise<KoalaPeopleList> =>
   api.get<KoalaPeopleList>('/koala-people').then((r) => r.data)
 
-export const removeFromKoala = (personId: string): Promise<void> =>
+export const listCollaboratorSignIns = (before?: string): Promise<CollaboratorSignInsShown> =>
+  api.get<CollaboratorSignInsShown>('/koala-people/sign-ins', { params: before ? { before } : {} }).then((r) => r.data)
+
+export const removeFromKoala =(personId: string): Promise<void> =>
   api.delete(apiPath`/koala-people/${personId}`).then(() => undefined)
 
 export const shareApp = (app: string, email: string, as?: string): Promise<InviteSent> =>

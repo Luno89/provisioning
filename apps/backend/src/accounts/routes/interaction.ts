@@ -8,6 +8,7 @@ import { providerStartPath } from '../lib/sign-in-providers.js';
 import { normalEmail, SIGN_UP_WRONG_CODES, signUpLive } from '../lib/sign-up.js';
 import { sameCode } from '../lib/codes.js';
 import type { Devices } from './device.js';
+import { signedFrom } from './signed-from.js';
 
 export const PROVIDER_INTERACTION_COOKIE = 'koala_interaction';
 export const PROVIDER_INTERACTION_SECONDS = 60 * 60;
@@ -65,7 +66,7 @@ export function interactionRouter(deps: InteractionRouterDeps): Router {
     }
     if (!await goneAnswered(req, res)) return;
     const user = await db.accounts.getUserByEmail(account);
-    const checked = await authService.checkPassword(account, user, password, await deps.devices.known(req), req.ip);
+    const checked = await authService.checkPassword(account, user, password, await deps.devices.known(req), signedFrom(req));
     if (checked.kind === 'locked') return res.status(429).json({ error: checked.said });
     if (checked.kind === 'wrong' || !user || user.removal) return res.status(401).json({ error: 'Invalid email or password' });
     if (user.twoFactorEnabled) {
@@ -85,7 +86,7 @@ export function interactionRouter(deps: InteractionRouterDeps): Router {
     const userId = interaction.held.twoFactorFor;
     const user = typeof userId === 'string' ? await db.accounts.getUserById(userId) : undefined;
     if (!user || user.removal) return res.status(400).json({ error: 'This sign-in has expired; sign in again' });
-    const checked = await authService.checkCode(user.id, 'sign-in', code);
+    const checked = await authService.checkCode(user.id, 'sign-in', code, signedFrom(req));
     if (checked.kind === 'locked') return res.status(429).json({ error: checked.said });
     if (checked.kind === 'wrong') return res.status(400).json({ error: 'Invalid or expired 2FA code' });
     await finished(req, res, user);
@@ -145,7 +146,7 @@ export function interactionRouter(deps: InteractionRouterDeps): Router {
     const id = String(req.params.id);
     const search = new URL(req.originalUrl, appUrl).search;
     const outcome = deps.providers
-      ? await deps.providers.finish(id, deps.providers.callbackUrl(`${providerStartPath(id)}/callback${search}`), interaction.held.provider, deps.auth.checkAndConsumeInvite)
+      ? await deps.providers.finish(id, deps.providers.callbackUrl(`${providerStartPath(id)}/callback${search}`), interaction.held.provider, deps.auth.checkAndConsumeInvite, signedFrom(req))
       : { kind: 'unknown' as const };
     if (outcome.kind === 'unknown') return res.status(404).json({ error: 'This server does not offer that way to sign in' });
     if (outcome.kind === 'refused') return res.redirect(302, resumeOf(req, { authError: outcome.why }));

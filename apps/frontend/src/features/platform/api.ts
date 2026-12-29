@@ -96,6 +96,9 @@ export const confirmAgainUrl = (next: string): string =>
 export const projectsOnPlace = (): Promise<string | null> =>
   api.get<{ url: string | null }>('/auth/projects-on').then((r) => r.data.url)
 
+export const accountPagePlace = (): Promise<string | null> =>
+  api.get<{ url: string | null }>('/auth/account-page').then((r) => r.data.url)
+
 export const accountRemovalPlace =(): Promise<string | null> =>
   api.get<{ url: string | null }>('/auth/account-removal').then((r) => r.data.url)
 

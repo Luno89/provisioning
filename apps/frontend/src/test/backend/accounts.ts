@@ -4,6 +4,7 @@ import type { Site } from './site'
 import { SESSION_KEY } from './site'
 import { outsideThisTier, type StartedWorkflow } from './outside'
 import { wireAccounts } from '../../../../backend/src/accounts/wiring/accounts'
+import { SecurityMailer } from '../../../../backend/src/accounts/services/SecurityMailer'
 import { roleFromEnv } from '../../../../backend/src/platform/lib/platform-role'
 
 export interface FollowedTemporal {
@@ -41,6 +42,8 @@ export function mountAccounts(site: Site, temporal: FollowedTemporal): void {
     operatorOnly: site.auth.requireOperator('manage-accounts'),
     clearSession: site.auth.clearSession,
     devices: site.devices,
+    security: site.security,
+    mailer: new SecurityMailer({ store: site.db.accounts, mail: outsideThisTier('the mail server'), rootUrl: site.origin, log: () => undefined }),
     tellInstance: () => undefined,
     sessionKey: SESSION_KEY,
   })

@@ -50,12 +50,14 @@ export function JoinProject(props: { code: string } & JoinViewer) {
     )
     const spentOnTheirAccount = invited.state === 'used' && user !== null && sameAddress(invited.email, user.email)
     if (invited.state !== 'open' && !spentOnTheirAccount) return <>{intro}<p role="alert" className="text-[13px] text-amber-200">{ENDED[invited.state]}</p></>
+    const seen = <p className="text-xs text-slate-400">{`${invited.inviterEmail} will see when, and from which device and address, you sign in to their Koala.`}</p>
     if (join.data) return <>{intro}<Opened joined={join.data} /></>
     if (props.user === null) {
       const { onSignIn } = props
       return (
         <>
           {intro}
+          {seen}
           <button type="button" className={button} onClick={() => { rememberJoin({ code, email: invited.email }); onSignIn() }}>Sign in or make your account</button>
         </>
       )
@@ -72,6 +74,7 @@ export function JoinProject(props: { code: string } & JoinViewer) {
     return (
       <>
         {intro}
+        {seen}
         <button type="button" className={button} disabled={join.isPending} onClick={() => join.mutate()}>{join.isPending ? 'Joining…' : 'appName' in invited ? 'Take it' : 'Join'}</button>
         {join.isError && <p role="alert" className="text-[13px] text-rose-300">{errorMessage(join.error)}</p>}
       </>
