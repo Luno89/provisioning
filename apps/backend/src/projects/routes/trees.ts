@@ -163,7 +163,7 @@ export function treesRouter(deps: TreesRouterDeps): Router {
   router.put('/:id/workspace-file', asyncRoute(async (req, res) => {
     if (!deps.workspaceFile) return res.status(503).json({ error: 'This server cannot save a tree\'s workspace file' });
     const body = (req.body ?? {}) as { file?: unknown; said?: unknown };
-    const said = typeof body.said === 'string' && body.said.trim() ? body.said.trim() : 'edited in the Studio';
+    const said = typeof body.said === 'string' && body.said.trim() ? body.said.trim() : 'edited in the project\'s Settings';
     const saved = await deps.workspaceFile.save(userOf(req).id, idOf(req), body.file, said);
     if (!saved.ok) return res.status(saved.status).json({ error: saved.why });
     res.json({ ...saved.view, committed: saved.committed, ...(saved.build ? { build: saved.build } : {}) });

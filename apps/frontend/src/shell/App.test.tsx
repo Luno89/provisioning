@@ -106,10 +106,12 @@ describe('a command waiting for a yes', () => {
   it('is asked over every page but Home, which lists it under Needs you already', async () => {
     render(<App />, { wrapper });
     fireEvent.click(await screen.findByRole('button', { name: 'Apps' }));
-    expect(await screen.findByRole('button', { name: /Approve/ })).toBeInTheDocument();
+    expect(await screen.findByText('Koala asks to run a command on your machine')).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Allow' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Refuse' })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /^Home/ }));
     expect(await screen.findByTestId('home')).toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole('button', { name: /Approve/ })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull());
   });
 });
 

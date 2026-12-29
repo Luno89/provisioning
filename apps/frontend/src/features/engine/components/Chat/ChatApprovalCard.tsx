@@ -49,7 +49,7 @@ export default function ChatApprovalCard({ reason, toolName, args, onDecide }: C
           onClick={() => onDecide('decline')}
           className="ml-auto px-2.5 py-1 rounded bg-red-900/70 hover:bg-red-800/70 text-red-100 transition-colors cursor-pointer text-xs font-medium"
         >
-          Deny
+          Refuse
         </button>
       </div>
     </div>

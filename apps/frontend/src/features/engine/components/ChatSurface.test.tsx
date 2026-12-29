@@ -748,7 +748,7 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
     expect(await screen.findByText('research wants to run antigravity.execute on Desk: ls')).toBeInTheDocument();
     expect(screen.getByText('research wants to run antigravity.edit on Desk: write notes.md')).toBeInTheDocument();
 
-    const denies = screen.getAllByRole('button', { name: 'Deny' });
+    const denies = screen.getAllByRole('button', { name: 'Refuse' });
     expect(denies).toHaveLength(3);
     fireEvent.click(denies[1]!);
     await waitFor(() => expect(engineApi.approveRunCall).toHaveBeenCalledWith(RUN_ID, { callId: 'ext-b', allowed: false }));

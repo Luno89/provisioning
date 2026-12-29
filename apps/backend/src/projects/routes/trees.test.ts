@@ -223,14 +223,14 @@ describe('a tree\'s workspace file', () => {
     expect(plain(await routes.get('/t9/workspace-file'))).toEqual({ status: 404, body: { error: 'Tree not found' } });
   });
 
-  it('is saved with the words said, or edited in the Studio when none were', async () => {
+  it('is saved with the words said, or edited in the project\'s Settings when none were', async () => {
     const { workspaceFile, routes } = await setUp();
     workspaceFile.save.mockResolvedValue({ ok: true, view, committed: true, build: { started: true, runId: 'workspace-build-t1-abc' } });
     const answer = await routes.put('/t1/workspace-file', { file: { packages: { pip: ['cowsay'] } }, said: '  added cowsay ' });
     expect(plain(answer)).toEqual({ status: 200, body: { ...view, committed: true, build: { started: true, runId: 'workspace-build-t1-abc' } } });
     expect(workspaceFile.save).toHaveBeenLastCalledWith(TEST_USER.id, 't1', { packages: { pip: ['cowsay'] } }, 'added cowsay');
     await routes.put('/t1/workspace-file', { file: {}, said: 5 });
-    expect(workspaceFile.save).toHaveBeenLastCalledWith(TEST_USER.id, 't1', {}, 'edited in the Studio');
+    expect(workspaceFile.save).toHaveBeenLastCalledWith(TEST_USER.id, 't1', {}, 'edited in the project\'s Settings');
   });
 
   it('leaves the build out of the answer when none started, and passes a refusal on with its words', async () => {
