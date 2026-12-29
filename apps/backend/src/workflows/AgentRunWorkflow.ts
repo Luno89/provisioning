@@ -182,7 +182,8 @@ const toRemote = (request: NodeRequest): RemoteNodeRequest => ({
 });
 
 export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentRunOutcome> {
-  const { ticket, procedure } = input;
+  const { ticket, procedure, contentNames } = input;
+  const ranContents = contentNames ? { procedureContentName: contentNames.procedure, agentContentName: contentNames.agent } : {};
   const catalogue = platformCatalogue();
   const conversationId = typeof input.inputs.conversationId === 'string' && ticket.depth === 0 ? input.inputs.conversationId : undefined;
   const item = input.inputs.item as { leafId?: unknown } | undefined;
@@ -284,6 +285,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
         agentSlug: ticket.agentSlug,
         procedureId: procedure.id,
         procedureVersion: procedure.version,
+        ...ranContents,
         traces: traces.splice(0, traces.length),
       });
     }
@@ -602,6 +604,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
             ...(ticket.modelReach ? { modelReach: ticket.modelReach } : {}),
           },
           procedure: resolved.procedure,
+          ...(resolved.contentNames ? { contentNames: resolved.contentNames } : {}),
           inputs: childInputs(inputs),
           ...(input.projectId ? { projectId: input.projectId } : {}),
           ...(environment && environment.kind !== 'machine' && (!resolved.machine || resolved.inPlace) ? { environment } : {}),
@@ -812,6 +815,7 @@ export async function AgentRunWorkflow(input: ProcedureRunInput): Promise<AgentR
       agentSlug: ticket.agentSlug,
       procedureId: procedure.id,
       procedureVersion: procedure.version,
+      ...ranContents,
       modelKey,
       modelLabel,
       outcome: result.outcome,

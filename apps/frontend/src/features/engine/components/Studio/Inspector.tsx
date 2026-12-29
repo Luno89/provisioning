@@ -319,11 +319,12 @@ export default function Inspector(props: InspectorProps) {
   return (
     <aside className="h-full w-80 shrink-0 overflow-y-auto border-l border-[var(--bark-700)] bg-[var(--bark-900)]">
       <Section title="Procedure">
+        {!editable && <p className="text-[11px] text-sky-200">This is a built-in. Make your own copy to change its name, what it does or its limits.</p>}
         <Labelled label="Name">
-          <input className={input} value={procedure.name} onChange={(event) => onChange({ ...procedure, name: event.target.value }, 'procedure-name')} />
+          <input className={input} disabled={!editable} value={procedure.name} onChange={(event) => onChange({ ...procedure, name: event.target.value }, 'procedure-name')} />
         </Labelled>
         <Labelled label="What it does" describe="Agents and the agent builder read this to pick a procedure">
-          <textarea className={`${input} min-h-20`} value={procedure.describe} onChange={(event) => onChange({ ...procedure, describe: event.target.value }, 'procedure-describe')} />
+          <textarea className={`${input} min-h-20`} disabled={!editable} value={procedure.describe} onChange={(event) => onChange({ ...procedure, describe: event.target.value }, 'procedure-describe')} />
         </Labelled>
         <p className="font-mono text-[10px] text-slate-500">id {procedure.id} · version {procedure.version}</p>
       </Section>
@@ -339,6 +340,7 @@ export default function Inspector(props: InspectorProps) {
                 type="number"
                 min={0}
                 className={input}
+                disabled={!editable}
                 title={budget.describe}
                 value={procedure.budget[budget.key] ?? ''}
                 onChange={(event) => onChange(withBudget(procedure, budget.key, event.target.value === '' ? undefined : Number(event.target.value)), `budget:${budget.key}`)}

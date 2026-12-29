@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.mocked(turnsApi.listRecentTurns).mockResolvedValue([])
   vi.mocked(agentsApi.listAgents).mockResolvedValue([])
   vi.mocked(toolsApi.listEngineTools).mockResolvedValue([])
-  vi.mocked(proceduresApi.listProcedures).mockResolvedValue({ procedures: [], unreadable: [] })
+  vi.mocked(proceduresApi.listProcedures).mockResolvedValue({ procedures: [], unreadable: [], deleted: [] })
 })
 
 describe('studio panels when the Koala cannot read what they offer', () => {

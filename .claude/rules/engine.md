@@ -18,6 +18,8 @@ paths:
 
 - **An agent never lists its tools.** It holds grants: shipped, granted or revoked. A built-in agent stays built in when only its
   tools change. MCP servers are a catalogue of their own, offered only while their capture matches how they run.
+- **Every save of a procedure or an agent is a version, never changed afterwards**, named by a digest of its contents. Every writer
+  goes through the one save path and says which version it edited; a save from an older one is refused. Deleting keeps the versions.
 - **Every run works with a grant** that ends with the run or on revocation; every tool call is checked against it.
 - **Asking before a call** is separate from what is allowed: on a person's own machine every call asks, elsewhere a destructive
   tool asks, and auto mode (per agent, tree or chat) turns asking off.

@@ -1,5 +1,58 @@
 [
   {
+    "name": "save-procedure",
+    "title": "A procedure is saved in the Studio, by Koala's builder or by publishing an operation, or an old version of it is restored",
+    "entries": [
+      "apps/frontend/src/features/engine/api/procedures.ts#saveProcedure",
+      "apps/frontend/src/features/engine/api/procedures.ts#restoreProcedure",
+      "apps/frontend/src/features/engine/api/engine.ts#publishOperation"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "History lists the new version with who saved it and what changed, or the save is refused with what was saved since",
+        "entries": [
+          "apps/frontend/src/features/engine/api/definition-versions.ts#listVersions",
+          "apps/frontend/src/features/engine/api/definition-versions.ts#compareVersions",
+          "apps/frontend/src/features/engine/api/definition-versions.ts#openVersion"
+        ]
+      },
+      {
+        "title": "Every page the owner has open hears of it and reads the newest",
+        "entries": [
+          "apps/backend/src/engine/wiring/definition-changes.ts#followDefinitionSaves"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "save-agent",
+    "title": "An agent is saved in the Studio, or an old version of it is restored",
+    "entries": [
+      "apps/frontend/src/features/engine/api/agents.ts#saveAgent",
+      "apps/frontend/src/features/engine/api/agents.ts#restoreAgent"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "History lists the new version with who saved it and what changed, or the save is refused with what was saved since",
+        "entries": [
+          "apps/frontend/src/features/engine/api/definition-versions.ts#listVersions"
+        ]
+      },
+      {
+        "title": "Every page the owner has open hears of it and reads the newest",
+        "entries": [
+          "apps/backend/src/engine/wiring/definition-changes.ts#followDefinitionSaves"
+        ]
+      }
+    ]
+  },
+  {
     "name": "change-project-roles",
     "title": "A project's owner changes what its roles may do",
     "entries": [

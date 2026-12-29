@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { contentNameOf } from '../../platform/lib/canonical.js';
 
 export interface BenchSettings {
   enabled: boolean;
@@ -80,13 +80,4 @@ export function regressionsIn(
     .map((result) => result.scenarioId);
 }
 
-export function fingerprintOf(value: unknown): string {
-  const stable = (input: unknown): unknown => {
-    if (Array.isArray(input)) return input.map(stable);
-    if (input && typeof input === 'object') {
-      return Object.fromEntries(Object.entries(input as Record<string, unknown>).filter(([, v]) => v !== undefined).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, stable(v)]));
-    }
-    return input;
-  };
-  return createHash('sha256').update(JSON.stringify(stable(value))).digest('hex').slice(0, 16);
-}
+export const fingerprintOf = (value: unknown): string => contentNameOf(value).slice(0, 16);

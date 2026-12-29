@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createEngineActivities } from './activities.js';
 import { createAgentRegistry } from '../registries/registry.js';
 import { OwnersMachines, type MachineAgent } from '../../machines/index.js';
+import { runVersionsFor } from '../../engine/services/DefinitionVersions.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 
 const ANTIGRAVITY: MachineAgent = { id: 'antigravity', title: 'Antigravity', state: 'ready', source: 'found' };
@@ -13,7 +14,8 @@ const DEVICES = [
 const db = memoryDatabase();
 for (const device of DEVICES) await db.machines.saveLocalAgentDevice({ ...device, rootDir: '/home/someone', createdAt: '2026-12-01T00:00:00.000Z' });
 
-const resolveAgent = () => createEngineActivities({ registry: createAgentRegistry(), machineProblem: new OwnersMachines(db.machines).problem } as never).EngineResolveAgentActivity;
+const versions = runVersionsFor(db.engine);
+const resolveAgent = () => createEngineActivities({ registry: createAgentRegistry(), versions, machineProblem: new OwnersMachines(db.machines).problem } as never).EngineResolveAgentActivity;
 
 describe('an agent a machine is handed down to', () => {
   it('works on the machine in its own procedure when the procedure branches at Where It Runs', async () => {
@@ -36,6 +38,14 @@ describe('an agent a machine is handed down to', () => {
 
     expect(resolved).toMatchObject({ machine: 'machine:d1:antigravity' });
     expect(resolved.procedure?.id).toBe('external-agent-task');
+  });
+
+  it('says which contents of the procedure and the agent the run starts on, and keeps both to open later', async () => {
+    const resolved = await resolveAgent()({ ownerId: 'user-1', agentSlug: 'research' });
+    const kept = async (name: string | undefined) => (await db.engine.getDefinitionContents('user-1', name!))?.contents;
+
+    expect(JSON.parse((await kept(resolved.contentNames?.procedure))!)).toMatchObject({ id: 'research' });
+    expect(JSON.parse((await kept(resolved.contentNames?.agent))!)).toMatchObject({ slug: 'research' });
   });
 });
 

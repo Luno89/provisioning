@@ -1,17 +1,10 @@
-import type { Persona, ProcedureSource } from '@koala/agent-engine';
-import { CODE_KINDS } from '@koala/agent-engine/procedure';
-import {
-  formatProcedureProblems,
-  readAndCheckProcedure,
-  type Procedure,
-} from '@koala/agent-engine/procedure';
-import { refuse, type ToolHandler, type ToolOutcome } from '@koala/engine-core';
+import type { Persona } from '@koala/agent-engine';
+import { CODE_KINDS, formatProcedureProblems, type Procedure, type ProcedureProblem } from '@koala/agent-engine/procedure';
+import { refuse, textArgument, type ToolHandler, type ToolOutcome } from '@koala/engine-core';
+import type { ProcedureService, ReadyToSave } from '../../engine/index.js';
 import { platformCatalogue, platformGroups } from '../../extensions/installed.js';
 
-export interface ProcedureSourceStore {
-  get(ownerId: string, id: string): Promise<ProcedureSource | undefined>;
-  save(source: ProcedureSource): Promise<void>;
-}
+export type ProcedureWriter = Pick<ProcedureService, 'checked' | 'save'>;
 
 export interface ProcedureScope {
   procedures(ownerId: string): Promise<(Procedure & { ownerId?: string | undefined })[]>;
@@ -20,17 +13,9 @@ export interface ProcedureScope {
 }
 
 export interface ProcedureToolOptions {
-  store: ProcedureSourceStore;
+  procedures: ProcedureWriter;
   scope: ProcedureScope;
-  now?: (() => string) | undefined;
 }
-
-export type ProcedureToolsOptions = ProcedureToolOptions;
-
-const asString = (parsed: Record<string, unknown>, key: string): string | undefined => {
-  const value = parsed[key];
-  return typeof value === 'string' && value.trim() ? value : undefined;
-};
 
 const sourceOf = (parsed: Record<string, unknown>): string | Record<string, unknown> | undefined => {
   const value = parsed.source;
@@ -39,29 +24,28 @@ const sourceOf = (parsed: Record<string, unknown>): string | Record<string, unkn
   return undefined;
 };
 
+const versionIn = (from: unknown): number | undefined | 'unreadable' => {
+  if (from === undefined || from === null || from === '') return undefined;
+  const said = String(from);
+  return /^\d+$/.test(said) ? Number(said) : 'unreadable';
+};
+
 const withoutOwner = ({ ownerId: _ownerId, ...procedure }: Procedure & { ownerId?: string | undefined }): Procedure => procedure;
 
 export function createProcedureTools(options: ProcedureToolOptions): Record<string, ToolHandler> {
-  const now = options.now ?? (() => new Date().toISOString());
   const catalogue = platformCatalogue();
 
-  const check = async (ownerId: string, source: string | Record<string, unknown>) => {
-    const [personas, tools] = await Promise.all([options.scope.personas(ownerId), options.scope.toolNames(ownerId)]);
-    const read = readAndCheckProcedure(source, {
-      catalogue,
-      groups: platformGroups(),
-      known: { agents: new Set(personas.map((persona) => persona.slug)), tools: new Set(tools) },
-    });
-
-    if (!read.ok) return read;
+  const check = async (ownerId: string, source: string | Record<string, unknown>): Promise<ReadyToSave> => {
+    const checked = await options.procedures.checked(ownerId, source);
+    if (!checked.ready) return checked;
     const written = [
-      ...read.procedure.nodes.filter((node) => CODE_KINDS.includes(node.kind)).map((node) => ({ node: node.id })),
-      ...read.procedure.groups.flatMap((group) => group.nodes.filter((node) => CODE_KINDS.includes(node.kind)).map((node) => ({ node: node.id, group: group.id }))),
+      ...checked.procedure.nodes.filter((node) => CODE_KINDS.includes(node.kind)).map((node) => ({ node: node.id })),
+      ...checked.procedure.groups.flatMap((group) => group.nodes.filter((node) => CODE_KINDS.includes(node.kind)).map((node) => ({ node: node.id, group: group.id }))),
     ];
-    if (written.length === 0) return read;
+    if (written.length === 0) return checked;
 
     return {
-      ok: false as const,
+      ready: false,
       problems: written.map((where) => ({
         severity: 'error' as const,
         ...where,
@@ -95,7 +79,7 @@ export function createProcedureTools(options: ProcedureToolOptions): Record<stri
     async read_procedure({ parsed, caller }): Promise<ToolOutcome> {
       const ownerId = caller.ownerId ?? '';
       const all = await options.scope.procedures(ownerId);
-      const id = asString(parsed, 'procedure');
+      const id = textArgument(parsed, 'procedure');
 
       if (!id) {
         const text = all
@@ -117,8 +101,8 @@ export function createProcedureTools(options: ProcedureToolOptions): Record<stri
       if (!source) return refuse('this call needs a "source"');
 
       const checked = await check(caller.ownerId ?? '', source);
-      if (!checked.ok) {
-        const report = formatProcedureProblems(checked.problems);
+      if (!checked.ready) {
+        const report = formatProcedureProblems([...checked.problems]);
         return { ok: false, digest: report, content: report };
       }
 
@@ -134,25 +118,29 @@ export function createProcedureTools(options: ProcedureToolOptions): Record<stri
       const ownerId = caller.ownerId;
       if (!ownerId) return refuse('this run has no owner to save a procedure for');
 
-      const checked = await check(ownerId, source);
-      if (!checked.ok) {
-        const report = formatProcedureProblems(checked.problems);
+      const { agentSlug, runId } = caller;
+      if (!agentSlug || !runId) return refuse('this call says neither which agent nor which run it comes from, so a version could not say who saved it');
+      const from = versionIn(parsed.from);
+      if (from === 'unreadable') return refuse('"from" is the number of the version you edited, as read_procedure showed it, for example 3');
+
+      const unsaved = (problems: readonly ProcedureProblem[]): ToolOutcome => {
+        const report = formatProcedureProblems([...problems]);
         return { ok: false, digest: `not saved — it does not check clean:\n${report}`, content: report };
+      };
+      const checked = await check(ownerId, source);
+      if (!checked.ready) return unsaved(checked.problems);
+
+      const kept = await options.procedures.save(ownerId, checked.procedure.id, checked.procedure, {
+        by: { kind: 'agent', agent: agentSlug, runId },
+        ...(from !== undefined ? { from } : {}),
+      });
+      if (!kept.saved) {
+        return kept.movedOn
+          ? refuse(`not saved — ${kept.movedOn.error} Read it with read_procedure, make your change to what it answers, and send that version's number as "from".`)
+          : unsaved(kept.problems);
       }
 
-      const existing = await options.store.get(ownerId, checked.procedure.id);
-      const version = String((Number(existing?.version) || 0) + 1);
-      const procedure: Procedure = { ...checked.procedure, version };
-
-      await options.store.save({
-        id: procedure.id,
-        ownerId,
-        version,
-        source: JSON.stringify(procedure, null, 2),
-        updatedAt: now(),
-      });
-
-      const said = `saved as your own copy: ${procedure.id} v${version}`;
+      const said = `saved as your own copy: ${kept.procedure.id} v${kept.procedure.version}`;
       return { ok: true, digest: said, content: said };
     },
   };

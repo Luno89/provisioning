@@ -36,6 +36,8 @@ async function seed(db: Database, world: World): Promise<void> {
   await db.projects.saveSecretRequest({ id: `secret-${owner}`, ownerId: owner, projectId: project, key: 'KEY', createdAt: at } as never);
   await db.projects.saveGiteaAccount({ ownerId: owner, username: owner, password: 'x' } as never);
   await db.engine.saveConversation({ id: conversation, ownerId: owner, projectId: project, title: 'Talk', messages: [], liveTurn: { runId: liveRun }, createdAt: at, updatedAt: at } as never);
+  await db.engine.addDefinitionVersion({ ownerId: owner, kind: 'procedure', id: 'chat', name: 'abc', at, by: { kind: 'person', id: owner }, changed: [] }, 0);
+  await db.engine.keepDefinitionContents({ ownerId: owner, kind: 'procedure', name: 'abc', contents: '{}' });
   await db.engine.appendTurnLog({ turnId: run, ownerId: owner, seq: 1, events: [], at });
   await db.engine.saveRunEffort({ runId: run, ownerId: owner, agentSlug: 'koala', procedureId: 'chat', procedureVersion: '1', modelKey: 'm', modelLabel: 'm', outcome: 'finished', rounds: 1, toolCalls: 0, totalTokens: 1, childRuns: 0, longestReply: 1, cappedAt: 0, steps: 1, wallClockMs: 1, ask: 'hi', limits: {}, startedAt: at, finishedAt: at } as never);
   await db.engine.saveAutoModeSettings({ ownerId: owner, agents: {} } as never);
@@ -61,6 +63,9 @@ const ONE_ACCOUNT: Record<string, number> = {
   autoModeSettings: 1,
   clusters: 1,
   conversations: 1,
+  definitionContents: 1,
+  definitionHeads: 1,
+  definitionVersions: 1,
   fileShares: 1,
   giteaAccounts: 1,
   instances: 1,
@@ -87,6 +92,31 @@ const ONE_ACCOUNT: Record<string, number> = {
 };
 
 export function databaseContract(make: () => Promise<Database>): void {
+
+  describe('work done as one', () => {
+    it('sees what another that ran at the same time left, so neither writes over the other', async () => {
+      const db = await make();
+      const add = (name: string) => db.transaction(async (tx) => {
+        const [last] = await db.engine.getDefinitionVersions('o', 'agent', 'a', tx);
+        const added = await db.engine.addDefinitionVersion({ ownerId: 'o', kind: 'agent', id: 'a', name, at, by: { kind: 'kept' }, changed: [], ...(last ? { from: last.name } : {}) }, 0, tx);
+        return added.from;
+      });
+      const from = await Promise.all(['one', 'two', 'three'].map(add));
+      expect(from.filter((name) => name === undefined)).toHaveLength(1);
+      expect(new Set(from).size).toBe(3);
+    });
+
+    it('leaves nothing behind when it fails', async () => {
+      const db = await make();
+      await expect(db.transaction(async (tx) => {
+        await db.engine.saveProcedure({ id: 'p', ownerId: 'o', version: '1', source: '{}', updatedAt: at }, tx);
+        throw new Error('stopped');
+      })).rejects.toThrow('stopped');
+      expect(await db.engine.getProcedures('o')).toEqual([]);
+      await db.transaction((tx) => db.engine.saveProcedure({ id: 'p', ownerId: 'o', version: '1', source: '{}', updatedAt: at }, tx));
+      expect(await db.engine.getProcedures('o')).toHaveLength(1);
+    });
+  });
 
   describe('one account, one project and its runs across every area', () => {
     const related = (world: World) => ({

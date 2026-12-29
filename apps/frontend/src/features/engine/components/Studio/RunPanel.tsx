@@ -26,6 +26,8 @@ export interface RunPanelProps {
   onStarted: (runId: string) => void
   onPickRun: (runId: string) => void
   onReplay: (trace: NodeTrace | undefined) => void
+  ranContents?: string | undefined
+  onOpenVersion?: ((contentName: string) => void) | undefined
   onCheckProposed: () => void
 }
 
@@ -36,7 +38,7 @@ function Json({ value }: { value: unknown }) {
   return <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-words rounded bg-[var(--bark-950,#0d0f0d)] p-2 font-mono text-[10px] text-slate-300">{JSON.stringify(value, null, 2)}</pre>
 }
 
-export default function RunPanel({ procedure, blockedBecause, runs, activeRunId, traces, replayAt, onStarted, onPickRun, onReplay, onCheckProposed }: RunPanelProps) {
+export default function RunPanel({ procedure, blockedBecause, runs, activeRunId, traces, replayAt, onStarted, onPickRun, onReplay, ranContents, onOpenVersion, onCheckProposed }: RunPanelProps) {
   const agentsRead = useEngineAgents()
   const agents = agentsRead.data ?? []
   const agentsUnread = unreadOf({ 'agents that can run': agentsRead })
@@ -130,6 +132,7 @@ export default function RunPanel({ procedure, blockedBecause, runs, activeRunId,
           </select>
         )}
         {state && <RunCard run={state} />}
+        {ranContents !== undefined && onOpenVersion && <button type="button" onClick={() => onOpenVersion(ranContents)} className="self-start text-[11px] text-sky-300 hover:underline">Open the version this run used</button>}
         {!state && <p className="text-[11px] text-slate-500">Runs the saved version of this procedure. Nodes light up on the canvas as they run; afterwards, click a step on the right to see what went in and came out.</p>}
       </div>
 

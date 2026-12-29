@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { errorMessage } from '../../../api/client'
+import { everythingWrong } from '../../../api/client'
 import type { Scenario } from '../api'
 import { draftOf, emptyDraft, scenarioFromDraft, type ScenarioDraft } from '../lib/scenario-draft'
 import { fieldClass, primaryButton, quietButton, useSaveScenario } from '../shared'
@@ -27,12 +27,7 @@ export default function ScenarioEditor({ scenario, agents, procedures, onClose, 
     const outcome = scenarioFromDraft(draft)
     if ('problems' in outcome) return setProblems(outcome.problems)
     setProblems([])
-    save.mutate(outcome.scenario, {
-      onError: (err) => setProblems([
-        errorMessage(err),
-        ...((err as { response?: { data?: { problems?: string[] } } }).response?.data?.problems ?? []),
-      ]),
-    })
+    save.mutate(outcome.scenario, { onError: (err) => setProblems(everythingWrong(err)) })
   }
 
   const field = (label: string, key: keyof ScenarioDraft, placeholder = '') => (

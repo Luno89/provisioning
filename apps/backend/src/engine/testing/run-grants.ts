@@ -2,6 +2,7 @@ import { asPerson, type Principal } from '../../platform/lib/permissions.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { RunGrantService, type RunGrantDeps } from '../services/RunGrantService.js';
 import { RunTokens, type RunTokenStore } from '../services/RunTokens.js';
+import { runVersionsFor, type VersionStore } from '../services/DefinitionVersions.js';
 
 export const tokensNotAsked = (store: RunTokenStore): RunTokens =>
   new RunTokens({ store, root: { none: 'these tests ask root for no run token' }, dataKey: 'run-grants-test-key', log: () => undefined, refusals: refusalsFail });
@@ -11,8 +12,9 @@ export const refusalsFail = { refused: (dependency: string, reason: string): voi
 export const grantsOver = (store: RunGrantDeps['store'] & RunTokenStore, over: Omit<Partial<RunGrantDeps>, 'store'> = {}): RunGrantService =>
   new RunGrantService({ store, tokens: tokensNotAsked(store), ...over });
 
-export const grantsActingAsOwner = (store: RunGrantDeps['store'] & RunTokenStore) => ({
+export const grantsActingAsOwner = (store: RunGrantDeps['store'] & RunTokenStore & VersionStore) => ({
   grants: grantsOver(store),
+  versions: runVersionsFor(store),
   principal: async (ownerId: string): Promise<Principal> => asPerson(ownerId),
 });
 
@@ -35,6 +37,7 @@ export const reachingNoMachineOrModel = () => ({
 export const runsActingAsTheirOwner = (grants: RunGrantService = grantsHeldInMemory()) => ({
   grants,
   principal: async (ownerId: string): Promise<Principal> => asPerson(ownerId),
+  versions: runVersionsFor(memoryDatabase().engine),
   ...reachingNoMachineOrModel(),
 });
 

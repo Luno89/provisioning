@@ -1,4 +1,4 @@
-import type { Handover, RevokedBecause } from '../../engine/index.js';
+import type { Handover, RevokedBecause, RunContentNames } from '../../engine/index.js';
 import type { ModelReach } from '@koala/harness-types';
 import type {
   EngineEvent,
@@ -199,6 +199,7 @@ export interface ResolvedAgentInfo {
   refused?: string | undefined;
   tools?: string[] | undefined;
   procedure?: Procedure | undefined;
+  contentNames?: RunContentNames | undefined;
   callableAgents: string[];
   machine?: string | undefined;
   inPlace?: boolean | undefined;
@@ -249,6 +250,7 @@ export type TerminalOutcome = RunOutcome;
 export interface ProcedureRunInput {
   ticket: RunTicket;
   procedure: Procedure;
+  contentNames?: RunContentNames | undefined;
   inputs: Record<string, unknown>;
   projectId?: string | undefined;
   environment?: EnvironmentValue | undefined;
@@ -315,6 +317,8 @@ export interface RecordTracesArgs {
   agentSlug: string;
   procedureId: string;
   procedureVersion: string;
+  procedureContentName?: string | undefined;
+  agentContentName?: string | undefined;
   traces: NodeTrace[];
 }
 

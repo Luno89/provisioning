@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from 'express';
 import { LANGUAGE_IDS } from '@koala/agent-engine';
 import { asyncRoute, fieldsOf, principalFrom } from '../../platform/index.js';
 import type { AgentService } from '../services/AgentService.js';
+import { refusedSave, savedFrom, versionsRouter } from './definition-saves.js';
 
 export interface AgentsRouterDeps {
   agents: AgentService;
@@ -14,7 +15,9 @@ export function agentsRouter(deps: AgentsRouterDeps): Router {
   const router = Router();
 
   router.get('/', asyncRoute(async (req: Request, res: Response) => {
-    res.json({ agents: await deps.agents.list(userOf(req).id) });
+    const ownerId = userOf(req).id;
+    const [agents, deleted] = await Promise.all([deps.agents.list(ownerId), deps.agents.deleted(ownerId)]);
+    res.json({ agents, deleted });
   }));
 
   router.get('/tools', asyncRoute(async (req: Request, res: Response) => {
@@ -31,9 +34,18 @@ export function agentsRouter(deps: AgentsRouterDeps): Router {
     const slug = String(req.params.slug);
     if (fieldsOf(req.body).slug !== slug) return res.status(400).json({ error: `the agent in the body is not called "${slug}"` });
 
-    const outcome = await deps.agents.save(userOf(req).id, req.body, principalFrom(req));
-    if (!outcome.saved) return res.status(400).json({ error: 'The agent does not hold together', problems: outcome.problems });
+    const ownerId = userOf(req).id;
+    const outcome = await deps.agents.save(ownerId, req.body, savedFrom(req, ownerId), principalFrom(req));
+    if (!outcome.saved) return refusedSave(res, outcome, 'The agent does not hold together');
     return res.json({ agent: outcome.agent });
+  }));
+
+  router.use(versionsRouter({
+    kept: deps.agents,
+    restore: (req, { ownerId, id, version, how }) => deps.agents.restore(ownerId, id, version, how, principalFrom(req)),
+    answered: ({ agent }) => ({ agent }),
+    noSuchVersion: 'There is no such version of that agent',
+    doesNotHold: 'That version does not hold together today',
   }));
 
   router.delete('/:slug', asyncRoute(async (req: Request, res: Response) => {

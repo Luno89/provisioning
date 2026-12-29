@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('../../../api/client', async (importOriginal) => (await import('../../../test/mocked-api')).mockedApi(importOriginal, 'get', 'post', 'put', 'patch', 'delete'))
 import type { GroupDefinition, Procedure } from '@koala/agent-engine/procedure'
 import { applyAction, getActionProgress, rejectAction } from './actions'
-import { deleteAgent, getAgent, saveAgent, type Agent } from './agents'
+import { deleteAgent, getAgent, restoreAgent, saveAgent, type Agent } from './agents'
+import { compareVersions, listVersions, openVersion } from './definition-versions'
 import { setAgentAutoMode, setConversationAutoMode, setTreeAutoMode } from './auto-mode'
 import { deleteChatConversation, getChatConversation, getConversationContext, patchChatConversation } from './chat-pack'
 import { readDocument } from './documents'
@@ -13,7 +14,7 @@ import { deleteEngineTool, saveEngineTool, type EngineTool } from './engineTools
 import { captureMcpServer, dismissMcpRequest, enableMcpRequest, removeMcpServer, saveMcpServer, setConversationServers } from './mcp'
 import { decideApproval } from './pending-approvals'
 import { dismissSignal, retireFromSignal } from './poisoning'
-import { deleteProcedure, getProcedure, getTrackRecords, saveProcedure } from './procedures'
+import { deleteProcedure, getProcedure, getTrackRecords, restoreProcedure, saveProcedure } from './procedures'
 import { readRunsUnder } from './turns'
 import { removeDependency, saveDependency, type WorkspaceDependency } from './workspaceDependencies'
 import { api } from '../../../api/client'
@@ -75,7 +76,8 @@ describe('the engine, asked about a thing by an id whatever it carries', () => {
 })
 
 const AGENT_SENT = { slug: AWKWARD_ID, name: 'n', prompt: 'p' }
-const AGENT = { ...AGENT_SENT, mine: true, image: { state: 'ready', reference: 'r' } } as unknown as Agent
+const FROM = { params: { from: 'c1' } }
+const AGENT = { ...AGENT_SENT, contentName: 'c1', mine: true, image: { state: 'ready', reference: 'r' } } as unknown as Agent
 const TOOL_SENT = { name: AWKWARD_ID, summary: 's' }
 const TOOL = { ...TOOL_SENT, mine: true, grantedTo: ['koala'] } as unknown as EngineTool
 const PROCEDURE = { id: AWKWARD_ID, title: 't' } as unknown as Procedure
@@ -86,7 +88,13 @@ const EXTENSION = `/engine/extensions/${AWKWARD_SEGMENT}`
 describe('the engine\'s catalogue and settings, changed by a name whatever it carries', () => {
   itAddresses(verbs, [
     { does: 'reads the agent it names', call: () => getAgent(AWKWARD_ID), verb: 'get', sent: [`/agents/${AWKWARD_SEGMENT}`], answer: { agent: AGENT }, gives: AGENT },
-    { does: 'saves the agent it names without what only the page knows', call: () => saveAgent(AGENT), verb: 'put', sent: [`/agents/${AWKWARD_SEGMENT}`, AGENT_SENT], answer: { agent: AGENT }, gives: AGENT },
+    { does: 'saves the agent it names without what only the page knows, saying which contents it was made from', call: () => saveAgent(AGENT), verb: 'put', sent: [`/agents/${AWKWARD_SEGMENT}`, AGENT_SENT, FROM], answer: { agent: AGENT }, gives: AGENT },
+    { does: 'lists the versions of the agent it names', call: () => listVersions('agent', AWKWARD_ID), verb: 'get', sent: [`/agents/${AWKWARD_SEGMENT}/versions`], answer: { versions: [] }, gives: [] },
+    { does: 'lists the versions of the procedure it names', call: () => listVersions('procedure', AWKWARD_ID), verb: 'get', sent: [`/procedures/${AWKWARD_SEGMENT}/versions`], answer: { versions: [] }, gives: [] },
+    { does: 'opens the version it names', call: () => openVersion('procedure', AWKWARD_ID, AWKWARD_ID), verb: 'get', sent: [`/procedures/${AWKWARD_SEGMENT}/versions/${AWKWARD_SEGMENT}`] },
+    { does: 'compares the two versions it names', call: () => compareVersions('agent', AWKWARD_ID, '1', '2'), verb: 'get', sent: [`/agents/${AWKWARD_SEGMENT}/versions/compare`, { params: { before: '1', after: '2' } }] },
+    { does: 'restores the version it names of an agent', call: () => restoreAgent(AWKWARD_ID, AWKWARD_ID, 'c1'), verb: 'post', sent: [`/agents/${AWKWARD_SEGMENT}/versions/${AWKWARD_SEGMENT}/restore`, {}, FROM], answer: { agent: AGENT }, gives: AGENT },
+    { does: 'restores the version it names of a procedure', call: () => restoreProcedure(AWKWARD_ID, AWKWARD_ID, 'c1'), verb: 'post', sent: [`/procedures/${AWKWARD_SEGMENT}/versions/${AWKWARD_SEGMENT}/restore`, {}, { ...FROM, validateStatus: expect.any(Function) as unknown }], answer: { procedure: PROCEDURE, contentName: 'c2', problems: [] }, gives: { saved: true, procedure: PROCEDURE, contentName: 'c2', problems: [] } },
     { does: 'removes the agent it names', call: () => deleteAgent(AWKWARD_ID), verb: 'delete', sent: [`/agents/${AWKWARD_SEGMENT}`] },
     { does: 'turns auto mode on for the agent it names', call: () => setAgentAutoMode(AWKWARD_ID, true), verb: 'put', sent: [`/auto-mode/agents/${AWKWARD_SEGMENT}`, { on: true }], answer: { agents: [AWKWARD_ID] }, gives: [AWKWARD_ID] },
     { does: 'turns auto mode off for the conversation it names', call: () => setConversationAutoMode(AWKWARD_ID, false), verb: 'put', sent: [`/auto-mode/conversations/${AWKWARD_SEGMENT}`, { on: false }], answer: { autoMode: false }, gives: false },
@@ -108,7 +116,7 @@ describe('the engine\'s catalogue and settings, changed by a name whatever it ca
     { does: 'dismisses the signal it names with why', call: () => dismissSignal(AWKWARD_ID, 'a test page'), verb: 'post', sent: [`/poisoning/${AWKWARD_SEGMENT}/dismiss`, { because: 'a test page' }] },
     { does: 'retires what the signal it names came from', call: () => retireFromSignal(AWKWARD_ID, 'source'), verb: 'post', sent: [`/poisoning/${AWKWARD_SEGMENT}/retire`, { scope: 'source' }] },
     { does: 'reads the procedure it names', call: () => getProcedure(AWKWARD_ID), verb: 'get', sent: [`/procedures/${AWKWARD_SEGMENT}`], answer: { procedure: PROCEDURE, mine: true }, gives: { procedure: PROCEDURE, mine: true } },
-    { does: 'saves the procedure it names', call: () => saveProcedure(PROCEDURE), verb: 'put', sent: [`/procedures/${AWKWARD_SEGMENT}`, PROCEDURE, { validateStatus: expect.any(Function) as unknown }], answer: { procedure: PROCEDURE, problems: [] }, gives: { saved: true, procedure: PROCEDURE, problems: [] } },
+    { does: 'saves the procedure it names', call: () => saveProcedure(PROCEDURE), verb: 'put', sent: [`/procedures/${AWKWARD_SEGMENT}`, PROCEDURE, { validateStatus: expect.any(Function) as unknown }], answer: { procedure: PROCEDURE, contentName: 'c1', problems: [] }, gives: { saved: true, procedure: PROCEDURE, contentName: 'c1', problems: [] } },
     { does: 'removes the procedure it names', call: () => deleteProcedure(AWKWARD_ID), verb: 'delete', sent: [`/procedures/${AWKWARD_SEGMENT}`] },
     { does: 'reads the track record of the procedure it names', call: () => getTrackRecords(AWKWARD_ID), verb: 'get', sent: [`/procedures/${AWKWARD_SEGMENT}/track-record`], answer: { records: [] }, gives: [] },
     { does: 'reads the runs under a node of the turn it names', call: () => readRunsUnder(AWKWARD_ID, 3, 'n1'), verb: 'get', sent: [`/turns/${AWKWARD_SEGMENT}`, { params: { after: 3, under: 'n1' } }], answer: { entries: [], through: 3 }, gives: { entries: [], through: 3 } },
@@ -121,6 +129,12 @@ describe('the engine\'s catalogue and settings, changed by a name whatever it ca
     put.mockResolvedValue({ status: 400, data: { problems } })
     await expect(saveProcedure(PROCEDURE)).resolves.toEqual({ saved: false, problems })
     const [, , config] = put.mock.calls[0] as [string, unknown, { validateStatus: (status: number) => boolean }]
-    expect([200, 400, 404, 500].map(config.validateStatus)).toEqual([true, true, false, false])
+    expect([200, 400, 404, 409, 500].map(config.validateStatus)).toEqual([true, true, false, true, false])
+  })
+
+  it('says a procedure saved elsewhere since was not saved, with what was saved since', async () => {
+    const movedOn = { error: 'saved again', newest: { number: 5, name: 'c5', mine: true }, since: [] }
+    put.mockResolvedValue({ status: 409, data: movedOn })
+    await expect(saveProcedure(PROCEDURE, 'c1')).resolves.toEqual({ saved: false, problems: [], movedOn })
   })
 })

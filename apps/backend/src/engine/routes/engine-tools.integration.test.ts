@@ -42,7 +42,7 @@ const harness = (): Promise<Harness> => mountRouter({
         save: (tool) => db.engine.saveEngineTool(tool),
         remove: (ownerId, name) => db.engine.deleteEngineTool(ownerId, name),
       },
-      agents: directoryFromDatabase(db.engine),
+      agents: directoryFromDatabase(db),
       implemented: new Set(ENGINE_TOOL_SEEDS.map((tool) => tool.name)),
       images: { start: async () => ({ state: 'building', reference: 'registry/koala:abc' }) },
     }),

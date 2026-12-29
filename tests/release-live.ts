@@ -22,6 +22,7 @@ import { answeringIn, nodePortsOf, probeCommand } from './lib/node-ports.js';
 import { activeSince } from '../apps/local-agent/src/join/steps/service.js';
 import { until, Hopeless, waiting } from './lib/until.js';
 import { labFetch } from './lib/lab-fetch.js';
+import { procedureSavePath } from './lib/save-procedure.js';
 import { droppedPastGap, type Miss } from './lib/dropped-requests.js';
 import { temporalProbeProblems, temporalProbeScript, type TemporalProbeResult } from './lib/temporal-probe.js';
 import { instanceServiceToken } from './lib/instance-token.js';
@@ -276,7 +277,7 @@ async function main(): Promise<void> {
     }, gone);
   };
   const sandboxedRun = async (id: string) => {
-    const saved = await onInstance(`/api/procedures/${id}`, { method: 'PUT', body: SANDBOX_PROCEDURE(id) });
+    const saved = await onInstance(procedureSavePath(id, await onInstance(`/api/procedures/${id}`)), { method: 'PUT', body: SANDBOX_PROCEDURE(id) });
     assert.equal(saved.status, 200, saved.body);
     const started = json<{ runId: string }>(await onInstance('/api/engine/runs', { method: 'POST', body: { agent: 'executor', message: 'live', procedure: id } }));
     const traces = await until(`the sandboxed run ${id} finishing`, async () => {

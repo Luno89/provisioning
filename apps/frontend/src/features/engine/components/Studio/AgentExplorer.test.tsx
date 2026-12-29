@@ -19,6 +19,8 @@ const { stub } = vi.hoisted(() => ({
 }))
 vi.mock('./AgentFile', () => stub('file'))
 vi.mock('./AgentEditor', () => stub('editor'))
+vi.mock('./DefinitionHistory', () => stub('history'))
+const listening = vi.hoisted(() => vi.fn())
 
 const agent = (slug: string, usedBy: NonNullable<Agent['usedBy']>): Agent => ({
   slug, name: slug[0]!.toUpperCase() + slug.slice(1), description: '', version: '1', prompt: '', guidance: '', returns: '', failures: [],
@@ -33,7 +35,9 @@ vi.mock('./shared', () => ({
     agent('memory-keeper', [{ kind: 'platform', by: 'remembers' }]),
     agent('spare', []),
   ] }),
-  useProcedureList: () => ({ data: { procedures: [{ id: 'tool-rounds' }], unreadable: [] } }),
+  useProcedureList: () => ({ data: { procedures: [{ id: 'tool-rounds' }], unreadable: [], deleted: [] } }),
+  useDeletedAgents: () => ({ data: [{ id: 'digger', last: 3, at: '2026-12-29T10:00:00.000Z' }] }),
+  useDefinitionSaves: listening,
 }))
 vi.mock('../../../checks/shared', () => ({
   useScenarios: () => ({ data: [{ id: 's', name: 's', describe: '', agent: 'koala', procedure: { id: 'p' }, input: { message: 'x' }, expect: {} }] }),
@@ -76,6 +80,20 @@ describe('the agents explorer', () => {
     render(<AgentExplorer />)
     expect(seen.props.file).toMatchObject({ file: 'prompt' })
     expect(screen.getByRole('navigation', { name: 'Path' })).toHaveTextContent('AgentsKoalaPrompt')
+  })
+
+  it('lists the agents that were deleted, their versions still there to restore, and hears what is saved elsewhere', async () => {
+    render(<AgentExplorer />)
+    expect(screen.getByText('digger')).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Show the versions of digger' }))
+    expect(seen.props.history).toMatchObject({ kind: 'agent', id: 'digger', current: undefined })
+    expect(listening).toHaveBeenCalled()
+  })
+
+  it('has its history in the tree beside its other parts', () => {
+    params.slug = 'koala'
+    render(<AgentExplorer />)
+    expect(tree().getByText('History').closest('a')).toHaveAttribute('href', '/studio/agents/koala/history')
   })
 
   it('finds an agent by name', async () => {

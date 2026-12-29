@@ -4,10 +4,17 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import AgentEditor, { type AgentSection } from './AgentEditor'
 import { blankAgent, toolProblem } from './agent-forms'
+import { Queried } from '../../../../test/queried'
 import type { Agent, GrantableTool } from '../../api/agents'
 
 const navigate = vi.fn()
+const blocker = vi.hoisted(() => ({ options: undefined as { shouldBlockFn: () => boolean; disabled: boolean } | undefined }))
+vi.mock('../../api/definition-versions', async () => ({
+  ...(await vi.importActual<typeof import('../../api/definition-versions')>('../../api/definition-versions')),
+  listVersions: vi.fn(async () => [{ number: 2, name: 'as-elsewhere', at: '2026-12-29T10:00:00.000Z', by: { kind: 'person', id: 'u1' }, changed: ['The prompt: 1 line added'] }]),
+}))
 vi.mock('@tanstack/react-router', () => ({
+  useBlocker: (options: { shouldBlockFn: () => boolean; disabled: boolean }) => { blocker.options = options; return { status: 'idle' } },
   useNavigate: () => navigate,
   Link: ({ children, to, params }: { children: React.ReactNode; to: string; params?: Record<string, string> }) =>
     <a href={Object.entries(params ?? {}).reduce((path, [key, value]) => path.replace(`$${key}`, value), to)}>{children}</a>,
@@ -238,6 +245,90 @@ describe('editing an agent', () => {
     await waitFor(() => expect(deleteAgent).toHaveBeenCalledWith('koala'))
   })
 
+})
+
+describe('an agent saved elsewhere while it is being edited', () => {
+  const mine = (over: Partial<Agent> = {}) => agent({ mine: true, contentName: 'as-opened', ...over })
+  const editor = (shown: Agent, over: { onSaved?: () => void } = {}) => <Queried><AgentEditor agent={shown} agents={[shown]} only="prompt" onSaved={over.onSaved ?? (() => undefined)} /></Queried>
+
+  it('sends the contents it was edited from, and then those it saved, though the list still shows the old one', async () => {
+    vi.mocked(saveAgent).mockImplementation(async (saved) => ({ ...saved, version: '2', contentName: 'as-saved' }))
+    render(editor(mine()))
+    await userEvent.type(screen.getByRole('textbox'), ' Once.')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('status')
+    await userEvent.type(screen.getByRole('textbox'), ' Twice.')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(saveAgent).mock.calls.map(([sent]) => sent.contentName)).toEqual(['as-opened', 'as-saved'])
+  })
+
+  it('shows the newest at once when nothing is unsaved', () => {
+    const shown = render(editor(mine()))
+    shown.rerender(editor(mine({ version: '2', contentName: 'as-elsewhere', prompt: 'Theirs.' })))
+    expect(screen.getByRole('textbox')).toHaveValue('Theirs.')
+  })
+
+  it('keeps unsaved edits and says who saved what, then saves on top of the newest once told to', async () => {
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    const shown = render(editor(mine()))
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    shown.rerender(editor(mine({ version: '2', contentName: 'as-elsewhere', prompt: 'Theirs.' })))
+
+    const notice = screen.getByRole('region', { name: 'Saved elsewhere' })
+    await waitFor(() => expect(notice).toHaveTextContent('Version 2 · You'))
+    expect(screen.getByRole('textbox')).toHaveValue('You do one thing. Mine.')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.click(within(notice).getByRole('button', { name: 'Keep my edits, on top of version 2' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalled())
+    expect(vi.mocked(saveAgent).mock.calls[0]![0]).toMatchObject({ contentName: 'as-elsewhere', prompt: 'You do one thing. Mine.' })
+  })
+
+  it('keeps the edits of a copy the server says was deleted, and saves it again as new once told to', async () => {
+    vi.mocked(saveAgent).mockRejectedValueOnce(Object.assign(new Error('409'), { response: { status: 409, data: { error: 'Your copy was deleted since you opened it. Nothing of yours was saved.', since: [] } } }))
+    render(editor(mine()))
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('Your copy was deleted since you opened it. Nothing of yours was saved.')).toBeInTheDocument()
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    await userEvent.click(screen.getByRole('button', { name: 'Keep my edits' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(saveAgent).mock.calls[1]![0].contentName).toBeUndefined()
+  })
+
+  it('asks before Close throws unsaved edits away, and closes at once when there are none', async () => {
+    const onClose = vi.fn()
+    render(<Queried><AgentEditor agent={mine()} agents={[mine()]} only="prompt" onClose={onClose} /></Queried>)
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
+    expect(onClose).toHaveBeenCalledTimes(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Close and lose my edits' }))
+    expect(onClose).toHaveBeenCalledTimes(2)
+  })
+
+  it('has nothing to save until something is edited', async () => {
+    render(editor(mine()))
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled()
+  })
+
+  it('asks before leaving only while something is unsaved, and never on the way out of a save', async () => {
+    const asked: boolean[] = []
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    render(editor(mine(), { onSaved: () => { asked.push(blocker.options!.shouldBlockFn()) } }))
+    expect(blocker.options!.disabled).toBe(true)
+    await userEvent.type(screen.getByRole('textbox'), ' Mine.')
+    expect(blocker.options!.disabled).toBe(false)
+    expect(blocker.options!.shouldBlockFn()).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(asked).toEqual([false]))
+  })
 })
 
 describe('what a blank agent starts as', () => {

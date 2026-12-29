@@ -2,7 +2,7 @@
 import { DependencyDownError, QUEUES, isOff, reachingMemoryIndex, saidFailures } from './platform/index.js';
 import { dependencyFetch } from '@koala/engine-core/http';
 import { accountDefaultOf, OwnersMachines } from './machines/index.js';
-import { catalogueOf, AutoModeService, mcpReachFrom, extensionServiceFor, RunGrantService, RunTokens, revokeRunSignal, WorkspaceBuildService, hostedMcpUrl } from './engine/index.js';
+import { catalogueOf, AutoModeService, mcpReachFrom, extensionServiceFor, RunGrantService, RunTokens, revokeRunSignal, WorkspaceBuildService, hostedMcpUrl, runVersionsFor } from './engine/index.js';
 import { indexerFrom, indexingFrom, indexOnRecovery, indexPendingMemories, searcherFrom } from './memory/index.js';
 import { startOnceQuiet } from './engine-host/grove-launcher.js';
 import { SHIPPED_DEPENDENCIES } from './extensions/workspace-dependencies.js';
@@ -331,8 +331,10 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
   });
   let workflowStarter: WorkflowStarter | undefined;
   const principalOfOwner = async (ownerId: string) => principalOf((await db.accounts.getUserById(ownerId)) ?? { id: ownerId }, claimSettingsFrom(engineRole));
+  const versions = runVersionsFor(db.engine);
   const runStarter = createRunStarter({
     principal: principalOfOwner,
+    versions,
     grants: runGrants,
     registry,
     workflows: () => workflowStarter,
@@ -371,6 +373,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
 
   const engine = createEngineActivities({
     grants: runGrants,
+    versions,
     grantFor: async (ownerId, runId) => (await runGrants.issueOnce({ ownerId, runId, principal: await principalOfOwner(ownerId), startedBy: 'person' })).id,
     neverStarted: (runId) => runGrants.neverStarted(runId),
     registry,
@@ -432,8 +435,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
       },
     }),
     traces: {
-      record: ({ ownerId, runId, agentSlug, procedureId, procedureVersion, traces }: RecordTracesArgs) =>
-        db.engine.saveRunTraces(traces.map((trace) => ({ ...trace, ownerId, runId, agentSlug, procedureId, procedureVersion }))),
+      record: ({ traces, ...run }: RecordTracesArgs) => db.engine.saveRunTraces(traces.map((trace) => ({ ...trace, ...run }))),
     },
     merges: {
       run: async ({ children }: MergeArgs) => ({

@@ -45,6 +45,7 @@ import type {
 } from './contracts.js';
 import { type HandoverArgs, type LifecycleEvent, type WorkflowFailedReport, type BenchIdleOutcome, type ConcludeWorkspaceArgs, type GroveRunArgs, groveRunId, runStamp } from './contracts.js';
 import { HANDOVER_TOOL, handoverPrompt, type Handover } from '../../engine/lib/run-grants.js';
+import type { RunVersions } from '../../engine/index.js';
 import { handOffProblem, type HandOffChecks } from '../tools/hand-offs.js';
 import { HANDOVER_TOOLS } from '../tools/handover-tools-catalogue.js';
 import type { ConversationWorkspaces } from '../sandboxes/conversation-workspaces.js';
@@ -126,6 +127,7 @@ export interface EngineServices extends StreamServices {
   tools: ToolRuntime;
   merges: MergeRuntime;
   grants: HandOffChecks['grants'];
+  versions: RunVersions;
   environments: EnvironmentResolver;
   hostNodes?: readonly NodeImplementation[] | undefined;
   traces?: TraceRecorder | undefined;
@@ -307,6 +309,7 @@ export function createEngineActivities(services: EngineServices): EngineActiviti
         found: true,
         tools: runnable.agent.tools,
         procedure: runnable.procedure,
+        contentNames: await services.versions.keep(args.ownerId, runnable),
         callableAgents: callable.map((agent) => agent.slug),
         ...(runnable.machine ? { machine: machineChoiceId(runnable.machine) } : {}),
         ...(runnable.inPlace ? { inPlace: true } : {}),
@@ -358,6 +361,7 @@ export function createEngineActivities(services: EngineServices): EngineActiviti
       return {
         ticket: { runId, depth: 0, ownerId: args.ownerId, grantId: await services.grantFor(args.ownerId, runId), agentSlug, trigger: 'user' },
         procedure: runnable.procedure,
+        contentNames: await services.versions.keep(args.ownerId, runnable),
         inputs: { treeId: args.treeId, message: 'Grow the tree.' },
       };
     },

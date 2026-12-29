@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { Loader2, Plus, X } from 'lucide-react'
 import type { EngineTool, ToolArgument, WorkspaceBuildFailure } from '../../api/engineTools'
+import { everythingWrong } from '../../../../api/client'
 import NeedsPicker from '../NeedsPicker'
-import { errorMessage, useDeleteEngineTool, useSaveEngineTool } from './shared'
+import { useDeleteEngineTool, useSaveEngineTool } from './shared'
 import { commandProblems } from './tool-forms'
 
 const field = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-900)] px-2 py-1 text-xs text-slate-200 outline-none focus:border-[var(--leaf-stem)]'
@@ -70,12 +71,7 @@ export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineT
     setRebuilding([])
     setFailed([])
     setSaved(false)
-    save.mutate(draft, {
-      onError: (err) => setProblems([
-        errorMessage(err),
-        ...((err as { response?: { data?: { problems?: string[] } } }).response?.data?.problems ?? []),
-      ]),
-    })
+    save.mutate(draft, { onError: (err) => setProblems(everythingWrong(err)) })
   }
 
   return (

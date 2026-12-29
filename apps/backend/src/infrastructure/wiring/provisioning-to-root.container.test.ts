@@ -34,6 +34,7 @@ import { testWorker } from '../../workflows/testing/test-worker.js';
 import { NO_SETUP } from '../../workflows/testing/no-cluster-setup.js';
 import type { TestTemporal } from '@koala/engine-core/testing/temporal';
 import { grantsHeldInMemory, runsActingAsTheirOwner } from '../../engine/testing/run-grants.js';
+import { runVersionsFor } from '../../engine/services/DefinitionVersions.js';
 import { tokenOfInstance } from '../../instances/testing/placed-koala.js';
 import { nothingRunsHere } from '../testing/setup-cpu.js';
 import { DependencyStates } from '../../platform/services/DependencyStates.js';
@@ -66,7 +67,7 @@ function engineActivities(instance: Database) {
       EngineAutoModeActivity: async () => false,
       EngineRecordTracesActivity: async () => undefined,
       EngineNodeActivity: createNodeRunner(createHostOpNodes({ operations } as never), undefined),
-      EngineResolveAgentActivity: createEngineActivities({ registry, grants: GRANTS, machineProblem: async () => undefined } as never).EngineResolveAgentActivity,
+      EngineResolveAgentActivity: createEngineActivities({ registry, grants: GRANTS, versions: runVersionsFor(instance.engine), machineProblem: async () => undefined } as never).EngineResolveAgentActivity,
     },
     stream: {
       EngineStreamNodeActivity: createNodeRunner([], undefined),

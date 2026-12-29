@@ -20,7 +20,7 @@ describe('the Studio\'s procedures, as the browser asks for them', () => {
 
   it('reads a built-in procedure as not the person\'s, and answers 404 for one that does not exist', async () => {
     const [first] = (await listProcedures()).procedures
-    expect(await getProcedure(first!.id)).toEqual({ procedure: objectWith({ id: first!.id }), mine: false })
+    expect(await getProcedure(first!.id)).toEqual({ procedure: objectWith({ id: first!.id }), mine: false, contentName: anyOf(String) })
     await expect(getProcedure('no-such-procedure')).rejects.toMatchObject({ response: { status: 404, data: { error: 'There is no procedure with that id' } } })
   })
 
@@ -38,10 +38,10 @@ describe('the Studio\'s procedures, as the browser asks for them', () => {
 
   it('saves the person\'s own copy of a procedure, which then reads as theirs, and deletes it', async () => {
     const [first] = (await listProcedures()).procedures
-    const { procedure } = await getProcedure(first!.id)
-    const outcome = await saveProcedure({ ...procedure, describe: 'My own copy' })
-    expect(outcome).toEqual({ saved: true, procedure: objectWith({ id: first!.id, describe: 'My own copy' }), problems: anyOf(Array) })
-    expect(await getProcedure(first!.id)).toEqual({ procedure: objectWith({ describe: 'My own copy' }), mine: true })
+    const { procedure, contentName } = await getProcedure(first!.id)
+    const outcome = await saveProcedure({ ...procedure, describe: 'My own copy' }, contentName)
+    expect(outcome).toEqual({ saved: true, procedure: objectWith({ id: first!.id, describe: 'My own copy' }), contentName: anyOf(String), problems: anyOf(Array) })
+    expect(await getProcedure(first!.id)).toEqual({ procedure: objectWith({ describe: 'My own copy' }), mine: true, contentName: outcome.saved && outcome.contentName })
     await deleteProcedure(first!.id)
     expect((await getProcedure(first!.id)).mine).toBe(false)
     await expect(deleteProcedure(first!.id)).rejects.toMatchObject({ response: { status: 404, data: { error: 'You have no copy of that procedure to delete' } } })

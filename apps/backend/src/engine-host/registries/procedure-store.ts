@@ -33,10 +33,11 @@ export interface UnreadableProcedure {
 export interface ProcedureStore {
   list(ownerId: string): Promise<OwnedProcedure[]>;
   get(ownerId: string, id: string): Promise<OwnedProcedure | undefined>;
+  shown(ownerId: string, id: string, row: ProcedureSource | undefined): Promise<OwnedProcedure | undefined>;
   problems(ownerId: string): Promise<UnreadableProcedure[]>;
 }
 
-const cacheKey = (row: ProcedureSource): string => `${row.ownerId ?? 'builtin'}:${row.id}:${row.updatedAt}`;
+const cacheKey = (row: ProcedureSource): string => `${row.ownerId ?? 'builtin'}:${row.id}:${row.version}:${row.updatedAt}`;
 
 export function createProcedureStore(options: ProcedureStoreOptions): ProcedureStore {
   const builtIns = options.builtIns ?? seededProcedures();
@@ -44,8 +45,7 @@ export function createProcedureStore(options: ProcedureStoreOptions): ProcedureS
   const groups = options.groups ?? platformGroups();
   const cache = new Map<string, { procedure?: Procedure; report?: string }>();
 
-  const build = async (ownerId: string) => {
-    const rows = (await options.sources.list(ownerId)).filter((row) => row.ownerId === ownerId);
+  const build = async (ownerId: string, rows: readonly ProcedureSource[]) => {
     const published = await options.published?.(ownerId) ?? [];
     const known = published.length > 0 ? [...groups, ...published] : groups;
     const shelf = published.map((group) => group.id).join(',');
@@ -69,15 +69,21 @@ export function createProcedureStore(options: ProcedureStoreOptions): ProcedureS
     return { procedures: all.map((procedure) => structuredClone(procedure)), problems };
   };
 
+  const stored = async (ownerId: string) => build(ownerId, (await options.sources.list(ownerId)).filter((row) => row.ownerId === ownerId));
+  const called = (id: string) => (procedure: OwnedProcedure): boolean => procedure.id === id;
+
   return {
     async list(ownerId) {
-      return (await build(ownerId)).procedures;
+      return (await stored(ownerId)).procedures;
     },
     async get(ownerId, id) {
-      return (await build(ownerId)).procedures.find((procedure) => procedure.id === id);
+      return (await stored(ownerId)).procedures.find(called(id));
+    },
+    async shown(ownerId, id, row) {
+      return (await build(ownerId, row ? [row] : [])).procedures.find(called(id));
     },
     async problems(ownerId) {
-      return (await build(ownerId)).problems;
+      return (await stored(ownerId)).problems;
     },
   };
 }

@@ -1,4 +1,5 @@
 import { nodeStreams } from '@koala/engine-core/node-processes';
+import { matching } from '../platform/lib/test-matchers.js';
 import { testKeys } from '../platform/testing/keys.js';
 import { describe, it, expect, beforeAll, afterAll, beforeEach, vi } from 'vitest';
 import { createCompactContextNode } from '../engine-host/nodes/model-nodes.js';
@@ -77,9 +78,11 @@ import { ModelService } from '../models/services/ModelService.js';
 import type { ServedWindows } from '../models/services/served-windows.js';
 import type { ClusterService, ClusterProxyService } from '../infrastructure/index.js';
 import { memoryDatabase } from '../platform/testing/memory-database.js';
+import { runVersionsFor } from '../engine/services/DefinitionVersions.js';
 import type { UserMetadata } from '../platform/lib/types.js';
 
 const GRANTS = grantsHeldInMemory();
+const VERSIONS = runVersionsFor(memoryDatabase().engine);
 const GRANT_ID = await grantHeld(GRANTS);
 
 const noSummaries = { resolveBaseUrl: async () => { throw new Error('nothing in this test outgrows its window'); } } as never;
@@ -214,7 +217,7 @@ function activities(options: {
       EngineToolAllowedActivity: vi.fn(async (_args: { ownerId: string; conversationId: string; tool: string }) => false),
       EngineAutoModeActivity: vi.fn(async (_args: { ownerId: string; agentSlug: string; conversationId?: string; workspaceRunId?: string }) => false),
       EngineNodeActivity: createNodeRunner(hostNodes, undefined),
-      EngineResolveAgentActivity: vi.fn(createEngineActivities({ registry, grants: GRANTS, machineProblem: theOwnersMachines } as never).EngineResolveAgentActivity),
+      EngineResolveAgentActivity: vi.fn(createEngineActivities({ registry, grants: GRANTS, versions: VERSIONS, machineProblem: theOwnersMachines } as never).EngineResolveAgentActivity),
       EngineToolActivity: vi.fn(async (args: ToolCallArgs) => ({ ok: true, digest: `ran ${args.name}`, content: `output of ${args.name}` })),
       EngineToolCheckActivity: vi.fn(async (_args: ToolCallArgs): Promise<ToolCallOutcome | undefined> => undefined),
       EngineToolShownActivity: vi.fn(async ({ outcome }: { args: ToolCallArgs; outcome: ToolCallOutcome }) => outcome),
@@ -401,6 +404,24 @@ describe('AgentRunWorkflow', () => {
       ask: 'read two files',
       limits: TOOL_ROUNDS_V2.budget,
     })]);
+  });
+
+  it('records exactly which contents of its procedure and agent it ran, and a run it hands work to records its own', async () => {
+    const acts = activities({ script: [{ content: 'because it was' }] });
+    const contentNames = { procedure: 'a'.repeat(64), agent: 'b'.repeat(64) };
+    const run = { ...input('koala', delegating('research')), contentNames };
+
+    await runWorkflow(run, acts);
+
+    const child = await acts.engine.EngineResolveAgentActivity.mock.results[0]!.value as { contentNames?: { procedure: string; agent: string } };
+    expect(child.contentNames).toEqual({ procedure: matching(/^[0-9a-f]{64}$/), agent: matching(/^[0-9a-f]{64}$/) });
+    const namesOf = (rows: readonly { runId: string; procedureContentName?: string | undefined; agentContentName?: string | undefined }[], runId: string) =>
+      new Set(rows.filter((row) => row.runId === runId).map((row) => `${row.procedureContentName} ${row.agentContentName}`));
+    const traced = acts.engine.EngineRecordTracesActivity.mock.calls.map(([args]) => args);
+    for (const rows of [acts.efforts, traced]) {
+      expect(namesOf(rows, run.ticket.runId)).toEqual(new Set([`${contentNames.procedure} ${contentNames.agent}`]));
+      expect(namesOf(rows, `${run.ticket.runId}-research-1`)).toEqual(new Set([`${child.contentNames!.procedure} ${child.contentNames!.agent}`]));
+    }
   });
 
   it('records what a run needed without holding the next one to it, so an easy history cannot cut off a harder ask', async () => {
@@ -2231,6 +2252,7 @@ describe('an external agent working on someone\'s machine', () => {
       acts.engine.EngineResolveAgentActivity = vi.fn(createEngineActivities({
         registry: createAgentRegistry(),
         grants: GRANTS,
+        versions: VERSIONS,
         machineProblem: theOwnersMachines,
         treeModel: async (_owner: string, turnId: string, slug: string) => (turnId === runId && slug === 'research' ? tree : undefined),
       } as never).EngineResolveAgentActivity);

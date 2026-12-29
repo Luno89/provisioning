@@ -1,5 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { type StartedRun, answerRun, cancelRun, chatModelOf, listEngineAgents, listRunEndings, listRunTraces, startRun } from './engine'
+import type { StoredNodeTrace } from '../../../../../backend/src/engine/lib/run-traces'
+import { type StartedRun, type StoredTrace, answerRun, cancelRun, chatModelOf, listEngineAgents, listRunEndings, listRunTraces, startRun } from './engine'
 import { type ChatConversation, createChatConversation, deleteChatConversation, getChatConversation, getConversationContext, listChatConversations, patchChatConversation } from './chat-pack'
 import { startBackend } from '../../../test/backend/site'
 import { DATA_KEY, machinesOf, type Machines } from '../../../test/backend/machines'
@@ -35,7 +36,7 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
   const machines = side.machines
   const extensions = extensionServiceFor(db)
   const registry = createStoredAgentRegistry({
-    agents: directoryFromDatabase(db.engine, { hidden: (ownerId) => extensions.hidden(ownerId) }),
+    agents: directoryFromDatabase(db, { hidden: (ownerId) => extensions.hidden(ownerId) }),
     procedures: { list: (ownerId) => db.engine.getProcedures(ownerId) },
     hidden: (ownerId) => extensions.hidden(ownerId),
     published: (ownerId) => extensions.groups(ownerId),
@@ -83,6 +84,7 @@ const owner = await backend.signIn()
 
 expectTypeOf<Wire<Conversation>>().toExtend<ChatConversation>()
 expectTypeOf<Wire<BackendStartedRun>>().toExtend<StartedRun>()
+expectTypeOf<Wire<Pick<StoredNodeTrace, 'procedureContentName' | 'agentContentName'>>>().toEqualTypeOf<Pick<StoredTrace, 'procedureContentName' | 'agentContentName'>>()
 expectTypeOf<BackendRevokedBecause>().toEqualTypeOf<RevokedBecause>()
 
 describe('a chat, as the chat surface asks for it', () => {

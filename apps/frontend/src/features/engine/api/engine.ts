@@ -202,8 +202,17 @@ export async function chatModelOf(agent: string, modelId?: string | null): Promi
   return data
 }
 
-export async function listRunTraces(runId: string): Promise<NodeTrace[]> {
-  const { data } = await api.get<{ traces: NodeTrace[] }>(apiPath`/engine/runs/${runId}/traces`)
+/**
+ * ── DUPLICATED, KNOWINGLY ──
+ * Authority: `StoredNodeTrace` in apps/backend/src/engine/lib/run-traces.ts.
+ */
+export interface StoredTrace extends NodeTrace {
+  procedureContentName?: string
+  agentContentName?: string
+}
+
+export async function listRunTraces(runId: string): Promise<StoredTrace[]> {
+  const { data } = await api.get<{ traces: StoredTrace[] }>(apiPath`/engine/runs/${runId}/traces`)
   return data.traces
 }
 
