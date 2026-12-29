@@ -333,7 +333,7 @@ describe('a machine\'s token from root for its Koala, at the Koala\'s socket', (
     expect((await work(short)).error).toMatch(/^Unauthorized: the machine's token could not be checked: .*exp/);
     const gone = await access();
     await db.machines.deleteLocalAgentDevice('desk');
-    expect((await work(gone)).error).toBe('this machine is not one of this Koala\'s: run the command from My Machines again');
+    expect((await work(gone)).error).toBe('this machine is not one of this Koala\'s: run the command from Machines again');
   });
 
   it('refuses the machine only for now when it cannot look the machine up just then, so the machine connects again by itself', async () => {
@@ -453,7 +453,7 @@ describe('a machine\'s token from root for its Koala, at the gateway to its Koal
     expect(await gatewayAnswer(old)).toMatch(/^Unauthorized: the machine's token could not be checked/);
     expect(await gatewayAnswer(OLD_TOKEN)).toMatch(/^Unauthorized: the machine's token could not be checked/);
     await db.machines.deleteLocalAgentDevice('desk');
-    expect(await gatewayAnswer(gone)).toBe('this machine is not one of this Koala\'s: run the command from My Machines again');
+    expect(await gatewayAnswer(gone)).toBe('this machine is not one of this Koala\'s: run the command from Machines again');
   });
 
   it('cuts the machine\'s connection at its first call once its token has run out', async () => {
@@ -495,7 +495,7 @@ describe('a machine\'s token from root for its Koala, at the gateway to its Koal
     await db.machines.deleteLocalAgentDevice('desk');
     await machines.forget({ id: 'desk', ownerId: 'owner-1', name: 'desk', rootDir: '/x', createdAt: 'then' });
     expect(await connection.cutOrAnswered(token)).toBe('cut');
-    expect(await gatewayAnswer(token)).toBe('this machine is not one of this Koala\'s: run the command from My Machines again');
+    expect(await gatewayAnswer(token)).toBe('this machine is not one of this Koala\'s: run the command from Machines again');
   });
 });
 

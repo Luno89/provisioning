@@ -5,15 +5,10 @@ import { errorMessage } from '../../../api/client'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
 import { ago } from '../../projects'
-import { EpisodeList, FiringList, RuleList, Section, StateBadge } from '../../monitoring'
-import { useAlerts } from '../../monitoring'
+import { FiringList, Section, StateBadge } from '../../monitoring'
 import { hashFor } from '../lib/opens'
-import { formatHash } from '../../platform'
 import { appLogoutLine, dependencyLines, dependencyTestId, egressBehindLine, memoryKeepingLine } from '../lib/dependency-lines'
-import { ClustersSection } from './ClustersSection'
-import { KoalaSection } from './KoalaSection'
 import { ModelTrafficSection } from './ModelTrafficSection'
-import { ProvisioningCard } from './ProvisioningCard'
 import { Button } from '../../../shared/components/Button'
 import { WorkloadBadge } from './Parts'
 import RunningSection from './RunningSection'
@@ -102,7 +97,7 @@ function NeedsAttention() {
           ))}
           {unreadClusters.map((cluster) => (
             <li key={cluster.clusterId}>
-              <a href={formatHash('infrastructure', ['cluster', cluster.clusterId])} className={`${row} hover:bg-[var(--bark-800)]`}>
+              <a href={healthHash('cluster', cluster.clusterId)} className={`${row} hover:bg-[var(--bark-800)]`}>
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-rose-300"><XCircle size={11} /> Cluster unavailable</span>
                 <span className="font-semibold text-slate-100">{cluster.clusterName}</span>
                 <span className="text-slate-400">What runs on it could not be read: {cluster.problem}.</span>
@@ -169,8 +164,6 @@ function NeedsAttention() {
 }
 
 export function Overview({ focus }: { focus?: SectionId }) {
-  const alerts = useAlerts()
-  const alertsUnread = unreadOf({ alerts })
   const loaded = Boolean(useInfrastructure().data)
 
   const settled = focus ? loaded : false
@@ -181,19 +174,8 @@ export function Overview({ focus }: { focus?: SectionId }) {
   return (
     <div className="scroll-mt-24 space-y-6" id={OVERVIEW_TOP} data-testid="infrastructure-overview">
       <NeedsAttention />
-      <ClustersSection />
       <RunningSection />
       <ModelTrafficSection />
-      <ProvisioningCard />
-      <KoalaSection />
-
-      <Section title="Alerts set">
-        {alertsUnread && <ReadFailed unread={alertsUnread} />}
-        {alerts.data ? <RuleList rules={alerts.data.rules} /> : alertsUnread ? null : <Loader2 size={12} className="animate-spin text-slate-500" />}
-      </Section>
-      <Section title="Alert history">
-        {alerts.data ? <EpisodeList episodes={alerts.data.episodes} /> : alertsUnread ? null : <Loader2 size={12} className="animate-spin text-slate-500" />}
-      </Section>
     </div>
   )
 }

@@ -10,7 +10,7 @@ interface Saved {
   key?: string | undefined;
 }
 
-export const KEYLESS_JOINS_ANEW = 'this machine joined before machines held a key of their own, so it joins as a new machine: remove its old entry on My Machines';
+export const KEYLESS_JOINS_ANEW = 'this machine joined before machines held a key of their own, so it joins as a new machine: remove its old entry on Machines';
 
 const savedMachine = async (ctx: JoinContext): Promise<Saved | undefined> => {
   const file = machineFile(ctx);
@@ -18,7 +18,7 @@ const savedMachine = async (ctx: JoinContext): Promise<Saved | undefined> => {
     throw new Error(`${err.message}. Make it yours and readable only by you (chown ${ctx.host.user} ${file}; chmod 600 ${file}), then run this command again.`, { cause: err });
   });
   if (raw === undefined) return undefined;
-  const notKoalas = (why: string): Error => new Error(`${file} is not the settings Koala writes (${why}), so Koala cannot tell which machine this is. If this machine is on My Machines already, remove it there; then delete ${file} and run this command again.`);
+  const notKoalas = (why: string): Error => new Error(`${file} is not the settings Koala writes (${why}), so Koala cannot tell which machine this is. If this machine is on Machines already, remove it there; then delete ${file} and run this command again.`);
   let saved: unknown;
   try {
     saved = JSON.parse(raw);

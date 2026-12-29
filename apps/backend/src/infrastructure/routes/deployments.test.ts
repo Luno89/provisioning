@@ -171,7 +171,7 @@ describe('deploying', () => {
     temporalBridge.deployApp.mockRejectedValue(new UnreadableCredential('huggingface', 'hfToken'));
     const answer = await call('', 'POST', asked);
     expect(answer.status).toBe(409);
-    expect(answer.data).toEqual({ error: 'your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Cloud providers' });
+    expect(answer.data).toEqual({ error: 'your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Settings › Connections' });
   });
 
   it('answers a failure it did not expect with 500 and its reason, never as Temporal being down', async () => {

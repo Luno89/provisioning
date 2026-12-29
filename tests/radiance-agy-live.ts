@@ -121,7 +121,7 @@ async function main(): Promise<void> {
     const answer = await chatTurn(api, runIds, radianceChatId, 'In one short sentence, what are you?', deployment, RADIANCE.name);
     console.log(`    it answered ${JSON.stringify(answer.slice(0, 160))}`);
 
-    console.log(`[4] Antigravity on this machine signs in the way the person chose on My Machines: "${ANTIGRAVITY.signIn}"`);
+    console.log(`[4] Antigravity on this machine signs in the way the person chose on Machines: "${ANTIGRAVITY.signIn}"`);
     const here = (await devices(api)).find((device) => device.id === machineId);
     assert.ok(here?.online, `this machine (${machineId}) is not online at the Koala`);
     const agent = here.agents.find((entry) => entry.id === ANTIGRAVITY.id);

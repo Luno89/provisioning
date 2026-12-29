@@ -6,7 +6,7 @@ import { openRouterConnectUrl } from '../../infrastructure'
 import { errorMessage } from '../../../api/client'
 import { firstModelChoices, firstModelStep } from '../lib/first-model'
 import { formatIntelligence, formatPrice } from '../lib/model-groups'
-import { useLocalAgentDevices } from '../../machines'
+import { addMachineHash, useLocalAgentDevices } from '../../machines'
 import { machineRows, type MachineRow } from '../../machines'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
@@ -104,12 +104,12 @@ export function FirstModel() {
               <a href={openRouterConnectUrl()} className={primary}>Connect OpenRouter</a>
             </Way>
             <Way title="A model on your own machine">
-              <p className="text-xs text-slate-400">Join your machine (a GPU helps) under My Machines with one command, then run a model on it. Nothing leaves your machine, and it shows here once it answers.</p>
-              <a href="#/mesh" className={quiet} onClick={putOff}>Add my machine</a>
+              <p className="text-xs text-slate-400">Join your machine (a GPU helps) under Machines with one command, then run a model on it. Nothing leaves your machine, and it shows here once it answers.</p>
+              <a href={addMachineHash()} className={quiet} onClick={putOff}>Add my machine</a>
             </Way>
             <Way title="A subscription you already have">
-              <p className="text-xs text-slate-400">Claude Code, Codex or Gemini CLI, signed in on your machine with your own plan. Add the machine under My Machines with one command; once its agent is ready you pick it here. Chats and the agents that can hand their work to a machine run on it; anything that cannot (checks, the bench) still needs a model.</p>
-              <a href="#/mesh" className={quiet} onClick={putOff}>Add my machine</a>
+              <p className="text-xs text-slate-400">Claude Code, Codex or Gemini CLI, signed in on your machine with your own plan. Add the machine under Machines with one command; once its agent is ready you pick it here. Chats and the agents that can hand their work to a machine run on it; anything that cannot (checks, the bench) still needs a model.</p>
+              <a href={addMachineHash()} className={quiet} onClick={putOff}>Add my machine</a>
             </Way>
             <a href="#/studio/models" className="text-xs text-slate-400 underline hover:text-slate-200" onClick={putOff}>Or paste a key for any OpenAI-compatible provider</a>
           </>

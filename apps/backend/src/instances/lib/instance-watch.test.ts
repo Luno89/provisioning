@@ -123,7 +123,7 @@ describe('which instances root watches and whom it tells', () => {
     const down = instanceReachMail('down', base, { reachable: false, unreachableSince: at(0).toISOString(), lastSeenAt: at(-1).toISOString(), toldDown: true }, at(12));
     expect(down.subject).toBe('Your instance a (inst-a) has not answered for 12 minutes');
     expect(down.text).toMatch(/own machine: that machine may be off, asleep or offline/);
-    expect(down.text).toMatch(/Settings → Notifications/);
+    expect(down.text).toMatch(/Settings › Alerts/);
     expect(instanceReachMail('back', base, { reachable: true }, at(13)).subject).toBe('Your instance a (inst-a) answers again');
     expect(rootReachPush('down', 'https://app.example', { reachable: false, unreachableSince: at(0).toISOString() }, at(11)).body).toMatch(/for 11 minutes/);
     expect(rootReachPush('back', 'https://app.example', { reachable: true }, at(12)).title).toBe('Koala\'s root answers again');

@@ -11,7 +11,7 @@ export interface CheckedAddress {
 
 async function notYours(db: Pick<Database, 'machines'>, userId: string, host: string): Promise<AddressRefusal | undefined> {
   const owned = (await db.machines.getLocalAgentDevices()).some((machine) => machine.ownerId === userId && machine.meshIp === host);
-  return owned ? undefined : { kind: 'not-yours', reason: `${host} is not one of your machines. Join it under My Machines first.` };
+  return owned ? undefined : { kind: 'not-yours', reason: `${host} is not one of your machines. Join it under Machines first.` };
 }
 
 export async function checkEndpointAddress(db: Pick<Database, 'machines'>, userId: string, baseUrl: string, rules: EndpointRules): Promise<CheckedAddress> {

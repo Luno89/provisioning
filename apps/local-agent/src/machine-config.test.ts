@@ -19,11 +19,11 @@ describe('where a machine finds its settings', () => {
   });
 
   it('says what to do when it has nowhere to connect or no key, and when it was added before machines joined through root', () => {
-    expect(() => machineConfigFrom({}, {}, '/')).toThrow('this machine has no root to connect to: run the command from My Machines');
-    expect(() => machineConfigFrom({ KOALA_ROOT_URL: 'http://x' }, {}, '/')).toThrow('this machine joined before machines held a key of their own: run the command from My Machines again');
-    expect(() => machineConfigFrom({}, { rootUrl: 'http://x', token: 't', deviceId: 'dev-1' }, '/')).toThrow('this machine joined before machines held a key of their own: run the command from My Machines again');
-    expect(() => machineConfigFrom({}, { rootUrl: 'http://x', token: 't', key: 'k' }, '/')).toThrow('this machine joined before machines held a key of their own: run the command from My Machines again');
-    expect(() => machineConfigFrom({}, { backendUrl: 'https://old.koala.example', token: 't' }, '/')).toThrow('this machine was added before machines joined through root: run the command from My Machines again');
+    expect(() => machineConfigFrom({}, {}, '/')).toThrow('this machine has no root to connect to: run the command from Machines');
+    expect(() => machineConfigFrom({ KOALA_ROOT_URL: 'http://x' }, {}, '/')).toThrow('this machine joined before machines held a key of their own: run the command from Machines again');
+    expect(() => machineConfigFrom({}, { rootUrl: 'http://x', token: 't', deviceId: 'dev-1' }, '/')).toThrow('this machine joined before machines held a key of their own: run the command from Machines again');
+    expect(() => machineConfigFrom({}, { rootUrl: 'http://x', token: 't', key: 'k' }, '/')).toThrow('this machine joined before machines held a key of their own: run the command from Machines again');
+    expect(() => machineConfigFrom({}, { backendUrl: 'https://old.koala.example', token: 't' }, '/')).toThrow('this machine was added before machines joined through root: run the command from Machines again');
   });
 
   it('keeps the file under the person\'s config folder', () => {

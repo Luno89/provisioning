@@ -54,7 +54,7 @@ async function seesInfrastructure(stack: SplitStack, watching: Watched): Promise
   await (await seen(watching, 'Infrastructure in the sidebar', page.getByRole('button', { name: 'Infrastructure' }), down)).click();
   await seen(watching, 'the Infrastructure overview', page.getByTestId('infrastructure-overview'), down);
   await seen(watching, 'the dependencies checked', page.getByText(/^checked /), down);
-  for (const title of ['Needs attention', 'Model traffic', 'Alerts set', 'Alert history']) {
+  for (const title of ['Needs attention', 'Model traffic']) {
     await seen(watching, `the ${title} section`, page.getByText(title, { exact: true }), down);
   }
   assert.equal(await page.getByText('Your own hardware', { exact: true }).count(), 0, 'the instance shows the mesh only root has');
@@ -68,10 +68,14 @@ async function settingsThenSignsOut(stack: SplitStack, watching: Watched): Promi
   const instance = new URL(stack.instanceUrl).origin;
   const root = new URL(stack.rootUrl).origin;
   await (await seen(watching, 'Settings in the sidebar', page.getByRole('button', { name: 'Settings' }), down)).click();
-  await seen(watching, 'the Settings page', page.getByRole('heading', { name: 'Settings' }), down);
+  await seen(watching, 'the Settings page', page.getByRole('heading', { level: 1, name: 'Settings' }), down);
   await seen(watching, 'the account\'s email', page.getByText(stack.owner.email), down);
-  for (const section of ['Updates', 'Notifications']) await seen(watching, `the ${section} section`, page.getByText(section, { exact: true }), down);
-  console.log('  the account, its updates and notifications');
+  const sections = page.getByRole('navigation', { name: 'Settings' });
+  for (const [section, shows] of [['This Koala', ['Updates']], ['Alerts', ['Notifications', 'Alerts set', 'Alert history']]] as const) {
+    await (await seen(watching, `${section} among the sections of Settings`, sections.getByRole('link', { name: section }), down)).click();
+    for (const title of shows) await seen(watching, `${title} under ${section}`, page.getByText(title, { exact: true }), down);
+  }
+  console.log('  the account, this Koala\'s updates, and under Alerts the notifications, the alerts set and their history');
   nothingWentWrong(watching, 'Settings');
 
   const before = watching.navigations ?? 0;

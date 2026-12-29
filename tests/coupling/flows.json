@@ -100,13 +100,13 @@
     ],
     "endings": [
       {
-        "title": "My Machines lists the machine",
+        "title": "Machines lists the machine",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines"
         ]
       },
       {
-        "title": "My Machines shows the join's current stage, or the stage it failed at and why",
+        "title": "Machines shows the join's current stage, or the stage it failed at and why",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines",
           "apps/frontend/src/features/machines/api.ts#useMyMachinesLive"
@@ -125,7 +125,7 @@
     ],
     "endings": [
       {
-        "title": "My Machines no longer shows the join, and the command it was made with is refused",
+        "title": "Machines no longer shows the join, and the command it was made with is refused",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines"
         ]
@@ -144,7 +144,7 @@
     ],
     "endings": [
       {
-        "title": "My Machines shows the choice, and a run of the agent is no longer refused for want of one",
+        "title": "Machines shows the choice, and a run of the agent is no longer refused for want of one",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listLocalAgentDevices"
         ]
@@ -174,13 +174,13 @@
     ],
     "endings": [
       {
-        "title": "My Machines shows Koala on the machine, or why not",
+        "title": "Machines shows Koala on the machine, or why not",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines"
         ]
       },
       {
-        "title": "My Machines shows the install's current stage and what it waits on, live, or the stage it stopped at and why",
+        "title": "Machines shows the install's current stage and what it waits on, live, or the stage it stopped at and why",
         "entries": [
           "apps/frontend/src/features/machines/api.ts#listMyMachines",
           "apps/frontend/src/features/machines/api.ts#useMyMachinesLive"

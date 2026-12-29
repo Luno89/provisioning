@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -55,6 +56,8 @@ vi.mock('../api/clusters', async (orig) => ({
 }))
 
 const { default: InfrastructureView } = await import('./InfrastructureView')
+const { ClusterPage } = await import('./ClusterPage')
+const { AlertsWatched } = await import('../../monitoring/components/AlertsWatched')
 
 const shell = {
   clusters: [
@@ -72,13 +75,15 @@ const shell = {
   openClusterLogs: vi.fn(),
 } as unknown as ShellContext
 
-const show = (context: ShellContext = shell) => render(
+const shown = (page: ReactNode, context: ShellContext = shell) => render(
   <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-    <ShellContextInstance.Provider value={context}>
-      <InfrastructureView />
-    </ShellContextInstance.Provider>
+    <ShellContextInstance.Provider value={context}>{page}</ShellContextInstance.Provider>
   </QueryClientProvider>,
 )
+
+const show = (context: ShellContext = shell) => shown(<InfrastructureView />, context)
+
+const showCluster = (id: string = 'machine-koala') => shown(<ClusterPage clusterId={id} />)
 
 const refused = (error: string) => Object.assign(new Error('Request failed with status code 503'), { response: { status: 503, data: { error } } })
 
@@ -154,16 +159,19 @@ describe('the Infrastructure page', () => {
     vi.mocked(monitoringApi.getClusterHealth).mockResolvedValue({ cluster, lines: ['machine-koala needs attention: the disk is 95% full.'], range: '24h', series: [{ chart: 'diskShare', points: [[1, 0.95]] }], firing: [], episodes: [], apps: monitoring.apps })
   })
 
-  it('shows what needs attention, then clusters and what runs, all on the one page, and leaves the apps to their own page', async () => {
+  it('shows what needs attention, then what runs, all on the one page, and leaves the apps and the machines to their own pages', async () => {
     show()
     expect(await screen.findByRole('list', { name: 'Needs attention' })).toBeInTheDocument()
     expect(await screen.findByRole('heading', { name: 'Running · 1' })).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Needs attention', 'Clusters · 2', 'Running · 1', 'Model traffic', 'Setting Koala up', 'Koala', 'Alerts set', 'Alert history'])
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Needs attention', 'Running · 1', 'Model traffic'])
     expect(screen.queryAllByTestId('app-row')).toHaveLength(0)
     expect(screen.queryByRole('link', { name: /Deploy an app/ })).toBeNull()
-    expect(screen.getAllByTestId('cluster-card')).toHaveLength(2)
+    expect(screen.queryAllByTestId('cluster-card')).toHaveLength(0)
+    expect(screen.queryByText(/A cluster comes with a machine/)).toBeNull()
     expect(await screen.findByRole('link', { name: 'Koala answering' })).toHaveAttribute('href', '#/chat/c1')
-    expect(await screen.findByText('Koala\'s services and monitoring are set up (revision 4).')).toBeDefined()
+    expect(screen.queryByText('Koala\'s services and monitoring are set up (revision 4).')).toBeNull()
+    expect(screen.queryByRole('list', { name: 'Alerts set' })).toBeNull()
+    expect(monitoringApi.getAlerts).not.toHaveBeenCalled()
     expect(screen.queryByRole('navigation', { name: 'Infrastructure' })).toBeNull()
   })
 
@@ -306,11 +314,11 @@ describe('the Infrastructure page', () => {
     show()
     const attention = await screen.findByRole('list', { name: 'Needs attention' })
     expect(within(attention).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
-      '#/infrastructure/cluster/machine-desk',
+      '#/machines/machine-desk/details',
       '#/projects/p1',
       '#/apps/shop',
-      '#/infrastructure/cluster/machine-koala',
-      '#/infrastructure/cluster/machine-koala',
+      '#/machines/machine-koala/details',
+      '#/machines/machine-koala/details',
       '#/projects/t1',
       '#/temporal',
     ])
@@ -367,74 +375,98 @@ describe('the Infrastructure page', () => {
     expect(await screen.findByText('Everything is healthy, and nothing waits on you.')).toBeInTheDocument()
   })
 
-  it('says a cluster nothing measured is not measured, never a dash', async () => {
-    show()
-    await waitFor(() => expect(within(screen.getAllByTestId('cluster-card')[0]!).getByRole('meter', { name: 'Disk' })).toHaveAttribute('aria-valuenow', '95'))
-    const edge = screen.getAllByTestId('cluster-card')[1]!
-    for (const label of ['CPU', 'Memory', 'Disk']) expect(within(edge).getByRole('meter', { name: label }).parentElement).toHaveTextContent(`${label}not measured`)
-    expect(edge).not.toHaveTextContent('—')
-  })
-
-  it('says it could not read what needs attention and the clusters\' measurements, rather than that nothing is measured, and shows them once Try again reads them', async () => {
+  it('says it could not read what needs attention, rather than that everything is healthy, and shows it once Try again reads it', async () => {
     vi.mocked(infrastructureApi.getInfrastructure).mockRejectedValueOnce(new Error('Request failed with status code 502'))
     show()
     const notices = await screen.findAllByRole('alert')
     expect(notices.map((shown) => shown.textContent)).toEqual([
       'Koala could not read its clusters and what runs: Request failed with status code 502Try again',
-      'Koala could not read its report about itself: Request failed with status code 502Try again',
     ])
     const notice = notices[0]!
-    for (const card of screen.getAllByTestId('cluster-card')) {
-      expect(within(card).queryByRole('meter')).toBeNull()
-      expect(card).not.toHaveTextContent('not measured')
-    }
+    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
     fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
     expect(await screen.findByRole('list', { name: 'Needs attention' })).toBeInTheDocument()
-    expect(within(screen.getAllByTestId('cluster-card')[0]!).getAllByRole('meter')).toHaveLength(3)
+  })
+
+  it('has no page of its own for one app, whose health is on the app\'s page', async () => {
+    params.kind = 'app'
+    params.id = 'books'
+    show()
+    expect(await screen.findByTestId('infrastructure-overview')).toBeInTheDocument()
+    expect(monitoringApi.getAppHealth).not.toHaveBeenCalled()
+  })
+
+  it('has no page of its own for one cluster, which is on its machine\'s page', async () => {
+    params.kind = 'cluster'
+    params.id = cluster.id
+    show()
+    expect(await screen.findByTestId('infrastructure-overview')).toBeInTheDocument()
+    expect(screen.queryByTestId('cluster-page')).toBeNull()
+    expect(infrastructureApi.getClusterContents).not.toHaveBeenCalled()
+  })
+
+  it('says why the failures could not be cleared, and keeps them listed', async () => {
+    vi.mocked(infrastructureApi.clearFailures).mockRejectedValueOnce(refused('Koala\'s database is not answering since 10:02: connection refused'))
+    show()
+    fireEvent.click(await screen.findByRole('button', { name: 'Clear all 2 failures' }))
+    expect(await screen.findByText('Koala\'s database is not answering since 10:02: connection refused')).toBeInTheDocument()
+    expect(screen.getAllByTestId('attention-failure')).toHaveLength(2)
+  })
+
+  it('says how long ago a firing alert began', async () => {
+    const firing = [{ ...monitoring.firing[0]!, since: new Date(Date.now() - 3 * 3_600_000).toISOString() }]
+    vi.mocked(monitoringApi.getAlerts).mockResolvedValue({ firing, episodes: [], rules: [] })
+    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({ ...overview, monitoring: { ...monitoring, firing } })
+    show()
+    expect(await screen.findByRole('list', { name: 'Firing alerts' })).toHaveTextContent('Shop is not answeringsince 3h ago')
+  })
+
+})
+
+describe('what Koala watches and what it told the person, under Settings', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(monitoringApi.getAlerts).mockResolvedValue({ firing: monitoring.firing, episodes: [], rules })
+  })
+
+  it('lists the alerts set and their history, each under its own heading', async () => {
+    shown(<AlertsWatched />)
+    expect(await screen.findByRole('list', { name: 'Alerts set' })).toHaveTextContent('Books has not answered for 5 minutes')
+    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Alerts set', 'Alert history'])
   })
 
   it('says it could not read the alerts rather than reading them for ever, and shows them once Try again reads them', async () => {
     vi.mocked(monitoringApi.getAlerts).mockRejectedValueOnce(new Error('Request failed with status code 500'))
-    show()
+    shown(<AlertsWatched />)
     const notice = await screen.findByRole('alert')
     expect(notice).toHaveTextContent('Koala could not read its alerts: Request failed with status code 500')
     fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
     await waitFor(() => expect(screen.queryByText(/Koala could not read its alerts/)).toBeNull())
   })
 
-  it('says a cluster\'s measurements are being read while they are, rather than showing them empty', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockReturnValue(new Promise(() => {}))
-    show()
-    const cards = screen.getAllByTestId('cluster-card')
-    for (const card of cards) {
-      expect(card).toHaveTextContent('Reading its measurements…')
-      expect(within(card).queryByRole('meter')).toBeNull()
-      expect(card).toHaveTextContent('being read')
-      expect(card).not.toHaveTextContent('healthy')
-    }
+  it('says why an alert could not be removed, and keeps it listed', async () => {
+    vi.mocked(monitoringApi.removeAlertRule).mockRejectedValueOnce(refused('the alert could not be removed from machine-koala: the cluster is stopped'))
+    shown(<AlertsWatched />)
+    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Remove it' }))
+    const rules = screen.getByRole('list', { name: 'Alerts set' })
+    expect(await within(rules).findByText('the alert could not be removed from machine-koala: the cluster is stopped')).toBeInTheDocument()
+    expect(rules).toHaveTextContent('Books has not answered for 5 minutes')
   })
+})
 
-  it('lists every cluster, the one Koala runs in first, sends you to My Machines for a new one, and offers no way to destroy any', async () => {
-    show()
-    await waitFor(() => expect(screen.getAllByTestId('cluster-card').map((card) => within(card).getAllByRole('link')[0]?.textContent)).toEqual(['machine-koala', 'edge']))
-    const cards = screen.getAllByTestId('cluster-card')
-    await waitFor(() => expect(within(cards[0]!).getByRole('meter', { name: 'Disk' })).toHaveAttribute('aria-valuenow', '95'))
-    expect(cards[0]).toHaveTextContent('this Koala runs here')
-    expect(within(cards[0]!).queryByRole('button')).toBeNull()
-    fireEvent.click(within(cards[1]!).getByRole('button', { name: 'Logs of edge' }))
-    expect(shell.openClusterLogs).toHaveBeenCalledWith('c2')
-    expect(within(cards[1]!).queryByRole('button', { name: /Destroy|Abort/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Provision a cluster/ })).toBeNull()
-    const section = document.getElementById('infrastructure-clusters')!
-    expect(section).toHaveTextContent('A cluster comes with a machine')
-    expect(within(section).getAllByRole('link', { name: 'My Machines' }).map((link) => link.getAttribute('href'))).toEqual(['#/mesh', '#/mesh'])
+describe('everything on a machine\'s cluster, the Details of its page', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    useShellStore.setState({ confirmDestroy: null, user: null })
+    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue(overview)
+    vi.mocked(infrastructureApi.getClusterContents).mockResolvedValue(contents)
+    vi.mocked(monitoringApi.getClusterHealth).mockResolvedValue({ cluster, lines: ['machine-koala needs attention: the disk is 95% full.'], range: '24h', series: [{ chart: 'diskShare', points: [[1, 0.95]] }], firing: [], episodes: [], apps: monitoring.apps })
   })
 
   it('shows everything on a cluster: workloads by whose they are, platform services, nodes, GPUs and Helm releases', async () => {
     useShellStore.setState({ user: { id: 'op', email: 'op@example.com', permissions: { administer: true } } as never })
-    params.kind = 'cluster'
-    params.id = cluster.id
-    show()
+    showCluster()
     const apps = await screen.findByTestId('workload-group-apps')
     expect(within(apps).getByRole('link', { name: 'Shop' })).toHaveAttribute('href', '#/apps/shop')
     expect(within(apps).getByText('512 MB')).toBeInTheDocument()
@@ -457,45 +489,32 @@ describe('the Infrastructure page', () => {
     expect(screen.getByTestId('node-row')).toHaveTextContent('16 CPU · 64 GB · 2 GPU')
     expect(screen.getByTestId('gpu-panel')).toHaveTextContent('1 of 2 free')
     expect(screen.getByText('loki is failed')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: '← Clusters' })).toHaveAttribute('href', '#/infrastructure/clusters')
+    expect(screen.queryByRole('link', { name: '← Clusters' })).toBeNull()
+    expect(screen.queryByRole('heading', { name: 'machine-koala' })).toBeNull()
   })
 
   it('says why a cluster\'s nodes or Helm releases could not be read, rather than showing none', async () => {
     useShellStore.setState({ user: { id: 'op', email: 'op@example.com', permissions: { administer: true } } as never })
-    params.kind = 'cluster'
-    params.id = cluster.id
     const { nodes: _nodes, releases: _releases, ...rest } = contents
     vi.mocked(infrastructureApi.getClusterContents).mockResolvedValue({ ...rest, nodesProblem: 'the nodes could not be listed: nodes is forbidden', releasesProblem: 'Helm could not list the releases: Kubernetes cluster unreachable' })
-    show()
+    showCluster()
     expect(await screen.findByTestId('nodes-problem')).toHaveTextContent('the nodes could not be listed: nodes is forbidden')
     expect(screen.getByTestId('releases-problem')).toHaveTextContent('Helm could not list the releases: Kubernetes cluster unreachable')
     expect(screen.queryByTestId('node-row')).toBeNull()
   })
 
   it('shows someone else\'s view of a cluster without its services, nodes, GPUs or releases', async () => {
-    params.kind = 'cluster'
-    params.id = cluster.id
     const { services: _services, nodes: _nodes, releases: _releases, ...theirs } = contents
     vi.mocked(infrastructureApi.getClusterContents).mockResolvedValue({ ...theirs, can: [] as 'see-everything'[], workloads: contents.workloads.slice(0, 1) })
-    show()
+    showCluster()
     expect(await screen.findByTestId('workload-group-apps')).toBeInTheDocument()
     expect(screen.queryByTestId('platform-service')).toBeNull()
     expect(screen.queryByTestId('node-row')).toBeNull()
     expect(screen.queryByTestId('gpu-panel')).toBeNull()
   })
 
-  it('has no page of its own for one app, whose health is on the app\'s page', async () => {
-    params.kind = 'app'
-    params.id = 'books'
-    show()
-    expect(await screen.findByTestId('infrastructure-overview')).toBeInTheDocument()
-    expect(monitoringApi.getAppHealth).not.toHaveBeenCalled()
-  })
-
   it('lets whoever owns a cluster change how long it keeps history, and nobody else', async () => {
-    params.kind = 'cluster'
-    params.id = cluster.id
-    const { unmount } = show()
+    const { unmount } = showCluster()
     const days = await screen.findByRole('spinbutton', { name: 'Days of history' })
     fireEvent.change(days, { target: { value: '30' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
@@ -503,97 +522,62 @@ describe('the Infrastructure page', () => {
     unmount()
 
     vi.mocked(monitoringApi.getClusterHealth).mockResolvedValue({ cluster: { ...cluster, history: { ...cluster.history, can: [] as 'change'[] } }, lines: [], range: '24h', series: [], firing: [], episodes: [], apps: [] })
-    show()
+    showCluster()
     expect(await screen.findByText('Only whoever owns this cluster can change it.')).toBeInTheDocument()
     expect(screen.queryByRole('spinbutton')).toBeNull()
   })
 
   it('offers Grafana only to whoever owns the cluster, on the cluster', async () => {
     const notOwned = { ...cluster.history, can: [] as 'change'[] }
-    params.kind = 'cluster'
-    params.id = cluster.id
     vi.mocked(monitoringApi.getClusterHealth).mockResolvedValue({ cluster: { ...cluster, history: notOwned }, lines: [], range: '24h', series: [], firing: [], episodes: [], apps: [] })
-    show()
+    showCluster()
     expect(await screen.findByText('Only whoever owns this cluster can change it.')).toBeInTheDocument()
     expect(screen.queryByRole('link', { name: /Open in Grafana/ })).toBeNull()
   })
 
-  it('says why the failures could not be cleared, and keeps them listed', async () => {
-    vi.mocked(infrastructureApi.clearFailures).mockRejectedValueOnce(refused('Koala\'s database is not answering since 10:02: connection refused'))
-    show()
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear all 2 failures' }))
-    expect(await screen.findByText('Koala\'s database is not answering since 10:02: connection refused')).toBeInTheDocument()
-    expect(screen.getAllByTestId('attention-failure')).toHaveLength(2)
-  })
-
-  it('says how long ago a firing alert began', async () => {
-    const firing = [{ ...monitoring.firing[0]!, since: new Date(Date.now() - 3 * 3_600_000).toISOString() }]
-    vi.mocked(monitoringApi.getAlerts).mockResolvedValue({ firing, episodes: [], rules: [] })
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({ ...overview, monitoring: { ...monitoring, firing } })
-    show()
-    expect(await screen.findByRole('list', { name: 'Firing alerts' })).toHaveTextContent('Shop is not answeringsince 3h ago')
-  })
-
-  it('sends someone to My Machines to remove a cluster that is not the one Koala runs in', async () => {
+  it('offers the logs of a cluster that is not the one Koala runs in, and leaves removing it to its machine\'s page', async () => {
     const edge: ClusterRow = { ...cluster, id: 'c2', name: 'edge', own: false }
     vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({ ...overview, monitoring: { ...monitoring, clusters: [cluster, edge] } })
-    params.kind = 'cluster'
-    params.id = 'c2'
-    show()
-    expect(await screen.findByRole('link', { name: 'Goes when its machine is removed under My Machines' })).toHaveAttribute('href', '#/mesh')
-    fireEvent.click(screen.getByRole('button', { name: /Logs/ }))
+    const { unmount } = showCluster('c2')
+    fireEvent.click(await screen.findByRole('button', { name: /Logs/ }))
     expect(shell.openClusterLogs).toHaveBeenCalledWith('c2')
+    expect(screen.queryByRole('link', { name: /Goes when its machine is removed/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Destroy|Abort|Remove machine/ })).toBeNull()
+    unmount()
+    showCluster()
+    await screen.findByTestId('workload-group-apps')
+    expect(screen.queryByRole('button', { name: /Logs/ })).toBeNull()
   })
 
   it('says why what is on a cluster could not be read, rather than showing it empty, and shows it once Try again reads it', async () => {
-    params.kind = 'cluster'
-    params.id = cluster.id
     vi.mocked(infrastructureApi.getClusterContents).mockRejectedValueOnce(refused('machine-koala is stopped until something runs on it'))
-    show()
+    showCluster()
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByTestId('workload-group-apps')).toBeNull()
     await saysItCouldNotRead('cluster contents', 'machine-koala is stopped until something runs on it', () => screen.findByTestId('workload-group-apps'))
   })
 
   it('says why a cluster\'s monitoring could not be read, and shows it once Try again reads it', async () => {
-    params.kind = 'cluster'
-    params.id = cluster.id
     vi.mocked(monitoringApi.getClusterHealth).mockRejectedValueOnce(refused('Prometheus on machine-koala is not answering since 09:00: its pod is not ready'))
-    show()
+    showCluster()
     expect(await screen.findByRole('alert')).toBeInTheDocument()
     expect(screen.queryByTestId('cluster-health')).toBeNull()
     await saysItCouldNotRead('monitoring', 'Prometheus on machine-koala is not answering since 09:00: its pod is not ready', () => screen.findByTestId('cluster-health'))
   })
 
-  it('says it could not read the clusters on a cluster\'s page rather than leaving out its logs and how it goes, and offers them once Try again reads them', async () => {
+  it('says it could not read the clusters on a cluster\'s page rather than leaving out its logs, and offers them once Try again reads them', async () => {
     const edge: ClusterRow = { ...cluster, id: 'c2', name: 'edge', own: false }
     vi.mocked(infrastructureApi.getInfrastructure).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue({ ...overview, monitoring: { ...monitoring, clusters: [cluster, edge] } })
-    params.kind = 'cluster'
-    params.id = 'c2'
-    show()
+    showCluster('c2')
     await screen.findByTestId('cluster-health')
-    await saysItCouldNotRead('clusters and what runs', 'Request failed with status code 502', () => screen.findByRole('link', { name: 'Goes when its machine is removed under My Machines' }))
+    await saysItCouldNotRead('clusters and what runs', 'Request failed with status code 502', () => screen.findByRole('button', { name: /Logs/ }))
   })
 
   it('says why a new length of history was not kept', async () => {
-    params.kind = 'cluster'
-    params.id = cluster.id
     vi.mocked(monitoringApi.setHistoryDays).mockRejectedValueOnce(refused('Prometheus could not be reconfigured: the cluster is stopped'))
-    show()
+    showCluster()
     fireEvent.change(await screen.findByRole('spinbutton', { name: 'Days of history' }), { target: { value: '30' } })
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     expect(await screen.findByText('Prometheus could not be reconfigured: the cluster is stopped')).toBeInTheDocument()
-  })
-
-  it('says why an alert could not be removed, and keeps it listed', async () => {
-    params.kind = 'app'
-    params.id = 'books'
-    vi.mocked(monitoringApi.removeAlertRule).mockRejectedValueOnce(refused('the alert could not be removed from machine-koala: the cluster is stopped'))
-    show()
-    fireEvent.click(await screen.findByRole('button', { name: /Remove/ }))
-    fireEvent.click(screen.getByRole('button', { name: 'Remove it' }))
-    const rules = screen.getByRole('list', { name: 'Alerts set' })
-    expect(await within(rules).findByText('the alert could not be removed from machine-koala: the cluster is stopped')).toBeInTheDocument()
-    expect(rules).toHaveTextContent('Books has not answered for 5 minutes')
   })
 })

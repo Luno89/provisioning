@@ -45,10 +45,10 @@ describe('/api/server-orders', () => {
 
   it('answers a refused quote with the status and words the service gave', async () => {
     const serverOrders = mock<ServerOrderService>();
-    serverOrders.quote.mockRejectedValue(new ServerOrderProblem(400, 'Add your OVHcloud keys under Cloud providers first'));
+    serverOrders.quote.mockRejectedValue(new ServerOrderProblem(400, 'Add your OVHcloud keys under Settings › Connections first'));
     const answer = await call(serverOrders, '/quote', 'POST', ASK);
     expect(answer.status).toBe(400);
-    expect(answer.data).toEqual({ error: 'Add your OVHcloud keys under Cloud providers first' });
+    expect(answer.data).toEqual({ error: 'Add your OVHcloud keys under Settings › Connections first' });
   });
 
   it('answers 502 with the reason when OVHcloud itself fails', async () => {

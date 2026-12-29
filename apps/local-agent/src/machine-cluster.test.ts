@@ -207,10 +207,10 @@ describe('a machine\'s own cluster', () => {
     expect(await starting).toMatchObject({ state: 'running' });
   });
 
-  it('ends saying to run the command from My Machines again when the sudo rule does not let it read k3s\'s journal', async () => {
+  it('ends saying to run the command from Machines again when the sudo rule does not let it read k3s\'s journal', async () => {
     const { k3s, starting } = await startingK3s();
     k3s.refused();
-    await expect(starting).rejects.toThrow('this machine\'s sudo rule does not let Koala read the journal of k3s yet, so the end of its unit cannot be heard: run the command from My Machines again (sudo: a password is required)');
+    await expect(starting).rejects.toThrow('this machine\'s sudo rule does not let Koala read the journal of k3s yet, so the end of its unit cannot be heard: run the command from Machines again (sudo: a password is required)');
   });
 
   it('takes a k3s Koala did not install as none of its own, and never starts or stops it', async () => {
@@ -264,7 +264,7 @@ describe('a machine\'s own cluster', () => {
     const signedOut = host({ wanted: true, meshIp: undefined, tailscale: 'NeedsLogin' });
     const said: string[] = [];
     expect(await clusterOnConnect(signedOut.machine, (line) => said.push(line))).toBe('stopped');
-    expect(said.at(-1)).toBe(`this machine's cluster could not start again: ${MACHINE_OFF_MESH}: Tailscale is NeedsLogin, so it will not join by itself; run the command from My Machines again`);
+    expect(said.at(-1)).toBe(`this machine's cluster could not start again: ${MACHINE_OFF_MESH}: Tailscale is NeedsLogin, so it will not join by itself; run the command from Machines again`);
     expect(await clusterOnConnect(host({ installed: false }).machine, () => undefined)).toBe('absent');
     const tailscaledDown = host({ wanted: true, silent: true, tailscaled: 'failed\nenabled' });
     expect(await clusterOnConnect(tailscaledDown.machine, (line) => said.push(line))).toBe('stopped');

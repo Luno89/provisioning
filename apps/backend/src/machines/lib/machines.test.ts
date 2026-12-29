@@ -87,7 +87,7 @@ describe('picking an agent on a machine', () => {
   it('judges a machine as it is recorded, with the sign-ins chosen on it, when it is not asked whether it is connected', () => {
     const recorded = { name: 'desk', agents: machine.agents.map((agent) => ({ ...agent, signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }], noSession: 'Authentication required' })) };
     expect(recordedMachine(recorded)).toEqual({ name: 'desk', online: false, agents: recorded.agents, agentSignIns: {} });
-    expect(machineChoiceProblem(recordedMachine(recorded), 'antigravity', { waitsToConnect: true })).toBe('choose how Antigravity signs in on desk, on My Machines');
+    expect(machineChoiceProblem(recordedMachine(recorded), 'antigravity', { waitsToConnect: true })).toBe('choose how Antigravity signs in on desk, on Machines');
     expect(machineChoiceProblem(recordedMachine({ ...recorded, agentSignIns: { antigravity: 'oauth-personal' } }), 'antigravity', { waitsToConnect: true })).toBeUndefined();
     expect(recordedMachine({ name: 'bare' })).toEqual({ name: 'bare', online: false, agents: [], agentSignIns: {} });
   });
@@ -107,7 +107,7 @@ describe('picking an agent on a machine', () => {
 
   it('refuses an agent that opened no session until the person chose how it signs in, and takes it once they have', () => {
     const signsIn = { ...machine, agents: machine.agents.map((agent) => ({ ...agent, signIn: [{ id: 'oauth-personal', name: 'Log in with Google' }], noSession: 'Authentication required' })) };
-    expect(machineChoiceProblem(signsIn, 'antigravity')).toBe('choose how Antigravity signs in on desk, on My Machines');
+    expect(machineChoiceProblem(signsIn, 'antigravity')).toBe('choose how Antigravity signs in on desk, on Machines');
     expect(machineChoiceProblem({ ...signsIn, agentSignIns: { antigravity: 'oauth-personal' } }, 'antigravity')).toBeUndefined();
   });
 });

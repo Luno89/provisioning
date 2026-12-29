@@ -255,13 +255,13 @@ export function HostKoala() {
   if (!can('administer')) return <p className="p-6 text-[12px] text-slate-400">Only the operator of this server can buy one for Koala's root or take one over.</p>
 
   return (
-    <div className="h-full overflow-y-auto p-6" data-testid="host-koala">
-      <div className="mx-auto max-w-4xl space-y-6">
-        <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-100"><Server size={17} className="text-[var(--leaf)]" /> Host Koala on a server</h1>
+    <section className="mt-8" data-testid="host-koala">
+      <div className="space-y-6">
+        <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-100"><Server size={17} className="text-[var(--leaf)]" /> Host Koala on a server</h2>
         <p className="text-[12px] text-slate-400">
           Make a server Koala's root: the server people sign in through, with its own domain and the domain people's instances live under.
           Buy an OVHcloud VPS, or take over a server you already have. You need credentials for the DNS provider of each domain (Koala finds which from their nameservers);
-          buying also needs your OVHcloud keys under Cloud providers and a payment method on your OVHcloud account, and nothing is bought until you confirm the price OVHcloud gives.
+          buying also needs your OVHcloud keys under Settings › Connections and a payment method on your OVHcloud account, and nothing is bought until you confirm the price OVHcloud gives.
         </p>
 
         {quoted ? <QuoteCard order={quoted} onBought={(order) => setOpened(order.id)} /> : (
@@ -372,7 +372,7 @@ export function HostKoala() {
 
         {opened && <OrderDetail id={opened} />}
       </div>
-    </div>
+    </section>
   )
 }
 

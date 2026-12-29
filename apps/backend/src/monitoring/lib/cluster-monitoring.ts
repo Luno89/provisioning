@@ -87,7 +87,7 @@ export interface MetricsSending {
 }
 
 export const METRICS_SECRET_MISSING = (machine: string): string =>
-  `${machine} holds no Secret ${METRICS_CLIENT_SECRET.name} in ${METRICS_CLIENT_SECRET.namespace}, which its Prometheus signs in to root with, so its monitoring is not applied: the machine's agent puts it there each time the cluster starts, so run the command from My Machines again`;
+  `${machine} holds no Secret ${METRICS_CLIENT_SECRET.name} in ${METRICS_CLIENT_SECRET.namespace}, which its Prometheus signs in to root with, so its monitoring is not applied: the machine's agent puts it there each time the cluster starts, so run the command from Machines again`;
 
 export function monitoringStackEnv(cluster: { physicalName: string; kubeconfigPath: string; pool?: boolean | undefined; machine?: MetricsSending | undefined; koala?: boolean | undefined }, keepIngress: boolean, existing: readonly string[], trustedProxies: readonly string[]): Record<string, string> {
   return {

@@ -1,4 +1,4 @@
-import { useCan, useShellStore } from '../features/platform';
+import { settingsHash, settingsSectionsFor, useCan, useShellStore, type SettingsSection } from '../features/platform';
 import { ChangePassword, DeleteAccount, TwoFactorSettings } from '../features/accounts';
 import { People } from '../features/accounts';
 import { Invites } from '../features/accounts';
@@ -8,49 +8,98 @@ import { Notifications } from '../features/accounts';
 import { OtherSessions, SignedInSessions } from '../features/accounts';
 import { OwnFiles } from '../features/files'
 import { KoalaPeople } from '../features/projects'
-import { GoogleDriveCard } from '../features/infrastructure';
+import { CloudAccounts, DriveConnection, GoogleDriveCard, KoalaSection, ProvisioningCard } from '../features/infrastructure';
+import { KoalaMachine } from '../features/machines';
+import { ModelProviders } from '../features/models';
+import { AlertsWatched } from '../features/monitoring';
+import { Card } from '../shared/components/Card';
+import { PageHeader } from '../shared/components/PageHeader';
 
-export default function SettingsView() {
+const link = 'rounded-md px-3 py-2 text-sm whitespace-nowrap';
+
+export default function SettingsView({ section }: { section: SettingsSection }) {
   const user = useShellStore((s) => s.user);
   const can = useCan();
 
   if (!user) return null;
 
   return (
-
-  <section className="max-w-xl">
-    <header className="mb-10">
-      <h2 className="text-3xl font-bold">Settings</h2>
-      <p className="text-slate-400">Your account and sign-in, addresses, notifications, backups and the people here.</p>
-    </header>
-    
-    <div className="bg-slate-800 border border-slate-700 rounded-3xl p-8 space-y-6">
-      <div>
-        <h4 className="text-lg font-bold text-white mb-1">User Account Details</h4>
-        <div className="text-sm text-slate-300 space-y-2 mt-3">
-          <div><strong>Email:</strong> {user.email}</div>
-          <div><strong>Account ID:</strong> <span className="font-mono text-xs">{user.id}</span></div>
-          <div><strong>Created:</strong> {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'}</div>
+    <div className="mx-auto w-full max-w-[1100px]">
+      <PageHeader title="Settings" about="You, this Koala, the people you let in, and the outside services it uses." />
+      <div className="flex items-start gap-6 max-[760px]:flex-col max-[760px]:items-stretch">
+        <nav aria-label="Settings" className="flex w-48 flex-none flex-col gap-1 max-[760px]:w-full max-[760px]:flex-row max-[760px]:overflow-x-auto">
+          {settingsSectionsFor(can).map((one) => (
+            <a
+              key={one.id}
+              href={settingsHash(one.id)}
+              aria-current={one.id === section ? 'page' : undefined}
+              className={`${link} ${one.id === section ? 'bg-[var(--bark-700)] font-semibold text-slate-100' : 'text-slate-400 hover:bg-[var(--bark-800)] hover:text-slate-200'}`}
+            >
+              {one.label}
+            </a>
+          ))}
+        </nav>
+        <div className="min-w-0 flex-1">
+          <Card>
+            <div className="space-y-6 p-2">
+              {section === 'you' && (
+                <>
+                  <div>
+                    <h2 className="mb-1 text-lg font-bold text-white">Your account</h2>
+                    <div className="mt-3 space-y-2 text-sm text-slate-300">
+                      <div><strong>Email:</strong> {user.email}</div>
+                      <div><strong>Account ID:</strong> <span className="font-mono text-xs">{user.id}</span></div>
+                      <div><strong>Created:</strong> {user.createdAt ? new Date(user.createdAt).toLocaleDateString() : '—'}</div>
+                    </div>
+                  </div>
+                  <ChangePassword />
+                  <TwoFactorSettings />
+                  <SignedInSessions />
+                  <OtherSessions />
+                  <DeleteAccount />
+                </>
+              )}
+              {section === 'koala' && (
+                <>
+                  {can('change-instance-settings') && <InstanceAddresses />}
+                  {can('change-instance-settings') && <InstanceUpdates />}
+                  <KoalaSection />
+                  <ProvisioningCard />
+                  <KoalaMachine />
+                </>
+              )}
+              {section === 'people' && (
+                <>
+                  {can('manage-people') && <KoalaPeople />}
+                  {can('manage-accounts') && <People />}
+                  {can('manage-accounts') && <Invites />}
+                </>
+              )}
+              {section === 'connections' && (
+                <>
+                  <p className="text-sm text-slate-400">Every key and account for an outside service, in one place.</p>
+                  <ModelProviders title="Model providers" />
+                  <CloudAccounts />
+                  {can('administer') && <DriveConnection />}
+                </>
+              )}
+              {section === 'alerts' && (
+                <>
+                  <Notifications />
+                  <InstanceWatch />
+                  {can('use') && <AlertsWatched />}
+                </>
+              )}
+              {section === 'files' && (
+                <>
+                  <OwnFiles />
+                  {can('administer') && <GoogleDriveCard />}
+                </>
+              )}
+            </div>
+          </Card>
         </div>
       </div>
-
-      <ChangePassword />
-      <TwoFactorSettings />
-      <SignedInSessions />
-      <OtherSessions />
-      {can('change-instance-settings') && <InstanceAddresses />}
-      {can('change-instance-settings') && <InstanceUpdates />}
-      {can('manage-people') && <KoalaPeople />}
-      <Notifications />
-      <InstanceWatch />
-      <OwnFiles />
-      {can('administer') && <GoogleDriveCard />}
-
-      {can('manage-accounts') && <People />}
-      {can('manage-accounts') && <Invites />}
-
-      <DeleteAccount />
     </div>
-  </section>
   );
 }

@@ -61,7 +61,7 @@ describe('the models a tree works with', () => {
   it('refuses a machine whose agent is not ready, a machine that is not yours, and an agent whose procedure has no machine path', async () => {
     const { service } = await setUp();
     expect(await service.set('u1', 't1', { agent: 'executor', modelId: 'machine:dev-1:gemini' })).toEqual({ ok: false, status: 400, error: 'Gemini CLI on OZ-001 is not ready: Google refuses personal sign-ins' });
-    expect(await service.set('u1', 't1', { agent: 'executor', modelId: 'machine:dev-9:antigravity' })).toEqual({ ok: false, status: 400, error: 'that machine is not one of yours any more; pick another on My Machines or in the model list' });
+    expect(await service.set('u1', 't1', { agent: 'executor', modelId: 'machine:dev-9:antigravity' })).toEqual({ ok: false, status: 400, error: 'that machine is not one of yours any more; pick another on Machines or in the model list' });
     expect(await service.set('u1', 't1', { agent: 'leaf-judge', modelId: 'machine:dev-1:antigravity' })).toEqual({ ok: false, status: 400, error: 'Leaf judge\'s procedure has no way to hand its work to a machine; give it a Where It Runs step, or choose one of your models' });
   });
 

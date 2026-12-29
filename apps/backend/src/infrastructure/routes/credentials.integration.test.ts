@@ -113,7 +113,7 @@ describe('provider validation', () => {
       expect(state).toMatch(/^[\w-]{32}$/);
       expect(String(started.headers['set-cookie'])).toContain('oauth_state=');
       const forged = await axios.get(h.url(`/api/credentials/googledrive/callback?code=theirs&state=${state}`), { maxRedirects: 0, validateStatus: () => true });
-      expect(forged.headers.location).toBe('https://app.example.com/?driveError=not_started_here#/settings');
+      expect(forged.headers.location).toBe('https://app.example.com/?driveError=not_started_here#/settings/files');
       expect(svc.saveCredentials).not.toHaveBeenCalled();
     }
   });

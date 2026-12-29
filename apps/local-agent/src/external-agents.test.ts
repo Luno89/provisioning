@@ -205,7 +205,7 @@ describe('a session that reaches the machine while its agent is being checked', 
   it('ends asking the person to choose how the agent signs in when the check opened no session', async () => {
     const { sessions, step } = await waiting({ name: 'scripted', version: '1', turns: [] });
     sessions.setLaunches({ scripted: LAUNCH }, [{ ...READY, signIn: [{ id: 'chat-gpt', name: 'ChatGPT' }], noSession: 'Authentication required' }]);
-    expect(failure(await step('run-1:node:1', { kind: 'continue' }))).toBe('choose how Scripted signs in on this machine, on My Machines');
+    expect(failure(await step('run-1:node:1', { kind: 'continue' }))).toBe('choose how Scripted signs in on this machine, on Machines');
   });
 
   it('ends with the reason when the check finds the agent cannot run', async () => {

@@ -130,7 +130,7 @@ export function ModelConfigDrawer({
             selectedId={selectedModelId}
             defaultModelId={defaultModelId}
             onConfigure={() => { onClose(); setView('studio', ['models']); }}
-            machines={{ onManage: () => { onClose(); setView('mesh'); } }}
+            machines={{ onManage: () => { onClose(); setView('machines'); } }}
             onSelect={(id) => { onSelectModel(id); onClose(); }}
             inheritOption={{
               label: defaultModel || defaultMachine

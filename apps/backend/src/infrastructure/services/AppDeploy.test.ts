@@ -256,7 +256,7 @@ describe('starting a deploy', () => {
     const { deps: d, db, started } = await deps();
     await db.accounts.saveUser({ id: 'ann', email: 'a@b.c', twoFactorEnabled: false, emailVerified: true, createdAt: 'x', credentials: { huggingface: { hfToken: encryptValue('hf_mine', 'a-key-since-rotated-away-from-this-koala') } } } as never);
     await expect(startAppDeploy(d, { name: 'm1', clusterId: 'c1', appType: 'vllm', vllmGpuCount: 1 }, 'ann'))
-      .rejects.toThrow('your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Cloud providers');
+      .rejects.toThrow('your huggingface hfToken was saved under a key this Koala no longer holds; enter it again under Settings › Connections');
     expect(started()).toEqual([]);
   });
 });

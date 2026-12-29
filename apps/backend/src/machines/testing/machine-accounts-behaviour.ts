@@ -94,12 +94,12 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       expect(Object.keys(saved).sort()).toEqual(['createdAt', 'id', 'joinedAt', 'name', 'os', 'ownerId', 'rootDir']);
       expect(saved.joinedAt).toBe(clock.toISOString());
       expect(followers.joined).toHaveBeenCalledWith({ id: deviceId, ownerId: 'bo', name: 'laptop', rootDir: '/home/me/koala', os: 'Linux x86_64', createdAt: clock.toISOString() });
-      expect(await machines.join(code, { hostname: 'other', rootDir: '/x' })).toEqual({ ok: false, status: 401, error: 'that command has expired or was already used: make a new one on My Machines' });
+      expect(await machines.join(code, { hostname: 'other', rootDir: '/x' })).toEqual({ ok: false, status: 401, error: 'that command has expired or was already used: make a new one on Machines' });
     });
 
     it('refuses a code it never gave, one that has run out, and a request without a code or a full path', async () => {
       const machines = accounts();
-      expect(await machines.join(undefined, { rootDir: '/x' })).toEqual({ ok: false, status: 400, error: 'send the code from My Machines as "code"' });
+      expect(await machines.join(undefined, { rootDir: '/x' })).toEqual({ ok: false, status: 400, error: 'send the code from Machines as "code"' });
       expect(await machines.join('made-up', { rootDir: '/x' })).toMatchObject({ ok: false, status: 401 });
       const { code } = await machines.createJoinCode('bo');
       expect(await machines.join(code, { rootDir: 'koala' })).toEqual({ ok: false, status: 400, error: 'send the folder Koala may work in as "rootDir", a full path' });
@@ -250,7 +250,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       expect(await machines.reportJoinProgress(code, { ...started, state: 'skipped' })).toMatchObject({ ok: false, status: 400, error: containing('"state"') });
       expect(await machines.reportJoinProgress(code, { stage: 'k3s', title: 'Installing k3s', state: 'failed' })).toMatchObject({ ok: false, status: 400 });
       minutes(61);
-      expect(await machines.reportJoinProgress(code, started)).toEqual({ ok: false, status: 401, error: 'that command has expired, or its join has finished or was dismissed: make a new one on My Machines' });
+      expect(await machines.reportJoinProgress(code, started)).toEqual({ ok: false, status: 401, error: 'that command has expired, or its join has finished or was dismissed: make a new one on Machines' });
       expect(await machines.joins('bo')).toEqual([]);
       expect(browsersTold).toEqual([]);
     });
@@ -492,7 +492,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
   });
 
   describe('what a machine tells root', () => {
-    it('tells the owner\'s pages each time what My Machines shows of a machine changes: it joins, connects, goes off, is given its mesh address, or is removed', async () => {
+    it('tells the owner\'s pages each time what Machines shows of a machine changes: it joins, connects, goes off, is given its mesh address, or is removed', async () => {
       const machines = accounts();
       const { deviceId } = await joined(machines);
       expect(browsersTold).toEqual(['bo']);

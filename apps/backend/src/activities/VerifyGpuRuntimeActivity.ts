@@ -46,7 +46,7 @@ export async function VerifyGpuRuntimeActivity(args: VerifyGpuRuntimeArgs, steps
       const settled = await steps.provisioner.settled(run.id);
       if (settled.state === 'failed') throw new GpusCannotRun(`Koala could not ready the GPUs of ${machine}, which ${app} needs: ${settled.why}`);
       if (!(await pluginThere())) {
-        throw new GpusCannotRun(`the ${plugin.label} device plugin is not on ${machine} though Koala has set ${machine} up: ${machine} does not report the ${plugin.label} GPUs this deploy asks for. Check what My Machines shows of ${machine}, then deploy again.`);
+        throw new GpusCannotRun(`the ${plugin.label} device plugin is not on ${machine} though Koala has set ${machine} up: ${machine} does not report the ${plugin.label} GPUs this deploy asks for. Check what Machines shows of ${machine}, then deploy again.`);
       }
     }
     if (args.startsWithout) return;

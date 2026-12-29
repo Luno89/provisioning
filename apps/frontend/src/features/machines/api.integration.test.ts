@@ -30,7 +30,7 @@ expectTypeOf<Wire<MachineView>>().toExtend<LocalAgentDevice>()
 expectTypeOf<Wire<RootMachine & { online: boolean; koalaWanted: boolean; holdsKoala: boolean }>>().toExtend<AccountMachine>()
 expectTypeOf<Wire<Awaited<ReturnType<MachineAccounts['createJoinCode']>>>>().toExtend<MachineJoinCode>()
 
-describe('My Machines, as the browser asks for it', () => {
+describe('Machines, as the browser asks for it', () => {
   it('makes a join code whose command runs the installer from this Koala', async () => {
     await backend.signIn()
     const made = await createMachineJoinCode()
@@ -91,7 +91,7 @@ describe('My Machines, as the browser asks for it', () => {
   })
 })
 
-describe('root\'s My Machines page, as the browser asks for it', () => {
+describe('root\'s Machines page, as the browser asks for it', () => {
   it('makes a join code that carries the name the person picked for their Koala', async () => {
     const made = await createMyJoinCode('bobby')
     expect(made.command).toBe(`curl -fsSL ${backend.origin}/machine.sh | sh -s -- ${made.code}`)

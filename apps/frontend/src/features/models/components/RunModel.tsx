@@ -71,7 +71,7 @@ export function RunModel() {
       </div>
       {clustersUnread && <ReadFailed unread={clustersUnread} />}
       {clusters.length === 0 && !nothingRead(clustersUnread) && (
-        <p className="text-[11px] text-amber-300/90">No machine reports a GPU yet. Join a machine under My Machines; once its agent reports a GPU, it appears here.</p>
+        <p className="text-[11px] text-amber-300/90">No machine reports a GPU yet. Join a machine under Machines; once its agent reports a GPU, it appears here.</p>
       )}
       {clusters.length > 0 && (
         <>

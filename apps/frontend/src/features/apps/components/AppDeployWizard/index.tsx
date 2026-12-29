@@ -194,8 +194,8 @@ export default function AppDeployWizard({
       {!nothingRead(credentialsUnread) && (
         <p className="text-[11px] text-slate-500 mt-1">
           {hasHfAccount
-            ? "Saved token from Cloud providers will automatically be used if left blank. Enter a value above only to override."
-            : `Required for ${neededFor}. Get a Read token at huggingface.co/settings/tokens or save it in Cloud providers.`}
+            ? "Saved token from Settings › Connections will automatically be used if left blank. Enter a value above only to override."
+            : `Required for ${neededFor}. Get a Read token at huggingface.co/settings/tokens or save it in Settings › Connections.`}
         </p>
       )}
     </div>

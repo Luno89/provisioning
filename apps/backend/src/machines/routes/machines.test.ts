@@ -182,21 +182,21 @@ describe('/api/machines/join', () => {
   });
 
   it('answers a refusal in plain text with its status', async () => {
-    machines.join.mockResolvedValue({ ok: false, status: 401, error: 'that command has expired or was already used: make a new one on My Machines' });
+    machines.join.mockResolvedValue({ ok: false, status: 401, error: 'that command has expired or was already used: make a new one on Machines' });
     const answer = await call({ method: 'POST', path: '/join', body: { code: 'abc' } });
     expect(answer.status).toBe(401);
-    expect(answer.text).toBe('that command has expired or was already used: make a new one on My Machines');
+    expect(answer.text).toBe('that command has expired or was already used: make a new one on Machines');
     expect(answer.headers['content-type']).toContain('text/plain');
   });
 
   it('sends a machine to root where this Koala holds no accounts', async () => {
     const answer = await call({ method: 'POST', path: '/join', body: { code: 'abc' } }, true, false);
-    expect([answer.status, answer.text]).toEqual([404, 'machines join at root, which holds accounts: run the command from My Machines']);
+    expect([answer.status, answer.text]).toEqual([404, 'machines join at root, which holds accounts: run the command from Machines']);
     expect(machines.join).not.toHaveBeenCalled();
   });
 
   it('treats a request with no body as one with no code', async () => {
-    machines.join.mockResolvedValue({ ok: false, status: 400, error: 'send the code from My Machines as "code"' });
+    machines.join.mockResolvedValue({ ok: false, status: 400, error: 'send the code from Machines as "code"' });
     await call({ method: 'POST', path: '/join' });
     expect(machines.join).toHaveBeenCalledWith(undefined, { hostname: undefined, rootDir: undefined, os: undefined, replaces: undefined, neverRegistered: undefined });
   });

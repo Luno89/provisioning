@@ -31,7 +31,7 @@ export class OvhObjectStorage implements BackupTarget {
 
   private async client(ownerId: string): Promise<OvhClient> {
     const account = await this.deps.accountOf(ownerId);
-    if (!account) throw new BackupTargetRefusal('Add your OVHcloud keys under Cloud providers; root\'s backups go to OVHcloud Object Storage on that account.', true);
+    if (!account) throw new BackupTargetRefusal('Add your OVHcloud keys under Settings › Connections; root\'s backups go to OVHcloud Object Storage on that account.', true);
     return new OvhClient(account, this.deps.fetchImpl ?? fetch, this.deps.reporter);
   }
 

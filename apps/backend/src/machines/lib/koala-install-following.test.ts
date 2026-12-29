@@ -15,7 +15,7 @@ const instance = (install: Partial<Install> & Pick<Install, 'state' | 'at'>, mor
 });
 
 describe('which install a joining machine follows', () => {
-  it('follows the install running on the machine, as My Machines shows it', () => {
+  it('follows the install running on the machine, as Machines shows it', () => {
     const running = instance({ state: 'installing', stage: 'chart', title: 'Installing Koala\'s chart', line: 'waiting for deployment/koala', at: AFTER });
     expect(installFollowing(desk, [running])).toEqual({ kind: 'followed', followed: { install: { id: 'install-1', machineId: 'desk', state: 'installing', stage: 'chart', title: 'Installing Koala\'s chart', line: 'waiting for deployment/koala', at: AFTER } } });
   });

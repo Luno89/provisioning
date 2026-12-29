@@ -76,9 +76,16 @@ describe('links that outlived their view', () => {
 
 describe('the pages folded into Infrastructure', () => {
   it('open Infrastructure', () => {
-    for (const gone of ['clusters', 'services', 'running', 'monitoring']) {
+    for (const gone of ['running', 'monitoring']) {
       expect(RETIRED_VIEWS[gone], gone).toBe('infrastructure')
       expect(resolveView(gone, ['infrastructure'], 'chat'), gone).toBe('infrastructure')
+    }
+  })
+
+  it('no longer count the clusters and their services among them, which are on each machine\'s page', () => {
+    for (const gone of ['clusters', 'services', 'mesh', 'host-koala', 'vps-catalog']) {
+      expect(RETIRED_VIEWS[gone], gone).toBeUndefined()
+      expect(resolveView(gone, ['infrastructure', 'machines'], 'chat'), gone).toBe('chat')
     }
   })
 

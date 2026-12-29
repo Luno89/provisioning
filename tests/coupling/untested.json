@@ -505,7 +505,6 @@
  "apps/frontend/src/features/machines/components/MachineAgents.tsx#(anonymous)": 2,
  "apps/frontend/src/features/machines/components/MachineAgents.tsx#mutationFn": 1,
  "apps/frontend/src/features/machines/components/MachineAgents.tsx#onSuccess": 1,
- "apps/frontend/src/features/machines/components/MyMachines.tsx#copyAgentCommand": 1,
  "apps/frontend/src/features/memory/components/Memories.tsx#(anonymous)": 13,
  "apps/frontend/src/features/memory/components/Memories.tsx#mutationFn": 3,
  "apps/frontend/src/features/models/components/DefaultModelPicker.tsx#(anonymous)": 3,

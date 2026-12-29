@@ -79,8 +79,8 @@ export const V1_FLOWS: Flow[] = [
       },
       {
         id: 'B7',
-        does: 'The machine shows on My Machines: online, its cluster stopped, its GPUs listed.',
-        screen: { on: 'instance', route: '/mesh', component: `${UI}/machines/components/MyMachines.tsx#MyMachines` },
+        does: 'The machine shows on Machines: online, its cluster stopped, its GPUs listed.',
+        screen: { on: 'instance', route: '/machines', component: `${UI}/machines/components/MachinesPage.tsx#MachinesPage` },
         code: ['apps/frontend/src/features/machines/api.ts#listLocalAgentDevices'],
         job: 'See their machines',
         decisions: ['adding-a-machine-is-the-product', 'gpu-is-core'],
@@ -108,8 +108,8 @@ export const V1_FLOWS: Flow[] = [
       },
       {
         id: 'C3',
-        does: 'While Koala is on the machine and it is on power, the agent keeps it from sleeping, and My Machines says so.',
-        screen: { on: 'instance', route: '/mesh', component: `${UI}/machines/components/MyMachines.tsx#MyMachines` },
+        does: 'While Koala is on the machine and it is on power, the agent keeps it from sleeping, and Machines says so.',
+        screen: { on: 'instance', route: '/machines', component: `${UI}/machines/components/MachinesPage.tsx#MachinesPage` },
         code: ['apps/frontend/src/features/machines/api.ts#listLocalAgentDevices'],
         job: 'See their machines',
         decisions: ['machine-lifecycle'],
@@ -210,7 +210,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'E8',
         does: 'What Koala did not deploy shows only on the cluster\'s page as put there another way. The discover routes go.',
-        screen: { on: 'instance', route: '/infrastructure/cluster/$id', component: `${UI}/infrastructure/components/ClusterPage.tsx#ClusterPage` },
+        screen: { on: 'instance', route: '/machines/$id/$tab', component: `${UI}/infrastructure/components/ClusterPage.tsx#ClusterPage` },
         code: ['apps/frontend/src/features/infrastructure/api/infrastructure.ts#getClusterContents'],
         decisions: ['what-apps-show', 'no-koala-made-k3d-clusters', 'cluster-on-demand', 'agents-on-the-host'],
       },
@@ -248,12 +248,12 @@ export const V1_FLOWS: Flow[] = [
   {
     id: 'G',
     title: 'More machines, and removing one',
-    who: 'My Machines',
+    who: 'Machines',
     steps: [
       {
         id: 'G1',
         does: 'A second machine joins the same way with the box unticked, and waits stopped until something is deployed to it.',
-        screen: { on: 'instance', route: '/mesh', component: `${UI}/machines/components/MyMachines.tsx#MyMachines` },
+        screen: { on: 'instance', route: '/machines/add', component: `${UI}/machines/components/MachineAdd.tsx#MachineAdd` },
         code: ['apps/frontend/src/features/machines/api.ts#createMachineJoinCode'],
         job: 'Add a machine',
         decisions: ['adding-a-machine-is-the-product', 'cluster-on-demand', 'koala-on-a-machine'],
@@ -261,7 +261,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'G2',
         does: 'Removing a machine lists its apps, asks once, then destroys them with it; removing the one holding Koala removes Koala too, typed to confirm.',
-        screen: { on: 'instance', route: '/mesh', component: `${UI}/machines/components/MyMachines.tsx#MyMachines` },
+        screen: { on: 'instance', route: '/machines/$id', component: `${UI}/machines/components/MachinePage.tsx#MachinePage` },
         code: ['apps/frontend/src/features/machines/api.ts#deleteLocalAgentDevice'],
         decisions: ['machine-lifecycle', 'cluster-on-demand'],
       },
@@ -282,7 +282,7 @@ export const V1_FLOWS: Flow[] = [
       {
         id: 'H2',
         does: 'Picking a release: their Koala first checks it can start the upgrade, and only then does root record the pick; otherwise nothing is saved and the page says why.',
-        screen: { on: 'instance', route: '/settings', component: `${UI}/instances/components/InstanceUpdates.tsx#InstanceUpdates` },
+        screen: { on: 'instance', route: '/settings/$section', component: `${UI}/instances/components/InstanceUpdates.tsx#InstanceUpdates` },
         code: ['apps/frontend/src/features/instances/api/instance-updates.ts#changeInstanceUpdates'],
         decisions: ['saved-only-when-true'],
       },

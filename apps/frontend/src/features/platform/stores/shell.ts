@@ -2,8 +2,8 @@ import { create } from 'zustand'
 import { parseHash, formatHash, shouldReplace, resolveView, type Route } from '../lib/route'
 
 export const PLATFORM_VIEWS = [
-  'projects', 'vps-catalog', 'mesh',
-  'accounts', 'temporal', 'settings',
+  'projects', 'machines',
+  'temporal', 'settings',
 ] as const
 
 export const KOALA_VIEWS = ['chat', 'apps', 'studio', 'infrastructure'] as const

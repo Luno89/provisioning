@@ -154,8 +154,7 @@ function AddByHand({ device }: { device: LocalAgentDevice }) {
 
 export default function MachineAgents({ device }: { device: LocalAgentDevice }) {
   return (
-    <div className="mt-3 pl-6">
-      <div className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Coding agents</div>
+    <div>
       {device.agentsNotSetUp && (
         <p role="alert" className="text-[11px] text-amber-300 mb-1">
           The coding agents are not set up: {device.agentsNotSetUp}. Running the command that adds {device.name} again sets them up.
