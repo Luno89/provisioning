@@ -1,4 +1,4 @@
-import type { Conversation } from '../../engine/index.js';
+import type { Conversation, TalkRemembered } from '../../engine/index.js';
 import type { Branch, Leaf } from '../../projects/index.js';
 import {
   DEFAULT_CONCLUDE_AFTER_MINUTES,
@@ -43,6 +43,7 @@ export type StartMemoryRun = (request: {
   about?: string | undefined;
   bound?: Record<string, string> | undefined;
   keptTo?: string | undefined;
+  remembers?: TalkRemembered | undefined;
 }) => Promise<void>;
 
 export type ConversationTimer = (request: {
@@ -186,6 +187,7 @@ export class MemoryKeeperService {
           ...(projectId ? { projectId } : {}),
           ...(conclusion.treeId ? { treeId: conclusion.treeId } : {}),
         },
+        ...(conclusion.remembers ? { remembers: { ...conclusion.remembers, ...(projectId ? { projectId } : {}) } } : {}),
       });
     } catch (err) {
       if (!/already started|AlreadyStarted/i.test((err as Error).message)) throw err;

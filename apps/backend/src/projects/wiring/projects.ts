@@ -44,6 +44,7 @@ import { leavesRouter } from '../routes/leaves.js';
 import { projectPeopleRouter, type HeldOnProject } from '../routes/people.js';
 import { koalaPeopleRouter } from '../routes/koala-people.js';
 import { talkRouter } from '../routes/talk.js';
+import { projectTalkRouter } from '../routes/project-talk.js';
 import { TalkService } from '../services/TalkService.js';
 import type { ProjectPresence } from '../services/ProjectPresence.js';
 import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
@@ -201,6 +202,7 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   tenant.use('/api/projects', projectRoomsRouter({ channels, db, projectReach: deps.projectReach }));
   const talk = new TalkService({ db });
   tenant.use('/api/talk', talkRouter({ talk }));
+  tenant.use('/api/projects', projectTalkRouter({ talk, projectReach: deps.projectReach }));
 
   const treeModels = new TreeModelsService({ store: db.projects, models: deps.models, agentOf: treeAgentsFrom(deps.registry), machineProblems: new OwnersMachines(db.machines).problems, groups: platformGroups });
   const groveRuns = new GroveRunService({

@@ -79,7 +79,13 @@ export const notifyRoomRead = (io: SocketLike) => (personId: string, conversatio
   io.to(userRoom(personId)).emit(READ_CHANGED, { conversationId, ...(projectId ? { projectId } : {}) });
 };
 
-export const notifyProjectDeletion = (io: SocketLike) => (ownerId: string, event: ProjectDeletionEvent): void => {
+export const KEPT_CHANGED = 'kept-changed';
+export const notifyKeptChanged = (io: SocketLike) => (ownerId: string, projectId: string): void => {
+  io.to(userRoom(ownerId)).emit(KEPT_CHANGED, { projectId });
+  io.to(projectRoom(projectId)).emit(KEPT_CHANGED, { projectId });
+};
+
+export const notifyProjectDeletion =(io: SocketLike) => (ownerId: string, event: ProjectDeletionEvent): void => {
   io.to(userRoom(ownerId)).emit(PROJECT_DELETION, event);
   io.to(projectRoom(event.projectId)).emit(PROJECT_DELETION, event);
 };

@@ -8,12 +8,13 @@ import * as projectsApi from '../../api/projects'
 import * as roomsApi from '../../api/project-channel'
 import * as talkApi from '../../api/talk'
 import * as chatPackApi from '../../../engine/api/chat-pack'
+import { useSoughtStore } from '../../../engine/stores/sought'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
 
 vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), makeTreeProject: vi.fn() }))
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
 vi.mock('../../api/project-channel', async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn(), startProjectChat: vi.fn() }))
-vi.mock('../../api/talk', async (orig) => ({ ...(await orig<typeof talkApi>()), getTalk: vi.fn(async () => ({ projects: [] })) }))
+vi.mock('../../api/talk', async (orig) => ({ ...(await orig<typeof talkApi>()), getTalk: vi.fn(async () => ({ projects: [] })), getKept: vi.fn(async () => []), searchTalk: vi.fn() }))
 vi.mock('../../../engine/api/chat-pack', async (orig) => ({ ...(await orig<typeof chatPackApi>()), createChatConversation: vi.fn(), listChatConversations: vi.fn(async () => []) }))
 vi.mock('../Workspace/ProjectChannel', () => ({ ProjectChannel: ({ projectId }: { projectId: string }) => <div data-testid="channel">{projectId}</div> }))
 vi.mock('../People/ProjectMembers', () => ({ ProjectMembers: ({ projectId }: { projectId: string }) => <div data-testid="members">{projectId}</div> }))
@@ -171,6 +172,101 @@ describe('a project\'s talk', () => {
     expect(rooms().getByRole('button', { name: 'Footer on invoices 1 unread' })).toBeInTheDocument()
     expect(rooms().getByRole('button', { name: 'Checkout 2 unread' })).toBeInTheDocument()
     expect(await rooms().findByRole('button', { name: 'Pricing ideas' })).toBeInTheDocument()
+  })
+
+  describe('what Koala kept from it', () => {
+    const kept = (id: string, over: object = {}) => ({ id, text: `Kept ${id}.`, by: ['Koala'], at: '2026-12-28T10:00:00.000Z', room: 'general', title: '# general', ...over })
+    const panel = async () => within((await screen.findByRole('heading', { name: 'Kept from the talk' })).closest('section')!)
+
+    it('shows each memory with whose words it came from, when and the room, which opens it', async () => {
+      vi.mocked(talkApi.getKept).mockResolvedValue([
+        kept('m1', { text: 'Slips show the phone under the address.', by: ['You', 'bo@example.com'] }),
+        kept('m2', { text: 'The VAT number goes on every page.', by: ['cy@example.com'], room: 'story-l1', title: 'Footer on invoices' }),
+        kept('m3', { text: 'Friday is release day.', room: undefined, title: 'a room since deleted' }),
+      ])
+      renderTalk()
+      const shown = await panel()
+      const [first, second, third] = await shown.findAllByRole('listitem')
+      expect(talkApi.getKept).toHaveBeenCalledWith('p1')
+      expect(first).toHaveTextContent(/Slips show the phone under the address\.You and bo@example\.com · Dec 28, 2026.* · # general/)
+      expect(third).toHaveTextContent('a room since deleted')
+      expect(within(third!).queryByRole('button')).toBeNull()
+      fireEvent.click(within(second!).getByRole('button', { name: 'Footer on invoices' }))
+      expect(onRoom).toHaveBeenLastCalledWith('story-l1')
+      expect(shown.getByText('What Koala remembers from this project’s rooms. It stays in this project.')).toBeInTheDocument()
+    })
+
+    it('shows the newest five until asked for all of them, and says when nothing is kept yet', async () => {
+      vi.mocked(talkApi.getKept).mockResolvedValue(Array.from({ length: 7 }, (_, index) => kept(`m${index}`)))
+      const many = renderTalk()
+      expect(await (await panel()).findAllByRole('listitem')).toHaveLength(5)
+      fireEvent.click((await panel()).getByRole('button', { name: 'Show all 7' }))
+      expect((await panel()).getAllByRole('listitem')).toHaveLength(7)
+      many.unmount()
+      vi.mocked(talkApi.getKept).mockResolvedValue([])
+      renderTalk()
+      expect(await (await panel()).findByText('Nothing yet. When a talk here settles something that will matter later, Koala keeps it.')).toBeInTheDocument()
+    })
+
+    it('says it could not read them rather than that nothing is kept', async () => {
+      vi.mocked(talkApi.getKept).mockRejectedValueOnce(new Error('Request failed with status code 502')).mockResolvedValue([])
+      renderTalk()
+      expect(await (await panel()).findByText(/Koala could not read its memories of this project: Request failed with status code 502/)).toBeInTheDocument()
+    })
+  })
+
+  describe('searching it', () => {
+    const open = async (props: Parameters<typeof renderTalk>[0] = {}) => {
+      renderTalk(props)
+      fireEvent.click(await screen.findByRole('button', { name: 'Search this project’s talk' }))
+      return within(screen.getByRole('search'))
+    }
+    const lookFor = (words: string) => {
+      const search = within(screen.getByRole('search'))
+      fireEvent.change(search.getByRole('searchbox', { name: 'What to look for' }), { target: { value: words } })
+      fireEvent.click(search.getByRole('button', { name: 'Search' }))
+    }
+
+    beforeEach(() => { useSoughtStore.setState({ sought: null }) })
+
+    it('answers each message with its room, who said it and when, and opens the room at that message', async () => {
+      vi.mocked(talkApi.searchTalk).mockResolvedValue({ more: 3, found: [{ conversationId: 'conv-l1', messageId: 'm7', room: 'story-l1', title: 'Footer on invoices', by: 'bo@example.com', said: 'the VAT number', at: '2026-12-28T10:00:00.000Z' }] })
+      const search = await open()
+      lookFor('  vat number ')
+      const found = await search.findByRole('button', { name: /Footer on invoices/ })
+      expect(talkApi.searchTalk).toHaveBeenCalledWith('p1', 'vat number')
+      expect(found).toHaveTextContent(/bo@example\.com.*Dec 28, 2026.*the VAT number/)
+      expect(search.getByText('3 older messages have these words too. Add a word to narrow it.')).toBeInTheDocument()
+      fireEvent.click(found)
+      expect(onRoom).toHaveBeenLastCalledWith('story-l1')
+      expect(useSoughtStore.getState().sought).toMatchObject({ conversationId: 'conv-l1', messageId: 'm7' })
+      expect(screen.queryByRole('search')).toBeNull()
+    })
+
+    it('says when nothing has the words, says why when it could not search, and keeps the room behind it as it was', async () => {
+      vi.mocked(talkApi.searchTalk).mockResolvedValueOnce({ found: [], more: 0 }).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+      const search = await open({ room: 'story-l1' })
+      expect(screen.getByTestId('item-chat')).toBeInTheDocument()
+      lookFor('nothing')
+      expect(await search.findByText('No message you can see here has “nothing”.')).toBeInTheDocument()
+      lookFor('again')
+      expect(await search.findByText(/Koala could not read its messages: Request failed with status code 502/)).toBeInTheDocument()
+      fireEvent.click(search.getByRole('button', { name: 'Close the search' }))
+      expect(screen.queryByRole('search')).toBeNull()
+      expect(screen.getByTestId('item-chat')).toBeInTheDocument()
+    })
+
+    it('is there in every room of a project, and not on a plan that is its owner\'s alone', async () => {
+      for (const room of ['general', 'story-l1', 'feature-b2', 'c1']) {
+        const one = renderTalk({ room })
+        expect(await screen.findByRole('button', { name: 'Search this project’s talk' })).toBeInTheDocument()
+        one.unmount()
+      }
+      renderTalk({ treeId: 't2' })
+      await screen.findByTestId('no-general')
+      expect(screen.queryByRole('button', { name: 'Search this project’s talk' })).toBeNull()
+      expect(screen.queryByRole('heading', { name: 'Kept from the talk' })).toBeNull()
+    })
   })
 
   it('says it could not read what is unread rather than showing every room as read', async () => {

@@ -9,7 +9,7 @@ import type { BoundConversation } from '../conversation-binding.js';
 import { machineChoiceId, type MachineChoice } from '@koala/agent-engine/procedure';
 import type { ProcedureRunInput, RunTicket } from '../temporal/contracts.js';
 import type { Principal } from '../../platform/index.js';
-import type { GrantRequest, GrantStartedBy } from '../../engine/index.js';
+import type { GrantRequest, GrantStartedBy, TalkRemembered } from '../../engine/index.js';
 
 export interface WorkflowStarter {
   start(
@@ -47,6 +47,7 @@ export interface StartRunRequest {
   asker?: Principal | undefined;
   projectId?: string | undefined;
   keptTo?: string | undefined;
+  remembers?: TalkRemembered | undefined;
 }
 
 export type ChatModel = { modelId: string } | { problem: string };
@@ -155,6 +156,7 @@ export function createRunStarter(options: RunStarterOptions) {
         ...(grantProject ? { projectId: grantProject } : {}),
         ...(request.conversationId ? { conversationId: request.conversationId } : {}),
         ...(told?.aboutBuilds ? { aboutBuilds: true } : {}),
+        ...(request.remembers ? { remembers: request.remembers } : {}),
       });
       const ticket: RunTicket = {
         runId,

@@ -1,29 +1,18 @@
-import { Router } from 'express';
 import { beforeEach, describe, expect, it } from 'vitest';
-import type { Conversation, ConversationMessage } from '../../engine/index.js';
-import { asPerson, COLLABORATOR_ROLE } from '../../platform/index.js';
-import { projectsOnly } from '../../platform/middleware/projects-only.js';
+import type { ConversationMessage } from '../../engine/index.js';
+import { asPerson } from '../../platform/index.js';
 import type { HarnessUser } from '../../platform/routes/test-harness.js';
-import { memoryDatabase } from '../../platform/testing/memory-database.js';
-import { routesInProcess, type InProcessRoutes } from '../../platform/testing/routes.js';
-import { COLLABORATOR_REACHES } from '../lib/collaborator-reaches.js';
 import type { Talk } from '../lib/talk.js';
 import { TalkService } from '../services/TalkService.js';
+import { ANN, annsKoala, at, BO, by, koala, type AnnsKoala } from '../testing/talk-world.js';
 import { talkRouter } from './talk.js';
 
-const ANN: HarnessUser = { id: 'ann', email: 'ann@example.com' };
-const BO: HarnessUser = { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] };
-
-const at = (minute: number): string => `2026-12-28T10:${String(minute).padStart(2, '0')}:00.000Z`;
-const by = (author: string, content: string, minute: number, over: Partial<ConversationMessage> = {}): ConversationMessage => ({ id: `${author}-${minute}`, role: 'user', author: { kind: 'person', id: author }, content, at: at(minute), ...over });
-const koala = (content: string, minute: number, over: Partial<ConversationMessage> = {}): ConversationMessage => ({ id: `koala-${minute}`, role: 'assistant', content, at: at(minute), ...over });
 const live = (minute: number): ConversationMessage => ({ id: `live-${minute}`, role: 'notice', author: { kind: 'platform' }, content: 'Shop is live', at: at(minute), notice: { key: `k${minute}`, kind: 'release-live', text: 'Shop is live', refs: {}, actions: [] } });
 
-let db: ReturnType<typeof memoryDatabase>;
-let app: InProcessRoutes;
+let db: AnnsKoala['db'];
+let app: AnnsKoala['app'];
+let room: AnnsKoala['room'];
 
-const room = (id: string, messages: ConversationMessage[], over: Partial<Conversation> = {}) =>
-  db.engine.saveConversation({ id, ownerId: 'ann', title: id, projectId: 'p1', messages, createdAt: at(0), updatedAt: at(0), ...over });
 const read = (personId: string, conversationId: string, through: number, minute: number) => db.engine.markRoomRead({ personId, conversationId, through, at: at(minute) });
 const talkOf = async (user: HarnessUser): Promise<Talk> => {
   app.setUser(user);
@@ -33,16 +22,7 @@ const talkOf = async (user: HarnessUser): Promise<Talk> => {
 };
 
 beforeEach(async () => {
-  db = memoryDatabase();
-  for (const id of ['p1', 'p2']) await db.projects.saveProject({ id, name: id === 'p1' ? 'Shop' : 'Garden', ownerId: 'ann', appType: 'gitapp', roles: [COLLABORATOR_ROLE], createdAt: 't' });
-  await db.projects.saveTree({ id: 't1', ownerId: 'ann', name: 'Shop', type: 'odoo-addons', projectIds: ['p1'], createdAt: 't', updatedAt: 't' });
-  for (const { id, email } of [ANN, BO]) await db.accounts.saveUser({ id, email, emailVerified: true, twoFactorEnabled: false, createdAt: 't' } as never);
-  app = await routesInProcess({
-    prefix: '/api',
-    db,
-    user: ANN,
-    router: () => Router().use(projectsOnly(COLLABORATOR_REACHES, 'ann')).use('/talk', talkRouter({ talk: new TalkService({ db }) })),
-  });
+  ({ db, app, room } =await annsKoala((held, reached) => reached.use('/talk', talkRouter({ talk: new TalkService({ db: held }) }))));
 });
 
 describe('what a person has not read, by project and room', () => {

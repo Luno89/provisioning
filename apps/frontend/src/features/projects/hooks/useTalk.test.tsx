@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { useTalkChanges } from './useTalk'
-import { READ_CHANGED, talkKeys } from '../api/talk'
+import { KEPT_CHANGED, READ_CHANGED, talkKeys } from '../api/talk'
 import { TURN_LOG_CHANNEL } from '../../engine'
 import { socketHandlers as handlers } from '../../../test/socket-events'
 
@@ -32,6 +32,12 @@ describe('what makes the unread counts read again', () => {
     const read = listening()
     await handlers.get(event)!(payload)
     expect(read()).toEqual([talkKeys.all()])
+  })
+
+  it('reads again only what was kept when Koala kept something from a project\'s talk', async () => {
+    const read = listening()
+    await handlers.get(KEPT_CHANGED)!({ projectId: 'p1' })
+    expect(read()).toEqual([talkKeys.kept('p1')])
   })
 
   it('is not a turn still being written, nor a run beneath it ending', async () => {

@@ -1,4 +1,6 @@
-import { isTheirs, lastSaid, namesReader, unreadIn, type RoomRead, type RoomReader } from '../../engine/lib/room-reads.js';
+import { isTheirs, lastSaid, namesReader, shownTo, unreadIn, type RoomRead, type RoomReader } from '../../engine/lib/room-reads.js';
+import { currentMemory } from '../../memory/lib/memory-writing.js';
+import type { MemoryItem } from '../../memory/index.js';
 import type { Conversation, ConversationMessage } from '../../engine/index.js';
 import { inProject, plansOf } from './project-rooms.js';
 import type { Tree } from './trees.js';
@@ -39,6 +41,27 @@ export interface NamedMessage extends LastSaid {
   project: string;
   room: string;
   title: string;
+}
+
+export interface KeptFromTalk {
+  id: string;
+  text: string;
+  by: string[];
+  at: string;
+  room?: string | undefined;
+  title: string;
+}
+
+export interface FoundMessage extends LastSaid {
+  conversationId: string;
+  messageId?: string | undefined;
+  room: string;
+  title: string;
+}
+
+export interface FoundInTalk {
+  found: FoundMessage[];
+  more: number;
 }
 
 export interface TalkSource {
@@ -123,6 +146,53 @@ export function talkIn(source: TalkSource): TalkProject {
     ...(lastRoom ? { lastRoom } : {}),
     rooms,
   };
+}
+
+const newestFirst = (a: { at: string }, b: { at: string }): number => b.at.localeCompare(a.at);
+
+export function keptIn(source: TalkSource, memories: readonly MemoryItem[]): KeptFromTalk[] {
+  const { project, reader, emails } = source;
+  const rooms = new Map(roomsIn(source).map((row) => [row.conversation.id, row]));
+  const held = new Set(source.conversations.map((conversation) => conversation.id));
+  return memories.flatMap((memory): KeptFromTalk[] => {
+    const talk = memory.provenance?.talk;
+    if (!talk || memory.scope !== 'project' || memory.projectId !== project.id || !currentMemory(memory)) return [];
+    if (talk.aboutBuilds && !reader.seesBuilds) return [];
+    const row = rooms.get(talk.conversationId);
+    if (!row && (!reader.owner || held.has(talk.conversationId))) return [];
+    return [{
+      id: memory.id,
+      text: memory.text,
+      by: talk.by.length ? talk.by.map((id) => (id === reader.id ? 'You' : emails[id] ?? 'Someone')) : ['Koala'],
+      at: talk.at,
+      ...(row ? { room: row.room, title: row.title } : { title: 'a room since deleted' }),
+    }];
+  }).sort(newestFirst);
+}
+
+const FOUND_AT_MOST = 50;
+const FOUND_CHARS = 200;
+const BEFORE_WORDS = 60;
+
+const searchable = (message: ConversationMessage): string =>
+  [message.content, ...(message.attachments ?? []).map((file) => file.name)].join(' ').replace(/\s+/g, ' ').trim();
+
+function around(text: string, words: readonly string[]): string {
+  if (text.length <= FOUND_CHARS) return text;
+  const lower = text.toLowerCase();
+  const from = Math.max(0, Math.min(...words.map((word) => lower.indexOf(word))) - BEFORE_WORDS);
+  const shown = text.slice(from, from + FOUND_CHARS - 2);
+  return `${from > 0 ? '…' : ''}${shown}${from + shown.length < text.length ? '…' : ''}`;
+}
+
+export function searchIn(source: TalkSource, asked: string): FoundInTalk {
+  const words = asked.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = roomsIn(source).flatMap(({ conversation, room, title }) => conversation.messages.flatMap((message): FoundMessage[] => {
+    const text = searchable(message);
+    if (!shownTo(message, source.reader) || !words.every((word) => text.toLowerCase().includes(word))) return [];
+    return [{ ...saidIn(message, source), said: around(text, words), conversationId: conversation.id, ...(message.id ? { messageId: message.id } : {}), room, title }];
+  })).sort(newestFirst);
+  return { found: found.slice(0, FOUND_AT_MOST), more: Math.max(0, found.length - FOUND_AT_MOST) };
 }
 
 export function namingIn(source: TalkSource): NamedMessage[] {

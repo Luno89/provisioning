@@ -8,6 +8,7 @@ import * as engineApi from '../api/engine.js';
 import * as autoModeApi from '../api/auto-mode';
 import { useLiveTurnsStore, conversationTurnKey } from '../stores/live-turns.js';
 import { useAskedStore } from '../stores/asked';
+import { useSoughtStore } from '../stores/sought';
 import { type EngineEvent } from '../api/engine.js';
 import { TURN_LOG_CHANNEL } from '../api/turns';
 import type { TurnLogEntry } from '../types/turns';
@@ -1273,6 +1274,30 @@ describe('ChatSurface keeping how far its person has read a room', () => {
     room();
     const line = await screen.findByTestId('since-last-here');
     expect(within(line).queryByRole('button')).toBeNull();
+  });
+
+  it('opens at the message its person looked for, marked and brought into view, once, and stays where they are when a message arrives', async () => {
+    const broughtIntoView = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
+    useSoughtStore.getState().look({ conversationId: 'channel-p1', messageId: 'm2' });
+    holds([said('m1', 'morning'), said('m2', 'the price changed'), said('m3', 'to 12 euro')]);
+    const opened = room();
+    const mark = await screen.findByText('The message you looked for');
+    expect(mark.compareDocumentPosition(screen.getByText('morning')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    expect(mark.compareDocumentPosition(screen.getByText('the price changed')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(broughtIntoView.mock.contexts).toContain(mark);
+    expect(useSoughtStore.getState().sought).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Jump to latest' })).toBeInTheDocument();
+    opened.unmount();
+    room();
+    expect(await screen.findByText('the price changed')).toBeInTheDocument();
+    expect(screen.queryByText('The message you looked for')).toBeNull();  });
+
+  it('says the message looked for is no longer there when it is not in the room', async () => {
+    useSoughtStore.getState().look({ conversationId: 'channel-p1', messageId: 'gone' });
+    holds([said('m1', 'morning')]);
+    room();
+    expect(await screen.findByText('The message you looked for is no longer in this room.')).toBeInTheDocument();
+    expect(useSoughtStore.getState().sought).toBeNull();
   });
 
   it('says why how far they read could not be kept', async () => {

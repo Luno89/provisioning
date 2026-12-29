@@ -88,7 +88,7 @@ export interface EngineHostStores {
     growing?: import('../extensions/grove/tools/grove-tools.js').TreeGrowing | undefined;
   };
   conversations: import('./nodes/conversation-nodes.js').ConversationStore;
-  memories: HostNodeServices['memories'];
+  memories: import('./tools/memory-tools.js').MemoryToolStore;
   secrets?: import('./tools/secret-tools.js').SecretToolStores | undefined;
   mcp?: import('./tools/mcp-tools.js').McpToolStores | undefined;
   mcpServers?: {
@@ -628,7 +628,7 @@ export function storesFromDatabase(db: Database, index: Pick<HostNodeServices['m
         return conversation ? { treeId: conversation.treeId, projectId: conversation.projectId, leafId: conversation.leafId, branchId: conversation.branchId } : undefined;
       },
     },
-    memories: { list: (ownerId: string) => db.memory.getMemories(ownerId), save: (item: MemoryItem) => db.memory.saveMemory(item), index: index.index, unindex: index.unindex, search: index.search, markedProjects: (ownerId: string) => db.projects.markedProjectIds(ownerId) },
+    memories: { list: (ownerId: string) => db.memory.getMemories(ownerId), save: (item: MemoryItem) => db.memory.saveMemory(item), index: index.index, unindex: index.unindex, search: index.search, markedProjects: (ownerId: string) => db.projects.markedProjectIds(ownerId), grant: (id: string) => db.engine.getRunGrant(id), conversation: (ownerId: string, id: string) => db.engine.getConversation(ownerId, id) },
     egress: {
       grants: (ownerId: string) => db.infrastructure.getEgressGrants(ownerId),
       requests: { list: (ownerId: string) => db.infrastructure.getEgressRequests(ownerId), save: (request) => db.infrastructure.saveEgressRequest(request) },

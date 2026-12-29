@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChatSurface, chatPackKeys, createChatConversation, listChatConversations, type ConversationBinding, type StoryAddress } from '../../../engine'
 import { Button } from '../../../../shared/components/Button'
@@ -11,6 +11,8 @@ import { makeTreeProject } from '../../api/grove'
 import { canOn } from '../../../platform'
 import { useProjectWork } from '../../hooks/useProjectWork'
 import { useTalk } from '../../hooks/useTalk'
+import { KeptFromTalk } from './KeptFromTalk'
+import { SearchTalk } from './SearchTalk'
 import { UnreadCount } from './UnreadCount'
 import { STATE_DOT, STATE_LABEL, CANCELLED_DOT, stateFor, type Leaf } from '../../lib/leaf-types'
 import { GENERAL, epicRoom, roomOf, storyRoom } from '../../lib/project-place'
@@ -34,13 +36,16 @@ function epicsOf(treeIds: readonly string[], branches: readonly Branch[], leaves
     .map((epic) => ({ epic, stories: leaves.filter((leaf) => leaf.branchId === epic.id).sort(byRank) }))
 }
 
-function RoomHead({ title, about, state, onBoard }: { title: string; about: string; state?: string | undefined; onBoard: () => void }) {
+function RoomHead({ title, about, state, onBoard, onSearch }: { title: string; about?: string | undefined; state?: string | undefined; onBoard?: (() => void) | undefined; onSearch: (() => void) | undefined }) {
   return (
     <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-[var(--bark-700)] px-3 py-2" data-testid="room-head">
       <h2 className="min-w-0 break-words text-sm font-semibold text-slate-100">{title}</h2>
-      <span className="text-xs text-slate-400">{about}</span>
+      {about && <span className="text-xs text-slate-400">{about}</span>}
       {state && <span className="text-xs text-slate-300" data-testid="room-state">{state}</span>}
-      <span className="ml-auto"><Button small onClick={onBoard}>Open on the board</Button></span>
+      <span className="ml-auto flex items-center gap-2">
+        {onBoard && <Button small onClick={onBoard}>Open on the board</Button>}
+        {onSearch && <Button small label="Search this project’s talk" onClick={onSearch}>Search</Button>}
+      </span>
     </header>
   )
 }
@@ -79,6 +84,8 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
     },
   })
 
+  const [searching, setSearching] = useState(false)
+  const onSearch = project ? () => setSearching(true) : undefined
   const talk = useTalk()
   const counts = talk.of(project?.id)
   const countOf = (one: string) => <UnreadCount counted={counts?.rooms.find((entry) => entry.room === one)} className="ml-auto" />
@@ -140,8 +147,12 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
 
       <section className="flex min-h-[24rem] min-w-0 flex-1 flex-col overflow-hidden rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)]" aria-label="Room">
         {unread && <ReadFailed unread={unread} className="px-3 py-2" />}
+        {project && searching && <SearchTalk projectId={project.id} onRoom={onRoom} onClose={() => setSearching(false)} />}
         {at.kind === 'general' && project && (
-          <div className="min-h-0 flex-1"><ProjectChannel projectId={project.id} onOpenStory={openStory} /></div>
+          <>
+            <RoomHead title="# general" about="Everyone on this project" onSearch={onSearch} />
+            <div className="min-h-0 flex-1"><ProjectChannel projectId={project.id} onOpenStory={openStory} /></div>
+          </>
         )}
         {at.kind === 'general' && !project && (
           <div className="space-y-3 p-4 text-[13px] text-slate-400" data-testid="no-general">
@@ -157,7 +168,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
         )}
         {at.kind === 'story' && story && (
           <>
-            <RoomHead title={story.title} about={storysEpic ? storysEpic.epic.title : ''} state={storyState ? STATE_LABEL[storyState] : 'Cancelled'} onBoard={() => onBoard({ branchId: story.branchId, leafId: story.id })} />
+            <RoomHead title={story.title} about={storysEpic ? storysEpic.epic.title : ''} state={storyState ? STATE_LABEL[storyState] : 'Cancelled'} onBoard={() => onBoard({ branchId: story.branchId, leafId: story.id })} onSearch={onSearch} />
             <div className="min-h-0 flex-1">
               <ItemChat key={story.id} kind="story" id={story.id} intro={<p className="text-[12px]">Ask Koala about &ldquo;{story.title}&rdquo;.</p>} onOpenStory={openStory} />
             </div>
@@ -166,7 +177,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
         {at.kind === 'story' && !story && <p className="p-4 text-[13px] text-slate-400">This story is no longer on the board.</p>}
         {at.kind === 'feature' && epic && (
           <>
-            <RoomHead title={epic.epic.title} about={`${epic.stories.length} ${epic.stories.length === 1 ? 'story' : 'stories'}`} onBoard={() => onBoard({ branchId: epic.epic.id })} />
+            <RoomHead title={epic.epic.title} about={`${epic.stories.length} ${epic.stories.length === 1 ? 'story' : 'stories'}`} onBoard={() => onBoard({ branchId: epic.epic.id })} onSearch={onSearch} />
             <div className="min-h-0 flex-1">
               <ItemChat key={epic.epic.id} kind="feature" id={epic.epic.id} intro={<p className="text-[12px]">Ask Koala about the epic &ldquo;{epic.epic.title}&rdquo;.</p>} onOpenStory={openStory} />
             </div>
@@ -174,9 +185,12 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
         )}
         {at.kind === 'feature' && !epic && <p className="p-4 text-[13px] text-slate-400">This epic is no longer on the board.</p>}
         {at.kind === 'chat' && chat && (
-          <div className="min-h-0 flex-1">
-            <ChatSurface key={chat.id} conversationId={chat.id} binding={starts ? binding : project ? { projectId: project.id } : undefined} hideSidebar pinned onOpenStory={openStory} />
-          </div>
+          <>
+            <RoomHead title={chat.title} onSearch={onSearch} />
+            <div className="min-h-0 flex-1">
+              <ChatSurface key={chat.id} conversationId={chat.id} binding={starts ? binding : project ? { projectId: project.id } : undefined} hideSidebar pinned onOpenStory={openStory} />
+            </div>
+          </>
         )}
         {at.kind === 'chat' && !chat && chats && <p className="p-4 text-[13px] text-slate-400">This chat is not one of the rooms here: it may have been deleted.</p>}
         {at.kind === 'chat' && !chat && !chats && !unread && <Reading label="Opening the chat…" className="p-4" />}
@@ -194,6 +208,7 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
           </p>
           <div className="mt-2"><Button small onClick={() => onBoard()}>Open the board</Button></div>
         </Card>
+        {project && <KeptFromTalk projectId={project.id} onRoom={onRoom} />}
       </aside>
     </div>
   )

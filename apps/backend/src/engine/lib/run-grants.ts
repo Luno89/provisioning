@@ -13,6 +13,13 @@ export interface GrantScope {
   conversationId?: string | undefined;
 }
 
+export interface TalkRemembered {
+  conversationId: string;
+  from: number;
+  through: number;
+  projectId?: string | undefined;
+}
+
 export interface RunGrant {
   id: string;
   ownerId: string;
@@ -26,6 +33,7 @@ export interface RunGrant {
   endedAt?: string | undefined;
   revokedBecause?: RevokedBecause | undefined;
   aboutBuilds?: true | undefined;
+  remembers?: TalkRemembered | undefined;
 }
 
 export interface HeldRunToken {
@@ -44,6 +52,7 @@ export interface GrantRequest {
   projectId?: string | undefined;
   conversationId?: string | undefined;
   aboutBuilds?: boolean | undefined;
+  remembers?: TalkRemembered | undefined;
 }
 
 export interface Revocation {
@@ -62,6 +71,7 @@ export function newRunGrant(input: {
   projectId?: string | undefined;
   conversationId?: string | undefined;
   aboutBuilds?: boolean | undefined;
+  remembers?: TalkRemembered | undefined;
   now: Date;
 }): RunGrant {
   return {
@@ -78,6 +88,7 @@ export function newRunGrant(input: {
     state: 'live',
     issuedAt: input.now.toISOString(),
     ...(input.aboutBuilds ? { aboutBuilds: true } : {}),
+    ...(input.remembers ? { remembers: input.remembers } : {}),
   };
 }
 

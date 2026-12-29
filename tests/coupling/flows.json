@@ -1047,6 +1047,32 @@
         "entries": [
           "apps/frontend/src/features/engine/api/turns.ts#readTurn"
         ]
+      },
+      {
+        "title": "What will still matter later is kept, and everyone who may read the room sees it under Kept from the talk, with whose words it came from",
+        "entries": [
+          "apps/frontend/src/features/projects/api/talk.ts#getKept"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "search-project-talk",
+    "title": "Someone on a project looks for words said in its rooms and opens the message, which reads its room",
+    "entries": [
+      "apps/frontend/src/features/projects/api/talk.ts#searchTalk",
+      "apps/frontend/src/features/engine/api/chat-pack.ts#markRoomRead"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The room opens at the message, marked as the one they looked for, and no longer counts as unread",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation",
+          "apps/frontend/src/features/projects/api/talk.ts#getTalk"
+        ]
       }
     ]
   },

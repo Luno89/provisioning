@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, MESSAGE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyMessageChanged, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyRoomRead, notifyTurnLog, peopleChangedAtRoot, projectRoom, roomsOf, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, KEPT_CHANGED, MESSAGE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyKeptChanged, notifyMessageChanged, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyRoomRead, notifyTurnLog, peopleChangedAtRoot, projectRoom, roomsOf, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
 import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { asPerson, COLLABORATOR_ROLE, type Principal } from '../../platform/lib/permissions.js';
 import { PROJECT_DELETION } from '../../projects/index.js';
@@ -188,6 +188,17 @@ describe('telling browsers about a turn', () => {
 
     expect(written).toHaveLength(1);
     expect(sent.map(({ channel }) => channel)).toEqual([TURN_LOG_CHANNEL]);
+  });
+});
+
+describe('what Koala kept from a project\'s talk', () => {
+  it('is told to the owner and the people on the project, naming only the project', () => {
+    const { io, sent } = rooms();
+    notifyKeptChanged(io)('ann', 'p1');
+    expect(sent).toEqual([
+      { room: userRoom('ann'), channel: KEPT_CHANGED, payload: { projectId: 'p1' } },
+      { room: projectRoom('p1'), channel: KEPT_CHANGED, payload: { projectId: 'p1' } },
+    ]);
   });
 });
 

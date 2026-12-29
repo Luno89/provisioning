@@ -23,6 +23,9 @@ paths:
   only its author changes or deletes it, a deleted message stays as a line with nothing in it, and each change tells the room.
 - How far a person has read a room is a record of theirs, moved only forward and only by them seeing it. What is unread or named
   counts nothing their role may not see, nothing they said and nothing deleted, and is told to their own pages alone.
+- A memory kept from a talk records its room, whose words it came from and whether that talk was about builds, taken from the
+  messages the run was handed and never guessed. It is read, like a search of the talk, only by someone who may read that room,
+  and one about builds only by a role that sees them.
 - Who has a project open and who is typing in it is known only from the connections open now, never stored; only when a person was
   last there is kept. Both are told to the project's people alone, and typing only from someone who may write in that room.
 - A picture from a link is fetched by Koala once, through `publicFetch`, after the room is checked; judged by its own bytes and

@@ -20,7 +20,7 @@ export type { McpServerRecord, McpServerTemplate, ServerRuns } from './lib/mcp-s
 export type { ProcedureSource } from './lib/procedure-source.js';
 export { installText, stageText } from './lib/published-workspace.js';
 export type { Parking, PublishedWorkspace } from './lib/published-workspace.js';
-export type { GrantCheck, GrantRequest, GrantStartedBy, Handover, RevokedBecause, RunEnded } from './lib/run-grants.js';
+export type { GrantCheck, GrantRequest, GrantStartedBy, Handover, RevokedBecause, RunEnded, TalkRemembered } from './lib/run-grants.js';
 export { samplingAt, temperatureProblem } from './lib/run-knobs.js';
 export type { TemperatureSampling } from './lib/run-knobs.js';
 export { modelsOf } from './lib/run-traces.js';

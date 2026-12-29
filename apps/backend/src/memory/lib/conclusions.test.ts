@@ -57,6 +57,14 @@ describe('what a concluded conversation hands the memory keeper', () => {
     expect(conclusion.message).toContain('The runs that answered, which read_run can open: turn-2');
   });
 
+  it('numbers each message as it stands in the conversation and says which part it handed over, so what is kept can name whose words it came from', () => {
+    const conclusion = conversationConclusion(conversation(ago(1000)), 1, 'quiet')!;
+    expect(conclusion.message).toContain('[2] koala: Noted.');
+    expect(conclusion.message).toContain('[3] person: And trials last 7 days.');
+    expect(conclusion.message).toContain('give the numbers of the messages it came from');
+    expect(conclusion.remembers).toEqual({ conversationId: 'c1', from: 1, through: 3 });
+  });
+
   it('has nothing to conclude once everything is remembered', () => {
     expect(conversationConclusion(conversation(ago(1000)), 3, 'settled')).toBeUndefined();
   });

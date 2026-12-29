@@ -14,6 +14,7 @@ import ChatNotice, { type StoryAddress } from './Chat/ChatNotice.js';
 import DocumentPanel from './DocumentPanel.js';
 import type { FileArtifact } from './Chat/ChatToolCallCard.js';
 import { SinceLastHereLine } from './Chat/SinceLastHereLine.js';
+import { SoughtLine } from './Chat/SoughtLine.js';
 import { TypingLine } from './Chat/TypingLine.js';
 import { catchUpAsk } from '../lib/catch-up';
 import { type ConversationBinding, type SinceLastHere } from '../api/chat-pack.js';
@@ -34,6 +35,7 @@ import { useChatComposer } from '../hooks/useChatComposer.js';
 import { useMessageChanges } from '../hooks/useMessageChanges.js';
 import { useRoomRead } from '../hooks/useRoomRead.js';
 import { useSayTyping } from '../hooks/useSayTyping.js';
+import { useSoughtMessage } from '../hooks/useSoughtMessage.js';
 import { useStoryChats } from '../hooks/useStoryChats.js';
 import { useAskedStore } from '../stores/asked';
 import { channelPlaceholder } from '../lib/chat-composer';
@@ -136,6 +138,12 @@ export default function ChatSurface({
   const messageChanges = useMessageChanges(conv.selectedConvId, setError);
   const { posts, asks, changesMessages, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
   const since = useRoomRead({ conversation: conv.activeConversation, fetching: conv.loadingConversation, atBottom: isAtBottom, onRefused: setError });
+  const sought = useSoughtMessage({
+    conversationId: conv.selectedConvId,
+    messages: renderedMessages,
+    reading: conv.loadingConversation || conv.activeConversation?.id !== conv.selectedConvId,
+  });
+  const leaveBottom = useCallback(() => setIsAtBottom(false), [setIsAtBottom]);
   const [typing, setTyping] = useState(false);
   useSayTyping(posts && conv.activeConversation?.projectId ? conv.activeConversation.id : undefined, typing);
   const catchUp = (missed: SinceLastHere) => {
@@ -344,13 +352,16 @@ export default function ChatSurface({
               <div className="max-w-4xl mx-auto w-full space-y-0 pb-36">
                 {isLoadingThread && <KoalaLoading label="Fetching this conversation…" />}
 
+                {sought && !sought.here && <SoughtLine key={sought.time} here={false} onShown={leaveBottom} />}
+
                 {writes && conv.selectedConvId && <ConversationContext conversationId={conv.selectedConvId} channel={channel} />}
 
                 {renderedMessages.length > 0 && (cardsAt.get(-1) ?? []).map((card) => <ChatCardMarker key={`${card.kind} ${card.id}`} card={card} onShow={showCard} />)}
 
                 {renderedMessages.map((msg, idx) => (
                   <Fragment key={idx}>
-                    {since && msg.id === since.messageId && <SinceLastHereLine since={since} busy={streaming} onCatchUp={asks ? () => catchUp(since) : undefined} />}
+                    {sought?.here && msg.id === sought.messageId && <SoughtLine key={sought.time} here onShown={leaveBottom} />}
+                    {since && msg.id === since.messageId &&<SinceLastHereLine since={since} busy={streaming} onCatchUp={asks ? () => catchUp(since) : undefined} />}
                     {msg.role === 'notice' && msg.notice
                       ? (repeats.get(idx) ?? 1) > 0 && <ChatNotice notice={msg.notice} at={msg.at} onOpenTree={onOpenTree} onOpenStory={onOpenStory} times={repeats.get(idx) ?? 1} onItsPage={Boolean(channel)} />
                       : (

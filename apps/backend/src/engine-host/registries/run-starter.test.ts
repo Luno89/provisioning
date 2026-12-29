@@ -146,6 +146,18 @@ describe('a memory keeper run over a conversation others talked in', () => {
     expect(ticket).toMatchObject({ keptTo: 'p1', projectId: 'p1' });
     expect(await grants.grant(ticket.grantId)).toMatchObject({ principal: asPerson('ann'), scope: { projectId: 'p1' } });
   });
+
+  it('holds on its grant which part of which conversation it was handed, and is not a turn of that conversation', async () => {
+    const { grants, start, runs } = startingWithGrants();
+    const remembers = { conversationId: 'c1', from: 2, through: 5, projectId: 'p1' };
+
+    await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'remember', startedBy: 'person', keptTo: 'p1', remembers });
+
+    const { ticket } = start.mock.calls[0]![1].args[0] as ProcedureRunInput;
+    expect(await grants.grant(ticket.grantId)).toMatchObject({ remembers, scope: { projectId: 'p1' } });
+    expect((await grants.grant(ticket.grantId))!.scope).not.toHaveProperty('conversationId');
+    expect(ticket).not.toHaveProperty('conversationId');
+  });
 });
 
 describe('a run that works for a project', () => {

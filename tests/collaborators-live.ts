@@ -252,6 +252,35 @@ async function main(): Promise<void> {
       console.log('  a reaction, a change of words and a deletion by one are seen by the other, on an open page');
     });
 
+    steps.dependent('searches-and-kept', 'they search the project\'s talk for the owner\'s words and land on the message in its room, and read what Koala kept from the talk with whose words it came from', async () => {
+      const id = got(projectId, 'the project');
+      const mine = pages().theirs;
+      const { page } = mine;
+      const KEPT = `The card form is what the shop waits for, ${randomBytes(3).toString('hex')}.`;
+      const channel = json<{ general: { id: string } }>(await asOwner(`/api/projects/${id}/rooms`)).general;
+      const at = new Date().toISOString();
+      const memory = `kept-${id}`;
+      const db = await devKoalaDatabase();
+      await db.init();
+      try {
+        await db.memory.saveMemory({ id: memory, ownerId: owner.id, projectId: id, scope: 'project', category: 'environment_facts', status: 'active', title: 'The card form', text: KEPT, createdAt: at, updatedAt: at, provenance: { talk: { conversationId: channel.id, by: [owner.id], at } } });
+        await page.reload();
+        const kept = page.getByRole('region', { name: 'Kept from the talk' }).getByRole('listitem').filter({ hasText: KEPT });
+        await seen(mine, 'what Koala kept, naming the owner and the room', kept.filter({ hasText: devOwnerSignIn().email }).filter({ hasText: '# general' }), settled(mine));
+        await pressed(mine, 'Search, in the room\'s head', page.getByRole('button', { name: 'Search this project’s talk' }), settled(mine));
+        const search = page.getByRole('search');
+        await search.getByRole('searchbox', { name: 'What to look for' }).fill(MESSAGE.toUpperCase());
+        await pressed(mine, 'Search', search.getByRole('button', { name: 'Search', exact: true }), settled(mine));
+        await pressed(mine, 'the owner\'s message among what was found', search.getByRole('button').filter({ hasText: MESSAGE }), settled(mine));
+        await seen(mine, 'the room at the message they looked for', page.getByTestId('project-channel').getByText('The message you looked for'), settled(mine));
+      } finally {
+        await db.memory.deleteMemory(memory);
+        await db.close();
+      }
+      nothingWentWrong(mine, 'searching the talk and reading what was kept');
+      console.log('  the owner\'s words found from the room\'s head, and what Koala kept shown with whose words it came from');
+    });
+
     steps.dependent('asks-koala','they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel', async () => {
       const db = await devKoalaDatabase();
       await db.init();

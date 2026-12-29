@@ -28,7 +28,7 @@ export const roomReadId = ({ personId, conversationId }: Pick<RoomMark, 'personI
 export const isTheirs = (message: ConversationMessage, reader: Pick<RoomReader, 'id' | 'owner'>): boolean =>
   message.role === 'user' && (message.author === undefined ? reader.owner : message.author.kind === 'person' && message.author.id === reader.id);
 
-const shownTo = (message: ConversationMessage, reader: RoomReader): boolean =>
+export const shownTo = (message: ConversationMessage, reader: RoomReader): boolean =>
   !message.deletedAt && (reader.seesBuilds || !aboutBuilds(message));
 
 const NAMED = /(?:^|[^\w.@+-])@([\w.+-]+(?:@[\w-]+(?:\.[\w-]+)+)?)/g;

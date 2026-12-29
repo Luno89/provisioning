@@ -17,7 +17,7 @@ export interface HostNodeServices {
     describe(ticket: RunPlace, wallClockLimitMs?: number | undefined): Promise<RunEnvironment>;
     release(runId: string): Promise<void>;
   };
-  memories: MemoryToolStore;
+  memories: Omit<MemoryToolStore, 'grant' | 'conversation'>;
   code?: import('./code-runner.js').CodeRunner | undefined;
   conversations: import('./conversation-nodes.js').ConversationStore;
   conversationWorkspaces?: Pick<import('../sandboxes/conversation-workspaces.js').ConversationWorkspaces, 'describe' | 'save'> | undefined;
