@@ -134,6 +134,33 @@ beforeEach(async () => {
   infra.deploy.mockResolvedValue({ stdout: '', logFile: LOG });
 });
 
+describe('restarting an app whose config was synced', () => {
+  const deployment = (name: string, image: string) => ({ metadata: { name }, spec: { replicas: 1, template: { spec: { containers: [{ name, image }] } } } });
+
+  it('restarts what applying it left as it was, and leaves alone what applying it already rolled out or made, so nothing goes away twice', async () => {
+    let there = [deployment('blog', 'wordpress:6'), deployment('blog-db', 'mariadb:11')];
+    const answered = access.kubectl.getMockImplementation()!;
+    access.kubectl.mockImplementation(async (target, args) => (args.join(' ') === 'get deployments -n blog-1a2b3c -o json' ? JSON.stringify({ items: there }) : answered(target, args)));
+    infra.deploy.mockImplementation(async () => {
+      there = [deployment('blog', 'wordpress:6.8'), deployment('blog-db', 'mariadb:11'), deployment('blog-cache', 'valkey:8')];
+      return { stdout: '', logFile: LOG };
+    });
+    const restarts = () => access.kubectl.mock.calls.map(([, args]) => args).filter((args) => args[0] === 'rollout');
+
+    await SyncConfigActivity(await synced(await placed()) as unknown as SyncConfigArgs, steps());
+    expect(restarts()).toEqual([['rollout', 'restart', 'deployment/blog-db', '-n', 'blog-1a2b3c']]);
+
+    there = [deployment('blog', 'wordpress:6')];
+    infra.deploy.mockImplementation(async () => {
+      there = [deployment('blog', 'wordpress:6.8')];
+      return { stdout: '', logFile: LOG };
+    });
+    access.kubectl.mockClear();
+    await SyncConfigActivity({ ...await synced({ ...(await placed({ ...APP, asked: undefined })) }) } as unknown as SyncConfigArgs, steps());
+    expect(restarts()).toEqual([]);
+  });
+});
+
 describe('a config sync of an app', () => {
   const deployThenSync = async (at: Placed): Promise<{ onDeploy: Record<string, string>; onSync: Record<string, string> }> => {
     await DeployAppActivity(await deployed(at) as unknown as DeployAppArgs, steps());

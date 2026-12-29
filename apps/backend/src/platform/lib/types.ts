@@ -117,6 +117,7 @@ export interface AppJobAsk {
   newStorage?: Record<string, string> | undefined;
   withSettings?: boolean | undefined;
   removeModel?: boolean | undefined;
+  signInOnly?: boolean | undefined;
   waiting?: AskWaiting | undefined;
   refused?: AskRefused | undefined;
 }

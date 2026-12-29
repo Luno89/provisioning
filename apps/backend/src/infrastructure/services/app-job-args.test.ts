@@ -53,5 +53,12 @@ describe('appJobArgs', () => {
       expect(args(onCpu)).not.toHaveProperty('gpuResource');
     }
   });
+
+  it('says when only an app\'s sign-in is to be brought up to date, and nothing of it otherwise', () => {
+    const books = dep({ id: 'books', deploymentId: 's-books', appType: 'audiobookshelf' });
+    const args = (given: { signInOnly?: boolean }) => appJobArgs(books, askOf(books, 'app-sync-config', { at: '2026-12-29T00:00:00Z', logPath: '/logs/b.log', ...given }), { handed, cluster, all: [books] });
+    expect(args({ signInOnly: true })).toMatchObject({ signInOnly: true });
+    expect(args({})).not.toHaveProperty('signInOnly');
+  });
 });
 

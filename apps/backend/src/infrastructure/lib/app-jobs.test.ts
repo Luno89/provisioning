@@ -46,6 +46,8 @@ describe('what an ask carries from being asked to its job\'s record', () => {
   it('is the sizes asked, that settings came with them, and that the model goes too, and nothing that was not asked', () => {
     expect(whatWasAsked({ newStorage: { db: '20Gi' }, withSettings: true, removeModel: true })).toEqual({ newStorage: { db: '20Gi' }, withSettings: true, removeModel: true });
     expect(whatWasAsked({ withSettings: false, removeModel: undefined })).toEqual({});
+    expect(whatWasAsked({ signInOnly: true })).toEqual({ signInOnly: true });
+    expect(whatWasAsked({ signInOnly: false })).toEqual({});
   });
 });
 
