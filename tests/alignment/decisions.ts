@@ -1741,4 +1741,15 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A model hosted on one of a person\'s machines can be called from another. Procedures are defined on their own and projects run them. All of Koala\'s work goes through a procedure, and the procedure can switch, step by step, which model does the step. Work run without a project is kept track of. Not decided: whether a procedure also switches the machine a step\'s commands run on, and whose machines and subscriptions a shared project may use.',
   },
+  {
+    id: 'a-project-has-one-place-its-work-runs',
+    subject: 'Where a project\'s commands run',
+    terms: ['where its work runs', 'execution target', 'project level'],
+    words: [
+      { at: '2026-12-29T14:43', answering: 'Do you want Provision Sandbox to get a "where" setting, so a procedure can put a step\'s commands on a chosen machine?', text: 'Yeah that sounds resonable, but I\'m not sure where to put that, I would assume it would be at the project level when created ?' },
+      { at: '2026-12-29T14:53', text: 'umm i think your being obtuse on purpose? we just talked about being able to call models running on different machines, so are you asking if koala\'s work has to be on a machine with a gpu?' },
+      { at: '2026-12-29T14:54', answering: 'The procedure switches models, step by step. The project has one place where its commands run, chosen when you create it. Provision Sandbox needs no new setting; it uses the project\'s place. One machine per project, chosen at creation.', text: 'yep that sounds right' },
+    ],
+    reading: 'A project has one machine where its commands run, chosen when it is created; the procedure\'s sandbox step uses that place and takes no setting of its own. The procedure switches models step by step, and a model is called wherever it is hosted, so a project\'s work never needs to sit on the GPU machine. Not built yet: pods on a machine other than the one holding Koala, the project\'s files there, and joining a machine no longer claiming it.',
+  },
 ];
