@@ -1752,4 +1752,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A project has one machine where its commands run, chosen when it is created; the procedure\'s sandbox step uses that place and takes no setting of its own. The procedure switches models step by step, and a model is called wherever it is hosted, so a project\'s work never needs to sit on the GPU machine. Not built yet: pods on a machine other than the one holding Koala, the project\'s files there, and joining a machine no longer claiming it.',
   },
+  {
+    id: 'work-without-a-project-starts-at-once',
+    subject: 'Work run without a project',
+    terms: ['without a project', 'just for me', 'solo plan'],
+    words: [
+      { at: '2026-12-29T01:11', text: 'Yeah I would think so, I would want to be able to colaborate on any type of project but also I would want to be able to do a research procedure without a project? does that work?' },
+      { at: '2026-12-29T15:06', answering: 'Should "without a project" start the work straight away? You type the question, Koala begins, and you land on a page showing it working and then the result. Each one is kept in a list beside your projects.', text: 'Yeah your take sounds good' },
+    ],
+    reading: 'Work asked for without a project starts at once: the person types the question, Koala begins, and they land on it working and then on its result. Each is kept, with its question, result and history, in a list beside their projects, and can be made a project later.',
+  },
 ];
