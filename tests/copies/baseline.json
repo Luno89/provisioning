@@ -401,8 +401,6 @@
  "tests apps/frontend/src/features/engine/components/Studio/ToolExplorer.test.tsx <-> apps/frontend/src/features/projects/components/TreeTypes/index.test.tsx #c9199a802742": 1,
  "tests apps/frontend/src/features/machines/components/AccountMachines.test.tsx <-> apps/frontend/src/features/machines/components/AccountMachines.test.tsx #e6f87116b96f": 1,
  "tests apps/frontend/src/features/platform/stores/socket.test.ts <-> apps/frontend/src/features/platform/stores/socket.test.ts #50e00e207dc1": 1,
- "tests apps/frontend/src/features/projects/components/NewProjectDialog.test.tsx <-> apps/frontend/src/features/projects/components/NewProjectDialog.test.tsx #1ebfb10b150d": 1,
- "tests apps/frontend/src/features/projects/components/NewProjectDialog.test.tsx <-> apps/frontend/src/features/projects/components/NewProjectDialog.test.tsx #8e9260d7c414": 1,
  "tests apps/frontend/src/features/projects/components/ProjectCard.test.tsx <-> apps/frontend/src/features/projects/components/ProjectCard.test.tsx #0155fda2cca4": 1,
  "tests apps/frontend/src/features/projects/components/ProjectCard.test.tsx <-> apps/frontend/src/features/projects/components/ProjectCard.test.tsx #73435c789891": 1,
  "tests apps/frontend/src/features/projects/components/ProjectCard.test.tsx <-> apps/frontend/src/features/projects/components/ProjectCard.test.tsx #f6bd1da3a72c": 1,

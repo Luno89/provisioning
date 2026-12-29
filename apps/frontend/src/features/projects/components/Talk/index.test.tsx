@@ -9,7 +9,7 @@ import * as roomsApi from '../../api/project-channel'
 import * as chatPackApi from '../../../engine/api/chat-pack'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
 
-vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn() }))
+vi.mock('../../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(), listLeaves: vi.fn(), makeTreeProject: vi.fn() }))
 vi.mock('../../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
 vi.mock('../../api/project-channel', async (orig) => ({ ...(await orig<typeof roomsApi>()), getProjectRooms: vi.fn(), startProjectChat: vi.fn() }))
 vi.mock('../../../engine/api/chat-pack', async (orig) => ({ ...(await orig<typeof chatPackApi>()), createChatConversation: vi.fn(), listChatConversations: vi.fn(async () => []) }))
@@ -139,6 +139,22 @@ describe('a project\'s talk', () => {
     expect(rooms().getAllByRole('button').map((button) => button.textContent)).toEqual(['Method', 'Sampling', 'On the method', '+ New chat'])
     expect(roomsApi.getProjectRooms).not.toHaveBeenCalledWith('t2')
     expect(screen.queryByTestId('members')).toBeNull()
+  })
+
+  it('makes a plan that has no project into one when its owner asks, and reads the plans again so the page moves to the project', async () => {
+    vi.mocked(groveApi.makeTreeProject).mockResolvedValue({ id: 't2', projectIds: ['project-t2'] } as never)
+    renderTalk({ treeId: 't2' })
+    const before = vi.mocked(groveApi.listTrees).mock.calls.length
+    fireEvent.click(await screen.findByRole('button', { name: 'Make this a project' }))
+    await waitFor(() => expect(groveApi.makeTreeProject).toHaveBeenCalledWith('t2'))
+    await waitFor(() => expect(vi.mocked(groveApi.listTrees).mock.calls.length).toBeGreaterThan(before))
+  })
+
+  it('says why a plan could not be made a project', async () => {
+    vi.mocked(groveApi.makeTreeProject).mockRejectedValue(new Error('Paper could not be made a project: You already have 50 projects (limit 50).'))
+    renderTalk({ treeId: 't2' })
+    fireEvent.click(await screen.findByRole('button', { name: 'Make this a project' }))
+    expect(await within(screen.getByTestId('no-general')).findByRole('alert')).toHaveTextContent('Paper could not be made a project: You already have 50 projects (limit 50).')
   })
 
   it('says it could not read the rooms, with Try again, and lists the other chats once Koala answers', async () => {

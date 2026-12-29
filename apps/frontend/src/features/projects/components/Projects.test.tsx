@@ -9,29 +9,10 @@ import { useDeletionsStore } from '../stores/deletions.js'
 vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
 
 vi.mock('./ProjectList.js', () => ({
-  ProjectList: ({ onOpen, making }: { onOpen: (id: string) => void; making?: { onNewTree: () => void; onNewProject: () => void } }) => (
+  ProjectList: ({ onOpen, onNew }: { onOpen: (id: string) => void; onNew?: () => void }) => (
     <div data-testid="project-list">
       <button onClick={() => onOpen('proj-1')}>open-proj-1</button>
-      {making && <button onClick={making.onNewTree}>new-tree</button>}
-      {making && <button onClick={making.onNewProject}>new-project</button>}
-    </div>
-  ),
-}))
-
-vi.mock('./NewTreeDialog.js', () => ({
-  default: ({ onClose, onCreated }: { onClose: () => void; onCreated: (id?: string) => void }) => (
-    <div role="dialog" aria-label="New tree">
-      <button type="button" onClick={() => onCreated('tree-7')}>plant-tree-7</button>
-      <button type="button" onClick={onClose}>close-tree</button>
-    </div>
-  ),
-}))
-
-vi.mock('./NewProjectDialog.js', () => ({
-  NewProjectDialog: ({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) => (
-    <div role="dialog" aria-label="New project">
-      <button type="button" onClick={() => onCreated('proj-7')}>register-proj-7</button>
-      <button type="button" onClick={onClose}>close-project</button>
+      {onNew && <button onClick={onNew}>new-project</button>}
     </div>
   ),
 }))
@@ -44,18 +25,20 @@ vi.mock('../api/projects.js', async (importOriginal) => ({
 }))
 
 const onOpen = vi.fn<(id: string) => void>()
+const onNew = vi.fn()
 
 function renderProjects() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={qc}>
-      <Projects clusters={[]} onOpen={onOpen} />
+      <Projects onOpen={onOpen} onNew={onNew} />
     </QueryClientProvider>,
   )
 }
 
 beforeEach(() => {
   onOpen.mockClear()
+  onNew.mockClear()
   vi.mocked(projectsApi.listDeletedProjects).mockClear()
   useDeletionsStore.setState({ followed: [], restored: {} })
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
@@ -72,23 +55,11 @@ describe('the list of projects', () => {
     expect(onOpen).toHaveBeenLastCalledWith('proj-1')
   })
 
-  it('opens the new tree dialog from the list, and the tree it planted once made', async () => {
-    renderProjects()
-    fireEvent.click(screen.getByRole('button', { name: 'new-tree' }))
-    fireEvent.click(await screen.findByRole('button', { name: 'plant-tree-7' }))
-    expect(onOpen).toHaveBeenLastCalledWith('tree-7')
-    expect(screen.queryByRole('dialog', { name: 'New tree' })).toBeNull()
-  })
-
-  it('opens the new project dialog from the list, the project it registered once made, and closes it when the person closes it', () => {
+  it('has one way to make a project, which leads to the New project page', () => {
     renderProjects()
     fireEvent.click(screen.getByRole('button', { name: 'new-project' }))
-    fireEvent.click(screen.getByRole('button', { name: 'close-project' }))
-    expect(screen.queryByRole('dialog', { name: 'New project' })).toBeNull()
-    expect(onOpen).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'new-project' }))
-    fireEvent.click(screen.getByRole('button', { name: 'register-proj-7' }))
-    expect(onOpen).toHaveBeenLastCalledWith('proj-7')
+    expect(onNew).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
   })
 
   it('keeps showing a deletion under way above the list', async () => {
@@ -112,7 +83,6 @@ describe('the list of projects', () => {
     renderProjects()
     expect(screen.getByTestId('project-list')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'new-project' })).toBeNull()
-    expect(screen.queryByRole('button', { name: 'new-tree' })).toBeNull()
     expect(projectsApi.listDeletedProjects).not.toHaveBeenCalled()
   })
 })

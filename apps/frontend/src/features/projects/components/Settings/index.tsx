@@ -5,6 +5,7 @@ import { nothingRead } from '../../../../shared/lib/unread'
 import { AutoModeSwitch, ProjectMcpServers } from '../../../engine'
 import { useTreeAutoMode } from '../../../engine'
 import { useProjectWork } from '../../hooks/useProjectWork'
+import { NO_REPOSITORY, hasRepository } from '../../shared'
 import { TreeModels } from '../Workspace/TreeModels'
 import { ProjectRelease } from '../../../releases'
 import { LiveCustomizations } from '../../../releases'
@@ -78,7 +79,7 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
         )}
         {project && (
           <Section title="Releases">
-            <ProjectRelease projectId={project.id} />
+            {hasRepository(project) ? <ProjectRelease projectId={project.id} /> : <p className="text-slate-400" data-testid="no-repository">{NO_REPOSITORY}</p>}
           </Section>
         )}
         {project && imported.unread && (
@@ -91,7 +92,7 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
             <ClientImport projectId={project.id} view={imported.view} />
           </Section>
         )}
-        {project && (
+        {project && hasRepository(project) && (
           <Section title="Made in the live app">
             <LiveCustomizations projectId={project.id} />
           </Section>

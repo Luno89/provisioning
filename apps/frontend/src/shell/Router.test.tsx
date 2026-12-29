@@ -270,4 +270,17 @@ describe('TanStack Router configuration and route matching', () => {
     await router.navigate({ to: '/projects/$projectId/$tab', params: { projectId: 'p-test-123', tab: 'designs' } });
     await waitFor(() => expect(router.state.location.pathname).toBe('/projects/p-test-123'));
   });
+
+  it('opens the New project page at its own address from the list\'s one button, and never as a project called new', async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <App />
+      </QueryClientProvider>
+    );
+    await router.navigate({ to: '/projects' });
+    fireEvent.click(await screen.findByRole('button', { name: 'New project' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/new'));
+    expect(await screen.findByRole('heading', { name: 'New project' })).toBeInTheDocument();
+    expect(screen.queryByRole('tablist', { name: 'Project view' })).toBeNull();
+  });
 });

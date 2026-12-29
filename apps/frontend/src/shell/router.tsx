@@ -7,7 +7,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { RootLayout } from './RootLayout';
-import { AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ProjectRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
+import { AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ProjectNewRoute, ProjectRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
 import { ChatPage } from '../features/engine';
 import { TemporalPanel } from '../features/infrastructure';
 import { InfrastructureView } from '../features/infrastructure';
@@ -76,6 +76,7 @@ export const projectsRoute = createRoute({
   component: ProjectsRoute,
 });
 
+export const projectNewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/new', component: ProjectNewRoute });
 export const projectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId', component: ProjectRoute });
 export const projectTabRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/$tab', component: ProjectRoute });
 export const projectRoomRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/talk/$room', component: ProjectRoute });
@@ -300,6 +301,7 @@ export const routeTree = rootRoute.addChildren([
   chatRoute,
   chatConvRoute,
   projectsRoute,
+  projectNewRoute,
   projectRoute,
   projectTabRoute,
   projectRoomRoute,

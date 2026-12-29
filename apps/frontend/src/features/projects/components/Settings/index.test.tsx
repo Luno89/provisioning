@@ -63,7 +63,19 @@ describe('a tree\'s settings', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     vi.mocked(groveApi.listTrees).mockResolvedValue([tree])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1' }] as never)
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', giteaOwner: 'acme', giteaRepo: 'shop' }] as never)
+  })
+
+  it('says a project with no repository has nothing to release, and still offers its MCP servers and deleting it', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'survey', ownerId: 'u1' }] as never)
+    renderIt({ projectId: 'p1' })
+    expect(await screen.findByTestId('no-repository')).toHaveTextContent('This project has no repository, so Koala builds and releases nothing for it.')
+    expect(screen.getByText('MCP servers')).toBeInTheDocument()
+    expect(screen.getByText('Delete the project')).toBeInTheDocument()
+    expect(screen.queryByText('Made in the live app')).toBeNull()
+    expect(screen.queryByLabelText("How this project's builds are released")).toBeNull()
+    expect(releaseApi.getProjectRelease).not.toHaveBeenCalled()
   })
 
   it('gathers the tree\'s models, auto mode, how its project releases and deleting either, in one place', async () => {

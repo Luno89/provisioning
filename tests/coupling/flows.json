@@ -808,6 +808,50 @@
     ]
   },
   {
+    "name": "new-project",
+    "title": "The owner makes a project of any kind on the New project page, or starts an answer-producing plan with no project",
+    "entries": [
+      "apps/frontend/src/features/projects/api/grove.ts#createTree",
+      "apps/frontend/src/features/projects/api/projects.ts#createProject"
+    ],
+    "concepts": [
+      "store",
+      "calls-out"
+    ],
+    "endings": [
+      {
+        "title": "Each person named is invited to the project with its default role",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#inviteToProject"
+        ]
+      },
+      {
+        "title": "Koala is asked the first message in the project's room for everyone",
+        "entries": [
+          "apps/frontend/src/features/engine/api/engine.ts#askKoalaIn"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "plan-made-a-project",
+    "title": "The owner makes a plan that has no project into one, to bring people in",
+    "entries": [
+      "apps/frontend/src/features/projects/api/grove.ts#makeTreeProject"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Talk shows the project's room for everyone and its People",
+        "entries": [
+          "apps/frontend/src/features/projects/api/project-channel.ts#getProjectRooms"
+        ]
+      }
+    ]
+  },
+  {
     "name": "remove-collaborator",
     "title": "The owner removes someone from a project, or withdraws their invite",
     "entries": [

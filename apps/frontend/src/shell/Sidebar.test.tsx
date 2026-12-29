@@ -127,7 +127,7 @@ describe('the projects its person is on elsewhere', () => {
 
 describe('what a collaborator\'s nav offers', () => {
   it('offers only the projects they are on, and asks this Koala for nothing else', async () => {
-    vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'Shop', branchCount: 2 } as Awaited<ReturnType<typeof groveApi.listTrees>>[number]]);
+    vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'Shop', type: 'default', branchCount: 2, updatedAt: '2026-08-26T00:00:00Z', projectIds: ['p-shop'] }]);
     vi.mocked(chatPackApi.listChatConversations).mockClear();
     fetchedRunning.mockClear();
     setup({ uses: false, view: 'projects' });
@@ -212,7 +212,7 @@ describe('what the nav offers', () => {
 
   it('keeps the tree list hidden when the Projects group is collapsed', () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([
-      { id: 't-1', name: 'Odoo Rollout', type: 'default', branchCount: 3, updatedAt: '2026-08-26T00:00:00Z' },
+      { id: 't-1', name: 'Odoo Rollout', type: 'default', branchCount: 3, updatedAt: '2026-08-26T00:00:00Z', projectIds: ['p-1'] },
     ]);
     setup({ view: 'projects', projectsOpen: false });
     expect(screen.queryByText('Odoo Rollout')).not.toBeInTheDocument();
@@ -356,26 +356,27 @@ describe('deleting a conversation', () => {
 });
 
 describe('the tree list under Projects', () => {
-  it('renders trees and navigates to one by hash on click', async () => {
+  it('lists each project once, never a plan that has no project, and opens one at its address on click', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([
-      { id: 't-1', name: 'Odoo Rollout', type: 'default', branchCount: 3, updatedAt: '2026-08-26T00:00:00Z', projectIds: ['p-1'] } as never,
+      { id: 't-1', name: 'Odoo Rollout', type: 'default', branchCount: 3, updatedAt: '2026-08-26T00:00:00Z', projectIds: ['p-1'] },
+      { id: 't-2', name: 'Odoo Returns', type: 'default', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z', projectIds: ['p-1'] },
       { id: 't-3', name: 'Paper', type: 'research', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z' },
     ]);
 
     setup({ view: 'projects' });
 
     await screen.findByText('Odoo Rollout');
+    expect(screen.queryByText('Odoo Returns')).toBeNull();
+    expect(screen.queryByText('Paper')).toBeNull();
     fireEvent.click(screen.getByText('Odoo Rollout'));
 
     expect(window.location.hash).toBe('#/projects/p-1');
-    fireEvent.click(screen.getByText('Paper'));
-    expect(window.location.hash).toBe('#/projects/t-3');
   });
 
   const onTreeTwosBoard = async (): Promise<void> => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([
-      { id: 't-1', name: 'Tree One', type: 'default', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z' },
-      { id: 't-2', name: 'Tree Two', type: 'default', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z' },
+      { id: 't-1', name: 'Tree One', type: 'default', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z', projectIds: ['t-1'] },
+      { id: 't-2', name: 'Tree Two', type: 'default', branchCount: 1, updatedAt: '2026-08-26T00:00:00Z', projectIds: ['t-2'] },
     ]);
     window.location.hash = '#/projects/t-2/board';
     setup({ view: 'projects' });

@@ -3,6 +3,7 @@ import ReadFailed from '../../../../shared/components/ReadFailed'
 import { nothingRead } from '../../../../shared/lib/unread'
 import { useProjectWork } from '../../hooks/useProjectWork'
 import { BuildsDeploysPanel } from '../Workspace/BuildsDeploysPanel'
+import { NO_REPOSITORY, hasRepository } from '../../shared'
 
 export default function ProjectReleases({ treeId, projectId }: { treeId?: string | undefined; projectId?: string | undefined }) {
   const { project, reading, unread } = useProjectWork({ treeId, projectId })
@@ -18,7 +19,7 @@ export default function ProjectReleases({ treeId, projectId }: { treeId?: string
     <div className="h-full min-h-0 overflow-y-auto" data-testid="project-releases">
       {stale}
       <div className="max-w-4xl mx-auto rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-3 text-[12px]">
-        <BuildsDeploysPanel project={project} />
+        {hasRepository(project) ? <BuildsDeploysPanel project={project} /> : <p className="p-3 text-slate-400" data-testid="no-repository">{NO_REPOSITORY}</p>}
       </div>
     </div>
   )

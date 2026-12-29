@@ -7,6 +7,7 @@ import ReadFailed from '../../../../shared/components/ReadFailed'
 import { firstUnread, nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import { errorMessage } from '../../../../api/client'
 import { getProjectRooms, projectRoomKeys, startProjectChat } from '../../api/project-channel'
+import { makeTreeProject } from '../../api/grove'
 import { canOn } from '../../../platform'
 import { useProjectWork } from '../../hooks/useProjectWork'
 import { STATE_DOT, STATE_LABEL, CANCELLED_DOT, stateFor, type Leaf } from '../../lib/leaf-types'
@@ -66,6 +67,13 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
       void client.invalidateQueries({ queryKey: chatPackKeys.conversations() })
       if (project) void client.invalidateQueries({ queryKey: projectRoomKeys.of(project.id) })
       onRoom(made.id)
+    },
+  })
+  const becomes = useMutation({
+    mutationFn: (id: string) => makeTreeProject(id),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['trees'] })
+      void client.invalidateQueries({ queryKey: ['projects'] })
     },
   })
 
@@ -128,9 +136,16 @@ export function ProjectTalk({ treeId, projectId, room, onRoom, onBoard }: {
           <div className="min-h-0 flex-1"><ProjectChannel projectId={project.id} onOpenStory={openStory} /></div>
         )}
         {at.kind === 'general' && !project && (
-          <p className="p-4 text-[13px] text-slate-400" data-testid="no-general">
-            This plan makes no app, so it has no project and no room for everyone. {starts ? 'Start a chat with Koala about it under Other chats.' : ''}
-          </p>
+          <div className="space-y-3 p-4 text-[13px] text-slate-400" data-testid="no-general">
+            <p>This plan is yours alone: it has no project and no room for everyone. {starts ? 'Start a chat with Koala about it under Other chats.' : ''}</p>
+            {starts && tree && (
+              <>
+                <p>Make it a project to bring people in: it gets a room for everyone and its own People, and keeps its plan and chats.</p>
+                <Button onClick={() => becomes.mutate(tree.id)} disabled={becomes.isPending}>Make this a project</Button>
+                {becomes.isError && <p role="alert" className="text-rose-300">{errorMessage(becomes.error)}</p>}
+              </>
+            )}
+          </div>
         )}
         {at.kind === 'story' && story && (
           <>

@@ -45,6 +45,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
     staleTime: 30_000,
   });
   const trees = treesRead.data ?? [];
+  const projectsListed = trees.filter((tree, at) => tree.projectIds?.length && trees.findIndex((other) => placeIdOfTree(other) === placeIdOfTree(tree)) === at);
 
   const recent = conversations.slice(0, 6);
   const leavesRead = useQuery({
@@ -172,9 +173,9 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const plans = (
     <>
       {projectsOpen && treesUnread && <ReadFailed unread={treesUnread} className="ml-3 px-3 py-1 text-xs" />}
-      {projectsOpen && trees.length > 0 && (
+      {projectsOpen && projectsListed.length > 0 && (
         <div className="ml-3 pl-3 border-l border-[var(--bark-600)] space-y-0.5">
-          {trees.slice(0, 6).map((t) => (
+          {projectsListed.slice(0, 6).map((t) => (
             <button
               key={t.id}
               type="button"

@@ -1,7 +1,7 @@
 import { Navigate, useNavigate, useParams } from '@tanstack/react-router';
 import { AppAt, AppCatalogue, AppNew, AppsPage, appTabOf, type AppTab } from '../features/apps';
 import { MachineAdd, MachineAt, MachineRent, MachinesPage, machineTabOf, type MachineTab } from '../features/machines';
-import { GENERAL, ProjectPage, Projects, projectAtFrom, type ProjectAt } from '../features/projects';
+import { GENERAL, NewProject, ProjectPage, Projects, projectAtFrom, type ProjectAt } from '../features/projects';
 import { useShellContext } from '../features/infrastructure';
 import { settingsSectionOf, settingsSectionsFor, useCan } from '../features/platform';
 import SettingsView from './SettingsView';
@@ -97,12 +97,25 @@ export function AppNewRoute() {
 }
 
 export function ProjectsRoute() {
-  const ctx = useShellContext();
   const navigate = useNavigate();
   return (
     <Projects
+      onOpen={(projectId) => void navigate({ to: '/projects/$projectId', params: { projectId } })}
+      onNew={() => void navigate({ to: '/projects/new' })}
+    />
+  );
+}
+
+export function ProjectNewRoute() {
+  const ctx = useShellContext();
+  const navigate = useNavigate();
+  const uses = useCan()('use');
+  if (!uses) return <Navigate to="/projects" replace />;
+  return (
+    <NewProject
       clusters={ctx?.clusters ?? []}
       onOpen={(projectId) => void navigate({ to: '/projects/$projectId', params: { projectId } })}
+      onBack={() => void navigate({ to: '/projects' })}
     />
   );
 }
