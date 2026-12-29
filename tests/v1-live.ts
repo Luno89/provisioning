@@ -9,6 +9,7 @@ import { DEV_NAMESPACE, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { madeHere } from './lib/made-here.js';
 import { nothingWentWrong, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { shownUrl } from './lib/shown-url.js';
 import { noAppHoldsAGpu } from './lib/gpus-free.js';
 import { forwardedServer, generationTokensOf, servedMetrics, sharedModelGenerated } from './lib/served-tokens.js';
 import { SHARED_MODELS, sharedModelOf, type SharedModel } from './lib/shared-model.js';
@@ -331,7 +332,7 @@ async function main(): Promise<void> {
       if (!watching) return;
       const shot = `${process.env.V1_LIVE_SHOTS ?? '/tmp'}/v1-live-${Date.now()}.png`;
       await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-      console.error(`\n── the page at ${watching.page.url()} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
+      console.error(`\n── the page at ${shownUrl(watching.page.url())} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
       console.error(`── what the page reported ──\n${watching.problems.join('\n')}`);
     },
   });
@@ -478,14 +479,14 @@ async function main(): Promise<void> {
       const root = new URL(devRootPage).origin;
       const before = seenPage.navigations ?? 0;
       const signedBackIn: Ended = async () => ((seenPage.navigations ?? 0) > before && new URL(page.url()).origin === instance && await page.getByRole('button', { name: 'Sign out', exact: true }).isVisible()
-        ? `the browser is back on the instance at ${page.url()}, signed in again without a password`
+        ? `the browser is back on the instance at ${shownUrl(page.url())}, signed in again without a password`
         : undefined);
       await page.getByRole('button', { name: 'Sign out', exact: true }).click();
       await seen(seenPage, 'root asking for the password again, or saying this browser is signed out', page.getByLabel('Password').or(page.getByText('This browser is signed out of Koala.')), signedBackIn);
-      assert.equal(new URL(page.url()).origin, root, `the browser ended at ${page.url()}, not on root`);
+      assert.equal(new URL(page.url()).origin, root, `the browser ended at ${shownUrl(page.url())}, not on root`);
       const after = await page.request.get(`${instance}/api/auth/me`);
       assert.equal(after.status(), 401, 'the instance still took the browser\'s session after logging out');
-      console.log(`  signed out: the instance answers 401, and the browser is on root at ${page.url()}`);
+      console.log(`  signed out: the instance answers 401, and the browser is on root at ${shownUrl(page.url())}`);
     });
 
     await steps.run();

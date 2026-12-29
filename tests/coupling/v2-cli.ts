@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { heldTo, reportOf, untestedList, type UntestedList, type Weights } from '@koala/coupling';
+import { reportOf, untestedList, type UntestedList, type Weights } from '@koala/coupling';
+import { heldJudged, modeOf, PRUNE_COMMAND } from './held.js';
 import { DECISIONS } from '../alignment/decisions.js';
 import { grants } from '../lib/baseline-growth.js';
 import { acceptedUntested } from './accepted.js';
@@ -36,7 +37,7 @@ if (!existsSync(LIST)) {
   writeList(untestedList(notYetProven));
   console.log(`untested list written: ${notYetProven.length} functions`);
 } else {
-  if (args.includes('--seed')) throw new Error(`${LIST} exists: the untested list only shrinks, so it is never seeded again; use --prune`);
+  if (args.includes('--seed')) throw new Error(`${LIST} exists: the untested list only shrinks, so it is never seeded again; use ${PRUNE_COMMAND}`);
   const list = JSON.parse(readFileSync(LIST, 'utf8')) as UntestedList;
   if (args.includes('--accept')) {
     const accepted = acceptedUntested(list, untestedList([...judged.untested, ...judged.provenOnlyLive]), grants(DECISIONS));
@@ -45,9 +46,8 @@ if (!existsSync(LIST)) {
     console.log(`untested list taken as it is today, as the register allows: ${Object.keys(accepted.list).length} functions`);
     process.exit(0);
   }
-  const held = heldTo(judged.untested, list, judged.provenOnlyLive);
-  for (const added of held.added) console.log(`new untested function: ${added.key} (${added.was} -> ${added.now}), no test runs line${added.lines.length === 1 ? '' : 's'} ${added.lines.join(', ')}`);
-  for (const fixed of held.fixed) console.log(`now tested or gone, prune it: ${fixed.key} (${fixed.was} -> ${fixed.now})`);
-  if (args.includes('--prune') && held.added.length === 0) writeList(Object.fromEntries(Object.entries(list).flatMap(([key, was]) => { const now = held.fixed.find((fixed) => fixed.key === key)?.now ?? was; return now > 0 ? [[key, now]] : []; })));
-  else if (held.added.length > 0 || held.fixed.length > 0) process.exitCode = 1;
+  const held = heldJudged(judged, list, modeOf(args));
+  for (const line of held.lines) console.log(line);
+  if (held.write) writeList(held.write);
+  if (held.refused) process.exitCode = 1;
 }

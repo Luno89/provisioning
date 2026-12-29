@@ -16,4 +16,21 @@ describe('until', () => {
       printed.mockRestore();
     }
   });
+
+  it('never prints what signs someone in, when the state it watches is an address that carries it', async () => {
+    const said: string[] = [];
+    const printed = vi.spyOn(console, 'log').mockImplementation((line: string) => { said.push(line); });
+    vi.useFakeTimers();
+    let looks = 0;
+    try {
+      const done = until('root signed out', async () => { looks += 1; return looks < 13 ? waiting('the page is at http://root.test/oidc/session/end?id_token_hint=made-up-value-0123456789') : true; });
+      await vi.advanceTimersByTimeAsync(60_000);
+      await done;
+    } finally {
+      vi.useRealTimers();
+      printed.mockRestore();
+    }
+    expect(said).toContain('    still waiting for root signed out (the page is at http://root.test/oidc/session/end?id_token_hint=<hidden>)');
+    expect(said.join('\n')).not.toContain('made-up-value');
+  });
 });

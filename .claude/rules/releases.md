@@ -39,4 +39,9 @@ paths:
   runs.
 - **Each instance's updates are its owner's**: automatic by default, or a picked release. A release root rolled back from is
   withdrawn. An instance never moves below its data.
+- **Root never moves below its data either.** A change to stored data that an earlier release cannot run is named in
+  `apps/backend/src/platform/one-way-changes.json` and given a check of whether a database has it
+  (`apps/backend/src/scripts/can-go-back.ts`); a name is never removed. Before any code is swapped, the release root holds
+  is asked about the release it would move to, and a no refuses the move, or a failed update's rollback, with the reason.
+  An index an earlier release makes under Mongo's default name is never made with other options under that name.
 - **An upgrade drops no request**: it drains on events.

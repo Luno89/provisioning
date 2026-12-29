@@ -14,6 +14,7 @@ let made = 0;
 const aPlace = (): string => { made += 1; const place = join(dir, String(made)); mkdirSync(place); return place; };
 
 const proof = (test: string, at: string, files: Record<string, string>): KeptProof => ({ test, at, passed: true, layer: 'unit', testHash: 't', files, versions: {}, links: [], units: [] });
+const HERE = '/checkouts/main';
 const LOCK = JSON.stringify({ packages: { '': { name: 'koala' }, 'node_modules/mongodb': { version: '6.12.0' }, 'node_modules/mongodb/node_modules/bson': { version: '6.0.0' } } });
 
 describe('the proofs kept across checkouts', () => {
@@ -23,8 +24,8 @@ describe('the proofs kept across checkouts', () => {
     const again = { ...first, at: '2026-12-11T10:00:00.000Z', passed: false };
     const other = proof('a.test.ts', '2026-12-11T11:00:00.000Z', { 'a.ts': '2' });
 
-    keepProofs(store, [first]);
-    keepProofs(store, [again, other]);
+    keepProofs(store, [first], HERE);
+    keepProofs(store, [again, other], HERE);
 
     expect(proofsIn(store).sort((a, b) => a.at.localeCompare(b.at))).toEqual([again, other]);
   });
@@ -33,10 +34,37 @@ describe('the proofs kept across checkouts', () => {
     const store = aPlace();
     const runs = Array.from({ length: 5 }, (_, index) => proof('a.test.ts', `2026-12-11T0${index}:00:00.000Z`, { 'a.ts': String(index) }));
 
-    keepProofs(store, runs, 2);
-    keepProofs(store, [proof('b.test.ts', '2026-12-11T00:00:00.000Z', { 'b.ts': '1' })], 2);
+    keepProofs(store, runs, HERE, 2);
+    keepProofs(store, [proof('b.test.ts', '2026-12-11T00:00:00.000Z', { 'b.ts': '1' })], HERE, 2);
 
     expect(proofsIn(store).map((one) => `${one.test} ${one.files['a.ts'] ?? one.files['b.ts']}`).sort()).toEqual(['a.test.ts 3', 'a.test.ts 4', 'b.test.ts 1']);
+  });
+
+  it('keeps the newest records of each test file for each checkout that kept them, so no checkout\'s runs push out what another judges by', () => {
+    const store = aPlace();
+    const mains = proof('a.test.ts', '2026-12-11T00:00:00.000Z', { 'a.ts': 'main' });
+    const branch = Array.from({ length: 4 }, (_, index) => proof('a.test.ts', `2026-12-12T0${index}:00:00.000Z`, { 'a.ts': `branch-${index}` }));
+
+    keepProofs(store, [mains], '/checkouts/main', 2);
+    keepProofs(store, branch, '/checkouts/redesign', 2);
+
+    expect(proofsIn(store).map((one) => one.files['a.ts']).sort()).toEqual(['branch-2', 'branch-3', 'main']);
+
+    keepProofs(store, [proof('a.test.ts', '2026-12-13T00:00:00.000Z', { 'a.ts': 'main-2' }), proof('a.test.ts', '2026-12-13T01:00:00.000Z', { 'a.ts': 'main-3' })], '/checkouts/main', 2);
+
+    expect(proofsIn(store).map((one) => one.files['a.ts']).sort()).toEqual(['branch-2', 'branch-3', 'main-2', 'main-3']);
+  });
+
+  it('holds one record when two checkouts ran a test file on the same content, the newer run in its place for both', () => {
+    const store = aPlace();
+    const first = proof('a.test.ts', '2026-12-11T09:00:00.000Z', { 'a.ts': '1' });
+    const again = { ...first, at: '2026-12-11T10:00:00.000Z' };
+
+    keepProofs(store, [first], '/checkouts/main', 2);
+    keepProofs(store, [again], '/checkouts/redesign', 2);
+    keepProofs(store, Array.from({ length: 3 }, (_, index) => proof('a.test.ts', `2026-12-12T0${index}:00:00.000Z`, { 'a.ts': `branch-${index}` })), '/checkouts/redesign', 2);
+
+    expect(proofsIn(store).map((one) => `${one.files['a.ts']} ${one.at}`).sort()).toEqual(['1 2026-12-11T10:00:00.000Z', 'branch-1 2026-12-12T01:00:00.000Z', 'branch-2 2026-12-12T02:00:00.000Z']);
   });
 
 });

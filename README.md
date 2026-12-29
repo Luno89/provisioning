@@ -46,7 +46,8 @@ The first `npm run dev` asks for your password once, for the join: k3s and, with
 sign in at http://koala.localhost:5175; your Koala is at http://dev.localhost:5173.
 
 The dev stack is disposable: `npm run dev:reset` removes this computer as a machine and everything dev made, and the next
-`npm run dev` starts it fresh. Everything hot-reloads, and a reload stops whatever that process was running.
+`npm run dev` starts it fresh. It keeps what would have to be downloaded again, the image caches k3s pulls through and the
+downloaded models, and says so before it wipes. Everything hot-reloads, and a reload stops whatever that process was running.
 
 ## Tests and shipping
 

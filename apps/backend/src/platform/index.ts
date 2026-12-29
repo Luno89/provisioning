@@ -54,6 +54,8 @@ export {
 } from './lib/model-images.js';
 export { fenceRecordsDropped, runOnce } from './lib/migrations.js';
 export type { MigrationLedger } from './lib/migrations.js';
+export { namesUnderstood, whyNotBack } from './lib/going-back.js';
+export type { OneWayChange } from './lib/going-back.js';
 export { mongoTarget } from './lib/mongo-target.js';
 export type { MongoTarget } from './lib/mongo-target.js';
 export type { DatabaseSettings } from './lib/mongo-db.js';

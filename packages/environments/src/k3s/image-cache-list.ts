@@ -7,4 +7,5 @@ export const IMAGE_CACHES = [
   { registry: 'nvcr.io', upstream: 'https://nvcr.io', port: 5106 },
   { registry: 'docker.gitea.com', upstream: 'https://docker.gitea.com', port: 5107 },
   { registry: 'mirror.gcr.io', upstream: 'https://mirror.gcr.io', port: 5108 },
+  { registry: 'mcr.microsoft.com', upstream: 'https://mcr.microsoft.com', port: 5109 },
 ] as const;

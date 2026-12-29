@@ -1,0 +1,1 @@
+{ "name": "fixture-gather-group", "private": true, "scripts": { "test:unit": "node group.mjs" } }

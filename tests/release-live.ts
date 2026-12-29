@@ -1,5 +1,6 @@
 import { markFailing } from './lib/failure-evidence.js';
 import { liveSteps, StepsFailed } from './lib/live-steps.js';
+import { keepPortEvidence, scanCommand, scanned } from './lib/port-evidence.js';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
@@ -25,6 +26,8 @@ import { droppedPastGap, type Miss } from './lib/dropped-requests.js';
 import { temporalProbeProblems, temporalProbeScript, type TemporalProbeResult } from './lib/temporal-probe.js';
 import { instanceServiceToken } from './lib/instance-token.js';
 import { readyAt } from '../apps/backend/src/platform/testing/ready-at.js';
+import { rootServicesIn } from '../apps/backend/src/platform/wiring/root-services.js';
+import { headscaleAddressCommand } from '../apps/backend/src/platform/testing/headscale-address.js';
 import { signInWithPassword } from '../apps/backend/src/accounts/services/sign-in/password-at-root.js';
 
 const UPGRADE_GAP_ALLOWED_MS = 10_000;
@@ -39,6 +42,7 @@ const ROOT_PORT = ROOT_API_PORT;
 const TLS_PORT = 18443;
 const IMAGE_REPO = 'nowrinkles/app';
 const REPO_DIR = ROOT_REPO;
+const ROOT_HEADSCALE = rootServicesIn(REPO_DIR).headscale.url;
 const UPDATE_SH = '/opt/koala-release/update.sh';
 const NAMESPACE = 'nowrinkles';
 const RESUME_FILE = join(REPO, 'tests', '.vm-work', 'release-live-resume.json');
@@ -532,22 +536,12 @@ async function main(): Promise<void> {
     const pods = JSON.parse(await sh(root, `${ROOT_KUBECTL} get pods -A -o json`)) as { items: { spec: { containers: { ports?: { hostPort?: number }[] }[] } }[] };
     const hostPorts = pods.items.flatMap((pod) => pod.spec.containers.flatMap((container) => (container.ports ?? []).map((port) => port.hostPort ?? 0))).filter((port) => port > 0);
     const candidates = [...new Set([80, ...listening, ...nodePorts, ...hostPorts])].filter((port) => Number.isInteger(port) && port > 0).sort((a, b) => a - b);
-    const scanner = Buffer.from([
-      'import asyncio, sys',
-      'async def probe(port):',
-      '    try:',
-      '        _, writer = await asyncio.open_connection(sys.argv[1], port)',
-      '        writer.close()',
-      '        return port',
-      '    except OSError:',
-      '        return None',
-      'async def scan():',
-      '    found = await asyncio.gather(*(probe(int(port)) for port in sys.argv[2:]))',
-      '    print(" ".join(str(port) for port in found if port))',
-      'asyncio.run(scan())',
-    ].join('\n')).toString('base64');
-    const answering = (await sh(instance, `echo ${scanner} | base64 -d > /tmp/scan.py && python3 /tmp/scan.py ${ROOT_LAN} ${candidates.join(' ')}`)).trim().split(/\s+/).filter(Boolean).map(Number);
-    assert.deepEqual(answering, [22, 53, 443, ROOT_PORT].sort((a, b) => a - b), `of the ${candidates.length} ports root listens on or its cluster serves (${candidates.join(', ')}), root answers the instance on ${answering.join(', ')}`);
+    const scan = scanned(await sh(instance, scanCommand(ROOT_LAN, candidates)));
+    const answering = scan.filter((each) => each.answered).map((each) => each.port);
+    const allowed = [22, 53, 443, ROOT_PORT].sort((a, b) => a - b);
+    const beyond = scan.filter((each) => each.answered && !allowed.includes(each.port));
+    const kept = beyond.length ? `; ${beyond.map((each) => `${each.port} answered ${each.after} s into the scan`).join(', ')}; ${await keepPortEvidence({ host: ROOT_LAN, scan, beyond: beyond.map((each) => each.port), root: async (command) => (await inVm(root, command)).out, prober: async (command) => (await inVm(instance, command)).out })}` : '';
+    assert.deepEqual(answering, allowed, `of the ${candidates.length} ports root listens on or its cluster serves (${candidates.join(', ')}), root answers the instance on ${answering.join(', ')}${kept}`);
     note(`every port root listens on or its cluster serves (${candidates.length}), HTTP (80) included, probed from the instance: only ${answering.join(', ')} answer, HTTP (80), the cluster's NodePorts, Mongo, Temporal, Headscale and k3s among the closed`);
     });
 
@@ -819,7 +813,7 @@ async function main(): Promise<void> {
   const toCandidate = Date.now();
   await sh(root, `sudo bash ${REPO_DIR}/scripts/root-node/release-watch.sh ${CANDIDATE_REF}`, true);
   note(`release-watch.sh ${CANDIDATE_REF} (${candidateTag}), with the update.sh ${PREVIOUS_LABEL} brought as a real root runs it, took ${minutes(toCandidate)}`);
-  assert.match(await sh(root, `sudo grep '^server_url:' ${REPO_DIR}/headscale/config/config.yaml; sudo docker exec provisioning-headscale printenv HEADSCALE_SERVER_URL || true`), new RegExp(`https://mesh\\.${DOMAIN.replace('.', '\\.')}`), 'root\'s Headscale lost its mesh address in the update');
+  assert.equal((await sh(root, headscaleAddressCommand(ROOT_HEADSCALE))).trim(), `https://mesh.${DOMAIN}`, 'root\'s Headscale lost its mesh address in the update');
   assert.equal(await rootHead(), candidate, 'root is not on the candidate');
   assert.equal(await rootReleaseTag(), candidateTag, 'root does not offer instances the candidate image');
   assert.equal((await sh(root, 'systemctl is-active nowrinkles')).trim(), 'active');
@@ -1010,6 +1004,7 @@ async function main(): Promise<void> {
   note(`update.sh ${PREVIOUS_LABEL} took ${minutes(back)}`);
   assert.equal(await rootHead(), previous, 'root is not back on the previous release');
   assert.equal(await rootReleaseTag(), previousTag, 'root does not offer instances the previous image again');
+  assert.equal((await sh(root, headscaleAddressCommand(ROOT_HEADSCALE))).trim(), `https://mesh.${DOMAIN}`, 'root\'s Headscale lost its mesh address in the rollback');
   await until(`root answering on ${PREVIOUS_LABEL}, which says nothing of its own readiness`, previousRootAnswers, gone);
   await keepRootSession(previousTag);
   const previousSplits = run('git', ['ls-tree', '--name-only', previous, 'scripts/root-node/units.sh']).trim() !== ''
