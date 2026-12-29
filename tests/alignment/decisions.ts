@@ -1727,7 +1727,8 @@ export const DECISIONS: Decision[] = [
     terms: ['buyer', 'audience', 'who it is for', 'landing page'],
     words: [
       { at: '2026-12-29T06:45', answering: 'Who is the buyer: mainly people at home, or people doing paid work for clients?', text: 'just a group of technical friends that want to work on something together is the idea' },
+      { at: '2026-12-29T06:45', text: 'maybe one of the friends wants opinions on something they actually are getting paid to do and want to collaborate on it' },
     ],
-    reading: 'Koala is for a small group of technical friends who want to build something together. That is who the landing page speaks to first and who a paid plan is shaped for; work for a client is one thing such a group may do, not the lead.',
+    reading: 'Koala is for a small group of technical friends who want to build something together. That is who the landing page speaks to first and who a paid plan is shaped for; paid work comes in as one friend bringing the others in on something they are paid to do, for opinions and help, not as an agency serving clients.',
   },
 ];
