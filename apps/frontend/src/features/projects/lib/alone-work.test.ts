@@ -55,8 +55,8 @@ describe('what work without a project made', () => {
   it('is the document written, not the plan\'s own files, with every other file beside it and when it was made', () => {
     const made = leaf({ status: 'succeeded', verified: true, claim: claim(['PLAN.md', 'leaves/l1.md', 'data/raw.csv', 'paper.md']), findings: 'Use the second.' })
     expect(aloneResult([made], 't1')).toEqual({
-      main: { workspace: 'tree-t1', path: 'paper.md', at: 'abc' },
-      others: [{ workspace: 'tree-t1', path: 'data/raw.csv', at: 'abc' }],
+      main: { workspace: 'tree-t1', path: 'paper.md', at: 'abc', story: 'l1' },
+      others: [{ workspace: 'tree-t1', path: 'data/raw.csv', at: 'abc', story: 'l1' }],
       findings: 'Use the second.',
       at: '2026-12-29T10:00:00Z',
     })

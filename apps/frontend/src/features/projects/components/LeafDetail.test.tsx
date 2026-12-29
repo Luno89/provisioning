@@ -39,7 +39,7 @@ describe('a leaf\'s documents on its page', () => {
     fireEvent.click(screen.getByRole('button', { name: /notes\/why\.md/ }));
 
     expect(await screen.findByText('Because.')).toBeInTheDocument();
-    expect(readDocument).toHaveBeenCalledWith({ workspace: 'tree-t1', path: 'notes/why.md', at: 'c0ffee1234567890' });
+    expect(readDocument).toHaveBeenCalledWith({ workspace: 'tree-t1', path: 'notes/why.md', at: 'c0ffee1234567890', story: 'l1' });
     fireEvent.click(screen.getByRole('button', { name: 'Close document' }));
     expect(screen.queryByText('Because.')).not.toBeInTheDocument();
   });

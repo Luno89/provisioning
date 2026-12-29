@@ -128,6 +128,13 @@ describe('reading a turn\'s log', () => {
     expect(read.data.entries.map((one) => [one.seq, one.events.map((event) => event.runId)])).toEqual([[1, ['leaf-1']], [3, ['leaf-1-exec', 'leaf-1-exec']]]);
   });
 
+  it('gives one run\'s own events without those of the runs it started, when it is asked for alone', async () => {
+    log.read.mockResolvedValue([entry(1, [started('grove', 'person'), started('leaf-1', 'grove')]), entry(2, [{ type: 'thinking', runId: 'leaf-1', at, nodeId: 'n', delta: 'a story' }])]);
+    const read = await app.get<{ entries: { seq: number; events: { runId: string }[] }[]; through: number }>('/api/turns/grove?under=grove&alone=true');
+    expect(read.data).toMatchObject({ entries: [{ seq: 1, events: [{ runId: 'grove' }] }], through: 2 });
+    expect(read.data.entries.flatMap((one) => one.events)).toHaveLength(1);
+  });
+
   it('ignores an empty run to follow', async () => {
     log.read.mockResolvedValue([entry(1)]);
     expect((await app.get('/api/turns/grove?under=%20')).data).toMatchObject({ entries: [{ seq: 1 }] });

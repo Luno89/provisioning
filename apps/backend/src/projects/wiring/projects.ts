@@ -8,7 +8,7 @@ import { PROJECT_REMOVAL_PROGRESS_QUERY, type ProjectRemovalStep } from '../lib/
 import { ProjectRepoService } from '../services/ProjectRepoService.js';
 import { ProjectChannelService } from '../services/ProjectChannelService.js';
 import { ItemChatService } from '../services/ItemChatService.js';
-import { ConversationNoticeService, type WorkspaceBuildService, type extensionServiceFor } from '../../engine/index.js';
+import { ConversationNoticeService, type DocumentService, type WorkspaceBuildService, type extensionServiceFor } from '../../engine/index.js';
 import { projectSecretsFor } from '../services/ProjectSecretsService.js';
 import { TreeHomeService } from '../services/TreeHomeService.js';
 import { ProjectRemovalService, temporalPurges, type RestoredNeeds } from '../services/ProjectRemovalService.js';
@@ -50,6 +50,8 @@ import { designBookFor, type DesignFiles } from '../services/DesignBook.js';
 import { DesignService } from '../services/DesignService.js';
 import { boardRouter } from '../routes/board.js';
 import { GroveItemService } from '../services/GroveItemService.js';
+import { storyReadsRouter } from '../routes/story-reads.js';
+import { StoryReads } from '../services/StoryReads.js';
 import { talkRouter } from '../routes/talk.js';
 import { projectTalkRouter } from '../routes/project-talk.js';
 import { TalkService } from '../services/TalkService.js';
@@ -171,6 +173,7 @@ export interface ProjectsWiringDeps {
   held: HeldOnProject | undefined;
   presence: ProjectPresence;
   designFiles: DesignFiles;
+  documents: Pick<DocumentService, 'read'>;
 }
 
 export interface ProjectsWiring {
@@ -283,5 +286,14 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   tenant.use('/api/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder, changed: notifyGroveChanged(io) }));
   tenant.use('/api/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }));
   tenant.use('/api', boardRouter({ db: db.projects, items: new GroveItemService({ store: db.projects }), projectReach: deps.projectReach, changed: notifyGroveChanged(io) }));
+  const storyReads = new StoryReads({
+    startedWith: (workflowId) => temporalBridge.startedWith(workflowId),
+    vocabulary: async (ownerId) => (await deps.extensions.list(ownerId)).map((state) => state.extension),
+    endings: (ownerId, runIds) => db.engine.getRunEndings(ownerId, runIds),
+    documents: deps.documents,
+    treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
+    registry: deps.registry,
+  });
+  tenant.use('/api', storyReadsRouter({ db: db.projects, reads: storyReads, aboutBuilds: (turnId) => db.engine.turnAboutBuilds(turnId) }));
   return { treeModels, groveRuns, groveDeletion, groveOrder, planService, talk, designs };
 }

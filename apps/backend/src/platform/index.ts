@@ -96,6 +96,7 @@ export { carryingTrace, telemetrySettings } from './lib/telemetry.js';
 export { TEMPORAL_JWKS_PATH, temporalApiKey, temporalJwks } from '@koala/engine-core/temporal-auth';
 export { connectTemporalAs, getTemporalClient, givenDeletingMarks, refuseWorkWith, resolveOwnersWith } from './lib/temporal-client.js';
 export { buildDataConverter } from './lib/temporal-codec.js';
+export { openPayloads } from './lib/temporal-payloads.js';
 export { connectTemporalWorker } from './lib/temporal-connection.js';
 export { temporalDial } from '@koala/engine-core/temporal-dial';
 export { KOALA_SEARCH_ATTRIBUTES, setUpTemporal, TEMPORAL_SYSTEM_NAMESPACE, temporalSetUpState, untilConnected, untilTemporalSetUp, type TemporalSetUp, type TemporalSetUpAsks } from '@koala/engine-core/temporal-setup';
@@ -111,7 +112,7 @@ export { closedAs, closedWith, endingOf, workflowResult } from './lib/workflow-c
 export { followThrough, type DependencyWaits, type FollowedThrough } from './lib/follow-through.js';
 export type { ClosedAs, WorkflowEnding } from './lib/workflow-close.js';
 export type { ConcludedWorkspace } from './lib/workflow-ids.js';
-export { runStamp } from './lib/workflow-ids.js';
+export { runStamp, treeOfGroveRun, workflowOfRun } from './lib/workflow-ids.js';
 export { mayTouch, ownedQuery, ownerIn, PLATFORM_OWNER, projectQuery, seesEverything, startedFor, withinQuery, workflowScope } from './lib/workflow-owner.js';
 export type { WorkflowRun, Workflows } from './lib/workflows.js';
 export { asyncRoute, errorResponder } from './middleware/async-route.js';

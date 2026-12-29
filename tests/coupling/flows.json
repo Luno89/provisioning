@@ -117,6 +117,14 @@
         "entries": [
           "apps/frontend/src/features/projects/api/grove.ts#listLeaves"
         ]
+      },
+      {
+        "title": "Everyone on the project sees what works it, and the steps of the copy its run was started with",
+        "entries": [
+          "apps/frontend/src/features/projects/api/story-reads.ts#getWorkedBy",
+          "apps/frontend/src/features/projects/api/story-reads.ts#getRunDrawing",
+          "apps/frontend/src/features/projects/api/story-reads.ts#listStoryEndings"
+        ]
       }
     ]
   },

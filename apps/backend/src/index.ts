@@ -500,7 +500,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   tenant.use('/api/models', modelsRouter({ modelService, db, credentialService, machines: machineService, rateLimits: getModelRateLimiterSnapshot }));
   tenant.use('/api/tool-call-parsers', toolCallParsersRouter({ parsers: toolCallParsers }));
 
-  const { poisoning, evalHost, level2Service, mcpCatalogue } = await wireEngine({
+  const { poisoning, evalHost, level2Service, mcpCatalogue, documentService } = await wireEngine({
     tenant, db, io, port, registry: tenantServices ? tenantServices.registry : { none: `${role.role} builds no workspace images, so it pushes to no registry` }, webTools: { settings: tenantServices?.webTools ?? {}, dependencies }, dependencies, memoryIndex: memoryIndexReachOf(memoryIndexOf(tenantServices, role.role), dependencies), role, dataKey: keys.data, core: engine, temporalBridge, models: modelService, gitea: giteaService, koalasCluster: onKoalasCluster(clusterAccess, koalasCluster), access: clusterAccess,
     ...(instanceFiles ? { files: instanceFiles.fileService, artifacts: instanceFiles.artifacts } : {}), projectRepos: projectRepoService, customizations, releaseSettings, treeModels: () => treeModels, operatorOnly: requireOperator('administer'), push, mail,
   });
@@ -526,7 +526,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   }
 
   const { treeModels, groveRuns, talk, designs } = wireProjects({
-    designFiles: instanceFiles?.storedFiles ?? { none: `${role.role} keeps no person's files` },
+    designFiles: instanceFiles?.storedFiles ?? { none: `${role.role} keeps no person's files` }, documents: documentService,
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
     temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
     workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken, presence,

@@ -30,6 +30,7 @@ import { StoryPoints } from './Points'
 import { BoardSummary, type BoardView } from './Summary'
 import { StoryTasks } from './StoryTasks'
 import { StoryFeed } from './StoryFeed'
+import { WorkedBy } from './WorkedBy'
 import { useBoardOrder } from './useBoardOrder'
 import { Swimlanes } from './Swimlanes'
 import { Breadcrumbs, type Crumb } from './Breadcrumbs'
@@ -167,6 +168,7 @@ export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRo
             {settled && epics.length > 0 && (
               <BoardSummary progress={progressOf(epics.flatMap((epic) => epic.features))} project={project} view={view} onView={setView} />
             )}
+            {settled && projectTrees.map((entry) => <WorkedBy key={entry.id} treeId={entry.id} named={projectTrees.length > 1 ? entry.name : undefined} />)}
 
             {settled && epics.length > 0 && view === 'Backlog' && (
               <>

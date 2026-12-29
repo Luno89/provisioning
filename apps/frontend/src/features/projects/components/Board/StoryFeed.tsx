@@ -51,21 +51,21 @@ const pickedByDefault = (runs: readonly RunInstance[]): RunInstance | undefined 
 
 const POLLED_FEED_MS = 3_000
 
-function Feed({ turnId, rootRunId, asOf, live }: { turnId: string; rootRunId: string; asOf?: string | undefined; live: boolean }) {
+export function Feed({ turnId, rootRunId, asOf, live, alone = false }: { turnId: string; rootRunId: string; asOf?: string | undefined; live: boolean; alone?: boolean }) {
   const source = useWorkSource()
   const [runs, setRuns] = useState<RunInstance[]>([])
   const [events, setEvents] = useState<{ grouped: Record<string, EngineEvent[]>; latest: Record<string, string> }>({ grouped: {}, latest: {} })
   const [picked, setPicked] = useState<string>()
   const [error, setError] = useState<string | null>(null)
   const [caughtUp, setCaughtUp] = useState(false)
-  const follower = useRef(createTurnFollower((turn, after) => source.readRunsUnder(turn, after, rootRunId)))
+  const follower = useRef(createTurnFollower((turn, after) => (alone ? source.readRunsUnder(turn, after, rootRunId, true) : source.readRunsUnder(turn, after, rootRunId))))
   const family = useRef(new Set([rootRunId]))
   const apply = useCallback((entry: TurnLogEntry) => {
-    const kept = keptForStory(entry.events, family.current)
+    const kept = keptForStory(alone ? entry.events.filter((event) => event.runId === rootRunId) : entry.events, family.current)
     if (kept.length === 0) return
     setRuns((current) => applyInstanceEvents(current, kept))
     setEvents((current) => withInstanceEvents(current.grouped, current.latest, kept))
-  }, [])
+  }, [alone, rootRunId])
 
   useEffect(() => {
     if (follower.current.following(turnId)) return

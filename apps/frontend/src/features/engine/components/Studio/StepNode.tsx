@@ -20,7 +20,7 @@ const STATE_RING: Record<NonNullable<StepNodeData['state']>, string> = {
 }
 
 function summaryOf(data: StepNodeData): string {
-  if (!data.definition) return ''
+  if (!data.definition || data.withheld) return ''
   try {
     return data.definition.summarize(data.placed.settings ?? {})
   } catch {

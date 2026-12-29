@@ -48,7 +48,7 @@ export function turnsRouter(deps: {
     const read = await deps.log.read(ownerId, turnId, after);
     const entries = read.map(({ ownerId: _ownerId, ...entry }) => entry);
     if (!under) return res.json({ entries });
-    return res.json(runsUnder(entries, under));
+    return res.json(runsUnder(entries, under, req.query.alone === 'true'));
   }));
 
   return router;

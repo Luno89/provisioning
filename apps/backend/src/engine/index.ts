@@ -46,6 +46,7 @@ export type { ProjectResolver, ProjectWorld } from './lib/project-resolver.js';
 export type { AgentChangeService } from './services/AgentChangeService.js';
 export { AutoModeService } from './services/AutoModeService.js';
 export { ConversationNoticeService } from './services/ConversationNoticeService.js';
+export type { DocumentRead, DocumentService } from './services/DocumentService.js';
 export { extensionServiceFor } from './services/ExtensionService.js';
 export { mcpReachFrom } from './services/McpReach.js';
 export type { McpReach } from './services/McpReach.js';

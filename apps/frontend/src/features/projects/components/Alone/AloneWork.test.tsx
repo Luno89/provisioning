@@ -58,7 +58,7 @@ describe('the page of work without a project', () => {
     show([written])
     const result = within(await screen.findByRole('region', { name: 'The result' }))
     await waitFor(() => expect(result.getByRole('heading', { name: 'The second queue' })).toBeInTheDocument())
-    expect(documentsApi.readDocument).toHaveBeenCalledWith({ workspace: 'tree-t1', path: 'paper.md', at: 'abc' })
+    expect(documentsApi.readDocument).toHaveBeenCalledWith({ workspace: 'tree-t1', path: 'paper.md', at: 'abc', story: 'l1' })
     expect(result.getAllByRole('button').map((file) => file.textContent)).toEqual(['raw.csv'])
     fireEvent.click(result.getByRole('button', { name: 'raw.csv' }))
     expect(await screen.findByRole('complementary', { name: 'Document raw.csv' })).toBeInTheDocument()

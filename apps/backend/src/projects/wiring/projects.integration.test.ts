@@ -144,6 +144,29 @@ describe('a tree on an instance, for its owner', () => {
     expect(await told(id, /Take a payment/)).toBe('The story "Take a payment" failed: the card reader never answered.');
   });
 
+  it('is drawn from the copy of the procedure its run was started with, whatever is saved since, and names what works it', async () => {
+    const asks = { ...ASKS_A_PERSON, id: 'asks-first', name: 'Asks first' };
+    said(await api(`/procedures/${asks.id}`, 'PUT', asks), 200);
+    said(await api('/agents/first-asker', 'PUT', { ...ASKER, slug: 'first-asker', name: 'First asker', procedure: asks.id }), 200);
+    await koala.db.projects.saveTreeType({ id: 'drawn-shop', ownerId: OWNER, label: 'A drawn shop', summary: 'It asks first.', language: 'node', produces: 'service', doneMeans: 'It sells.', files: [], agent: 'first-asker' });
+    const tree = await treeOf('Drawn scales', 'drawn-shop');
+    await storyIn(tree, 'Weigh a card');
+    expect(said(await api(`/trees/${tree.id}/worked-by`), 200)).toEqual({ kind: 'A drawn shop', agent: { slug: 'first-asker', name: 'First asker' }, procedure: { id: 'asks-first', name: 'Asks first' } });
+
+    const turnId = await asksOnce(tree);
+    const later = { ...asks, version: '2', nodes: asks.nodes.map((node) => (node.id === 'ask' ? { ...node, settings: { prompt: 'Something else?' } } : node)) };
+    said(await api(`/procedures/${asks.id}`, 'PUT', later), 200);
+
+    const drawing = said(await api<{ procedure: { id: string; nodes: { id: string; settings: { prompt?: string } }[] }; withheld: boolean }>(`/turns/${turnId}/runs/${turnId}/procedure`), 200);
+    expect(drawing.procedure.id).toBe('asks-first');
+    expect(drawing.procedure.nodes.find((node) => node.id === 'ask')?.settings.prompt).toBe('Which database?');
+    expect(drawing.withheld).toBe(false);
+    said(await api(`/engine/runs/${turnId}/answer`, 'POST', { nodeId: 'ask', value: 'Postgres' }), 200);
+    expect((await runEnds(tree)).state).toBe('finished');
+    const { endings } = said(await api<{ endings: { runId: string; ended?: unknown; ownerId?: string }[] }>(`/turns/${turnId}/endings?ids=${turnId}`), 200);
+    expect(endings.map(({ runId, ownerId }) => ({ runId, ownerId }))).toEqual([{ runId: turnId, ownerId: undefined }]);
+  });
+
   it('works with the model the owner chose for it, and says so when that model is gone', async () => {
     const tree = await treeOf('Modelled scales', 'told-shop');
     await storyIn(tree, 'Weigh a letter');

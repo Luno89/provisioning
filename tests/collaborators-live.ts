@@ -300,6 +300,15 @@ async function main(): Promise<void> {
           await watching.page.goto(`${devKoalaPage}/#/projects/${id}/board`);
           await watching.page.reload();
         }
+        const theirsWorkedBy = await seen(mine, 'what works the project, on their board', mine.page.getByTestId('worked-by'), settled(mine));
+        const ownersWorkedBy = await seen(owners, 'what works the project, on the owner\'s board', owners.page.getByTestId('worked-by'), settled(owners));
+        assert.equal(await theirsWorkedBy.textContent(), await ownersWorkedBy.textContent(), 'the two are told different things of what works the project');
+        assert.equal(await theirsWorkedBy.getByRole('link').count(), 0, 'they are led to the owner\'s procedure editor');
+        assert.equal(await ownersWorkedBy.getByRole('link').count(), 1, 'the owner is not led to the procedure');
+        await pressed(mine, 'See its steps', mine.page.getByRole('button', { name: 'See its steps' }), settled(mine));
+        await seen(mine, 'that it has not been worked yet', mine.page.getByText('It has not been worked yet.'), settled(mine));
+        const ownersProcedure = (await ownersWorkedBy.getByRole('link').getAttribute('href'))!.split('/').at(-1)!;
+        assert.equal((await mine.page.request.get(`${KOALA}/api/procedures/${ownersProcedure}`)).status(), 403, 'they can read the owner\'s procedure itself');
         await pressed(mine, 'Epics', viewOf(mine, 'Epics'), settled(mine));
         const epic = mine.page.getByRole('form', { name: 'New epic' });
         await epic.getByRole('textbox', { name: 'Epic' }).fill('Paperwork');

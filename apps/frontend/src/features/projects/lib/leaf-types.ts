@@ -123,10 +123,10 @@ export const CANCELLED_DOT = 'bg-slate-700';
  */
 export const treeWorkspace = (treeId: string): string => `tree-${treeId}`;
 
-export function leafDocuments(leaf: Pick<Leaf, 'claim'>, treeId: string): DocumentAddress[] {
+export function leafDocuments(leaf: Pick<Leaf, 'id' | 'claim'>, treeId: string): DocumentAddress[] {
   const commit = leaf.claim?.commit;
   if (!commit) return [];
-  return (leaf.claim?.files ?? []).map((path) => ({ workspace: treeWorkspace(treeId), path, at: commit }));
+  return (leaf.claim?.files ?? []).map((path) => ({ workspace: treeWorkspace(treeId), path, at: commit, story: leaf.id }));
 }
 
 export interface StoryLine {

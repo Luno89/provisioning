@@ -6,8 +6,12 @@ import type { EngineEvent } from '../../../engine/api/engine'
 import { applyInstanceEvents } from '../../../engine/lib/engine-run-state'
 import { StoryRun } from './StoryRun'
 import { WorkSourceContext, localWorkSourceFor, projectWorkSource } from '../../lib/work-source'
+import * as poisoningApi from '../../../engine/api/poisoning'
 
-const source = { ...localWorkSourceFor(true), getProcedure: async (id: string) => ({ procedure: { id, nodes: [] }, mine: false }), listExtensions: async () => [] } as never
+vi.mock('../../../engine/api/poisoning', async (orig) => ({ ...(await orig<typeof poisoningApi>()), listRunSignals: vi.fn(async () => []) }))
+
+const drawn = async () => ({ procedure: { id: 'do-one-task', name: 'Do one task', nodes: [] }, operations: [], groups: [], withheld: false })
+const source = { ...localWorkSourceFor(true), getRunDrawing: drawn } as never
 
 const render = async (ui: ReactElement) => {
   plainRender(<QueryClientProvider client={new QueryClient()}><WorkSourceContext.Provider value={source}>{ui}</WorkSourceContext.Provider></QueryClientProvider>)
@@ -56,26 +60,35 @@ describe('a run on a story\'s page', () => {
     expect(screen.getByTestId('story-run-now').textContent).toContain('turn.call')
   })
 
-  it.each([
-    ['procedure do-one-task', 'getProcedure'],
-    ['platform\'s operations', 'listExtensions'],
-  ] as const)('says it could not read the %s rather than that it cannot be drawn, and draws it once Koala answers', async (what, read) => {
-    const fails = vi.fn().mockRejectedValueOnce(new Error('Request failed with status code 502')).mockImplementation((source as Record<typeof read, () => Promise<unknown>>)[read])
-    const failing = { ...(source as object), [read]: fails } as never
-    shownThrough(failing)
+  it('draws the copy that run was started with, asked for by its run and not by the procedure\'s name', async () => {
+    const getRunDrawing = vi.fn(drawn)
+    shownThrough({ ...(source as object), getRunDrawing })
+    expect(await screen.findByTestId('canvas')).toBeInTheDocument()
+    expect(getRunDrawing).toHaveBeenCalledWith('grove-run-t1~1', 'exec-2')
+    expect(screen.queryByText(/kept to their owner/)).toBeNull()
+  })
+
+  it('says to someone who may not read them that what the steps hold is the owner\'s', async () => {
+    shownThrough({ ...(source as object), getRunDrawing: async () => ({ ...(await drawn()), withheld: true }) })
+    expect(await screen.findByText('What each step is told and set to is kept to their owner.')).toBeInTheDocument()
+  })
+
+  it('says it could not read the procedure rather than that it cannot be drawn, and draws it once Koala answers', async () => {
+    const fails = vi.fn().mockRejectedValueOnce(new Error('Request failed with status code 502')).mockImplementation(drawn)
+    shownThrough({ ...(source as object), getRunDrawing: fails })
     const drawing = within(screen.getByTestId('story-run-procedure'))
     const notice = await drawing.findByRole('alert')
-    expect(notice).toHaveTextContent(`Koala could not read its ${what}: Request failed with status code 502`)
+    expect(notice).toHaveTextContent('Koala could not read its procedure do-one-task: Request failed with status code 502')
     expect(screen.queryByText(/cannot be drawn/)).toBeNull()
     fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
     expect(await drawing.findByTestId('canvas')).toBeInTheDocument()
     expect(drawing.queryByRole('alert')).toBeNull()
   })
 
-  it('says a procedure Koala no longer has is not here any more', async () => {
-    const gone = { ...(source as object), getProcedure: async () => { throw Object.assign(new Error('Request failed with status code 404'), { response: { status: 404 } }) } } as never
+  it('says so when Koala no longer keeps the copy the run worked by', async () => {
+    const gone = { ...(source as object), getRunDrawing: async () => { throw Object.assign(new Error('Request failed with status code 404'), { response: { status: 404 } }) } } as never
     shownThrough(gone)
-    expect(await screen.findByText('The procedure "do-one-task" is not here any more, so it cannot be drawn.')).toBeInTheDocument()
+    expect(await screen.findByText('Koala no longer keeps the copy of "do-one-task" this run worked by, so it cannot be drawn.')).toBeInTheDocument()
     expect(within(screen.getByTestId('story-run-procedure')).queryByRole('alert')).toBeNull()
   })
 
@@ -105,12 +118,14 @@ describe('a run on a story\'s page', () => {
   })
 
   it('leaves answering and stopping a run that acts for the owner to the owner, even for someone whose role holds work', async () => {
-    const member = projectWorkSource({ ...localWorkSourceFor(false), getProcedure: async (id: string) => ({ procedure: { id, nodes: [] }, mine: false }), listExtensions: async () => [] } as never, { can: ['see', 'work'] })
+    vi.mocked(poisoningApi.listRunSignals).mockClear()
+    const member = projectWorkSource({ ...localWorkSourceFor(false), getRunDrawing: drawn } as never, { can: ['see', 'work'] })
     plainRender(<QueryClientProvider client={new QueryClient()}><WorkSourceContext.Provider value={member}><StoryRun run={runOf(events)} turnId="grove-run-t1~1" events={events} /></WorkSourceContext.Provider></QueryClientProvider>)
     await screen.findByTestId('canvas')
     expect(screen.getByTestId('story-run-round').textContent).toContain('The Save button has no text, so match it by class.')
     expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull()
     expect(screen.queryByRole('button', { name: /Stop/ })).toBeNull()
+    expect(poisoningApi.listRunSignals).not.toHaveBeenCalled()
   })
 
   it('stops lighting a step once the run has ended', async () => {

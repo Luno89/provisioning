@@ -57,6 +57,7 @@ export {
 } from './groups.js';
 export { fillTemplate, MissingValue } from './template.js';
 export { checkProcedure, procedureErrors, type ProcedureProblem, type CheckOptions } from './validate.js';
+export { drawingOf, withoutWording, type ProcedureDrawing } from './drawing.js';
 export { requiredGrants, missingGrants, stepNeeds, stepNeedsFrom, type RequiredGrant } from './required.js';
 export { handledSteps, handledTools, describeHandles, describeHandledSteps, type HandledStep, type HandledTools } from './handled.js';
 export { agentsHandedTo, callsModel, outlineProcedure, describeOutline, type ProcedureOutline } from './outline.js';

@@ -408,6 +408,7 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
           <div ref={canvasArea} className="relative min-h-0 flex-1">
             {view === 'canvas' ? (
               <ProcedureCanvas
+                context={context}
                 procedure={draft}
                 path={path}
                 problems={problems}

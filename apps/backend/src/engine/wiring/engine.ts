@@ -284,6 +284,7 @@ export interface EngineWiring {
   procedureService: ProcedureService;
   autoModeService: AutoModeService;
   mcpCatalogue: McpServerService;
+  documentService: DocumentService;
 }
 
 export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> {
@@ -634,7 +635,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
   tenant.use('/api/workspace-dependencies', workspaceDependenciesRouter({ dependencies: core.workspaceDependencies }));
   tenant.use('/api/mcp', mcpRouter({ mcp: new McpService({ store: db.engine, catalogue: (ownerId) => db.engine.getMcpServers(ownerId) }), catalogue: mcpCatalogue }));
 
-  return { poisoning, evalHost, level2Service, procedureService, autoModeService, mcpCatalogue };
+  return { poisoning, evalHost, level2Service, procedureService, autoModeService, mcpCatalogue, documentService };
 }
 
 export interface EngineStreamDeps {
