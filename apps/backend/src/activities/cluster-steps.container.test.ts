@@ -15,6 +15,7 @@ import { InfrastructureService, terraformPlacesFor } from '../infrastructure/ser
 import { InfisicalService } from '../infrastructure/services/InfisicalService.js';
 import { GiteaService } from '../projects/services/GiteaService.js';
 import { privateCluster } from '../infrastructure/testing/private-cluster.js';
+import { podsRefused } from '../infrastructure/testing/no-pods.js';
 import { KUBE_TOOLS } from '@koala/provision';
 import { ODOO_PROJECT_APP } from '../releases/index.js';
 import { CheckWorkloadActivity } from './CheckWorkloadActivity.js';
@@ -85,7 +86,7 @@ afterAll(async () => {
 describe('cluster steps against a real k3s, through ClusterAccess', () => {
   it('reads a workload through the cluster it was handed, and says when the cluster refuses to make its pods', async () => {
     await access.kubectl(DESK, ['create', 'namespace', 'quota-shop']);
-    await access.kubectl(DESK, ['create', 'quota', 'none', '-n', 'quota-shop', '--hard=pods=0']);
+    await podsRefused((args, input) => access.kubectl(DESK, args, input), 'quota-shop');
     await access.kubectl(DESK, ['create', 'deployment', 'shop', '-n', 'quota-shop', '--image=registry.k8s.io/pause:3.9']);
     const check = () => CheckWorkloadActivity({ name: 'shop', namespace: 'quota-shop', clusterId: DESK.clusterId, reach: DESK }, steps);
     let read = await check();

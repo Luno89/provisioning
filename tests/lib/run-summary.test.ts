@@ -82,6 +82,19 @@ describe('the summary a ship or a soak ends on', () => {
     expect(said.split('\n')[0]).toBe('━━ what this soak of 8fe03a34f391 found, in 66.5 min');
   });
 
+  it('counts failures, never the lines one failure was told in: a single test that failed with where it failed is one failure and no more', () => {
+    const one = 'apps/backend/src/a.container.test.ts: holds: expected \'healthy\' to be \'unhealthy\' // Object.is equality\n    at apps/backend/src/a.container.test.ts:93:25\n    93| expect(read.health).toBe(\'unhealthy\');';
+    const other = 'apps/backend/src/b.container.test.ts: holds: expected 3 to be 4\n    at apps/backend/src/b.container.test.ts:7:1';
+    const alone = summaryRows(steps, { kept: [], failed: [failed('test:integration:coupled', [one])] }, ['test:integration:coupled'], {});
+    const row = alone.find((found) => found.step.script === 'test:integration:coupled')!;
+    expect(row.cause).toEqual(['apps/backend/src/a.container.test.ts: holds: expected \'healthy\' to be \'unhealthy\' // Object.is equality']);
+    expect(row.more).toBeUndefined();
+    expect(summarySaid('ship', '5df01231314e4d10aaaaaaaaaaaaaaaaaaaaaaaa', alone, 40, [])).not.toContain('more, each in');
+    const two = summaryRows(steps, { kept: [], failed: [failed('test:integration:coupled', [one, other])] }, ['test:integration:coupled'], {});
+    expect(two.find((found) => found.step.script === 'test:integration:coupled')).toMatchObject({ more: 1 });
+    expect(summarySaid('ship', '5df01231314e4d10aaaaaaaaaaaaaaaaaaaaaaaa', two, 40, [])).toContain('and 1 more, each in');
+  });
+
   it('says of a step it did not run which commit its pass is carried from, and of one that never got its turn why', () => {
     const carried: StepPassed = { ...passed('lint', 0), scope: { ran: 'nothing', since: 'abcdef0123456789abcdef0123456789abcdef01', passedAt: '2026-12-27T10:00:00.000Z' } };
     const book: StepBook = {
