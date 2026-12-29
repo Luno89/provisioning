@@ -7,20 +7,17 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { RootLayout } from './RootLayout';
-import { AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ModelRunRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
+import { AgentsExtensionsRoute, AgentsRoute, AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ModelRunRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
 import { ChatPage } from '../features/engine';
 import { TemporalPanel } from '../features/infrastructure';
 import { InfrastructureView } from '../features/infrastructure';
 import { MonitoringDetailRedirect } from '../features/infrastructure';
-import { Puzzle } from 'lucide-react';
 import { ProcedureExplorer } from '../features/engine';
 import { AgentExplorer } from '../features/engine';
 import { ToolExplorer } from '../features/engine';
 import { McpServerExplorer } from '../features/engine';
 import { DependencyExplorer } from '../features/engine';
-import { ExtensionsView } from '../features/engine';
 import { ModelsPage } from '../features/models';
-import { StudioFrame } from '../features/engine';
 import { TreeTypes } from '../features/projects';
 
 export const rootRoute = createRootRoute({
@@ -177,148 +174,139 @@ export const temporalRoute = createRoute({
 export const engineRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: '/engine',
-  component: () => <Navigate to="/studio/agents" replace />,
+  component: () => <Navigate to="/agents" replace />,
 });
 
 export const evalsRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: '/evals',
-  component: () => <Navigate to="/studio/agents" replace />,
+  component: () => <Navigate to="/agents" replace />,
 });
 
 export const memoriesRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: '/memories',
-  component: () => <Navigate to="/studio/agents/$slug/$part" params={{ slug: 'memory-keeper', part: 'memories' }} replace />,
+  component: () => <Navigate to="/agents/agent/$slug/$part" params={{ slug: 'memory-keeper', part: 'memories' }} replace />,
 });
 
 export const treeTypesRedirect = createRoute({
   getParentRoute: () => rootRoute,
   path: '/tree-types',
-  component: () => <Navigate to="/studio/tree-types" replace />,
+  component: () => <Navigate to="/agents/project-types" replace />,
 });
 
-export const studioRoute = createRoute({
+export const agentsRoute = createRoute({
   getParentRoute: () => rootRoute,
-  path: '/studio',
-  component: () => <Navigate to="/studio/agents" replace />,
+  path: '/agents',
+  component: AgentsRoute,
 });
 
 export const studioAgentsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/agents',
+  getParentRoute: () => agentsRoute,
+  path: '/',
   component: AgentExplorer,
 });
 
 export const studioAgentRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/agents/$slug',
+  getParentRoute: () => agentsRoute,
+  path: 'agent/$slug',
   component: AgentExplorer,
 });
 
 export const studioAgentPartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/agents/$slug/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'agent/$slug/$part',
   component: AgentExplorer,
 });
 
 export const studioToolPartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tools/$name/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'tools/$name/$part',
   component: ToolExplorer,
 });
 
 export const studioToolsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tools',
+  getParentRoute: () => agentsRoute,
+  path: 'tools',
   component: ToolExplorer,
 });
 
 export const studioToolRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tools/$name',
+  getParentRoute: () => agentsRoute,
+  path: 'tools/$name',
   component: ToolExplorer,
 });
 
 export const studioMcpServersRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/mcp-servers',
+  getParentRoute: () => agentsRoute,
+  path: 'mcp-servers',
   component: McpServerExplorer,
 });
 
 export const studioMcpServerRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/mcp-servers/$id',
+  getParentRoute: () => agentsRoute,
+  path: 'mcp-servers/$id',
   component: McpServerExplorer,
 });
 
 export const studioMcpServerPartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/mcp-servers/$id/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'mcp-servers/$id/$part',
   component: McpServerExplorer,
 });
 
 export const studioDependenciesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/dependencies',
+  getParentRoute: () => agentsRoute,
+  path: 'dependencies',
   component: DependencyExplorer,
 });
 
 export const studioDependencyRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/dependencies/$name',
+  getParentRoute: () => agentsRoute,
+  path: 'dependencies/$name',
   component: DependencyExplorer,
 });
 
 export const studioProceduresRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/procedures',
+  getParentRoute: () => agentsRoute,
+  path: 'procedures',
   component: ProcedureExplorer,
 });
 
 export const studioProcedureRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/procedures/$procedureId',
+  getParentRoute: () => agentsRoute,
+  path: 'procedures/$procedureId',
   component: ProcedureExplorer,
 });
 
 export const studioTreeTypesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tree-types',
+  getParentRoute: () => agentsRoute,
+  path: 'project-types',
   component: TreeTypes,
 });
 
 export const studioTreeTypeRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tree-types/$typeId',
+  getParentRoute: () => agentsRoute,
+  path: 'project-types/$typeId',
   component: TreeTypes,
 });
 
 export const studioTreeTypePartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/tree-types/$typeId/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'project-types/$typeId/$part',
   component: TreeTypes,
 });
 
 export const studioProcedurePartRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/procedures/$procedureId/$part',
+  getParentRoute: () => agentsRoute,
+  path: 'procedures/$procedureId/$part',
   component: ProcedureExplorer,
 });
 
 export const studioExtensionsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/extensions',
-  component: () => <StudioFrame title="Extensions" icon={Puzzle}><ExtensionsView /></StudioFrame>,
-});
-
-export const oldProcedureRedirect = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/studio/$procedureId',
-  component: function OldProcedure() {
-    const { procedureId } = oldProcedureRedirect.useParams();
-    return <Navigate to="/studio/procedures/$procedureId" params={{ procedureId }} replace />;
-  },
+  getParentRoute: () => agentsRoute,
+  path: 'extensions',
+  component: AgentsExtensionsRoute,
 });
 
 export const settingsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/settings', component: SettingsRoute });
@@ -384,26 +372,26 @@ export const routeTree = rootRoute.addChildren([
   evalsRedirect,
   memoriesRedirect,
   treeTypesRedirect,
-  studioRoute,
-  studioAgentsRoute,
-  studioAgentRoute,
-  studioAgentPartRoute,
-  studioToolsRoute,
-  studioToolRoute,
-  studioMcpServersRoute,
-  studioMcpServerRoute,
-  studioMcpServerPartRoute,
-  studioDependenciesRoute,
-  studioDependencyRoute,
-  studioToolPartRoute,
-  studioProceduresRoute,
-  studioProcedureRoute,
-  studioTreeTypesRoute,
-  studioTreeTypeRoute,
-  studioTreeTypePartRoute,
-  studioProcedurePartRoute,
-  studioExtensionsRoute,
-  oldProcedureRedirect,
+  agentsRoute.addChildren([
+    studioAgentsRoute,
+    studioAgentRoute,
+    studioAgentPartRoute,
+    studioToolsRoute,
+    studioToolRoute,
+    studioMcpServersRoute,
+    studioMcpServerRoute,
+    studioMcpServerPartRoute,
+    studioDependenciesRoute,
+    studioDependencyRoute,
+    studioToolPartRoute,
+    studioProceduresRoute,
+    studioProcedureRoute,
+    studioTreeTypesRoute,
+    studioTreeTypeRoute,
+    studioTreeTypePartRoute,
+    studioProcedurePartRoute,
+    studioExtensionsRoute,
+  ]),
   settingsRoute,
   settingsSectionRoute,
   groveRedirect,

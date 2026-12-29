@@ -170,7 +170,7 @@ export function RootLayout() {
   useSocketEvent<{ runId: string; regressions: string[] }>('bench-regression', (data) => {
     pushNotification({
       type: 'error',
-      message: `The bench found ${data.regressions.length} regression${data.regressions.length === 1 ? '' : 's'}: ${data.regressions.join(', ')} passed before and fail now. See Studio → Agents, under Checks of the agent each one is for.`,
+      message: `The bench found ${data.regressions.length} regression${data.regressions.length === 1 ? '' : 's'}: ${data.regressions.join(', ')} passed before and fail now. See Agents, under Checks of the agent each one is for.`,
     });
   });
 
@@ -184,7 +184,7 @@ export function RootLayout() {
   useSocketEvent<{ agent: string; better: string[]; worse: string[] }>('agent-change-ready', (data) => {
     pushNotification({
       type: 'info',
-      message: `A proposed prompt change for ${data.agent} has been compared on the bench (${data.better.length} better, ${data.worse.length} worse). Review it in Studio → Agents → ${data.agent} → Proposed changes.`,
+      message: `A proposed prompt change for ${data.agent} has been compared on the bench (${data.better.length} better, ${data.worse.length} worse). Review it on Agents → ${data.agent} → Proposed changes.`,
     });
   });
 
@@ -365,7 +365,7 @@ export function RootLayout() {
     return <NoInstance hasInstance={Boolean(placement.data.instance)} unreachableSince={placement.data.instance?.unreachableSince} signInWaiting={placement.data.instance?.signInWaiting} onLogout={handleLogout} projectsOn={<Launcher refused={turnedAway} goStraight={!placement.data.instance} />} />;
   }
 
-  const isFullBleed = ['/chat', '/projects', '/studio/agents', '/studio/tools', '/studio/mcp-servers', '/studio/dependencies', '/studio/procedures', '/studio/tree-types'].some((prefix) => location.pathname.startsWith(prefix));
+  const isFullBleed = ['/chat', '/projects', '/agents'].some((prefix) => location.pathname.startsWith(prefix));
 
   const shellContext: ShellContext = {
     clusters,

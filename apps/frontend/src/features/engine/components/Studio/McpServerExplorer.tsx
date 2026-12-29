@@ -47,9 +47,9 @@ export default function McpServerExplorer() {
   const file: ServerFile | undefined = part === undefined ? (id ? 'overview' : undefined) : isFile(part) ? part : undefined
 
   const path = [
-    { label: 'Tools', link: { to: '/studio/tools' } },
-    { label: 'MCP servers', link: { to: '/studio/mcp-servers' } },
-    ...(server ? [{ label: server.name, link: { to: '/studio/mcp-servers/$id', params: { id: server.id } } }] : []),
+    { label: 'Tools', link: { to: '/agents/tools' } },
+    { label: 'MCP servers', link: { to: '/agents/mcp-servers' } },
+    ...(server ? [{ label: server.name, link: { to: '/agents/mcp-servers/$id', params: { id: server.id } } }] : []),
     ...(server && file && file !== 'overview' ? [{ label: FILES.find((entry) => entry.id === file)?.title ?? file }] : []),
   ]
 
@@ -79,7 +79,7 @@ export default function McpServerExplorer() {
 
 function Landing({ templates, naming, onDone }: { templates: { id: string; name: string; summary: string; added: boolean }[]; naming?: string | undefined; onDone: () => void }) {
   const navigate = useNavigate()
-  const add = useAddMcpServer((server) => { onDone(); void navigate({ to: '/studio/mcp-servers/$id', params: { id: server.id } }) })
+  const add = useAddMcpServer((server) => { onDone(); void navigate({ to: '/agents/mcp-servers/$id', params: { id: server.id } }) })
   const [how, setHow] = useState<'url' | 'workspace'>('url')
   const [name, setName] = useState(naming ?? '')
   const [url, setUrl] = useState('')
@@ -87,7 +87,7 @@ function Landing({ templates, naming, onDone }: { templates: { id: string; name:
 
   return (
     <div className="max-w-3xl space-y-6 pt-4 text-sm text-slate-400">
-      <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Server size={20} className="text-[var(--leaf)]" /> MCP Servers</h1>
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Server size={20} className="text-[var(--leaf)]" /> MCP Servers</h2>
       <p>An MCP server serves tools of its own. Adding one captures it: it is started, or reached, and asked what it says about itself and which tools it serves. Runs offer those tools from that capture, as <span className="font-mono">name__tool</span>, to the agents holding it, with its instructions and your notes.</p>
       <p>One that runs in the workspace is installed in the image of every agent holding it. Your own deployments that answer MCP are listed here as they run.</p>
 
@@ -234,7 +234,7 @@ function Overview({ server }: { server: McpServer }) {
             return (
               <label key={agent.slug} className="flex items-center gap-1.5">
                 <input type="checkbox" className="accent-[var(--leaf-stem)]" checked={held} disabled={grant.isPending} onChange={() => toggle(agent, !held)} />
-                <Link to="/studio/agents/$slug" params={{ slug: agent.slug }} className="font-mono text-sky-300 hover:underline">{agent.slug}</Link>
+                <Link to="/agents/agent/$slug" params={{ slug: agent.slug }} className="font-mono text-sky-300 hover:underline">{agent.slug}</Link>
               </label>
             )
           })}
@@ -254,7 +254,7 @@ function Overview({ server }: { server: McpServer }) {
       <ul className="divide-y divide-[var(--bark-800)] rounded-md border border-[var(--bark-700)]">
         {FILES.map((entry) => (
           <li key={entry.id}>
-            <Link to="/studio/mcp-servers/$id/$part" params={{ id: server.id, part: entry.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
+            <Link to="/agents/mcp-servers/$id/$part" params={{ id: server.id, part: entry.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
               <entry.icon size={13} className="text-slate-500" />
               <span className="w-32 shrink-0 text-xs text-slate-400">{entry.title}</span>
               <span className="min-w-0 flex-1 truncate text-xs text-slate-300">{entry.says}</span>
@@ -269,7 +269,7 @@ function Overview({ server }: { server: McpServer }) {
 function HowItRuns({ server }: { server: McpServer }) {
   const navigate = useNavigate()
   const save = useSaveMcpServer(server.id)
-  const remove = useRemoveMcpServer(() => void navigate({ to: '/studio/mcp-servers' }))
+  const remove = useRemoveMcpServer(() => void navigate({ to: '/agents/mcp-servers' }))
   const [name, setName] = useState(server.name)
   const [summary, setSummary] = useState(server.summary ?? '')
   const [url, setUrl] = useState(server.runs.where === 'hosted' && 'url' in server.runs ? server.runs.url : '')

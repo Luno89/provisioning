@@ -10,9 +10,7 @@ import SignedIn from './SignedIn';
 import { useMenu } from './useMenu';
 
 export default function More({ onSignOut }: { onSignOut: () => void }) {
-  const places = moreOf(menuFor(useCan()('use'))).flatMap((entry): { link: MenuLink; about: { detail?: string } }[] => (entry.under
-    ? entry.under.map((link) => ({ link, about: { detail: entry.label } }))
-    : [{ link: entry, about: {} }]));
+  const places = moreOf(menuFor(useCan()('use')));
   const { go } = useMenu();
   const closeMore = useShellStore((s) => s.closeMore);
   const list = useRef<HTMLElement>(null);
@@ -38,8 +36,8 @@ export default function More({ onSignOut }: { onSignOut: () => void }) {
         <Card>
           {places.length > 0 && (
             <Rows label="More places">
-              {places.map(({ link, about }) => (
-                <Row key={link.id} lead={<link.icon size={16} className="flex-none text-slate-400" />} title={link.label} {...about}>
+              {places.map((link) => (
+                <Row key={link.id} lead={<link.icon size={16} className="flex-none text-slate-400" />} title={link.label}>
                   <Button small label={`Open ${link.label}`} onClick={() => open(link)}>Open</Button>
                 </Row>
               ))}

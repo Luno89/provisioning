@@ -239,7 +239,7 @@ describe('TanStack Router configuration and route matching', () => {
     });
   });
 
-  it('navigates to an agent\'s page through Studio, and sends the old pages there', async () => {
+  it('opens Agents from the sidebar under its one heading, moves between its five tabs by address, and sends the older pages there', async () => {
     const qc = createTestQueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -250,18 +250,30 @@ describe('TanStack Router configuration and route matching', () => {
     fireEvent.click(await screen.findByRole('button', { name: /^agents$/i }));
 
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/studio/agents');
+      expect(router.state.location.pathname).toBe('/agents');
     });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
+    expect(await screen.findByRole('region', { name: 'Runs on its own' })).toBeInTheDocument();
+
+    for (const [tab, address] of [['Tools', '/agents/tools'], ['Procedures', '/agents/procedures'], ['Project types', '/agents/project-types'], ['Extensions', '/agents/extensions'], ['Agents', '/agents']] as const) {
+      fireEvent.click(screen.getByRole('tab', { name: tab }));
+      await waitFor(() => expect(router.state.location.pathname, tab).toBe(address));
+      expect(screen.getByRole('tab', { name: tab }), tab).toHaveAttribute('aria-selected', 'true');
+      expect(screen.getByRole('heading', { level: 1, name: 'Agents' })).toBeInTheDocument();
+    }
+
+    await act(async () => { await router.navigate({ to: '/agents/mcp-servers' }); });
+    await waitFor(() => expect(screen.getByRole('tab', { name: 'Tools' })).toHaveAttribute('aria-selected', 'true'));
 
     await router.navigate({ to: '/memories' });
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/studio/agents/memory-keeper/memories');
+      expect(router.state.location.pathname).toBe('/agents/agent/memory-keeper/memories');
     });
-
-    await router.navigate({ to: '/studio/$procedureId', params: { procedureId: 'tool-rounds' } });
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/studio/procedures/tool-rounds');
-    });
+    for (const [from, to] of [['/engine', '/agents'], ['/evals', '/agents'], ['/tree-types', '/agents/project-types']] as const) {
+      await act(async () => { await router.navigate({ to: from }); });
+      await waitFor(() => expect(router.state.location.pathname, from).toBe(to));
+    }
+    await landsOnChat(['/studio', '/studio/agents', '/studio/tools/read_file', '/studio/procedures/tool-rounds', '/studio/tree-types', '/studio/extensions', '/studio/models']);
 
     await router.navigate({ to: '/settings' });
 

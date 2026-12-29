@@ -76,7 +76,7 @@ describe('the frame at the width of a phone', () => {
     show();
     expect(await barPlaces()).toEqual(['Projects', 'Chat', 'Apps', 'More']);
     expect(screen.getByRole('heading', { level: 1, name: 'Koala' })).toBeInTheDocument();
-    for (const inSidebar of ['Infrastructure', 'Studio', 'Sign out']) expect(screen.queryByRole('button', { name: inSidebar }), inSidebar).toBeNull();
+    for (const inSidebar of ['Infrastructure', 'Agents', 'Sign out']) expect(screen.queryByRole('button', { name: inSidebar }), inSidebar).toBeNull();
     expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
   });
 
@@ -575,8 +575,8 @@ describe('a notice that says where to look', () => {
       emit('agent-change-ready', { agent: 'koala', better: ['a'], worse: [] });
       emit('monitoring-alert', { change: 'fired', episode: { summary: 'books has not answered for 5 minutes' } });
     });
-    expect(await screen.findByText('The bench found 1 regression: koala-cluster passed before and fail now. See Studio → Agents, under Checks of the agent each one is for.')).toBeInTheDocument();
-    expect(screen.getByText('A proposed prompt change for koala has been compared on the bench (1 better, 0 worse). Review it in Studio → Agents → koala → Proposed changes.')).toBeInTheDocument();
+    expect(await screen.findByText('The bench found 1 regression: koala-cluster passed before and fail now. See Agents, under Checks of the agent each one is for.')).toBeInTheDocument();
+    expect(screen.getByText('A proposed prompt change for koala has been compared on the bench (1 better, 0 worse). Review it on Agents → koala → Proposed changes.')).toBeInTheDocument();
     expect(screen.getByText('Alert: books has not answered for 5 minutes. See Infrastructure → Needs attention.')).toBeInTheDocument();
   });
 });

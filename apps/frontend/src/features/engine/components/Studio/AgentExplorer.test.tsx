@@ -42,6 +42,8 @@ vi.mock('../../../checks/shared', () => ({
   useChanges: () => ({ data: [] }),
 }))
 
+vi.mock('../../../infrastructure', () => ({ RunsOnItsOwn: () => <section aria-label="Runs on its own" /> }))
+
 beforeEach(() => {
   seen.props = {}
   params.slug = undefined
@@ -58,6 +60,7 @@ describe('the agents explorer', () => {
     ])
     expect(screen.getByText(/grouped by how they are used/)).toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Models' })).toHaveAttribute('href', '#/models')
+    expect(screen.getByRole('region', { name: 'Runs on its own' })).toBeInTheDocument()
     expect(seen.props.file).toBeUndefined()
   })
 
@@ -65,7 +68,8 @@ describe('the agents explorer', () => {
     params.slug = 'koala'
     render(<AgentExplorer />)
     expect(seen.props.file).toMatchObject({ agent: { slug: 'koala' }, file: 'overview' })
-    expect(tree().getByText('Prompt').closest('a')).toHaveAttribute('href', '/studio/agents/koala/prompt')
+    expect(tree().getByText('Prompt').closest('a')).toHaveAttribute('href', '/agents/agent/koala/prompt')
+    expect(screen.queryByRole('region', { name: 'Runs on its own' })).toBeNull()
     expect(tree().getByText('Checks').closest('a')).toHaveTextContent('1 ✕')
     expect(tree().getByText('Proposed changes').closest('a')).toHaveTextContent('1')
   })

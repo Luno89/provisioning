@@ -1,4 +1,5 @@
-import { Navigate, useNavigate, useParams } from '@tanstack/react-router';
+import { Navigate, Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router';
+import { AgentsFrame, ExtensionsView } from '../features/engine';
 import { AppAt, AppCatalogue, AppNew, AppsPage, appTabOf, type AppTab } from '../features/apps';
 import { MachineAdd, MachineAt, MachineRent, MachinesPage, machineTabOf, type MachineTab } from '../features/machines';
 import { RunModelPage } from '../features/models';
@@ -10,6 +11,16 @@ import SettingsView from './SettingsView';
 export function LandingRoute() {
   const uses = useCan()('use');
   return <Navigate to={uses ? '/chat' : '/projects'} replace />;
+}
+
+export function AgentsRoute() {
+  const pathname = useLocation({ select: (location) => location.pathname });
+  const navigate = useNavigate();
+  return <AgentsFrame pathname={pathname} onOpen={(path) => void navigate({ to: path })}><Outlet /></AgentsFrame>;
+}
+
+export function AgentsExtensionsRoute() {
+  return <div className="h-full overflow-y-auto px-6 pb-8 max-[760px]:px-4"><ExtensionsView /></div>;
 }
 
 export function SettingsRoute() {

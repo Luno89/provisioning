@@ -224,7 +224,7 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
       {show('tools') && <div className="space-y-1">
         <span className={label}>MCP servers it holds</span>
         {catalogueUnread && <ReadFailed unread={catalogueUnread} />}
-        {!nothingRead(catalogueUnread) && (catalogue.data?.servers ?? []).length === 0 &&<p className="text-[11px] text-slate-500">There are no MCP servers in your catalogue yet. Add one under Studio → Tools → MCP Servers.</p>}
+        {!nothingRead(catalogueUnread) && (catalogue.data?.servers ?? []).length === 0 &&<p className="text-[11px] text-slate-500">There are no MCP servers in your catalogue yet. Add one on Agents, under Tools → MCP Servers.</p>}
         <div className="flex flex-wrap gap-3 text-[11px] text-slate-300">
           {(catalogue.data?.servers ?? []).map((server) => (
             <label key={server.id} className="flex items-center gap-1.5">

@@ -65,7 +65,7 @@ describe('a part of an agent, opened like a file', () => {
     render(<AgentFile agent={agent()} file="overview" />)
     expect(screen.getByText('handed work by koala')).toBeInTheDocument()
     expect(screen.getByText('run by the delivery procedure')).toBeInTheDocument()
-    expect(screen.getByText('runs research-loop').closest('a')).toHaveAttribute('href', '/studio/agents/research/procedure')
+    expect(screen.getByText('runs research-loop').closest('a')).toHaveAttribute('href', '/agents/agent/research/procedure')
     expect(screen.getByText('no checks yet')).toBeInTheDocument()
   })
 

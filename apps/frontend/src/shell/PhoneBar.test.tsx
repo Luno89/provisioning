@@ -39,7 +39,7 @@ describe('the bar across the bottom of a phone', () => {
   });
 
   it.each([
-    ['the person is on a place that is listed under it', { view: 'studio', hash: '#/studio/tools' }],
+    ['the person is on a tab of Agents, which is listed under it', { view: 'agents', hash: '#/agents/tools' }],
     ['the person is on Infrastructure, which is listed under it', { view: 'infrastructure' }],
     ['its list is open over a place on the bar', { view: 'chat', moreOpen: true }],
   ] as const)('marks More, and no place, when %s', (_when, init) => {

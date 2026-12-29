@@ -175,7 +175,7 @@ async function main(): Promise<void> {
       await seen(watching, 'the project\'s board', views.getByRole('tab', { name: 'Board' }), settled(watching));
       await seen(watching, 'the owner\'s message in the channel', page.getByText(MESSAGE), settled(watching));
       assert.deepEqual(await views.getByRole('tab').allInnerTexts(), ['Board', 'Files'], 'a collaborator is offered the owner\'s tabs');
-      for (const owners of ['Infrastructure', 'Studio']) assert.equal(await page.getByRole('button', { name: owners }).count(), 0, `the sidebar offers ${owners} to a collaborator`);
+      for (const owners of ['Infrastructure', /^Agents$/]) assert.equal(await page.getByRole('button', { name: owners }).count(), 0, `the sidebar offers ${owners} to a collaborator`);
       const me = await page.request.get(`${KOALA}/api/auth/me`);
       assert.deepEqual(((await me.json()) as { projects: unknown[] }).projects, [{ id, role: 'collaborator' }]);
       nothingWentWrong(watching, 'seeing the project');

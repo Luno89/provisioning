@@ -4,13 +4,13 @@ import { MENU, barOf, isAt, menuFor, moreOf } from './menu';
 const labels = (entries: readonly { label: string }[]) => entries.map((entry) => entry.label);
 
 describe('the menu', () => {
-  it('lists Projects above Chat, then Apps, Models and Machines and today\'s other places, with Studio and Settings below the line', () => {
+  it('lists Projects above Chat, then Apps, Models and Machines and today\'s other places, with Agents and Settings below the line', () => {
     const owner = menuFor(true);
     expect(labels(owner.filter((entry) => entry.group === 'main'))).toEqual(['Projects', 'Chat', 'Apps', 'Models', 'Machines', 'Infrastructure']);
     expect(MENU.find((entry) => entry.id === 'apps')).toMatchObject({ view: 'apps', path: '/apps', for: 'owner' });
     expect(MENU.find((entry) => entry.id === 'models')).toMatchObject({ view: 'models', path: '/models', for: 'owner' });
     expect(MENU.find((entry) => entry.id === 'machines')).toMatchObject({ view: 'machines', path: '/machines', for: 'owner' });
-    expect(labels(owner.filter((entry) => entry.group === 'below'))).toEqual(['Studio', 'Settings']);
+    expect(labels(owner.filter((entry) => entry.group === 'below'))).toEqual(['Agents', 'Settings']);
     expect(labels(owner)).toEqual(labels(MENU));
   });
 
@@ -18,19 +18,14 @@ describe('the menu', () => {
     expect(labels(menuFor(false))).toEqual(['Projects']);
   });
 
-  it('opens Studio on its agents and lists Studio\'s five places under it, each at its own address, Models no longer among them', () => {
-    const studio = MENU.find((entry) => entry.id === 'studio');
-    expect(studio?.path).toBe('/studio/agents');
-    expect(studio?.under?.map((link) => [link.label, link.path])).toEqual([
-      ['Agents', '/studio/agents'], ['Tools', '/studio/tools'], ['Procedures', '/studio/procedures'],
-      ['Tree Types', '/studio/tree-types'], ['Extensions', '/studio/extensions'],
-    ]);
+  it('has one entry, Agents, where Studio and its five places were, opening at /agents', () => {
+    expect(MENU.find((entry) => entry.id === 'agents')).toMatchObject({ label: 'Agents', view: 'agents', path: '/agents', for: 'owner', group: 'below' });
+    for (const gone of ['Studio', 'Tools', 'Procedures', 'Tree Types', 'Extensions']) expect(labels(MENU), gone).not.toContain(gone);
   });
 
-  it('gives every entry and every place under one an id of its own and an address on this Koala', () => {
-    const links = MENU.flatMap((entry) => [entry, ...(entry.under ?? [])]);
-    expect(new Set(links.map((link) => link.id)).size).toBe(links.length);
-    for (const link of links) expect(link.path, link.label).toMatch(/^\/[a-z-]+(\/[a-z-]+)?$/);
+  it('gives every entry an id of its own and an address on this Koala', () => {
+    expect(new Set(MENU.map((link) => link.id)).size).toBe(MENU.length);
+    for (const link of MENU) expect(link.path, link.label).toMatch(/^\/[a-z-]+$/);
   });
 });
 
@@ -38,7 +33,7 @@ describe('the menu on a phone', () => {
   it('puts the first places on the bar and the rest under More, losing none', () => {
     const owner = menuFor(true);
     expect(labels(barOf(owner))).toEqual(['Projects', 'Chat', 'Apps']);
-    expect(labels(moreOf(owner))).toEqual(['Models', 'Machines', 'Infrastructure', 'Studio', 'Settings']);
+    expect(labels(moreOf(owner))).toEqual(['Models', 'Machines', 'Infrastructure', 'Agents', 'Settings']);
     expect([...barOf(owner), ...moreOf(owner)]).toHaveLength(owner.length);
   });
 
@@ -54,7 +49,7 @@ describe('the menu on a phone', () => {
 });
 
 describe('where the person is', () => {
-  const entry = (id: string) => MENU.flatMap((one) => [one, ...(one.under ?? [])]).find((link) => link.id === id)!;
+  const entry = (id: string) => MENU.find((link) => link.id === id)!;
 
   it('is an entry when the address is the entry\'s or beneath it', () => {
     expect(isAt(entry('chat'), { pathname: '/chat' })).toBe(true);
@@ -68,10 +63,8 @@ describe('where the person is', () => {
     for (const pathname of ['/models', '/models/run', '/models/run/machine-desk']) expect(isAt(entry('models'), { pathname }), pathname).toBe(true);
   });
 
-  it('is Studio on any of Studio\'s places, and the one place among the six', () => {
-    expect(isAt(entry('studio'), { pathname: '/studio/tools' })).toBe(true);
-    expect(isAt(entry('studio/tools'), { pathname: '/studio/tools' })).toBe(true);
-    expect(isAt(entry('studio/tools'), { pathname: '/studio/tools/web-search' })).toBe(true);
-    expect(isAt(entry('studio/agents'), { pathname: '/studio/tools' })).toBe(false);
+  it('is Agents on any of its tabs and on anything opened in one', () => {
+    for (const pathname of ['/agents', '/agents/tools', '/agents/tools/web-search', '/agents/agent/koala/prompt', '/agents/project-types', '/agents/extensions']) expect(isAt(entry('agents'), { pathname }), pathname).toBe(true);
+    expect(isAt(entry('agents'), { pathname: '/studio/agents' })).toBe(false);
   });
 });

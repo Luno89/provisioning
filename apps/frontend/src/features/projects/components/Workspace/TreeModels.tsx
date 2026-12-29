@@ -18,7 +18,7 @@ const nameOf = (models: readonly ModelProvider[], id: string): string => {
 }
 
 function ownText(row: TreeModelRow, models: readonly ModelProvider[]): string {
-  if ('machine' in row.own) return 'Always runs on its machine (set in the Studio)'
+  if ('machine' in row.own) return 'Always runs on its machine (set on Agents)'
   if ('problem' in row.own) return `Its own: none it can use — ${row.own.problem}`
   return `Its own: ${nameOf(models, row.own.modelId)}`
 }

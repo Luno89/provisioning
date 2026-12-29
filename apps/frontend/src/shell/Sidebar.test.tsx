@@ -133,7 +133,7 @@ describe('what a collaborator\'s nav offers', () => {
     setup({ uses: false, view: 'projects' });
     expect(await screen.findByRole('button', { name: /Shop/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Projects/ })).toBeInTheDocument();
-    for (const owners of [/^Chat/, /Studio/, /Infrastructure/, /Machines/, /Cloud providers/, /Settings/]) expect(screen.queryByRole('button', { name: owners })).toBeNull();
+    for (const owners of [/^Chat/, /Agents/, /Infrastructure/, /Machines/, /Cloud providers/, /Settings/]) expect(screen.queryByRole('button', { name: owners })).toBeNull();
     expect(chatPackApi.listChatConversations).not.toHaveBeenCalled();
     expect(fetchedRunning).not.toHaveBeenCalled();
     vi.mocked(groveApi.listTrees).mockResolvedValue([]);
@@ -150,20 +150,20 @@ describe('what the nav offers', () => {
 
   it('renders the Koala entries', () => {
     setup();
-    for (const label of ['Chat', 'Projects', 'Apps', 'Studio', 'Agents', 'Tools', 'Procedures', 'Tree Types', 'Extensions', 'Models', 'Infrastructure', 'Machines', 'Settings']) {
+    for (const label of ['Chat', 'Projects', 'Apps', 'Agents', 'Models', 'Infrastructure', 'Machines', 'Settings']) {
       expect(screen.getByText(label), label).toBeInTheDocument();
     }
-    expect(screen.queryByText('Cloud providers')).toBeNull();
+    for (const gone of ['Cloud providers', 'Studio', 'Tools', 'Procedures', 'Tree Types', 'Extensions']) expect(screen.queryByText(gone), gone).toBeNull();
   });
 
-  it('lists Projects above Chat, then Apps and today\'s other places, and Studio and Settings below a line', () => {
+  it('lists Projects above Chat, then Apps and today\'s other places, and Agents and Settings below a line', () => {
     setup();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    const places = ['Projects', 'Chat', 'Apps', 'Machines', 'Infrastructure', 'Studio', 'Settings'];
+    const places = ['Projects', 'Chat', 'Apps', 'Machines', 'Infrastructure', 'Agents', 'Settings'];
     expect(within(nav).getAllByRole('button').map((button) => button.textContent ?? '').filter((label) => places.includes(label))).toEqual(places);
     const line = within(nav).getByRole('separator');
     expect(within(nav).getByRole('button', { name: 'Infrastructure' }).compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(line.compareDocumentPosition(within(nav).getByRole('button', { name: 'Studio' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(line.compareDocumentPosition(within(nav).getByRole('button', { name: 'Agents' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it('opens Settings from the menu', () => {
@@ -198,7 +198,7 @@ describe('what the nav offers', () => {
     for (const gone of ['Forest', 'VPS Catalog', 'Nginx Router', 'Temporal', 'Cloud Accounts', 'Security']) expect(screen.queryByText(gone), gone).toBeNull();
   });
 
-  it('keeps Recent Chats hidden when Chat is collapsed, but leaves Studio\'s entries visible — they are not nested under Chat', async () => {
+  it('keeps Recent Chats hidden when Chat is collapsed, but leaves Agents visible — it is not nested under Chat', async () => {
     vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([
       { id: 'c-1', title: 'Some Chat', messageCount: 1, updatedAt: '2026-08-26T00:00:00Z', messages: [] },
     ]);
@@ -207,7 +207,6 @@ describe('what the nav offers', () => {
 
     expect(screen.queryByText('Some Chat')).not.toBeInTheDocument();
     expect(screen.getByText('Agents')).toBeInTheDocument();
-    expect(screen.getByText('Tree Types')).toBeInTheDocument();
   });
 
   it('keeps the tree list hidden when the Projects group is collapsed', () => {
@@ -220,15 +219,13 @@ describe('what the nav offers', () => {
 });
 
 describe('what clicking does', () => {
-  it('navigates to Projects, and to each of Studio\'s concepts by its own address', () => {
+  it('navigates to Projects, and to Agents at its one address', () => {
     const { view } = setup();
     fireEvent.click(screen.getByText('Projects'));
     expect(view()).toBe('projects');
-    for (const [label, path] of [['Agents', 'agents'], ['Tools', 'tools'], ['Procedures', 'procedures'], ['Tree Types', 'tree-types'], ['Extensions', 'extensions']]) {
-      fireEvent.click(screen.getByText(label!));
-      expect(view(), label).toBe('studio');
-      expect(window.location.hash, label).toBe(`#/studio/${path}`);
-    }
+    fireEvent.click(screen.getByText('Agents'));
+    expect(view()).toBe('agents');
+    expect(window.location.hash).toBe('#/agents');
   });
 
   it('opens Models as a place of its own, no longer under Studio', () => {
@@ -283,10 +280,10 @@ describe('what clicking does', () => {
 
 describe('what the current view looks like', () => {
   it('marks the active entry, so you can tell where you are', () => {
-    window.location.hash = '#/studio/tools'
-    setup({ view: 'studio' });
-    expect(screen.getByText('Tools').className).toMatch(/bg-\[var\(--bark-600\)\]/);
-    expect(screen.getByText('Tree Types').className).not.toMatch(/bg-\[var\(--bark-600\)\]/);
+    window.location.hash = '#/agents/tools'
+    setup({ view: 'agents' });
+    expect(screen.getByRole('button', { name: 'Agents' })).toHaveAttribute('aria-current', 'page');
+    expect(screen.getByRole('button', { name: 'Settings' })).not.toHaveAttribute('aria-current');
   });
 
   it('has one Infrastructure entry where Clusters, Applications, Services, Monitoring and Running were', () => {

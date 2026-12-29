@@ -79,7 +79,7 @@ export default function ProcedureEditor({ procedureId }: { procedureId: string }
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 text-sm text-slate-400">
         {unread ? <ReadFailed unread={unread} className="justify-center" /> : <p>There is no procedure called "{procedureId}".</p>}
-        <Link to="/studio/procedures" className="text-[var(--leaf-light)] hover:underline">Back to all procedures</Link>
+        <Link to="/agents/procedures" className="text-[var(--leaf-light)] hover:underline">Back to all procedures</Link>
       </div>
     )
   }
@@ -292,7 +292,7 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
         return
       }
       setCopyName(null)
-      void navigate({ to: '/studio/procedures/$procedureId', params: { procedureId: outcome.procedure.id } })
+      void navigate({ to: '/agents/procedures/$procedureId', params: { procedureId: outcome.procedure.id } })
     } catch (err) {
       setNotice({ tone: 'failed', text: `The copy was not saved — ${errorMessage(err)}` })
     }
@@ -356,7 +356,7 @@ function EditorBody({ saved, mine, savedUnread }: { saved: Procedure; mine: bool
           {mine && !readOnly && (confirming === 'delete' ? (
             <span className="flex items-center gap-1 text-xs text-red-200">
               Delete your copy?
-              <button type="button" className={`${button} !text-red-300`} onClick={() => { void remove.mutateAsync(draft.id).then(() => navigate({ to: '/studio/procedures' })) }}>Delete</button>
+              <button type="button" className={`${button} !text-red-300`} onClick={() => { void remove.mutateAsync(draft.id).then(() => navigate({ to: '/agents/procedures' })) }}>Delete</button>
               <button type="button" className={button} onClick={() => setConfirming(null)}>Keep</button>
             </span>
           ) : (

@@ -38,10 +38,10 @@ describe('changing the view', () => {
   })
 
   it('goes to a path within a view, even from that view', () => {
-    setHash('#/studio/agents')
-    useShellStore.setState({ view: 'studio' })
-    useShellStore.getState().setView('studio', ['tools'])
-    expect(window.location.hash).toBe('#/studio/tools')
+    setHash('#/agents')
+    useShellStore.setState({ view: 'agents' })
+    useShellStore.getState().setView('agents', ['tools'])
+    expect(window.location.hash).toBe('#/agents/tools')
   })
 
   it('accepts every view the shell knows about', () => {

@@ -46,12 +46,12 @@ export default function ProcedureExplorer() {
         label: one.name,
         mine: one.mine,
         icon: Workflow,
-        link: { to: '/studio/procedures/$procedureId', params: { procedureId: one.id } },
+        link: { to: '/agents/procedures/$procedureId', params: { procedureId: one.id } },
         files: FILES.map((entry) => ({
           id: entry.id,
           title: entry.title,
           icon: entry.icon,
-          link: { to: '/studio/procedures/$procedureId/$part', params: { procedureId: one.id, part: entry.id } },
+          link: { to: '/agents/procedures/$procedureId/$part', params: { procedureId: one.id, part: entry.id } },
           badge: entry.id === 'checks' && checks.count > 0
             ? <span className={`ml-auto text-[10px] ${checks.failing > 0 ? 'text-rose-400' : 'text-emerald-400'}`}>{checks.failing > 0 ? `${checks.failing} ✕` : `${checks.passing} ✓`}</span>
             : null,
@@ -68,7 +68,7 @@ export default function ProcedureExplorer() {
     try {
       const outcome = await save.mutateAsync(starterProcedure(id, name.trim()))
       if (!outcome.saved) return setFailure(outcome.problems.map((problem) => problem.message).join('; '))
-      void navigate({ to: '/studio/procedures/$procedureId/$part', params: { procedureId: outcome.procedure.id, part: 'steps' } })
+      void navigate({ to: '/agents/procedures/$procedureId/$part', params: { procedureId: outcome.procedure.id, part: 'steps' } })
     } catch (err) {
       setFailure(errorMessage(err))
     }
@@ -76,8 +76,8 @@ export default function ProcedureExplorer() {
   }
 
   const path = [
-    { label: 'Procedures', link: { to: '/studio/procedures' } },
-    ...(procedure ? [{ label: procedure.name, link: { to: '/studio/procedures/$procedureId', params: { procedureId: procedure.id } } }] : []),
+    { label: 'Procedures', link: { to: '/agents/procedures' } },
+    ...(procedure ? [{ label: procedure.name, link: { to: '/agents/procedures/$procedureId', params: { procedureId: procedure.id } } }] : []),
     ...(procedure && file && file !== 'overview' ? [{ label: FILES.find((entry) => entry.id === file)?.title ?? file }] : []),
   ]
 
@@ -136,7 +136,7 @@ function Overview({ procedure }: { procedure: ProcedureSummary }) {
         <h2 className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">Run by</h2>
         {runners.length === 0
           ? <p className="text-sm text-slate-400">No agent runs it.</p>
-          : <p className="flex flex-wrap gap-2">{runners.map((slug) => <Link key={slug} to="/studio/agents/$slug" params={{ slug }} className="rounded bg-[var(--bark-800)] px-2 py-0.5 font-mono text-xs text-sky-300 hover:bg-[var(--bark-700)]">{slug}</Link>)}</p>}
+          : <p className="flex flex-wrap gap-2">{runners.map((slug) => <Link key={slug} to="/agents/agent/$slug" params={{ slug }} className="rounded bg-[var(--bark-800)] px-2 py-0.5 font-mono text-xs text-sky-300 hover:bg-[var(--bark-700)]">{slug}</Link>)}</p>}
       </section>
       {procedure.requires.length > 0 && (
         <section className="space-y-2">
@@ -159,7 +159,7 @@ function Overview({ procedure }: { procedure: ProcedureSummary }) {
             { id: 'checks', says: unreadOf({ scenarios, runs }) ? 'could not be read' : describeChecks(checksSummary(scenarios.data ?? [], runs.data ?? [], { procedure: procedure.id })) },
           ].map((fact) => (
             <li key={fact.id}>
-              <Link to="/studio/procedures/$procedureId/$part" params={{ procedureId: procedure.id, part: fact.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
+              <Link to="/agents/procedures/$procedureId/$part" params={{ procedureId: procedure.id, part: fact.id }} className="flex items-center gap-3 px-4 py-2.5 hover:bg-[var(--bark-800)]/50">
                 <span className="w-36 shrink-0 text-xs text-slate-400">{FILES.find((one) => one.id === fact.id)?.title}</span>
                 <span className="min-w-0 flex-1 truncate text-sm text-slate-200">{fact.says}</span>
               </Link>
@@ -175,7 +175,7 @@ function Welcome({ unreadable }: { unreadable: readonly { id: string; report: st
   const discard = useDeleteProcedure()
   return (
     <div className="max-w-2xl space-y-4 pt-10 text-sm text-slate-400">
-      <h1 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Workflow size={20} className="text-[var(--leaf)]" /> Procedures</h1>
+      <h2 className="flex items-center gap-2 text-lg font-semibold text-slate-200"><Workflow size={20} className="text-[var(--leaf)]" /> Procedures</h2>
       <p>A procedure is what an agent does, laid out as nodes: building its context, calling the model, running tools, checking itself. The ones on the left are grouped by the agents that run them.</p>
       <p>Built-in procedures open read-only; make your own copy to change one, and every agent that runs it runs your copy.</p>
       {unreadable.length > 0 && (

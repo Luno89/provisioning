@@ -42,28 +42,19 @@ describe('More, on a phone', () => {
     expect(within(more).getByRole('heading', { level: 1, name: 'More' })).toBeInTheDocument();
   });
 
-  it('lists every place of the menu that is not on the bar, Models and Studio\'s five among them, in the menu\'s order', () => {
-    const { rows } = setup();
+  it('lists every place of the menu that is not on the bar, Models and Agents among them, in the menu\'s order, with nothing of Studio', () => {
+    const { more, rows } = setup();
     expect(rows().map((row) => within(row).getByRole('button').getAttribute('aria-label'))).toEqual([
-      'Open Models', 'Open Machines', 'Open Infrastructure',
-      'Open Agents', 'Open Tools', 'Open Procedures', 'Open Tree Types', 'Open Extensions',
-      'Open Settings',
+      'Open Models', 'Open Machines', 'Open Infrastructure', 'Open Agents', 'Open Settings',
     ]);
-  });
-
-  it('says of each of Studio\'s places that it is in Studio', () => {
-    const { rows } = setup();
-    const tools = rows().find((row) => within(row).queryByText('Tools'));
-    expect(within(tools!).getByText('Studio')).toBeInTheDocument();
-    const settings = rows().find((row) => within(row).queryByText('Settings'));
-    expect(within(settings!).queryByText('Studio')).toBeNull();
+    expect(within(more).queryByText('Studio')).toBeNull();
   });
 
   it('goes to the place chosen and closes', () => {
     const { more, moreOpen, view } = setup();
-    fireEvent.click(within(more).getByRole('button', { name: 'Open Tools' }));
-    expect(view()).toBe('studio');
-    expect(window.location.hash).toBe('#/studio/tools');
+    fireEvent.click(within(more).getByRole('button', { name: 'Open Agents' }));
+    expect(view()).toBe('agents');
+    expect(window.location.hash).toBe('#/agents');
     expect(moreOpen()).toBe(false);
   });
 

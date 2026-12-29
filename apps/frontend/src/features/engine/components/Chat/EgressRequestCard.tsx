@@ -29,7 +29,7 @@ export default function EgressRequestCard({ request, busy, error, onAllow, onDis
         {request.status === 'dismissed' && <XCircle size={14} className="text-slate-500 shrink-0" />}
       </div>
       <div className="text-slate-300">{request.why}</div>
-      <div className="text-slate-500">Allowing opens only this host, only for {request.agentSlug}. You can revoke it in the Studio.</div>
+      <div className="text-slate-500">Allowing opens only this host, only for {request.agentSlug}. You can revoke it on Agents, on that agent's page.</div>
       {request.status === 'requested' && (
         <div className="flex gap-2">
           <button type="button" disabled={busy} onClick={onAllow} className="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600 disabled:opacity-50 cursor-pointer">Allow</button>

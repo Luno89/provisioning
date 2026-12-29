@@ -11,7 +11,7 @@ describe('where a running or failed piece of work opens', () => {
   })
 
   it('opens the checks and Temporal on their own pages', () => {
-    expect(hashFor({ kind: 'checks', id: 'b1' })).toBe('#/studio/agents')
+    expect(hashFor({ kind: 'checks', id: 'b1' })).toBe('#/agents')
     expect(hashFor({ kind: 'temporal' })).toBe('#/temporal')
   })
 })

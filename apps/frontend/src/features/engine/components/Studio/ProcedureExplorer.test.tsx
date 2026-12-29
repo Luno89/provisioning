@@ -79,14 +79,14 @@ describe('the procedures explorer', () => {
     expect(await tree().findByText('Run by agents you talk to')).toBeInTheDocument()
     expect(tree().getByText('Run by agents handed work')).toBeInTheDocument()
     expect(tree().getByText('Not run by any agent')).toBeInTheDocument()
-    expect(tree().getByText('Interactive chat').closest('a')).toHaveAttribute('href', '/studio/procedures/interactive-chat')
+    expect(tree().getByText('Interactive chat').closest('a')).toHaveAttribute('href', '/agents/procedures/interactive-chat')
   })
 
   it('opens a procedure on who runs it and what it needs', async () => {
     params.procedureId = 'research'
     show()
     expect(await screen.findByText('your copy of a built-in')).toBeInTheDocument()
-    expect(screen.getByText('research', { selector: 'a' })).toHaveAttribute('href', '/studio/agents/research')
+    expect(screen.getByText('research', { selector: 'a' })).toHaveAttribute('href', '/agents/agent/research')
     expect(screen.getByText('— It writes its findings.')).toBeInTheDocument()
   })
 
@@ -120,7 +120,7 @@ describe('the procedures explorer', () => {
     await userEvent.click(screen.getByRole('button', { name: 'New procedure' }))
     await userEvent.type(screen.getByLabelText('Name of the new procedure'), 'Bug Triage{Enter}')
 
-    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/studio/procedures/$procedureId/$part', params: { procedureId: 'bug-triage', part: 'steps' } }))
+    await waitFor(() => expect(navigate).toHaveBeenCalledWith({ to: '/agents/procedures/$procedureId/$part', params: { procedureId: 'bug-triage', part: 'steps' } }))
     expect(vi.mocked(api.saveProcedure).mock.calls[0]![0]).toMatchObject({ id: 'bug-triage', name: 'Bug Triage', start: 'finish' })
   })
 

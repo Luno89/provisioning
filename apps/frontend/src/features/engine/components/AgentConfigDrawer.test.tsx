@@ -136,11 +136,11 @@ describe('AgentConfigDrawer', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('points the operator at the Studio for deep editing', async () => {
+  it('points the operator at Agents for deep editing', async () => {
     renderDrawer({ selectedAgentSlug: 'koala' });
 
     await screen.findByRole('button', { name: /Koala/ });
-    fireEvent.click(screen.getByRole('button', { name: /Open in Studio/i }));
-    expect(useShellStore.getState().view).toBe('studio');
+    fireEvent.click(screen.getByRole('button', { name: /Open on Agents/i }));
+    expect(useShellStore.getState().view).toBe('agents');
   });
 });

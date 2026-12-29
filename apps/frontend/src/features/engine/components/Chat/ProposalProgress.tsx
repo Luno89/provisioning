@@ -18,7 +18,7 @@ export default function ProposalProgress({ id }: { id: string }) {
   if (!now) return failed
 
   const open = now.server && (
-    <Link to="/studio/mcp-servers/$id" params={{ id: now.server.id }} className="text-sky-300 hover:text-sky-200">Open {now.server.name} ›</Link>
+    <Link to="/agents/mcp-servers/$id" params={{ id: now.server.id }} className="text-sky-300 hover:text-sky-200">Open {now.server.name} ›</Link>
   )
   if (now.done) {
     return (

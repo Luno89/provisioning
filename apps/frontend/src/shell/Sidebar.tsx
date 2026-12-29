@@ -206,24 +206,6 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
         {entry.id === 'chat' && recentChats}
         {entry.id === 'projects' && plans}
         {entry.id === 'infrastructure' && runningRead.unread && <ReadFailed unread={runningRead.unread} className="ml-3 px-3 py-1 text-xs" />}
-        {entry.under && (
-          <div className="ml-3 pl-3 border-l border-[var(--bark-600)] space-y-0.5">
-            {entry.under.map((link) => (
-              <button
-                key={link.id}
-                type="button"
-                onClick={() => go(link.view, link.path)}
-                className={`w-full flex items-center gap-2 px-2.5 py-1.5 rounded-md text-xs transition-colors cursor-pointer ${
-                  isAt(link, { pathname })
-                    ? 'bg-[var(--bark-600)] text-slate-100 font-medium'
-                    : 'text-slate-400 hover:bg-[var(--bark-700)] hover:text-slate-200'
-                }`}
-              >
-                <link.icon size={14} className="text-[var(--leaf)]" /> {link.label}
-              </button>
-            ))}
-          </div>
-        )}
       </Fragment>
     );
   };

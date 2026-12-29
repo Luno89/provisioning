@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import { Bot, Cpu, GitBranch, LayoutGrid, Layers, MessageSquare, Monitor, Network, Puzzle, Server, Settings, Trees, Wrench } from 'lucide-react';
+import { Bot, Cpu, LayoutGrid, MessageSquare, Monitor, Server, Settings, Trees } from 'lucide-react';
 import type { ViewName } from '../features/platform';
 
 export type MenuIcon = ComponentType<{ size?: number; className?: string }>;
@@ -15,10 +15,7 @@ export interface MenuLink {
 export interface MenuEntry extends MenuLink {
   for: 'everyone' | 'owner';
   group: 'main' | 'below';
-  under?: readonly MenuLink[];
 }
-
-const studio = (place: string, label: string, icon: MenuIcon): MenuLink => ({ id: `studio/${place}`, label, icon, view: 'studio', path: `/studio/${place}` });
 
 export const MENU: readonly MenuEntry[] = [
   { id: 'projects', label: 'Projects', icon: Trees, view: 'projects', path: '/projects', for: 'everyone', group: 'main' },
@@ -27,16 +24,7 @@ export const MENU: readonly MenuEntry[] = [
   { id: 'models', label: 'Models', icon: Cpu, view: 'models', path: '/models', for: 'owner', group: 'main' },
   { id: 'machines', label: 'Machines', icon: Monitor, view: 'machines', path: '/machines', for: 'owner', group: 'main' },
   { id: 'infrastructure', label: 'Infrastructure', icon: Server, view: 'infrastructure', path: '/infrastructure', for: 'owner', group: 'main' },
-  {
-    id: 'studio', label: 'Studio', icon: Layers, view: 'studio', path: '/studio/agents', for: 'owner', group: 'below',
-    under: [
-      studio('agents', 'Agents', Bot),
-      studio('tools', 'Tools', Wrench),
-      studio('procedures', 'Procedures', Network),
-      studio('tree-types', 'Tree Types', GitBranch),
-      studio('extensions', 'Extensions', Puzzle),
-    ],
-  },
+  { id: 'agents', label: 'Agents', icon: Bot, view: 'agents', path: '/agents', for: 'owner', group: 'below' },
   { id: 'settings', label: 'Settings', icon: Settings, view: 'settings', path: '/settings', for: 'owner', group: 'below' },
 ];
 

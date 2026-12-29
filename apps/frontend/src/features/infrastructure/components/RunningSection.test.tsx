@@ -9,12 +9,6 @@ vi.mock('../api/running', async (orig) => ({
   ...(await orig<typeof runningApi>()),
   getRunning: vi.fn(),
   cancelRunning: vi.fn(async () => undefined),
-  pauseBench: vi.fn(async (paused: boolean) => ({ paused })),
-  pauseKeeper: vi.fn(async (paused: boolean) => ({ paused, held: 0 })),
-}))
-
-vi.mock('../../checks/api', async (orig) => (await import('../../../test/mocked-module')).withResolved(orig as () => Promise<typeof import('../../checks/api')>, {
-  getBench: { settings: { enabled: false, idleMinutes: 15, fullEveryHours: 24 }, state: { benched: {} } },
 }))
 
 const show = () => render(
@@ -43,7 +37,7 @@ describe('the Running section', () => {
 
   it('lists what runs with where it opens, what it waits on, and cancels one only after a confirm', async () => {
     show()
-    expect(await screen.findByRole('link', { name: 'The bench, checking Koala: 14 of 22 checks' })).toHaveAttribute('href', '#/studio/agents')
+    expect(await screen.findByRole('link', { name: 'The bench, checking Koala: 14 of 22 checks' })).toHaveAttribute('href', '#/agents')
     expect(screen.getByRole('link', { name: 'Koala answering in "Labels"' })).toHaveAttribute('href', '#/chat/c1')
     expect(screen.getByText(/waits for you to allow a call/)).toBeInTheDocument()
     expect(screen.getByText('It cannot be cancelled: deleting cannot be stopped part way.')).toBeInTheDocument()
@@ -55,17 +49,12 @@ describe('the Running section', () => {
     await waitFor(() => expect(runningApi.cancelRunning).toHaveBeenCalledWith('check-run-b1'))
   })
 
-  it('pauses the bench, resumes the memory keeper, and says what the keeper holds', async () => {
+  it('leaves pausing the checks and memory keeping to Agents, and says so with the way there', async () => {
     show()
-    expect(await screen.findByText('The bench: running')).toBeInTheDocument()
-    expect(screen.getByText('The memory keeper: paused')).toBeInTheDocument()
-    expect(screen.getByText(/2 are held now/)).toBeInTheDocument()
-    expect(screen.getByText(/A bench run is going now; cancel it above to stop it too/)).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Pause' }))
-    await waitFor(() => expect(runningApi.pauseBench).toHaveBeenCalledWith(true, expect.anything()))
-    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
-    await waitFor(() => expect(runningApi.pauseKeeper).toHaveBeenCalledWith(false, expect.anything()))
+    await screen.findByRole('link', { name: 'The bench, checking Koala: 14 of 22 checks' })
+    expect(screen.queryByRole('button', { name: /Pause|Resume/ })).toBeNull()
+    expect(screen.queryByText('Background work')).toBeNull()
+    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('href', '#/agents')
   })
 
   it('says why what runs could not be read, rather than that nothing runs, and shows it once Try again reads it', async () => {
@@ -83,26 +72,6 @@ describe('the Running section', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yes, cancel it' }))
     expect(await screen.findByText('it is not yours to cancel')).toBeInTheDocument()
     expect(screen.queryByText(/Cancelling — it runs its own ending/)).toBeNull()
-  })
-
-  it('says why the bench or the memory keeper could not be paused or resumed', async () => {
-    vi.mocked(runningApi.pauseBench).mockRejectedValueOnce(refused('the bench schedule could not be saved: the database is not answering'))
-    vi.mocked(runningApi.pauseKeeper).mockRejectedValueOnce(refused('the memory keeper did not answer'))
-    show()
-    fireEvent.click(await screen.findByRole('button', { name: 'Pause' }))
-    expect(await screen.findByText('the bench schedule could not be saved: the database is not answering')).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
-    expect(await screen.findByText('the memory keeper did not answer')).toBeInTheDocument()
-  })
-
-  it('says once that the bench and the memory keeper wait for a model, with what to do, and what the keeper holds meanwhile', async () => {
-    const noModel = 'No models available. Deploy a vLLM or TabbyAPI app, or register an OpenAI-compatible endpoint.'
-    vi.mocked(runningApi.getRunning).mockResolvedValue({ items: [], bench: { paused: false, waitsForModel: noModel }, keeper: { paused: false, held: 3, waitsForModel: noModel } })
-    show()
-    expect(await screen.findByText('The bench: waits for a model')).toBeInTheDocument()
-    expect(screen.getByText('The memory keeper: waits for a model')).toBeInTheDocument()
-    expect(screen.getByText(`It starts no checks until one is there. ${noModel}`)).toBeInTheDocument()
-    expect(screen.getByText(`It holds 3 to read, in order, and reads them once a model is there. ${noModel}`)).toBeInTheDocument()
   })
 
   it('says when nothing runs', async () => {
