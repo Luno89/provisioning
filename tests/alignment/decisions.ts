@@ -1793,4 +1793,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'A Mac must work as a machine, coding agents included: Macs are expected to be the largest group of users. Refusing coding agents on a Mac for want of bubblewrap is not an end state; a Mac needs its own confinement.',
   },
+  {
+    id: 'a-confined-agent-reads-the-home-folder',
+    subject: 'What a confined coding agent or command may read and write in the person\'s home folder',
+    terms: ['home folder', 'bubblewrap', 'confinement', 'hidden list', 'build caches'],
+    words: [
+      { at: '2026-12-29T17:00', text: 'home folder should be ok right? can we research that? that default seems too strict' },
+      { at: '2026-12-29T17:28', answering: 'Shall I go ahead with home readable except that hidden list (SSH and GPG keys; cloud credentials; cluster and Docker credentials; git and registry tokens; browser profiles, password managers and keyrings; shell history; other agents\' sign-in folders and Koala\'s own settings and token; .env files), and writes limited to the workspace, temp, the agent\'s sign-in folder and build caches? Still out of reach: the Docker socket and the cluster\'s admin file. The owner can add hidden folders per machine, and My Machines shows what is hidden and what is writable.', text: 'Yeah that sounds right to me' },
+    ],
+    reading: 'A confined agent or command reads the person\'s home folder except a hidden list of where secrets are kept, and writes only its workspace, temp, its own sign-in folder and the build caches toolchains need; shell startup files and git hooks are never writable. The Docker socket and the cluster\'s admin file stay out of reach. The person can hide more folders per machine, and My Machines shows what is hidden and what is writable. This replaces "each sees its workspace and its own sign-in folder" in cluster-rights.',
+  },
 ];
