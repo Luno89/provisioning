@@ -141,12 +141,13 @@ export function startWork(
   });
 
   socket.on('sandbox:exec', (
-    { command, cwd, maxOutputChars, timeoutMs }: { leafId: string; command: string; cwd?: string; maxOutputChars?: number; timeoutMs?: number },
+    { command, cwd, workspace, maxOutputChars, timeoutMs }: { leafId: string; command: string; cwd?: string; workspace?: string; maxOutputChars?: number; timeoutMs?: number },
     ack: (result: ExecResult) => void,
   ) => {
     void holding(gate, 'a command', () => {
-      const options: { timeoutMs?: number | undefined; subPath?: string | undefined; maxOutputChars?: number | undefined } = {
+      const options: { timeoutMs?: number | undefined; subPath?: string | undefined; workspace?: string | undefined; maxOutputChars?: number | undefined } = {
         ...(timeoutMs ? { timeoutMs } : {}),
+        ...(workspace !== undefined ? { workspace } : {}),
       };
       if (cwd !== undefined) options.subPath = cwd;
       if (maxOutputChars !== undefined) options.maxOutputChars = maxOutputChars;

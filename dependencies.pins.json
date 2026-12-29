@@ -2230,13 +2230,13 @@
       "source": "docker.io/library/fedora:44",
       "uses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
-          "pattern": "FEDORA = 'fedora:([0-9]+)@sha256"
+          "file": "tests/lib/distributions.ts",
+          "pattern": "image: 'fedora:([0-9]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
+          "file": "tests/lib/distributions.ts",
           "pattern": "fedora:[0-9]+@sha256:([0-9a-f]{64})"
         }
       ]
@@ -2250,13 +2250,13 @@
       "source": "docker.io/library/ubuntu:24.04",
       "uses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
-          "pattern": "UBUNTU = 'ubuntu:([0-9.]+)@sha256"
+          "file": "tests/lib/distributions.ts",
+          "pattern": "image: 'ubuntu:([0-9.]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
+          "file": "tests/lib/distributions.ts",
           "pattern": "ubuntu:[0-9.]+@sha256:([0-9a-f]{64})"
         }
       ]
@@ -2270,13 +2270,13 @@
       "source": "docker.io/library/almalinux:10",
       "uses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
-          "pattern": "ALMALINUX = 'almalinux:([0-9]+)@sha256"
+          "file": "tests/lib/distributions.ts",
+          "pattern": "image: 'almalinux:([0-9]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
+          "file": "tests/lib/distributions.ts",
           "pattern": "almalinux:[0-9]+@sha256:([0-9a-f]{64})"
         }
       ]
@@ -2290,13 +2290,13 @@
       "source": "docker.io/library/debian:13",
       "uses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
-          "pattern": "DEBIAN = 'debian:([0-9]+)@sha256"
+          "file": "tests/lib/distributions.ts",
+          "pattern": "image: 'debian:([0-9]+)@sha256"
         }
       ],
       "shaUses": [
         {
-          "file": "tests/lib/system-setup.integration.test.ts",
+          "file": "tests/lib/distributions.ts",
           "pattern": "debian:[0-9]+@sha256:([0-9a-f]{64})"
         }
       ]
@@ -2705,6 +2705,22 @@
         {
           "file": "apps/local-agent/src/join/pins.ts",
           "pattern": "NVIDIA_KEY_SHA256 = '([0-9a-f]{64})'"
+        }
+      ]
+    },
+    {
+      "kind": "binary",
+      "name": "bubblewrap",
+      "version": "0.6.1",
+      "where": "what coding agents and their commands run inside on a machine: the oldest version Koala uses, since each distribution's own package decides which one it is and updates it",
+      "source": "https://github.com/containers/bubblewrap/releases",
+      "usedIn": [
+        "apps/local-agent/src/join/pins.ts"
+      ],
+      "uses": [
+        {
+          "file": "apps/local-agent/src/join/pins.ts",
+          "pattern": "BUBBLEWRAP_VERSION = '([0-9.]+)'"
         }
       ]
     },

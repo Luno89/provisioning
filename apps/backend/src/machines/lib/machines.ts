@@ -57,7 +57,7 @@ export const newMachineCode = (): string => commandSafeCode(24);
 
 export const machineCommand = (url: string, code: string): string => `curl -fsSL ${url}/machine.sh | sh -s -- ${code}`;
 
-const STATES: readonly MachineAgentState[] = ['checking', 'ready', 'needs-adapter', 'not-answering'];
+const STATES: readonly MachineAgentState[] = ['checking', 'ready', 'needs-adapter', 'not-answering', 'refused'];
 const AGENT_ID = /^[a-z][a-z0-9-]{0,39}$/;
 const LIMIT = 300;
 
@@ -117,14 +117,22 @@ export function machineAgentsFrom(raw: unknown): MachineAgent[] {
 export interface MachineAgentsReport {
   agents: MachineAgent[];
   notSetUp?: string;
+  confined?: true;
+  refused?: string;
 }
 
-export function machineAgentsReportFrom(raw: unknown): MachineAgentsReport | { refused: string } {
-  if (!raw || typeof raw !== 'object') return { refused: 'it sent no report' };
-  const report = raw as { agents?: unknown; notSetUp?: unknown };
-  if (!Array.isArray(report.agents)) return { refused: 'its report names its agents in no list' };
+export function machineAgentsReportFrom(raw: unknown): MachineAgentsReport | { unreadable: string } {
+  if (!raw || typeof raw !== 'object') return { unreadable: 'it sent no report' };
+  const report = raw as { agents?: unknown; notSetUp?: unknown; confined?: unknown; refused?: unknown };
+  if (!Array.isArray(report.agents)) return { unreadable: 'its report names its agents in no list' };
   const notSetUp = short(report.notSetUp, 1000);
-  return { agents: machineAgentsFrom(report.agents), ...(notSetUp ? { notSetUp } : {}) };
+  const refused = short(report.refused, 1000);
+  return {
+    agents: machineAgentsFrom(report.agents),
+    ...(notSetUp ? { notSetUp } : {}),
+    ...(refused ? { refused } : {}),
+    ...(report.confined === true && !refused ? { confined: true as const } : {}),
+  };
 }
 
 export function manualAgentsProblem(raw: unknown): string | null {
@@ -138,6 +146,7 @@ export function manualAgentsProblem(raw: unknown): string | null {
     if (typeof entry.command !== 'string' || !entry.command.trim()) return `${entry.id} needs the command that starts it`;
     if (entry.args !== undefined && (!Array.isArray(entry.args) || entry.args.some((arg) => typeof arg !== 'string'))) return `${entry.id}'s arguments must be words`;
     if (entry.title !== undefined && typeof entry.title !== 'string') return `${entry.id}'s title must be text`;
+    if (entry.signInFolder !== undefined && typeof entry.signInFolder !== 'string') return `${entry.id}'s sign-in folder must be text`;
   }
   return null;
 }
@@ -149,6 +158,7 @@ export function manualAgentsOf(raw: unknown): ManualMachineAgent[] {
     ...(entry.title?.trim() ? { title: entry.title.trim() } : {}),
     command: entry.command.trim(),
     args: entry.args ?? [],
+    ...(entry.signInFolder?.trim() ? { signInFolder: entry.signInFolder.trim() } : {}),
   }));
 }
 

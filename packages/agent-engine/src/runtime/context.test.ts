@@ -155,6 +155,16 @@ describe('the environment the model is told about', () => {
     expect(text).toContain('~/code/thing');
     expect(text).toMatch(/approval before it runs/);
   });
+
+  it('says what a command on the person\'s machine can reach, so none is spent on what is not there', () => {
+    const { text } = compose({
+      environment: { kind: 'machine', deviceName: 'Tallgeese', root: '~/code/thing', egressMode: 'auto' },
+    });
+
+    expect(text).toContain('- Commands run inside bubblewrap: they see that folder, the system\'s programs and the network, and');
+    expect(text).toContain('  nothing else of this person\'s home, no Docker and no cluster. sudo does not work.');
+    expect(text).toContain('- What a command writes outside that folder, /tmp included, is gone when it ends.');
+  });
 });
 
 describe('the tools the model is told about', () => {

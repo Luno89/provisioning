@@ -215,13 +215,47 @@ describe('My Machines', () => {
     expect(screen.getByText('GPUs: 1 × RTX 4090, 24 GiB each, not usable yet: NVIDIA\'s CDI support is not installed')).toBeDefined();
   });
 
-  it('badges an online device as raw access, since Koala\'s commands there run on the host', async () => {
+  it('badges an online device as raw access while its agent is one from before bubblewrap, which says neither', async () => {
     renderPanel([
       machine(),
     ]);
 
     await waitFor(() => expect(screen.getByText('My Laptop')).toBeDefined());
     expect(screen.getByText(/raw access/i)).toBeDefined();
+    expect(screen.queryByText(/in bubblewrap/i)).toBeNull();
+  });
+
+  it('says a machine runs its agents and commands in bubblewrap once its own report does, and what that keeps from them', async () => {
+    renderPanel([machine({ agentsConfined: true })]);
+    const badge = await screen.findByText('in bubblewrap');
+    expect(badge.getAttribute('title')).toBe('Coding agents and Koala\'s commands on this machine run inside bubblewrap: each reaches its own workspace and an agent its own sign-in folder, not your other files nor the machine\'s cluster');
+    expect(screen.queryByText(/raw access/i)).toBeNull();
+  });
+
+  it('says a machine runs no agents, why, as the machine said it, and has it look again when asked', async () => {
+    const why = 'bubblewrap is not installed here, and coding agents run only inside it. Install it with: sudo dnf install -y bubblewrap';
+    const manualAgents = [{ id: 'mine', command: '/opt/mine', args: [] }];
+    vi.mocked(localAgentsApi.setMachineAgents).mockResolvedValue(machine() as never);
+    renderPanel([machine({ agentsRefused: why, manualAgents, agents: [{ id: 'gemini', title: 'Gemini CLI', state: 'refused', source: 'found', reason: why }] })]);
+    const said = await screen.findByRole('alert');
+    expect(said.textContent).toContain(`My Laptop runs no coding agents and no commands for Koala: ${why}`);
+    expect(screen.getAllByText(new RegExp('sudo dnf install'))).toHaveLength(1);
+    expect(screen.getByText('refused')).toBeDefined();
+    expect(screen.queryByText(/raw access/i)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Check again' }));
+    await waitFor(() => expect(localAgentsApi.setMachineAgents).toHaveBeenCalledWith('dev-1', manualAgents));
+  });
+
+  it('adds an agent by hand with the folder it signs in from', async () => {
+    vi.mocked(localAgentsApi.setMachineAgents).mockResolvedValue(machine() as never);
+    renderPanel([machine()]);
+    fireEvent.click(await screen.findByText(/add an agent by hand/i));
+    fireEvent.change(screen.getByLabelText('Agent id'), { target: { value: 'mine' } });
+    fireEvent.change(screen.getByLabelText('Command'), { target: { value: '/opt/mine' } });
+    fireEvent.change(screen.getByLabelText('Sign-in folder'), { target: { value: '~/.mine' } });
+    expect(screen.getByText(/The agent sees no other folder of yours/)).toBeDefined();
+    fireEvent.click(screen.getByRole('button', { name: /add it/i }));
+    await waitFor(() => expect(localAgentsApi.setMachineAgents).toHaveBeenCalledWith('dev-1', [{ id: 'mine', command: '/opt/mine', args: [], signInFolder: '~/.mine' }]));
   });
 
   it('shows no mode badge for an offline device', async () => {

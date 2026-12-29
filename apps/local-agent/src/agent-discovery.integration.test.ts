@@ -3,13 +3,15 @@ import { chmod, mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { discoverAgents, manualAgentsFrom, NO_AGENT_SETTINGS, onPath, type DiscoveryDeps, type FoundAgent } from './agent-discovery.js';
+import { discoverAgents, manualAgentsFrom, NO_AGENT_SETTINGS, onPath, systemDeps, type DiscoveryDeps, type FoundAgent } from './agent-discovery.js';
+import { confined } from './confinement.js';
 import { probeAcp } from './acp-session.js';
 import { present } from './file-present.js';
 import type { AgentScript } from './acp-script-agent.js';
 
 const AGENT = fileURLToPath(new URL('./acp-script-agent.ts', import.meta.url));
 const TSX = import.meta.resolve('tsx');
+const REPOSITORY = fileURLToPath(new URL('../../..', import.meta.url));
 
 let dir: string;
 let bin: string;
@@ -40,10 +42,15 @@ const inHome = (place: string) => (place.startsWith('~/') ? path.join(dir, 'home
 const deps = (): DiscoveryDeps => ({
   which: (command) => onPath(inHome(command), bin),
   exists: (place) => present(inHome(place)),
-  probe: (launch) => probeAcp(launch, dir),
+  refused: async () => undefined,
+  probe: (launch, agent) => probeAcp(launch, dir, { agent, confined: (reach) => confined({ ...reach, keeps: [...(reach.keeps ?? []), REPOSITORY] }) }),
 });
 
 describe('finding the agents on a machine', () => {
+  it('finds nothing in the way of running agents inside bubblewrap where it works', async () => {
+    expect(await systemDeps(dir, probeAcp, bin).refused()).toBeUndefined();
+  });
+
   it('confirms an agent by asking it over ACP, and names it as it names itself', async () => {
     await acpAgent('gemini', { name: 'gemini-cli', version: '0.9.1', turns: [] });
     const reports: FoundAgent[][] = [];

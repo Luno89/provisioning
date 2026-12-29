@@ -9,8 +9,8 @@ DOCKER_RPM_REPO=/etc/yum.repos.d/koala-docker.repo
 DOCKER_APT_KEY=/etc/apt/keyrings/koala-docker.asc
 DOCKER_APT_LIST=/etc/apt/sources.list.d/koala-docker.list
 DOCKER_INSTALL_DOCS=https://docs.docker.com/engine/install/
-PROGRAMS=(unzip lsof)
-PROGRAMS_WHY="unzip and lsof, which setup and the dev stack run"
+PROGRAMS=(unzip lsof bwrap)
+PROGRAMS_WHY="unzip and lsof, which setup and the dev stack run, and bubblewrap, which coding agents run inside"
 VM_TOOLS=(qemu-system-x86_64 qemu-img xorriso ssh-keygen ssh)
 QEMU_KVM=/usr/libexec/qemu-kvm
 QEMU_LINK=/usr/local/bin/qemu-system-x86_64
@@ -195,7 +195,9 @@ curl_wanted() {
 programs_wanted() {
   local family="$1" program missing=() why
   for program in "${PROGRAMS[@]}"; do
-    found "$program" || missing+=("$program")
+    found "$program" && continue
+    [ "$program" = bwrap ] && program=bubblewrap
+    missing+=("$program")
   done
   [ "${#missing[@]}" -gt 0 ] || return 0
   why="${PROGRAMS_WHY} (${missing[*]} missing)"

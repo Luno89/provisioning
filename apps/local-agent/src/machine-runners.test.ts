@@ -6,6 +6,7 @@ import type { Streams } from '@koala/engine-core/processes';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { runOver } from './agent-bundle.js';
 import { systemInstallDeps } from './agent-install.js';
+import { confinedOver, type Confined, type Reach } from './confinement.js';
 import { createLocalFsDriver } from './local-fs-driver.js';
 import { hostCluster, stoppableHost } from './machine-cluster.js';
 import { meshIp } from './machine-removal.js';
@@ -95,19 +96,38 @@ describe('installing a coding agent', () => {
 describe('a command a run asks this machine for', () => {
   it('says it timed out at the limit, and runs on with no limit when given none', async () => {
     const processes = recordingProcesses(() => ({ stdout: 'partway\n', runsUntilStopped: true }));
-    const result = await runCommand('/work', 'sleep 100000', { timeoutMs: 1, streams: processes });
+    const result = await runCommand('/work', 'sleep 100000', { timeoutMs: 1, confined: () => processes });
     expect(result).toEqual({ stdout: 'partway\n', stderr: '', exitCode: -1, timedOut: true });
     expect(processes.recorded[0]).toMatchObject({ run: { command: '/bin/sh', args: ['-c', 'sleep 100000'], cwd: '/work' }, io: { group: true }, stoppedWith: 'SIGTERM' });
     const quick = recordingProcesses(() => ({ stdout: 'ok\n', code: 0 }));
-    expect(await runCommand('/work', 'true', { timeoutMs: 0, streams: quick })).toEqual({ stdout: 'ok\n', stderr: '', exitCode: 0, timedOut: false });
+    expect(await runCommand('/work', 'true', { timeoutMs: 0, confined: () => quick })).toEqual({ stdout: 'ok\n', stderr: '', exitCode: 0, timedOut: false });
   });
 
   it('refuses a folder outside the machine root before running anything', async () => {
     const processes = recordingProcesses(() => ({}));
-    const result = await runCommand('/work', 'ls', { subPath: '../elsewhere', streams: processes });
-    expect(result).toMatchObject({ exitCode: -1, timedOut: false });
-    expect(result.stderr).toContain('escapes the root directory');
+    for (const outside of [{ subPath: '../elsewhere' }, { workspace: '../elsewhere' }]) {
+      const result = await runCommand('/work', 'ls', { ...outside, confined: () => processes });
+      expect(result).toMatchObject({ exitCode: -1, timedOut: false });
+      expect(result.stderr).toContain('escapes the root directory');
+    }
     expect(processes.ran).toEqual([]);
+  });
+
+  it('is let reach only the workspace it is for, though it starts deeper in it', async () => {
+    const reaches: Reach[] = [];
+    const processes = recordingProcesses(() => ({ code: 0 }));
+    const confined: Confined = (reach) => { reaches.push(reach); return processes; };
+    await runCommand('/work', 'ls', { workspace: 'shop', subPath: 'shop/src', confined });
+    await runCommand('/work', 'ls', { subPath: 'shop/src', confined });
+    await runCommand('/work', 'ls', { confined });
+    expect(reaches).toEqual(['/work/shop', '/work/shop/src', '/work'].map((workspace) => ({ workspace, within: '/work' })));
+    expect(processes.ran.map((run) => run.cwd)).toEqual(['/work/shop/src', '/work/shop/src', '/work']);
+  });
+
+  it('is not run, and says why, when it cannot be confined', async () => {
+    const result = await runCommand(mkdtempSync(path.join(tmpdir(), 'unconfined-')), 'echo ran', { confined: confinedOver(recordingProcesses(() => undefined)) });
+    expect(result).toMatchObject({ stdout: '', exitCode: 127 });
+    expect(result.stderr).toContain('bubblewrap is not installed on this machine, and Koala starts nothing for an agent without it');
   });
 });
 
@@ -130,8 +150,15 @@ describe('the Koala this machine holds', () => {
 describe("a model's command on this machine", () => {
   it('runs in a login shell, in the folder it asked for inside the machine root, as a group', async () => {
     const processes = recordingProcesses(() => ({ stdout: 'built\n' }));
-    const driver = createLocalFsDriver({ rootDir: '/home/person', deviceId: 'desk', streams: processes });
+    const driver = createLocalFsDriver({ rootDir: '/home/person', deviceId: 'desk', confined: () => processes });
     expect(await driver.exec({ command: 'make', cwd: 'project' })).toEqual({ stdout: 'built\n', stderr: '', exitCode: 0 });
     expect(processes.recorded[0]).toMatchObject({ run: { command: '/bin/bash', args: ['-lc', 'make'], cwd: '/home/person/project' }, io: { group: true } });
+  });
+
+  it('is let reach only the run\'s own folder, wherever in it the command starts', async () => {
+    const reaches: Reach[] = [];
+    const confined: Confined = (reach) => { reaches.push(reach); return recordingProcesses(() => ({ code: 0 })); };
+    await createLocalFsDriver({ rootDir: '/home/person', deviceId: 'desk', scope: { path: 'shop' }, confined }).exec({ command: 'make', cwd: 'src' });
+    expect(reaches).toEqual([{ workspace: '/home/person/shop', within: '/home/person' }]);
   });
 });

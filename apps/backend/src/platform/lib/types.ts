@@ -295,6 +295,8 @@ export interface LocalAgentDeviceMetadata {
   agents?: MachineAgent[] | undefined;
   agentsAt?: string | undefined;
   agentsNotSetUp?: string | undefined;
+  agentsConfined?: true | undefined;
+  agentsRefused?: string | undefined;
   manualAgents?: ManualMachineAgent[] | undefined;
   agentSignIns?: Record<string, string> | undefined;
   agentBundle?: string | undefined;

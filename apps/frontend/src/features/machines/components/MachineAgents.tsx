@@ -12,6 +12,7 @@ const STATE_LABEL: Record<MachineAgentState, string> = {
   ready: 'ready',
   'needs-adapter': 'needs its adapter',
   'not-answering': 'not answering',
+  refused: 'refused',
 };
 
 const STATE_STYLE: Record<MachineAgentState, string> = {
@@ -19,6 +20,7 @@ const STATE_STYLE: Record<MachineAgentState, string> = {
   ready: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20',
   'needs-adapter': 'text-amber-400 bg-amber-500/10 border-amber-500/20',
   'not-answering': 'text-red-400 bg-red-500/10 border-red-500/20',
+  refused: 'text-red-400 bg-red-500/10 border-red-500/20',
 };
 
 const AGENT_ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -87,7 +89,7 @@ function AgentRow({ device, agent }: { device: LocalAgentDevice; agent: MachineA
         )}
       </div>
       {agent.command && <div className="text-[10px] font-mono text-slate-500 mt-0.5 truncate">{[agent.command, ...(agent.args ?? [])].join(' ')}</div>}
-      {agent.reason && agent.state !== 'ready' && <div className="text-[11px] text-slate-400 mt-1">{agent.reason}</div>}
+      {agent.reason && agent.state !== 'ready' && agent.state !== 'refused' && <div className="text-[11px] text-slate-400 mt-1">{agent.reason}</div>}
       {agent.noSession && (
         <div className="text-[11px] text-amber-300/90 mt-1 whitespace-pre-wrap">
           No models — could not open a session: {agent.noSession}
@@ -104,6 +106,28 @@ function AgentRow({ device, agent }: { device: LocalAgentDevice; agent: MachineA
   );
 }
 
+function RunsNone({ device, why }: { device: LocalAgentDevice; why: string }) {
+  const qc = useQueryClient();
+  const look = useMutation({
+    mutationFn: () => setMachineAgents(device.id, device.manualAgents),
+    onSuccess: () => qc.invalidateQueries({ queryKey: localAgentKeys.list() }),
+  });
+  return (
+    <div role="alert" className="text-[11px] text-red-300 mb-1">
+      <p className="break-words">{device.name} runs no coding agents and no commands for Koala: {why}</p>
+      <button
+        onClick={() => look.mutate()}
+        disabled={look.isPending || !device.online}
+        title={device.online ? undefined : `${device.name} is not connected`}
+        className="mt-1 text-blue-400 hover:text-blue-300 disabled:text-slate-500"
+      >
+        Check again
+      </button>
+      {look.isError && <p className="text-red-400">{errorMessage(look.error) || 'Could not ask it to look again.'}</p>}
+    </div>
+  );
+}
+
 function AddByHand({ device }: { device: LocalAgentDevice }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
@@ -111,13 +135,14 @@ function AddByHand({ device }: { device: LocalAgentDevice }) {
   const [title, setTitle] = useState('');
   const [command, setCommand] = useState('');
   const [args, setArgs] = useState('');
+  const [signInFolder, setSignInFolder] = useState('');
   const add = useMutation({
     mutationFn: () => setMachineAgents(device.id, [
       ...device.manualAgents.filter((entry) => entry.id !== id.trim()),
-      { id: id.trim(), ...(title.trim() ? { title: title.trim() } : {}), command: command.trim(), args: args.split(/\s+/).filter(Boolean) },
+      { id: id.trim(), ...(title.trim() ? { title: title.trim() } : {}), command: command.trim(), args: args.split(/\s+/).filter(Boolean), ...(signInFolder.trim() ? { signInFolder: signInFolder.trim() } : {}) },
     ]),
     onSuccess: () => {
-      setOpen(false); setId(''); setTitle(''); setCommand(''); setArgs('');
+      setOpen(false); setId(''); setTitle(''); setCommand(''); setArgs(''); setSignInFolder('');
       void qc.invalidateQueries({ queryKey: localAgentKeys.list() });
     },
   });
@@ -136,7 +161,9 @@ function AddByHand({ device }: { device: LocalAgentDevice }) {
         <input aria-label="Agent name" value={title} onChange={(e) => setTitle(e.target.value)} placeholder="name, e.g. Antigravity" className={input} />
         <input aria-label="Command" value={command} onChange={(e) => setCommand(e.target.value)} placeholder="command, e.g. /opt/agy/agy_acp_server.par" className={`${input} sm:col-span-2 font-mono`} />
         <input aria-label="Arguments" value={args} onChange={(e) => setArgs(e.target.value)} placeholder="arguments, e.g. --uid=" className={`${input} sm:col-span-2 font-mono`} />
+        <input aria-label="Sign-in folder" value={signInFolder} onChange={(e) => setSignInFolder(e.target.value)} placeholder="the folder it signs in from, e.g. ~/.agy" className={`${input} sm:col-span-2 font-mono`} />
       </div>
+      <p className="text-[11px] text-slate-500">The agent sees no other folder of yours but the project it works on, so name the one that keeps its sign-in if it has one.</p>
       <div className="flex items-center gap-2">
         <button
           onClick={() => add.mutate()}
@@ -156,6 +183,7 @@ export default function MachineAgents({ device }: { device: LocalAgentDevice }) 
   return (
     <div className="mt-3 pl-6">
       <div className="text-[10px] font-black uppercase tracking-widest text-slate-500 mb-1">Coding agents</div>
+      {device.agentsRefused && <RunsNone device={device} why={device.agentsRefused} />}
       {device.agentsNotSetUp && (
         <p role="alert" className="text-[11px] text-amber-300 mb-1">
           The coding agents are not set up: {device.agentsNotSetUp}. Running the command that adds {device.name} again sets them up.

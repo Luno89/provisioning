@@ -43,6 +43,10 @@ describe('k3s\'s settings on a machine', () => {
     expect(MACHINE_K3S_RESET_SCRIPT).toBe('#!/bin/sh\nset -e\nsystemctl stop k3s\n/usr/local/bin/k3s-killall.sh\nrm -rf /var/lib/rancher/k3s /var/lib/kubelet /run/k3s /run/flannel /etc/rancher/k3s/k3s.yaml /etc/rancher/node\n');
   });
 
+  it('removes bubblewrap only when the join installed it, and leaves it when something else the person has needs it', () => {
+    expect(MACHINE_UNINSTALL_SCRIPT).toContain('\nif [ -f /etc/koala/bubblewrap ]; then\n  rpm -e bubblewrap 2>/dev/null || dpkg -r bubblewrap 2>/dev/null || echo "bubblewrap stays: something else here needs it"\n  rm -f /etc/koala/bubblewrap\nfi\n');
+  });
+
   it('removes the way to start the cluster over with the rest of what the join installed', () => {
     expect(MACHINE_UNINSTALL_SCRIPT).toContain('/usr/local/lib/koala/machine-k3s-reset.sh');
   });

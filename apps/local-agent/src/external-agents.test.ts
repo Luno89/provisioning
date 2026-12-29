@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { ExternalAgentSessions, type ExternalAgentSessionsOptions } from './external-agents.js';
+import type { Reach } from './confinement.js';
 import { IdleGate } from './idle-gate.js';
 import { scriptedProgram } from './testing/scripted-agent.js';
 import type { AgentScript } from './acp-script-agent.js';
@@ -54,9 +55,10 @@ afterEach(async () => { await rm(dir, { recursive: true, force: true }); });
 
 const onMachine = (script: AgentScript, options: Partial<ExternalAgentSessionsOptions> = {}) => {
   const streams = recordingProcesses((run) => (run.command === LAUNCH.command ? { converses: scriptedProgram(script) } : undefined));
+  const reaches: Reach[] = [];
   const gate = new IdleGate();
   const told: string[][] = [];
-  const sessions = new ExternalAgentSessions({ rootDir: path.join(dir, 'root'), launches: { scripted: LAUNCH }, streams, gate, onRunsChanged: (runIds) => told.push(runIds), ...options });
+  const sessions = new ExternalAgentSessions({ rootDir: path.join(dir, 'root'), launches: { scripted: LAUNCH }, confined: (reach) => { reaches.push(reach); return streams; }, gate, onRunsChanged: (runIds) => told.push(runIds), ...options });
   const step = (key: string, op: ExternalAgentStepArgs['op'], workflowId?: string) => sessions.step({ key, agent: 'scripted', op }, () => undefined, workflowId);
   const untilSettled = async (key: string, first: ExternalAgentStepResult) => {
     const events = [...first.events];
@@ -68,10 +70,31 @@ const onMachine = (script: AgentScript, options: Partial<ExternalAgentSessionsOp
     return { ...result, events };
   };
   const stoppedWith = () => streams.recorded.map((recorded) => recorded.stoppedWith);
-  return { sessions, gate, told, step, untilSettled, stoppedWith };
+  return { sessions, gate, told, step, untilSettled, stoppedWith, reaches };
 };
 
 const said = (result: ExternalAgentStepResult): string => result.events.flatMap((event) => (event.type === 'text' ? [event.delta] : [])).join('');
+
+describe('the folder a session works in', () => {
+  it('is all of the machine\'s work the agent is let reach, beside its own sign-in folder', async () => {
+    const { sessions, reaches } = onMachine({ name: 'scripted', version: '1', turns: [{ steps: [{ say: 'ok' }] }] });
+    sessions.setLaunches({ codex: LAUNCH }, []);
+    expect(await sessions.step({ key: 'k', agent: 'codex', op: { kind: 'open', brief: 'go', path: 'koala-trees/shop' } })).toMatchObject({ state: 'ended' });
+    expect(reaches).toEqual([{ workspace: path.join(dir, 'root', 'koala-trees', 'shop'), keeps: [path.join(os.homedir(), '.codex')], hides: [] }]);
+    await sessions.closeAll();
+  });
+
+  it('is refused when it is a link that leads out of the machine\'s folder, starting nothing', async () => {
+    const { step, reaches } = onMachine({ name: 'scripted', version: '1', turns: [] });
+    await mkdir(path.join(dir, 'root'));
+    await mkdir(path.join(dir, 'elsewhere'));
+    await symlink(path.join(dir, 'elsewhere'), path.join(dir, 'root', 'shop'));
+    expect(failure(await step('k', { kind: 'open', brief: 'go', path: 'shop' }))).toBe('shop is outside this machine\'s folder');
+    expect(failure(await step('k', { kind: 'open', brief: 'go', path: 'shop/inner' }))).toBe('shop/inner is outside this machine\'s folder');
+    expect(await readdir(path.join(dir, 'elsewhere'))).toEqual([]);
+    expect(reaches).toEqual([]);
+  });
+});
 
 const ASKS_TO_PUSH: AgentScript = { name: 'scripted', version: '1', turns: [{ steps: [{ tool: { id: 'push', title: 'git push', kind: 'execute', input: { command: 'git push' } }, ask: true, output: 'pushed' }, { say: 'Pushed.' }] }] };
 

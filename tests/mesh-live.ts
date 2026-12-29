@@ -35,7 +35,7 @@ const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 interface Agent { id: string; state: string; version?: string; reason?: string }
 interface AgentUpdate { state: string; current: string; running?: string; reason?: string; busyWith?: string[] }
-interface Machine { id: string; name: string; online: boolean; connectedAt?: string; os?: string; agents: Agent[]; agentUpdate?: AgentUpdate }
+interface Machine { id: string; name: string; online: boolean; connectedAt?: string; os?: string; agents: Agent[]; agentsConfined?: boolean; agentsRefused?: string; agentUpdate?: AgentUpdate }
 
 function agentBefore(commit: string): Buffer {
   const at = mkdtempSync(join(tmpdir(), 'mesh-live-agent-'));
@@ -173,6 +173,14 @@ async function main(): Promise<void> {
   madeFirst = first;
   });
 
+  steps.independent('agents-in-bubblewrap', 'the machine\'s agent, started by Koala, sees its own sign-in folder and neither the cluster\'s settings, sudo\'s rules, the machine\'s sockets, the rest of the home nor Koala\'s own settings, and can gain no privileges; My Machines says it runs in bubblewrap', async () => {
+  const joined = made(madeJoined, 'the machine as it first connected');
+  assert.equal(joined.agentsRefused, undefined);
+  assert.equal(joined.agentsConfined, true, 'the machine did not say it confines its agents');
+  assert.equal(await onMachine('ls -d /etc/rancher /etc/sudoers /run ~/.profile ~/.config/koala | wc -l'), '5', 'the machine lacks a place the agent must not see, so its not seeing it would prove nothing');
+  assert.deepEqual(JSON.parse(await onMachine('cat ~/.gemini/reached.json')), { places: ['.gemini'], noNewPrivs: true });
+  });
+
   steps.dependent('restart', 'after the machine restarts, nobody logs in, and it connects again on its own', async () => {
   const joined = made(madeJoined, 'the machine as it first connected');
   await inVm(machineVmOf(), 'sudo systemctl reboot');
@@ -262,7 +270,7 @@ async function main(): Promise<void> {
   const holding = await onKoala('/api/engine/runs', { method: 'POST', body: { agent: 'koala', message: `${HOLD_SESSION}, please.`, conversationId: heldId, modelId: gemini } });
   assert.equal(holding.status, 201, holding.body);
   const heldRun = json<{ runId: string }>(holding).runId;
-  await until('the session holding on the machine', async () => { const marker = await onMachine('test -e ~/koala-held && echo held || echo not'); return marker === 'held' ? true : waiting(`the hold marker says ${marker}`); }, gone);
+  await until('the session holding on the machine', async () => { const marker = await onMachine('test -e ~/.gemini/koala-held && echo held || echo not'); return marker === 'held' ? true : waiting(`the hold marker says ${marker}`); }, gone);
   await backend(`sed -i 's/"version": "1.0.0"/"version": "${NEWER_AGENT}"/' /app/apps/local-agent/package.json && node /app/apps/local-agent/scripts/bundle-machine.mjs "$DATA_DIR/machine-agent" >/dev/null`);
   const newer = await served();
   assert.notEqual(newer, first);

@@ -37,6 +37,8 @@ const agentDir = path.join(home, '.local/share/koala/machine');
 const onMachine = (file: string) => path.join(machineRoot, file);
 const sha = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
+const WORKING_BWRAP = '#!/bin/sh\n[ "$1" = --version ] && echo "bubblewrap 0.11.0"\nexit 0\n';
+
 const tool = (name: string, body: string) => {
   writeFileSync(path.join(bin, name), `#!/bin/sh\n${body}\n`);
   chmodSync(path.join(bin, name), 0o755);
@@ -96,6 +98,7 @@ beforeAll(async () => {
   tool('apt-get', [
     `echo "$*" >> '${state}/apt-get.log'`,
     '[ "$1" = install ] || exit 0',
+    `case "$*" in *bubblewrap*) printf '%s' '${WORKING_BWRAP}' > "$KOALA_MACHINE_ROOT/usr/bin/bwrap"; chmod 755 "$KOALA_MACHINE_ROOT/usr/bin/bwrap"; exit 0 ;; esac`,
     'for file in nvidia-cdi-hook nvidia-container-runtime; do printf "#!/bin/sh\\n" > "$KOALA_MACHINE_ROOT/usr/bin/$file"; chmod 755 "$KOALA_MACHINE_ROOT/usr/bin/$file"; done',
   ].join('\n'));
   tool('launchctl', [
@@ -108,7 +111,9 @@ beforeAll(async () => {
     'esac',
   ].join('\n'));
   tool('ps', `cat '${state}/launchd-started'`);
-  tool('visudo', 'grep -q "NOPASSWD" "$2"');
+  mkdirSync(onMachine('/usr/bin'), { recursive: true });
+  writeFileSync(onMachine('/usr/bin/bwrap'), WORKING_BWRAP, { mode: 0o755 });
+  tool('visudo','grep -q "NOPASSWD" "$2"');
   tool('loginctl', 'exit 1');
   tool('journalctl', 'exit 0');
   mkdirSync(onMachine('/proc/sys/fs/inotify'), { recursive: true });
@@ -402,6 +407,19 @@ describe('a machine\'s join through real commands, files and HTTP, on a throwawa
     expect(readFileSync(onMachine('/usr/share/keyrings/koala-nvidia-container-toolkit.asc'), 'utf8')).toContain('NVIDIA stand-in');
     expect(readFileSync(path.join(state, 'apt-get.log'), 'utf8')).toContain(`install -y nvidia-container-toolkit=${pins.nvidia.version}`);
     expect(readFileSync(onMachine(NVIDIA_CDI_MARKER), 'utf8')).toBe('apt\n');
+  });
+
+  it('installs bubblewrap on a machine that joined before Koala ran its agents inside it, and does nothing about it the next time', async () => {
+    rmSync(onMachine('/usr/bin/bwrap'));
+    writeFileSync(onMachine('/etc/os-release'), 'NAME="Ubuntu"\nID=ubuntu\nID_LIKE=debian\n');
+    heard.length = 0;
+    const added = await join('bubblewrap-code');
+    expect(added.code, added.said).toBe(0);
+    expect(heard.filter((entry) => entry.progress.state === 'done').map((entry) => entry.progress.stage)).toEqual(['join', 'bubblewrap', 'service']);
+    expect(readFileSync(path.join(state, 'apt-get.log'), 'utf8')).toMatch(/update\ninstall -y bubblewrap\n$/);
+    const again = await join('bubblewrap-again-code');
+    expect(again.code, again.said).toBe(0);
+    expect(again.said).not.toContain('bubblewrap');
   });
 
   it('starts the agent under launchd on a Mac, and restarts it when its plist was changed by hand', async () => {

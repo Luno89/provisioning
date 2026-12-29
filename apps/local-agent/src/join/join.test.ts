@@ -415,6 +415,97 @@ describe('asking the person', () => {
   });
 });
 
+describe('bubblewrap, which coding agents run inside', () => {
+  const FEDORA = 'ID=fedora\nVERSION_ID=44\n';
+  const NOTED = 'install -D -m 644 /dev/null /etc/koala/bubblewrap';
+  const without = (osRelease: string, extra: Partial<WorldOptions> = {}) => machine({ tailscale: { installed: true }, executables: ['/usr/bin/systemctl', '/usr/bin/journalctl'], bubblewrap: { installed: false }, ...extra, files: { '/etc/os-release': osRelease, ...extra.files } });
+  const packageCommands = (world: World) => world.sudo().filter((line) => /apt-get|dnf|apparmor|bwrap|bubblewrap/.test(line));
+  const RESTRICTED = { '/proc/sys/kernel/apparmor_restrict_unprivileged_userns': '1\n' };
+
+  it('asks, showing why and exactly what runs as root, and installs the distribution\'s own package before it looks for the agents', async () => {
+    const world = without(FEDORA);
+    const ran = await join(world, ['--no-cluster', 'the-code'], { 'Install bubblewrap': true });
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.said).toContain('bubblewrap is not installed here. Coding agents and Koala\'s commands run only inside it, so they reach their own workspace and not your other files or this machine\'s cluster. This runs as root:\n    sudo dnf install -y bubblewrap\n    sudo install -D -m 644 /dev/null /etc/koala/bubblewrap\n');
+    expect(ran.asked).toContain('Install bubblewrap?');
+    expect(packageCommands(world)).toEqual(['dnf install -y bubblewrap', NOTED]);
+    expect(world.files.has('/etc/koala/bubblewrap')).toBe(true);
+    expect(statesOf(ran.root)).toContain('bubblewrap done');
+  });
+
+  it('on Debian or Ubuntu reads the package lists first', async () => {
+    const world = without(UBUNTU);
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.said).toContain(`    sudo apt-get update\n    sudo apt-get install -y bubblewrap\n    sudo ${NOTED}\n`);
+    expect(packageCommands(world)).toEqual(['apt-get update', 'apt-get install -y bubblewrap', NOTED]);
+  });
+
+  it('where Ubuntu\'s AppArmor keeps programs from making a sandbox, lets bubblewrap through with Ubuntu\'s own profile for it', async () => {
+    const world = without(UBUNTU, { files: RESTRICTED });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    const commands = [
+      'apt-get update',
+      'apt-get install -y bubblewrap apparmor-profiles',
+      'install -D -m 644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict',
+      'apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict',
+    ];
+    expect(packageCommands(world)).toEqual([...commands, NOTED]);
+    expect(ran.said).toContain([...commands, NOTED].map((line) => `    sudo ${line}\n`).join(''));
+
+    const installed = without(UBUNTU, { files: RESTRICTED, bubblewrap: { installed: '0.9.0' } });
+    const again = await join(installed, ['--yes', '--no-cluster', 'the-code']);
+    expect(again.code, again.said).toBe(0);
+    expect(packageCommands(installed)).toEqual(commands);
+  });
+
+  it('asks nothing and runs nothing as root for it on a machine that already has one that works', async () => {
+    const world = without(FEDORA, { bubblewrap: { installed: '0.11.0' } });
+    const ran = await join(world, ['--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.asked.filter((question) => question.includes('bubblewrap'))).toEqual([]);
+    expect(packageCommands(world)).toEqual([]);
+    expect(statesOf(ran.root).some((state) => state.startsWith('bubblewrap'))).toBe(false);
+  });
+
+  it('joins without it when the person declines, saying no agent runs until it is there', async () => {
+    const world = without(FEDORA);
+    const ran = await join(world, ['--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(packageCommands(world)).toEqual([]);
+    expect(ran.said).toContain('without it Koala runs no coding agents and no commands here; run this command again to add it');
+  });
+
+  it('stops, saying why, when the distribution\'s package is older than what Koala needs', async () => {
+    const world = without(UBUNTU, { bubblewrap: { installed: '0.4.0', offered: '0.4.0' } });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'bubblewrap', why: expect.stringContaining('bubblewrap 0.4.0 is installed here, and coding agents need 0.6.1 or newer') as unknown });
+  });
+
+  it('says how to get it, and installs nothing, on a system Koala has no package command for, and on one whose kernel keeps every sandbox from being made', async () => {
+    const arch = without('ID=arch\n');
+    const ran = await join(arch, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code, ran.said).toBe(0);
+    expect(ran.said).toContain('Install your system\'s bubblewrap package');
+    expect(packageCommands(arch)).toEqual([]);
+
+    const off = without(FEDORA, { bubblewrap: { installed: '0.11.0' }, files: { '/proc/sys/user/max_user_namespaces': '0\n' }, refuse: (command) => (command.command === '/usr/bin/bwrap' && command.args?.[0] !== '--version' ? { code: 1, stderr: 'bwrap: No permissions to create a new namespace' } : undefined) });
+    const said = await join(off, ['--yes', '--no-cluster', 'the-code']);
+    expect(said.code, said.said).toBe(0);
+    expect(said.said).toContain('user namespaces are turned off here');
+    expect(packageCommands(off)).toEqual([]);
+  });
+
+  it('offers a Mac no bubblewrap, which only Linux has', async () => {
+    const world = without('', { platform: 'darwin' });
+    const ran = await join(world, ['--no-service', 'the-code']);
+    expect(ran.asked.filter((question) => question.includes('bubblewrap'))).toEqual([]);
+    expect(packageCommands(world)).toEqual([]);
+  });
+});
+
 describe('NVIDIA\'s CDI support on a machine with an NVIDIA GPU', () => {
   const gpu = (osRelease: string, extra: Partial<WorldOptions> = {}) => machine({ executables: ['/usr/bin/systemctl', '/usr/bin/journalctl', '/usr/bin/nvidia-smi', ...(extra.executables ?? [])], files: { '/etc/os-release': osRelease }, pci: NVIDIA_CARD, ...(extra.refuse ? { refuse: extra.refuse } : {}), ...(extra.downloads ? { downloads: extra.downloads } : {}) });
 

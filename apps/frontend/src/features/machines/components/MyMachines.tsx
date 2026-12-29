@@ -14,7 +14,7 @@ import { unreadOf } from '../../../shared/lib/unread';
 import { useCopy } from '../../../shared/lib/use-copy';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import {
-  Loader2, Copy, Check, X, Trash2, Circle, Terminal, ShieldAlert,
+  Loader2, Copy, Check, X, Trash2, Circle, Terminal, ShieldAlert, ShieldCheck,
 } from 'lucide-react';
 
 export default function MyMachines() {
@@ -112,10 +112,18 @@ export default function MyMachines() {
                   <div className="flex items-center gap-2">
                     <span className="font-mono text-sm text-slate-200 truncate">{d.name}</span>
                     <span className={`text-[10px] ${d.online ? 'text-green-400' : 'text-slate-500'}`}>{d.online ? 'online' : 'offline'}</span>
-                    {d.online && (
+                    {d.online && d.agentsConfined && (
+                      <span
+                        className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded flex items-center gap-1 shrink-0"
+                        title="Coding agents and Koala's commands on this machine run inside bubblewrap: each reaches its own workspace and an agent its own sign-in folder, not your other files nor the machine's cluster"
+                      >
+                        <ShieldCheck size={10} /> in bubblewrap
+                      </span>
+                    )}
+                    {d.online && !d.agentsConfined && !d.agentsRefused && (
                       <span
                         className="text-[10px] font-mono text-amber-400 bg-amber-500/10 border border-amber-500/20 px-1.5 py-0.5 rounded flex items-center gap-1 shrink-0"
-                        title="Koala's commands on this machine run directly on the host, with no isolation"
+                        title="This machine's agent has not said it runs coding agents and commands inside bubblewrap, so they run directly on the host, with no isolation"
                       >
                         <ShieldAlert size={10} /> raw access
                       </span>

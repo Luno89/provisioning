@@ -6,6 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { AcpSessionError, openAcpSession, probeAcp, requestErrorSaid, sessionErrorSaid } from './acp-session.js';
 import type { AgentEvent } from './acp-events.js';
+import type { Confined, Reach } from './confinement.js';
 import { scriptedProgram } from './testing/scripted-agent.js';
 
 const launch = { command: 'claude-code-acp', args: ['--stdio'], env: { CLAUDE_CONFIG_DIR: '/home/person/.claude' } };
@@ -22,7 +23,7 @@ describe('a coding agent waiting for the person to sign it in', () => {
       events.push(event);
       if (event.type === 'sign-in') stop.abort();
     };
-    const opening = openAcpSession({ launch: { command: 'agy', args: [], signIn: 'oauth-personal' }, cwd: dir, streams, signal: stop.signal, onEvent, onPermission: async () => ({ cancelled: true }) });
+    const opening = openAcpSession({ launch: { command: 'agy', args: [], signIn: 'oauth-personal' }, cwd: dir, confined: () => streams, signal: stop.signal, onEvent, onPermission: async () => ({ cancelled: true }) });
     await expect(opening).rejects.toThrow('agy was stopped before its session opened');
     expect(events).toEqual([{ type: 'sign-in', url: LINK }]);
     expect(streams.recorded.map((recorded) => recorded.stoppedWith)).toEqual(['SIGKILL']);
@@ -40,19 +41,19 @@ describe('a coding agent that is signed in on the machine already', () => {
   const codexWith = (signIn: string) => ({ command: 'codex-acp', args: [], signIn });
 
   it('opens with the key it saved when that is the way chosen, asking for no key again', async () => {
-    const probed = await probeAcp(codexWith('api-key'), '/work', codex('api-key'));
+    const probed = await probeAcp(codexWith('api-key'), '/work', { confined: () => codex('api-key') });
     expect(probed.noSession).toBeUndefined();
     expect(probed.models?.current).toBe('m');
-    const session = await openAcpSession({ launch: codexWith('api-key'), cwd: '/work', streams: codex('api-key'), onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) });
+    const session = await openAcpSession({ launch: codexWith('api-key'), cwd: '/work', confined: () => codex('api-key'), onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) });
     expect(session.sessionId).toBe('scripted-1');
     await session.close();
   });
 
   it('signs in the way chosen when it is signed in another way, or not at all, or does not say', async () => {
     const refused = `codex-acp could not sign in with api-key: ${REFUSES}`;
-    expect((await probeAcp(codexWith('api-key'), '/work', codex('chat-gpt'))).noSession).toBe(refused);
-    expect((await probeAcp(codexWith('api-key'), '/work', codex(undefined))).noSession).toBe(refused);
-    expect((await probeAcp(codexWith('api-key'), '/work', codex('api-key', false))).noSession).toBe(refused);
+    for (const signedInAs of [codex('chat-gpt'), codex(undefined), codex('api-key', false)]) {
+      expect((await probeAcp(codexWith('api-key'), '/work', { confined: () => signedInAs })).noSession).toBe(refused);
+    }
   });
 });
 
@@ -62,26 +63,58 @@ describe('the keys a person set for their coding agents', () => {
   it.each(['CODEX_API_KEY', 'OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY'])('reach the agent as %s', async (name) => {
     vi.stubEnv(name, 'a-key');
     const streams = recordingProcesses(() => undefined);
-    await expect(probeAcp(launch, '/work', streams)).rejects.toThrow('could not start');
+    await expect(probeAcp(launch, '/work', { confined: () => streams })).rejects.toThrow('could not start');
     expect(streams.recorded[0]?.run.env).toMatchObject({ [name]: 'a-key' });
+  });
+
+  it('reach only the agent they are for, once Koala knows which it is', async () => {
+    vi.stubEnv('ANTHROPIC_API_KEY', 'a-key');
+    vi.stubEnv('OPENAI_API_KEY', 'another-key');
+    const streams = recordingProcesses(() => undefined);
+    await expect(probeAcp({ command: 'claude-agent-acp', args: [] }, '/work', { agent: 'claude', confined: () => streams })).rejects.toThrow('could not start');
+    expect(streams.recorded[0]?.run.env).toMatchObject({ ANTHROPIC_API_KEY: 'a-key' });
+    expect(streams.recorded[0]?.run.env).not.toHaveProperty('OPENAI_API_KEY');
+  });
+});
+
+describe('what a coding agent is let reach', () => {
+  it('is its session\'s folder and its own sign-in folder, when it is checked and when it works', async () => {
+    const reaches: Reach[] = [];
+    const confined: Confined = (reach) => {
+      reaches.push(reach);
+      return recordingProcesses(() => undefined);
+    };
+    const codex = { command: 'codex-acp', args: [] };
+    await expect(probeAcp(codex, '/work', { agent: 'codex', confined })).rejects.toThrow('could not start');
+    await expect(openAcpSession({ launch: codex, agent: 'codex', cwd: '/work/shop', confined, onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) })).rejects.toThrow('could not start');
+    const keeps = [path.join(os.homedir(), '.codex')];
+    expect(reaches).toEqual([{ workspace: '/work', keeps, hides: [] }, { workspace: '/work/shop', keeps, hides: [] }]);
+  });
+
+  it('is said when it cannot be given, and the agent is not started', async () => {
+    const streams = recordingProcesses(() => undefined);
+    const wide = { command: 'mine', args: [], signInFolder: '~' };
+    await expect(probeAcp(wide, '/work', { agent: 'mine', confined: () => streams })).rejects.toThrow('~ cannot be the sign-in folder of mine');
+    await expect(openAcpSession({ launch: wide, agent: 'mine', cwd: '/work', confined: () => streams, onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) })).rejects.toThrow('~ cannot be the sign-in folder of mine');
+    expect(streams.ran).toEqual([]);
   });
 });
 
 describe('a coding agent that is not on the machine', () => {
   it('is said to be missing when probed, and was asked for in the folder with its own environment', async () => {
     const streams = recordingProcesses(() => undefined);
-    await expect(probeAcp(launch, '/work', streams)).rejects.toThrow('could not start claude-code-acp: spawn claude-code-acp ENOENT');
+    await expect(probeAcp(launch, '/work', { confined: () => streams })).rejects.toThrow('could not start claude-code-acp: spawn claude-code-acp ENOENT');
     expect(streams.recorded[0]?.run).toMatchObject({ command: 'claude-code-acp', args: ['--stdio'], cwd: '/work', env: { CLAUDE_CONFIG_DIR: '/home/person/.claude' } });
   });
 
   it('is said to be missing when a session is opened', async () => {
     const streams = recordingProcesses(() => undefined);
-    await expect(openAcpSession({ launch, cwd: '/work', streams, onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) })).rejects.toThrow('could not start claude-code-acp');
+    await expect(openAcpSession({ launch, cwd: '/work', confined: () => streams, onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) })).rejects.toThrow('could not start claude-code-acp');
   });
 
   it('is said to have exited when it ends before answering', async () => {
     const streams = recordingProcesses(() => ({ stderr: 'not signed in\n', code: 2 }));
-    await expect(probeAcp(launch, '/work', streams)).rejects.toThrow('claude-code-acp exited (2) without answering as an ACP agent\nnot signed in');
+    await expect(probeAcp(launch, '/work', { confined: () => streams })).rejects.toThrow('claude-code-acp exited (2) without answering as an ACP agent\nnot signed in');
   });
 });
 

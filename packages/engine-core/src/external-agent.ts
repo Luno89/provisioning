@@ -46,7 +46,7 @@ export interface AgentSignInMethod {
   name: string;
 }
 
-export type MachineAgentState ='checking' | 'ready' | 'needs-adapter' | 'not-answering';
+export type MachineAgentState = 'checking' | 'ready' | 'needs-adapter' | 'not-answering' | 'refused';
 
 export interface MachineAgent {
   id: string;
@@ -76,6 +76,7 @@ export interface ManualMachineAgent {
   title?: string | undefined;
   command: string;
   args: string[];
+  signInFolder?: string | undefined;
 }
 
 export type ExternalAgentOp =

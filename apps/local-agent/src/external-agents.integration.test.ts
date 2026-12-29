@@ -177,7 +177,7 @@ describe('external agents on a machine', () => {
     const LINK = 'https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=http%3A%2F%2F127.0.0.1%3A41234%2F';
     const signingIn = async (gate?: IdleGate, onRunsChanged?: (runIds: string[]) => void) => {
       const scriptPath = path.join(dir, 'agy.json');
-      const signedIn = path.join(dir, 'signed-in');
+      const signedIn = path.join(dir, 'root', 'signed-in');
       await writeFile(scriptPath, JSON.stringify({ name: 'agy', version: '1.5.0', signIn: { methods: [{ id: 'oauth-personal', name: 'Log in with Google' }], link: LINK, waitFor: signedIn }, turns: [{ steps: [{ say: 'signed in' }] }] } satisfies AgentScript));
       sessions = new ExternalAgentSessions({ rootDir: path.join(dir, 'root'), launches: { agy: { command: process.execPath, args: ['--import', TSX, AGENT, scriptPath], signIn: 'oauth-personal' } }, segmentMs: 200, gate, onRunsChanged });
       return { machineSessions: sessions, signIn: () => writeFile(signedIn, 'yes') };
