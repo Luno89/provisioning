@@ -891,6 +891,10 @@
   {
    "at": "2026-12-28T18:01:33.949Z",
    "why": "failed: exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-28T17-45-40-397Z"
+  },
+  {
+   "at": "2026-12-29T02:27:16.044Z",
+   "why": "failed: ✗ root: update.sh 8d3c14221475 refuses while a workflow runs on root's Temporal, then updates (root-update) failed: 40:7  warning  Error: Calling setState synchronously within an effect can trigger cascading renders; exited with code 1; kept in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-29T01-42-26-635Z"
   }
  ],
  "tests/root-steps/packages.container.test.ts": [
@@ -1871,6 +1875,12 @@
   {
    "at": "2026-12-28T23:27:19.276Z",
    "why": "cluster steps against a real k3s, through ClusterAccess > reads a workload through the cluster it was handed, and says when the cluster refuses to make its pods: expected 'healthy' to be 'unhealthy' // Object.is equality\n    at apps/backend/src/activities/cluster-steps.container.test.ts:93:25\n    93| expect(read.health).toBe('unhealthy');"
+  }
+ ],
+ "tests/release-live.ts#root-update": [
+  {
+   "at": "2026-12-29T02:27:16.058Z",
+   "why": "root: update.sh 8d3c14221475 refuses while a workflow runs on root's Temporal, then updates: AssertionError [ERR_ASSERTION]: root's Headscale lost its mesh address in the update; its logs are in /home/luno/Code/provisioning/tests/.vm-logs/release-live-2026-12-29T01-42-26-635Z/run.log"
   }
  ]
 }
