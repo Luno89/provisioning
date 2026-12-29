@@ -29,7 +29,7 @@ const reported = () => {
 };
 
 const sending = (api: string, fetch: typeof globalThis.fetch) =>
-  new AuthService(memoryDatabase(), { codeKey: 'the-data-key-codes-are-kept-with', security: undefined, twilio, twilioApi: api, fetch }).send2FACode(texted, '123456');
+  new AuthService(memoryDatabase(), { codeKey: 'the-data-key-codes-are-kept-with', security: undefined, happenings: undefined, twilio, twilioApi: api, fetch }).send2FACode(texted, '123456');
 
 describe('a sign-in code sent by SMS through Twilio, over the one HTTP client to a stand-in for Twilio', () => {
   it('posts the code signed in as the account, and Needs attention hears that Twilio answered', async () => {

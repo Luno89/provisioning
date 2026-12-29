@@ -15,6 +15,8 @@ export { signedFrom, signInsSeenFor } from './routes/signed-from.js';
 export type { SignInsSeen } from './routes/signed-from.js';
 export { SecurityEvents } from './services/SecurityEvents.js';
 export type { SecurityRecorder } from './services/SecurityEvents.js';
+export { owedEventsIn } from './services/owed-events.js';
+export { SecurityHappenings } from './services/SecurityHappenings.js';
 export { SecurityMailer } from './services/SecurityMailer.js';
 export { signedFromGiven } from './lib/security-events.js';
 export type { SignedFrom, SignedInKoala } from './lib/security-events.js';

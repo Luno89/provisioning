@@ -35,7 +35,7 @@ const machinesOf = (db: Database, mesh = 'https://mesh.koala.test', now?: () => 
   const made: MachineAccounts = new MachineAccounts({
     ...(now ? { now } : {}),
     store: db.machines,
-    security: new SecurityEvents({ store: db.accounts }),
+    security: new SecurityEvents({ db }),
     clients: machineClientsAt(db),
     settings: { url: URL_OF_KOALA, meshLoginServer: mesh },
     koala: { of: async () => ({ url: URL_OF_KOALA, audience: 'inst-1' }), machineAddress: async () => undefined },

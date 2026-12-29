@@ -21,7 +21,7 @@ async function root() {
     router: (db) => {
       accounts = new MachineAccounts({
         store: db.machines,
-        security: new SecurityEvents({ store: db.accounts }),
+        security: new SecurityEvents({ db }),
         clients: machineClientsAt(db),
         settings: { url: 'https://app.koala.example', meshLoginServer: 'https://mesh.koala.example' },
         mesh: { createPreAuthKey: async () => ({ key: 'preauth-key' }), removeNode: async () => undefined, meshAddresses: async () => [] },

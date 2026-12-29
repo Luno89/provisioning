@@ -9,6 +9,7 @@ import { wireSockets, type SocketsWiringDeps } from '../wiring/sockets.js';
 import { testPayloadBlobs } from '../../platform/lib/test-database.js';
 import type { Database } from '../../platform/index.js';
 import { generateIdentityKey, identityKeysFrom } from '../../instances/lib/identity-token.js';
+import { heardSecurity } from '../../accounts/testing/security.js';
 import { machineAccessAt, machineAccessCheckedAt } from '../../instances/testing/registration-code.js';
 import { testKeys } from '../../platform/testing/keys.js';
 
@@ -164,7 +165,7 @@ export async function untilWhile<T>(going: Promise<unknown>, look: () => T | und
 
 export function quietAccountSides(rootUrl = 'http://root.test', meshHeld: string[] = []): Pick<MachineAccountsDeps, 'settings' | 'mesh' | 'koala' | 'followers' | 'toOwner' | 'toMachines' | 'security'> {
   return {
-    security: { record: async () => undefined },
+    security: heardSecurity().security,
     settings: { url: rootUrl, meshLoginServer: 'https://mesh.test' },
     mesh: { createPreAuthKey: async () => ({ key: 'hskey' }), removeNode: async () => undefined, meshAddresses: async () => meshHeld },
     koala: { of: async () => undefined, machineAddress: async () => undefined },

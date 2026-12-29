@@ -20,7 +20,9 @@ import { passwordRouter } from '../../../../backend/src/accounts/routes/password
 import { devicesFor, type Devices } from '../../../../backend/src/accounts/routes/device'
 import { AuthService } from '../../../../backend/src/accounts/services/AuthService'
 import { PasswordService } from '../../../../backend/src/accounts/services/PasswordService'
-import { SecurityEvents } from '../../../../backend/src/accounts/services/SecurityEvents'
+import type { SecurityEvents } from '../../../../backend/src/accounts/services/SecurityEvents'
+import type { SecurityHappenings } from '../../../../backend/src/accounts/services/SecurityHappenings'
+import { securityOver } from '../../../../backend/src/accounts/testing/security'
 import { loadBreachedPasswords } from '../../../../backend/src/accounts/services/breached-passwords'
 import { newInviteCode, inviteCodeHash, inviteExpiry } from '../../../../backend/src/platform/lib/invite-codes'
 import { seedAll } from '../../../../backend/src/scripts/seed-all'
@@ -44,6 +46,7 @@ export interface Site {
   origin: string
   io: SocketServer
   security: SecurityEvents
+  happenings: SecurityHappenings
 }
 
 export interface Mail {
@@ -131,9 +134,9 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
   const world = throughRoot ? undefined : rootAuthOver(db, { publicUrl: origin, open: openRoutesOf('root'), setupCode: SETUP_CODE, revocations })
   const auth = throughRoot ? throughRoot.instanceAuth : world!.auth
   const mailbox: Mail[] = []
-  const security = new SecurityEvents({ store: db.accounts })
-  const authService = new AuthService(db, { codeKey: CODE_KEY, security: asInstance ? undefined : security, mail: { available: () => ({ ok: true }), toAddress: async (to, message) => { mailbox.push({ to, ...message }) } } })
-  const passwords = new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: loadBreachedPasswords(), revocations, security })
+  const { security, happenings } = securityOver(db)
+  const authService = new AuthService(db, { codeKey: CODE_KEY, security: asInstance ? undefined : security, happenings: asInstance ? undefined : happenings, mail: { available: () => ({ ok: true }), toAddress: async (to, message) => { mailbox.push({ to, ...message }) } } })
+  const passwords = new PasswordService({ db, codeKey: CODE_KEY, auth: authService, breached: loadBreachedPasswords(), revocations, security, happenings })
   const devices = devicesFor({ auth, store: db.accounts, authService, place: { holdsAccounts: !asInstance }, ...(asInstance ? {} : { revocations }) })
 
   if (!throughRoot) app.use('/api', auth.requireAuth)
@@ -145,7 +148,7 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
   refuseWorkOfDeletingProjects(app, db)
   const api = express.Router()
   app.use('/api', api)
-  await mount({ db, api, auth, devices, origin, io, security })
+  await mount({ db, api, auth, devices, origin, io, security, happenings })
   app.use(errorResponder)
 
   moveThePageTo(origin)

@@ -199,10 +199,10 @@ export function authRouter(deps: AuthRouterDeps): Router {
     if (phone !== undefined) user.twoFactorPhone = phone;
     if (preferredMethod !== undefined) user.twoFactorPreferredMethod = preferredMethod;
 
-    await db.accounts.saveUser(user);
-    await deps.revocations.revoked({ personId: user.id, because: 'password-or-2fa', at: new Date().toISOString(), kept: await devices.kept(req) });
+    const kept = await devices.kept(req);
     const changed = twoFactorChanged(before, user);
-    if (changed) await deps.security.record({ ownerId: user.id, ...changed, ...signedFrom(req) });
+    await deps.security.record(changed ? { ownerId: user.id, ...changed, ...signedFrom(req) } : [], (tx) => db.accounts.saveUser(user, tx));
+    await deps.revocations.revoked({ personId: user.id, because: 'password-or-2fa', at: new Date().toISOString(), kept });
     res.json({
       id: user.id,
       email: user.email,

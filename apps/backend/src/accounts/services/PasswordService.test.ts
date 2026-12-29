@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { mock } from 'vitest-mock-extended';
 import { passwordMatches } from '../../platform/lib/auth.js';
 import type { AccessRevoked } from '../../platform/lib/revocations.js';
@@ -10,8 +10,8 @@ import { codeHash } from '../lib/codes.js';
 
 const CODE_KEY = 'the-data-key-codes-are-kept-with';
 import type { AuthService } from './AuthService.js';
-import type { NewSecurityEvent } from '../lib/security-events.js';
-import type { SecurityRecorder } from './SecurityEvents.js';
+import { heardSecurity } from '../testing/security.js';
+import { SecurityEvents } from './SecurityEvents.js';
 import { PasswordService } from './PasswordService.js';
 
 const NOW = new Date('2026-11-02T12:00:00.000Z');
@@ -25,13 +25,12 @@ function set(delivery: ReturnType<AuthService['codeDelivery']> = { kind: 'mail' 
   auth.codeDelivery.mockReturnValue(delivery);
   auth.mailInBackground.mockResolvedValue({ ok: true });
   const revoked: AccessRevoked[] = [];
-  const recorded: Array<NewSecurityEvent & { alreadyMailed: boolean }> = [];
-  let heard: (() => void) | undefined;
-  const security: SecurityRecorder = { record: async (event, told) => { recorded.push({ ...event, alreadyMailed: told?.alreadyMailed ?? false }); heard?.(); } };
-  const service = new PasswordService({ db, codeKey: CODE_KEY, auth, security, breached: breachedFrom('password1234\n'), revocations: { revoked: async (event) => { revoked.push(event); return []; } }, now });
+  const { happened, happenings, nextHappened } = heardSecurity();
+  const security = new SecurityEvents({ db });
+  const service = new PasswordService({ db, codeKey: CODE_KEY, auth, security, happenings, breached: breachedFrom('password1234\n'), revocations: { revoked: async (event) => { revoked.push(event); return []; } }, now });
   const mailed = () => auth.mailInBackground.mock.calls.map(([to, message]) => ({ to, subject: message.subject, text: message.text, code: /\b(\d{6})\b/.exec(message.text)?.[1] }));
-  const nextRecorded = () => new Promise<void>((resolve) => { heard = resolve; });
-  return { db, auth, service, revoked, mailed, recorded, nextRecorded };
+  const events = async () => (await db.accounts.securityEventsOf('ann', { limit: 10 })).map(({ id: _id, at: _at, ...event }) => event);
+  return { db, auth, service, revoked, mailed, happened, nextHappened, events };
 }
 
 const FROM = { address: '198.51.100.4', device: 'Firefox on Linux' };
@@ -73,23 +72,23 @@ describe('forgetting a password', () => {
   it('says in the code\'s email when and from where it was asked, and writes the asking down without a second email', async () => {
     const s = set();
     await s.db.accounts.saveUser(ann());
-    const written = s.nextRecorded();
+    const written = s.nextHappened();
     await s.service.forgot('ann@example.com', FROM);
     await written;
     expect(s.mailed()[0]!.text).toContain('When: 2 November 2026 at 12:00 UTC');
     expect(s.mailed()[0]!.text).toContain('From: Firefox on Linux, at 198.51.100.4');
-    expect(s.recorded).toEqual([{ ownerId: 'ann', kind: 'password-reset-asked', ...FROM, alreadyMailed: true }]);
-    expect(JSON.stringify(s.recorded)).not.toContain(s.mailed()[0]!.code!);
+    expect(s.happened).toEqual([{ ownerId: 'ann', kind: 'password-reset-asked', ...FROM, alreadyMailed: true }]);
+    expect(JSON.stringify(s.happened)).not.toContain(s.mailed()[0]!.code!);
   });
 
   it('leaves the asking to be emailed later when the code\'s own email could not be sent', async () => {
     const s = set();
     s.auth.mailInBackground.mockResolvedValue({ ok: false, why: 'smtp down' });
     await s.db.accounts.saveUser(ann());
-    const written = s.nextRecorded();
+    const written = s.nextHappened();
     await s.service.forgot('ann@example.com', FROM);
     await written;
-    expect(s.recorded).toEqual([{ ownerId: 'ann', kind: 'password-reset-asked', ...FROM, alreadyMailed: false }]);
+    expect(s.happened).toEqual([{ ownerId: 'ann', kind: 'password-reset-asked', ...FROM }]);
   });
 
   it('answers before the asking is written down, so how long the answer takes does not say an account is there, and writes nothing for an address with none', async () => {
@@ -99,11 +98,11 @@ describe('forgetting a password', () => {
     await s.db.accounts.saveUser(ann());
     expect(await s.service.forgot('ann@example.com', FROM)).toMatchObject({ ok: true });
     expect(await s.service.forgot('nobody@example.com', FROM)).toMatchObject({ ok: true });
-    expect(s.recorded).toEqual([]);
-    const written = s.nextRecorded();
+    expect(s.happened).toEqual([]);
+    const written = s.nextHappened();
     write();
     await written;
-    expect(s.recorded.map((event) => event.ownerId)).toEqual(['ann']);
+    expect(s.happened.map((event) => event.ownerId)).toEqual(['ann']);
   });
 
   it('answers an address with no account alike and mails nothing, keeping a code that matches nothing', async () => {
@@ -202,15 +201,43 @@ describe('resetting a password with the emailed code', () => {
   it('replaces the password, ends every session, tells the others, clears the wrong-password count and spends the reset', async () => {
     const s = set();
     const { id, code } = await pending(s);
-    s.recorded.length = 0;
     expect(await s.service.reset({ id, code: ` ${code} `, password: GOOD }, FROM)).toEqual({ ok: true, email: 'ann@example.com' });
-    expect(s.recorded).toEqual([{ ownerId: 'ann', kind: 'password-reset', ...FROM, alreadyMailed: false }]);
+    expect(await s.events()).toEqual([{ ownerId: 'ann', kind: 'password-reset', ...FROM }]);
     const saved = await s.db.accounts.getUserById('ann');
     expect(await passwordMatches(GOOD, saved?.passwordHash)).toBe(true);
     expect(s.revoked).toEqual([{ personId: 'ann', because: 'password-or-2fa', at: NOW.toISOString() }]);
     expect(s.auth.forgetPasswordFailures).toHaveBeenCalledWith('ann@example.com');
     expect(await s.db.accounts.getPasswordReset(id)).toBeUndefined();
     expect((await s.service.reset({ id, code, password: GOOD })).ok).toBe(false);
+  });
+
+  it('that cannot be written down did not happen: the old password and the code still work, and nobody is signed out', async () => {
+    const s = set();
+    const { id, code } = await pending(s);
+    vi.spyOn(s.db.accounts, 'addSecurityEvent').mockRejectedValueOnce(new Error('the store refused the write'));
+    await expect(s.service.reset({ id, code, password: GOOD }, FROM)).rejects.toThrow('the store refused the write');
+    expect((await s.db.accounts.getUserById('ann'))?.passwordHash).toBe('old');
+    expect(s.revoked).toEqual([]);
+    expect(await s.service.reset({ id, code, password: GOOD }, FROM)).toEqual({ ok: true, email: 'ann@example.com' });
+  });
+
+  it('never says it failed once it happened: the wrong passwords are forgotten before the password changes, so not forgetting them changes nothing', async () => {
+    const s = set();
+    const { id, code } = await pending(s);
+    s.auth.forgetPasswordFailures.mockRejectedValueOnce(new Error('the store refused the write'));
+    await expect(s.service.reset({ id, code, password: GOOD }, FROM)).rejects.toThrow('the store refused the write');
+    expect((await s.db.accounts.getUserById('ann'))?.passwordHash).toBe('old');
+    expect(await s.service.reset({ id, code, password: GOOD }, FROM)).toEqual({ ok: true, email: 'ann@example.com' });
+  });
+
+  it('spends the code once when it is given twice at the same time', async () => {
+    const s = set();
+    const { id, code } = await pending(s);
+    const answers = await Promise.all([1, 2].map(() => s.service.reset({ id, code, password: GOOD }, FROM)));
+    expect(answers.filter((answer) => answer.ok)).toHaveLength(1);
+    expect(answers.find((answer) => !answer.ok)).toEqual({ ok: false, status: 410, error: 'This password reset has ended; ask for a new one' });
+    expect(await s.events()).toHaveLength(1);
+    expect(s.revoked).toHaveLength(1);
   });
 
   it('asks for the six digits', async () => {
@@ -266,7 +293,7 @@ describe('resetting a password with the emailed code', () => {
     auth.codeDelivery.mockReturnValue({ kind: 'mail' });
     auth.mailInBackground.mockResolvedValue({ ok: true });
     await db.accounts.saveUser(ann());
-    const service = new PasswordService({ db, codeKey: CODE_KEY, auth, security: { record: async () => undefined }, breached: breachedFrom('') });
+    const service = new PasswordService({ db, codeKey: CODE_KEY, auth, security: new SecurityEvents({ db }), happenings: heardSecurity().happenings, breached: breachedFrom('') });
     const { reset: id } = (await service.forgot('ann@example.com')) as { reset: string };
     const code = /\b(\d{6})\b/.exec(auth.mailInBackground.mock.calls[0]![1].text)![1]!;
     expect(await service.reset({ id, code, password: GOOD })).toMatchObject({ ok: true });
@@ -283,11 +310,22 @@ describe('changing a password while signed in', () => {
     s.auth.passwordChangeProblem.mockResolvedValue(undefined);
     const answer = await s.service.change(ann(), { password: NEW, current: 'the-old-one', code: ' 123456 ' }, device, KEPT, FROM);
     expect(answer).toMatchObject({ ok: true, user: { id: 'ann' } });
-    expect(s.recorded).toEqual([{ ownerId: 'ann', kind: 'password-changed', ...FROM, alreadyMailed: false }]);
+    expect(await s.events()).toEqual([{ ownerId: 'ann', kind: 'password-changed', ...FROM }]);
     expect(s.revoked).toEqual([{ personId: 'ann', because: 'password-or-2fa', at: NOW.toISOString(), kept: KEPT }]);
     expect(s.auth.passwordChangeProblem).toHaveBeenCalledWith(expect.objectContaining({ id: 'ann' }), { current: 'the-old-one', code: '123456' }, device, FROM);
     expect(await passwordMatches(NEW, (await s.db.accounts.getUserById('ann'))?.passwordHash)).toBe(true);
     expect(s.revoked).toEqual([{ personId: 'ann', because: 'password-or-2fa', at: NOW.toISOString(), kept: KEPT }]);
+  });
+
+  it('that cannot be written down did not happen: the old password stays and nobody is signed out', async () => {
+    const s = set();
+    await s.db.accounts.saveUser(ann());
+    s.auth.passwordChangeProblem.mockResolvedValue(undefined);
+    vi.spyOn(s.db.accounts, 'addSecurityEvent').mockRejectedValueOnce(new Error('the store refused the write'));
+    await expect(s.service.change(ann(), { password: NEW, current: 'x', code: undefined }, undefined, KEPT, FROM)).rejects.toThrow('the store refused the write');
+    expect((await s.db.accounts.getUserById('ann'))?.passwordHash).toBe('old');
+    expect(s.revoked).toEqual([]);
+    expect(await s.db.accounts.securityMails()).toEqual([]);
   });
 
   it('passes on no proof that was not given', async () => {
@@ -297,7 +335,7 @@ describe('changing a password while signed in', () => {
     expect(await s.service.change(ann(), { password: NEW, current: '', code: 7 }, undefined, KEPT)).toEqual({ ok: false, status: 403, error: 'Enter your current password to change it' });
     expect(s.auth.passwordChangeProblem).toHaveBeenCalledWith(expect.anything(), {}, undefined, undefined);
     expect(s.revoked).toEqual([]);
-    expect(s.recorded).toEqual([]);
+    expect(await s.events()).toEqual([]);
     expect((await s.db.accounts.getUserById('ann'))?.passwordHash).toBe('old');
   });
 

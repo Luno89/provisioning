@@ -16,7 +16,7 @@ const set = async (user: typeof PERSON | null = PERSON) => {
   const removal = mock<Removal>();
   const clearSession = vi.fn();
   const confirmed = vi.fn(async () => undefined);
-  const security = new SecurityEvents({ store: memoryDatabase().accounts });
+  const security = new SecurityEvents({ db: memoryDatabase() });
   const routes = await routesInProcess({ prefix: '/api/account', router: () => accountRouter({ removal, clearSession, confirmed, progressKey: KEY, security }), user, open: user === null });
   return { removal, clearSession, confirmed, security, routes };
 };

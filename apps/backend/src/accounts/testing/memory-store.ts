@@ -191,6 +191,10 @@ export class MemoryAccountsStore implements AccountsStore {
     this.events.put(event);
   }
 
+  async hasSecurityEvent(id: string): Promise<boolean> {
+    return this.events.get(id) !== undefined;
+  }
+
   private eventsWhere(matches: (event: SecurityEvent) => boolean, page: EventsPage): SecurityEvent[] {
     const older = ({ at, id }: SecurityEvent): boolean => !page.before || at < page.before.at || (at === page.before.at && id < page.before.id);
     const newestFirst = (a: SecurityEvent, b: SecurityEvent): number => (a.at === b.at ? (a.id < b.id ? 1 : -1) : a.at < b.at ? 1 : -1);
@@ -201,8 +205,8 @@ export class MemoryAccountsStore implements AccountsStore {
     return this.eventsWhere((event) => event.ownerId === ownerId, page);
   }
 
-  async signInsTo(instanceId: string, personIds: readonly string[], page: EventsPage): Promise<SecurityEvent[]> {
-    return this.eventsWhere((event) => event.kind === 'signed-in' && event.koala?.instanceId === instanceId && personIds.includes(event.ownerId), page);
+  async signInsTo(instanceId: string, page: EventsPage): Promise<SecurityEvent[]> {
+    return this.eventsWhere((event) => event.kind === 'signed-in' && event.koala?.instanceId === instanceId && event.ownerId !== event.koala.ownerId, page);
   }
 
   async queueSecurityMail(mail: SecurityMail): Promise<void> {

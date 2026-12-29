@@ -55,6 +55,7 @@ export interface CollaboratorSignIn {
   device?: string
   app?: string
   newBrowser?: boolean
+  noLongerHere?: boolean
 }
 
 export interface CollaboratorSignInsShown {

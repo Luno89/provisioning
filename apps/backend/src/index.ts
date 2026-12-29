@@ -14,7 +14,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 import { Server as SocketServer } from 'socket.io';
 
-import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, OwnerRemoval, passwordRouter, PasswordService, SecurityEvents, SecurityMailer, SignInProviders, signInsSeenFor, temporalRemovalWorkflows, wireOwnerRemoval } from './accounts/index.js';
+import { authRouter, AuthService, devicesFor, interactionRouter, loadBreachedPasswords, owedEventsIn, OwnerRemoval, passwordRouter, PasswordService, SecurityEvents, SecurityHappenings, SecurityMailer, SignInProviders, signInsSeenFor, temporalRemovalWorkflows, wireOwnerRemoval } from './accounts/index.js';
 import helmet from 'helmet';
 import { CSP_REPORT_LIMIT, CSP_REPORT_PATH, cspHeader, violationLine, crossSiteRefusal, foreignOrigin, MetricsService, JSON_LIMITS, jsonLimitFor, RATE_LIMITS, ruleFor, countedAgainst,
   getTemporalClient, resolveOwnersWith, refuseWorkWith, deletingMarksIn, PayloadStorageService, createAuth, inFlightLimit, keepTrying, stopsNamingWith, asyncRoute, errorResponder,
@@ -295,11 +295,13 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   if (instanceFiles) keepStoredFilesSwept({ workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue, stopsNaming });
   if (instanceFiles && !settings.underTest) archiveOldFilesOnce({ db, storedFiles: instanceFiles.storedFiles, clusters: clusterService, refusals: dependencies });
 
-  const security = new SecurityEvents({ store: db.accounts });
+  const security = new SecurityEvents({ db });
+  const happenings = new SecurityHappenings({ db, events: security, owed: owedEventsIn(path.join(settings.dataDir, 'security-events-owed')), log: (line) => console.warn(line) });
+  if (holdsAccounts(role)) await happenings.start();
   const securityMailer = new SecurityMailer({ store: db.accounts, mail, rootUrl: PUBLIC_URL, log: (line) => console.warn(line) });
   const securityMail = holdsAccounts(role) ? securityMailer.start() : undefined;
-  const authService = new AuthService(db, { codeKey: keys.data, security: holdsAccounts(role) ? security : undefined, mail, production, push, ...(isOff(settings.twilio) ? {} : { twilio: settings.twilio, fetch: reportingFetch(dependencies, 'twilio', dependencyFetch) }) });
-  const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations, security });
+  const authService = new AuthService(db, { codeKey: keys.data, ...(holdsAccounts(role) ? { security, happenings } : { security: undefined, happenings: undefined }), mail, production, push, ...(isOff(settings.twilio) ? {} : { twilio: settings.twilio, fetch: reportingFetch(dependencies, 'twilio', dependencyFetch) }) });
+  const passwords = new PasswordService({ db, codeKey: keys.data, auth: authService, breached: loadBreachedPasswords(), revocations, security, happenings });
   const sessionSockets = new SessionSockets();
   browserSessions.onEnd((sessionId) => sessionSockets.end({ kind: 'session', sessionId }));
   socketsFollowRenewals(browserSessions, sessionSockets);
@@ -499,7 +501,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       },
     } : {}),
   });
-  late.removal = wireAccounts({ app, role, db, temporal: getTemporalClient, currentRelease: settings.root?.imageTag, operatorOnly: requireOperator('manage-accounts'), clearSession: auth.clearSession, devices, revocations, security, mailer: securityMailer, sessionKey: keys.session, tellInstance: (instanceId, event) => late.instances?.tellInstance?.(instanceId, event) });
+  late.removal = wireAccounts({ app, role, db, temporal: getTemporalClient, currentRelease: settings.root?.imageTag, operatorOnly: requireOperator('manage-accounts'), clearSession: auth.clearSession, devices, revocations, security, happenings, mailer: securityMailer, sessionKey: keys.session, tellInstance: (instanceId, event) => late.instances?.tellInstance?.(instanceId, event) });
   tenant.use('/api/models', modelsRouter({ modelService, db, credentialService, machines: machineService, rateLimits: getModelRateLimiterSnapshot }));
   tenant.use('/api/tool-call-parsers', toolCallParsersRouter({ parsers: toolCallParsers }));
 
@@ -627,7 +629,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     if (stopping) return;
     stopping = true;
     void stopBackend({
-      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); void provisioning?.close(); void securityMail?.close(); void appAccounts?.stop(); },
+      stopping: () => { dependencies.stop(); clusterProxyService.stopAll(); void provisioning?.close(); void securityMail?.close(); happenings.close(); void appAccounts?.stop(); },
       sockets: signedInSockets,
       streams: engineStream,
       drain: { place, ...(account ? { slices: inClusterSlices(account) } : {}), server: httpServer, log: (line) => console.log(line) },

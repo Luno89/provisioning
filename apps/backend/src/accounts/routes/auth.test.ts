@@ -844,6 +844,18 @@ describe('two-factor settings', () => {
     expect(JSON.stringify(await s.db.accounts.securityEventsOf('ann', { limit: 20 }))).not.toContain('+1555');
   });
 
+  it('leaves two-factor as it was, and everyone signed in, when the change cannot be written down', async () => {
+    const s = set();
+    asks(s);
+    const { here, other } = await signedInTwice(s, member({ passwordHash: 'h' }));
+    const refused = vi.spyOn(s.db.accounts, 'addSecurityEvent').mockRejectedValueOnce(new Error('the store refused the write'));
+    expect((await s.post('/2fa/settings', { enabled: true, preferredMethod: 'email', password: 'p' }, { cookie: here })).status).toBe(500);
+    refused.mockRestore();
+    expect((await s.db.accounts.getUserById('ann'))?.twoFactorEnabled).toBe(false);
+    expect(s.revoked).toEqual([]);
+    expect(await s.holds(other)).toBe('ann');
+  });
+
   it('turns it off, asking nothing of the way codes are sent', async () => {
     const s = set();
     asks(s);

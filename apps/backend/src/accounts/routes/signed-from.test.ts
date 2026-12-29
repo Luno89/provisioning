@@ -5,6 +5,7 @@ import { memoryDatabase } from '../../platform/testing/memory-database.js';
 import { rootAuthOver } from '../../platform/testing/root-auth.js';
 import { openRoutesOf } from '../../open-routes.js';
 import type { NewSecurityEvent } from '../lib/security-events.js';
+import { heardSecurity } from '../testing/security.js';
 import { signedFrom, signInsSeenFor } from './signed-from.js';
 
 const FIREFOX = 'Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0';
@@ -16,8 +17,8 @@ const requestWith = (cookie?: string) => ({ headers: { 'user-agent': FIREFOX, ..
 function set() {
   const db = memoryDatabase();
   const { auth } = rootAuthOver(db, { open: openRoutesOf('root') });
-  const recorded: NewSecurityEvent[] = [];
-  const seen = signInsSeenFor({ auth, store: db.accounts, security: { record: async (event) => { recorded.push(event); } }, now: () => NOW });
+  const { recorded, security } = heardSecurity();
+  const seen = signInsSeenFor({ auth, store: db.accounts, security, now: () => NOW });
   const signIn = async (accountId: string, cookie?: string, koala?: NewSecurityEvent['koala']) => {
     const res = mock<Response>();
     await seen.signedIn(requestWith(cookie), res, { accountId, koala });

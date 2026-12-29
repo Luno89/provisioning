@@ -6,7 +6,7 @@ import { SIGN_UP_CODES_SENT, type PendingSignUp } from '../lib/sign-up.js';
 import type { TwoFactorCode } from '../lib/second-factor.js';
 import type { RememberedBrowser } from '../lib/remembered-browsers.js';
 import type { SecurityEvent, SecurityMail } from '../lib/security-events.js';
-import type { AccountsStore } from '../store.js';
+import type { AccountsStore, EventsPage } from '../store.js';
 import type { ProjectMemberBefore } from '../lib/shares.js';
 
 const person = (id: string, email = `${id}@example.com`): UserMetadata => ({ id, email, twoFactorEnabled: false, emailVerified: true, createdAt: '2026-10-01T00:00:00.000Z' });
@@ -538,21 +538,22 @@ export function accountsStoreContract(make: () => Promise<AccountsStore>, fromBe
       await expect(store.addSecurityEvent({ ...event, kind: 'password-changed' })).rejects.toThrow();
       const { device: _device, ...written } = event;
       expect(await store.securityEventsOf('ann', { limit: 1 })).toEqual([written]);
+      expect([await store.hasSecurityEvent('e1'), await store.hasSecurityEvent('e2')]).toEqual([true, false]);
     });
 
-    it('finds the sign-ins to one Koala by the people named, and no other event', async () => {
+    it('finds the sign-ins to one Koala by everyone but its owner, and no other event', async () => {
       const store = await make();
       const on = (instanceId: string) => ({ koala: { instanceId, ownerId: 'bo' } });
       await store.addSecurityEvent(happened('ann-1', 'ann', 1, on('i1')));
       await store.addSecurityEvent(happened('cy-2', 'cy', 2, on('i1')));
-      await store.addSecurityEvent(happened('dee-3', 'dee', 3, on('i1')));
+      await store.addSecurityEvent(happened('bo-3', 'bo', 3, on('i1')));
       await store.addSecurityEvent(happened('ann-4', 'ann', 4, on('i2')));
       await store.addSecurityEvent(happened('ann-5', 'ann', 5));
-      await store.addSecurityEvent(happened('ann-6', 'ann', 6, { kind: 'password-changed' }));
-      const ids = async (people: string[], page: Parameters<AccountsStore['signInsTo']>[2] = { limit: 10 }) => (await store.signInsTo('i1', people, page)).map((event) => event.id);
-      expect(await ids(['ann', 'cy'])).toEqual(['cy-2', 'ann-1']);
-      expect(await ids(['ann', 'cy'], { limit: 10, before: { at: happened('cy-2', 'cy', 2).at, id: 'cy-2' } })).toEqual(['ann-1']);
-      expect(await ids([])).toEqual([]);
+      await store.addSecurityEvent(happened('ann-6', 'ann', 6, { kind: 'password-changed', ...on('i1') }));
+      const ids = async (instanceId: string, page: EventsPage = { limit: 10 }) => (await store.signInsTo(instanceId, page)).map((event) => event.id);
+      expect(await ids('i1')).toEqual(['cy-2', 'ann-1']);
+      expect(await ids('i1', { limit: 10, before: { at: happened('cy-2', 'cy', 2).at, id: 'cy-2' } })).toEqual(['ann-1']);
+      expect(await ids('i9')).toEqual([]);
     });
   });
 

@@ -355,7 +355,7 @@ export default function Sidebar({ pages, onLogout }: {
       </nav>
 
       <div className="pt-3 border-t border-[var(--bark-600)] space-y-2">
-        {!uses && <p className="px-3 text-[11px] text-slate-500">This Koala&apos;s owner sees when, and from which device and address, you sign in here.</p>}
+        {!uses && <p className="px-3 text-[11px] text-slate-500">This Koala&apos;s owner sees when, and from which device and address, you sign in here. Each sign-in stays visible to them for a year, also after you leave.</p>}
         {projectsOnUnread && <ReadFailed unread={projectsOnUnread} className="px-3 py-1 text-xs" />}
         {projectsOn.data && (
           <a href={projectsOn.data} className="block px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-slate-100">Projects you&apos;re on</a>

@@ -18,7 +18,7 @@ async function main(): Promise<void> {
   const db = createDatabase(databaseSettingsFrom(process.env));
   await db.init();
   try {
-    const email = await prepareProviderLink({ store: db.accounts, security: new SecurityEvents({ store: db.accounts }) }, userId, given);
+    const email = await prepareProviderLink({ store: db.accounts, security: new SecurityEvents({ db }) }, userId, given);
     console.log(`${userId} is now ${email}, confirmed, with no provider linked: the next Google, GitHub or OpenID sign-in that says ${email} is verified joins it. Root emails the person what changed.`);
   } finally {
     await db.close();

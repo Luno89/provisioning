@@ -55,7 +55,7 @@ export async function rootServingPeople(owner?: { id: string; email: string }, a
   if (owner) await ownerIs(owner);
   const app = express();
   app.use(express.json());
-  const security = new SecurityEvents({ store: db.accounts });
+  const security = new SecurityEvents({ db });
   app.use('/api/instances', instancesRouter({ instances: instances as never, chart: async () => '', people, security }));
   const server = http.createServer(app);
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', () => done()));

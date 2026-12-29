@@ -2,6 +2,7 @@ import { Router, type Request, type RequestHandler, type Response } from 'expres
 import crypto from 'crypto';
 import { asyncRoute, inviteCodeHash, inviteExpiry, inviteView, newInviteCode, principalFrom, type Database, type InviteMetadata } from '../../platform/index.js';
 import type { AccountRemovalService } from '../services/AccountRemovalService.js';
+import type { SecurityHappenings } from '../services/SecurityHappenings.js';
 import type { SecurityMailer } from '../services/SecurityMailer.js';
 import type { ProjectInviteLimitsService } from '../services/ProjectInviteLimitsService.js';
 import { FIRST_ADMIN_INVITE } from '../store.js';
@@ -16,13 +17,14 @@ export interface AdminRouterDeps {
   operatorOnly: RequestHandler;
   inviteLimits: Pick<ProjectInviteLimitsService, 'overview' | 'setLimits' | 'setOwn'>;
   mailer: Pick<SecurityMailer, 'unsent'>;
+  happenings: Pick<SecurityHappenings, 'unrecorded'>;
   removal?: Pick<AccountRemovalService, 'people'| 'preview' | 'remove'> | undefined;
 }
 
 const bodyOf = (req: Request): Record<string, unknown> => (req.body ?? {}) as Record<string, unknown>;
 
 export function adminRouter(deps: AdminRouterDeps): Router {
-  const { db, operatorOnly, inviteLimits, mailer, removal } = deps;
+  const { db, operatorOnly, inviteLimits, mailer, happenings, removal } = deps;
   const router = Router();
 
   router.get('/invites', operatorOnly, asyncRoute(async (_req, res) => {
@@ -44,7 +46,10 @@ export function adminRouter(deps: AdminRouterDeps): Router {
     res.status(201).json({ ...inviteView(invite, now), code });
   }));
 
-  router.get('/security-mail', operatorOnly, asyncRoute(async (_req, res) => res.json({ unsent: await mailer.unsent() })));
+  router.get('/security-mail', operatorOnly, asyncRoute(async (_req, res) => {
+    const [unsent, unrecorded] = await Promise.all([mailer.unsent(), happenings.unrecorded()]);
+    res.json({ unsent, unrecorded });
+  }));
 
   const answered = <T>(res: Response, outcome: { ok: true; value: T } | { ok: false; status: number; why: string }) =>
     (outcome.ok ? res.json(outcome.value) : res.status(outcome.status).json({ error: outcome.why }));

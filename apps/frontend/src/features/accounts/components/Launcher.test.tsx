@@ -88,7 +88,7 @@ describe('the launcher at root', () => {
   it('tells the person that whoever shares a Koala with them sees when and from where they sign in to it', async () => {
     vi.mocked(accountsApi.listProjectsOn).mockResolvedValue({ projects: [shop, garden], apps: [] })
     renderLauncher()
-    expect(await screen.findByText('The owner of each Koala sees when, and from which device and address, you sign in to it.')).toBeInTheDocument()
+    expect(await screen.findByText('The owner of each Koala sees when, and from which device and address, you sign in to it. Each sign-in stays visible to them for a year, also after you leave.')).toBeInTheDocument()
   })
 
   it('shows nothing when nothing is shared with the person', async () => {

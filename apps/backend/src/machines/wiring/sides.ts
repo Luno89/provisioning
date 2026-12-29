@@ -106,7 +106,7 @@ export function machineSides(deps: MachineSidesDeps): MachineSides {
   const accounts = holdsAccounts(role) && role.signing ? new MachineAccounts({
     store: db.machines,
     clients: clientsOf(),
-    security: new SecurityEvents({ store: db.accounts }),
+    security: new SecurityEvents({ db }),
     settings: { url: deps.publicUrl, meshLoginServer: deps.meshLoginServer, registry: deps.registry },
     koala: {
       of: async (ownerId) => deps.instances()?.service?.koalaOf(ownerId),

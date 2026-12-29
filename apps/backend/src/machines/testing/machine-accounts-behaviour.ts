@@ -32,7 +32,7 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
     toMachines: { removed: (deviceId) => { told.push([deviceId, 'machine:removed', undefined]); return true; }, koala: (deviceId, koala) => { told.push([deviceId, 'machine:koala', koala]); return true; } },
     toOwner: { machinesChanged: (ownerId) => { browsersTold.push(ownerId); } },
     mesh,
-    security: new SecurityEvents({ store: db.accounts }),
+    security: new SecurityEvents({ db }),
     clients: { ...machineClientsAt(db), machineRegistrationCode: async (machine) => { registrations.push(machine); return `registration-${registrations.length}`; } },
     now: () => clock,
     ...over,
@@ -136,6 +136,28 @@ export function machineAccountsBehaviour(make: () => Promise<Database>): void {
       expect(await machines.remove('bo', first.value.deviceId, { address: '198.51.100.7', device: 'Firefox on Linux' })).toBe(true);
       expect((await events())).toEqual(expect.arrayContaining([joinedEvent, { ownerId: 'bo', kind: 'machine-removed', machine: 'desk', address: '198.51.100.7', device: 'Firefox on Linux' }]));
       expect(await events()).toHaveLength(2);
+    });
+
+    it('adds and removes no machine it could not write down: a refused join leaves none on the account, and a refused removal leaves it on it, told nothing, to be removed again', async () => {
+      const machines = accounts();
+      const refuseOnce = () => vi.spyOn(db.accounts, 'addSecurityEvent').mockRejectedValueOnce(new Error('the store refused the write'));
+      const kinds = async () => (await db.accounts.securityEventsOf('bo', { limit: 10 })).map((event) => event.kind).sort();
+      let refused = refuseOnce();
+      await expect(joined(machines)).rejects.toThrow('the store refused the write');
+      expect(await db.machines.getLocalAgentDevices()).toEqual([]);
+      await expect(joined(machines)).resolves.toBeDefined();
+      refused.mockRestore();
+      const [machine] = await machines.list('bo');
+      refused = refuseOnce();
+      await expect(machines.remove('bo', machine!.id)).rejects.toThrow('the store refused the write');
+      expect(await stored(machine!.id)).toBeDefined();
+      expect(told).toEqual([]);
+      expect(followers.removed).not.toHaveBeenCalled();
+      expect(await kinds()).toEqual(['machine-joined']);
+      expect(await machines.remove('bo', machine!.id)).toBe(true);
+      refused.mockRestore();
+      expect(await stored(machine!.id)).toBeUndefined();
+      expect(await kinds()).toEqual(['machine-joined', 'machine-removed']);
     });
 
     it('tells the person of a machine their Koala brought to their account, once', async () => {

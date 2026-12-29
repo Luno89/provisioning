@@ -5,7 +5,8 @@ import { AccessRevocations } from '../services/AccessRevocations.js';
 import { browserSessionsFor, type BrowserSessions } from '../services/BrowserSessions.js';
 import { injectedFetch } from './injected-fetch.js';
 import { testKeys } from './keys.js';
-import { AuthService, devicesFor, interactionRouter, SecurityEvents, signInsSeenFor } from '../../accounts/index.js';
+import { AuthService, devicesFor, interactionRouter, signInsSeenFor, type SecurityEvents, type SecurityHappenings } from '../../accounts/index.js';
+import { securityOver } from '../../accounts/testing/security.js';
 import type { InteractionRouterDeps } from '../../accounts/routes/interaction.js';
 import type { SignedInAtRoot } from '../../accounts/services/sign-in/password-at-root.js';
 import { signedInWithPassword } from '../../accounts/testing/password-sign-in.js';
@@ -27,6 +28,7 @@ const ROOT_DATA = ROOT_KEYS.data;
 export interface RootAuthWorld {
   auth: Auth;
   security: SecurityEvents;
+  happenings: SecurityHappenings;
   sessions: BrowserSessions;
   revocations: AccessRevocations;
   provider: RootProvider;
@@ -55,11 +57,11 @@ export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partia
   };
   const signIn = rootWebSignInFor({ publicUrl, webKeys, keys: { data: ROOT_DATA }, db, revocations, reach, sessions, dependency: { failed: () => undefined } });
   const auth = createAuth({ db, publicUrl, role: 'root', open: deps.open, setupCode: deps.setupCode, bearer: deps.bearer, throughRoot: { sessions, signIn }, revocations, peopleChanged: deps.peopleChanged ?? (() => undefined) });
-  const security = new SecurityEvents({ store: db.accounts });
+  const { security, happenings } = securityOver(db);
   const signIns = signInsSeenFor({ auth, store: db.accounts, security });
 
   const mount = (app: express.Express, accounts: Partial<Omit<InteractionRouterDeps, 'interactions'>> = {}): void => {
-    const authService = accounts.authService ?? new AuthService(db, { codeKey: ROOT_DATA, security });
+    const authService = accounts.authService ?? new AuthService(db, { codeKey: ROOT_DATA, security, happenings });
     const interactions = interactionRouter({
       db, auth, codeKey: ROOT_DATA, appUrl: publicUrl,
       devices: accounts.devices ?? devicesFor({ auth, store: db.accounts, authService: authService as AuthService, revocations, place: { holdsAccounts: true } }),
@@ -83,5 +85,5 @@ export function rootAuthOver(db: Database, deps: Pick<AuthDeps, 'open'> & Partia
     return signedInWithPassword(publicUrl, db.accounts, id, injectedFetch(own));
   };
 
-  return { auth, security, sessions, revocations, provider, signIn, publicUrl, mount, signedIn };
+  return { auth, security, happenings, sessions, revocations, provider, signIn, publicUrl, mount, signedIn };
 }

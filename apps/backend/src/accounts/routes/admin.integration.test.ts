@@ -24,6 +24,7 @@ beforeAll(async () => {
       db,
       operatorOnly: (req: Request, res: Response, next: NextFunction) => (allowed((req as unknown as { principal: Principal }).principal, 'manage-accounts', { kind: 'install' }) ? next() : res.status(403).json({ error: 'Admin only' })),
       mailer: { unsent: async () => [] },
+      happenings: { unrecorded: async () => [] },
       inviteLimits: new ProjectInviteLimitsService({ store: db.accounts, principalFor: (user) => principalOf(user, { role: 'root' }) }),
     }),
   });

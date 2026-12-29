@@ -46,7 +46,7 @@ describe('joining a project at root, from the emailed link', () => {
   })
 
   it('tells whoever may join, signed in or not, that the one who invited them will see their sign-ins', async () => {
-    const said = 'ann@example.com will see when, and from which device and address, you sign in to their Koala.'
+    const said = 'ann@example.com will see when, and from which device and address, you sign in to their Koala. Each sign-in stays visible to them for a year, also after you leave.'
     vi.mocked(accountsApi.getInvitation).mockResolvedValue(ANN_INVITES_BO)
     renderJoin()
     expect(await screen.findByText(said)).toBeInTheDocument()

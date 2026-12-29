@@ -50,7 +50,7 @@ export function JoinProject(props: { code: string } & JoinViewer) {
     )
     const spentOnTheirAccount = invited.state === 'used' && user !== null && sameAddress(invited.email, user.email)
     if (invited.state !== 'open' && !spentOnTheirAccount) return <>{intro}<p role="alert" className="text-[13px] text-amber-200">{ENDED[invited.state]}</p></>
-    const seen = <p className="text-xs text-slate-400">{`${invited.inviterEmail} will see when, and from which device and address, you sign in to their Koala.`}</p>
+    const seen = <p className="text-xs text-slate-400">{`${invited.inviterEmail} will see when, and from which device and address, you sign in to their Koala. Each sign-in stays visible to them for a year, also after you leave.`}</p>
     if (join.data) return <>{intro}<Opened joined={join.data} /></>
     if (props.user === null) {
       const { onSignIn } = props

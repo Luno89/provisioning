@@ -3,7 +3,7 @@ import { AuthService as KeyedAuthService } from './AuthService.js';
 import { hashPassword } from '../../platform/lib/auth.js';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
-import { SecurityEvents } from './SecurityEvents.js';
+import { securityOver } from '../testing/security.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
 
 const fresh = await emptiedEachTime();
@@ -11,7 +11,7 @@ const CODE_KEY = 'the-data-key-codes-are-kept-with';
 
 class AuthService extends KeyedAuthService {
   constructor(db: MongoDB, options: Partial<ConstructorParameters<typeof KeyedAuthService>[1]> = {}) {
-    super(db, { codeKey: CODE_KEY, security: undefined, ...options });
+    super(db, { codeKey: CODE_KEY, security: undefined, happenings: undefined, ...options });
   }
 }
 
@@ -87,7 +87,7 @@ describe('AuthService', () => {
     let toldByPush!: () => void;
     const pushedOnce = new Promise<void>((done) => { toldByPush = done; });
     const authService = new AuthService(dbMock, {
-      security: new SecurityEvents({ store: dbMock.accounts }),
+      ...securityOver(dbMock),
       push: { toPerson: async (ownerId, message) => { pushed.push({ ownerId, ...message }); toldByPush(); return 1; } },
     });
     const user = someone('user-7', { twoFactorEnabled: false, passwordHash: await hashPassword('the-real-password-1') });

@@ -43,6 +43,7 @@ export function mountAccounts(site: Site, temporal: FollowedTemporal): void {
     clearSession: site.auth.clearSession,
     devices: site.devices,
     security: site.security,
+    happenings: site.happenings,
     mailer: new SecurityMailer({ store: site.db.accounts, mail: outsideThisTier('the mail server'), rootUrl: site.origin, log: () => undefined }),
     tellInstance: () => undefined,
     sessionKey: SESSION_KEY,

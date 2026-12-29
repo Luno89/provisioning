@@ -64,7 +64,7 @@ let url = '';
 
 const accountsOn = (store: MongoDB['machines'], toMachines: MachineMessages): MachineAccounts => new MachineAccounts({
   store,
-  security: new SecurityEvents({ store: db.accounts }),
+  security: new SecurityEvents({ db }),
   clients: machineClientsAt(db),
   settings: { url: 'http://root.test' },
   koala: { of: async () => ({ url: 'http://inst.test', audience: 'inst-1' }), machineAddress: async () => undefined },
@@ -512,7 +512,7 @@ describe('a machine\'s mesh address, checked each time root gives the machine a 
   let instances: InstanceService;
   const meshAccounts = (meshAt: { url: string; apiKey: string }) => new MachineAccounts({
     store: db.machines,
-    security: new SecurityEvents({ store: db.accounts }),
+    security: new SecurityEvents({ db }),
     clients: machineClientsAt(db),
     settings: { url: 'http://root.test' },
     koala: { of: async () => ({ url: 'http://inst.test', audience: 'inst-1' }), machineAddress: (machine) => instances.machineAddress(machine) },

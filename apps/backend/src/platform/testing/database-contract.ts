@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Database } from '../lib/db-interface.js';
+import type { Tx } from '../lib/transaction.js';
 import { removeKoalaRecords } from '../../instances/index.js';
 import { EVERYTHING_AT_A_KOALA, koalaOf, koalaWithPeople, whatPointsAt } from '../../instances/testing/koala-removal.js';
 
@@ -115,6 +116,41 @@ export function databaseContract(make: () => Promise<Database>): void {
       expect(await db.engine.getProcedures('o')).toEqual([]);
       await db.transaction((tx) => db.engine.saveProcedure({ id: 'p', ownerId: 'o', version: '1', source: '{}', updatedAt: at }, tx));
       expect(await db.engine.getProcedures('o')).toHaveLength(1);
+    });
+
+    it('undoes a change to an account or its machines, with the security event and email about it, when any of it fails, and keeps them all when none does', async () => {
+      const db = await make();
+      const user = { id: 'o', email: 'o@example.com', passwordHash: 'old', twoFactorEnabled: false, emailVerified: true, createdAt: at };
+      const machine = (id: string) => ({ id, ownerId: 'o', name: id, rootDir: '/srv', createdAt: at });
+      await db.accounts.saveUser(user);
+      await db.accounts.savePasswordReset({ id: 'r', ownerId: 'o', email: user.email, codeHash: 'h', expiresAt: later, wrong: 0, sent: 1 });
+      await db.machines.saveLocalAgentDevice(machine('old'));
+      await db.machines.saveMachineJoinCode({ hash: 'j', id: 'j', ownerId: 'o', deviceId: 'old', expiresAt: later.toISOString(), keptUntil: later.toISOString() });
+      const event = { id: 'e', ownerId: 'o', kind: 'password-reset' as const, at };
+      const change = async (tx: Tx) => {
+        await db.accounts.saveUser({ ...user, passwordHash: 'new' }, tx);
+        expect((await db.accounts.getUserById('o', tx))?.passwordHash).toBe('new');
+        expect(await db.accounts.deletePasswordReset('r', tx)).toBe(true);
+        await db.machines.saveLocalAgentDevice(machine('new'), tx);
+        await db.machines.deleteLocalAgentDevice('old', tx);
+        expect(await db.machines.deleteMachineJoinsOf('old', undefined, tx)).toBe(1);
+        expect(await db.accounts.hasSecurityEvent('e', tx)).toBe(false);
+        await db.accounts.addSecurityEvent(event, tx);
+        expect(await db.accounts.hasSecurityEvent('e', tx)).toBe(true);
+        await db.accounts.queueSecurityMail({ id: 'e:0', ownerId: 'o', to: user.email, event, attempts: 0, expiresAt: later }, tx);
+      };
+      const kept = async () => ({
+        password: (await db.accounts.getUserById('o'))?.passwordHash,
+        reset: Boolean(await db.accounts.getPasswordReset('r')),
+        machines: (await db.machines.getLocalAgentDevices()).map((device) => device.id),
+        joins: (await db.machines.getMachineJoinsOf('old')).length,
+        events: (await db.accounts.securityEventsOf('o', { limit: 5 })).length,
+        mails: (await db.accounts.securityMails()).length,
+      });
+      await expect(db.transaction(async (tx) => { await change(tx); throw new Error('stopped'); })).rejects.toThrow('stopped');
+      expect(await kept()).toEqual({ password: 'old', reset: true, machines: ['old'], joins: 1, events: 0, mails: 0 });
+      await db.transaction(change);
+      expect(await kept()).toEqual({ password: 'new', reset: false, machines: ['new'], joins: 0, events: 1, mails: 1 });
     });
   });
 

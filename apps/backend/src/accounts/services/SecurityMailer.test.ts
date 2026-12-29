@@ -14,7 +14,7 @@ async function set() {
   const db = memoryDatabase();
   await db.accounts.saveUser(person('ann'));
   await db.accounts.saveUser(person('bo'));
-  const events = new SecurityEvents({ store: db.accounts });
+  const events = new SecurityEvents({ db });
   const sent: Array<{ to: string } & MailMessage> = [];
   const said: string[] = [];
   const answers: Array<(to: string) => Error | undefined> = [];

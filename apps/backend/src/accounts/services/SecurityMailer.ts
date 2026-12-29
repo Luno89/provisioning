@@ -1,5 +1,5 @@
 import { reopening, type MailMessage, type Reopening, type Watching } from '../../platform/index.js';
-import { keptUntil, REFUSED_MAILS_KEPT_DAYS, securityMail, type SecurityMail } from '../lib/security-events.js';
+import { keptUntil, REFUSED_MAILS_KEPT_DAYS, securityMail, securitySubject, type SecurityMail } from '../lib/security-events.js';
 import type { AccountsStore } from '../store.js';
 
 export const MAIL_AGAIN_FIRST_MS = 5_000;
@@ -132,7 +132,7 @@ export class SecurityMailer {
     return (await this.deps.store.securityMails()).filter((mail) => mail.attempts > 0).map((mail) => ({
       id: mail.id,
       to: mail.to,
-      subject: securityMail(mail.event, { rootUrl: this.deps.rootUrl, to: mail.to, hasPassword: true }).subject,
+      subject: securitySubject(mail.event),
       at: mail.event.at,
       attempts: mail.attempts,
       ...(mail.lastTriedAt ? { lastTriedAt: mail.lastTriedAt } : {}),
