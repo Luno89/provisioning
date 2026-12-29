@@ -1,4 +1,6 @@
-import { User, Sparkles, ChevronDown, ChevronRight, AlertTriangle, MessageSquare } from 'lucide-react';
+import { User, Sparkles, ChevronDown, ChevronRight, AlertTriangle, MessageSquare, Pencil, Trash2 } from 'lucide-react';
+import ConfirmDelete from '../../../../shared/components/ConfirmDelete';
+import MessageReactions from './MessageReactions.js';
 import { memo, useState } from 'react';
 import Markdown from '../../../../shared/components/Markdown.js';
 import { KoalaSpot, type KoalaMood } from '../../../../shared/components/Koala.js';
@@ -19,6 +21,15 @@ export interface ChatMessageData {
   interruptedReason?: string | undefined;
   attachments?: import('../../../files').MessageAttachment[] | undefined;
   authorName?: string | undefined;
+  reactions?: import('../../api/chat-pack.js').MessageReaction[] | undefined;
+  editedAt?: string | undefined;
+  deletedAt?: string | undefined;
+}
+
+export interface MessageChanges {
+  react(messageId: string, emoji: string, on: boolean): void;
+  edit(messageId: string, content: string): void;
+  remove(messageId: string): void;
 }
 
 export function ThinkingDisclosure({
@@ -83,6 +94,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   address,
   onAskKoala,
   conversationId,
+  changes,
+  own = false,
 }: {
   message: ChatMessageData;
   packLabel?: string;
@@ -91,8 +104,22 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   address?: ChannelAddress | undefined;
   onAskKoala?: (() => void) | undefined;
   conversationId?: string | undefined;
+  changes?: MessageChanges | undefined;
+  own?: boolean | undefined;
 }) {
   const isUser = message.role === 'user';
+  const [draft, setDraft] = useState<string | undefined>(undefined);
+  const [deleting, setDeleting] = useState(false);
+  const messageId = message.id;
+  const deleted = Boolean(message.deletedAt);
+  const kept = messageId !== undefined && !isStreaming && !deleted;
+  const reacts = changes && kept ? (emoji: string, on: boolean) => changes.react(messageId, emoji, on) : undefined;
+  const mayChange = Boolean(changes && kept && own && isUser);
+  const save = () => {
+    const words = (draft ?? '').trim();
+    setDraft(undefined);
+    if (changes && messageId !== undefined && words !== message.content) changes.edit(messageId, words);
+  };
   const mascotMood: KoalaMood = isStreaming ? 'thinking' : 'idle';
 
   const parsed = isUser ? ChatParser.asWritten(message.content ?? '') : ChatParser.parse(message.content ?? '');
@@ -121,6 +148,7 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 
   return (
     <div
+      data-testid="chat-message"
       className={`py-4 border-b border-[var(--bark-800,#1b2620)]/50 flex gap-3.5 items-start w-full group font-sans ${
         isUser ? 'bg-[var(--bark-900,#111814)]/20' : ''
       }`}
@@ -143,10 +171,23 @@ export const ChatMessageRow = memo(function ChatMessageRow({
               {new Date(message.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
             </span>
           )}
-          {address === 'koala' && (
+          {message.editedAt && !deleted && (
+            <span className="text-[11px] text-slate-500" data-testid="message-edited" title={`Edited ${new Date(message.editedAt).toLocaleString()}`}>edited</span>
+          )}
+          {address === 'koala' && !deleted && (
             <span className="text-[11px] text-emerald-400/80" data-testid="message-address">asked Koala</span>
           )}
-          {address === 'channel' && (
+          {mayChange && draft === undefined && !deleting && (
+            <span className="ml-auto flex items-center gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100">
+              <button type="button" aria-label="Edit message" title="Edit message" onClick={() => setDraft(message.content)} className="rounded p-1 text-slate-500 hover:text-slate-200 cursor-pointer">
+                <Pencil size={12} aria-hidden="true" />
+              </button>
+              <button type="button" aria-label="Delete message" title="Delete message" onClick={() => setDeleting(true)} className="rounded p-1 text-slate-500 hover:text-red-300 cursor-pointer">
+                <Trash2 size={12} aria-hidden="true" />
+              </button>
+            </span>
+          )}
+          {address === 'channel' && !deleted && (
             <span className="flex items-center gap-1.5 text-[11px] text-slate-500" data-testid="message-address">
               <MessageSquare size={11} aria-hidden="true" />
               posted · Koala wasn&apos;t asked
@@ -173,7 +214,25 @@ export const ChatMessageRow = memo(function ChatMessageRow({
 
         <ToolCallTrail tools={allToolCalls} live={isStreaming} onOpenDocument={onOpenDocument} />
 
-        {(parsed.cleanContent || !message.attachments?.length) && (
+        {deleted && <p className="text-[13px] italic text-slate-500" data-testid="message-deleted">This message was deleted.</p>}
+
+        {draft !== undefined && (
+          <div className="space-y-1.5">
+            <textarea
+              aria-label="Your message"
+              value={draft}
+              onChange={(event) => setDraft(event.target.value)}
+              rows={Math.min(8, Math.max(2, draft.split('\n').length))}
+              className="w-full rounded-md border border-[var(--bark-700,#24332b)] bg-[var(--bark-900,#111814)] p-2 text-[13.5px] text-slate-200 focus:border-emerald-500/70 focus:outline-none"
+            />
+            <div className="flex items-center gap-2 text-[12px]">
+              <button type="button" onClick={save} disabled={!draft.trim() && !message.attachments?.length} className="rounded-md bg-emerald-600 px-2.5 py-1 text-white hover:bg-emerald-500 cursor-pointer disabled:cursor-not-allowed disabled:opacity-40">Save</button>
+              <button type="button" onClick={() => setDraft(undefined)} className="rounded-md px-2.5 py-1 text-slate-300 hover:bg-[var(--bark-700,#24332b)] cursor-pointer">Cancel</button>
+            </div>
+          </div>
+        )}
+
+        {!deleted && draft === undefined && (parsed.cleanContent || !message.attachments?.length) && (
           <div className="text-[13.5px] leading-relaxed text-slate-200 prose prose-invert max-w-none">
             {parsed.cleanContent ? (
               <Markdown asWritten={isUser}>{parsed.cleanContent}</Markdown>
@@ -184,6 +243,17 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         )}
 
         {message.attachments && message.attachments.length > 0 && <MessageAttachments attachments={message.attachments} conversationId={conversationId} />}
+
+        {deleting && changes && messageId !== undefined && (
+          <ConfirmDelete
+            prompt="Delete this message for everyone here? It cannot be brought back."
+            confirmLabel="Delete"
+            onConfirm={() => { setDeleting(false); changes.remove(messageId); }}
+            onCancel={() => setDeleting(false)}
+          />
+        )}
+
+        {!deleted && !isStreaming && <MessageReactions reactions={message.reactions ?? []} onReact={reacts} />}
 
         {message.interruptedReason && (
           <div className="mt-2 text-xs text-amber-400 bg-amber-950/40 border border-amber-800/60 rounded-lg px-3 py-2 flex items-center gap-2 select-none">

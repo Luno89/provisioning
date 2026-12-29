@@ -160,3 +160,124 @@ describe('ChatMessageRow — User and Assistant turn rendering', () => {
     expect(screen.getByText('Deciding next step...')).toBeInTheDocument();
   });
 });
+
+describe('reactions on a message', () => {
+  const theirs = { id: 'm1', role: 'user' as const, content: 'Ship it on Friday', authorName: 'ann@example.com' };
+  const changes = () => ({ react: vi.fn(), edit: vi.fn(), remove: vi.fn() });
+
+  it('shows each emoji with its count under the message, the reader\'s own marked, and who added it', () => {
+    render(<ChatMessageRow changes={changes()} message={{ ...theirs, reactions: [{ emoji: '👍', count: 3, mine: true, names: ['bo@example.com', 'cy@example.com'] }, { emoji: '🎉', count: 1, mine: false, names: ['bo@example.com'] }] }} />);
+    const shown = within(screen.getByTestId('message-reactions'));
+    const thumb = shown.getByRole('button', { name: '👍 3' });
+    expect(thumb).toHaveAttribute('aria-pressed', 'true');
+    expect(thumb).toHaveAttribute('title', 'You, bo@example.com and cy@example.com reacted with 👍');
+    const party = shown.getByRole('button', { name: '🎉 1' });
+    expect(party).toHaveAttribute('aria-pressed', 'false');
+    expect(party).toHaveAttribute('title', 'bo@example.com reacted with 🎉');
+  });
+
+  it('takes the reader\'s own reaction away when they press it, and adds theirs to one they have not given', () => {
+    const made = changes();
+    render(<ChatMessageRow changes={made} message={{ ...theirs, reactions: [{ emoji: '👍', count: 2, mine: true, names: ['bo@example.com'] }, { emoji: '🎉', count: 1, mine: false, names: ['bo@example.com'] }] }} />);
+    fireEvent.click(screen.getByRole('button', { name: '👍 2' }));
+    fireEvent.click(screen.getByRole('button', { name: '🎉 1' }));
+    expect(made.react.mock.calls).toEqual([['m1', '👍', false], ['m1', '🎉', true]]);
+  });
+
+  it('opens a picker to add a reaction, on a person\'s message and on Koala\'s, and closes it once one is picked', () => {
+    const made = changes();
+    render(<ChatMessageRow changes={made} message={{ id: 'm2', role: 'assistant', content: 'Done.' }} />);
+    expect(screen.queryByRole('group', { name: 'Pick a reaction' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Add a reaction' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Pick a reaction' })).getByRole('button', { name: '👍' }));
+    expect(made.react).toHaveBeenCalledWith('m2', '👍', true);
+    expect(screen.queryByRole('group', { name: 'Pick a reaction' })).toBeNull();
+  });
+
+  it('shows the reactions as they are, with nothing to press, to someone who may not write in the room', () => {
+    render(<ChatMessageRow message={{ ...theirs, reactions: [{ emoji: '👍', count: 2, mine: false, names: ['bo@example.com', 'cy@example.com'] }] }} />);
+    expect(within(screen.getByTestId('message-reactions')).getByText('👍 2')).toHaveAttribute('title', 'bo@example.com and cy@example.com reacted with 👍');
+    expect(screen.queryByRole('button', { name: '👍 2' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add a reaction' })).toBeNull();
+  });
+
+  it('offers no reaction on a message that is not kept yet, or while Koala is still writing it', () => {
+    const { unmount } = render(<ChatMessageRow changes={changes()} message={{ role: 'user', content: 'on its way' }} />);
+    expect(screen.queryByRole('button', { name: 'Add a reaction' })).toBeNull();
+    unmount();
+    render(<ChatMessageRow changes={changes()} isStreaming message={{ id: 'm3', role: 'assistant', content: 'Wri' }} />);
+    expect(screen.queryByRole('button', { name: 'Add a reaction' })).toBeNull();
+  });
+});
+
+describe('changing or deleting one\'s own message', () => {
+  const mine = { id: 'm1', role: 'user' as const, content: 'Ship it on Friday' };
+  const changes = () => ({ react: vi.fn(), edit: vi.fn(), remove: vi.fn() });
+
+  it('lets its author change the words in place, and keeps the old words when they cancel', () => {
+    const made = changes();
+    render(<ChatMessageRow changes={made} own message={mine} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    const box = screen.getByRole('textbox', { name: 'Your message' });
+    expect(box).toHaveValue('Ship it on Friday');
+    fireEvent.change(box, { target: { value: 'Ship it on Monday' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(made.edit).not.toHaveBeenCalled();
+    expect(screen.getByText('Ship it on Friday')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: ' Ship it on Monday ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(made.edit).toHaveBeenCalledWith('m1', 'Ship it on Monday');
+    expect(screen.queryByRole('textbox', { name: 'Your message' })).toBeNull();
+  });
+
+  it('saves nothing when the words are the same, and cannot save a message with no words and no file', () => {
+    const made = changes();
+    render(<ChatMessageRow changes={made} own message={mine} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(made.edit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: '   ' } });
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+  });
+
+  it('asks before deleting, deletes on yes and keeps the message on Keep', () => {
+    const made = changes();
+    render(<ChatMessageRow changes={made} own message={mine} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Delete message' }));
+    expect(screen.getByText('Delete this message for everyone here? It cannot be brought back.')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Keep' }));
+    expect(made.remove).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Delete message' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }));
+    expect(made.remove).toHaveBeenCalledWith('m1');
+  });
+
+  it('offers neither on another person\'s message, on Koala\'s, or to someone who may not write', () => {
+    const { rerender } = render(<ChatMessageRow changes={changes()} message={{ ...mine, authorName: 'ann@example.com' }} />);
+    expect(screen.queryByRole('button', { name: 'Edit message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete message' })).toBeNull();
+    rerender(<ChatMessageRow changes={changes()} message={{ id: 'm2', role: 'assistant', content: 'Done.' }} />);
+    expect(screen.queryByRole('button', { name: 'Edit message' })).toBeNull();
+    rerender(<ChatMessageRow own message={mine} />);
+    expect(screen.queryByRole('button', { name: 'Edit message' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Delete message' })).toBeNull();
+  });
+
+  it('marks a changed message as edited, with when', () => {
+    render(<ChatMessageRow message={{ ...mine, editedAt: '2026-12-01T10:00:00.000Z' }} />);
+    expect(screen.getByTestId('message-edited')).toHaveTextContent('edited');
+    expect(screen.getByTestId('message-edited')).toHaveAttribute('title', `Edited ${new Date('2026-12-01T10:00:00.000Z').toLocaleString()}`);
+  });
+
+  it('leaves a deleted message as a line that says so, with who wrote it and nothing to do to it', () => {
+    render(<ChatMessageRow changes={changes()} own address="channel" onAskKoala={vi.fn()} message={{ ...mine, content: '', deletedAt: '2026-12-01T10:00:00.000Z' }} />);
+    expect(screen.getByTestId('message-deleted')).toHaveTextContent('This message was deleted.');
+    expect(screen.getByText('You')).toBeInTheDocument();
+    expect(screen.queryByText('[No textual response]')).toBeNull();
+    expect(screen.queryByTestId('message-address')).toBeNull();
+    for (const name of ['Edit message', 'Delete message', 'Add a reaction', 'Ask Koala']) expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+});

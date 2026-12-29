@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { aboutBuilds, chatFraming, heardAs, noticeMessage, openTurn, peopleIn, personMessage, postedNotToYou, seesBuilds, titleFrom, withoutBuilds, type ConversationMessage, type NoticeKind } from './conversations.js';
+import { aboutBuilds, changedMessage, chatFraming, closeTurn, heard, heardAs, MAX_POSTED, MAX_REACTION_EMOJI, noticeMessage, openTurn, peopleIn, personMessage, postedNotToYou, seesBuilds, titleFrom, viewedBy, withoutBuilds, type ConversationMessage, type NoticeKind } from './conversations.js';
 import { COLLABORATOR_ROLE, type Principal } from '../../platform/lib/permissions.js';
 
 describe('naming a thread', () => {
@@ -25,9 +25,9 @@ describe('who said what in a conversation', () => {
     expect(closeTurn(opened, 'r1', { author: { kind: 'agent', slug: 'koala' }, content: 'hello', at: 't' }, 't').messages[1]).toMatchObject({ role: 'assistant', author: { kind: 'agent', slug: 'koala' } });
   });
 
-  it('keeps the id the person\'s chat gave their message, and gives none when it gave none', () => {
+  it('keeps the id the person\'s chat gave their message, and gives one of its own when it gave none', () => {
     expect(openTurn(undefined, { ownerId: 'bo', conversationId: 'c1', runId: 'r1', message: 'howdy', now: 't', messageId: 'm-1' }).messages[0]).toMatchObject({ id: 'm-1', content: 'howdy' });
-    expect(openTurn(undefined, { ownerId: 'bo', conversationId: 'c1', runId: 'r1', message: 'howdy', now: 't' }).messages[0]).not.toHaveProperty('id');
+    expect(openTurn(undefined, { ownerId: 'bo', conversationId: 'c1', runId: 'r1', message: 'howdy', now: 't' }).messages[0]!.id).toMatch(/^[0-9a-f-]{36}$/);
   });
 
   it('refuses an empty message', async () => {
@@ -63,6 +63,129 @@ describe('what a room says of builds to someone whose role cannot see them', () 
     expect(seesBuilds(on(), room, [])).toBe(false);
     expect(seesBuilds(on(), room, [{ ...project, ownerId: 'cy' }])).toBe(false);
     expect(seesBuilds({ kind: 'person', id: 'ann', claims: [{ role: 'person' }] }, { ownerId: 'ann' }, [])).toBe(true);
+  });
+});
+
+describe('every message has an id from when it is written', () => {
+  it('gives one to a person\'s post, a notice, what a person asks and what Koala answers, each its own', () => {
+    const posted = personMessage('bo', 'hi', 't') as ConversationMessage;
+    const told = noticeMessage({ key: 'k', kind: 'tree-quiet', text: 'done', refs: {}, actions: [] }, 't');
+    const opened = openTurn(undefined, { ownerId: 'bo', conversationId: 'c1', runId: 'r1', message: 'hi', now: 't' });
+    const closed = closeTurn(opened, 'r1', { author: { kind: 'agent', slug: 'koala' }, content: 'hello', at: 't' }, 't');
+    const ids = [posted.id, told.id, closed.messages[0]!.id, closed.messages[1]!.id];
+    for (const id of ids) expect(id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(new Set(ids).size).toBe(4);
+  });
+
+  it('keeps the id of a turn that is opened or closed a second time', () => {
+    const opened = openTurn(undefined, { ownerId: 'bo', conversationId: 'c1', runId: 'r1', message: 'hi', now: 't' });
+    expect(openTurn(opened, { ownerId: 'bo', conversationId: 'c1', runId: 'r1', message: 'hi', now: 't2' }).messages[0]!.id).toBe(opened.messages[0]!.id);
+    const closed = closeTurn(opened, 'r1', { content: 'hello', at: 't' }, 't');
+    expect(closeTurn(closed, 'r1', { content: 'hello', at: 't' }, 't2').messages[1]!.id).toBe(closed.messages[1]!.id);
+  });
+});
+
+describe('a reaction on a message', () => {
+  const said: ConversationMessage = { id: 'm1', role: 'user', author: { kind: 'person', id: 'bo' }, content: 'ship it friday', at: 't' };
+  const answer: ConversationMessage = { id: 'm2', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, content: 'done', at: 't', runId: 'r' };
+  const react = (message: ConversationMessage, emoji: string, by: string) => changedMessage(message, { kind: 'react', emoji, by }) as ConversationMessage;
+
+  it('is kept as the emoji with who added it, once for each person, on anyone\'s message and on Koala\'s', () => {
+    const twice = react(react(react(said, '👍', 'ann'), '👍', 'cy'), '👍', 'ann');
+    expect(twice.reactions).toEqual([{ emoji: '👍', by: 'ann' }, { emoji: '👍', by: 'cy' }]);
+    expect(react(answer, '🎉', 'bo').reactions).toEqual([{ emoji: '🎉', by: 'bo' }]);
+    expect(react(twice, '👍', 'ann')).toBe(twice);
+  });
+
+  it('is taken away by the one who added it, leaving the others\'', () => {
+    const both = react(react(said, '👍', 'ann'), '👍', 'cy');
+    expect((changedMessage(both, { kind: 'unreact', emoji: '👍', by: 'ann' }) as ConversationMessage).reactions).toEqual([{ emoji: '👍', by: 'cy' }]);
+    expect(changedMessage(both, { kind: 'unreact', emoji: '🎉', by: 'ann' })).toBe(both);
+    expect(changedMessage(said, { kind: 'unreact', emoji: '👍', by: 'ann' })).toBe(said);
+  });
+
+  it('is one emoji: words, two emoji and nothing are refused, and a flag, a skin tone and a family are each one', () => {
+    for (const bad of ['', 'ok', '+1', '👍👍', '👍 ', 'a👍', '<script>']) {
+      expect(changedMessage(said, { kind: 'react', emoji: bad, by: 'ann' }), bad).toEqual({ status: 400, error: 'A reaction is one emoji.' });
+    }
+    for (const good of ['👍', '👍🏽', '🇵🇹', '👨‍👩‍👧', '❤️', '🎉']) expect(react(said, good, 'ann').reactions, good).toEqual([{ emoji: good, by: 'ann' }]);
+  });
+
+  it('is refused on a notice, on a deleted message, and past twenty different emoji on one message', () => {
+    const notice = { ...noticeMessage({ key: 'k', kind: 'tree-quiet', text: 'done', refs: {}, actions: [] }, 't'), id: 'n1' };
+    expect(changedMessage(notice, { kind: 'react', emoji: '👍', by: 'ann' })).toEqual({ status: 409, error: 'A notice takes no reactions.' });
+    expect(changedMessage({ ...said, content: '', deletedAt: 't2' }, { kind: 'react', emoji: '👍', by: 'ann' })).toEqual({ status: 409, error: 'That message was deleted.' });
+    const twenty = ['😀', '😁', '😂', '😃', '😄', '😅', '😆', '😉', '😊', '😋', '😎', '😍', '😘', '🙂', '🤗', '🤔', '😐', '😑', '😶', '🙄'];
+    const full = twenty.reduce((message, emoji) => react(message, emoji, 'ann'), said);
+    expect(full.reactions).toHaveLength(MAX_REACTION_EMOJI);
+    expect(changedMessage(full, { kind: 'react', emoji: '👍', by: 'cy' })).toEqual({ status: 409, error: 'A message takes at most 20 different reactions.' });
+    expect(react(full, '😀', 'cy').reactions).toHaveLength(21);
+  });
+
+  it('is told to whoever reads the room as a count, whether they added it, and who else did', () => {
+    const stored = { messages: [{ ...said, reactions: [{ emoji: '👍', by: 'ann' }, { emoji: '🎉', by: 'cy' }, { emoji: '👍', by: 'cy' }, { emoji: '👍', by: 'gone' }] }, answer] };
+    const seen = viewedBy(stored, 'ann', { bo: 'bo@example.com', cy: 'cy@example.com' });
+    expect(seen.messages[0]).toMatchObject({ authorName: 'bo@example.com', reactions: [{ emoji: '👍', count: 3, mine: true, names: ['cy@example.com', 'Someone'] }, { emoji: '🎉', count: 1, mine: false, names: ['cy@example.com'] }] });
+    expect(seen.messages[1]).not.toHaveProperty('reactions');
+    expect(viewedBy(stored, 'bo', {}).messages[0]).not.toHaveProperty('authorName');
+  });
+
+  it('names whoever reacted among the people of a conversation', () => {
+    expect(peopleIn([{ ...said, reactions: [{ emoji: '👍', by: 'ann' }, { emoji: '🎉', by: 'bo' }] }])).toEqual(['bo', 'ann']);
+  });
+
+  it('is heard by Koala as context on the message, with who added it in a shared room and without in a person\'s own chat', () => {
+    const reacted = { ...said, reactions: [{ emoji: '👍', by: 'ann' }, { emoji: '👍', by: 'cy' }, { emoji: '🎉', by: 'ann' }] };
+    expect(heardAs(reacted, 'channel', { bo: 'bo@example.com', ann: 'ann@example.com' }))
+      .toBe(`${postedNotToYou('bo@example.com')}ship it friday\n[Reactions people added to this message: 👍 ann@example.com, Someone · 🎉 ann@example.com]`);
+    expect(heardAs({ ...answer, reactions: [{ emoji: '👍', by: 'ann' }] }, 'channel', { ann: 'ann@example.com' })).toBe('done\n[Reactions people added to this message: 👍 ann@example.com]');
+    expect(heardAs(reacted, undefined, {})).toBe('ship it friday\n[Reactions people added to this message: 👍 · 🎉]');
+    expect(heardAs({ ...said, reactions: [] }, undefined, {})).toBe('ship it friday');
+  });
+});
+
+describe('changing or deleting one\'s own message', () => {
+  const said: ConversationMessage = { id: 'm1', role: 'user', author: { kind: 'person', id: 'bo' }, content: 'ship it friday', at: 't', runId: 'r1', attachments: [{ fileId: 'f1', name: 'x.png' }], reactions: [{ emoji: '👍', by: 'ann' }] };
+  const answer: ConversationMessage = { id: 'm2', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, content: 'done', at: 't', runId: 'r1' };
+
+  it('keeps the new words and when they were changed, and everything else of the message', () => {
+    expect(changedMessage(said, { kind: 'edit', by: 'bo', content: '  ship it monday ', at: 't2' })).toEqual({ ...said, content: 'ship it monday', editedAt: 't2' });
+    expect(changedMessage(said, { kind: 'edit', by: 'bo', content: 'ship it friday', at: 't2' })).toBe(said);
+  });
+
+  it('refuses words that are empty on a message with no file, and words too long', () => {
+    const { attachments: _none, ...bare } = said;
+    expect(changedMessage(bare, { kind: 'edit', by: 'bo', content: '  ', at: 't2' })).toEqual({ status: 400, error: 'the message is empty' });
+    expect(changedMessage(said, { kind: 'edit', by: 'bo', content: '', at: 't2' })).toMatchObject({ content: '', editedAt: 't2' });
+    expect(changedMessage(said, { kind: 'edit', by: 'bo', content: 'x'.repeat(MAX_POSTED + 1), at: 't2' })).toEqual({ status: 400, error: `a message is at most ${MAX_POSTED} characters` });
+  });
+
+  it('leaves a deleted message as a line: no words, no files, no reactions, and when it was deleted', () => {
+    expect(changedMessage({ ...said, editedAt: 't2' }, { kind: 'delete', by: 'bo', at: 't3' })).toEqual({ id: 'm1', role: 'user', author: { kind: 'person', id: 'bo' }, content: '', at: 't', runId: 'r1', deletedAt: 't3' });
+  });
+
+  it('is for the author alone: not the room\'s owner, not another person, and never Koala\'s words or a notice', () => {
+    const notTheirs = { status: 403, error: 'Only the person who wrote a message may change or delete it.' };
+    expect(changedMessage(said, { kind: 'edit', by: 'ann', content: 'no', at: 't2' })).toEqual(notTheirs);
+    expect(changedMessage(said, { kind: 'delete', by: 'ann', at: 't2' })).toEqual(notTheirs);
+    expect(changedMessage(answer, { kind: 'edit', by: 'bo', content: 'no', at: 't2' })).toEqual(notTheirs);
+    expect(changedMessage(answer, { kind: 'delete', by: 'bo', at: 't2' })).toEqual(notTheirs);
+    expect(changedMessage({ ...noticeMessage({ key: 'k', kind: 'tree-quiet', text: 'done', refs: {}, actions: [] }, 't'), id: 'n1' }, { kind: 'delete', by: 'bo', at: 't2' })).toEqual(notTheirs);
+  });
+
+  it('is refused on a message already deleted', () => {
+    const gone = changedMessage(said, { kind: 'delete', by: 'bo', at: 't3' }) as ConversationMessage;
+    expect(changedMessage(gone, { kind: 'edit', by: 'bo', content: 'back', at: 't4' })).toEqual({ status: 409, error: 'That message was deleted.' });
+    expect(changedMessage(gone, { kind: 'delete', by: 'bo', at: 't4' })).toEqual({ status: 409, error: 'That message was deleted.' });
+  });
+
+  it('tells whoever reads the room that a message was changed or deleted, and Koala hears the new words and nothing of a deleted one', () => {
+    const edited = changedMessage(said, { kind: 'edit', by: 'bo', content: 'ship it monday', at: 't2' }) as ConversationMessage;
+    expect(viewedBy({ messages: [edited] }, 'ann', {}).messages[0]).toMatchObject({ content: 'ship it monday', editedAt: 't2' });
+    expect(heardAs(edited, 'item', { bo: 'bo@example.com' })).toContain('bo@example.com: ship it monday');
+    const gone = changedMessage(said, { kind: 'delete', by: 'bo', at: 't3' }) as ConversationMessage;
+    expect(viewedBy({ messages: [gone] }, 'ann', {}).messages[0]).toMatchObject({ content: '', deletedAt: 't3' });
+    expect(heard([said, gone, answer])).toEqual([said, answer]);
   });
 });
 

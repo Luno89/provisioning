@@ -28,6 +28,7 @@ import { cardMarkers, isWaiting, type ChatCard } from './Chat/chat-cards.js';
 import { useCardsLayout } from '../hooks/useCardsLayout.js';
 import { useChatCards } from '../hooks/useChatCards.js';
 import { useChatComposer } from '../hooks/useChatComposer.js';
+import { useMessageChanges } from '../hooks/useMessageChanges.js';
 import { useStoryChats } from '../hooks/useStoryChats.js';
 import { useAskedStore } from '../stores/asked';
 import { channelPlaceholder } from '../lib/chat-composer';
@@ -127,7 +128,8 @@ export default function ChatSurface({
       requestAnimationFrame(scrollToBottomInstant);
     },
   });
-  const { posts, asks, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
+  const messageChanges = useMessageChanges(conv.selectedConvId, setError);
+  const { posts, asks, changesMessages, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
   const askedFor = useAskedStore((state) => state.asked?.conversationId);
   const askedHere = writes && !streaming && conv.selectedConvId !== null && askedFor === conv.selectedConvId ? conv.selectedConvId : undefined;
   const sendAsked = useEffectEvent((conversation: string) => {
@@ -341,9 +343,10 @@ export default function ChatSurface({
                           conversationId={conv.selectedConvId ?? undefined}
                           packLabel={activePack?.label ?? ''}
                           onOpenDocument={showDocument}
+                          {...(changesMessages && idx < localFrom ? { changes: messageChanges, own: msg.role === 'user' && msg.authorName === undefined } : {})}
                           {...(channel ? {
                             address: addressOf(msg, idx >= localFrom),
-                            ...(asks && !streaming && msg.at && !msg.runId && idx < localFrom ? { onAskKoala: () => askKoalaAbout(msg) } : {}),
+                            ...(asks && !streaming && msg.at && !msg.runId && !msg.deletedAt && idx < localFrom ? { onAskKoala: () => askKoalaAbout(msg) } : {}),
                           } : {})}
                         />
                       )}

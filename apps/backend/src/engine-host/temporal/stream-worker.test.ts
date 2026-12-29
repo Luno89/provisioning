@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, peopleChangedAtRoot, projectRoom, roomsOf, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, createTurnLogBus, GROVE_CHANGED, MESSAGE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyMessageChanged, notifyPeopleChanged, PROJECT_PEOPLE_CHANGED, notifyGroveChanged, notifyProjectDeletion, notifyTurnLog, peopleChangedAtRoot, projectRoom, roomsOf, streamWorkerRun, TURN_LOG_CHANNEL, userRoom } from './stream-worker.js';
 import { PROJECT_DELETION } from '../../projects/index.js';
 import type { EngineEvent } from '@koala/agent-engine';
 import type { TurnLogEntry } from '../../engine/lib/turn-log.js';
@@ -81,6 +81,20 @@ describe('telling browsers that a conversation has a new message', () => {
       { room: userRoom('u1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'channel-p1' } },
       { room: projectRoom('p1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'channel-p1' } },
       { room: userRoom('u1'), channel: CONVERSATION_MESSAGE, payload: { conversationId: 'private' } },
+    ]);
+  });
+});
+
+describe('telling browsers that a message was reacted to, changed or deleted', () => {
+  it('tells the owner\'s browsers, and those of the people on the project when the conversation is the project\'s', () => {
+    const { io, sent } = rooms();
+    notifyMessageChanged(io)('u1', 'channel-p1', 'p1');
+    notifyMessageChanged(io)('u1', 'private');
+    expect(MESSAGE_CHANGED).toBe('message-changed');
+    expect(sent).toEqual([
+      { room: userRoom('u1'), channel: MESSAGE_CHANGED, payload: { conversationId: 'channel-p1' } },
+      { room: projectRoom('p1'), channel: MESSAGE_CHANGED, payload: { conversationId: 'channel-p1' } },
+      { room: userRoom('u1'), channel: MESSAGE_CHANGED, payload: { conversationId: 'private' } },
     ]);
   });
 });

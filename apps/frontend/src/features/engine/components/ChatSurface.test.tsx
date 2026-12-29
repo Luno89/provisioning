@@ -39,6 +39,10 @@ vi.mock('../api/chat-pack', async (orig) => ({
   })),
   patchChatConversation: vi.fn().mockResolvedValue({ id: 'c1', title: 'Test Conversation', messages: [] }),
   getConversationContext: vi.fn().mockResolvedValue({ given: {}, text: '' }),
+  reactToMessage: vi.fn(),
+  unreactToMessage: vi.fn(),
+  editMessage: vi.fn(),
+  deleteMessage: vi.fn(),
 }));
 
 vi.mock('../api/mcp', async (orig) => ({
@@ -222,6 +226,104 @@ beforeEach(() => {
   vi.mocked(plansApi.listPlans).mockResolvedValue([]);
   vi.mocked(projectsApi.listProjects).mockResolvedValue([]);
   localStorage.clear();
+});
+
+describe('reactions, and changing or deleting a message, in a room', () => {
+  const room = (over: Record<string, unknown> = {}) => vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({
+    id: 'channel-p1',
+    title: 'Shop',
+    messages: [
+      { id: 'm-ann', role: 'user', content: 'ship it friday', at: '2026-10-11T17:59:00.000Z', authorName: 'ann@example.com', reactions: [{ emoji: '👍', count: 1, mine: false, names: ['ann@example.com'] }] },
+      { id: 'm-bo', role: 'user', content: 'looks good', at: '2026-10-11T18:00:00.000Z', ...over },
+      { id: 'm-koala', role: 'assistant', content: 'Slot a.', at: '2026-10-11T18:00:05.000Z', runId: 'run-old' },
+    ],
+  } as never);
+  const asBo = (can: string[]) => {
+    useShellStore.getState().setUser({ id: 'bo', email: 'bo@example.com', permissions: { use: false } });
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Shop', can }] as never);
+  };
+  const row = async (words: string) => (await screen.findByText(words)).closest('[data-testid="chat-message"]') as HTMLElement;
+
+  beforeEach(() => {
+    for (const call of [chatPackApi.reactToMessage, chatPackApi.unreactToMessage, chatPackApi.editMessage, chatPackApi.deleteMessage]) vi.mocked(call).mockResolvedValue(undefined);
+  });
+
+  it('adds the reader\'s reaction to one already there and through the picker, and reads the room again', async () => {
+    asBo(['message', 'ask']);
+    room();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    fireEvent.click(within(await row('ship it friday')).getByRole('button', { name: '👍 1' }));
+    await waitFor(() => expect(chatPackApi.reactToMessage).toHaveBeenCalledWith('channel-p1', 'm-ann', '👍'));
+    const reads = vi.mocked(chatPackApi.getChatConversation).mock.calls.length;
+    fireEvent.click(within(await row('Slot a.')).getByRole('button', { name: 'Add a reaction' }));
+    fireEvent.click(screen.getByRole('button', { name: '🎉' }));
+    await waitFor(() => expect(chatPackApi.reactToMessage).toHaveBeenCalledWith('channel-p1', 'm-koala', '🎉'));
+    await waitFor(() => expect(vi.mocked(chatPackApi.getChatConversation).mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('takes the reader\'s own reaction away', async () => {
+    asBo(['message']);
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', messages: [{ id: 'm-ann', role: 'user', content: 'ship it friday', authorName: 'ann@example.com', reactions: [{ emoji: '👍', count: 2, mine: true, names: ['ann@example.com'] }] }] } as never);
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '👍 2' }));
+    await waitFor(() => expect(chatPackApi.unreactToMessage).toHaveBeenCalledWith('channel-p1', 'm-ann', '👍'));
+  });
+
+  it('changes and deletes the reader\'s own message, and offers neither on anyone else\'s', async () => {
+    asBo(['message']);
+    room();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    const mine = await row('looks good');
+    expect(within(await row('ship it friday')).queryByRole('button', { name: 'Edit message' })).toBeNull();
+    expect(within(await row('Slot a.')).queryByRole('button', { name: 'Delete message' })).toBeNull();
+    fireEvent.click(within(mine).getByRole('button', { name: 'Edit message' }));
+    fireEvent.change(within(mine).getByRole('textbox', { name: 'Your message' }), { target: { value: 'looks great' } });
+    fireEvent.click(within(mine).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(chatPackApi.editMessage).toHaveBeenCalledWith('channel-p1', 'm-bo', 'looks great'));
+    fireEvent.click(within(mine).getByRole('button', { name: 'Delete message' }));
+    fireEvent.click(within(mine).getByRole('button', { name: 'Delete' }));
+    await waitFor(() => expect(chatPackApi.deleteMessage).toHaveBeenCalledWith('channel-p1', 'm-bo'));
+  });
+
+  it('says why when the server refuses a change', async () => {
+    asBo(['message']);
+    room();
+    vi.mocked(chatPackApi.reactToMessage).mockRejectedValue(Object.assign(new Error('Request failed with status code 409'), { response: { data: { error: 'That message was deleted.' } } }));
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    fireEvent.click(within(await row('ship it friday')).getByRole('button', { name: '👍 1' }));
+    expect(await screen.findByText('That did not change the message: That message was deleted.')).toBeInTheDocument();
+  });
+
+  it('shows the reactions, and nothing to press, to someone whose role does not let them write', async () => {
+    asBo(['ask']);
+    room();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+    expect(within(await row('ship it friday')).getByText('👍 1')).toBeInTheDocument();
+    await waitFor(() => expect(projectsApi.listProjects).toHaveBeenCalled());
+    for (const name of ['👍 1', 'Add a reaction', 'Edit message', 'Delete message']) expect(screen.queryByRole('button', { name })).toBeNull();
+  });
+
+  it('reads the room again when someone there reacts to, changes or deletes a message', async () => {
+    room();
+    renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar />);
+    await screen.findByText('looks good');
+    room({ content: '', deletedAt: '2026-10-11T18:05:00.000Z' });
+    act(() => { socketHandlers.get('message-changed')?.({ conversationId: 'channel-p1' }); });
+    expect(await screen.findByText('This message was deleted.')).toBeInTheDocument();
+    expect(screen.queryByText('looks good')).toBeNull();
+  });
+
+  it('does the same in the owner\'s own chat with Koala', async () => {
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'c1', title: 'Chat', messages: [
+      { id: 'q', role: 'user', content: 'whats left', at: '2026-10-11T18:00:00.000Z', runId: 'r1' },
+      { id: 'a', role: 'assistant', content: 'Two stories.', at: '2026-10-11T18:00:05.000Z', runId: 'r1' },
+    ] } as never);
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    fireEvent.click(within(await row('Two stories.')).getByRole('button', { name: 'Add a reaction' }));
+    fireEvent.click(screen.getByRole('button', { name: '👍' }));
+    await waitFor(() => expect(chatPackApi.reactToMessage).toHaveBeenCalledWith('c1', 'a', '👍'));
+    expect(within(await row('whats left')).getByRole('button', { name: 'Edit message' })).toBeInTheDocument();
+  });
 });
 
 describe('ChatSurface in a channel', () => {

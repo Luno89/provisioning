@@ -15,6 +15,7 @@ let app: InProcessRoutes;
 let workspaces: ReturnType<typeof mock<Required<Workspaces>>>;
 let turns: ReturnType<typeof mock<Turns>>;
 let posted: string[];
+let changed: string[];
 let binding: Record<string, string> | undefined;
 let attachable: Record<string, AttachableFile> = {};
 
@@ -29,6 +30,7 @@ const mount = (drop: readonly (keyof ConversationsRouterDeps)[] = []) => routesI
     workspaces,
     turns,
     posted: (ownerId, conversationId, projectId) => { posted.push(`${ownerId}/${conversationId}${projectId ? ` in ${projectId}` : ''}`); },
+    changed: (ownerId, conversationId, projectId) => { changed.push(`${ownerId}/${conversationId}${projectId ? ` in ${projectId}` : ''}`); },
     binding: async () => binding,
     attachable: async (ownerId, fileId) => attachable[`${ownerId}:${fileId}`],
     };
@@ -42,6 +44,7 @@ beforeEach(async () => {
   turns = mock<Turns>();
   turns.settle.mockImplementation(async (conversation) => conversation);
   posted = [];
+  changed = [];
   binding = undefined;
   attachable = {};
   app = await mount();
@@ -331,5 +334,153 @@ describe('a collaborator in the channel of a project they are on', () => {
     expect(await shown()).toEqual([['first', undefined], ['second', 'bo@example.com'], ['third', 'Someone']]);
     await app.db.accounts.saveUserTakingEmail({ id: 'cy', email: 'bo@example.com' } as never);
     expect(await shown()).toEqual([['first', undefined], ['second', 'Someone'], ['third', 'Someone']]);
+  });
+});
+
+describe('reactions, and changing or deleting one\'s own message, in a project\'s room', () => {
+  const ANN = { id: 'ann', email: 'ann@example.com' };
+  const BO = { id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] };
+  const CY = { id: 'cy', email: 'cy@example.com', collaboratesOn: ['p1'] };
+  const READER = { id: 'di', email: 'di@example.com', collaboratesOn: [{ project: 'p1', minus: ['message'] as ['message'] }] };
+  const OUTSIDER = { id: 'ed', email: 'ed@example.com', collaboratesOn: ['p2'] };
+  const thumb = encodeURIComponent('👍');
+  const at = (message: string): string => `/api/conversations/channel-p1/messages/${message}`;
+  const stored = async (id: string) => (await app.db.engine.getConversation('ann', 'channel-p1'))?.messages.find((message) => message.id === id);
+  const seen = async (id: string) => (await app.get<Conversation>('/api/conversations/channel-p1')).data.messages.find((message) => message.id === id) as Record<string, unknown> | undefined;
+
+  beforeEach(async () => {
+    for (const person of [ANN, BO, CY]) await app.db.accounts.saveUser({ id: person.id, email: person.email } as never);
+    await app.db.projects.saveProjectInfo({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'local', createdAt: 'now' } as never);
+    await app.db.engine.saveConversation(chat({ id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1', updatedAt: 'then', messages: [
+      { id: 'm-ann', role: 'user', author: { kind: 'person', id: 'ann' }, content: 'ship it friday', at: '1' },
+      { id: 'm-bo', role: 'user', author: { kind: 'person', id: 'bo' }, content: 'looks good', at: '2', attachments: [{ fileId: 'f1', name: 'x.png' }] },
+      { id: 'm-koala', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, content: 'done', at: '3', runId: 'r1' },
+      { id: 'm-notice', role: 'notice', author: { kind: 'platform' }, content: 'quiet', at: '4', notice: { key: 'k', kind: 'tree-quiet', text: 'quiet', refs: {}, actions: [] } },
+      { role: 'user', author: { kind: 'person', id: 'bo' }, content: 'written before messages had ids', at: '0' },
+    ] }));
+  });
+
+  it('adds a reaction for anyone who may write in the room, on a person\'s message and on Koala\'s, keeps it, and tells the room', async () => {
+    app.setUser(BO);
+    expect(await app.put(`${at('m-ann')}/reactions/${thumb}`, {})).toMatchObject({ status: 200, data: { success: true } });
+    app.setUser(ANN);
+    expect((await app.put(`${at('m-ann')}/reactions/${thumb}`, {})).status).toBe(200);
+    expect((await app.put(`${at('m-koala')}/reactions/${encodeURIComponent('🎉')}`, {})).status).toBe(200);
+    expect((await stored('m-ann'))?.reactions).toEqual([{ emoji: '👍', by: 'bo' }, { emoji: '👍', by: 'ann' }]);
+    expect((await stored('m-koala'))?.reactions).toEqual([{ emoji: '🎉', by: 'ann' }]);
+    expect(changed).toEqual(['ann/channel-p1 in p1', 'ann/channel-p1 in p1', 'ann/channel-p1 in p1']);
+    expect((await app.db.engine.getConversation('ann', 'channel-p1'))?.updatedAt).toBe('then');
+  });
+
+  it('shows each reader the count, whether they added it and who else did', async () => {
+    app.setUser(BO);
+    await app.put(`${at('m-ann')}/reactions/${thumb}`, {});
+    app.setUser(CY);
+    await app.put(`${at('m-ann')}/reactions/${thumb}`, {});
+    expect((await seen('m-ann'))?.reactions).toEqual([{ emoji: '👍', count: 2, mine: true, names: ['bo@example.com'] }]);
+    app.setUser(ANN);
+    expect((await seen('m-ann'))?.reactions).toEqual([{ emoji: '👍', count: 2, mine: false, names: ['bo@example.com', 'cy@example.com'] }]);
+  });
+
+  it('adds a reaction once however often it is asked, takes away only the asker\'s own, and tells the room only of a change', async () => {
+    app.setUser(BO);
+    await app.put(`${at('m-ann')}/reactions/${thumb}`, {});
+    expect((await app.put(`${at('m-ann')}/reactions/${thumb}`, {})).status).toBe(200);
+    app.setUser(CY);
+    expect((await app.delete(`${at('m-ann')}/reactions/${thumb}`)).status).toBe(200);
+    expect((await stored('m-ann'))?.reactions).toEqual([{ emoji: '👍', by: 'bo' }]);
+    app.setUser(BO);
+    expect(await app.delete(`${at('m-ann')}/reactions/${thumb}`)).toMatchObject({ status: 200, data: { success: true } });
+    expect((await stored('m-ann'))?.reactions ?? []).toEqual([]);
+    expect(changed).toHaveLength(2);
+  });
+
+  it('refuses a reaction from someone whose role does not let them write, from someone not on the project, and what is not one emoji', async () => {
+    app.setUser(READER);
+    expect(await app.put(`${at('m-ann')}/reactions/${thumb}`, {})).toMatchObject({ status: 403, data: { error: 'Your role on this project does not let you write in it.' } });
+    expect((await app.delete(`${at('m-ann')}/reactions/${thumb}`)).status).toBe(403);
+    app.setUser(OUTSIDER);
+    expect(await app.put(`${at('m-ann')}/reactions/${thumb}`, {})).toMatchObject({ status: 404, data: { error: 'No such conversation' } });
+    app.setUser(BO);
+    expect(await app.put(`${at('m-ann')}/reactions/thumbsup`, {})).toMatchObject({ status: 400, data: { error: 'A reaction is one emoji.' } });
+    expect(await app.put(`${at('m-notice')}/reactions/${thumb}`, {})).toMatchObject({ status: 409, data: { error: 'A notice takes no reactions.' } });
+    expect(await app.put(`${at('nope')}/reactions/${thumb}`, {})).toMatchObject({ status: 404, data: { error: 'No such message' } });
+    expect(await app.put(`${at('undefined')}/reactions/${thumb}`, {})).toMatchObject({ status: 404, data: { error: 'No such message' } });
+    expect((await app.db.engine.getConversation('ann', 'channel-p1'))?.messages.some((message) => message.reactions?.length)).toBe(false);
+    expect(changed).toEqual([]);
+  });
+
+  it('changes the words of the asker\'s own message, shows it as edited, and tells the room', async () => {
+    app.setUser(BO);
+    expect(await app.patch(at('m-bo'), { content: ' looks great ' })).toMatchObject({ status: 200, data: { success: true } });
+    const kept = await stored('m-bo');
+    expect(kept).toMatchObject({ content: 'looks great', author: { kind: 'person', id: 'bo' }, at: '2', attachments: [{ fileId: 'f1', name: 'x.png' }] });
+    expect(kept?.editedAt).toMatch(/^\d{4}-/);
+    app.setUser(ANN);
+    expect(await seen('m-bo')).toMatchObject({ content: 'looks great', editedAt: kept?.editedAt, authorName: 'bo@example.com' });
+    expect(changed).toEqual(['ann/channel-p1 in p1']);
+  });
+
+  it('refuses to change or delete another person\'s message, the owner included, and Koala\'s words and notices', async () => {
+    const notTheirs = { status: 403, data: { error: 'Only the person who wrote a message may change or delete it.' } };
+    app.setUser(ANN);
+    expect(await app.patch(at('m-bo'), { content: 'no' })).toMatchObject(notTheirs);
+    expect(await app.delete(at('m-bo'))).toMatchObject(notTheirs);
+    expect(await app.patch(at('m-koala'), { content: 'no' })).toMatchObject(notTheirs);
+    expect(await app.delete(at('m-notice'))).toMatchObject(notTheirs);
+    app.setUser(CY);
+    expect(await app.patch(at('m-bo'), { content: 'no' })).toMatchObject(notTheirs);
+    expect(await app.delete(at('m-ann'))).toMatchObject(notTheirs);
+    expect((await app.db.engine.getConversation('ann', 'channel-p1'))?.messages.map((message) => message.content)).toEqual(['ship it friday', 'looks good', 'done', 'quiet', 'written before messages had ids']);
+    expect(changed).toEqual([]);
+  });
+
+  it('refuses a change by someone whose role no longer lets them write, by someone not on the project, to no words, and to a message that is not there', async () => {
+    app.setUser({ ...BO, collaboratesOn: [{ project: 'p1', minus: ['message'] }] });
+    expect(await app.patch(at('m-bo'), { content: 'x' })).toMatchObject({ status: 403, data: { error: 'Your role on this project does not let you write in it.' } });
+    expect((await app.delete(at('m-bo'))).status).toBe(403);
+    app.setUser(OUTSIDER);
+    expect((await app.patch(at('m-bo'), { content: 'x' })).status).toBe(404);
+    expect((await app.delete(at('m-bo'))).status).toBe(404);
+    app.setUser(ANN);
+    expect(await app.patch(at('m-ann'), { content: '  ' })).toMatchObject({ status: 400, data: { error: 'the message is empty' } });
+    expect(await app.patch(at('m-ann'), {})).toMatchObject({ status: 400, data: { error: 'the message is empty' } });
+    expect(await app.patch(at('nope'), { content: 'x' })).toMatchObject({ status: 404, data: { error: 'No such message' } });
+    expect(await app.delete(at('nope'))).toMatchObject({ status: 404, data: { error: 'No such message' } });
+    expect(changed).toEqual([]);
+  });
+
+  it('deletes the asker\'s own message, leaving a line with no words, files or reactions, and nothing more can be done to it', async () => {
+    app.setUser(ANN);
+    await app.put(`${at('m-bo')}/reactions/${thumb}`, {});
+    app.setUser(BO);
+    expect(await app.delete(at('m-bo'))).toMatchObject({ status: 200, data: { success: true } });
+    const kept = await stored('m-bo');
+    expect(kept).toMatchObject({ id: 'm-bo', role: 'user', author: { kind: 'person', id: 'bo' }, content: '', at: '2' });
+    expect(kept?.deletedAt).toMatch(/^\d{4}-/);
+    expect(kept).not.toHaveProperty('attachments');
+    expect(kept?.reactions ?? []).toEqual([]);
+    app.setUser(ANN);
+    expect(await seen('m-bo')).toMatchObject({ content: '', deletedAt: kept?.deletedAt, authorName: 'bo@example.com' });
+    const gone = { status: 409, data: { error: 'That message was deleted.' } };
+    expect(await app.put(`${at('m-bo')}/reactions/${thumb}`, {})).toMatchObject(gone);
+    app.setUser(BO);
+    expect(await app.patch(at('m-bo'), { content: 'back' })).toMatchObject(gone);
+    expect(await app.delete(at('m-bo'))).toMatchObject(gone);
+    expect(changed).toHaveLength(2);
+  });
+
+  it('does the same in a person\'s own chat with Koala, telling only them', async () => {
+    await app.db.engine.saveConversation(chat({ id: 'own', ownerId: 'ann', messages: [
+      { id: 'q', role: 'user', author: { kind: 'person', id: 'ann' }, content: 'whats left', at: '1', runId: 'r1' },
+      { id: 'a', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, content: 'two stories', at: '2', runId: 'r1' },
+    ] }));
+    app.setUser(ANN);
+    expect((await app.patch('/api/conversations/own/messages/q', { content: 'what is left' })).status).toBe(200);
+    expect((await app.put(`/api/conversations/own/messages/a/reactions/${thumb}`, {})).status).toBe(200);
+    expect((await app.db.engine.getConversation('ann', 'own'))?.messages).toMatchObject([{ content: 'what is left' }, { reactions: [{ emoji: '👍', by: 'ann' }] }]);
+    expect(changed).toEqual(['ann/own', 'ann/own']);
+    app.setUser(BO);
+    expect((await app.put(`/api/conversations/own/messages/a/reactions/${thumb}`, {})).status).toBe(404);
   });
 });

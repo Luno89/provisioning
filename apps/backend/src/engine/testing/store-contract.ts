@@ -139,6 +139,61 @@ export function engineStoreContract(make: () => Promise<EngineStore>): void {
       expect(stored?.updatedAt).toBe(at(4));
     });
 
+    it('changes one message in place by its id: a reaction added once and taken away, the author\'s new words, and a deletion that leaves a line', async () => {
+      const store = await make();
+      const mine: ConversationMessage = { id: 'm1', role: 'user', author: { kind: 'person', id: 'bo' }, content: 'first', at: at(1), attachments: [{ fileId: 'f1', name: 'x.png' }] };
+      const koalas: ConversationMessage = { id: 'm2', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, content: 'second', at: at(2) };
+      await store.saveConversation(conversation({ messages: [mine, koalas, { ...notice('tree-quiet:1', 3), id: 'm3' }], updatedAt: at(3) }));
+      const kept = async (id: string) => (await store.getConversation('owner-1', 'chat-1'))?.messages.find((message) => message.id === id);
+
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(true);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'react', emoji: '👍', by: 'cy' })).toBe(true);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm2', { kind: 'react', emoji: '🎉', by: 'ann' })).toBe(true);
+      expect((await kept('m1'))?.reactions).toEqual([{ emoji: '👍', by: 'ann' }, { emoji: '👍', by: 'cy' }]);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'unreact', emoji: '👍', by: 'ann' })).toBe(true);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'unreact', emoji: '👍', by: 'ann' })).toBe(false);
+      expect((await kept('m1'))?.reactions).toEqual([{ emoji: '👍', by: 'cy' }]);
+      expect((await kept('m2'))?.reactions).toEqual([{ emoji: '🎉', by: 'ann' }]);
+
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'edit', by: 'bo', content: 'first, again', at: at(7) })).toBe(true);
+      expect(await kept('m1')).toMatchObject({ ...mine, content: 'first, again', editedAt: at(7), reactions: [{ emoji: '👍', by: 'cy' }] });
+
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'delete', by: 'bo', at: at(8) })).toBe(true);
+      const gone = await kept('m1');
+      expect(gone).toMatchObject({ id: 'm1', role: 'user', author: { kind: 'person', id: 'bo' }, content: '', at: at(1), deletedAt: at(8) });
+      expect(gone).not.toHaveProperty('attachments');
+      expect(gone).not.toHaveProperty('editedAt');
+      expect(gone?.reactions ?? []).toEqual([]);
+      const whole = await store.getConversation('owner-1', 'chat-1');
+      expect(whole?.messages.map((message) => message.id)).toEqual(['m1', 'm2', 'm3']);
+      expect(whole?.messages[1]).toMatchObject({ content: 'second' });
+      expect(whole?.updatedAt).toBe(at(3));
+    });
+
+    it('changes no message that is not the asker\'s to change, is deleted, is a notice, or is in another owner\'s conversation', async () => {
+      const store = await make();
+      const mine: ConversationMessage = { id: 'm1', role: 'user', author: { kind: 'person', id: 'bo' }, content: 'first', at: at(1) };
+      const koalas: ConversationMessage = { id: 'm2', role: 'assistant', author: { kind: 'agent', slug: 'koala' }, content: 'second', at: at(2) };
+      const deleted: ConversationMessage = { id: 'm4', role: 'user', author: { kind: 'person', id: 'bo' }, content: '', at: at(1), deletedAt: at(2) };
+      const before = [mine, koalas, { ...notice('tree-quiet:1', 3), id: 'm3' }, deleted, said('written with no id', 4)];
+      await store.saveConversation(conversation({ messages: before }));
+
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'edit', by: 'ann', content: 'not mine', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm1', { kind: 'delete', by: 'ann', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm2', { kind: 'edit', by: 'bo', content: 'not mine', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm2', { kind: 'delete', by: 'koala', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm3', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm3', { kind: 'delete', by: 'bo', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm4', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm4', { kind: 'edit', by: 'bo', content: 'back', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'm4', { kind: 'delete', by: 'bo', at: at(7) })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'chat-1', 'never', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-2', 'chat-1', 'm1', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect(await store.changeMessage('owner-1', 'never', 'm1', { kind: 'react', emoji: '👍', by: 'ann' })).toBe(false);
+      expect((await store.getConversation('owner-1', 'chat-1'))?.messages).toEqual(before);
+    });
+
     it('allows a tool in a conversation once, saying whether the conversation was the owner\'s', async () => {
       const store = await make();
       await store.saveConversation(conversation());

@@ -12,7 +12,7 @@ import {
   type NodeRequest,
   type ToolResult,
 } from '@koala/agent-engine/procedure';
-import { aboutBuilds, closeTurn, heardAs, NOTICE_PREFIX, openTurn, peopleIn, titleFrom, type ChatKind } from '../../engine/lib/conversations.js';
+import { aboutBuilds, closeTurn, heard, heardAs, NOTICE_PREFIX, openTurn, peopleIn, titleFrom, type ChatKind } from '../../engine/lib/conversations.js';
 import type { Conversation, ConversationMessage, ConversationToolCall } from '../../engine/index.js';
 
 export interface ConversationStore {
@@ -56,7 +56,7 @@ export interface Speakers {
 }
 
 export function asChatMessages(stored: readonly ConversationMessage[], speakers: Speakers = {}): ChatMessage[] {
-  return stored
+  return heard(stored)
     .filter((message: ConversationMessage) => message.content.trim() || message.attachments?.length)
     .map((message: ConversationMessage) => (message.role === 'notice'
       ? { role: 'user' as const, content: `${NOTICE_PREFIX}${message.content}` }

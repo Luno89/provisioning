@@ -14,6 +14,10 @@ paths:
 - Any kind of plan can be a project, made on the one New project page; a kind that produces an answer gets a project with no
   repository, and every project surface says so rather than reading one. A plan with no project is its owner's alone until they
   make it a project, and whoever's role may ask Koala may start a chat in a project.
+- Builds follow the role everywhere a room speaks of them: a preview or release notice is read, and heard by Koala, only for
+  someone whose role sees builds, and Koala is told of the last build and what is live only when the one asking may see them.
+- Every message has an id from when it is written. Whoever may write in a room may react to a message there with one emoji;
+  only its author changes or deletes it, a deleted message stays as a line with nothing in it, and each change tells the room.
 - A collaborator reaches a project only through the one check the permissions table answers; only its owner changes its settings,
   people, secrets and releases.
 - A project's record leaves the server only as its view, where every field says which permission sees it.

@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { ModelReach } from '@koala/harness-types';
 import { attachmentsText, type MessageAttachment } from './attachments.js';
 import type { Artifact, ChildSteps } from '@koala/agent-engine/procedure';
@@ -30,11 +31,19 @@ export const withoutBuilds = <M extends Pick<ConversationMessage, 'role' | 'noti
 export const NOTICE_PREFIX = 'From the platform, not the person: ';
 
 export function noticeMessage(notice: ConversationNotice, at: string): ConversationMessage {
-  return { role: 'notice', author: { kind: 'platform' }, content: notice.text, at, notice };
+  return { id: randomUUID(), role: 'notice', author: { kind: 'platform' }, content: notice.text, at, notice };
+}
+
+export interface MessageReaction {
+  emoji: string;
+  by: string;
 }
 
 export interface ConversationMessage {
   id?: string;
+  reactions?: MessageReaction[];
+  editedAt?: string;
+  deletedAt?: string;
   role: 'user' | 'assistant' | 'notice';
   author?: MessageAuthor;
   notice?: ConversationNotice;
@@ -103,7 +112,7 @@ export function openTurn(existing: Conversation | undefined, turn: { ownerId: st
   const note = turn.asks ? noteAt(base, turn.asks, turn.message, turn.askedBy) : -1;
   if (turn.asks && note === -1) throw new NoNoteToAskError(turn.asks);
   const messages = note === -1
-    ? [...base.messages, { ...(turn.messageId ? { id: turn.messageId } : {}), role: 'user' as const, author: { kind: 'person' as const, id: turn.askedBy ?? turn.ownerId }, content: turn.message, at: turn.now, runId: turn.runId, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}) }]
+    ? [...base.messages, { id: turn.messageId || randomUUID(), role: 'user' as const, author: { kind: 'person' as const, id: turn.askedBy ?? turn.ownerId }, content: turn.message, at: turn.now, runId: turn.runId, ...(turn.attachments?.length ? { attachments: turn.attachments } : {}) }]
     : base.messages.map((message, index) => (index === note ? { ...message, runId: turn.runId } : message));
   return {
     ...base,
@@ -117,7 +126,7 @@ export function closeTurn(conversation: Conversation, runId: string, reply: Omit
   const { liveTurn, ...rest } = conversation;
   const still = liveTurn && liveTurn.runId !== runId ? { liveTurn } : {};
   if (conversation.messages.some((message) => message.role === 'assistant' && message.runId === runId)) return { ...rest, ...still };
-  return { ...rest, ...still, messages: [...conversation.messages, { role: 'assistant', ...reply, runId }], updatedAt: now };
+  return { ...rest, ...still, messages: [...conversation.messages, { id: randomUUID(), role: 'assistant', ...reply, runId }], updatedAt: now };
 }
 
 export type ChatItem = { kind: 'story'; leafId: string } | { kind: 'feature'; branchId: string };
@@ -132,8 +141,61 @@ export function personMessage(ownerId: string, content: string, at: string, atta
   const text = String(content ?? '').trim();
   if (!text && !attachments.length) return { problem: 'the message is empty' };
   if (text.length > MAX_POSTED) return { problem: `a message is at most ${MAX_POSTED} characters` };
-  return { role: 'user', author: { kind: 'person', id: ownerId }, content: text, at, ...(attachments.length ? { attachments: [...attachments] } : {}) };
+  return { id: randomUUID(), role: 'user', author: { kind: 'person', id: ownerId }, content: text, at, ...(attachments.length ? { attachments: [...attachments] } : {}) };
 }
+
+export type MessageChange =
+  | { kind: 'react'; emoji: string; by: string }
+  | { kind: 'unreact'; emoji: string; by: string }
+  | { kind: 'edit'; by: string; content: string; at: string }
+  | { kind: 'delete'; by: string; at: string };
+
+export interface ChangeRefused {
+  status: 400 | 403 | 409;
+  error: string;
+}
+
+export const MAX_REACTION_EMOJI = 20;
+
+const ONE_GLYPH = '\\p{Extended_Pictographic}(?:\\uFE0F|\\p{Emoji_Modifier})?';
+const ONE_EMOJI = new RegExp(`^(?:\\p{Regional_Indicator}{2}|[#*0-9]\\uFE0F?\\u20E3|${ONE_GLYPH}(?:\\u200D${ONE_GLYPH})*)$`, 'u');
+
+export const isOneEmoji = (text: string): boolean => text.length <= 32 && ONE_EMOJI.test(text);
+
+const DELETED: ChangeRefused = { status: 409, error: 'That message was deleted.' };
+const NOT_THEIRS: ChangeRefused = { status: 403, error: 'Only the person who wrote a message may change or delete it.' };
+
+const wroteIt = (message: ConversationMessage, personId: string): boolean =>
+  message.role === 'user' && message.author?.kind === 'person' && message.author.id === personId;
+
+export function changedMessage(message: ConversationMessage, change: MessageChange): ConversationMessage | ChangeRefused {
+  if (change.kind === 'react' || change.kind === 'unreact') {
+    if (message.deletedAt) return DELETED;
+    const held = message.reactions ?? [];
+    const has = held.some((reaction) => reaction.emoji === change.emoji && reaction.by === change.by);
+    if (change.kind === 'unreact') {
+      return has ? { ...message, reactions: held.filter((reaction) => !(reaction.emoji === change.emoji && reaction.by === change.by)) } : message;
+    }
+    if (!isOneEmoji(change.emoji)) return { status: 400, error: 'A reaction is one emoji.' };
+    if (message.role === 'notice') return { status: 409, error: 'A notice takes no reactions.' };
+    if (has) return message;
+    const known = new Set(held.map((reaction) => reaction.emoji));
+    if (!known.has(change.emoji) && known.size >= MAX_REACTION_EMOJI) return { status: 409, error: `A message takes at most ${MAX_REACTION_EMOJI} different reactions.` };
+    return { ...message, reactions: [...held, { emoji: change.emoji, by: change.by }] };
+  }
+  if (!wroteIt(message, change.by)) return NOT_THEIRS;
+  if (message.deletedAt) return DELETED;
+  if (change.kind === 'delete') {
+    const { attachments: _files, reactions: _reactions, editedAt: _edited, ...kept } = message;
+    return { ...kept, content: '', deletedAt: change.at };
+  }
+  const text = String(change.content ?? '').trim();
+  if (!text && !message.attachments?.length) return { status: 400, error: 'the message is empty' };
+  if (text.length > MAX_POSTED) return { status: 400, error: `a message is at most ${MAX_POSTED} characters` };
+  return text === message.content ? message : { ...message, content: text, editedAt: change.at };
+}
+
+export const heard = <M extends Pick<ConversationMessage, 'deletedAt'>>(messages: readonly M[]): M[] => messages.filter((message) => !message.deletedAt);
 
 export type ChatKind = Conversation['kind'];
 
@@ -141,23 +203,52 @@ export const postedNotToYou = (who: string): string => `${who} posted, not to yo
 
 export const SOMEONE = 'Someone';
 
-export function heardAs(message: Pick<ConversationMessage, 'role' | 'author' | 'content' | 'runId' | 'attachments'>, kind: ChatKind, names: Readonly<Record<string, string>>): string {
-  const said = `${message.content}${message.role === 'user' ? attachmentsText(message.attachments) : ''}`;
+const byEmoji = (reactions: readonly MessageReaction[]): [string, string[]][] => {
+  const grouped = new Map<string, string[]>();
+  for (const reaction of reactions) grouped.set(reaction.emoji, [...(grouped.get(reaction.emoji) ?? []), reaction.by]);
+  return [...grouped];
+};
+
+function reactionsHeard(reactions: readonly MessageReaction[] | undefined, kind: ChatKind, names: Readonly<Record<string, string>>): string {
+  if (!reactions?.length) return '';
+  const each = byEmoji(reactions).map(([emoji, by]) => (kind ? `${emoji} ${by.map((id) => names[id] ?? SOMEONE).join(', ')}` : emoji));
+  return `\n[Reactions people added to this message: ${each.join(' · ')}]`;
+}
+
+export function heardAs(message: Pick<ConversationMessage, 'role' | 'author' | 'content' | 'runId' | 'attachments' | 'reactions'>, kind: ChatKind, names: Readonly<Record<string, string>>): string {
+  const said = `${message.content}${message.role === 'user' ? attachmentsText(message.attachments) : ''}${reactionsHeard(message.reactions, kind, names)}`;
   if (!kind || message.role !== 'user' || message.author?.kind !== 'person') return said;
   const who = names[message.author.id] ?? SOMEONE;
   if (kind === 'channel' && !message.runId) return `${postedNotToYou(who)}${said}`;
   return `${who}: ${said}`;
 }
 
-export const peopleIn = (messages: readonly Pick<ConversationMessage, 'author'>[]): string[] =>
-  [...new Set(messages.flatMap((message) => (message.author?.kind === 'person' ? [message.author.id] : [])))];
+export const peopleIn = (messages: readonly Pick<ConversationMessage, 'author' | 'reactions'>[]): string[] =>
+  [...new Set(messages.flatMap((message) => [...(message.author?.kind === 'person' ? [message.author.id] : []), ...(message.reactions ?? []).map((reaction) => reaction.by)]))];
 
-export function withAuthorNames<T extends { messages: ConversationMessage[] }>(conversation: T, viewerId: string, names: Readonly<Record<string, string>>): T & { messages: (ConversationMessage & { authorName?: string })[] } {
+export interface ReactionSeen {
+  emoji: string;
+  count: number;
+  mine: boolean;
+  names: string[];
+}
+
+export type MessageSeen = Omit<ConversationMessage, 'reactions'> & { authorName?: string; reactions?: ReactionSeen[] };
+
+export type ConversationSeen = Omit<Conversation, 'messages'> & { messages: MessageSeen[] };
+
+export function viewedBy<T extends { messages: ConversationMessage[] }>(conversation: T, viewerId: string, names: Readonly<Record<string, string>>): Omit<T, 'messages'> & { messages: MessageSeen[] } {
   return {
     ...conversation,
-    messages: conversation.messages.map((message) => {
-      if (message.author?.kind !== 'person' || message.author.id === viewerId) return message;
-      return { ...message, authorName: names[message.author.id] ?? SOMEONE };
+    messages: conversation.messages.map((message): MessageSeen => {
+      const { reactions, ...rest } = message;
+      return {
+        ...rest,
+        ...(message.author?.kind === 'person' && message.author.id !== viewerId ? { authorName: names[message.author.id] ?? SOMEONE } : {}),
+        ...(reactions?.length ? {
+          reactions: byEmoji(reactions).map(([emoji, by]) => ({ emoji, count: by.length, mine: by.includes(viewerId), names: by.filter((id) => id !== viewerId).map((id) => names[id] ?? SOMEONE) })),
+        } : {}),
+      };
     }),
   };
 }

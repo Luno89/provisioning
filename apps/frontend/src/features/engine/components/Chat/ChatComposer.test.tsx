@@ -1,4 +1,4 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import ChatComposer from './ChatComposer.js';
 
@@ -137,6 +137,35 @@ describe('ChatComposer — attachments', () => {
     expect(screen.getByTitle('Not attached: This project has no file server yet.')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Remove big.zip' }));
     expect(onRemoveAttachment).toHaveBeenCalledWith('k1');
+  });
+});
+
+describe('putting an emoji in what is being written', () => {
+  it('opens a picker from the composer and puts the picked emoji where the cursor is, then sends it with the words', () => {
+    const onSend = vi.fn();
+    render(<ChatComposer {...base} onSend={onSend} />);
+    expect(screen.queryByRole('group', { name: 'Pick an emoji' })).toBeNull();
+    const textarea = screen.getByPlaceholderText(/message koala/i) as HTMLTextAreaElement;
+    fireEvent.change(textarea, { target: { value: 'well done' } });
+    textarea.setSelectionRange(4, 4);
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    fireEvent.click(within(screen.getByRole('group', { name: 'Pick an emoji' })).getByRole('button', { name: '🎉' }));
+    expect(textarea).toHaveValue('well🎉 done');
+    expect(screen.queryByRole('group', { name: 'Pick an emoji' })).toBeNull();
+    fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: false });
+    expect(onSend).toHaveBeenCalledWith('well🎉 done');
+  });
+
+  it('puts it at the end of what is written when nothing was selected, and closes the picker when its button is pressed again', () => {
+    render(<ChatComposer {...base} />);
+    const textarea = screen.getByPlaceholderText(/message koala/i) as HTMLTextAreaElement;
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    fireEvent.click(screen.getByRole('button', { name: '👍' }));
+    expect(textarea).toHaveValue('👍');
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    expect(screen.getByRole('button', { name: 'Add an emoji' })).toHaveAttribute('aria-expanded', 'true');
+    fireEvent.click(screen.getByRole('button', { name: 'Add an emoji' }));
+    expect(screen.queryByRole('group', { name: 'Pick an emoji' })).toBeNull();
   });
 });
 

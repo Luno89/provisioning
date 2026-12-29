@@ -25,6 +25,7 @@ const EMAIL = `collaborator-${randomBytes(4).toString('hex')}@example.com`;
 const PASSWORD = randomBytes(18).toString('base64url');
 const MESSAGE = `Here is where the shop stands, ${randomBytes(3).toString('hex')}.`;
 const POSTED = `The card form looks right to me, ${randomBytes(3).toString('hex')}.`;
+const CHANGED = `The card form needs its expiry field moved, ${randomBytes(3).toString('hex')}.`;
 const NOTES = `card-notes-${randomBytes(3).toString('hex')}.txt`;
 const ASKED = 'does the card form match these notes?';
 const ANSWER = `It matches the notes, ${randomBytes(3).toString('hex')}.`;
@@ -212,7 +213,46 @@ async function main(): Promise<void> {
       console.log(`  ${ownerEmail} on the owner's message for them, ${EMAIL} on theirs for the owner`);
     });
 
-    steps.dependent('asks-koala', 'they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel', async () => {
+    steps.dependent('reacts-and-changes', 'two people in one room: a reaction one adds shows on the other\'s open page; they change the words of their own message and then delete it, and the owner sees each; neither can change the other\'s', async () => {
+      const mine = pages().theirs;
+      const owners = pages().owners;
+      const theirChannel = mine.page.getByTestId('project-channel');
+      const ownersChannel = owners.page.getByTestId('project-channel');
+      const rowOf = (channel: typeof theirChannel, words: string) => channel.getByTestId('chat-message').filter({ hasText: words });
+
+      const ownersMessage = rowOf(theirChannel, MESSAGE);
+      await ownersMessage.hover();
+      await pressed(mine, 'Add a reaction, on the owner\'s message', ownersMessage.getByRole('button', { name: 'Add a reaction' }), settled(mine));
+      await pressed(mine, 'the thumbs-up in the picker', mine.page.getByRole('group', { name: 'Pick a reaction' }).getByRole('button', { name: '👍' }), settled(mine));
+      await seen(mine, 'their own reaction, marked as theirs', ownersMessage.getByRole('button', { name: '👍 1', pressed: true }), settled(mine));
+      const onOwners = rowOf(ownersChannel, MESSAGE).getByRole('button', { name: '👍 1', pressed: false });
+      await seen(owners, 'their reaction on the owner\'s open page, with no reload', onOwners, settled(owners));
+      assert.equal(await onOwners.getAttribute('title'), `${EMAIL} reacted with 👍`, 'who the owner is told reacted');
+      await pressed(owners, 'the same reaction, added by the owner', onOwners, settled(owners));
+      await seen(mine, 'both reactions counted on their page', ownersMessage.getByRole('button', { name: '👍 2', pressed: true }), settled(mine));
+      assert.equal(await ownersMessage.getByRole('button', { name: /Edit message|Delete message/ }).count(), 0, 'they are offered a change to the owner\'s message');
+      assert.equal(await rowOf(ownersChannel, POSTED).getByRole('button', { name: /Edit message|Delete message/ }).count(), 0, 'the owner is offered a change to their message');
+
+      const theirs = rowOf(theirChannel, POSTED);
+      await theirs.hover();
+      await pressed(mine, 'Edit message, on their own', theirs.getByRole('button', { name: 'Edit message' }), settled(mine));
+      await mine.page.getByRole('textbox', { name: 'Your message' }).fill(CHANGED);
+      await pressed(mine, 'Save', mine.page.getByRole('button', { name: 'Save' }), settled(mine));
+      await seen(owners, 'the changed words on the owner\'s page', ownersChannel.getByText(CHANGED), settled(owners));
+      await seen(owners, 'the message marked as edited', rowOf(ownersChannel, CHANGED).getByTestId('message-edited'), settled(owners));
+
+      const changed = rowOf(theirChannel, CHANGED);
+      await changed.hover();
+      await pressed(mine, 'Delete message, on their own', changed.getByRole('button', { name: 'Delete message' }), settled(mine));
+      await pressed(mine, 'Delete, when asked', changed.getByRole('button', { name: 'Delete', exact: true }), settled(mine));
+      await seen(owners, 'the line saying it was deleted, on the owner\'s page', ownersChannel.getByTestId('message-deleted'), settled(owners));
+      assert.equal(await ownersChannel.getByText(CHANGED).count(), 0, 'the owner still reads the deleted words');
+      nothingWentWrong(mine, 'reacting to, changing and deleting messages');
+      nothingWentWrong(owners, 'seeing another person\'s reaction, change and deletion');
+      console.log('  a reaction, a change of words and a deletion by one are seen by the other, on an open page');
+    });
+
+    steps.dependent('asks-koala','they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel', async () => {
       const db = await devKoalaDatabase();
       await db.init();
       const meshAddresses = (await db.machines.getLocalAgentDevices()).filter((device) => device.ownerId === owner.id && device.meshIp).map((device) => device.meshIp!);

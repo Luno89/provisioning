@@ -1,5 +1,6 @@
 import React, { useRef, useEffect, useState } from 'react';
-import { Send, Square, Sliders, Cpu, Sparkles, Paperclip, X, MessageSquare, Zap } from 'lucide-react';
+import { Send, Square, Sliders, Cpu, Sparkles, Paperclip, X, MessageSquare, Zap, Smile } from 'lucide-react';
+import EmojiPicker from '../../../../shared/components/EmojiPicker';
 import { goesToKoala } from '../../../projects';
 import { pickedFiles, type PickedFile } from '../../../files';
 import { DropTarget } from '../../../files';
@@ -61,6 +62,8 @@ export function ChatComposer({
   answering,
 }: ChatComposerProps) {
   const [input, setInput] = useState('');
+  const [pickingEmoji, setPickingEmoji] = useState(false);
+  const caretAfterEmoji = useRef<number | undefined>(undefined);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
   const readyCount = (attachments ?? []).filter((attachment) => attachment.state === 'ready').length;
@@ -78,6 +81,24 @@ export function ChatComposer({
     if (!input && textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
+  }, [input]);
+
+  const putEmoji = (emoji: string) => {
+    const box = textareaRef.current;
+    const from = box ? box.selectionStart : input.length;
+    const to = box ? box.selectionEnd : input.length;
+    setInput(`${input.slice(0, from)}${emoji}${input.slice(to)}`);
+    setPickingEmoji(false);
+    caretAfterEmoji.current = from + emoji.length;
+  };
+
+  useEffect(() => {
+    const at = caretAfterEmoji.current;
+    const box = textareaRef.current;
+    if (at === undefined || !box) return;
+    caretAfterEmoji.current = undefined;
+    box.focus();
+    box.setSelectionRange(at, at);
   }, [input]);
 
   const send = () => {
@@ -215,7 +236,22 @@ export function ChatComposer({
           )}
         </div>
 
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="relative flex items-center gap-2 ml-auto">
+          <button
+            type="button"
+            onClick={() => setPickingEmoji((open) => !open)}
+            aria-label="Add an emoji"
+            aria-expanded={pickingEmoji}
+            title="Add an emoji"
+            className="p-1 rounded text-slate-400 hover:text-white hover:bg-[var(--bark-800,#1b2620)] cursor-pointer"
+          >
+            <Smile size={12} />
+          </button>
+          {pickingEmoji && (
+            <div className="absolute bottom-full right-0 z-20 mb-2">
+              <EmojiPicker label="Pick an emoji" onPick={putEmoji} />
+            </div>
+          )}
           {onAttach && (
             <>
               <button

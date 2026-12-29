@@ -7,7 +7,7 @@ import type { Watching } from '../../platform/lib/change-streams.js';
 import type { AuthoredExtension } from '../lib/authored-extensions.js';
 import { withoutUnkeptAttachments } from '../lib/attachments.js';
 import type { AutoModeSettings } from '../lib/auto-mode.js';
-import type { Conversation, ConversationMessage } from '../lib/conversations.js';
+import { changedMessage, type Conversation, type ConversationMessage, type MessageChange } from '../lib/conversations.js';
 import type { ExtensionSettings } from '../lib/extension-settings.js';
 import type { McpServerRecord } from '../lib/mcp-servers.js';
 import type { McpToolHint } from '../lib/mcp-tool-hints.js';
@@ -349,6 +349,14 @@ export class MemoryEngineStore implements EngineStore {
     if (!conversation || conversation.ownerId !== ownerId) return false;
     if ((conversation.messages ?? []).some((said) => said.notice?.key === notice.key)) return false;
     return this.conversations.change(conversationId, (current) => ({ ...current, messages: [...(current.messages ?? []), message], updatedAt: message.at }));
+  }
+
+  async changeMessage(ownerId: string, conversationId: string, messageId: string, change: MessageChange): Promise<boolean> {
+    const found = this.conversations.get(conversationId)?.messages.find((message) => message.id === messageId);
+    if (!found) return false;
+    const next = changedMessage(found, change);
+    if ('status' in next || next === found) return false;
+    return this.changeOwnConversation(ownerId, conversationId, (conversation) => ({ ...conversation, messages: conversation.messages.map((message) => (message.id === messageId ? next : message)) }));
   }
 
   async turnPlace(turnId: string): Promise<TurnPlace | undefined> {

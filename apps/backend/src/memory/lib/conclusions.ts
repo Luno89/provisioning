@@ -77,7 +77,7 @@ export function conversationConclusion(
       '',
       `Conversation "${conversation.title}" between the person and the agent "${agent}", the part not yet remembered (messages ${rememberedThrough + 1} to ${through}):`,
       '',
-      fresh.map((message) => line(message, agent)).join('\n\n'),
+      fresh.filter((message) => !message.deletedAt).map((message) => line(message, agent)).join('\n\n'),
       ...turnRuns(fresh),
     ].join('\n'),
   };

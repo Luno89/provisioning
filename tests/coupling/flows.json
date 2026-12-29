@@ -1011,5 +1011,43 @@
         ]
       }
     ]
+  },
+  {
+    "name": "react-to-message",
+    "title": "Someone who may write in a room adds a reaction to a message, or takes theirs away",
+    "entries": [
+      "apps/frontend/src/features/engine/api/chat-pack.ts#reactToMessage",
+      "apps/frontend/src/features/engine/api/chat-pack.ts#unreactToMessage"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Everyone in the room sees the count under the message, their own marked, and who added it",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "change-own-message",
+    "title": "Someone changes the words of a message they wrote, or deletes it",
+    "entries": [
+      "apps/frontend/src/features/engine/api/chat-pack.ts#editMessage",
+      "apps/frontend/src/features/engine/api/chat-pack.ts#deleteMessage"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Everyone in the room sees the new words marked as edited, or a line saying the message was deleted",
+        "entries": [
+          "apps/frontend/src/features/engine/api/chat-pack.ts#getChatConversation"
+        ]
+      }
+    ]
   }
 ]

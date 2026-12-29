@@ -68,6 +68,8 @@ const toConversation = (channel: string) => (io: SocketLike) => (ownerId: string
 
 export const notifyConversationMessage = toConversation(CONVERSATION_MESSAGE);
 export const notifyConversationNotice = toConversation(CONVERSATION_NOTICE);
+export const MESSAGE_CHANGED = 'message-changed';
+export const notifyMessageChanged = toConversation(MESSAGE_CHANGED);
 
 export const notifyProjectDeletion = (io: SocketLike) => (ownerId: string, event: ProjectDeletionEvent): void => {
   io.to(userRoom(ownerId)).emit(PROJECT_DELETION, event);

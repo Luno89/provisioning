@@ -295,6 +295,9 @@ export function useConversationTurn({
   useSocketEvent<{ conversationId: string }>('conversation-message', ({ conversationId }) => {
     void qc.invalidateQueries({ queryKey: chatPackKeys.conversation(conversationId) });
   });
+  useSocketEvent<{ conversationId: string }>('message-changed', ({ conversationId }) => {
+    void qc.invalidateQueries({ queryKey: chatPackKeys.conversation(conversationId) });
+  });
 
   useEffect(() => {
     for (const turnId of follower.followed()) void follower.catchUp(turnId, apply).catch((err) => setError(`Could not catch up on the turn: ${errorMessage(err)}`));

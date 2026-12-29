@@ -1,8 +1,8 @@
 import { attachmentScope, readAttachments, type AttachableFile } from '../lib/attachments.js';
-import { type Request, Router } from 'express';
+import { type Request, type Response, Router } from 'express';
 import { asyncRoute, type Database, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
-import type { Conversation } from '../lib/conversations.js';
-import { conversationReach, peopleIn, personMessage, seesBuilds, titleFrom, withAuthorNames, withoutBuilds } from '../lib/conversations.js';
+import type { Conversation, MessageChange } from '../lib/conversations.js';
+import { changedMessage, conversationReach, peopleIn, personMessage, seesBuilds, titleFrom, viewedBy, withoutBuilds } from '../lib/conversations.js';
 import { conversationContext } from '../lib/conversation-context.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -17,6 +17,7 @@ export interface ConversationsRouterDeps {
   } | undefined;
   turns?: { settle(conversation: Conversation): Promise<Conversation> } | undefined;
   posted?: ((ownerId: string, conversationId: string, projectId?: string) => void) | undefined;
+  changed?: ((ownerId: string, conversationId: string, projectId?: string) => void) | undefined;
   binding?: ((ownerId: string, conversationId: string) => Promise<Record<string, string> | undefined>) | undefined;
   attachable?: ((ownerId: string, fileId: string) => Promise<AttachableFile | undefined>) | undefined;
 }
@@ -61,7 +62,7 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
       const person = id === principal.id ? undefined : await db.accounts.getUserById(id);
       if (person?.email) names[id] = person.email;
     }
-    res.json(withAuthorNames(settled, principal.id, names));
+    res.json(viewedBy(settled, principal.id, names));
   }));
 
   router.post('/', asyncRoute(async (req, res) => {
@@ -111,6 +112,32 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
     deps.posted?.(found.ownerId, found.id, found.projectId);
     return res.status(201).json({ message });
   }));
+
+  const changing = async (req: Request, res: Response, change: (personId: string) => MessageChange): Promise<Response> => {
+    const principal = principalFrom(req);
+    const reached = conversationReach(await db.engine.getConversations(), await db.projects.getProjects(), principal, String(req.params.id), 'message');
+    if (!('found' in reached)) return res.status(reached.status).json({ error: reached.error });
+    const { found } = reached;
+    const messageId = String(req.params.messageId);
+    const message = found.messages.find((held) => held.id !== undefined && held.id === messageId);
+    if (!message) return res.status(404).json({ error: 'No such message' });
+    const asked = change(principal.id);
+    const next = changedMessage(message, asked);
+    if ('status' in next) return res.status(next.status).json({ error: next.error });
+    if (next === message) return res.json({ success: true });
+    const kept = await db.engine.changeMessage(found.ownerId, found.id, messageId, asked.kind === 'edit' ? { ...asked, content: next.content } : asked);
+    if (!kept) return res.status(409).json({ error: 'That message changed while you were changing it. Read it again.' });
+    deps.changed?.(found.ownerId, found.id, found.projectId);
+    return res.json({ success: true });
+  };
+
+  router.put('/:id/messages/:messageId/reactions/:emoji', asyncRoute((req, res) => changing(req, res, (by) => ({ kind: 'react', emoji: String(req.params.emoji), by }))));
+
+  router.delete('/:id/messages/:messageId/reactions/:emoji', asyncRoute((req, res) => changing(req, res, (by) => ({ kind: 'unreact', emoji: String(req.params.emoji), by }))));
+
+  router.patch('/:id/messages/:messageId', asyncRoute((req, res) => changing(req, res, (by) => ({ kind: 'edit', by, content: String(fieldsOf(req.body).content ?? ''), at: new Date().toISOString() }))));
+
+  router.delete('/:id/messages/:messageId', asyncRoute((req, res) => changing(req, res, (by) => ({ kind: 'delete', by, at: new Date().toISOString() }))));
 
   router.delete('/:id', asyncRoute(async (req, res) => {
     const found = (await deps.ownedConversations(userOf(req).id)).find((c) => c.id === req.params.id);

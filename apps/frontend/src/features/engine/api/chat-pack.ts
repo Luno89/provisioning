@@ -28,8 +28,18 @@ export interface ConversationNotice {
 
 export type MessageAuthor = { kind: 'person'; id: string } | { kind: 'agent'; slug: string } | { kind: 'platform' }
 
+export interface MessageReaction {
+  emoji: string;
+  count: number;
+  mine: boolean;
+  names: string[];
+}
+
 export interface ChatConversationMessage {
   id?: string | undefined;
+  reactions?: MessageReaction[] | undefined;
+  editedAt?: string | undefined;
+  deletedAt?: string | undefined;
   role: 'user' | 'assistant' | 'notice';
   author?: MessageAuthor | undefined;
   authorName?: string | undefined;
@@ -99,6 +109,18 @@ export const createChatConversation = (title?: string, binding: ConversationBind
     ...(binding.treeId ? { treeId: binding.treeId } : {}),
     ...(binding.projectId ? { projectId: binding.projectId } : {}),
   }).then((r) => r.data);
+
+export const reactToMessage = (conversationId: string, messageId: string, emoji: string): Promise<void> =>
+  api.put(apiPath`/conversations/${conversationId}/messages/${messageId}/reactions/${emoji}`, {}).then(() => undefined);
+
+export const unreactToMessage = (conversationId: string, messageId: string, emoji: string): Promise<void> =>
+  api.delete(apiPath`/conversations/${conversationId}/messages/${messageId}/reactions/${emoji}`).then(() => undefined);
+
+export const editMessage = (conversationId: string, messageId: string, content: string): Promise<void> =>
+  api.patch(apiPath`/conversations/${conversationId}/messages/${messageId}`, { content }).then(() => undefined);
+
+export const deleteMessage = (conversationId: string, messageId: string): Promise<void> =>
+  api.delete(apiPath`/conversations/${conversationId}/messages/${messageId}`).then(() => undefined);
 
 export const deleteChatConversation = (id: string): Promise<void> =>
   api.delete(apiPath`/conversations/${id}`).then(() => undefined);

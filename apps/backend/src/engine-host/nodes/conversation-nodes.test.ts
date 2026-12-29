@@ -5,6 +5,26 @@ import { NOTICE_PREFIX, noticeMessage, type ConversationMessage, type NoticeKind
 const said = (role: 'user' | 'assistant', content: string): ConversationMessage => ({ role, content, at: 't' });
 const notice = (kind: NoticeKind, text: string): ConversationMessage => noticeMessage({ key: kind, kind, text, refs: {}, actions: [] }, 't');
 
+describe('what Koala hears of messages people reacted to, changed or deleted', () => {
+  const room = {
+    kind: 'channel' as const,
+    messages: [
+      { ...said('user', 'ship it monday'), id: 'm1', author: { kind: 'person' as const, id: 'bo' }, editedAt: 't2', reactions: [{ emoji: '👍', by: 'ann' }] },
+      { ...said('user', ''), id: 'm2', author: { kind: 'person' as const, id: 'bo' }, deletedAt: 't3' },
+      { ...said('assistant', 'noted'), id: 'm3', runId: 'r1' },
+    ],
+  };
+
+  it('hears the changed words with the reactions on them, nothing of the deleted message, and still knows where each stored message ends', () => {
+    const { messages, history } = loadedMessages(room, undefined, { bo: 'bo@example.com', ann: 'ann@example.com' });
+    expect(messages).toEqual([
+      { role: 'user', content: 'bo@example.com posted, not to you: ship it monday\n[Reactions people added to this message: 👍 ann@example.com]' },
+      { role: 'assistant', content: 'noted' },
+    ]);
+    expect(history).toEqual({ base: 0, ends: [1, 1, 2] });
+  });
+});
+
 describe('what Koala hears of a room when the one asking cannot see builds', () => {
   const stored = [
     said('user', 'is the footer done?'),

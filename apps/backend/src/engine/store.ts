@@ -5,7 +5,7 @@ import { watchNudges, type Watching } from '../platform/lib/change-streams.js';
 import type { AuthoredExtension } from './lib/authored-extensions.js';
 import type { AutoModeSettings } from './lib/auto-mode.js';
 import type { Collection, Db } from 'mongodb';
-import type { Conversation, ConversationMessage } from './lib/conversations.js';
+import type { Conversation, ConversationMessage, MessageChange } from './lib/conversations.js';
 import type { PersonaRecord as EnginePersona, ToolDefinition as EngineTool, GrantKind, ToolGrant, WorkspaceDependency } from '@koala/agent-engine';
 import type { ExtensionSettings } from './lib/extension-settings.js';
 import { MARK_MESSAGE_CHARS, type RunMark, TURN_LOG_RETENTION_SECONDS, type TurnLogEntry, type TurnPlace } from './lib/turn-log.js';
@@ -31,6 +31,7 @@ export interface EngineStore extends AreaStore {
   bindConversation(ownerId: string, conversationId: string, binding: { treeId: string; projectId?: string | undefined }, tx?: Tx): Promise<boolean>;
   appendNotice(ownerId: string, conversationId: string, message: ConversationMessage): Promise<boolean>;
   appendMessage(ownerId: string, conversationId: string, message: ConversationMessage): Promise<boolean>;
+  changeMessage(ownerId: string, conversationId: string, messageId: string, change: MessageChange): Promise<boolean>;
   whoseRun(runId: string): Promise<{ ownerId: string; askerId: string } | undefined>;
   turnPlace(turnId: string): Promise<TurnPlace | undefined>;
   runOrigin(ownerId: string, runId: string): Promise<{ agentId?: string | undefined; turnId: string } | undefined>;
@@ -412,6 +413,22 @@ export class MongoEngineStore implements EngineStore {
       { _id: conversationId, ownerId, 'messages.notice.key': { $ne: message.notice.key } },
       { $push: { messages: message }, $set: { updatedAt: message.at } },
     );
+    return result.modifiedCount > 0;
+  }
+
+  async changeMessage(ownerId: string, conversationId: string, messageId: string, change: MessageChange): Promise<boolean> {
+    const live = { 'message.id': messageId, 'message.deletedAt': { $exists: false } };
+    const own = { ...live, 'message.role': 'user', 'message.author.kind': 'person', 'message.author.id': change.by };
+    const at = (field: string): string => `messages.$[message].${field}`;
+    const reaction = change.kind === 'react' || change.kind === 'unreact' ? { emoji: change.emoji, by: change.by } : undefined;
+    const [which, update] = change.kind === 'react'
+      ? [{ ...live, 'message.role': { $ne: 'notice' } }, { $addToSet: { [at('reactions')]: reaction } }]
+      : change.kind === 'unreact'
+        ? [live, { $pull: { [at('reactions')]: reaction } }]
+        : change.kind === 'edit'
+          ? [own, { $set: { [at('content')]: change.content, [at('editedAt')]: change.at } }]
+          : [own, { $set: { [at('content')]: '', [at('deletedAt')]: change.at }, $unset: { [at('attachments')]: '', [at('reactions')]: '', [at('editedAt')]: '' } }];
+    const result = await this.conversations.updateOne({ _id: conversationId, ownerId }, update as never, { arrayFilters: [which] });
     return result.modifiedCount > 0;
   }
 

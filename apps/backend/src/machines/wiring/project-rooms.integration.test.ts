@@ -3,7 +3,7 @@ import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import type { Claim, Principal } from '../../platform/lib/permissions.js';
 import type { UserMetadata } from '../../platform/lib/types.js';
-import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, notifyConversationMessage, notifyConversationNotice, peopleChangedAtRoot, PROJECT_PEOPLE_CHANGED, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
+import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, MESSAGE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyMessageChanged, peopleChangedAtRoot, PROJECT_PEOPLE_CHANGED, projectRoom, userRoom } from '../../engine-host/temporal/stream-worker.js';
 import { browserSocket, closedAfterEach, hearing, servedBrowserSockets } from '../testing/wiring-world.js';
 import { SessionSockets } from '../../platform/services/SessionSockets.js';
 import { ConversationTurnService } from '../../engine/services/ConversationTurnService.js';
@@ -34,7 +34,7 @@ async function browserOf(url: string, cookie: string): Promise<{ heard: string[]
   const socket = await browserSocket(url, cookie, closers);
   const heard: string[] = [];
   const done = new Promise<void>((ended) => {
-    for (const event of [CONVERSATION_MESSAGE, CONVERSATION_NOTICE]) socket.on(event, ({ conversationId }: { conversationId: string }) => { heard.push(`${event} ${conversationId}`); });
+    for (const event of [CONVERSATION_MESSAGE, CONVERSATION_NOTICE, MESSAGE_CHANGED]) socket.on(event, ({ conversationId }: { conversationId: string }) => { heard.push(`${event} ${conversationId}`); });
     socket.on('changed', (what: string) => {
       if (what === LAST) ended();
       else heard.push(what);
@@ -52,9 +52,11 @@ describe('what a browser hears of a project\'s channel', () => {
     notifyConversationMessage(io)('ann', 'channel-p1', 'p1');
     notifyConversationNotice(io)('ann', 'channel-p1', 'p1');
     notifyConversationMessage(io)('ann', 'a-chat-of-anns');
+    notifyMessageChanged(io)('ann', 'channel-p1', 'p1');
+    notifyMessageChanged(io)('ann', 'a-chat-of-anns');
     io.emit('changed', LAST);
     await Promise.all([collaborator.done, elsewhere.done]);
-    expect(collaborator.heard).toEqual([`${CONVERSATION_MESSAGE} channel-p1`, `${CONVERSATION_NOTICE} channel-p1`]);
+    expect(collaborator.heard).toEqual([`${CONVERSATION_MESSAGE} channel-p1`, `${CONVERSATION_NOTICE} channel-p1`, `${MESSAGE_CHANGED} channel-p1`]);
     expect(elsewhere.heard).toEqual([]);
   });
 });

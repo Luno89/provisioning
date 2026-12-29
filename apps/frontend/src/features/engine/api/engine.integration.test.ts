@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { type StartedRun, answerRun, cancelRun, chatModelOf, listEngineAgents, listRunEndings, listRunTraces, startRun } from './engine'
-import { type ChatConversation, createChatConversation, deleteChatConversation, getChatConversation, getConversationContext, listChatConversations, patchChatConversation } from './chat-pack'
+import { type ChatConversation, type MessageReaction, createChatConversation, deleteChatConversation, deleteMessage, editMessage, getChatConversation, getConversationContext, listChatConversations, patchChatConversation, reactToMessage, unreactToMessage } from './chat-pack'
 import { startBackend } from '../../../test/backend/site'
 import { DATA_KEY, machinesOf, type Machines } from '../../../test/backend/machines'
 import { ModelService, NO_MODELS } from '../../../../../backend/src/models/services/ModelService'
@@ -16,7 +16,8 @@ import { directoryFromDatabase } from '../../../../../backend/src/engine-host/re
 import { notifyConversationMessage } from '../../../../../backend/src/engine-host/temporal/stream-worker'
 import { conversationBinding } from '../../../../../backend/src/engine-host/conversation-binding'
 import { accountDefaultOf } from '../../../../../backend/src/machines/lib/machine-runs'
-import type { Conversation } from '../../../../../backend/src/engine/lib/conversations'
+import { isOneEmoji, type ConversationSeen, type ReactionSeen } from '../../../../../backend/src/engine/lib/conversations'
+import { EMOJI } from '../../../shared/lib/emoji'
 import type { Wire } from '../../../test/backend/wire'
 import type { RevokedBecause as BackendRevokedBecause } from '../../../../../backend/src/platform/lib/revocations'
 import type { RevokedBecause } from '../lib/run-endings'
@@ -81,7 +82,10 @@ const backend = await startBackend(async ({ api, db, ...site }) => {
 
 const owner = await backend.signIn()
 
-expectTypeOf<Wire<Conversation>>().toExtend<ChatConversation>()
+expectTypeOf<Wire<ConversationSeen>>().toExtend<ChatConversation>()
+expectTypeOf<Wire<ReactionSeen>>().toEqualTypeOf<MessageReaction>()
+
+let reactedIn = ''
 expectTypeOf<Wire<BackendStartedRun>>().toExtend<StartedRun>()
 expectTypeOf<BackendRevokedBecause>().toEqualTypeOf<RevokedBecause>()
 
@@ -200,6 +204,37 @@ describe('a chat, as the chat surface asks for it', () => {
     await backend.db.accounts.saveUser(record!)
   })
 
+  it('reacts to a kept message, changes its words and deletes it, the way a message row asks, and reads each back', async () => {
+    const conversation = await createChatConversation('Reactions')
+    reactedIn = conversation.id
+    await startRun({ agent: 'koala', message: 'ship it friday', conversationId: conversation.id, messageId: 'message-ship' })
+    const kept = async () => (await getChatConversation(conversation.id))?.messages?.[0]
+
+    await reactToMessage(conversation.id, 'message-ship', '👍')
+    await reactToMessage(conversation.id, 'message-ship', '👍')
+    expect(await kept()).toMatchObject({ id: 'message-ship', content: 'ship it friday', reactions: [{ emoji: '👍', count: 1, mine: true, names: [] }] })
+    await expect(reactToMessage(conversation.id, 'message-ship', 'thumbsup')).rejects.toMatchObject({ response: { status: 400, data: { error: 'A reaction is one emoji.' } } })
+    await expect(reactToMessage(conversation.id, 'no-such-message', '👍')).rejects.toMatchObject({ response: { status: 404, data: { error: 'No such message' } } })
+    await unreactToMessage(conversation.id, 'message-ship', '👍')
+    expect(await kept()).not.toHaveProperty('reactions')
+
+    await editMessage(conversation.id, 'message-ship', 'ship it monday')
+    expect(await kept()).toMatchObject({ id: 'message-ship', content: 'ship it monday', editedAt: anyOf(String) })
+
+    await reactToMessage(conversation.id, 'message-ship', '🎉')
+    await deleteMessage(conversation.id, 'message-ship')
+    const gone = await kept()
+    expect(gone).toMatchObject({ id: 'message-ship', role: 'user', content: '', deletedAt: anyOf(String) })
+    expect(gone).not.toHaveProperty('reactions')
+    expect(gone).not.toHaveProperty('editedAt')
+    await expect(editMessage(conversation.id, 'message-ship', 'back')).rejects.toMatchObject({ response: { status: 409, data: { error: 'That message was deleted.' } } })
+    await expect(reactToMessage(conversation.id, 'message-ship', '👍')).rejects.toMatchObject({ response: { status: 409 } })
+  })
+
+  it('takes every emoji the pickers offer as a reaction', () => {
+    for (const emoji of EMOJI.flatMap((group) => group.emoji)) expect(isOneEmoji(emoji), emoji).toBe(true)
+  })
+
   it('deletes a conversation, after which it is gone', async () => {
     const conversation = await createChatConversation('Throwaway')
     await deleteChatConversation(conversation.id)
@@ -209,5 +244,13 @@ describe('a chat, as the chat surface asks for it', () => {
   it('shows another person none of the first person\'s conversations', async () => {
     await backend.signInAnother('second@koala.test')
     expect(await listChatConversations()).toEqual([])
+  })
+
+  it('lets another person neither react to, change nor delete a message in the first person\'s conversation', async () => {
+    const refused = { response: { status: 404, data: { error: 'No such conversation' } } }
+    await expect(reactToMessage(reactedIn, 'message-ship', '👍')).rejects.toMatchObject(refused)
+    await expect(unreactToMessage(reactedIn, 'message-ship', '👍')).rejects.toMatchObject(refused)
+    await expect(editMessage(reactedIn, 'message-ship', 'theirs now')).rejects.toMatchObject(refused)
+    await expect(deleteMessage(reactedIn, 'message-ship')).rejects.toMatchObject(refused)
   })
 })
