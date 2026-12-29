@@ -17,9 +17,14 @@ export interface PeopleOnProject {
  * Authority: `ProjectMembers` in apps/backend/src/projects/lib/project-roles.ts, which GET /api/projects/:id/members
  * answers to anyone on the project; people.integration.test.ts holds them equal.
  */
+export interface PersonPresence {
+  here?: true
+  lastHereAt?: string
+}
+
 export interface ProjectMembers {
-  owner: { personId: string; email: string }
-  members: { personId: string; email: string; joinedAt: string; role?: string }[]
+  owner: { personId: string; email: string } & PersonPresence
+  members: ({ personId: string; email: string; joinedAt: string; role?: string } & PersonPresence)[]
 }
 
 /**

@@ -8,9 +8,11 @@ import { nothingRead } from '../../../shared/lib/unread'
 import { canOn, useCan } from '../../platform'
 import { groveKeys } from '../api/grove'
 import { projectKeys } from '../api/projects'
+import { useProjectPresence } from '../hooks/useProjectPresence'
 import { useProjectWork } from '../hooks/useProjectWork'
 import { PROJECT_TABS, placeIdOfTree, scopeOfPlace, tabsFor, type ProjectAt } from '../lib/project-place'
 import { keyedBy, useWorkSource } from '../lib/work-source'
+import { ProjectFaces } from './People/ProjectFaces'
 import { ProjectDeletions } from './ProjectDeletions'
 import { ProjectWork } from './ProjectWork'
 import Reading from './Reading'
@@ -66,6 +68,7 @@ export function ProjectPage({ at, onGo, onBack }: {
     gcTime: 0,
   })
   const { tree, project } = useProjectWork(scope ?? {})
+  useProjectPresence(project?.id)
   const canonical = tree ? placeIdOfTree(tree) : undefined
   useEffect(() => {
     if (canonical && canonical !== at.id) onGo({ ...at, id: canonical }, { replace: true })
@@ -94,7 +97,14 @@ export function ProjectPage({ at, onGo, onBack }: {
       <PageHeader
         title={project?.name ?? tree?.name ?? 'Project'}
         back={back}
-        {...(project && canOn(project, 'invite') && tab !== 'people' ? { action: <Button onClick={() => go({ tab: 'people' })}>Invite</Button> } : {})}
+        {...(project ? {
+          action: (
+            <>
+              <ProjectFaces projectId={project.id} onOpen={() => go({ tab: 'people' })} />
+              {canOn(project, 'invite') && tab !== 'people' && <Button onClick={() => go({ tab: 'people' })}>Invite</Button>}
+            </>
+          ),
+        } : {})}
       />
       <Tabs label="Project view" tabs={tabs} current={tab} onChoose={(id) => go({ tab: id })} />
       <ProjectDeletions />

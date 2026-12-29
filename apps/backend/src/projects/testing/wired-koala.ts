@@ -29,6 +29,7 @@ import { createEngineWorker, engineWorkerSetup } from '../../worker-engine.js';
 import { GiteaService } from '../services/GiteaService.js';
 import { projectReachIn } from '../lib/project-reach.js';
 import { projectsCore, wireProjects } from '../wiring/projects.js';
+import { wirePresence } from '../wiring/presence.js';
 import { startRealGitea, type RealGitea } from './real-gitea.js';
 
 export interface Mailed { ownerId: string; subject: string; text: string }
@@ -113,7 +114,7 @@ export async function wiredKoala(ownerId: string, email: string): Promise<WiredK
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: refusalsFail, setUp: { whenUp: () => undefined }, infra, clusters, apps: mock<AppService>(),
     temporalBridge, models, registry: engine.engineRegistry, runs: engine.engineRuns, extensions: engine.extensions, evalHost: wired.evalHost,
     workspaceBuilds: engine.workspaceBuilds, workspaceConclusions: engine.workspaceConclusions, workspaceRepos: engine.workspaceRepos, concluded: engine.concluded,
-    projectReach: projectReachIn(db.projects), rootToken: undefined, held: undefined,
+    projectReach: projectReachIn(db.projects), rootToken: undefined, held: undefined, presence: wirePresence({ db, io }),
   }).treeModels;
 
   const files = storedFilesFor({ db, holdOpen: (tx, projectId) => db.projects.holdOpenIn(tx, projectId), minio: services.minio, workflows: async () => (await getTemporalClient()).workflow, engineTaskQueue: QUEUES.engine, dataDir: settings.dataDir, dependencies });

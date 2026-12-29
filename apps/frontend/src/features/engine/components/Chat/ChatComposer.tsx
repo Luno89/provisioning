@@ -41,6 +41,7 @@ export interface ChatComposerProps {
   channelAsk?: { on: boolean; onToggle: () => void } | undefined;
   autoMode?: { on: boolean; switching: boolean; onToggle: () => void } | undefined;
   answering?: boolean | undefined;
+  onTyping?: ((typing: boolean) => void) | undefined;
 }
 
 export function ChatComposer({
@@ -63,8 +64,12 @@ export function ChatComposer({
   channelAsk,
   autoMode,
   answering,
+  onTyping,
 }: ChatComposerProps) {
   const [input, setInput] = useState('');
+  const [focused, setFocused] = useState(false);
+  const typing = focused && input.trim() !== '';
+  useEffect(() => { onTyping?.(typing); }, [typing, onTyping]);
   const [pickingEmoji, setPickingEmoji] = useState(false);
   const caretAfterEmoji = useRef<number | undefined>(undefined);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -168,6 +173,8 @@ export function ChatComposer({
         value={input}
         onChange={handleTextareaChange}
         onKeyDown={handleKeyDown}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         placeholder={placeholder ?? (activePack ? `Message ${activePack.name}...` : 'Message…')}
         className="w-full bg-transparent border-0 resize-none px-1.5 py-1 text-xs text-slate-100 placeholder-slate-500 focus:outline-none max-h-52 overflow-y-auto leading-relaxed font-sans"
       />

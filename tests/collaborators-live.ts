@@ -328,6 +328,22 @@ async function main(): Promise<void> {
       console.log('  counted on the row and in the menu, said in the room, and gone once read');
     });
 
+    steps.dependent('here-and-typing', 'both have the project open: each sees the other here now, the owner sees them typing and that they stopped', async () => {
+      const { owners, theirs } = pages();
+      for (const [who, at] of [['the owner\'s', owners], ['their', theirs]] as const) {
+        await seen(at, `them here now on ${who} page`, at.page.getByRole('list', { name: 'Here now' }).getByRole('listitem').filter({ hasText: EMAIL }), settled(at));
+      }
+      const box = theirs.page.getByTestId('project-channel').getByPlaceholder(CHANNEL_BOX);
+      await box.fill('about the card form');
+      const typing = owners.page.getByTestId('project-channel').getByTestId('typing').filter({ hasText: `${EMAIL} is typing…` });
+      await seen(owners, 'that they are typing', typing, settled(owners));
+      await box.fill('');
+      await seen(owners, 'the channel with nobody typing', owners.page.getByTestId('project-channel').filter({ hasNot: owners.page.getByTestId('typing') }), settled(owners));
+      nothingWentWrong(theirs, 'having the project open');
+      nothingWentWrong(owners, 'seeing who is here');
+      console.log('  here now on both pages, and typing seen as it started and stopped');
+    });
+
     steps.dependent('gif-plays','they post a gif; both see it in place in the channel, from the owner\'s own Koala', async () => {
       const GIF = `party-${Date.now()}.gif`;
       const { owners, theirs } = pages();

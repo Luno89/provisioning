@@ -26,6 +26,8 @@ import * as egressApi from '../../infrastructure/api/egress';
 import * as accessApi from '../../infrastructure/api/cluster-access';
 import * as actionsApi from '../api/actions';
 import { useShellStore } from '../../platform';
+import { useTypingStore } from '../../projects/stores/typing';
+import { connectionFollowers, saidNow } from '../../../test/socket-events';
 
 vi.mock('../api/chat-pack', async (orig) => ({
   ...(await orig<typeof chatPackApi>()),
@@ -145,12 +147,17 @@ vi.mock('../api/turns', async (orig) => ({
   readTurn: vi.fn(async (turnId: string, after: number) => turnLog.filter((entry) => entry.turnId === turnId && entry.seq > after)),
 }));
 
-vi.mock('../../platform/stores/socket.js', () => ({
-  useSocketEvent: (channel: string, handler: (event: unknown) => void) => {
-    socketHandlers.set(channel, handler);
-  },
-  getSocket: () => ({ emit: () => undefined }),
-}));
+vi.mock('../../platform/stores/socket.js', async () => {
+  const { sayNow, followConnection } = await import('../../../test/socket-events');
+  return {
+    useSocketEvent: (channel: string, handler: (event: unknown) => void) => {
+      socketHandlers.set(channel, handler);
+    },
+    getSocket: () => ({ emit: () => undefined }),
+    sayNow,
+    followConnection,
+  };
+});
 
 const { machineDevices, machinesRead } = vi.hoisted(() => ({ machineDevices: [] as unknown[], machinesRead: { error: undefined as Error | undefined, refetch: async (): Promise<unknown> => undefined } }));
 
@@ -1280,6 +1287,56 @@ describe('ChatSurface keeping how far its person has read a room', () => {
     room();
     await waitFor(() => expect(screen.getByText('morning')).toBeInTheDocument());
     expect(chatPackApi.markRoomRead).not.toHaveBeenCalled();
+  });
+});
+
+describe('who is typing in a room', () => {
+  const inRoom = (over: object = {}) => {
+    vi.mocked(chatPackApi.getChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', kind: 'channel', projectId: 'p1', messages: [{ id: 'm1', role: 'user', content: 'morning', at: AT, authorName: 'bo@example.com' }], ...over } as never);
+    return renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar binding={{ projectId: 'p1' }} />);
+  };
+  const others = (...who: [string, string][]) => act(() => { useTypingStore.setState({ typing: who.map(([id, conversationId]) => ({ conversationId, personId: id, email: `${id}@example.com` })) }); });
+  const types = (words: string) => {
+    const box = screen.getByRole('textbox');
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: words } });
+  };
+
+  beforeEach(() => {
+    saidNow.splice(0);
+    connectionFollowers.clear();
+    useTypingStore.setState({ typing: [] });
+    vi.mocked(chatPackApi.patchChatConversation).mockResolvedValue({ id: 'channel-p1', title: 'Shop', messages: [] });
+  });
+
+  it('names whoever else is typing in this room, and neither its reader nor anyone in another', async () => {
+    inRoom();
+    await waitFor(() => expect(screen.getByText('morning')).toBeInTheDocument());
+    others(['ann', 'channel-p1'], ['cy', 'another-room']);
+    expect(screen.queryByTestId('typing')).toBeNull();
+    others(['ann', 'channel-p1'], ['bo', 'channel-p1']);
+    expect(screen.getByTestId('typing')).toHaveTextContent('bo@example.com is typing…');
+    others();
+    expect(screen.queryByTestId('typing')).toBeNull();
+  });
+
+  it('tells the room its reader is typing, again after the connection came back, and that they stopped as the page goes', async () => {
+    const page = inRoom();
+    await waitFor(() => expect(screen.getByText('morning')).toBeInTheDocument());
+    types('about the price');
+    expect(saidNow).toEqual([['say-typing', { conversationId: 'channel-p1', typing: true }]]);
+    connectionFollowers.forEach((follower) => follower.connected());
+    expect(saidNow).toHaveLength(2);
+    page.unmount();
+    expect(saidNow.at(-1)).toEqual(['say-typing', { conversationId: 'channel-p1', typing: false }]);
+    expect(connectionFollowers.size).toBe(0);
+  });
+
+  it('tells nobody of typing in a chat that is on no project', async () => {
+    inRoom({ projectId: undefined, kind: undefined });
+    await waitFor(() => expect(screen.getByText('morning')).toBeInTheDocument());
+    types('just for me');
+    expect(saidNow).toEqual([]);
   });
 });
 

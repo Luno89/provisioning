@@ -35,6 +35,7 @@ import { wireAccounts } from './accounts/wiring/accounts.js';
 import { hearPeopleChanged, heldOnProjectThrough, InstanceSide, renewedWhenRootSays, wireInstances } from './instances/wiring/instances.js';
 import { appAccountsKept, appReach, handsOver, instanceAppSignIn, machineTokensCheckedBy, rootProviderFor, SignInFollowing, rootSignInFor, rootTokenOf, rootWebSignInFor, runBearersFor, toOwnProvider } from './instances/wiring/sign-in.js';
 import { projectsCore, wireProjects } from './projects/wiring/projects.js';
+import { wirePresence } from './projects/wiring/presence.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
 import { RunTokens } from './engine/index.js';
@@ -391,7 +392,8 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
     res.type(metrics.contentType).send(await metrics.text());
   }));
 
-  const signedInSockets = wireSockets({ io, db, role, payloadBlobs: sharedPayloadBlobs(), sessionSockets, payloadKey: keys.payload, dataKey: keys.data, auth, machines: machineService, machineTokens: signsInThroughRoot(role.role) ? rootSignIn : undefined, machineClusters, clusters: clusterService, apps: appService, telemetry: machineTelemetry({ sink: () => telemetrySink }), machineTemporal, runs: { life: runLifeVia(() => getTemporalClient(), dependencies), closed: runClosedVia(() => getTemporalClient(), dependencies) } });
+  const presence = wirePresence({ db, io });
+  const signedInSockets = wireSockets({ io, db, role, presence, payloadBlobs: sharedPayloadBlobs(), sessionSockets, payloadKey: keys.payload, dataKey: keys.data, auth, machines: machineService, machineTokens: signsInThroughRoot(role.role) ? rootSignIn : undefined, machineClusters, clusters: clusterService, apps: appService, telemetry: machineTelemetry({ sink: () => telemetrySink }), machineTemporal, runs: { life: runLifeVia(() => getTemporalClient(), dependencies), closed: runClosedVia(() => getTemporalClient(), dependencies) } });
   socketsHearDependencies(io, dependencies);
 
   const signInWith = settings.root ? settings.root.signIn : { providers: [], problems: [] };
@@ -526,7 +528,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   const { treeModels, groveRuns, talk } = wireProjects({
     tenant, db, io, role, dataKey: keys.data, core, gitea: giteaService, refusals: dependencies, setUp, infra: infraService, clusters: clusterService, apps: appService,
     temporalBridge, models: modelService, registry: engineRegistry, runs: engineRuns, extensions, evalHost,
-    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken,
+    workspaceBuilds, workspaceConclusions, workspaceRepos, concluded, projectReach, rootToken, presence,
     held: peopleRenewed ? heldOnProjectThrough(peopleRenewed, engine.runGrants) : undefined,
   });
   const { egress } = await wireActions({

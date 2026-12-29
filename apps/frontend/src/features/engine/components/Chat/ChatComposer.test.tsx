@@ -28,6 +28,23 @@ describe('ChatComposer — Modern floating capsule input', () => {
     expect(screen.queryByText(/^Answering:/)).toBeNull();
   });
 
+  it('says its person is typing while the box holds words and the cursor, and not once it is empty, sent or left', () => {
+    const typed: boolean[] = [];
+    render(<ChatComposer {...base} onTyping={(typing) => { typed.push(typing); }} />);
+    const box = screen.getByPlaceholderText(/message koala/i);
+    fireEvent.focus(box);
+    fireEvent.change(box, { target: { value: '   ' } });
+    expect(typed).toEqual([false]);
+    fireEvent.change(box, { target: { value: 'hel' } });
+    fireEvent.change(box, { target: { value: 'hello' } });
+    expect(typed).toEqual([false, true]);
+    fireEvent.blur(box);
+    fireEvent.focus(box);
+    expect(typed).toEqual([false, true, false, true]);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(typed).toEqual([false, true, false, true, false]);
+  });
+
   it('renders placeholder, textarea input, and sends on Enter key', () => {
     const handleSend = vi.fn();
     render(<ChatComposer {...base} onSend={handleSend} />);

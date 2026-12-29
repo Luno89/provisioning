@@ -4,7 +4,7 @@ export type { AgentChange, PromptChange, PromptComparison } from './lib/agent-ch
 export type { AuthoredExtension } from './lib/authored-extensions.js';
 export { retireStoredBuiltInPersonas } from './lib/built-in-personas.js';
 export { retireStoredBuiltInProcedures } from './lib/built-in-procedures.js';
-export { itemChatIdFor, peopleIn, personMessage } from './lib/conversations.js';
+export { conversationReach, itemChatIdFor, peopleIn, personMessage } from './lib/conversations.js';
 export type { ChatItem, Conversation, ConversationMessage, ConversationNotice, ConversationProject, ConversationToolCall, NoticeAction, NoticeKind } from './lib/conversations.js';
 export { migrateToDependencies } from './lib/dependency-migration.js';
 export { E2E_REPORT, e2ePassed, plain, readE2EReport } from './lib/e2e.js';

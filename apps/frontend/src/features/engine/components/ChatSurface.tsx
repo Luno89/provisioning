@@ -14,6 +14,7 @@ import ChatNotice, { type StoryAddress } from './Chat/ChatNotice.js';
 import DocumentPanel from './DocumentPanel.js';
 import type { FileArtifact } from './Chat/ChatToolCallCard.js';
 import { SinceLastHereLine } from './Chat/SinceLastHereLine.js';
+import { TypingLine } from './Chat/TypingLine.js';
 import { catchUpAsk } from '../lib/catch-up';
 import { type ConversationBinding, type SinceLastHere } from '../api/chat-pack.js';
 import { addressOf } from '../../projects';
@@ -32,6 +33,7 @@ import { useChatCards } from '../hooks/useChatCards.js';
 import { useChatComposer } from '../hooks/useChatComposer.js';
 import { useMessageChanges } from '../hooks/useMessageChanges.js';
 import { useRoomRead } from '../hooks/useRoomRead.js';
+import { useSayTyping } from '../hooks/useSayTyping.js';
 import { useStoryChats } from '../hooks/useStoryChats.js';
 import { useAskedStore } from '../stores/asked';
 import { channelPlaceholder } from '../lib/chat-composer';
@@ -134,6 +136,8 @@ export default function ChatSurface({
   const messageChanges = useMessageChanges(conv.selectedConvId, setError);
   const { posts, asks, changesMessages, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
   const since = useRoomRead({ conversation: conv.activeConversation, fetching: conv.loadingConversation, atBottom: isAtBottom, onRefused: setError });
+  const [typing, setTyping] = useState(false);
+  useSayTyping(posts && conv.activeConversation?.projectId ? conv.activeConversation.id : undefined, typing);
   const catchUp = (missed: SinceLastHere) => {
     setError(null);
     setIsAtBottom(true);
@@ -192,6 +196,7 @@ export default function ChatSurface({
       onAttach={chatAttachments.attach}
       onAttachLink={chatAttachments.attachLink}
       onStop={handleStop}
+      onTyping={setTyping}
       isStreaming={streaming}
       {...(writes ? {
         ...(activePack ? { activePack } : {}),
@@ -424,6 +429,7 @@ export default function ChatSurface({
             )}
 
             <div className={isConversationEmpty ? 'w-full max-w-3xl mx-auto' : 'max-w-4xl mx-auto pointer-events-auto'}>
+              {conv.selectedConvId && <TypingLine conversationId={conv.selectedConvId} />}
               {posts && composer}
             </div>
           </div>

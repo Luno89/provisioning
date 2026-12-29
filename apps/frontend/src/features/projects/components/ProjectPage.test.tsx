@@ -4,7 +4,10 @@ import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest'
 import { ProjectPage } from './ProjectPage'
 import * as groveApi from '../api/grove'
 import * as projectsApi from '../api/projects'
+import * as peopleApi from '../api/people'
 import { useShellStore } from '../../platform'
+import { useTypingStore } from '../stores/typing'
+import { connectionFollowers, saidNow, socketHandlers } from '../../../test/socket-events'
 import { useDeletionsStore } from '../stores/deletions'
 import type { ProjectAt } from '../lib/project-place'
 import { saysItCouldNotRead } from '../../../test/read-failed'
@@ -12,6 +15,7 @@ import { saysItCouldNotRead } from '../../../test/read-failed'
 vi.mock('../../platform/stores/socket', () => import('../../../test/socket-events'))
 vi.mock('../api/grove', async (orig) => ({ ...(await orig<typeof groveApi>()), listTrees: vi.fn(), listBranches: vi.fn(async () => []), listLeaves: vi.fn(async () => []) }))
 vi.mock('../api/projects', async (orig) => ({ ...(await orig<typeof projectsApi>()), listProjects: vi.fn() }))
+vi.mock('../api/people', async (orig) => ({ ...(await orig<typeof peopleApi>()), listProjectMembers: vi.fn(async () => ({ owner: { personId: 'ann', email: 'ann@example.com', here: true as const }, members: [] })) }))
 
 const scoped = ({ treeId, projectId }: { treeId?: string; projectId?: string }) => (treeId ? `tree:${treeId}` : `project:${projectId}`)
 
@@ -55,6 +59,8 @@ const renderAt = (at: ProjectAt) => render(
 beforeEach(() => {
   onGo.mockClear()
   onBack.mockClear()
+  saidNow.splice(0)
+  connectionFollowers.clear()
   useDeletionsStore.setState({ followed: [], restored: {} })
   useShellStore.getState().setUser({ id: 'ann', email: 'ann@example.com', permissions: { use: true } })
   vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't-shop', name: 'Shop plan', projectIds: ['p-shop'] }, { id: 't-paper', name: 'Paper' }] as never)
@@ -75,6 +81,24 @@ describe('a project\'s page', () => {
     expect(screen.queryByTestId('strip')).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Back to Projects' }))
     expect(onBack).toHaveBeenCalled()
+  })
+
+  it('tells Koala its person has the project open, again when the connection comes back, and that they left with the page; and shows who is here', async () => {
+    const page = renderAt({ id: 'p-shop', tab: 'talk' })
+    fireEvent.click(await screen.findByRole('button', { name: '2 here now: ann@example.com and Koala' }))
+    expect(onGo).toHaveBeenLastCalledWith({ id: 'p-shop', tab: 'people' })
+    expect(saidNow).toEqual([['project-open', { projectId: 'p-shop' }]])
+    connectionFollowers.forEach((follower) => follower.connected())
+    expect(saidNow).toHaveLength(2)
+    socketHandlers.get('typing')!({ projectId: 'p-other', typing: [{ conversationId: 'c', personId: 'bo', email: 'bo@example.com' }] })
+    expect(useTypingStore.getState().typing).toEqual([])
+    socketHandlers.get('typing')!({ projectId: 'p-shop', typing: [{ conversationId: 'c', personId: 'bo', email: 'bo@example.com' }] })
+    expect(useTypingStore.getState().typing).toHaveLength(1)
+    connectionFollowers.forEach((follower) => follower.dropped?.())
+    expect(useTypingStore.getState().typing).toEqual([])
+    page.unmount()
+    expect(saidNow.at(-1)).toEqual(['project-left', {}])
+    expect(connectionFollowers.size).toBe(0)
   })
 
   it('goes to the address of the tab, room or place on the board the person picks', async () => {

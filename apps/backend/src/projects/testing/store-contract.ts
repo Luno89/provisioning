@@ -268,6 +268,22 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
     });
   });
 
+  describe('when each person was last in a project', () => {
+    it('keeps the latest time per person and project, and forgets a project\'s with the project', async () => {
+      const store = await make();
+      await store.saveProject(project('p1'));
+      await store.markVisit({ projectId: 'p1', personId: 'bo', at: at(1) });
+      await store.markVisit({ projectId: 'p1', personId: 'bo', at: at(5) });
+      await store.markVisit({ projectId: 'p1', personId: 'cy', at: at(2) });
+      await store.markVisit({ projectId: 'p2', personId: 'bo', at: at(3) });
+      const times = async (projectId: string) => (await store.getVisits(projectId)).map(({ ownerId, projectId: where, lastAt }) => [ownerId, where, lastAt]).sort();
+      expect(await times('p1')).toEqual([['bo', 'p1', at(5)], ['cy', 'p1', at(2)]]);
+      expect(await store.removeProjectRecords('p1')).toEqual({ projects: 1, projectVisits: 2 });
+      expect(await times('p1')).toEqual([]);
+      expect(await times('p2')).toEqual([['bo', 'p2', at(3)]]);
+    });
+  });
+
   describe('removing a project\'s records', () => {
     it('removes the project, its tasks and its secret requests, and says how many of each', async () => {
       const store = await make();

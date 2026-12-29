@@ -5,7 +5,7 @@ import { routesInProcess, type RouteAnswer } from '../../platform/testing/routes
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import { collaboratorOn } from '../testing/collaborator.js';
 import { projectPeopleRouter } from './people.js';
-import { heldOnProject, type HeardOnProject } from '../testing/held-on-project.js';
+import { heldOnProject, NOBODY_HERE, type HeardOnProject } from '../testing/held-on-project.js';
 
 const OWNER: HarnessUser = { id: 'ann', email: 'ann@example.com' };
 const BUILDER: ProjectRole = { id: 'builder', name: 'Builder', actions: ['message', 'ask', 'work', 'see-builds', 'build', 'promote'] };
@@ -32,7 +32,7 @@ function rootWith(members: Member[] | 'down', heard: Heard, invites: Waiting[] =
 
 async function koala(user: HarnessUser, members: Member[] | 'down' = [], roles: ProjectRole[] = [COLLABORATOR_ROLE], invites: Waiting[] = []) {
   const heard: Heard = { ...heldOnProject(), shares: [] };
-  const routes = await routesInProcess({ prefix: '/api/projects', user, claims: { role: 'instance', instanceOwnerId: 'ann' }, router: (db) => projectPeopleRouter({ db, people: rootWith(members, heard, invites), held: heard.held }) });
+  const routes = await routesInProcess({ prefix: '/api/projects', user, claims: { role: 'instance', instanceOwnerId: 'ann' }, router: (db) => projectPeopleRouter({ db, people: rootWith(members, heard, invites), held: heard.held, presence: NOBODY_HERE }) });
   await routes.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'gitapp', roles, createdAt: 't' });
   return { ...routes, heard };
 }

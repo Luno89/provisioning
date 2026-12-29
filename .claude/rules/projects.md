@@ -23,6 +23,8 @@ paths:
   only its author changes or deletes it, a deleted message stays as a line with nothing in it, and each change tells the room.
 - How far a person has read a room is a record of theirs, moved only forward and only by them seeing it. What is unread or named
   counts nothing their role may not see, nothing they said and nothing deleted, and is told to their own pages alone.
+- Who has a project open and who is typing in it is known only from the connections open now, never stored; only when a person was
+  last there is kept. Both are told to the project's people alone, and typing only from someone who may write in that room.
 - A picture from a link is fetched by Koala once, through `publicFetch`, after the room is checked; judged by its own bytes and
   kept with the room's files, so no reader's browser calls the other site. An attached picture is shown in place.
 - A route a collaborator uses is listed in `COLLABORATOR_REACHES`, and its test goes through that guard: without the line they

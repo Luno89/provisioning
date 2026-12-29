@@ -46,6 +46,26 @@ export function reconnectSocket(): void {
   if (!socket.connected) socket.connect()
 }
 
+export function sayNow(event: string, payload: unknown): void {
+  const socket = getSocket()
+  if (socket.connected) socket.emit(event, payload)
+}
+
+export interface ConnectionFollower {
+  connected: () => void
+  dropped?: (() => void) | undefined
+}
+
+export function followConnection({ connected, dropped }: ConnectionFollower): () => void {
+  const socket = getSocket()
+  socket.on('connect', connected)
+  if (dropped) socket.on('disconnect', dropped)
+  return () => {
+    socket.off('connect', connected)
+    if (dropped) socket.off('disconnect', dropped)
+  }
+}
+
 export function pauseShared(): void {
   shared?.disconnect()
 }

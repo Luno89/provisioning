@@ -1,5 +1,24 @@
 [
   {
+    "name": "open-a-project",
+    "title": "Someone opens a project, leaves it or loses their connection, and Koala keeps when they were last there",
+    "entries": [
+      "apps/frontend/src/features/projects/hooks/useProjectPresence.ts#useProjectPresence",
+      "apps/backend/src/projects/services/ProjectPresence.ts#ProjectPresence.page"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "Everyone on the project sees them here now, or when they were last here",
+        "entries": [
+          "apps/frontend/src/features/projects/api/people.ts#listProjectMembers"
+        ]
+      }
+    ]
+  },
+  {
     "name": "read-a-room",
     "title": "Someone opens a room or comes back to it, and Koala keeps how far they have read",
     "entries": [

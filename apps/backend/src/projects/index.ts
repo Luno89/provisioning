@@ -35,6 +35,7 @@ export type { SignIn } from './services/ProjectSecretsService.js';
 export { createSecretVault, SecretRequestService } from './services/SecretRequestService.js';
 export type { NamedMessage } from './lib/talk.js';
 export type { TalkService } from './services/TalkService.js';
+export type { ProjectPresence } from './services/ProjectPresence.js';
 export { TreeHomeService } from './services/TreeHomeService.js';
 export { TreeTypeDescriptions } from './services/TreeTypeDescriptions.js';
 export { groveRecordsOf } from './store.js';

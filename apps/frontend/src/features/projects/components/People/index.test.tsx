@@ -46,7 +46,7 @@ describe('a project\'s People tab', () => {
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', can: ['see', 'message', 'see-builds'] }] as never)
     renderIt({ treeId: 't1' })
     const members = within(await screen.findByTestId('project-members'))
-    expect((await members.findAllByRole('listitem')).map((row) => row.textContent)).toEqual(['ann@example.comOwner', 'bo@example.comReviewer', 'cy@example.comA role this project no longer keeps'])
+    expect((await members.findAllByRole('listitem')).map((row) => row.textContent)).toEqual(['Koalanot working on anything', 'ann@example.comOwnernot seen here yet', 'bo@example.comReviewernot seen here yet', 'cy@example.comA role this project no longer keepsnot seen here yet'])
     expect(within(screen.getByTestId('own-abilities')).getAllByRole('listitem').map((row) => row.textContent)).toEqual(['See it', 'Write in it', 'See its builds and what is live'])
     expect(screen.queryByLabelText('Email address to invite')).toBeNull()
     expect(screen.queryByText('Roles', { selector: 'h2' })).toBeNull()

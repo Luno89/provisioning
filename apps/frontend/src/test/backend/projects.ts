@@ -269,7 +269,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   api.use('/items', itemChatsRouter({ items: itemChats, db: db.projects }))
   const root = await rootServingPeople(undefined, [BOOKS])
   afterAll(() => root.close())
-  api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held }))
+  api.use('/projects', projectPeopleRouter({ db, people: root.koala(), held: heldOnProject().held, presence: site.presence }))
   api.use('/koala-people', koalaPeopleRouter({ db, people: root.koala() }))
   api.use('/projects', projectRoomsRouter({ channels, db, projectReach }))
   api.use('/talk', talkRouter({ talk: new TalkService({ db }) }))

@@ -3,6 +3,7 @@ import { asyncRoute, authorize, fieldsOf, narrows, principalFrom, projectResourc
 import { heldRoleProblem, invitedRoleProblem, membersView, movedBy, rolesFrom, rolesMoveAnyone, SHARE_SAID, type Holder, type RoleHolder } from '../lib/project-roles.js';
 import { projectReachIn } from '../lib/project-reach.js';
 import type { AtRoot, ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
+import type { ProjectPresence } from '../services/ProjectPresence.js';
 
 export interface HeldOnProject {
   narrowed(projectId: string, people: string[]): Promise<void>;
@@ -13,6 +14,7 @@ export interface ProjectPeopleRouterDeps {
   db: Pick<Database, 'projects' | 'accounts'>;
   people: Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> | undefined;
   held: HeldOnProject | undefined;
+  presence: Pick<ProjectPresence, 'here'>;
 }
 
 const ROLE_BY_ID = 'Send the role by its id.';
@@ -112,7 +114,8 @@ export function projectPeopleRouter(deps: ProjectPeopleRouterDeps): Router {
     const owner = { personId: project.ownerId, email: account.email };
     const listed = deps.people ? await deps.people.list<{ members: (Holder & { joinedAt: string })[] }>(project.id) : undefined;
     if (listed && !listed.ok) return answered(res, listed);
-    return res.json(membersView(owner, rolesOn(project), listed?.value.members ?? []));
+    const visits = await deps.db.projects.getVisits(project.id);
+    return res.json(membersView(owner, rolesOn(project), listed?.value.members ?? [], { here: deps.presence.here(project.id), visits }));
   }));
 
   router.get('/:id/people', asyncRoute(async (req, res) => {

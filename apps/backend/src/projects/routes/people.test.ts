@@ -23,12 +23,12 @@ function rootSaying(asked: Asked[]): Pick<ProjectPeopleAtRoot, 'list' | 'invite'
   };
 }
 
-async function koala(user: HarnessUser, people: Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> | undefined) {
+async function koala(user: HarnessUser, people: Pick<ProjectPeopleAtRoot, 'list' | 'invite' | 'withdraw' | 'remove' | 'setShare'> | undefined, here: string[] = []) {
   const routes = await routesInProcess({
     prefix: '/api/projects',
     user,
     claims: { role: 'instance', instanceOwnerId: 'ann' },
-    router: (db) => projectPeopleRouter({ db, people, held: people ? heldOnProject().held : undefined }),
+    router: (db) => projectPeopleRouter({ db, people, held: people ? heldOnProject().held : undefined, presence: { here: (projectId) => new Set(projectId === 'p1' ? here : []) } }),
   });
   await routes.db.projects.saveProject({ id: 'p1', name: 'Shop', ownerId: 'ann', createdAt: 't' } as never);
   return routes;
@@ -88,6 +88,27 @@ describe('the people on a project, asked of its Koala', () => {
       const answer = await routes.get('/api/projects/p1/members');
       expect([answer.status, answer.data]).toEqual([200, expected]);
     }
+  });
+
+  it('says who of them has the project open now, and when each of the others last had', async () => {
+    const listing: Parameters<typeof koala>[1] = {
+      ...rootSaying([]),
+      list: <T>() => Promise.resolve<AtRoot<T>>({ ok: true, value: { members: [{ personId: 'bo', email: 'bo@example.com', joinedAt: 't1' }, { personId: 'cy', email: 'cy@example.com', joinedAt: 't2' }, { personId: 'dee', email: 'dee@example.com', joinedAt: 't3' }] } as T }),
+    };
+    const routes = await koala({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] }, listing, ['bo']);
+    await routes.db.accounts.saveUser({ id: 'ann', email: 'ann@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true });
+    await routes.db.projects.saveProjectInfo({ id: 'p1', roles: [] });
+    await routes.db.projects.markVisit({ projectId: 'p1', personId: 'ann', at: '2026-12-28T09:00:00.000Z' });
+    await routes.db.projects.markVisit({ projectId: 'p1', personId: 'cy', at: '2026-12-27T09:00:00.000Z' });
+    await routes.db.projects.markVisit({ projectId: 'p2', personId: 'dee', at: '2026-12-27T09:00:00.000Z' });
+    expect((await routes.get('/api/projects/p1/members')).data).toEqual({
+      owner: { personId: 'ann', email: 'ann@example.com', lastHereAt: '2026-12-28T09:00:00.000Z' },
+      members: [
+        { personId: 'bo', email: 'bo@example.com', joinedAt: 't1', here: true },
+        { personId: 'cy', email: 'cy@example.com', joinedAt: 't2', lastHereAt: '2026-12-27T09:00:00.000Z' },
+        { personId: 'dee', email: 'dee@example.com', joinedAt: 't3' },
+      ],
+    });
   });
 
   it('hides a project\'s members from someone who is not on it, says when root could not be asked, and names only the owner on a Koala with no root', async () => {

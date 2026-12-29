@@ -45,6 +45,7 @@ import { projectPeopleRouter, type HeldOnProject } from '../routes/people.js';
 import { koalaPeopleRouter } from '../routes/koala-people.js';
 import { talkRouter } from '../routes/talk.js';
 import { TalkService } from '../services/TalkService.js';
+import type { ProjectPresence } from '../services/ProjectPresence.js';
 import { ProjectPeopleAtRoot } from '../services/ProjectPeopleAtRoot.js';
 import type { Mounts } from '../../platform/index.js';
 
@@ -160,6 +161,7 @@ export interface ProjectsWiringDeps {
   projectReach: ProjectReach;
   rootToken: (() => Promise<string>) | undefined;
   held: HeldOnProject | undefined;
+  presence: ProjectPresence;
 }
 
 export interface ProjectsWiring {
@@ -193,7 +195,7 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
   }));
   const { instance } = deps.role;
   const peopleAtRoot = instance && deps.rootToken ? new ProjectPeopleAtRoot({ rootUrl: instance.rootUrl, instanceId: instance.id, token: deps.rootToken }) : undefined;
-  tenant.use('/api/projects', projectPeopleRouter({ db, people: peopleAtRoot, held: deps.held }));
+  tenant.use('/api/projects', projectPeopleRouter({ db, people: peopleAtRoot, held: deps.held, presence: deps.presence }));
   tenant.use('/api/koala-people', koalaPeopleRouter({ db, people: peopleAtRoot }));
   tenant.use('/api/items', itemChatsRouter({ items: itemChats, db: db.projects }));
   tenant.use('/api/projects', projectRoomsRouter({ channels, db, projectReach: deps.projectReach }));

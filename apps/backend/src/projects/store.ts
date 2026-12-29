@@ -10,6 +10,7 @@ import type { SecretRequest, SecretRequestFilter } from './lib/secret-requests.j
 import type { Task } from './lib/tasks.js';
 import type { Tree } from './lib/trees.js';
 import type { TreeTypeSpec } from './lib/tree-types.js';
+import { visitId, type ProjectVisit, type VisitMark } from './lib/visits.js';
 import { mergeRecord } from '../platform/lib/merge-record.js';
 import { COLLABORATOR_ROLE } from '../platform/lib/permissions.js';
 import { sessionOf, type Tx } from '../platform/lib/transaction.js';
@@ -31,6 +32,8 @@ export interface ProjectsStore extends AreaStore {
   deletedProjects(ownerId: string): Promise<ProjectMetadata[]>;
   markedProjectIds(ownerId: string): Promise<string[]>;
   forgetClientFiles(): Promise<number>;
+  markVisit(mark: VisitMark): Promise<void>;
+  getVisits(projectId: string): Promise<ProjectVisit[]>;
   getTreeTypes(ownerId?: string): Promise<TreeTypeSpec[]>;
   saveTreeType(treeType: TreeTypeSpec): Promise<void>;
   deleteTreeType(id: string, ownerId: string): Promise<void>;
@@ -101,6 +104,10 @@ export class MongoProjectsStore implements ProjectsStore {
     return this.db().collection<Stored>('projects');
   }
 
+  private get projectVisits(): Collection<Stored> {
+    return this.db().collection<Stored>('projectVisits');
+  }
+
   private get secretRequests(): Collection<Stored> {
     return this.db().collection<Stored>('secretRequests');
   }
@@ -119,6 +126,7 @@ export class MongoProjectsStore implements ProjectsStore {
 
   async ensureIndexes(): Promise<void> {
     await this.planProposals.createIndex({ ownerId: 1, conversationId: 1, createdAt: 1 });
+    await this.projectVisits.createIndex({ projectId: 1 });
     await this.secretRequests.createIndex({ ownerId: 1, projectId: 1, key: 1 });
     try {
       await this.projects.createIndex({ giteaOwner: 1, giteaRepo: 1 }, {
@@ -221,6 +229,15 @@ export class MongoProjectsStore implements ProjectsStore {
     await this.trees.deleteOne({ _id: id });
   }
 
+  async markVisit(mark: VisitMark): Promise<void> {
+    const { projectId, personId, at } = mark;
+    await this.projectVisits.updateOne({ _id: visitId(mark) }, { $max: { lastAt: at }, $setOnInsert: { ownerId: personId, projectId } }, { upsert: true });
+  }
+
+  async getVisits(projectId: string): Promise<ProjectVisit[]> {
+    return (await this.projectVisits.find({ projectId }).toArray()).map((doc) => fromDoc<ProjectVisit>(doc));
+  }
+
   async getBranches(): Promise<Branch[]> {
     return (await this.branches.find({}).toArray()).map(doc => fromDoc<Branch>(doc));
   }
@@ -298,7 +315,7 @@ export class MongoProjectsStore implements ProjectsStore {
 
   async removeProjectRecords(projectId: string): Promise<Record<string, number>> {
     const removed: Record<string, number> = {};
-    for (const name of ['pipelineRuns', 'odooReleases', 'corpus', 'secretRequests', 'pendingApprovals', 'tasks']) {
+    for (const name of ['pipelineRuns', 'odooReleases', 'corpus', 'secretRequests', 'pendingApprovals', 'projectVisits', 'tasks']) {
       const { deletedCount } = await this.db().collection(name).deleteMany({ projectId });
       if (deletedCount) removed[name] = deletedCount;
     }

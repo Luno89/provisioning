@@ -13,6 +13,7 @@ import { roomsOf } from '../../engine-host/temporal/stream-worker.js';
 import type { MachineService } from '../services/MachineService.js';
 import { MachineRunWatch, type RunLiveness } from '../services/MachineRunWatch.js';
 import { podLogTarget, PodLogTails, type ClusterService, type AppService } from '../../infrastructure/index.js';
+import type { ProjectPresence } from '../../projects/index.js';
 import type { MachineClusters } from '../services/MachineClusters.js';
 import { reportedCluster } from '../lib/machine-clusters.js';
 import { machineAdmission, type MachineAdmission, type MachineTokens } from './machine-admission.js';
@@ -54,6 +55,7 @@ export interface SocketsWiringDeps {
   runs?: RunLiveness | undefined;
   now?: (() => Date) | undefined;
   streams?: Streams | undefined;
+  presence: Pick<ProjectPresence, 'page'>;
 }
 
 export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
@@ -167,12 +169,21 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     const first = principalOfSocket(socket);
     let rooms = first ? roomsOf(first, instanceOwner) : [];
     for (const room of rooms) void socket.join(room);
+    const present = user ? deps.presence.page({
+      id: socket.id,
+      email: user.email,
+      principal: () => principalOfSocket(socket),
+      on: (event, heard) => { socket.on(event, heard); },
+      say: (event, said) => { socket.emit(event, said); },
+      cutOff: () => { socket.disconnect(true); },
+    }) : undefined;
     deps.sessionSockets.follow(socket.id, (renewed) => {
       const now = roomsOf(renewed, instanceOwner);
       for (const room of rooms) if (!now.includes(room)) void socket.leave(room);
       for (const room of now) if (!rooms.includes(room)) void socket.join(room);
       rooms = now;
       renewPrincipalOfSocket(socket, renewed);
+      present?.renewed();
       socket.emit(SESSION_CHANGED, {});
     });
     const socketTails = new Map<string, Followed>();
@@ -268,6 +279,7 @@ export function wireSockets(deps: SocketsWiringDeps): SignedInSockets {
     });
 
     socket.on('disconnect', () => {
+      present?.closed();
       for (const tail of socketTails.values()) {
         tail.stop('SIGTERM');
       }

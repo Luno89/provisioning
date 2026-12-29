@@ -8,6 +8,8 @@ import type { Auth } from '../../../../backend/src/platform/middleware/auth'
 import { rootAuthOver } from '../../../../backend/src/platform/testing/root-auth'
 import { errorResponder } from '../../../../backend/src/platform/middleware/async-route'
 import { refuseWorkOfDeletingProjects } from '../../../../backend/src/projects/wiring/deleting-refusals'
+import { wirePresence } from '../../../../backend/src/projects/wiring/presence'
+import type { ProjectPresence } from '../../../../backend/src/projects/services/ProjectPresence'
 import { projectsOnly } from '../../../../backend/src/platform/middleware/projects-only'
 import { COLLABORATOR_REACHES } from '../../../../backend/src/projects/lib/collaborator-reaches'
 import { AccessRevocations } from '../../../../backend/src/platform/services/AccessRevocations'
@@ -42,6 +44,7 @@ export interface Site {
   devices: Devices
   origin: string
   io: SocketServer
+  presence: ProjectPresence
 }
 
 export interface Mail {
@@ -142,7 +145,7 @@ export async function startBackend(mount: (site: Site) => void | Promise<void>, 
   refuseWorkOfDeletingProjects(app, db)
   const api = express.Router()
   app.use('/api', api)
-  await mount({ db, api, auth, devices, origin, io })
+  await mount({ db, api, auth, devices, origin, io, presence: wirePresence({ db, io }) })
   app.use(errorResponder)
 
   moveThePageTo(origin)

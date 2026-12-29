@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
-import { COLLABORATOR_ROLE, type Claim, type Principal } from '../../platform/lib/permissions.js';
-import type { UserMetadata } from '../../platform/lib/types.js';
+import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
 import { collaboratorsRoom, CONVERSATION_MESSAGE, CONVERSATION_NOTICE, MESSAGE_CHANGED, notifyConversationMessage, notifyConversationNotice, notifyMessageChanged, notifyTurnLog, peopleChangedAtRoot, PROJECT_PEOPLE_CHANGED, projectRoom, toWhoSeesBuilds, TURN_LOG_CHANNEL, userRoom } from '../../engine-host/temporal/stream-worker.js';
-import { browserSocket, closedAfterEach, hearing, servedBrowserSockets } from '../testing/wiring-world.js';
+import { browserSocket, closedAfterEach, hearing, peopleOfTwoProjects, servedBrowserSockets, signedInAmong } from '../testing/wiring-world.js';
 import { SessionSockets } from '../../platform/services/SessionSockets.js';
 import { ConversationTurnService } from '../../engine/services/ConversationTurnService.js';
 import { SESSION_CHANGED } from '@koala/engine-core/socket-again';
@@ -12,22 +11,9 @@ import { SESSION_CHANGED } from '@koala/engine-core/socket-again';
 const fresh = await emptiedEachTime();
 const closers = closedAfterEach();
 
-const person = (id: string, claims: Claim[]): { user: UserMetadata; principal: Principal } => ({
-  user: { id, email: `${id}@koala.test`, twoFactorEnabled: false, emailVerified: true, createdAt: 'then' },
-  principal: { kind: 'person', id, claims: [{ role: 'person' }, ...claims] },
-});
+const PEOPLE = peopleOfTwoProjects('reviewer');
 
-const PEOPLE: Record<string, ReturnType<typeof person>> = {
-  'session=ann': person('ann', [{ role: 'instance-owner' }]),
-  'session=bo': person('bo', [{ role: 'collaborator', project: 'p1' }]),
-  'session=cy': person('cy', [{ role: 'collaborator', project: 'p2' }]),
-  'session=di': person('di', [{ role: 'collaborator', project: 'p1', as: 'reviewer' }]),
-};
-
-const koalaServing = (db: MongoDB, sessionSockets?: SessionSockets) => servedBrowserSockets(db, (cookie) => {
-  const held = cookie ? PEOPLE[cookie] : undefined;
-  return held ? { ...held, sessionId: `${held.user.id}-session`, sessionAt: 0 } : undefined;
-}, 'ann', closers, sessionSockets ? { sessionSockets } : {});
+const koalaServing = (db: MongoDB, sessionSockets?: SessionSockets) => servedBrowserSockets(db, signedInAmong(PEOPLE), 'ann', closers, sessionSockets ? { sessionSockets } : {});
 
 const LAST = 'everyone, last';
 
