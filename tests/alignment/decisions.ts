@@ -1693,4 +1693,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'The aim is that what the release before needs is not destroyed until the new release is confirmed live. Two whole deployments side by side may not fit a person\'s machine, so how far to go is left to Claude\'s judgement.',
   },
+  {
+    id: 'stale-built-images-cleaned-and-built-on-change',
+    subject: 'Images Koala builds itself on a development computer',
+    terms: ['stale images', 'build', 'disk', 'image cache'],
+    words: [
+      { at: '2026-12-29T05:53', answering: 'The image caches sit on /, which has 23 GB free.', text: '5 - already talked about we should clean up images that are stail and only build if there\'s a change, is that not implemented?' },
+    ],
+    reading: 'Images Koala built itself and no longer uses are cleaned up, and an image is built again only when what goes into it changed. This is about what Koala builds, not what it downloads: downloaded images are still never deleted to free disk.',
+  },
 ];
