@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { AcpLaunch } from './acp-session.js';
 import { KNOWN_AGENTS } from './agent-discovery.js';
-import { agentEnv, signInFolderProblem, signInReach } from './agent-reach.js';
+import { agentEnv, agentPlaces, signInFolderProblem, signInReach } from './agent-reach.js';
 
 let home: string;
 beforeEach(async () => { home = await realpath(await mkdtemp(path.join(os.tmpdir(), 'agent-reach-'))); });
@@ -21,16 +21,18 @@ describe('the sign-in folder an agent keeps on the machine', () => {
     await writeFile(at('.claude.json'), '{}');
     const kept = Object.fromEntries(KNOWN_AGENTS.map(({ id }) => [id, signInReach(id, launch, { HOME: home }, home)]));
     expect(kept).toEqual({
-      claude: { keeps: [at('.claude'), at('.claude.json')], hides: [] },
-      codex: { keeps: [at('.codex')], hides: [] },
-      gemini: { keeps: [at('.gemini')], hides: [at('.gemini/antigravity-acp'), at('.gemini/antigravity')] },
-      antigravity: { keeps: [at('.gemini/antigravity-acp'), at('.gemini/antigravity'), at('.antigravity')], hides: [] },
-      goose: { keeps: [at('.config/goose'), at('.local/share/goose')], hides: [] },
+      claude: [at('.claude'), at('.claude.json')],
+      codex: [at('.codex')],
+      gemini: [at('.gemini')],
+      antigravity: [at('.gemini/antigravity-acp'), at('.gemini/antigravity'), at('.antigravity')],
+      goose: [at('.config/goose'), at('.local/share/goose')],
     });
+    const hidden = agentPlaces({ HOME: home }, home);
+    for (const folder of Object.values(kept).flat()) expect(hidden, folder).toContain(folder);
   });
 
   it('is made for this person alone when the agent has never signed in here, so its first sign-in is kept', async () => {
-    expect(signInReach('codex', launch, { HOME: home }, home).keeps).toEqual([at('.codex')]);
+    expect(signInReach('codex', launch, { HOME: home }, home)).toEqual([at('.codex')]);
     expect((await stat(at('.codex'))).mode & 0o777).toBe(0o700);
     signInReach('claude', launch, { HOME: home }, home);
     expect(existsSync(at('.claude.json'))).toBe(false);
@@ -38,20 +40,20 @@ describe('the sign-in folder an agent keeps on the machine', () => {
 
   it('is where the person moved it to, when they set the agent\'s own setting for it', async () => {
     await made('work/claude', 'work/codex', 'cfg/goose');
-    expect(signInReach('claude', launch, { CLAUDE_CONFIG_DIR: at('work/claude') }, home).keeps).toEqual([at('work/claude')]);
-    expect(signInReach('codex', launch, { CODEX_HOME: at('work/codex') }, home).keeps).toEqual([at('work/codex')]);
-    expect(signInReach('goose', launch, { XDG_CONFIG_HOME: at('cfg') }, home).keeps).toEqual([at('cfg/goose')]);
+    expect(signInReach('claude', launch, { CLAUDE_CONFIG_DIR: at('work/claude') }, home)).toEqual([at('work/claude')]);
+    expect(signInReach('codex', launch, { CODEX_HOME: at('work/codex') }, home)).toEqual([at('work/codex')]);
+    expect(signInReach('goose', launch, { XDG_CONFIG_HOME: at('cfg') }, home)).toEqual([at('cfg/goose')]);
   });
 
   it('is the one the person named for an agent added by hand, and none when they named none', async () => {
     await made('.my-agent');
-    expect(signInReach('mine', { ...launch, signInFolder: '~/.my-agent' }, {}, home).keeps).toEqual([at('.my-agent')]);
-    expect(signInReach('mine', launch, {}, home)).toEqual({ keeps: [], hides: [] });
+    expect(signInReach('mine', { ...launch, signInFolder: '~/.my-agent' }, {}, home)).toEqual([at('.my-agent')]);
+    expect(signInReach('mine', launch, {}, home)).toEqual([]);
   });
 
   it('is refused when it would open more than the agent\'s own: the home, Koala\'s folders, keys, another agent\'s sign-in or the system', () => {
     expect(signInFolderProblem('mine', '~/.my-agent', {}, home)).toBeUndefined();
-    for (const folder of ['~', '/', path.dirname(home), '~/.config', '~/.config/koala', '~/.local/share', '~/.ssh', '~/.kube/x', '~/.gnupg', '~/.docker', '~/.claude', '/etc/rancher', '/run', '/var/run/docker.sock', '/proc/1']) {
+    for (const folder of ['~', '/', path.dirname(home), '~/.config', '~/.config/koala', '~/.local/share', '~/.ssh', '~/.kube/x', '~/.gnupg', '~/.docker', '~/.claude', '~/.config/gcloud', '~/.password-store/x', '~/.cargo', '/etc/rancher', '/run', '/var/run/docker.sock', '/proc/1']) {
       expect(signInFolderProblem('mine', folder, {}, home), folder).toMatch(/cannot be the sign-in folder of mine/);
     }
     expect(() => signInReach('mine', { ...launch, signInFolder: '~/.ssh' }, {}, home)).toThrow('cannot be the sign-in folder of mine');

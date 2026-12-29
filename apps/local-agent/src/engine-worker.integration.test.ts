@@ -21,7 +21,7 @@ afterEach(async () => {
   await fs.rm(rootDir, { recursive: true, force: true });
 });
 
-const activities = () => createDeviceActivities({ rootDir, deviceId: 'tallgeese' });
+const activities = () => createDeviceActivities({ rootDir, deviceId: 'tallgeese', hides: async () => [] });
 
 const call = (over: Record<string, unknown> = {}) => ({
   ticket: { runId: 'run-1', ownerId: 'user-1', agentSlug: 'executor' },
@@ -41,7 +41,7 @@ describe('device queue naming', () => {
 describe('work the machine takes keeps it busy', () => {
   it('holds the idle gate while a tool call runs, and lets go when it ends', async () => {
     const gate = new IdleGate();
-    const busy = createDeviceActivities({ rootDir, deviceId: 'tallgeese', gate });
+    const busy = createDeviceActivities({ rootDir, deviceId: 'tallgeese', hides: async () => [], gate });
     const running = busy.EngineToolActivity(call({ name: 'run_command', arguments: JSON.stringify({ command: 'sleep 0.2; echo done' }) }));
     expect(gate.busyWith()).toEqual(['a tool call']);
     expect((await running).content).toContain('done');
@@ -151,7 +151,7 @@ describe('a command on the person\'s own machine', () => {
     const made = await nodeRunner.run({ command: 'mkfifo', args: [ready] });
     expect(made.code).toBe(0);
     const gate = new IdleGate();
-    const machine = createDeviceActivities({ rootDir, deviceId: 'tallgeese', gate });
+    const machine = createDeviceActivities({ rootDir, deviceId: 'tallgeese', hides: async () => [], gate });
     const env = new MockActivityEnvironment({ workflowExecution: { workflowId: 'run-going', runId: 'r' } }, { interceptors: [killOnCancel()] });
     const running = env.run(machine.EngineToolActivity, call({ name: 'run_command', arguments: JSON.stringify({ command: 'echo up > ready; sleep 600' }) }));
     expect(await fs.readFile(ready, 'utf8')).toBe('up\n');

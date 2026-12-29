@@ -194,6 +194,26 @@ describe('a machine\'s agents on My Machines', () => {
     expect((await fetch(harness.url('/api/mesh/local-agents/dev-theirs/agents'), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ agents: [] }) })).status).toBe(404);
   });
 
+  it('keeps the folders the machine\'s owner hides, tells the machine to look again, and refuses a system folder and anyone else, whoever they work with', async () => {
+    await harness.db.machines.saveLocalAgentDevice({ id: 'dev-hide', ownerId: TEST_USER.id, name: 'Hide', rootDir: '/x', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' });
+    const device = connect('dev-hide');
+    const hide = (machine: string, folders: unknown) => fetch(harness.url(`/api/mesh/local-agents/${machine}/hidden-folders`), { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ folders }) });
+
+    const saved = await hide('dev-hide', ['~/clients']);
+    expect(saved.status).toBe(200);
+    expect((await saved.json() as { hiddenFolders: unknown }).hiddenFolders).toEqual(['~/clients']);
+    expect(device.emitted.map((entry) => entry.event)).toEqual(['agents:changed']);
+    expect((await service!.agentSettings('dev-hide')).hiddenFolders).toEqual(['~/clients']);
+
+    const refused = await hide('dev-hide', ['/usr']);
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: '/usr cannot be hidden: every program on the machine needs it' });
+
+    const theirs = await hide('dev-theirs', []);
+    expect(theirs.status).toBe(404);
+    expect(await theirs.json()).toEqual({ error: 'no such machine' });
+  });
+
   it('keeps how an agent signs in on the machine, tells the machine to look again, and refuses a way the agent does not offer', async () => {
     await harness.db.machines.saveLocalAgentDevice({ id: 'dev-sign', ownerId: TEST_USER.id, name: 'Sign', rootDir: '/x', tokenHash: 'irrelevant', createdAt: '2026-01-01T00:00:00Z' });
     await service!.recordAgents('dev-sign', { agents: [

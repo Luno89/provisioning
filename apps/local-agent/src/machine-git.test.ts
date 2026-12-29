@@ -81,7 +81,7 @@ describe('git run in a folder an agent wrote', () => {
     await world.push();
     const folder = `${rootDir}/koala-trees/tree-t1`;
     expect(world.reaches.length).toBeGreaterThan(0);
-    for (const reach of world.reaches) expect(reach).toMatchObject({ workspace: folder, within: rootDir, keeps: [], over: [{ at: `${folder}/.git/config` }] });
+    for (const reach of world.reaches) expect(reach).toMatchObject({ workspace: folder, within: rootDir, keeps: [], hides: ['~'], over: [{ at: `${folder}/.git/config` }] });
     for (const { env, args } of world.processes.ran) {
       expect(env, args.join(' ')).toMatchObject({ GIT_DIR: `${folder}/.git`, GIT_COMMON_DIR: `${folder}/.git`, GIT_WORK_TREE: folder });
       expect(Object.entries(env ?? {}).find(([, value]) => value === 'core.hooksPath')).toBeDefined();

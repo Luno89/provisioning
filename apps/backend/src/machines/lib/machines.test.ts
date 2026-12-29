@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { agentSignInProblem, joinReportingEnded, keyReplacedOf, meshAddress, machineAgentsFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem, recordedMachine } from './machines.js';
+import { agentSignInProblem, hiddenFoldersOf, hiddenFoldersProblem, joinReportingEnded, keyReplacedOf, meshAddress, machineAgentsFrom, machineAgentsReportFrom, machineChoiceProblem, manualAgentsOf, manualAgentsProblem, recordedMachine } from './machines.js';
 
 describe('what a machine reports about its agents', () => {
   it('keeps well-formed agents, trims what is long, and drops the rest', () => {
@@ -54,6 +54,35 @@ describe('agents a person adds by hand', () => {
     expect(manualAgentsOf([{ id: 'agy', command: '/opt/agy', signInFolder: ' ~/.agy ' }])).toEqual([{ id: 'agy', command: '/opt/agy', args: [], signInFolder: '~/.agy' }]);
     expect(manualAgentsOf([{ id: 'agy', command: '/opt/agy', signInFolder: ' ' }])).toEqual([{ id: 'agy', command: '/opt/agy', args: [] }]);
     expect(manualAgentsProblem([{ id: 'agy', command: 'x', signInFolder: 7 }])).toBe("agy's sign-in folder must be text");
+  });
+});
+
+describe('the folders a person hides on a machine', () => {
+  it('says what is wrong with one', () => {
+    expect(hiddenFoldersProblem('~/clients')).toBe('send the hidden folders as a list');
+    expect(hiddenFoldersProblem([3])).toBe('each hidden folder is a path, like ~/clients');
+    expect(hiddenFoldersProblem([' '])).toBe('each hidden folder is a path, like ~/clients');
+    for (const folder of ['clients', '~ada/clients', '../x', '~/a\nb', '~/a\0b']) expect(hiddenFoldersProblem([folder]), folder).toMatch(/^write .* as a full path, like ~\/clients or \/data\/clients$/);
+    for (const folder of ['/', '/usr', '/usr/', '/usr/bin', '/usr/../usr/lib', '/lib64', '/etc', '/etc/ssl', '/dev', '/proc/1']) expect(hiddenFoldersProblem([folder]), folder).toMatch(/cannot be hidden: every program on the machine needs it$/);
+    expect(hiddenFoldersProblem([`~/${'x'.repeat(500)}`])).toBe('a hidden folder\'s path is at most 500 characters');
+    expect(hiddenFoldersProblem(Array.from({ length: 101 }, (_, at) => `~/${at}`))).toBe('at most 100 folders can be hidden');
+    for (const folder of ['~', '~/clients', '/data/clients', '/usr/local/share/clients', '/etcetera', '/opt/clients']) expect(hiddenFoldersProblem([folder]), folder).toBeNull();
+  });
+
+  it('keeps each once and tidy', () => {
+    expect(hiddenFoldersOf([' ~/clients/ ', '~/clients', '/data//x/', '~/', '~/a/../b'])).toEqual(['~/clients', '/data/x', '~', '~/b']);
+  });
+});
+
+describe('what a machine says of its home\'s reach', () => {
+  it('is kept as it said it, within bounds, and only from a machine that runs its agents confined', () => {
+    const reach = { hidden: ['~/.ssh, except known_hosts', 7, ' '], writable: ['~/.npm'] };
+    expect(machineAgentsReportFrom({ agents: [], confined: true, reach })).toEqual({ agents: [], confined: true, reach: { hidden: ['~/.ssh, except known_hosts'], writable: ['~/.npm'] } });
+    expect(machineAgentsReportFrom({ agents: [], refused: 'no bubblewrap', confined: true, reach })).toEqual({ agents: [], refused: 'no bubblewrap' });
+    for (const unread of [undefined, 'x', { hidden: ['~/.ssh'] }]) expect(machineAgentsReportFrom({ agents: [], confined: true, reach: unread })).toEqual({ agents: [], confined: true });
+    const many = machineAgentsReportFrom({ agents: [], confined: true, reach: { hidden: Array.from({ length: 900 }, () => 'x'.repeat(900)), writable: [] } }) as { reach: { hidden: string[] } };
+    expect(many.reach.hidden).toHaveLength(500);
+    expect(many.reach.hidden[0]).toHaveLength(600);
   });
 });
 

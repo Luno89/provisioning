@@ -7,6 +7,7 @@ import { errorMessage } from '../../../api/client';
 import MachineAgents from './MachineAgents';
 import MachineAgentUpdate from './MachineAgentUpdate';
 import MachineModels from './MachineModels';
+import MachineReach from './MachineReach';
 import { gpuLines } from '../../../shared/lib/gpu-lines';
 import ConfirmDelete from '../../../shared/components/ConfirmDelete';
 import ReadFailed from '../../../shared/components/ReadFailed';
@@ -115,7 +116,7 @@ export default function MyMachines() {
                     {d.online && d.agentsConfined && (
                       <span
                         className="text-[10px] font-mono text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.5 rounded flex items-center gap-1 shrink-0"
-                        title="Coding agents and Koala's commands on this machine run inside bubblewrap: each reaches its own workspace and an agent its own sign-in folder, not your other files nor the machine's cluster"
+                        title="Coding agents and Koala's commands on this machine run inside bubblewrap: each writes only its own workspace, an agent's own sign-in folder and your build caches, reads the rest of your home but the places hidden below, and never reaches the machine's cluster"
                       >
                         <ShieldCheck size={10} /> in bubblewrap
                       </span>
@@ -158,6 +159,7 @@ export default function MyMachines() {
                 </div>
               )}
               <MachineAgents device={d} />
+              <MachineReach device={d} />
               <MachineModels device={d} />
             </div>
           ))}

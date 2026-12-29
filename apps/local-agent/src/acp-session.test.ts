@@ -84,11 +84,12 @@ describe('what a coding agent is let reach', () => {
       reaches.push(reach);
       return recordingProcesses(() => undefined);
     };
-    const codex = { command: 'codex-acp', args: [] };
+    const codex = { command: 'codex-acp', args: [], hides: ['~/clients'] };
     await expect(probeAcp(codex, '/work', { agent: 'codex', confined })).rejects.toThrow('could not start');
     await expect(openAcpSession({ launch: codex, agent: 'codex', cwd: '/work/shop', confined, onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) })).rejects.toThrow('could not start');
     const keeps = [path.join(os.homedir(), '.codex')];
-    expect(reaches).toEqual([{ workspace: '/work', keeps, hides: [] }, { workspace: '/work/shop', keeps, hides: [] }]);
+    const hides = ['~/clients'];
+    expect(reaches).toEqual([{ workspace: '/work', keeps, hides }, { workspace: '/work/shop', keeps, hides }]);
   });
 
   it('is said when it cannot be given, and the agent is not started', async () => {

@@ -4,11 +4,11 @@ import { PERSON, routesInProcess } from '../../platform/testing/routes.js';
 import type { MachineService, MachineView } from '../services/MachineService.js';
 import { localAgentsRouter } from './local-agents.js';
 
-type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setAgentSignIn' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
+type Machines = Pick<MachineService, 'list' | 'createJoinCode' | 'setManualAgents' | 'setHiddenFolders' | 'setAgentSignIn' | 'installAdapter' | 'remove' | 'listDownloadedModels' | 'removeDownloadedModel'>;
 
 let machines: ReturnType<typeof mock<Machines>>;
 
-const view = (id: string): MachineView => ({ id, name: id, rootDir: '/x', createdAt: 't', online: false, agents: [], manualAgents: [], agentSignIns: {} });
+const view = (id: string): MachineView => ({ id, name: id, rootDir: '/x', createdAt: 't', online: false, agents: [], manualAgents: [], agentSignIns: {}, hiddenFolders: [] });
 
 const PREFIX = '/api/mesh/local-agents';
 
@@ -51,6 +51,15 @@ describe('/api/mesh/local-agents', () => {
     machines.setManualAgents.mockResolvedValueOnce({ ok: false, status: 404, error: 'no such machine' });
     await app.put('/api/mesh/local-agents/dev-theirs/agents');
     expect(machines.setManualAgents).toHaveBeenLastCalledWith(PERSON.id, 'dev-theirs', undefined);
+  });
+
+  it('keeps the folders the body hides on the machine the address names, and answers a refusal with its status and words', async () => {
+    machines.setHiddenFolders.mockResolvedValueOnce({ ok: true, value: { ...view('dev-hide'), hiddenFolders: ['~/clients'] } });
+    expect(await app.put('/api/mesh/local-agents/dev-hide/hidden-folders', { folders: ['~/clients'] })).toMatchObject({ status: 200, data: { hiddenFolders: ['~/clients'] } });
+    expect(machines.setHiddenFolders).toHaveBeenCalledWith(PERSON.id, 'dev-hide', ['~/clients']);
+    machines.setHiddenFolders.mockResolvedValueOnce({ ok: false, status: 404, error: 'no such machine' });
+    expect(await app.put('/api/mesh/local-agents/dev-theirs/hidden-folders')).toMatchObject({ status: 404, data: { error: 'no such machine' } });
+    expect(machines.setHiddenFolders).toHaveBeenLastCalledWith(PERSON.id, 'dev-theirs', undefined);
   });
 
   it('keeps how the agent the address names signs in on the machine it names, and answers a refusal with its status and words', async () => {

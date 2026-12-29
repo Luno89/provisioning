@@ -63,7 +63,7 @@ const placeHere = (stops: Array<() => void>, pins: () => AgentPins = () => AGENT
   service: undefined,
   cluster: noKoalaK3s,
   gate: new IdleGate(),
-  discovery: () => ({ which: async () => undefined, exists: async () => false, refused: async () => undefined, probe: async () => { throw new Error('nothing to probe'); } }),
+  discovery: () => ({ which: async () => undefined, exists: async () => false, refused: async () => undefined, probe: async () => { throw new Error('nothing to probe'); }, reach: (hides) => ({ hidden: [...hides], writable: [] }) }),
   agentsNotSetUp: async () => undefined,
   startDeviceWorker,
   onStop: (stop) => { stops.push(stop); },
@@ -117,7 +117,7 @@ describe('the machine agent starting its work for its Koala', () => {
       key: 'agent-work-payload-key-0123456789abcdef',
       connected: (socket) => {
         heard.token = (socket.handshake.auth as { token?: string }).token;
-        socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {} }));
+        socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {}, hiddenFolders: [] }));
         socket.on('agents:found', (found: unknown) => { heard.agents = found; });
         socket.on('machine:cluster', (state: unknown) => { heard.cluster = state; });
       },
@@ -158,7 +158,7 @@ describe('the machine agent starting its work for its Koala', () => {
         handshakes.push((socket.handshake.auth as { token?: string }).token ?? '');
         socket.onAny((event: string, payload: { token?: string } | undefined) => { heard.push(event === MACHINE_CLIENT_TOKEN ? `token ${payload?.token ?? ''}` : event); });
         socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => {
-          ack({ manual: [], signIns: {} });
+          ack({ manual: [], signIns: {}, hiddenFolders: [] });
           manualAsked();
         });
       },
@@ -204,8 +204,62 @@ describe('the machine agent starting its work for its Koala', () => {
     await new Promise<void>((done) => { void koala.close(() => done()); });
   });
 
+  it('starts no command until its Koala has said which folders the person hid, and then neither a command nor a file tool reaches one, from the moment the person hides it', async () => {
+    let hiddenFolders: string[] = [];
+    let answer: () => void = () => undefined;
+    const { koala, port, connected } = await awaitingSocket('agent-work-hides-key-0123456789abcdef', (socket) => {
+      socket.on('agents:settings', (_payload: unknown, ack: (settings: unknown) => void) => { answer = () => ack({ manual: [], signIns: {}, hiddenFolders }); asked(); });
+    });
+    let asked: () => void = () => undefined;
+    const untilAsked = () => new Promise<void>((done) => { asked = done; });
+    const folder = path.join(world.rootDir, 'shop');
+    await mkdir(path.join(folder, 'private'), { recursive: true });
+    await writeFile(path.join(folder, 'private', 'plan'), 'PRIVATE\n');
+    const first = untilAsked();
+    startWork(placeHere([]), { rootUrl: 'http://127.0.0.1:1', rootDir: world.rootDir, deviceId: 'hides-desk', key: 'unused-here' }, koalaAt(port), accessFromRoot(), () => undefined);
+    const socket = await connected;
+    const read = () => socket.emitWithAck('sandbox:exec', { leafId: 'leaf-1', command: 'cat private/plan', cwd: 'shop' }) as Promise<Record<string, unknown>>;
+    await first;
+    let ended = false;
+    const early = read().then((ran) => { ended = true; return ran; });
+    await socket.emitWithAck(MACHINE_MODELS_LIST, { extraCaches: [] });
+    expect(ended).toBe(false);
+    answer();
+    expect(await early).toMatchObject({ stdout: 'PRIVATE\n', exitCode: 0 });
+
+    hiddenFolders = [path.join(folder, 'private')];
+    const again = untilAsked();
+    socket.emit('agents:changed');
+    await again;
+    const after = read();
+    answer();
+    expect(await after).toMatchObject({ stdout: '', exitCode: 1 });
+    const refused = { error: expect.stringContaining('which you hid on this machine in My Machines') as string };
+    expect(await socket.emitWithAck('sandbox:readFile', { leafId: 'leaf-1', path: 'shop/private/plan' })).toEqual(refused);
+    expect(await socket.emitWithAck('sandbox:writeFile', { leafId: 'leaf-1', path: 'shop/private/plan', content: 'x' })).toEqual(refused);
+    expect(await socket.emitWithAck('sandbox:listDir', { path: 'shop/private' })).toEqual(refused);
+    expect(await socket.emitWithAck('sandbox:deleteFile', { path: 'shop/private/plan' })).toEqual(refused);
+    expect(await readFile(path.join(folder, 'private', 'plan'), 'utf8')).toBe('PRIVATE\n');
+    await new Promise<void>((done) => { void koala.close(() => done()); });
+  });
+
+  it('starts no command, and says why, when its Koala could not say which folders the person hid', async () => {
+    const { koala, port, connected } = await awaitingSocket('agent-work-unsaid-key-0123456789abcdef', (socket) => {
+      socket.on('agents:settings', (_payload: unknown, ack: (settings: unknown) => void) => ack({ error: 'the machines collection could not be read' }));
+    });
+    startWork(placeHere([]), { rootUrl: 'http://127.0.0.1:1', rootDir: world.rootDir, deviceId: 'unsaid-desk', key: 'unused-here' }, koalaAt(port), accessFromRoot(), () => undefined);
+    const socket = await connected;
+    const ran = await socket.emitWithAck('sandbox:exec', { leafId: 'leaf-1', command: 'echo ran' }) as Record<string, unknown>;
+    expect(ran).toMatchObject({ stdout: '', exitCode: -1 });
+    expect(String(ran.stderr)).toContain('the machines collection could not be read');
+    expect(await socket.emitWithAck('sandbox:readFile', { leafId: 'leaf-1', path: 'x' })).toEqual({ error: expect.stringContaining('which folders you hid on this machine is not known') as string });
+    await new Promise<void>((done) => { void koala.close(() => done()); });
+  });
+
   it('runs a command its Koala sends in the folder it names under the machine\'s own folder, and answers what the command printed and how it ended', async () => {
-    const { koala, port, connected } = await awaitingSocket('agent-work-exec-key-0123456789abcdef');
+    const { koala, port, connected } = await awaitingSocket('agent-work-exec-key-0123456789abcdef', (socket) => {
+      socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {}, hiddenFolders: [] }));
+    });
     await mkdir(path.join(world.rootDir, 'project'), { recursive: true });
     startWork(placeHere([]), { rootUrl: 'http://127.0.0.1:1', rootDir: world.rootDir, deviceId: 'exec-desk', key: 'unused-here' }, koalaAt(port), accessFromRoot(), () => undefined);
     const socket = await connected;
@@ -239,7 +293,7 @@ describe('the machine agent starting its work for its Koala', () => {
     const pins = (): AgentPins => ({ ...AGENT_PINS, goose: { ...AGENT_PINS.goose, builds: { 'linux-x64': { url, sha256, unpack: 'tar' } } } });
 
     const { koala, port, connected } = await awaitingSocket('agent-work-install-key-0123456789abcdef', (socket) => {
-      socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {} }));
+      socket.on('agents:settings', (_payload: unknown, ack: (answer: unknown) => void) => ack({ manual: [], signIns: {}, hiddenFolders: [] }));
     });
     try {
       startWork(placeHere([], pins), { rootUrl: 'http://127.0.0.1:1', rootDir: world.rootDir, deviceId: 'install-desk', key: 'unused-here' }, koalaAt(port), accessFromRoot(), () => undefined);

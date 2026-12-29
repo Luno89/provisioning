@@ -6,6 +6,7 @@ import { machineClusterOp, type MachineHost } from './machine-cluster.js';
 import type { MachineConfig } from './machine-config.js';
 import type { ExternalAgentSessions } from './external-agents.js';
 import type { IdleGate } from './idle-gate.js';
+import type { PersonHides } from './person-hides.js';
 import type { DeviceWorker, DeviceWorkerOptions } from './engine-worker.js';
 import { keepTokenFresh, type FollowedAccess } from './koala-access.js';
 import { agentLog } from './agent-log.js';
@@ -18,7 +19,7 @@ export interface KoalaReach {
 
 const say = agentLog;
 
-export function followEngineWorker(socket: Socket, config: MachineConfig, koala: KoalaReach, sessions: ExternalAgentSessions, gate: IdleGate, machineCluster: MachineHost, startDeviceWorker: (options: DeviceWorkerOptions) => Promise<DeviceWorker>): DeviceWorkerHost | undefined {
+export function followEngineWorker(socket: Socket, config: MachineConfig, koala: KoalaReach, sessions: ExternalAgentSessions, gate: IdleGate, machineCluster: MachineHost, hides: PersonHides, startDeviceWorker:(options: DeviceWorkerOptions) => Promise<DeviceWorker>): DeviceWorkerHost | undefined {
   if (!config.deviceId) return undefined;
   const { deviceId } = config;
   const { access, resource } = koala;
@@ -28,6 +29,7 @@ export function followEngineWorker(socket: Socket, config: MachineConfig, koala:
     const worker = await startDeviceWorker({
       rootDir: config.rootDir,
       deviceId,
+      hides: () => hides.now(),
       externalAgents: sessions,
       git: createMachineGit({ rootDir: config.rootDir, backendUrl: koala.url, token: () => access.token(resource) }),
       cluster: (op) => machineClusterOp(machineCluster, op),

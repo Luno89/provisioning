@@ -16,7 +16,7 @@ vi.mock('../../machines/api.js', async (importOriginal) => ({
 }));
 
 const machine = (over: Partial<localAgentsApi.LocalAgentDevice> = {}): localAgentsApi.LocalAgentDevice => ({
-  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, ...over,
+  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, hiddenFolders: [], ...over,
 });
 
 function renderDialog(onCreated = vi.fn()) {

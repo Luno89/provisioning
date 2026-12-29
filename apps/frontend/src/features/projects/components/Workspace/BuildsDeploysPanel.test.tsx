@@ -25,7 +25,7 @@ vi.mock('../../../machines/api.js', async (importOriginal) => ({
 }))
 
 const laptop: localAgentsApi.LocalAgentDevice = {
-  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {},
+  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, hiddenFolders: [],
 }
 
 const project: LinkedProject = {

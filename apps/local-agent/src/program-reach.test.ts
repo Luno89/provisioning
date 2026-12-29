@@ -23,7 +23,7 @@ const put = async (file: string, content: string): Promise<string> => {
   return at;
 };
 
-const reach = (command: string, args: string[] = []) => programReach(command, args, { home, searched: bin });
+const reach = (command: string, args: string[] = []) => programReach(command, args, { home, searched: bin, hidden: [] });
 
 describe('what a program needs to read to run', () => {
   it('is nothing more for a program of the system itself', () => {
@@ -77,8 +77,26 @@ describe('what a program needs to read to run', () => {
     expect(reach('tool').reads).toEqual([tool]);
   });
 
+  it('never opens a hidden place because an argument names a file in it, or because the program\'s own folder holds one', async () => {
+    const key = await put('.ssh/id_ed25519', 'PRIVATE');
+    const tool = await put('tools/bin/tool', 'x');
+    await put('tools/package.json', '{}');
+    await put('tools/private/token', 'x');
+    const hidden = [path.join(home, '.ssh'), path.join(home, 'tools/private')];
+    const reached = programReach(tool, [key, pathToFileURL(key).href], { home, searched: bin, hidden });
+    expect(reached.reads).toEqual([tool]);
+    expect(reached.links).toEqual([]);
+  });
+
+  it('still opens the program itself when it is kept in a hidden place, and nothing beside it', async () => {
+    const tool = await put('.agent/bin/tool', 'x');
+    await put('.agent/package.json', '{}');
+    await put('.agent/auth.json', '{}');
+    expect(programReach(tool, [], { home, searched: bin, hidden: [path.join(home, '.agent')] }).reads).toEqual([tool]);
+  });
+
   it('is unknown for a program that is not on the machine', () => {
-    expect(programReach('no-such-agent', [], { home, searched: bin }).command).toBeUndefined();
-    expect(programReach(path.join(home, 'gone'), [], { home, searched: bin }).command).toBeUndefined();
+    expect(reach('no-such-agent').command).toBeUndefined();
+    expect(reach(path.join(home, 'gone')).command).toBeUndefined();
   });
 });

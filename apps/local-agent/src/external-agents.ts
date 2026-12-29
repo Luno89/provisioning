@@ -36,7 +36,7 @@ export function servesCall(served: readonly { name: string }[], tool: { title: s
 const WORKING_DIR_FIELDS = ['workingDir', 'working_dir', 'WorkingDirectory', 'cwd', 'Cwd'];
 
 export const workspaceLine = (folder: string): string =>
-  `Your folder is ${folder}. Run every command from it (cd into it first) and keep every file you write inside it; nothing outside it is yours to change.`;
+  `Your folder is ${folder}. Run every command from it (cd into it first) and keep every file you write inside it; nothing outside it is yours to change. You can read the rest of the person's home, except the places Koala knows keep secrets and the folders the person hid. A secret kept anywhere else can be read: do not look for one, and never print or send one you come across.`;
 
 const fieldOf = (value: unknown): string | undefined => {
   if (!value || typeof value !== 'object') return undefined;

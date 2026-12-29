@@ -832,8 +832,10 @@ export const DECISIONS: Decision[] = [
       { at: '2026-11-23T16:53', text: 'yep go ahead with both' },
       { at: '2026-11-23T16:58', text: 'yep go with bubblewrap' },
       { at: '2026-11-23T17:01', text: 'Yeah that sounds good then go with that' },
+      { at: '2026-12-29T17:00', text: 'home folder should be ok right? can we research that? that default seems too strict' },
+      { at: '2026-12-29T17:28', text: 'Yeah that sounds right to me' },
     ],
-    reading: 'Koala\'s own account keeps cluster-admin on its machine\'s cluster, which exists only for Koala; no pod Koala makes for an app or a sandbox runs as Koala\'s account or mounts a token, and a test holds every one to it. Moving the admin rights into the setup Jobs and giving the backend a namespace-scoped role is a later step. Coding agents on a person\'s machine run inside bubblewrap, installed from the distribution\'s package by the join at the pinned version: each sees its workspace and its own sign-in folder, cannot gain privileges, and cannot reach the k3s kubeconfig, so an approved command cannot become root through the cluster.',
+    reading: 'Koala\'s own account keeps cluster-admin on its machine\'s cluster, which exists only for Koala; no pod Koala makes for an app or a sandbox runs as Koala\'s account or mounts a token, and a test holds every one to it. Moving the admin rights into the setup Jobs and giving the backend a namespace-scoped role is a later step. Coding agents on a person\'s machine run inside bubblewrap, installed from the distribution\'s package by the join at the pinned version: each reads the person\'s home except the places known to keep secrets and the folders the person hides on My Machines, writes only its workspace, its own sign-in folder and the build caches, cannot gain privileges, and cannot reach the k3s kubeconfig, so an approved command cannot become root through the cluster.',
   },
   {
     id: 'first-hosting',
