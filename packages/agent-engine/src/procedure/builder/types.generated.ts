@@ -1376,7 +1376,7 @@ export interface Nodes {
    */
   waitForPerson(id: string, wires: WaitForPersonWires, settings: WaitForPersonSettings, meta?: NodeMeta): WaitForPersonNode
   /**
-   * Where It Runs: Leaves through machine when this run's agent works on the person's machine (a machine picked for the run, for its tree, or as where the agent runs in the Studio), and through model when a model of theirs does the work. A procedure branches here so an agent on a machine does the same work its model would, with the steps around it unchanged.
+   * Where It Runs: Leaves through machine when this run's agent works on the person's machine (a machine picked for the run, for its tree, or as where the agent runs, set on Agents), and through model when a model of theirs does the work. A procedure branches here so an agent on a machine does the same work its model would, with the steps around it unchanged.
    * Leaves through machine: An agent on the person's machine does the work.
    * Leaves through model: A model does the work.
    */

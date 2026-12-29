@@ -99,7 +99,7 @@ export class TreeModelsService {
         if (machine) return row.chosen.gone ? `${machine.agent} on a machine (id ${row.chosen.modelId}), chosen for this tree, but that machine or its agent can no longer do the work, so its runs fail until another is chosen` : `${machine.agent} on the person's machine (id ${row.chosen.modelId}), chosen for this tree`;
         return row.chosen.gone ? `${row.chosen.modelId}, chosen for this tree but no longer among the person's models, so its runs fail until another is chosen` : `${named(row.chosen.modelId)} (id ${row.chosen.modelId}), chosen for this tree`;
       }
-      if ('machine' in row.own) return 'always on its machine, set in the Studio';
+      if ('machine' in row.own) return 'always on its machine, set on Agents';
       if ('problem' in row.own) return `its own, which it cannot use: ${row.own.problem}`;
       return `its own, ${named(row.own.modelId)} (id ${row.own.modelId})`;
     };

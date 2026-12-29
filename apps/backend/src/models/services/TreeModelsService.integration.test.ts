@@ -77,7 +77,7 @@ describe('the models a tree works with', () => {
     const { service } = await setUp();
     expect(await service.set('u1', 't1', { agent: 'executor', modelId: 'openrouter-x' })).toEqual({ ok: false, status: 400, error: 'There is no model openrouter-x among yours' });
     expect(await service.set('u1', 't1', { agent: 'grove', modelId: 'tabby' })).toEqual({ ok: false, status: 400, error: 'grove asks no model anything in this tree\'s work, so it has no model to choose' });
-    expect(await service.set('u1', 't1', { agent: 'planner', modelId: 'tabby' })).toEqual({ ok: false, status: 400, error: 'Planner always runs on its machine; change where it runs in the Studio' });
+    expect(await service.set('u1', 't1', { agent: 'planner', modelId: 'tabby' })).toEqual({ ok: false, status: 400, error: 'Planner always runs on its machine; change where it runs on Agents' });
     expect(await service.set('u2', 't1', { agent: 'executor', modelId: 'tabby' })).toEqual({ ok: false, status: 404, error: 'Tree not found' });
   });
 
@@ -95,7 +95,7 @@ describe('the models a tree works with', () => {
     expect(await service.describe('u1', 't1')).toBe([
       'Models in this tree\'s work:',
       '- Leaf judge (leaf-judge): Tabby (id tabby), chosen for this tree',
-      '- Planner (planner): always on its machine, set in the Studio',
+      '- Planner (planner): always on its machine, set on Agents',
       '- Executor (executor): its own, Tabby (id tabby)',
     ].join('\n'));
   });

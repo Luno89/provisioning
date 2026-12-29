@@ -230,11 +230,11 @@ describe('a check\'s space', () => {
       .rejects.toThrow('the check\'s world changes the agent "nobody", and there is no such agent');
   });
 
-  it('takes a tree type its world changes only as the Studio would save it', async () => {
+  it('takes a tree type its world changes only as Agents would save it', async () => {
     for (const image of WORKSPACE_IMAGE_SEEDS) await db.engine.saveWorkspaceImage(image);
     const odoo = (egress: unknown) => ({ ...SCENARIO, world: { treeTypes: { 'odoo-addons': { egress } } } }) as Scenario;
     await expect(activities().CheckCreateSpaceActivity({ spaceId: 'space-1', checkRunId: 'c1', person: 'bo', scenario: odoo([{ cidr: 'everything' }]) }))
-      .rejects.toThrow('the check\'s world changes the tree type "odoo-addons" in a way the Studio would refuse: "everything" is not a valid CIDR');
+      .rejects.toThrow('the check\'s world changes the tree type "odoo-addons" in a way its page on Agents would refuse: "everything" is not a valid CIDR');
     await expect(activities().CheckCreateSpaceActivity({ spaceId: 'space-2', checkRunId: 'c2', person: 'bo', scenario: odoo([{ namespace: 'gitea', ports: [3000] }]) }))
       .rejects.toThrow('"gitea" is not one of your apps\' namespaces');
     await activities().CheckCreateSpaceActivity({ spaceId: 'space-3', checkRunId: 'c3', person: 'bo', scenario: odoo([{ cidr: '203.0.113.0/24', ports: [443] }]) });

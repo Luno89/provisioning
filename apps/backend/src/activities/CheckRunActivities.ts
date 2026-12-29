@@ -283,7 +283,7 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
         if (!base) throw new Error(`the check's world changes the tree type "${id}", and there is no such type`);
         const changed = { ...base, ...settings, id, ownerId: spaceId } as TreeTypeSpec;
         const problem = validateTreeType(await store.engine.getWorkspaceImages(person), changed) ?? egressReachProblem(changed.egress, new Set());
-        if (problem) throw new Error(`the check's world changes the tree type "${id}" in a way the Studio would refuse: ${problem}`);
+        if (problem) throw new Error(`the check's world changes the tree type "${id}" in a way its page on Agents would refuse: ${problem}`);
         await store.projects.saveTreeType(changed);
       }
       const settings = await store.engine.getExtensionSettings(person);
