@@ -21,13 +21,14 @@ import { useChatScroll } from '../hooks/useChatScroll.js';
 import { useConversationTurn } from '../hooks/useConversationTurn.js';
 import McpServersMenu from './Chat/McpServersMenu.js';
 import { useMcpServers } from '../hooks/useMcp.js';
-import { ChatHeader } from './Chat/ChatHeader.js';
+import { ChatHeader, type ChatPageHeading } from './Chat/ChatHeader.js';
 import { ChatCardMarker, ChatCards, type CardFocus } from './Chat/ChatCards.js';
 import { ChatCardBody } from './Chat/ChatCardBody.js';
 import { cardMarkers, isWaiting, type ChatCard } from './Chat/chat-cards.js';
 import { useCardsLayout } from '../hooks/useCardsLayout.js';
 import { useChatCards } from '../hooks/useChatCards.js';
 import { useChatComposer } from '../hooks/useChatComposer.js';
+import { useStoryChats } from '../hooks/useStoryChats.js';
 import { channelPlaceholder } from '../lib/chat-composer';
 import { nothingRead, unreadOf } from '../../../shared/lib/unread.js';
 import ReadFailed from '../../../shared/components/ReadFailed.js';
@@ -47,6 +48,8 @@ export interface ChatSurfaceProps {
   onOpenTree?: ((treeId: string) => void) | undefined;
   onOpenStory?: ((story: StoryAddress) => void) | undefined;
   binding?: ConversationBinding | undefined;
+  page?: ChatPageHeading | undefined;
+  onOpenStoryChat?: ((address: string) => void) | undefined;
 }
 
 export default function ChatSurface({
@@ -62,6 +65,8 @@ export default function ChatSurface({
   onOpenTree,
   onOpenStory,
   binding,
+  page,
+  onOpenStoryChat,
 }: ChatSurfaceProps) {
   const [showHistory, setShowHistory] = useState(false);
   const [showPersonaDrawer, setShowPersonaDrawer] = useState(false);
@@ -123,7 +128,8 @@ export default function ChatSurface({
   });
   const { posts, asks, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
   const chatAttachments = composerState.attachments;
-  const unreads = [conv.conversationsUnread, composerState.unread, ...from.unreads].filter((unread) => unread !== undefined);
+  const storyChats = useStoryChats({ conversations: conv.conversations, reading: showHistory && onOpenStoryChat !== undefined });
+  const unreads = [conv.conversationsUnread, composerState.unread, storyChats.unread, ...from.unreads].filter((unread) => unread !== undefined);
   const openPersonaDrawer = () => setShowPersonaDrawer(true);
 
   const isLoadingThread = conv.loadingConversation && renderedMessages.length === 0 && !streaming;
@@ -171,6 +177,7 @@ export default function ChatSurface({
         ...(toolCount !== undefined ? { toolCount } : {}),
         modelLabel,
         onOpenModelDrawer: () => setShowModelDrawer(true),
+        answering: page !== undefined,
         ...(conv.selectedConvId && autoMode.on !== undefined ? { autoMode: { on: autoMode.on, switching: autoMode.switching, onToggle: () => void switchAutoMode(!autoMode.on) } } : {}),
       } : {})}
       {...(channel ? {
@@ -184,6 +191,7 @@ export default function ChatSurface({
     <div className="flex flex-col h-full min-h-0 w-full bg-[var(--bark-950,#090d0b)] text-slate-200 font-sans overflow-hidden">
       {(!(channel || pinned) || mcpServers.length > 0 || conv.selectedConvId) && (
       <ChatHeader
+        page={page}
         hideSidebar={hideSidebar}
         showHistory={showHistory}
         onToggleHistory={() => setShowHistory(!showHistory)}
@@ -262,6 +270,9 @@ export default function ChatSurface({
             isOpen={showHistory}
             onToggle={() => setShowHistory(false)}
             onSelect={(id) => {
+              const place = onOpenStoryChat ? storyChats.placeOf(id) : { at: 'chat' as const };
+              if (place.at === 'unknown') return;
+              if (place.at === 'story') return onOpenStoryChat?.(place.address);
               conv.setSelectedConvId(id);
               onConversationChange?.(id);
             }}
@@ -290,7 +301,6 @@ export default function ChatSurface({
                   </div>
                 ) : (
                   <ChatHero
-                    packName={activePack?.name ?? 'Koala'}
                     onSelectPrompt={(p) => handleSend(p)}
                     onOpenPersona={openPersonaDrawer}
                   />

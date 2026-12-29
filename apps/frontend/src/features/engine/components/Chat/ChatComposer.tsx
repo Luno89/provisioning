@@ -37,6 +37,7 @@ export interface ChatComposerProps {
   onAttach?: ((picked: PickedFile[]) => void) | undefined;
   channelAsk?: { on: boolean; onToggle: () => void } | undefined;
   autoMode?: { on: boolean; switching: boolean; onToggle: () => void } | undefined;
+  answering?: boolean | undefined;
 }
 
 export function ChatComposer({
@@ -57,6 +58,7 @@ export function ChatComposer({
   onAttach,
   channelAsk,
   autoMode,
+  answering,
 }: ChatComposerProps) {
   const [input, setInput] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -200,7 +202,7 @@ export function ChatComposer({
             </button>
           )}
 
-          {onOpenModelDrawer && (
+          {onOpenModelDrawer && !answering && (
             <button
               type="button"
               onClick={onOpenModelDrawer}
@@ -264,6 +266,12 @@ export function ChatComposer({
           )}
         </div>
       </div>
+      {answering && onOpenModelDrawer && (
+        <p className="px-1.5 pt-1 text-[11px] text-slate-500">
+          Answering: <span className="text-slate-300">{activePack?.name ?? '…'}</span>{modelLabel ? <> · on <span className="text-slate-300">{modelLabel}</span></> : null}{' '}
+          <button type="button" onClick={onOpenModelDrawer} aria-label="Change the model that answers" className="cursor-pointer underline underline-offset-2 hover:text-slate-200">change</button>
+        </p>
+      )}
     </div>
   );
 

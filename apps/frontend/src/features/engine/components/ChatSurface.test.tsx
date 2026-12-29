@@ -1,5 +1,5 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type ReactNode } from 'react';
 import ChatSurface from './ChatSurface.js';
@@ -10,6 +10,7 @@ import { useLiveTurnsStore, conversationTurnKey } from '../stores/live-turns.js'
 import { type EngineEvent } from '../api/engine.js';
 import { TURN_LOG_CHANNEL } from '../api/turns';
 import type { TurnLogEntry } from '../types/turns';
+import * as groveApi from '../../projects/api/grove';
 import * as plansApi from '../../projects/api/plans';
 import { planKeys } from '../../projects/api/plans';
 import * as channelApi from '../../projects/api/project-channel.js';
@@ -29,6 +30,7 @@ vi.mock('../api/chat-pack', async (orig) => ({
   ...(await orig<typeof chatPackApi>()),
   createChatConversation: vi.fn((await orig<typeof chatPackApi>()).createChatConversation),
   listChatConversations: vi.fn().mockResolvedValue([]),
+  deleteChatConversation: vi.fn().mockResolvedValue(undefined),
   getChatConversation: vi.fn().mockImplementation(async (id: string) => ({
     id,
     title: 'Test Conversation',
@@ -115,6 +117,7 @@ vi.mock('../../projects/api/grove', async (orig) => ({
   ...(await orig<typeof import('../../projects/api/grove.js')>()),
   updateTreeType: vi.fn().mockResolvedValue({ id: 'type-1' }),
   listTrees: vi.fn().mockResolvedValue([{ id: 't-1', name: 'Tree 1', type: 'type-1' }]),
+  listLeaves: vi.fn().mockResolvedValue([]),
   listTreeTypes: vi.fn().mockResolvedValue([{
     id: 'type-1',
     label: 'Type 1',
@@ -596,22 +599,42 @@ describe('ChatSurface — unified persona-pack chat surface', () => {
   it('renders starter prompt chips in empty state and sends when clicked', async () => {
     renderWithProviders(<ChatSurface conversationId="c1" />);
 
-    expect(await screen.findByText('Propose Project Tree')).toBeInTheDocument();
-    expect(screen.getByText('Inspect Infrastructure')).toBeInTheDocument();
-    expect(screen.getByText('Propose App Spec')).toBeInTheDocument();
+    expect(await screen.findByText('Put an app on my machine')).toBeInTheDocument();
+    expect(screen.getByText('Build something')).toBeInTheDocument();
+    expect(screen.getByText('What is wrong?')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByText('Propose Project Tree'));
+    fireEvent.click(screen.getByText('Put an app on my machine'));
 
     await waitForRunStarted();
     const started = vi.mocked(engineApi.startRun).mock.calls.at(-1)?.[0];
     expect(started).toMatchObject({ agent: 'koala', conversationId: 'c1' });
-    expect(started?.message).toContain('Propose a new project architecture');
+    expect(started?.message).toBe('Set up a photo library for the family.');
     expect(started?.inputs).toEqual({ conversationId: 'c1' });
 
     emit({ type: 'run.finished', outcome: 'ok' });
     await waitFor(() =>
       expect(useLiveTurnsStore.getState().turns[conversationTurnKey('c1')]?.status).toBe('done'),
     );
+  });
+
+  it('is headed as a page when it is the Chat page: its name, History and New chat in the header, and who answers on which model with the way to change it', async () => {
+    renderWithProviders(<ChatSurface conversationId="c1" page={{ title: 'Chat', about: 'You and Koala, for what is not about one project.' }} />);
+    expect(screen.getByRole('heading', { level: 1, name: 'Chat' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New chat' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    expect(await screen.findByRole('button', { name: 'Change the model that answers' })).toBeInTheDocument();
+    expect(screen.getByText(/^Answering:/)).toBeInTheDocument();
+    expect(screen.queryByTitle('Which model answers in this conversation')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the model that answers' }));
+    expect(await screen.findByRole('button', { name: 'Close model picker' })).toBeInTheDocument();
+  });
+
+  it('keeps its bar and its model chip where it is not a page', async () => {
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    expect(await screen.findByTitle('Which model answers in this conversation')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
+    expect(screen.queryByText(/^Answering:/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Toggle history' })).toBeInTheDocument();
   });
 
   it('renders avatars for user and assistant messages in conversation stream', async () => {
@@ -1049,6 +1072,65 @@ describe('ChatSurface showing each message once', () => {
 
     expect(screen.getAllByText('howdy')).toHaveLength(1);
     expect(screen.getAllByText('Hi there')).toHaveLength(1);
+  });
+});
+
+describe('History on the Chat page, where the sidebar listed the recent chats', () => {
+  const PAGE = { title: 'Chat', about: 'You and Koala.' };
+  const listed = (conversations: object[]) => vi.mocked(chatPackApi.listChatConversations).mockResolvedValue(conversations as never);
+  const openHistory = async (title: string) => {
+    fireEvent.click(screen.getByRole('button', { name: 'History' }));
+    return within(screen.getByTestId('history-list-panel')).findByText(title);
+  };
+  afterEach(() => {
+    listed([]);
+    vi.mocked(groveApi.listLeaves).mockReset().mockResolvedValue([]);
+  });
+
+  it('opens a chat picked from it, and deletes one from it', async () => {
+    listed([{ id: 'c1', title: 'First Chat', updatedAt: 'b' }, { id: 'c2', title: 'Second Chat', updatedAt: 'a' }]);
+    const onConversationChange = vi.fn();
+    renderWithProviders(<ChatSurface conversationId="c1" page={PAGE} onConversationChange={onConversationChange} />);
+    fireEvent.click(await openHistory('Second Chat'));
+    expect(onConversationChange).toHaveBeenCalledWith('c2');
+    fireEvent.click(within(screen.getByTestId('history-list-panel')).getAllByRole('button', { name: 'Delete conversation' })[0]!);
+    await waitFor(() => expect(chatPackApi.deleteChatConversation).toHaveBeenCalledWith('c1'));
+  });
+
+  it('moves to the next chat when the one open is deleted, and stays where it is when another is', async () => {
+    listed([{ id: 'c1', title: 'First Chat', updatedAt: 'b' }, { id: 'c2', title: 'Second Chat', updatedAt: 'a' }]);
+    const onConversationChange = vi.fn();
+    renderWithProviders(<ChatSurface conversationId="c1" page={PAGE} onConversationChange={onConversationChange} />);
+    await openHistory('Second Chat');
+    const remove = () => within(screen.getByTestId('history-list-panel')).getAllByRole('button', { name: 'Delete conversation' });
+    fireEvent.click(remove()[1]!);
+    await waitFor(() => expect(chatPackApi.deleteChatConversation).toHaveBeenCalledWith('c2'));
+    expect(onConversationChange).not.toHaveBeenCalled();
+    fireEvent.click(remove()[0]!);
+    await waitFor(() => expect(onConversationChange).toHaveBeenCalledWith('c2'));
+  });
+
+  it('opens a chat about a story at its story, never as a bare chat', async () => {
+    listed([{ id: 'c1', title: 'A plain chat', updatedAt: 'b' }, { id: 'c9', title: 'On a story', updatedAt: 'a', kind: 'item', treeId: 't1', leafId: 'l1' }]);
+    vi.mocked(groveApi.listLeaves).mockResolvedValue([{ id: 'l1', branchId: 'b1' }] as never);
+    const onConversationChange = vi.fn();
+    const onOpenStoryChat = vi.fn();
+    renderWithProviders(<ChatSurface conversationId="c1" page={PAGE} onConversationChange={onConversationChange} onOpenStoryChat={onOpenStoryChat} />);
+    const row = await openHistory('On a story');
+    await waitFor(() => expect(groveApi.listLeaves).toHaveBeenCalled());
+    await waitFor(() => { fireEvent.click(row); expect(onOpenStoryChat).toHaveBeenCalledWith('#/projects/tree/t1/b1/l1'); });
+    expect(onConversationChange).not.toHaveBeenCalledWith('c9');
+  });
+
+  it('says it could not read the stories a chat is on rather than opening it as a bare chat', async () => {
+    listed([{ id: 'c1', title: 'A plain chat', updatedAt: 'b' }, { id: 'c9', title: 'On a story', updatedAt: 'a', kind: 'item', treeId: 't1', leafId: 'l1' }]);
+    vi.mocked(groveApi.listLeaves).mockRejectedValue(new Error('Request failed with status code 500'));
+    const onConversationChange = vi.fn();
+    renderWithProviders(<ChatSurface conversationId="c1" page={PAGE} onConversationChange={onConversationChange} onOpenStoryChat={vi.fn()} />);
+    const row = await openHistory('On a story');
+    expect(await screen.findByText(/Koala could not read its stories: Request failed with status code 500/)).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(onConversationChange).not.toHaveBeenCalledWith('c9');
   });
 });
 

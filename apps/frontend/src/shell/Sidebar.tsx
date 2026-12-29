@@ -1,12 +1,10 @@
 import { Fragment } from 'react';
 import { useCan, useShellStore } from '../features/platform';
-import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
 import ReadFailed from '../shared/components/ReadFailed';
 import { unreadOf } from '../shared/lib/unread';
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import { listChatConversations, deleteChatConversation, createChatConversation, chatPackKeys, type ChatConversation } from '../features/engine';
-import { listLeaves, listTrees, groveKeys } from '../features/projects';
-import { itemChatAddress } from '../features/projects';
+import { useQuery } from '@tanstack/react-query';
+import { listTrees, groveKeys } from '../features/projects';
 import { useRunning } from '../features/infrastructure';
 import { isAt, menuFor, type MenuEntry } from './menu';
 import { useMenu } from './useMenu';
@@ -15,8 +13,6 @@ import ProjectsOn from './ProjectsOn';
 import Brand from './Brand';
 
 export default function Sidebar({ onLogout }: { onLogout: () => void }) {
-  const koalaOpen = useShellStore((s) => s.koalaOpen);
-  const setKoalaOpen = useShellStore((s) => s.setKoalaOpen);
   const projectsOpen = useShellStore((s) => s.projectsOpen);
   const setProjectsOpen = useShellStore((s) => s.setProjectsOpen);
 
@@ -24,20 +20,8 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const uses = useCan()('use');
   const entries = menuFor(uses);
 
-  const activeConvId = pathname.startsWith('/chat/') ? pathname.split('/')[2] : undefined;
   const activeTreeId = pathname.startsWith('/projects/tree/') ? pathname.split('/')[3] : undefined;
-  const onChat = pathname === '/chat' || pathname.startsWith('/chat/');
   const onProjects = pathname === '/projects' || pathname.startsWith('/projects/');
-
-  const qc = useQueryClient();
-
-  const conversationsRead = useQuery<ChatConversation[]>({
-    queryKey: chatPackKeys.conversations(),
-    queryFn: listChatConversations,
-    staleTime: 30_000,
-    enabled: uses,
-  });
-  const conversations = conversationsRead.data ?? [];
 
   const treesRead = useQuery({
     queryKey: groveKeys.trees(),
@@ -46,35 +30,10 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   });
   const trees = treesRead.data ?? [];
 
-  const recent = conversations.slice(0, 6);
-  const leavesRead = useQuery({
-    queryKey: groveKeys.leaves(),
-    queryFn: listLeaves,
-    staleTime: 30_000,
-    enabled: recent.some((conversation) => conversation.kind === 'item' && Boolean(conversation.leafId)),
-  });
-  const leaves = leavesRead.data ?? [];
-  const chatsUnread = unreadOf({ 'recent chats': conversationsRead, stories: leavesRead });
   const treesUnread = unreadOf({ projects: treesRead });
 
   const runningRead = useRunning({ enabled: uses })
   const running = runningRead.data?.items.length ?? 0
-
-  const newConversation = useMutation({
-    mutationFn: () => createChatConversation('New conversation'),
-    onSuccess: (created) => {
-      void qc.invalidateQueries({ queryKey: chatPackKeys.conversations() });
-      go('chat', `/chat/${created.id}`);
-    },
-  });
-
-  const deleteConversation = useMutation({
-    mutationFn: (id: string) => deleteChatConversation(id),
-    onSuccess: (_, deletedId) => {
-      void qc.invalidateQueries({ queryKey: chatPackKeys.conversations() });
-      if (activeConvId === deletedId) go('chat', '/chat');
-    },
-  });
 
   const groupHeader = (active: boolean) =>
     `w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[7px] text-[13.5px] transition-colors cursor-pointer ${
@@ -86,10 +45,6 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
     : 'text-slate-400 hover:text-slate-200 hover:bg-[var(--bark-700)]');
 
   const press = (entry: MenuEntry) => {
-    if (entry.id === 'chat') {
-      if (onChat) return setKoalaOpen((open) => !open);
-      setKoalaOpen(true);
-    }
     if (entry.id === 'projects') {
       if (onProjects) return setProjectsOpen((open) => !open);
       setProjectsOpen(true);
@@ -100,74 +55,6 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const chevron = (open: boolean) => (open
     ? <ChevronDown size={13} className="text-slate-400" />
     : <ChevronRight size={13} className="text-slate-400" />);
-
-  const newChat = (
-    <span
-      role="button"
-      tabIndex={0}
-      onClick={(e) => {
-        e.stopPropagation();
-        if (!newConversation.isPending) newConversation.mutate();
-      }}
-      onKeyDown={(e) => {
-        if (e.key !== 'Enter' && e.key !== ' ') return;
-        e.stopPropagation();
-        e.preventDefault();
-        if (!newConversation.isPending) newConversation.mutate();
-      }}
-      className="p-1 text-emerald-300 hover:text-white rounded hover:bg-emerald-800/40 transition-colors cursor-pointer"
-      title="New chat"
-      aria-label="New chat"
-    >
-      <Plus size={13} />
-    </span>
-  );
-
-  const recentChats = (
-    <>
-      {koalaOpen && chatsUnread && <ReadFailed unread={chatsUnread} className="ml-3 px-3 py-1 text-xs" />}
-      {koalaOpen && conversations.length > 0 && (
-        <div className="ml-3 pl-3 border-l border-[var(--bark-600)] space-y-0.5 my-1.5 animate-in fade-in duration-200">
-          <div className="px-2 py-1 text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-            Recent Chats
-          </div>
-          {recent.map((c) => {
-            const itemAddress = itemChatAddress(c, leaves);
-            return (
-              <button
-                key={c.id}
-                type="button"
-                onClick={() => (itemAddress ? go('projects', itemAddress) : go('chat', `/chat/${c.id}`))}
-                className={`group ${listed} ${listedLook(onChat && activeConvId === c.id)}`}
-                title={c.title}
-              >
-                <span className="truncate flex-1">{c.title || 'Untitled'}</span>
-                <span
-                  role="button"
-                  tabIndex={0}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    deleteConversation.mutate(c.id);
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key !== 'Enter' && e.key !== ' ') return;
-                    e.stopPropagation();
-                    e.preventDefault();
-                    deleteConversation.mutate(c.id);
-                  }}
-                  className="opacity-0 group-hover:opacity-100 shrink-0 p-0.5 rounded text-slate-500 hover:text-red-400 hover:bg-black/20 transition-all cursor-pointer"
-                  title="Delete conversation"
-                  aria-label="Delete conversation"
-                >
-                  <Trash2 size={11} />
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      )}
-    </>
-  );
 
   const plans = (
     <>
@@ -198,12 +85,9 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
         <button type="button" onClick={() => press(entry)} aria-current={current ? 'page' : undefined} className={groupHeader(current)}>
           <entry.icon size={16} />
           <span className="flex-1 text-left">{entry.label}</span>
-          {entry.id === 'chat' && current && newChat}
-          {entry.id === 'chat' && chevron(koalaOpen)}
           {entry.id === 'projects' && chevron(projectsOpen)}
           {entry.id === 'infrastructure' && running > 0 && <span className="rounded-full bg-[var(--bark-600)] px-1.5 text-[10px] text-slate-200" aria-label={`${running} running`}>{running}</span>}
         </button>
-        {entry.id === 'chat' && recentChats}
         {entry.id === 'projects' && plans}
         {entry.id === 'infrastructure' && runningRead.unread && <ReadFailed unread={runningRead.unread} className="ml-3 px-3 py-1 text-xs" />}
       </Fragment>

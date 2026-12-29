@@ -13,6 +13,21 @@ const base = {
 };
 
 describe('ChatComposer — Modern floating capsule input', () => {
+  it('says in a line who answers and on which model, with the way to change it, in place of the model chip when asked to', () => {
+    const onOpenModelDrawer = vi.fn();
+    render(<ChatComposer {...base} modelLabel="Qwen3 27B (study-pc)" onOpenModelDrawer={onOpenModelDrawer} answering />);
+    expect(screen.getByText(/^Answering:/)).toHaveTextContent('Answering: Koala · on Qwen3 27B (study-pc) change');
+    expect(screen.queryByTitle('Which model answers in this conversation')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Change the model that answers' }));
+    expect(onOpenModelDrawer).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the model as a chip, and no such line, when not asked for it', () => {
+    render(<ChatComposer {...base} modelLabel="Qwen3 27B (study-pc)" onOpenModelDrawer={vi.fn()} />);
+    expect(screen.getByTitle('Which model answers in this conversation')).toHaveTextContent('Qwen3 27B (study-pc)');
+    expect(screen.queryByText(/^Answering:/)).toBeNull();
+  });
+
   it('renders placeholder, textarea input, and sends on Enter key', () => {
     const handleSend = vi.fn();
     render(<ChatComposer {...base} onSend={handleSend} />);

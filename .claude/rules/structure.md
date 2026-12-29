@@ -38,6 +38,7 @@ Enforced by lint; each is here because something broke without it.
   builds its page, never before.
 - Agents is one entry with five tabs beneath `/agents`; which tab an address is on comes from `features/engine/lib/agents-tabs.ts`
   alone. The checks and memory keeping are paused there, under Runs on its own, and nowhere else.
+- Chats are listed in one place, History on the Chat page; the sidebar lists none. A chat about a story opens at its story.
 - A provider's key is entered only under Settings › Connections; Models lists what answers and links there. A machine's downloaded
   models are listed once, on its Downloaded models tab.
 - A page takes its header, card, buttons, rows and tabs from `shared/components/`: green for its one main action, a quiet outline

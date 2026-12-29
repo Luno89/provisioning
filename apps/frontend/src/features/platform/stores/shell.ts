@@ -36,9 +36,6 @@ interface ShellState {
   view: ViewName
   setView: (view: ViewName, path?: string[]) => void
 
-  koalaOpen: boolean
-  setKoalaOpen: (open: boolean | ((open: boolean) => boolean)) => void
-
   projectsOpen: boolean
   setProjectsOpen: (open: boolean | ((open: boolean) => boolean)) => void
 
@@ -92,11 +89,6 @@ export const useShellStore = create<ShellState>((set) => ({
     lastRoute = next
     return { view }
   }),
-
-  koalaOpen: true,
-  setKoalaOpen: (open) => set((s) => ({
-    koalaOpen: typeof open === 'function' ? open(s.koalaOpen) : open,
-  })),
 
   projectsOpen: true,
   setProjectsOpen: (open) => set((s) => ({

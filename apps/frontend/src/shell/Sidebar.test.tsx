@@ -43,12 +43,11 @@ const createTestQueryClient = () =>
   });
 
 const setup = (init: {
-  view?: ViewName; koalaOpen?: boolean; projectsOpen?: boolean; uses?: boolean;
+  view?: ViewName; projectsOpen?: boolean; uses?: boolean;
 } = {}) => {
   useShellStore.getState().setUser({ id: 'u1', email: 'u@example.com', permissions: { use: init.uses ?? true } });
   useShellStore.setState({
     view: init.view ?? 'chat',
-    koalaOpen: init.koalaOpen ?? true,
     projectsOpen: init.projectsOpen ?? true,
   });
   const onLogout = vi.fn();
@@ -61,7 +60,6 @@ const setup = (init: {
   return {
     onLogout,
     view: () => useShellStore.getState().view,
-    koalaOpen: () => useShellStore.getState().koalaOpen,
     projectsOpen: () => useShellStore.getState().projectsOpen,
   };
 };
@@ -75,35 +73,19 @@ describe('the sidebar when the Koala cannot read what it lists', () => {
     await waitFor(() => expect(screen.queryAllByRole('alert').filter((one) => one.textContent?.includes(`its ${what}:`))).toHaveLength(0));
   };
 
-  it('says it could not read the recent chats rather than listing none', async () => {
-    vi.mocked(chatPackApi.listChatConversations).mockRejectedValueOnce(failure()).mockResolvedValue([]);
-    setup();
-    await saysAndRetries('recent chats');
-  });
-
   it('says it could not read the projects rather than listing none', async () => {
-    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([]);
     vi.mocked(groveApi.listTrees).mockRejectedValueOnce(failure()).mockResolvedValue([]);
     setup();
     await saysAndRetries('projects');
   });
 
-  it('says it could not read the stories a recent chat is on rather than sending it to a bare chat', async () => {
-    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([{ id: 'c1', title: 'On a story', kind: 'item', treeId: 't1', leafId: 'l1' } as never]);
-    vi.mocked(groveApi.listLeaves).mockRejectedValueOnce(failure()).mockResolvedValue([]);
-    setup();
-    await saysAndRetries('stories');
-  });
-
   it('says it could not read where the projects its person is on are rather than leaving the link out', async () => {
-    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([]);
     vi.mocked(platformApi.projectsOnPlace).mockRejectedValueOnce(failure()).mockResolvedValue(null);
     setup();
     await saysAndRetries('place of the projects you are on');
   });
 
   it('says it could not read its running work rather than showing as if nothing runs', async () => {
-    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([]);
     fetchedRunning.mockRejectedValueOnce(failure());
     setup();
     await saysAndRetries('running work');
@@ -198,15 +180,19 @@ describe('what the nav offers', () => {
     for (const gone of ['Forest', 'VPS Catalog', 'Nginx Router', 'Temporal', 'Cloud Accounts', 'Security']) expect(screen.queryByText(gone), gone).toBeNull();
   });
 
-  it('keeps Recent Chats hidden when Chat is collapsed, but leaves Agents visible — it is not nested under Chat', async () => {
+  it('lists no chats under Chat, reads none, and offers no new chat or delete there: the Chat page has History and New chat', async () => {
     vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([
       { id: 'c-1', title: 'Some Chat', messageCount: 1, updatedAt: '2026-08-26T00:00:00Z', messages: [] },
     ]);
+    window.location.hash = '#/chat/c-1';
 
-    setup({ view: 'chat', koalaOpen: false });
+    setup({ view: 'chat' });
 
-    expect(screen.queryByText('Some Chat')).not.toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Chat' })).toHaveAttribute('aria-current', 'page');
     expect(screen.getByText('Agents')).toBeInTheDocument();
+    expect(chatPackApi.listChatConversations).not.toHaveBeenCalled();
+    expect(screen.queryByText('Some Chat')).not.toBeInTheDocument();
+    for (const gone of ['Recent Chats', 'New chat', 'Delete conversation']) expect(screen.queryByText(gone) ?? screen.queryByLabelText(gone), gone).toBeNull();
   });
 
   it('keeps the tree list hidden when the Projects group is collapsed', () => {
@@ -247,20 +233,11 @@ describe('what clicking does', () => {
     expect(onLogout).toHaveBeenCalled();
   });
 
-  it('navigating into Chat from elsewhere lands on chat with the group open', () => {
-    const { view, koalaOpen } = setup({ view: 'settings', koalaOpen: false });
+  it('navigating into Chat from elsewhere lands on chat', () => {
+    const { view } = setup({ view: 'settings' });
     fireEvent.click(screen.getByText('Chat'));
     expect(view()).toBe('chat');
-    expect(koalaOpen()).toBe(true);
-  });
-
-  it('clicking Chat again while already on chat collapses the group instead of re-navigating', () => {
-    const { view, koalaOpen } = setup({ view: 'chat', koalaOpen: true });
-    fireEvent.click(screen.getByText('Chat'));
-    expect(view()).toBe('chat');
-    expect(koalaOpen()).toBe(false);
-    fireEvent.click(screen.getByText('Chat'));
-    expect(koalaOpen()).toBe(true);
+    expect(window.location.hash).toBe('#/chat');
   });
 
   it('navigating into Projects from elsewhere lands on projects with the group open', () => {
@@ -298,64 +275,6 @@ describe('what the current view looks like', () => {
     setup({ view: 'settings' });
     expect(screen.getByText('Settings').closest('button')?.className).toMatch(/bg-\[var\(--leaf-stem\)\]/);
     expect(screen.getByText('Machines').closest('button')?.className).not.toMatch(/bg-\[var\(--leaf-stem\)\]/);
-  });
-
-  it('renders recent chat conversations under Chat when on chat view', async () => {
-    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([
-      { id: 'c-1', title: 'Production Cluster Migration', messageCount: 4, updatedAt: '2026-08-26T00:00:00Z', messages: [] },
-      { id: 'c-2', title: 'Spec Configuration', messageCount: 2, updatedAt: '2026-08-26T01:00:00Z', messages: [] },
-    ]);
-
-    setup({ view: 'chat' });
-
-    expect(await screen.findByText('Production Cluster Migration')).toBeInTheDocument();
-    expect(screen.getByText('Spec Configuration')).toBeInTheDocument();
-  });
-
-  it('marks the conversation matching the URL hash as active, not the wrong one', async () => {
-    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([
-      { id: 'c-1', title: 'First Chat', messageCount: 1, updatedAt: '2026-08-26T00:00:00Z', messages: [] },
-      { id: 'c-2', title: 'Second Chat', messageCount: 1, updatedAt: '2026-08-26T00:00:00Z', messages: [] },
-    ]);
-    window.location.hash = '#/chat/c-2';
-
-    setup({ view: 'chat' });
-
-    await screen.findByText('Second Chat');
-    expect(screen.getByText('Second Chat').closest('button')!.className).toMatch(/bg-\[var\(--bark-600\)\]/);
-    expect(screen.getByText('First Chat').closest('button')!.className).not.toMatch(/bg-\[var\(--bark-600\)\]/);
-  });
-});
-
-describe('deleting a conversation', () => {
-  it('deletes it and navigates away when it was the one open', async () => {
-    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([
-      { id: 'c-1', title: 'Old Chat', messageCount: 1, updatedAt: '2026-08-26T00:00:00Z', messages: [] },
-    ]);
-    window.location.hash = '#/chat/c-1';
-
-    setup({ view: 'chat' });
-    await screen.findByText('Old Chat');
-
-    fireEvent.click(screen.getByLabelText('Delete conversation'));
-
-    await waitFor(() => expect(chatPackApi.deleteChatConversation).toHaveBeenCalledWith('c-1'));
-    await waitFor(() => expect(window.location.hash).toBe('#/chat'));
-  });
-
-  it('leaves the current view alone when the deleted conversation was not the active one', async () => {
-    vi.mocked(chatPackApi.listChatConversations).mockResolvedValue([
-      { id: 'c-1', title: 'Not Active', messageCount: 1, updatedAt: '2026-08-26T00:00:00Z', messages: [] },
-    ]);
-    window.location.hash = '#/chat/some-other-id';
-
-    setup({ view: 'chat' });
-    await screen.findByText('Not Active');
-
-    fireEvent.click(screen.getByLabelText('Delete conversation'));
-
-    await waitFor(() => expect(chatPackApi.deleteChatConversation).toHaveBeenCalledWith('c-1'));
-    expect(window.location.hash).toBe('#/chat/some-other-id');
   });
 });
 

@@ -5,6 +5,8 @@ import { useShellStore } from '../../platform';
 import ChatSurface from './ChatSurface.js';
 import type { StoryAddress } from './Chat/ChatNotice.js';
 
+const CHAT_PAGE = { title: 'Chat', about: 'You and Koala, for what is not about one project. Each project has its own chat, where Koala already knows the work.' };
+
 function useSafeChatParams() {
   const router = useRouter({ warn: false });
   const getParams = (pathname = router?.state?.location?.pathname) => {
@@ -51,6 +53,13 @@ export default function ChatPage() {
     }
   };
 
+  const handleOpenStoryChat = (address: string) => {
+    const path = address.replace(/^#/, '');
+    setView('projects');
+    window.location.hash = `#${path}`;
+    if (navigate) void navigate({ to: path as NonNullable<NavigateOptions['to']> });
+  };
+
   const handleConversationChange = (convId: string | null) => {
     const hash = convId ? `#/chat/${convId}` : '#/chat';
     window.location.hash = hash;
@@ -65,6 +74,8 @@ export default function ChatPage() {
 
   return (
     <ChatSurface
+      page={CHAT_PAGE}
+      onOpenStoryChat={handleOpenStoryChat}
       conversationId={conversationId}
       onOpenTree={handleOpenTree}
       onOpenStory={handleOpenStory}
