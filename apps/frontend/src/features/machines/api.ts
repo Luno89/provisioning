@@ -63,7 +63,9 @@ export interface LocalAgentDevice {
   agentsNotSetUp?: string
   agentsConfined?: boolean
   agentsRefused?: string
-  manualAgents: ManualMachineAgent[]
+  agentsReach?: { hidden: string[]; writable: string[] }
+  hiddenFolders: string[]
+  manualAgents:ManualMachineAgent[]
   agentSignIns: Record<string, string>
   agentUpdate?: AgentUpdateView
   gpus?: NonNullable<ReportedGpus['gpus']>
@@ -91,7 +93,10 @@ export const createMachineJoinCode = (): Promise<MachineJoinCode> =>
 export const setMachineAgents = (id: string, agents: ManualMachineAgent[]): Promise<LocalAgentDevice> =>
   api.put<LocalAgentDevice>(apiPath`/mesh/local-agents/${id}/agents`, { agents }).then((r) => r.data)
 
-export const setMachineAgentSignIn = (id: string, agentId: string, method: string): Promise<LocalAgentDevice> =>
+export const setHiddenFolders = (id: string, folders: string[]): Promise<LocalAgentDevice> =>
+  api.put<LocalAgentDevice>(apiPath`/mesh/local-agents/${id}/hidden-folders`, { folders }).then((r) => r.data)
+
+export const setMachineAgentSignIn =(id: string, agentId: string, method: string): Promise<LocalAgentDevice> =>
   api.put<LocalAgentDevice>(apiPath`/mesh/local-agents/${id}/agents/${agentId}/sign-in`, { method }).then((r) => r.data)
 
 export const installMachineAdapter = (id: string, agentId: string): Promise<AdapterInstall> =>

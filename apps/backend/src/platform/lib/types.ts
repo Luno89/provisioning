@@ -297,6 +297,8 @@ export interface LocalAgentDeviceMetadata {
   agentsNotSetUp?: string | undefined;
   agentsConfined?: true | undefined;
   agentsRefused?: string | undefined;
+  agentsReach?: { hidden: string[]; writable: string[] } | undefined;
+  hiddenFolders?: string[] | undefined;
   manualAgents?: ManualMachineAgent[] | undefined;
   agentSignIns?: Record<string, string> | undefined;
   agentBundle?: string | undefined;

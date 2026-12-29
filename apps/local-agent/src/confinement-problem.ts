@@ -55,7 +55,7 @@ export async function confinementFault({ platform, home, processes, read }: Conf
   const version = await versionOf(processes);
   if (version === undefined) return { kind: 'missing' };
   if (olderThan(version, BUBBLEWRAP_VERSION)) return { kind: 'too-old', version };
-  const trial = await processes.run({ command: BWRAP, args: [...systemArgs(home), '--remount-ro', '/', '--', '/usr/bin/true'] });
+  const trial = await processes.run({ command: BWRAP, args: [...systemArgs(), '--tmpfs', home, '--remount-ro', '/', '--', '/usr/bin/true'] });
   if (trial.code === 0) return undefined;
   const said = (trial.stderr || trial.stdout).trim();
   const setTo = async (file: string, value: string): Promise<boolean> => (await read(file))?.trim() === value;

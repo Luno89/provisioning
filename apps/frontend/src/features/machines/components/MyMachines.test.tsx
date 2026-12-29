@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MACHINE_MODELS_CHANGED } from '@koala/engine-core/downloaded-models';
 import MyMachines from './MyMachines';
@@ -14,6 +14,7 @@ vi.mock('../api', async (importOriginal) => ({
   createMachineJoinCode: vi.fn(),
   setMachineAgents: vi.fn(),
   setMachineAgentSignIn: vi.fn(),
+  setHiddenFolders: vi.fn(),
   installMachineAdapter: vi.fn(),
   deleteLocalAgentDevice: vi.fn(),
   listMachineModels: vi.fn(),
@@ -21,7 +22,7 @@ vi.mock('../api', async (importOriginal) => ({
 }));
 
 const machine = (overrides: Record<string, unknown> = {}) => ({
-  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, ...overrides,
+  id: 'dev-1', name: 'My Laptop', rootDir: '/x', createdAt: '2026-01-01T00:00:00Z', online: true, agents: [], manualAgents: [], agentSignIns: {}, hiddenFolders: [], ...overrides,
 });
 
 const renderPanel = (localAgents: unknown[] = []) => {
@@ -228,7 +229,7 @@ describe('My Machines', () => {
   it('says a machine runs its agents and commands in bubblewrap once its own report does, and what that keeps from them', async () => {
     renderPanel([machine({ agentsConfined: true })]);
     const badge = await screen.findByText('in bubblewrap');
-    expect(badge.getAttribute('title')).toBe('Coding agents and Koala\'s commands on this machine run inside bubblewrap: each reaches its own workspace and an agent its own sign-in folder, not your other files nor the machine\'s cluster');
+    expect(badge.getAttribute('title')).toBe('Coding agents and Koala\'s commands on this machine run inside bubblewrap: each writes only its own workspace, an agent\'s own sign-in folder and your build caches, reads the rest of your home but the places hidden below, and never reaches the machine\'s cluster');
     expect(screen.queryByText(/raw access/i)).toBeNull();
   });
 
@@ -253,9 +254,54 @@ describe('My Machines', () => {
     fireEvent.change(screen.getByLabelText('Agent id'), { target: { value: 'mine' } });
     fireEvent.change(screen.getByLabelText('Command'), { target: { value: '/opt/mine' } });
     fireEvent.change(screen.getByLabelText('Sign-in folder'), { target: { value: '~/.mine' } });
-    expect(screen.getByText(/The agent sees no other folder of yours/)).toBeDefined();
+    expect(screen.getByText('Name the folder that keeps its sign-in if it has one: the agent may write there, and no other agent sees it.')).toBeDefined();
     fireEvent.click(screen.getByRole('button', { name: /add it/i }));
     await waitFor(() => expect(localAgentsApi.setMachineAgents).toHaveBeenCalledWith('dev-1', [{ id: 'mine', command: '/opt/mine', args: [], signInFolder: '~/.mine' }]));
+  });
+
+  const REACH = { hidden: ['~/.ssh, except known_hosts, allowed_signers and *.pub', '~/clients'], writable: ['~/.npm'] };
+
+  it('shows what of the home is hidden and what may be written on each machine, as the machine said it, and that a secret kept anywhere else can be read', async () => {
+    renderPanel([machine({ agentsConfined: true, agentsReach: REACH, hiddenFolders: ['~/clients'] })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'What agents reach in your home' }));
+    const items = (list: string) => within(screen.getByRole('list', { name: list })).getAllByRole('listitem').map((item) => item.textContent);
+    expect(items('Hidden')).toEqual(REACH.hidden);
+    expect(items('Writable')).toEqual(REACH.writable);
+    expect(items('Folders you hid')).toEqual(['~/clients']);
+    expect(screen.getByText(/A secret kept anywhere else can be read, such as a token in a shell startup file or in another project\./)).toBeDefined();
+  });
+
+  it('says when there is no build cache to write in, and when a machine has not said what it hides', async () => {
+    renderPanel([machine({ agentsConfined: true, agentsReach: { hidden: ['~/.ssh'], writable: [] } }), machine({ id: 'dev-2', name: 'Older' })]);
+    const [first, second] = await screen.findAllByRole('button', { name: 'What agents reach in your home' });
+    fireEvent.click(first!);
+    expect(screen.getByText(/There are no build caches here to write in/)).toBeDefined();
+    fireEvent.click(second!);
+    expect(screen.getByText('Older has not said yet what it hides and what may be written there.')).toBeDefined();
+  });
+
+  it('hides one more folder and shows one again, sending the whole list, and says when it takes effect', async () => {
+    vi.mocked(localAgentsApi.setHiddenFolders).mockResolvedValue({} as never);
+    renderPanel([machine({ agentsConfined: true, agentsReach: REACH, hiddenFolders: ['~/clients'] })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'What agents reach in your home' }));
+    expect(screen.getByText(/takes effect the next time an agent or command starts/)).toBeDefined();
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Hide it' }).disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Folder to hide'), { target: { value: ' ~/Private ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it' }));
+    await waitFor(() => expect(localAgentsApi.setHiddenFolders).toHaveBeenCalledWith('dev-1', ['~/clients', '~/Private']));
+    await waitFor(() => expect(screen.getByLabelText<HTMLInputElement>('Folder to hide').value).toBe(''));
+    fireEvent.click(screen.getByRole('button', { name: 'Stop hiding ~/clients' }));
+    await waitFor(() => expect(localAgentsApi.setHiddenFolders).toHaveBeenLastCalledWith('dev-1', []));
+  });
+
+  it('says why a folder could not be hidden, keeping what was typed', async () => {
+    vi.mocked(localAgentsApi.setHiddenFolders).mockRejectedValue(new Error('/usr cannot be hidden: every program on the machine needs it'));
+    renderPanel([machine({ agentsConfined: true, agentsReach: REACH })]);
+    fireEvent.click(await screen.findByRole('button', { name: 'What agents reach in your home' }));
+    fireEvent.change(screen.getByLabelText('Folder to hide'), { target: { value: '/usr' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Hide it' }));
+    expect(await screen.findByText('/usr cannot be hidden: every program on the machine needs it')).toBeDefined();
+    expect(screen.getByLabelText<HTMLInputElement>('Folder to hide').value).toBe('/usr');
   });
 
   it('shows no mode badge for an offline device', async () => {

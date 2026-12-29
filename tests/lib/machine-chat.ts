@@ -17,7 +17,8 @@ rl.on('line', (line) => {
     const fs = require('fs');
     const kept = require('path').join(require('os').homedir(), '.gemini');
     if (fs.existsSync(kept)) fs.writeFileSync(kept + '/reached.json', JSON.stringify({
-      places: ['/etc/rancher', '/etc/sudoers', '/run', kept + '/../.profile', kept + '/../.config/koala', kept].filter((place) => fs.existsSync(place)).map((place) => require('path').basename(place)),
+      places: ['/etc/rancher', '/etc/sudoers', '/run', kept + '/../notes.txt', kept + '/../.aws/credentials', kept + '/../.config/koala/machine.json', kept].filter((place) => fs.existsSync(place)).map((place) => require('path').basename(place)),
+      wroteNotes: (() => { try { fs.appendFileSync(kept + '/../notes.txt', 'changed'); return 'yes'; } catch (refusal) { return refusal.code; } })(),
       noNewPrivs: /^NoNewPrivs:\\s+1$/m.test(fs.readFileSync('/proc/self/status', 'utf8')),
     }));
     return send({ id: message.id, result: {

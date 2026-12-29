@@ -1,7 +1,9 @@
 import { constants } from 'fs';
 import fs from 'fs/promises';
+import os from 'os';
 import path from 'path';
 import { ScopeError } from '@koala/engine-core';
+import { hiddenByPerson, hiddenSaid, personHides, realOf as folderAt } from './home-reach.js';
 
 const isInside = (root: string, candidate: string): boolean =>
   candidate === root || candidate.startsWith(`${root}${path.sep}`);
@@ -33,6 +35,18 @@ export async function containedPath(root: string, target: string, shown: string)
     throw new ScopeError(`"${shown}" goes through a link that leads outside the workspace, so it is refused`);
   }
   return real;
+}
+
+export function notHidden(real: string, shown: string, hides: readonly string[]): string {
+  const hidden = hiddenByPerson(real, { home: os.homedir(), hides });
+  if (hidden !== undefined) throw new ScopeError(`"${shown}" ${hiddenSaid(hidden)}, so it is refused`);
+  return real;
+}
+
+export function holdsNoneHidden(real: string, shown: string, hides: readonly string[]): string {
+  const held = personHides({ home: os.homedir(), hides }).find((folder) => isInside(real, folderAt(folder)));
+  if (held !== undefined) throw new ScopeError(`"${shown}" holds ${held}, which you hid on this machine in My Machines, so it is not deleted`);
+  return notHidden(real, shown, hides);
 }
 
 export async function folderInside(root: string, asked: string): Promise<string | undefined> {

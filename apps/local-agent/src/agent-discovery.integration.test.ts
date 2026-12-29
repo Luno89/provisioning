@@ -43,6 +43,7 @@ const deps = (): DiscoveryDeps => ({
   which: (command) => onPath(inHome(command), bin),
   exists: (place) => present(inHome(place)),
   refused: async () => undefined,
+  reach: () => ({ hidden: [], writable: [] }),
   probe: (launch, agent) => probeAcp(launch, dir, { agent, confined: (reach) => confined({ ...reach, keeps: [...(reach.keeps ?? []), REPOSITORY] }) }),
 });
 
@@ -56,7 +57,7 @@ describe('finding the agents on a machine', () => {
     const reports: FoundAgent[][] = [];
     const found = await discoverAgents(deps(), NO_AGENT_SETTINGS,(agents) => reports.push(agents));
     expect(found.agents).toEqual([{ id: 'gemini', title: 'Gemini CLI', state: 'ready', source: 'found', command: path.join(bin, 'gemini'), args: ['--acp'], name: 'gemini-cli', version: '0.9.1', reason: undefined }, expect.objectContaining({ id: 'goose', state: 'needs-adapter' })]);
-    expect(found.launches).toEqual({ gemini: { command: path.join(bin, 'gemini'), args: ['--acp'] } });
+    expect(found.launches).toEqual({ gemini: { command: path.join(bin, 'gemini'), args: ['--acp'], hides: [] } });
     expect(reports[0]).toMatchObject([{ id: 'gemini', state: 'checking' }, { id: 'goose', state: 'needs-adapter' }]);
   });
 
@@ -83,9 +84,9 @@ describe('finding the agents on a machine', () => {
     expect(unchosen.agents[0]).toMatchObject({ id: 'gemini', state: 'ready', signIn: methods });
     expect(unchosen.agents[0]?.noSession).toContain('Authentication required');
     expect(unchosen.agents[0]).not.toHaveProperty('models');
-    const chosen = await discoverAgents(deps(), { manual: [], signIns: { gemini: 'oauth-personal' } });
+    const chosen = await discoverAgents(deps(), { manual: [], signIns: { gemini: 'oauth-personal' }, hiddenFolders: [] });
     expect(chosen.agents[0]).toMatchObject({ id: 'gemini', state: 'ready', signIn: methods, model: 'flash', models: [{ id: 'flash', name: 'Gemini 3.8 Flash' }] });
-    expect(chosen.launches.gemini).toEqual({ command: path.join(bin, 'gemini'), args: ['--acp'], signIn: 'oauth-personal' });
+    expect(chosen.launches.gemini).toEqual({ command: path.join(bin, 'gemini'), args: ['--acp'], signIn: 'oauth-personal', hides: [] });
   });
 
   it('keeps an agent\'s own reason when it answers ACP initialize but cannot open a session to list models', async () => {
@@ -174,7 +175,7 @@ describe('finding the agents on a machine', () => {
   it('runs an agent added by hand in place of a known one, and reports one that is not there', async () => {
     const custom = await acpAgent('my-gemini', { name: 'gemini-cli', version: '1.0.0', turns: [] });
     await acpAgent('gemini', { name: 'gemini-cli', version: '0.9.1', turns: [] });
-    const found = await discoverAgents(deps(), { manual: [{ id: 'gemini', title: 'My Gemini', command: custom, args: ['--fast'] }, { id: 'agy', command: '/nowhere/agy_acp_server.par', args: [] }], signIns: {} });
+    const found = await discoverAgents(deps(), { manual: [{ id: 'gemini', title: 'My Gemini', command: custom, args: ['--fast'] }, { id: 'agy', command: '/nowhere/agy_acp_server.par', args: [] }], signIns: {}, hiddenFolders: [] });
     expect(found.agents).toEqual([
       { id: 'goose', title: 'Goose', state: 'needs-adapter', source: 'found', adapter: 'Goose', reason: 'Goose is not installed here, and Koala can install it' },
       expect.objectContaining({ id: 'gemini', title: 'My Gemini', state: 'ready', source: 'by-hand', args: ['--fast'], version: '1.0.0' }),

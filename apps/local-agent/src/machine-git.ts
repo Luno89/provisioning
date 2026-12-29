@@ -5,7 +5,7 @@ import { apiPath } from '@koala/engine-core/url-path';
 import { ProcessNotStarted, type Named, type ProcessResult, type Processes } from '@koala/engine-core/processes';
 import { MACHINE_TREES, ScopeError, type MachineGitOp, type MachineGitResult } from '@koala/engine-core';
 import { insideRoot } from './acp-session.js';
-import { AS_MACHINE, confined, type Confined, type Reach } from './confinement.js';
+import { AS_MACHINE, configured, confined, type Confined, type Reach } from './confinement.js';
 import { present } from './file-present.js';
 import { containedPath, readContained, removablePath } from './workspace-path.js';
 
@@ -50,11 +50,7 @@ export const QUIET_REPOSITORY: Named = {
   GIT_CONFIG_VALUE_2: '/dev/null',
 };
 
-function configured(env: Named, settings: Readonly<Record<string, string>>): Named {
-  const count = Number(env['GIT_CONFIG_COUNT'] ?? '0');
-  const added = Object.entries(settings).flatMap(([key, value], at): Array<[string, string]> => [[`GIT_CONFIG_KEY_${count + at}`, key], [`GIT_CONFIG_VALUE_${count + at}`, value]]);
-  return { ...env, ...Object.fromEntries(added), GIT_CONFIG_COUNT: String(count + Object.keys(settings).length) };
-}
+const NOTHING_OF_THE_HOME = ['~'];
 
 export const remoteFor =(backendUrl: string, repo: string): string =>
   backendUrl.replace(/\/$/, '') + apiPath`/api/machines/git/${repo}.git`;
@@ -96,7 +92,8 @@ export function createMachineGit(options: MachineGitOptions): (op: MachineGitOp)
     await writeFile(path.join(settings, 'config'), OWN_SETTINGS);
     const gitFolder = path.join(folder, '.git');
     const env: Named = { ...quiet, GIT_DIR: gitFolder, GIT_COMMON_DIR: gitFolder, GIT_WORK_TREE: folder };
-    const reach: Reach = { workspace: folder, within: options.rootDir, keeps: path.isAbsolute(remote) ? [remote] : [], over: [{ from: path.join(settings, 'config'), at: path.join(gitFolder, 'config') }] };
+    const own = { workspace: folder, within: options.rootDir, hides: NOTHING_OF_THE_HOME };
+    const reach: Reach = { ...own, keeps: path.isAbsolute(remote) ? [remote] : [], over: [{ from: path.join(settings, 'config'), at: path.join(gitFolder, 'config') }] };
     const confining = options.confined ?? confined;
     const git = gitOver(confining(reach));
     const answered = async (args: string[], accepted: readonly number[], what: string, with_: Named = env): Promise<ProcessResult> => {
@@ -126,7 +123,7 @@ export function createMachineGit(options: MachineGitOptions): (op: MachineGitOp)
       if (op.kind === 'checkout') {
         await mkdir(folder, { recursive: true });
         if (!(await present(gitFolder))) {
-          const started = await gitOver(confining({ workspace: folder, within: options.rootDir }))(['init', '-q', '-b', 'koala-work'], folder, quiet);
+          const started = await gitOver(confining(own))(['init', '-q', '-b', 'koala-work'], folder, quiet);
           if (started.code !== 0) throw new Error(`could not start the folder: ${hidden(started.stderr || started.stdout)}`);
         }
         await must(['fetch', '-q', '--no-recurse-submodules', remote, `+refs/heads/${op.branch}:refs/remotes/koala/work`], `could not fetch ${op.branch}`, await signedIn());

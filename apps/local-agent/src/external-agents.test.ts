@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, symlink, writeFile } from 'node:fs/promise
 import os from 'node:os';
 import path from 'node:path';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
-import { ExternalAgentSessions, type ExternalAgentSessionsOptions } from './external-agents.js';
+import { ExternalAgentSessions, workspaceLine, type ExternalAgentSessionsOptions } from './external-agents.js';
 import type { Reach } from './confinement.js';
 import { IdleGate } from './idle-gate.js';
 import { scriptedProgram } from './testing/scripted-agent.js';
@@ -74,6 +74,12 @@ const onMachine = (script: AgentScript, options: Partial<ExternalAgentSessionsOp
 };
 
 const said = (result: ExternalAgentStepResult): string => result.events.flatMap((event) => (event.type === 'text' ? [event.delta] : [])).join('');
+
+describe('what a coding agent is told of the machine', () => {
+  it('is its folder, that it may read the rest of the home but not write there, and what to do with a secret it comes across', () => {
+    expect(workspaceLine('/home/ada/koala/shop')).toBe('Your folder is /home/ada/koala/shop. Run every command from it (cd into it first) and keep every file you write inside it; nothing outside it is yours to change. You can read the rest of the person\'s home, except the places Koala knows keep secrets and the folders the person hid. A secret kept anywhere else can be read: do not look for one, and never print or send one you come across.');
+  });
+});
 
 describe('the folder a session works in', () => {
   it('is all of the machine\'s work the agent is let reach, beside its own sign-in folder', async () => {

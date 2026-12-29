@@ -12,7 +12,7 @@ import {
 import { AgentEvents, type AgentEvent, type ToolState } from './acp-events.js';
 import { agentEnv, signInReach } from './agent-reach.js';
 import { confined, type Confined } from './confinement.js';
-import { containedPath, readContained, writeContained } from './workspace-path.js';
+import { containedPath, notHidden, readContained, writeContained } from './workspace-path.js';
 
 export const STDERR_LINES = 40;
 export const CLOSE_GRACE_MS = 3000;
@@ -24,6 +24,7 @@ export interface AcpLaunch {
   env?: Record<string, string> | undefined;
   signIn?: string | undefined;
   signInFolder?: string | undefined;
+  hides?: readonly string[] | undefined;
 }
 
 export interface AgentStart {
@@ -177,19 +178,27 @@ async function signIn(connection: ClientSideConnection, launch: AcpLaunch, child
   }
 }
 
-async function heldInside<T>(cwd: string, wanted: string, use: (real: string) => Promise<T>): Promise<T> {
+function openToAgent(real: string, wanted: string, hides: readonly string[]): string {
+  try {
+    return notHidden(real, wanted, hides);
+  } catch (err) {
+    throw RequestError.invalidParams({ path: wanted }, (err as Error).message);
+  }
+}
+
+async function heldInside<T>({ cwd, launch }: Pick<AcpSessionOptions, 'cwd' | 'launch'>, wanted: string, use: (real: string) => Promise<T>): Promise<T> {
   const refused = (): Error => RequestError.invalidParams({ path: wanted }, `${wanted} is outside the session's folder`);
   const inside = insideRoot(cwd, wanted);
   if (!inside) throw refused();
   try {
-    return await use(await containedPath(cwd, inside, wanted));
+    return await use(openToAgent(await containedPath(cwd, inside, wanted), wanted, launch.hides ?? []));
   } catch (err) {
     throw err instanceof ScopeError ? refused() : err;
   }
 }
 
 function startAgent(launch: AcpLaunch, cwd: string, { agent, confined: confining = confined }: AgentStart): AgentChild {
-  const streams = confining({ workspace: cwd, ...signInReach(agent, launch, process.env, os.homedir()) });
+  const streams = confining({ workspace: cwd, keeps: signInReach(agent, launch, process.env, os.homedir()), hides: launch.hides ?? [] });
   const toAgent = new PassThrough();
   const fromAgent = new Readable({ read: () => undefined });
   const stderr: string[] = [];
@@ -277,10 +286,10 @@ export async function openAcpSession(options: AcpSessionOptions): Promise<AcpSes
       });
     },
     async readTextFile({ path: wanted, line, limit }) {
-      return { content: sliceLines(await heldInside(options.cwd, wanted, readContained), line, limit) };
+      return { content: sliceLines(await heldInside(options, wanted, readContained), line, limit) };
     },
     async writeTextFile({ path: wanted, content }) {
-      await heldInside(options.cwd, wanted, (real) => writeContained(real, content));
+      await heldInside(options, wanted, (real) => writeContained(real, content));
       return {};
     },
   }), stream);

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { nodeRunner } from '@koala/engine-core/node-processes';
-import { mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -22,7 +22,7 @@ afterEach(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const open = async (script: AgentScript, answer: (ask: PermissionAsk) => Promise<PermissionAnswer> = async () => ({ optionId: 'allow' }), extra: { resume?: string } = {}) => {
+const open = async (script: AgentScript, answer: (ask: PermissionAsk) => Promise<PermissionAnswer> = async () => ({ optionId: 'allow' }), { hides, ...extra }: { resume?: string; hides?: string[] } = {}) => {
   const scriptPath = path.join(dir, 'script.json');
   await writeFile(scriptPath, JSON.stringify(script));
   const events: AgentEvent[] = [];
@@ -35,7 +35,7 @@ const open = async (script: AgentScript, answer: (ask: PermissionAsk) => Promise
     look();
   });
   session = await openAcpSession({
-    launch: { command: process.execPath, args: ['--import', TSX, AGENT, scriptPath] },
+    launch: { command: process.execPath, args: ['--import', TSX, AGENT, scriptPath], hides },
     cwd: path.join(dir, 'work'),
     onEvent: (event) => { events.push(event); changed(); },
     onPermission: (ask) => { asks.push(ask); changed(); return answer(ask); },
@@ -113,6 +113,21 @@ describe('a session with an ACP agent', () => {
     await expect(session.prompt('escape')).rejects.toThrow(/outside the session's folder/);
     expect(events).toEqual([]);
     expect(existsSync(path.join(dir, 'escaped.txt'))).toBe(false);
+  });
+
+  it('reads and writes nothing for the agent in a folder the person hid inside its own, and says that is why', async () => {
+    const hidden = path.join(dir, 'work', 'private');
+    await mkdir(hidden);
+    await writeFile(path.join(hidden, 'plan.md'), 'nope');
+    await symlink(path.join(hidden, 'plan.md'), path.join(dir, 'work', 'notes.md'));
+    const { session, events } = await open({ name: 'scripted', version: '1', turns: [
+      { steps: [{ read: { path: 'private/plan.md' } }] },
+      { steps: [{ read: { path: 'notes.md' } }] },
+      { steps: [{ write: { path: 'private/plan.md', content: 'changed' } }] },
+    ] }, undefined, { hides: [hidden] });
+    for (const asked of ['peek', 'peek through a link', 'change it']) await expect(session.prompt(asked)).rejects.toThrow(/which you hid on this machine in My Machines, so it is refused/);
+    expect(events).toEqual([]);
+    expect(await readFile(path.join(hidden, 'plan.md'), 'utf8')).toBe('nope');
   });
 
   it('runs the agent inside bubblewrap', async () => {

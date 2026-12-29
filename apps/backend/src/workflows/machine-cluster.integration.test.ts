@@ -137,7 +137,7 @@ async function offline<T>(work: (connect: <R>(then: () => Promise<R>) => Promise
   const connect = async <R>(then: () => Promise<R>): Promise<R> => {
     const device = await testWorker(env, {
       namespace, taskQueue: deviceQueue(DESK.id),
-      activities: createDeviceActivities({ rootDir, deviceId: DESK.id, gate, cluster: (op) => runMachineCluster(host, op) }),
+      activities: createDeviceActivities({ rootDir, deviceId: DESK.id, hides: async () => [], gate, cluster: (op) => runMachineCluster(host, op) }),
     });
     return device.runUntil(then);
   };
