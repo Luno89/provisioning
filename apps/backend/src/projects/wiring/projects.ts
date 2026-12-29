@@ -116,6 +116,7 @@ export function projectsCore(deps: ProjectsCoreDeps): ProjectsCore {
     treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
     projects: () => db.projects.getProjects(),
     createProject: (ownerId, project) => projectRepoService.createProject(ownerId, project),
+    registerProject: (ownerId, name, id) => projectRepoService.register(ownerId, name, { id }),
     starter: async (type, tree) => renderStarterFiles(type.files, { projectName: tree.name, registryHost: await gitea.getRegistryHost(), ...versionVars(type, tree) }),
     saveTree: (tree) => db.projects.saveTree(tree),
     secrets: projectSecrets,

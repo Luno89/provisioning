@@ -121,6 +121,7 @@ export async function buildActivities(settings: EngineWorkerSettings, dependenci
     treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
     projects: () => db.projects.getProjects(),
     createProject: (ownerId, project) => projectRepos.createProject(ownerId, project),
+    registerProject: (ownerId, name, id) => projectRepos.register(ownerId, name, { id }),
     starter: async (type, tree) => renderStarterFiles(type.files, { projectName: tree.name, registryHost: await gitea.getRegistryHost(), ...versionVars(type, tree) }),
     saveTree: (tree) => db.projects.saveTree(tree),
     secrets: projectSecretsFor({ db: db.projects, backend: infisical, readToken: async (ownerId) => (await projectRepos.mintReadToken(ownerId)).token }),

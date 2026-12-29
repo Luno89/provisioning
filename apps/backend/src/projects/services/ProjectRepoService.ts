@@ -75,11 +75,11 @@ export class ProjectRepoService {
   async register(
     ownerId: string,
     name: string,
-    opts: { language?: string; executionTarget?: ProjectMetadata['executionTarget'] } = {},
+    opts: { id?: string; language?: string; executionTarget?: ProjectMetadata['executionTarget'] } = {},
   ): Promise<ProjectMetadata> {
     await this.underLimit(ownerId);
     const project: ProjectMetadata = {
-      id: crypto.randomUUID(),
+      id: opts.id ?? crypto.randomUUID(),
       name: name.trim() || 'project',
       ownerId,
       ...(opts.language ? { language: opts.language } : {}),

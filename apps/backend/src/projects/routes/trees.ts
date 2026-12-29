@@ -63,6 +63,8 @@ export function treesRouter(deps: TreesRouterDeps): Router {
     const userId = userOf(req).id;
     const input = normaliseTreeInput(fieldsOf(req.body));
     if (!input) return res.status(400).json({ error: 'name and type are required' });
+    const { asProject } = fieldsOf(req.body);
+    if (asProject !== undefined && typeof asProject !== 'boolean') return res.status(400).json({ error: 'asProject is true, false or left out' });
 
     const typeSpec = await resolveTreeType(db.projects, userId, input.type);
     if (!typeSpec) {
@@ -89,12 +91,26 @@ export function treesRouter(deps: TreesRouterDeps): Router {
     };
     await db.projects.saveTree(tree);
     try {
-      const homed = await deps.home.home(tree);
+      const homed = asProject ? await deps.home.home(tree, { project: true }) : await deps.home.home(tree);
       deps.changed?.(userId);
       res.status(201).json(homed);
     } catch (err) {
       await db.projects.deleteTree(tree.id);
       res.status(502).json({ error: `The tree could not be given its project, so it was not made: ${(err as Error).message}` });
+    }
+  }));
+
+  router.post('/:id/project', asyncRoute(async (req, res) => {
+    const userId = userOf(req).id;
+    const tree = (await ownedTrees(userId)).find((held) => held.id === idOf(req));
+    if (!tree) return res.status(404).json({ error: 'Tree not found' });
+    if (tree.projectIds?.length) return res.status(409).json({ error: `${tree.name} is already a project.` });
+    try {
+      const homed = await deps.home.home(tree, { project: true });
+      deps.changed?.(userId);
+      return res.json(homed);
+    } catch (err) {
+      return res.status(502).json({ error: `${tree.name} could not be made a project: ${(err as Error).message}` });
     }
   }));
 

@@ -147,6 +147,12 @@ describe('a project with no repository', () => {
     expect(project).not.toHaveProperty('executionTarget');
   });
 
+  it('takes the id it is given, so whoever asked can find it again', async () => {
+    const { db, repos } = setUp();
+    expect(await repos.register('ann', 'Survey', { id: 'project-t1' })).toMatchObject({ id: 'project-t1', name: 'Survey', appType: 'local' });
+    expect((await db.projects.getProjects()).map((entry) => entry.id)).toEqual(['project-t1']);
+  });
+
   it('is refused past the limit of projects a person may have', async () => {
     const { db, repos } = setUp();
     for (let index = 0; index < 50; index += 1) await db.projects.saveProject({ id: `p${index}`, name: `p${index}`, ownerId: 'ann', appType: 'local', roles: [], createdAt: 't' });

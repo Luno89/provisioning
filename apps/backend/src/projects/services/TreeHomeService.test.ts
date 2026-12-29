@@ -25,9 +25,21 @@ const service = () => new TreeHomeService({
     projects.push(made);
     return made;
   },
+  registerProject: async (ownerId, name, id) => {
+    registered.push(`${ownerId} ${name} ${id}`);
+    const made = { id, name, ownerId, appType: 'local', roles: [], createdAt: 'now' } as ProjectMetadata;
+    projects.push(made);
+    return made;
+  },
   saveTree: async (tree) => { saved.push(tree); },
   starter: async (made, of) => [{ path: 'Dockerfile', content: `FROM ${made.id} for ${of.name}` }],
+  channel: async (project) => { opened.push(project.id); },
 });
+
+const NEVER_REGISTERS = async (): Promise<ProjectMetadata> => { throw new Error('nothing here starts a plan as a project'); };
+
+let registered: string[];
+let opened: string[];
 
 const tree = (over: Partial<Tree> = {}): Tree => ({ id: 'plan-1-tree', ownerId: 'bo', name: 'My Shop', type: 'odoo-addons', createdAt: 'then', updatedAt: 'then', ...over });
 
@@ -36,6 +48,35 @@ beforeEach(() => {
   created = [];
   saved = [];
   failCreate = false;
+  registered = [];
+  opened = [];
+});
+
+describe('starting a plan as a project', () => {
+  it('gives a plan that produces an answer a project with no repository, named after it, with its room for everyone, and links it', async () => {
+    const homed = await service().home(tree({ type: 'research-paper', name: 'Pricing survey' }), { project: true });
+    expect(registered).toEqual(['bo Pricing survey project-plan-1-tree']);
+    expect(created).toEqual([]);
+    expect(homed.projectIds).toEqual(['project-plan-1-tree']);
+    expect(saved).toEqual([homed]);
+    expect(opened).toEqual(['project-plan-1-tree']);
+  });
+
+  it('links the project a failed attempt already made rather than making a second', async () => {
+    projects = [{ id: 'project-plan-1-tree', ownerId: 'bo', name: 'Pricing survey', appType: 'local', roles: [], createdAt: 'now' }];
+    const homed = await service().home(tree({ type: 'research-paper' }), { project: true });
+    expect(registered).toEqual([]);
+    expect(homed.projectIds).toEqual(['project-plan-1-tree']);
+    expect(opened).toEqual(['project-plan-1-tree']);
+  });
+
+  it('leaves a plan that has a project as it is, and gives one that makes a service its repository as always', async () => {
+    const joined = tree({ type: 'research-paper', projectIds: ['p9'] });
+    expect(await service().home(joined, { project: true })).toBe(joined);
+    await service().home(tree(), { project: true });
+    expect(registered).toEqual([]);
+    expect(created.map((made) => made.project.repo)).toEqual(['my-shop']);
+  });
 });
 
 describe('giving a new tree its home', () => {
@@ -45,6 +86,7 @@ describe('giving a new tree its home', () => {
       treeTypes: async () => TYPES,
       projects: async () => projects,
       createProject: async (ownerId, project) => ({ id: project.id!, name: project.name, ownerId, createdAt: 'now' }) as ProjectMetadata,
+      registerProject: NEVER_REGISTERS,
       saveTree: async (saving) => { order.push(`saved with ${saving.projectIds?.join(',')}`); },
       starter: async () => [],
       secrets: { ensure: async (project, { type: made }) => { order.push(`secrets of ${project.id} for ${made.id}`); } },
@@ -114,6 +156,7 @@ describe('the services a type says its app depends on', () => {
       treeTypes: async () => [{ ...type('odoo-addons', 'service', 'odoo'), defaultBindings: ['shop-db'] }],
       projects: async () => [],
       createProject: async (ownerId, project) => ({ id: project.id!, name: project.name, ownerId, createdAt: 'now' }) as ProjectMetadata,
+      registerProject: NEVER_REGISTERS,
       saveTree: async () => undefined,
       starter: async () => [],
       saveNeeds: async (project, needs) => { saved.push([project.id, needs]); },

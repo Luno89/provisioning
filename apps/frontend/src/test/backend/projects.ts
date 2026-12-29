@@ -51,7 +51,7 @@ import { TemporalBridge } from '../../../../backend/src/infrastructure/services/
 import { ClusterService } from '../../../../backend/src/infrastructure/services/ClusterService'
 import type { AppService } from '../../../../backend/src/infrastructure/services/AppService'
 import type { GiteaService } from '../../../../backend/src/projects/services/GiteaService'
-import type { ProjectRepoService } from '../../../../backend/src/projects/services/ProjectRepoService'
+import { ProjectRepoService } from '../../../../backend/src/projects/services/ProjectRepoService'
 import { platformGroups } from '../../../../backend/src/extensions/installed'
 import { treeTypeOfProject } from '../../../../backend/src/projects/lib/tree-types'
 import { ODOO_TREE_TYPE } from '../../../../backend/src/projects/lib/tree-type-seeds'
@@ -249,6 +249,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
     treeTypes: (ownerId) => db.projects.getTreeTypes(ownerId),
     projects: () => db.projects.getProjects(),
     createProject: () => { throw new Error('a tree that produces a service gets its project through Gitea, which the integration tier never reaches') },
+    registerProject: (ownerId, name, id) => new ProjectRepoService(db, gitea, outsideThisTier<object>('the key that seals secrets') as never, undefined, { refusals: outsideThisTier('the dependency refusals') }).register(ownerId, name, { id }),
     starter: async () => [],
     saveTree: (tree) => db.projects.saveTree(tree),
     secrets: { ensure: () => { throw new Error('a tree type\'s secrets go into Infisical, which the integration tier never reaches') } },
