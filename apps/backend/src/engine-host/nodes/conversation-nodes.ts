@@ -12,13 +12,14 @@ import {
   type NodeRequest,
   type ToolResult,
 } from '@koala/agent-engine/procedure';
-import { closeTurn, heardAs, NOTICE_PREFIX, openTurn, peopleIn, titleFrom, type ChatKind } from '../../engine/lib/conversations.js';
+import { aboutBuilds, closeTurn, heardAs, NOTICE_PREFIX, openTurn, peopleIn, titleFrom, type ChatKind } from '../../engine/lib/conversations.js';
 import type { Conversation, ConversationMessage, ConversationToolCall } from '../../engine/index.js';
 
 export interface ConversationStore {
   get(ownerId: string, id: string): Promise<Conversation | undefined>;
   save(conversation: Conversation): Promise<void>;
   names?(ids: readonly string[]): Promise<Record<string, string>>;
+  hearsBuilds?(runId: string, conversation: Pick<Conversation, 'ownerId' | 'projectId'>): Promise<boolean>;
 }
 
 export function inMemoryConversations(): ConversationStore {
@@ -67,20 +68,26 @@ export interface LoadedHistory {
   ends: number[];
 }
 
-export function loadedMessages(conversation: Pick<Conversation, 'messages' | 'compaction' | 'liveTurn' | 'kind'> | undefined, runId?: string, names?: Readonly<Record<string, string>>): { messages: ChatMessage[]; history: LoadedHistory } {
+export interface Hears {
+  builds: boolean;
+}
+
+export function loadedMessages(conversation: Pick<Conversation, 'messages' | 'compaction' | 'liveTurn' | 'kind'> | undefined, runId?: string, names?: Readonly<Record<string, string>>, hears: Hears = { builds: true }): { messages: ChatMessage[]; history: LoadedHistory } {
   const answering = runId && conversation?.liveTurn?.runId === runId ? runId : undefined;
   const stored = conversation?.messages ?? [];
-  const compaction = conversation?.compaction && conversation.compaction.through <= stored.length ? conversation.compaction : undefined;
+  const kept = conversation?.compaction && conversation.compaction.through <= stored.length ? conversation.compaction : undefined;
+  const compaction = kept && (hears.builds || !stored.slice(0, kept.through).some(aboutBuilds)) ? kept : undefined;
   const base = compaction?.through ?? 0;
   const lead = compaction ? [summaryMessage(compaction.summary)] : [];
   const rest = stored.slice(base);
-  const asked = (message: ConversationMessage): boolean => Boolean(answering) && message.role === 'user' && message.runId === answering;
+  const heard = (message: ConversationMessage): boolean =>
+    !(Boolean(answering) && message.role === 'user' && message.runId === answering) && (hears.builds || !aboutBuilds(message));
   let count = lead.length;
   const ends = rest.map((message) => {
-    if (message.content.trim() && !asked(message)) count += 1;
+    if (message.content.trim() && heard(message)) count += 1;
     return count;
   });
-  return { messages: [...lead, ...asChatMessages(rest.filter((message) => !asked(message)), { kind: conversation?.kind, names })], history: { base, ends } };
+  return { messages: [...lead, ...asChatMessages(rest.filter(heard), { kind: conversation?.kind, names })], history: { base, ends } };
 }
 
 export function storedCompaction(compaction: unknown, history: unknown): { summary: string; through: number } | undefined {
@@ -159,7 +166,8 @@ export function createConversationNodes(store: ConversationStore): NodeImplement
       const id = idFrom(request);
       const found = id ? await store.get(request.run.launch.ownerId, id) : undefined;
       const names = found?.kind && store.names ? await store.names(peopleIn(found.messages)) : undefined;
-      const { messages, history } = loadedMessages(found, request.run.identity.runId, names);
+      const builds = found && store.hearsBuilds ? await store.hearsBuilds(request.run.identity.runId, found) : true;
+      const { messages, history } = loadedMessages(found, request.run.identity.runId, names, { builds });
 
       return { outputs: { messages, found: Boolean(found), history, sessions: found?.machineSessions ?? {} } };
     }),

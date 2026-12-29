@@ -508,6 +508,35 @@ describe('the store a run reads conversations from', () => {
     expect(await stores.conversations.get('user-1', 'nope')).toBeUndefined();
     expect(listed).not.toHaveBeenCalled();
   });
+
+  it('gives a turn the room\'s build notices only when the one who asked may see the project\'s builds, by the grant their run started with', async () => {
+    const db = await testDatabase();
+    const room = { id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1', title: 'Shop', createdAt: 'x', updatedAt: 'x', messages: [
+      said({ role: 'user', author: { kind: 'person', id: 'ann' }, content: 'shipping today' }),
+      said({ role: 'notice', author: { kind: 'platform' }, content: 'abcdef12 is live.', notice: { key: 'k', kind: 'release-live', text: 'abcdef12 is live.', refs: { projectId: 'p1' }, actions: [] } }),
+    ] } as Conversation;
+    await db.engine.saveConversation(room);
+    await db.projects.saveProjectInfo({ id: 'p1', name: 'Shop', ownerId: 'ann', appType: 'local', createdAt: 'x', roles: [{ id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true }, { id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] }] });
+    const granted = (runId: string, id: string, share?: { as: string }) => db.engine.saveRunGrant({
+      id: `grant-${runId}`, ownerId: 'ann', personId: id, runId, scope: { conversationId: room.id }, startedBy: 'person', state: 'live', issuedAt: 'x',
+      principal: { kind: 'person', id, claims: [{ role: 'person' }, ...(id === 'ann' ? [] : [{ role: 'collaborator' as const, project: 'p1', ...share }])] },
+    });
+    await granted('by-owner', 'ann');
+    await granted('by-collaborator', 'bo');
+    await granted('by-reviewer', 'cy', { as: 'reviewer' });
+
+    const { load } = nodes(storesFromDatabase(db, noMemoryIndex).conversations);
+    const heardBy = async (runId: string): Promise<string[]> => {
+      const outcome = await load.run(request('load-conversation', { values: { conversationId: room.id } }, { id: '{{values.conversationId}}' }, { identity: { ...run().identity, runId }, launch: { ownerId: 'ann' } })) as { outputs: { messages: { content: string }[] } };
+      return outcome.outputs.messages.map((one) => one.content);
+    };
+
+    const all = ['Someone posted, not to you: shipping today', `${NOTICE_PREFIX}abcdef12 is live.`];
+    expect(await heardBy('by-owner')).toEqual(all);
+    expect(await heardBy('by-collaborator')).toEqual(all);
+    expect(await heardBy('by-reviewer')).toEqual(['Someone posted, not to you: shipping today']);
+    expect(await heardBy('a-run-with-no-grant')).toEqual(['Someone posted, not to you: shipping today']);
+  });
 });
 
 describe('a conversation that outgrew its window, across turns', () => {

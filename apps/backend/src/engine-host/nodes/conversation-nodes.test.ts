@@ -1,0 +1,49 @@
+import { describe, expect, it } from 'vitest';
+import { loadedMessages, storedCompaction } from './conversation-nodes.js';
+import { NOTICE_PREFIX, noticeMessage, type ConversationMessage, type NoticeKind } from '../../engine/lib/conversations.js';
+
+const said = (role: 'user' | 'assistant', content: string): ConversationMessage => ({ role, content, at: 't' });
+const notice = (kind: NoticeKind, text: string): ConversationMessage => noticeMessage({ key: kind, kind, text, refs: {}, actions: [] }, 't');
+
+describe('what Koala hears of a room when the one asking cannot see builds', () => {
+  const stored = [
+    said('user', 'is the footer done?'),
+    notice('preview-ready', 'A preview of abcdef12 is ready.'),
+    said('assistant', 'it is on the board'),
+    notice('release-live', 'abcdef12 is live.'),
+    notice('tree-quiet', 'Work on Shop finished: 1 story landed.'),
+    said('user', 'thanks'),
+  ];
+
+  it('hears every notice when they can, as before', () => {
+    expect(loadedMessages({ messages: stored }).messages.map((message) => message.content)).toEqual([
+      'is the footer done?', `${NOTICE_PREFIX}A preview of abcdef12 is ready.`, 'it is on the board', `${NOTICE_PREFIX}abcdef12 is live.`, `${NOTICE_PREFIX}Work on Shop finished: 1 story landed.`, 'thanks',
+    ]);
+  });
+
+  it('hears no notice of a preview or a release, and still every other notice and everything said', () => {
+    const heard = loadedMessages({ messages: stored }, undefined, undefined, { builds: false });
+    expect(heard.messages.map((message) => message.content)).toEqual(['is the footer done?', 'it is on the board', `${NOTICE_PREFIX}Work on Shop finished: 1 story landed.`, 'thanks']);
+  });
+
+  it('says where each stored message ends among what was heard, so a summary made in that turn covers the stored messages it read and the notices left out between them', () => {
+    const { history } = loadedMessages({ messages: stored }, undefined, undefined, { builds: false });
+    expect(history).toEqual({ base: 0, ends: [1, 1, 2, 2, 3, 4] });
+    expect(storedCompaction({ summary: 's', through: 2 }, history)).toEqual({ summary: 's', through: 4 });
+  });
+
+  it('starts from no summary that was made of a build notice: it reads those messages themselves, without the notice', () => {
+    const summarised = { messages: stored, compaction: { summary: 'the footer is in preview abcdef12', through: 3 } };
+    expect(loadedMessages(summarised).messages[0]!.content).toContain('the footer is in preview abcdef12');
+    const heard = loadedMessages(summarised, undefined, undefined, { builds: false });
+    expect(heard.messages.map((message) => message.content)).toEqual(['is the footer done?', 'it is on the board', `${NOTICE_PREFIX}Work on Shop finished: 1 story landed.`, 'thanks']);
+    expect(heard.history.base).toBe(0);
+  });
+
+  it('starts from a summary of messages that held no build notice', () => {
+    const summarised = { messages: stored, compaction: { summary: 'they asked about the footer', through: 1 } };
+    const heard = loadedMessages(summarised, undefined, undefined, { builds: false });
+    expect(heard.messages.map((message) => message.content)).toEqual([expect.stringContaining('they asked about the footer'), 'it is on the board', `${NOTICE_PREFIX}Work on Shop finished: 1 story landed.`, 'thanks']);
+    expect(heard.history).toEqual({ base: 1, ends: [1, 2, 2, 3, 4] });
+  });
+});

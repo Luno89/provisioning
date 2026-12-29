@@ -1,8 +1,8 @@
-import type { Database } from '../platform/index.js';
+import type { Database, Principal } from '../platform/index.js';
 import { treeOutline } from '../projects/lib/tree-outline.js';
 import { featureOutline, storyOutline } from '../projects/lib/item-outline.js';
-import { projectOutline } from '../projects/lib/project-outline.js';
-import { chatFraming, SOMEONE } from '../engine/lib/conversations.js';
+import { projectNamed, projectOutline } from '../projects/lib/project-outline.js';
+import { chatFraming, seesBuilds, SOMEONE } from '../engine/lib/conversations.js';
 import { primaryProjectId, type Tree } from '../projects/lib/trees.js';
 
 type BindingSources = Pick<Database, 'engine' | 'projects' | 'releases' | 'accounts'>;
@@ -13,17 +13,18 @@ const homeOf = (tree: Tree): { projectId?: string } => {
 };
 
 export function conversationBinding(db: BindingSources) {
-  const statusOf = async (ownerId: string, projectIds: readonly string[]): Promise<string> => {
+  const statusOf = async (ownerId: string, projectIds: readonly string[], asker: Principal | undefined): Promise<string> => {
     const wanted = new Set(projectIds);
     const projects = (await db.projects.getProjects()).filter((project) => project.ownerId === ownerId && wanted.has(project.id));
     if (projects.length === 0) return '';
     const runs = await db.releases.getPipelineRuns();
-    const statuses = await Promise.all(projects.map(async (project) =>
-      projectOutline(project, await db.releases.getOdooReleases(ownerId, project.id), runs.filter((run) => run.projectId === project.id))));
+    const statuses = await Promise.all(projects.map(async (project) => (asker && !seesBuilds(asker, { ownerId, projectId: project.id }, [project])
+      ? projectNamed(project)
+      : projectOutline(project, await db.releases.getOdooReleases(ownerId, project.id), runs.filter((run) => run.projectId === project.id)))));
     return statuses.join('\n\n');
   };
 
-  const subjectOf = async (ownerId: string, conversation: Awaited<ReturnType<BindingSources['engine']['getConversation']>>): Promise<Record<string, string> | undefined> => {
+  const subjectOf = async (ownerId: string, conversation: Awaited<ReturnType<BindingSources['engine']['getConversation']>>, asker: Principal | undefined): Promise<Record<string, string> | undefined> => {
     if (conversation?.leafId || conversation?.branchId) {
       const leaves = await db.projects.getLeaves();
       const leaf = conversation.leafId ? leaves.find((candidate) => candidate.id === conversation.leafId && candidate.ownerId === ownerId) : undefined;
@@ -33,10 +34,10 @@ export function conversationBinding(db: BindingSources) {
       if (!branch || !tree || (conversation.leafId && !leaf)) return undefined;
       if (leaf) {
         const tasks = (await db.projects.getTasks(ownerId)).filter((task) => task.leafId === leaf.id);
-        const project = await statusOf(ownerId, tree.projectIds ?? []);
+        const project = await statusOf(ownerId, tree.projectIds ?? [], asker);
         return { treeId: tree.id, leafId: leaf.id, story: storyOutline(leaf, { tree, branch }, leaves, tasks), ...homeOf(tree), ...(project ? { project } : {}) };
       }
-      const project = await statusOf(ownerId, tree.projectIds ?? []);
+      const project = await statusOf(ownerId, tree.projectIds ?? [], asker);
       return { treeId: tree.id, branchId: branch.id, feature: featureOutline(branch, tree, leaves), ...homeOf(tree), ...(project ? { project } : {}) };
     }
     if (conversation?.treeId) {
@@ -47,7 +48,7 @@ export function conversationBinding(db: BindingSources) {
       const leaves = (await db.projects.getLeaves()).filter((leaf) => branchIds.has(leaf.branchId));
       const leafIds = new Set(leaves.map((leaf) => leaf.id));
       const tasks = (await db.projects.getTasks(ownerId)).filter((task) => task.leafId && leafIds.has(task.leafId));
-      const project = await statusOf(ownerId, [...new Set([...(conversation.projectId ? [conversation.projectId] : []), ...(tree.projectIds ?? [])])]);
+      const project = await statusOf(ownerId, [...new Set([...(conversation.projectId ? [conversation.projectId] : []), ...(tree.projectIds ?? [])])], asker);
       return { treeId: tree.id, tree: treeOutline(tree, branches, leaves, tasks), ...homeOf(tree), ...(project ? { project } : {}) };
     }
     if (conversation?.projectId) {
@@ -55,17 +56,17 @@ export function conversationBinding(db: BindingSources) {
       if (!project) return undefined;
       return {
         projectId: project.id,
-        project: `${await statusOf(ownerId, [project.id])}\nIt has no Grove tree yet: a new tree planned in this conversation is linked to it when the person approves the plan.`,
+        project: `${await statusOf(ownerId, [project.id], asker)}\nIt has no Grove tree yet: a new tree planned in this conversation is linked to it when the person approves the plan.`,
       };
     }
     return undefined;
   };
 
-  return async (ownerId: string, conversationId: string): Promise<Record<string, string> | undefined> => {
+  return async (ownerId: string, conversationId: string, asker?: Principal): Promise<Record<string, string> | undefined> => {
     const conversation = await db.engine.getConversation(ownerId, conversationId);
-    const subject = await subjectOf(ownerId, conversation);
+    const subject = await subjectOf(ownerId, conversation, asker);
     if (!subject || !conversation?.kind) return subject;
-    const who = (await db.accounts.getUserById(ownerId))?.email || SOMEONE;
+    const who = (await db.accounts.getUserById(asker?.id ?? ownerId))?.email || SOMEONE;
     const chat = chatFraming({ kind: conversation.kind, item: conversation.leafId ? 'story' : conversation.branchId ? 'feature' : undefined }, who);
     return chat ? { chat, ...subject } : subject;
   };

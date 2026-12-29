@@ -94,6 +94,39 @@ describe('a project\'s conversations, for someone the owner put on the project',
   });
 });
 
+describe('a room\'s build notices, read by role', () => {
+  const kinds = async (id: string): Promise<string[]> =>
+    (await app.get<Conversation>(`/api/conversations/${id}`)).data.messages.map((message) => message.notice?.kind ?? message.content);
+
+  beforeEach(async () => {
+    const notice = (kind: 'preview-ready' | 'release-live' | 'release-failed' | 'client-database-awaited' | 'tree-quiet'): Conversation['messages'][number] =>
+      ({ role: 'notice', author: { kind: 'platform' }, content: kind, at: 't', notice: { key: kind, kind, text: kind, refs: { projectId: 'p1' }, actions: [] } });
+    const messages: Conversation['messages'] = [
+      { role: 'user', author: { kind: 'person', id: 'ann' }, content: 'shipping today', at: 't' },
+      notice('preview-ready'), notice('release-live'), notice('release-failed'), notice('client-database-awaited'), notice('tree-quiet'),
+    ];
+    await app.db.engine.saveConversation(chat({ id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1', messages }));
+    await app.db.engine.saveConversation(chat({ id: 'story-l1', ownerId: 'ann', kind: 'item', projectId: 'p1', leafId: 'l1', messages }));
+    await app.db.projects.saveProjectInfo({ id: 'p1', name: 'p1', ownerId: 'ann', appType: 'local', createdAt: 'now', roles: [{ id: 'collaborator', name: 'Collaborator', actions: ['message', 'ask', 'work', 'see-builds'], default: true }, { id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] }] });
+  });
+
+  it('shows every notice to the owner and to someone whose role sees builds', async () => {
+    const all = ['shipping today', 'preview-ready', 'release-live', 'release-failed', 'client-database-awaited', 'tree-quiet'];
+    app.setUser({ id: 'ann', email: 'ann@example.com' });
+    expect(await kinds('channel-p1')).toEqual(all);
+    app.setUser({ id: 'bo', email: 'bo@example.com', collaboratesOn: ['p1'] });
+    expect(await kinds('channel-p1')).toEqual(all);
+  });
+
+  it('leaves the build and release notices out of every room of the project for someone whose role does not, and keeps what people said and the other notices', async () => {
+    app.setUser({ id: 'cy', email: 'cy@example.com', collaboratesOn: [{ project: 'p1', as: 'reviewer' }] });
+    expect(await kinds('channel-p1')).toEqual(['shipping today', 'tree-quiet']);
+    expect(await kinds('story-l1')).toEqual(['shipping today', 'tree-quiet']);
+    app.setUser({ id: 'di', email: 'di@example.com', collaboratesOn: [{ project: 'p1', minus: ['see-builds'] }] });
+    expect(await kinds('channel-p1')).toEqual(['shipping today', 'tree-quiet']);
+  });
+});
+
 describe('a conversation bound to something', () => {
   it('binds to a tree the person owns, and refuses one they do not', async () => {
     await app.db.projects.saveTree({ id: 'mine', ownerId: TEST_USER.id, name: 'Mine', type: 'software', projectIds: [], createdAt: 'a', updatedAt: 'a' });

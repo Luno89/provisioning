@@ -45,6 +45,7 @@ import { createWorkspaceServers } from './tools/workspace-servers.js';
 import { parkingFor, type Parking, type PublishedWorkspace } from '../engine/lib/published-workspace.js';
 import { WORKSPACE_FILE, pendingChanges, type WorkspaceFile } from '../engine/lib/workspace-file.js';
 import { projectResolver } from '../engine/lib/project-resolver.js';
+import { seesBuilds } from '../engine/lib/conversations.js';
 import { groveAgentOf, resolveTreeType } from '../projects/lib/tree-types.js';
 import { agentsReachable } from '../extensions/grove/operations/handlers.js';
 import { createWorkspaceImages, type WorkspaceImages } from './sandboxes/warm-images.js';
@@ -598,6 +599,10 @@ export function storesFromDatabase(db: Database, index: Pick<HostNodeServices['m
       names: async (ids) => {
         return Object.fromEntries((await Promise.all(ids.map(async (id) => [id, (await db.accounts.getUserById(id))?.email] as const)))
           .filter((entry): entry is readonly [string, string] => Boolean(entry[1])));
+      },
+      hearsBuilds: async (runId, conversation) => {
+        const grant = await db.engine.getRunGrantOfRun(runId);
+        return grant !== undefined && seesBuilds(grant.principal, conversation, await db.projects.getProjects());
       },
     },
     tasks: { list: (ownerId: string) => db.projects.getTasks(ownerId), save: (task) => db.projects.saveTask(task) },

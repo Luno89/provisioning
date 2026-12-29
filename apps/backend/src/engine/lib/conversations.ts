@@ -1,7 +1,7 @@
 import type { ModelReach } from '@koala/harness-types';
 import { attachmentsText, type MessageAttachment } from './attachments.js';
 import type { Artifact, ChildSteps } from '@koala/agent-engine/procedure';
-import { allowed, authorize, projectResource, type ProjectRole } from '../../platform/lib/permissions.js';
+import { allowed, authorize, projectResource, PROJECT_ASKS, type ProjectRole } from '../../platform/lib/permissions.js';
 import type { Principal } from '../../platform/index.js';
 import { DEFAULT_CHAT_AGENT } from '../../memory/lib/conclusions.js';
 
@@ -18,6 +18,14 @@ export interface ConversationNotice {
   line?: string | undefined;
   actions: NoticeAction[];
 }
+
+const BUILD_NOTICES: ReadonlySet<NoticeKind> = new Set(['preview-ready', 'release-live', 'release-failed', 'client-database-awaited']);
+
+export const aboutBuilds = (message: Pick<ConversationMessage, 'role' | 'notice'>): boolean =>
+  message.role === 'notice' && message.notice !== undefined && BUILD_NOTICES.has(message.notice.kind);
+
+export const withoutBuilds = <M extends Pick<ConversationMessage, 'role' | 'notice'>>(messages: readonly M[]): M[] =>
+  messages.filter((message) => !aboutBuilds(message));
 
 export const NOTICE_PREFIX = 'From the platform, not the person: ';
 
@@ -176,7 +184,13 @@ export function conversationReach<C extends Pick<Conversation, 'id' | 'ownerId' 
   return decision.allowed ? { found: conversation } : { status: 403, error: decision.error };
 }
 
-export const collaboratorAgent = (conversation: Pick<Conversation, 'agentSlug'>): string => conversation.agentSlug ?? DEFAULT_CHAT_AGENT;
+export function seesBuilds(principal: Principal, conversation: Pick<Conversation, 'ownerId' | 'projectId'>, projects: readonly ConversationProject[]): boolean {
+  if (conversation.ownerId === principal.id) return true;
+  const project = conversation.projectId === undefined ? undefined : projects.find((held) => held.id === conversation.projectId && held.ownerId === conversation.ownerId);
+  return project !== undefined && allowed(principal, PROJECT_ASKS.readBuilds, projectResource(project));
+}
+
+export const collaboratorAgent =(conversation: Pick<Conversation, 'agentSlug'>): string => conversation.agentSlug ?? DEFAULT_CHAT_AGENT;
 
 export function chatFraming(chat: { kind: ChatKind; item?: 'story' | 'feature' | undefined }, who: string): string | undefined {
   if (chat.kind === 'channel') {

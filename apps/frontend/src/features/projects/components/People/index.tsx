@@ -41,6 +41,11 @@ export default function ProjectPeopleTab({ treeId, projectId }: { treeId?: strin
               <li>See it</li>
               {may.map((action) => <li key={action}>{ACTION_SAID[action]}</li>)}
             </ul>
+            {!may.includes('see-builds') && (
+              <p className="mt-2 text-[12px] text-slate-500" data-testid="builds-left-out">
+                Your role leaves this project&apos;s builds and releases out: its rooms show you no preview or release notices, and Koala tells you nothing of them.
+              </p>
+            )}
           </Card>
         )}
       </div>

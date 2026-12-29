@@ -86,7 +86,7 @@ export interface RunStarterOptions {
   workflows: () => WorkflowStarter | undefined;
   taskQueue?: string | undefined;
   newRunId?: (() => string) | undefined;
-  binding?: ((ownerId: string, conversationId: string) => Promise<Record<string, string> | undefined>) | undefined;
+  binding?: ((ownerId: string, conversationId: string, asker: Principal) => Promise<Record<string, string> | undefined>) | undefined;
   continueAfterEvents?: number | undefined;
   machines: (ownerId: string, choice: MachineChoice) => Promise<string | undefined>;
   models: { route(ownerId: string, modelId?: string | null, endpointId?: string | null): Promise<{ provider: { id: string } }> };
@@ -142,7 +142,7 @@ export function createRunStarter(options: RunStarterOptions) {
       const principal = request.asker ?? await options.principal(request.ownerId);
       const askedBy = request.asker && request.asker.id !== request.ownerId ? request.asker.id : undefined;
       const bound = request.conversationId && options.binding
-        ? await options.binding(request.ownerId, request.conversationId)
+        ? await options.binding(request.ownerId, request.conversationId, principal)
         : undefined;
       const grantProject = request.keptTo ?? request.projectId;
       const grant = await options.grants.issue({

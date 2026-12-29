@@ -2,7 +2,7 @@ import { attachmentScope, readAttachments, type AttachableFile } from '../lib/at
 import { type Request, Router } from 'express';
 import { asyncRoute, type Database, fieldsOf, principalFrom, trimmedText } from '../../platform/index.js';
 import type { Conversation } from '../lib/conversations.js';
-import { conversationReach, peopleIn, personMessage, titleFrom, withAuthorNames } from '../lib/conversations.js';
+import { conversationReach, peopleIn, personMessage, seesBuilds, titleFrom, withAuthorNames, withoutBuilds } from '../lib/conversations.js';
 import { conversationContext } from '../lib/conversation-context.js';
 import { v4 as uuidv4 } from 'uuid';
 
@@ -50,10 +50,12 @@ export function conversationsRouter(deps: ConversationsRouterDeps): Router {
 
   router.get('/:id', asyncRoute(async (req, res) => {
     const principal = principalFrom(req);
-    const reached = conversationReach(await db.engine.getConversations(), await db.projects.getProjects(), principal, String(req.params.id), 'see');
+    const projects = await db.projects.getProjects();
+    const reached = conversationReach(await db.engine.getConversations(), projects, principal, String(req.params.id), 'see');
     if (!('found' in reached)) return res.status(reached.status).json({ error: reached.error });
     const { found } = reached;
-    const settled = deps.turns ? await deps.turns.settle(found) : found;
+    const whole = deps.turns ? await deps.turns.settle(found) : found;
+    const settled = seesBuilds(principal, whole, projects) ? whole : { ...whole, messages: withoutBuilds(whole.messages) };
     const names: Record<string, string> = {};
     for (const id of peopleIn(settled.messages)) {
       const person = id === principal.id ? undefined : await db.accounts.getUserById(id);

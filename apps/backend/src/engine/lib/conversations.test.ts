@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { chatFraming, heardAs, openTurn, peopleIn, personMessage, postedNotToYou, titleFrom } from './conversations.js';
+import { aboutBuilds, chatFraming, heardAs, noticeMessage, openTurn, peopleIn, personMessage, postedNotToYou, seesBuilds, titleFrom, withoutBuilds, type ConversationMessage, type NoticeKind } from './conversations.js';
+import { COLLABORATOR_ROLE, type Principal } from '../../platform/lib/permissions.js';
 
 describe('naming a thread', () => {
   it('uses the first thing the user said', () => {
@@ -32,6 +33,36 @@ describe('who said what in a conversation', () => {
   it('refuses an empty message', async () => {
     const { personMessage } = await import('./conversations.js');
     expect(personMessage('bo', '', 't')).toEqual({ problem: 'the message is empty' });
+  });
+});
+
+describe('what a room says of builds to someone whose role cannot see them', () => {
+  const notice = (kind: NoticeKind): ConversationMessage => noticeMessage({ key: kind, kind, text: `about ${kind}`, refs: {}, actions: [] }, 't');
+  const said: ConversationMessage = { role: 'user', author: { kind: 'person', id: 'bo' }, content: 'is it live?', at: 't' };
+  const answered: ConversationMessage = { role: 'assistant', author: { kind: 'agent', slug: 'koala' }, content: 'ask the owner', at: 't' };
+  const every: NoticeKind[] = ['preview-ready', 'release-live', 'release-failed', 'client-database-awaited', 'tree-quiet', 'leaf-failed', 'secret-needed', 'workspace-ready', 'workspace-waiting', 'workspace-failed', 'alert-firing', 'alert-resolved', 'run-revoked'];
+  const project = { id: 'p1', ownerId: 'ann', roles: [COLLABORATOR_ROLE, { id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] as const }] };
+  const on = (share: { as?: string; minus?: ['see-builds'] } = {}): Principal => ({ kind: 'person', id: 'bo', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', ...share }] });
+  const room = { ownerId: 'ann', projectId: 'p1' };
+
+  it('leaves out the notices of a preview, a release and a build that waits, and keeps every other notice and everything people and Koala said', () => {
+    const messages = [said, ...every.map(notice), answered];
+    expect(withoutBuilds(messages).map((message) => message.notice?.kind ?? message.role)).toEqual(['user', 'tree-quiet', 'leaf-failed', 'secret-needed', 'workspace-ready', 'workspace-waiting', 'workspace-failed', 'alert-firing', 'alert-resolved', 'run-revoked', 'assistant']);
+    expect(every.filter((kind) => aboutBuilds(notice(kind)))).toEqual(['preview-ready', 'release-live', 'release-failed', 'client-database-awaited']);
+    expect(aboutBuilds(said)).toBe(false);
+  });
+
+  it('shows builds to the owner, to a role that sees them, and to nobody whose role or own share leaves them out', () => {
+    expect(seesBuilds({ kind: 'person', id: 'ann', claims: [{ role: 'person' }] }, room, [project])).toBe(true);
+    expect(seesBuilds(on(), room, [project])).toBe(true);
+    expect(seesBuilds(on({ as: 'reviewer' }), room, [project])).toBe(false);
+    expect(seesBuilds(on({ minus: ['see-builds'] }), room, [project])).toBe(false);
+  });
+
+  it('shows them to nobody else when the room\'s project is gone or is another person\'s, and to its owner in a chat with no project', () => {
+    expect(seesBuilds(on(), room, [])).toBe(false);
+    expect(seesBuilds(on(), room, [{ ...project, ownerId: 'cy' }])).toBe(false);
+    expect(seesBuilds({ kind: 'person', id: 'ann', claims: [{ role: 'person' }] }, { ownerId: 'ann' }, [])).toBe(true);
   });
 });
 

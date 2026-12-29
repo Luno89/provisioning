@@ -53,6 +53,18 @@ describe('a project\'s People tab', () => {
     expect([vi.mocked(peopleApi.listProjectPeople).mock.calls, vi.mocked(peopleApi.getProjectRoles).mock.calls]).toEqual([[], []])
   })
 
+  it('tells someone whose role leaves builds out that its rooms and Koala say nothing of them, and tells nobody who sees builds', async () => {
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', can: ['see', 'message', 'ask'] }] as never)
+    const first = renderIt({ treeId: 't1' })
+    expect(await screen.findByTestId('builds-left-out')).toHaveTextContent('Your role leaves this project\'s builds and releases out: its rooms show you no preview or release notices, and Koala tells you nothing of them.')
+    first.unmount()
+
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', can: ['see', 'message', 'see-builds'] }] as never)
+    renderIt({ treeId: 't1' })
+    await screen.findByTestId('own-abilities')
+    expect(screen.queryByTestId('builds-left-out')).toBeNull()
+  })
+
   it('reads who is on it again when root says it changed, and says so when it could not be read', async () => {
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', can: ['see'] }] as never)
     vi.mocked(peopleApi.listProjectMembers).mockRejectedValueOnce(new Error('Request failed with status code 502'))

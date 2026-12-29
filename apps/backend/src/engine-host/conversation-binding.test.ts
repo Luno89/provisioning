@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryDatabase } from '../platform/testing/memory-database.js';
 import { conversationBinding } from './conversation-binding.js';
+import { COLLABORATOR_ROLE, type Principal, type ProjectRole } from '../platform/lib/permissions.js';
 
 describe('what a run is told of who is asking in a project\'s channel', () => {
   it('names them by their email, and as someone once another person has that email', async () => {
@@ -12,5 +13,48 @@ describe('what a run is told of who is asking in a project\'s channel', () => {
     expect(await chat()).toContain(' ann@example.com is asking you now.');
     await db.accounts.saveUserTakingEmail({ id: 'bo', email: 'ann@example.com' } as never);
     expect(await chat()).toContain(' Someone is asking you now.');
+  });
+
+  it('names the collaborator who asks, never the owner in their place', async () => {
+    const db = memoryDatabase();
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com' } as never);
+    await db.accounts.saveUser({ id: 'bo', email: 'bo@example.com' } as never);
+    await db.projects.saveProjectInfo({ id: 'p1', name: 'shop', ownerId: 'ann', roles: [COLLABORATOR_ROLE] } as never);
+    await db.engine.saveConversation({ id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1', title: 'shop', messages: [], createdAt: 't', updatedAt: 't' } as never);
+    const bound = await conversationBinding(db)('ann', 'channel-p1', { kind: 'person', id: 'bo', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1' }] });
+    expect(bound?.chat).toContain(' bo@example.com is asking you now.');
+  });
+});
+
+describe('what a run is told of a project\'s builds, by who is asking', () => {
+  const reviewer: ProjectRole = { id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] };
+  const on = (id: string, share: { as?: string } = {}): Principal => ({ kind: 'person', id, claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', ...share }] });
+
+  const world = async () => {
+    const db = memoryDatabase();
+    await db.accounts.saveUser({ id: 'ann', email: 'ann@example.com' } as never);
+    await db.projects.saveProjectInfo({ id: 'p1', name: 'shop', ownerId: 'ann', roles: [COLLABORATOR_ROLE, reviewer] } as never);
+    await db.releases.savePipelineRun({ id: 'run-1', projectId: 'p1', commitSha: 'abcdef1234567890', status: 'success', startedAt: '2026-12-01T10:00:00.000Z', finishedAt: '2026-12-01T10:05:00.000Z' } as never);
+    await db.projects.saveTree({ id: 't1', ownerId: 'ann', name: 'Shop plan', type: 'software', projectIds: ['p1'], createdAt: 't', updatedAt: 't' } as never);
+    await db.engine.saveConversation({ id: 'channel-p1', ownerId: 'ann', kind: 'channel', projectId: 'p1', title: 'shop', messages: [], createdAt: 't', updatedAt: 't' } as never);
+    await db.engine.saveConversation({ id: 'plan-chat', ownerId: 'ann', treeId: 't1', projectId: 'p1', title: 'plan', messages: [], createdAt: 't', updatedAt: 't' } as never);
+    return conversationBinding(db);
+  };
+
+  it('tells of the last build and what is live when the owner asks, or someone whose role sees builds', async () => {
+    const bound = await world();
+    for (const asker of [undefined, on('bo')]) {
+      expect((await bound('ann', 'channel-p1', asker))?.project).toContain('Last build: success, abcdef12');
+      expect((await bound('ann', 'plan-chat', asker))?.project).toContain('Last build: success, abcdef12');
+    }
+  });
+
+  it('names the project and says nothing of its builds, releases or what is live when the one asking has a role without them', async () => {
+    const bound = await world();
+    const channel = await bound('ann', 'channel-p1', on('cy', { as: 'reviewer' }));
+    expect(channel?.project).toBe('Project "shop" (p1).\nIt has no Grove tree yet: a new tree planned in this conversation is linked to it when the person approves the plan.');
+    const plan = await bound('ann', 'plan-chat', on('cy', { as: 'reviewer' }));
+    expect(plan?.project).toBe('Project "shop" (p1).');
+    expect(plan).toMatchObject({ treeId: 't1', projectId: 'p1' });
   });
 });

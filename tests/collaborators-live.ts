@@ -321,6 +321,59 @@ async function main(): Promise<void> {
       console.log('  Builder (write, ask Koala, work the board, see builds, build) made and given; their open session may build, in the same session, and their board offers to work its ready story');
     });
 
+    steps.dependent('builds-by-role', 'given a role without builds, they see no release notice in the room and are told so in People; given Builder back, they see it', async () => {
+      const id = got(projectId, 'the project');
+      const owners = pages().owners;
+      const watching = pages().theirs;
+      const LIVE = `${NAME} abcdef12 is live.`;
+      const channel = json<{ general: { id: string } }>(await asOwner(`/api/projects/${id}/rooms`)).general;
+      const db = await devKoalaDatabase();
+      await db.init();
+      try {
+        const at = new Date().toISOString();
+        const key = `release-live:${id}:builds-by-role`;
+        const placed = await db.engine.appendNotice(owner.id, channel.id, { role: 'notice', author: { kind: 'platform' }, content: LIVE, at, notice: { key, kind: 'release-live', text: LIVE, refs: { projectId: id }, actions: [] } });
+        assert.ok(placed, 'the release notice was not written to the room');
+      } finally {
+        await db.close();
+      }
+      const kindsTheyRead = async (): Promise<string[]> => {
+        const read = await watching.page.request.get(`${KOALA}/api/conversations/${channel.id}`);
+        assert.equal(read.status(), 200, `the Koala answered their read of the room ${read.status()}`);
+        return ((await read.json()) as { messages: { notice?: { kind: string } }[] }).messages.flatMap((message) => (message.notice ? [message.notice.kind] : []));
+      };
+      await watching.page.goto(`${devKoalaPage}/#/projects/${id}`);
+      await seen(watching, 'the release notice in the room, as a Builder', watching.page.getByTestId('project-channel').getByText(LIVE), settled(watching));
+
+      await owners.page.goto(`${devKoalaPage}/#/projects/${id}/people`);
+      await (await seen(owners, 'Roles\' way to add a role', owners.page.getByRole('button', { name: 'Add a role' }), settled(owners))).click();
+      await owners.page.getByLabel('Name of the new role').fill('Reviewer');
+      const reviewer = owners.page.getByRole('group', { name: 'Reviewer' });
+      for (const may of ['Write in it', 'Ask Koala in it']) await reviewer.getByRole('checkbox', { name: may }).check();
+      await owners.page.getByRole('button', { name: 'Save the roles' }).click();
+      await seen(owners, 'the roles saved', owners.page.getByText('Saved.'), settled(owners));
+      await owners.page.getByRole('combobox', { name: `Role of ${EMAIL}` }).selectOption({ label: 'Reviewer' });
+
+      await until('the room leaving the release notice out for a Reviewer', async () => {
+        const kinds = await kindsTheyRead();
+        return kinds.includes('release-live') ? waiting(`they still read ${kinds.join(', ')}`) : true;
+      }, either(settled(owners), settled(watching)));
+      await watching.page.goto(`${devKoalaPage}/#/projects/${id}/people`);
+      await seen(watching, 'People saying their role leaves builds out', watching.page.getByTestId('builds-left-out'), settled(watching));
+      await watching.page.goto(`${devKoalaPage}/#/projects/${id}`);
+      await seen(watching, 'the owner\'s message in the room', watching.page.getByTestId('project-channel').getByText(MESSAGE), settled(watching));
+      assert.equal(await watching.page.getByTestId('project-channel').getByText(LIVE).count(), 0, 'a Reviewer sees the release notice in the room');
+
+      await owners.page.getByRole('combobox', { name: `Role of ${EMAIL}` }).selectOption({ label: 'Builder' });
+      await until('the room showing the release notice to a Builder again', async () => {
+        const kinds = await kindsTheyRead();
+        return kinds.includes('release-live') ? true : waiting('they read no release notice yet');
+      }, either(settled(owners), settled(watching)));
+      nothingWentWrong(owners, 'changing their role to one without builds and back');
+      nothingWentWrong(watching, 'reading the room without builds');
+      console.log('  as a Reviewer the room held no release notice and People said why; as a Builder again it does');
+    });
+
     steps.dependent('second-project','added to a second project while signed in, they see it on the Koala page they have open, with no new sign-in', async () => {
       const made = await asOwner('/api/projects', { method: 'POST', body: { name: SECOND, giteaRepo: SECOND, createRepo: true } });
       assert.ok(made.status < 300, `the second project was not made: ${made.status} ${made.body}`);

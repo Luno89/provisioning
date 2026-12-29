@@ -107,6 +107,20 @@ describe('a run a collaborator asks for in a project\'s channel', () => {
     expect(await grants.grant(ticket.grantId)).toMatchObject({ ownerId: 'ann', principal: bo, startedBy: 'person', scope: { projectId: 'p1' } });
     expect(t.open).toHaveBeenCalledWith({ ownerId: 'ann', conversationId: 'channel-p1', runId: 'run-1', message: 'what is left?', messageId: 'm-1', askedBy: 'bo' });
   });
+
+  it('is told of the conversation\'s subject as the one who asked may hear it, and as its owner when the owner asks', async () => {
+    const binding = vi.fn(async (_ownerId: string, _conversationId: string, _asker?: Principal) => ({ projectId: 'p1', project: 'Project "shop" (p1).' }));
+    const start = vi.fn(async (_type: string, _options: { args: unknown[] }) => ({ workflowId: 'x' }));
+    const runs = createRunStarter({ ...runsActingAsTheirOwner(), registry: createAgentRegistry(), workflows: () => ({ start }), turns: turns(), binding });
+    const bo: Principal = { kind: 'person', id: 'bo', claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as: 'reviewer' }] };
+
+    await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'how did the build go?', startedBy: 'person', conversationId: 'channel-p1', asker: bo, projectId: 'p1' });
+    await runs.start({ ownerId: 'ann', agentSlug: 'koala', message: 'how did the build go?', startedBy: 'person', conversationId: 'channel-p1' });
+
+    expect(binding.mock.calls.map((call) => call[2]?.id)).toEqual(['bo', 'ann']);
+    expect(binding.mock.calls[0]![2]).toBe(bo);
+    expect((start.mock.calls[0]![1].args[0] as ProcedureRunInput).inputs).toMatchObject({ project: 'Project "shop" (p1).' });
+  });
 });
 
 describe('a memory keeper run over a conversation others talked in', () => {
