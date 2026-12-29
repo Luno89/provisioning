@@ -1,7 +1,18 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { useShellStore, type ViewName } from '../features/platform/stores/shell';
+import * as homeApi from '../features/home/api/home';
 import PhoneBar from './PhoneBar';
+
+vi.mock('../features/home/api/home', async (importOriginal) => ({ ...(await importOriginal<typeof homeApi>()), getHome: vi.fn() }));
+
+const needing = (count: number) => vi.mocked(homeApi.getHome).mockResolvedValue({
+  needsYou: { count, lines: Array.from({ length: count }, (_, at) => ({ id: `egress-${at}`, kind: 'egress' as const, behind: { since: 'then', reason: 'why' } })), unread: [] },
+  checkedAt: 'now',
+});
+
+beforeEach(() => { vi.mocked(homeApi.getHome).mockClear(); needing(0); });
 
 afterEach(() => {
   window.location.hash = '';
@@ -12,7 +23,7 @@ const setup = (init: { uses?: boolean; view?: ViewName; hash?: string; moreOpen?
   useShellStore.getState().setUser({ id: 'u1', email: 'u@example.com', permissions: { use: init.uses ?? true } });
   if (init.hash) window.location.hash = init.hash;
   useShellStore.setState({ view: init.view ?? 'chat', moreOpen: init.moreOpen ?? false });
-  const { unmount } = render(<PhoneBar />);
+  const { unmount } = render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><PhoneBar /></QueryClientProvider>);
   const bar = screen.getByRole('navigation', { name: 'Main' });
   return {
     bar,
@@ -24,28 +35,40 @@ const setup = (init: { uses?: boolean; view?: ViewName; hash?: string; moreOpen?
 };
 
 describe('the bar across the bottom of a phone', () => {
-  it('offers the first places of the menu, Projects before Chat, and More', () => {
-    expect(setup().places()).toEqual(['Projects', 'Chat', 'Apps', 'More']);
+  it('offers the first places of the menu, Home first and Projects before Chat, and More', () => {
+    expect(setup().places()).toEqual(['Home', 'Projects', 'Chat', 'Apps', 'More']);
   });
 
-  it('offers someone who only works on projects Projects and More', () => {
+  it('offers someone who only works on projects Projects and More, and reads nothing of Home for them', () => {
     expect(setup({ uses: false, view: 'projects' }).places()).toEqual(['Projects', 'More']);
+    expect(homeApi.getHome).not.toHaveBeenCalled();
+  });
+
+  it('counts on Home what needs the person', async () => {
+    needing(3);
+    const { bar } = setup();
+    expect(await within(bar).findByLabelText('3 need you')).toHaveTextContent('3');
   });
 
   it('says which place the person is on', () => {
     const { bar } = setup({ view: 'apps' });
     expect(within(bar).getByRole('button', { name: 'Apps' })).toHaveAttribute('aria-current', 'page');
-    for (const other of ['Projects', 'Chat', 'More']) expect(within(bar).getByRole('button', { name: other }), other).not.toHaveAttribute('aria-current');
+    for (const other of ['Home', 'Projects', 'Chat', 'More']) expect(within(bar).getByRole('button', { name: other }), other).not.toHaveAttribute('aria-current');
+  });
+
+  it('is on Home while the person reads everything that ran, which is beneath it', () => {
+    const { bar } = setup({ view: 'activity', hash: '#/activity' });
+    expect(within(bar).getByRole('button', { name: 'Home' })).toHaveAttribute('aria-current', 'page');
   });
 
   it.each([
     ['the person is on a tab of Agents, which is listed under it', { view: 'agents', hash: '#/agents/tools' }],
-    ['the person is on Infrastructure, which is listed under it', { view: 'infrastructure' }],
+    ['the person is on Machines, which is listed under it', { view: 'machines' }],
     ['its list is open over a place on the bar', { view: 'chat', moreOpen: true }],
   ] as const)('marks More, and no place, when %s', (_when, init) => {
     const { bar } = setup(init);
     expect(within(bar).getByRole('button', { name: 'More' })).toHaveAttribute('aria-current', 'page');
-    for (const other of ['Projects', 'Chat', 'Apps']) expect(within(bar).getByRole('button', { name: other }), other).not.toHaveAttribute('aria-current');
+    for (const other of ['Home', 'Projects', 'Chat', 'Apps']) expect(within(bar).getByRole('button', { name: other }), other).not.toHaveAttribute('aria-current');
   });
 
   it('goes to a place when it is pressed', () => {

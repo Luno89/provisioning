@@ -1,4 +1,4 @@
-import { Fragment, useState, useRef, useCallback, useMemo, type ReactNode } from 'react';
+import { Fragment, useState, useRef, useCallback, useEffect, useEffectEvent, useMemo, type ReactNode } from 'react';
 import { ArrowDown, AlertTriangle, FolderOpen, X } from 'lucide-react';
 import { useCan } from '../../platform';
 import CollapsibleHistoryList from './CollapsibleHistoryList.js';
@@ -29,6 +29,7 @@ import { useCardsLayout } from '../hooks/useCardsLayout.js';
 import { useChatCards } from '../hooks/useChatCards.js';
 import { useChatComposer } from '../hooks/useChatComposer.js';
 import { useStoryChats } from '../hooks/useStoryChats.js';
+import { useAskedStore } from '../stores/asked';
 import { channelPlaceholder } from '../lib/chat-composer';
 import { nothingRead, unreadOf } from '../../../shared/lib/unread.js';
 import ReadFailed from '../../../shared/components/ReadFailed.js';
@@ -127,6 +128,15 @@ export default function ChatSurface({
     },
   });
   const { posts, asks, activePack, modelLabel, runsOnId, cannotRun, toolCount, askingKoala, toggleAskingKoala, askKoalaAbout, handleSend, autoMode, switchAutoMode } = composerState;
+  const askedFor = useAskedStore((state) => state.asked?.conversationId);
+  const askedHere = writes && !streaming && conv.selectedConvId !== null && askedFor === conv.selectedConvId ? conv.selectedConvId : undefined;
+  const sendAsked = useEffectEvent((conversation: string) => {
+    const text = useAskedStore.getState().take(conversation);
+    if (text !== undefined) handleSend(text);
+  });
+  useEffect(() => {
+    if (askedHere !== undefined) sendAsked(askedHere);
+  }, [askedHere]);
   const chatAttachments = composerState.attachments;
   const storyChats = useStoryChats({ conversations: conv.conversations, reading: showHistory && onOpenStoryChat !== undefined });
   const unreads = [conv.conversationsUnread, composerState.unread, storyChats.unread, ...from.unreads].filter((unread) => unread !== undefined);

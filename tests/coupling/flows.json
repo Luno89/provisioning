@@ -234,9 +234,9 @@
         ]
       },
       {
-        "title": "Needs attention shows failed work and dependencies that are down",
+        "title": "Home shows failed work and dependencies that are down, under Needs you",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure"
+          "apps/frontend/src/features/home/api/home.ts#getHome"
         ]
       }
     ]
@@ -308,15 +308,15 @@
         ]
       },
       {
-        "title": "Running lists the run while it works or waits on the person",
+        "title": "Home lists the run under Running now while it works or waits on the person",
         "entries": [
           "apps/frontend/src/features/infrastructure/api/running.ts#getRunning"
         ]
       },
       {
-        "title": "Needs attention shows a failed run",
+        "title": "Home shows a failed run under Needs you",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure"
+          "apps/frontend/src/features/home/api/home.ts#getHome"
         ]
       }
     ]
@@ -885,9 +885,9 @@
         ]
       },
       {
-        "title": "An app that has not taken root's logout of them shows under Needs attention, with since when and why, until it does",
+        "title": "An app that has not taken root's logout of them shows on Home, under Needs you, with since when and why, until it does",
         "entries": [
-          "apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure"
+          "apps/frontend/src/features/home/api/home.ts#getHome"
         ]
       }
     ]

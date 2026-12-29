@@ -29,12 +29,6 @@ export const RETIRED_VIEWS: Record<string, string> = {
   board: 'projects',
   trees: 'projects',
   grove: 'projects',
-  memories: 'agents',
-  'tree-types': 'agents',
-  evals: 'agents',
-  engine: 'agents',
-  running: 'infrastructure',
-  monitoring: 'infrastructure',
 };
 
 export function resolveView(view: string | undefined, known: readonly string[], fallback: string): string {

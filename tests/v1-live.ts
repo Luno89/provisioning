@@ -363,11 +363,11 @@ async function main(): Promise<void> {
       assert.equal(((await me.json()) as { email: string }).email, email);
       console.log(`  on ${devKoalaPage}, signed in as the instance's owner`);
       nothingWentWrong(seenPage, 'signing in');
-      const firstModel = page.getByRole('heading', { name: 'Give Koala a model to think with' });
-      await expect(firstModel).toBeVisible();
-      await page.getByRole('button', { name: 'Later', exact: true }).click();
-      await expect(firstModel).toHaveCount(0);
-      console.log('  asked for a first model, which the owner puts off until their own is deployed');
+      await page.waitForURL((url) => url.hash === '#/home');
+      const firstSteps = page.getByRole('list', { name: 'First steps' });
+      await expect(firstSteps.getByText('Give Koala a model to think with', { exact: true })).toBeVisible();
+      await expect(firstSteps.getByRole('link', { name: 'Choose a model' })).toBeVisible();
+      console.log('  on Home, asked for a first model as a step, which blocks nothing while the owner deploys their own');
     });
 
     steps.dependent('my-machines', 'Machines shows this computer online with the GPUs it reports, usable, as does its own page (the join itself is mesh-live\'s, on a VM)', async () => {
@@ -446,15 +446,18 @@ async function main(): Promise<void> {
 
     servesSteps(steps, 'second', 1);
 
-    steps.independent('infrastructure', 'Infrastructure shows every section and what needs attention, asking nothing that fails, and none of the mesh only root has', async () => {
+    steps.independent('home', 'Home shows what needs the person, what runs and what they have, and leads to everything that ran, asking nothing that fails, and none of the mesh only root has', async () => {
       await page.goto(`${devKoalaPage}/#/chat`);
-      await (await seen(seenPage, 'Infrastructure in the sidebar', page.getByRole('button', { name: 'Infrastructure' }))).click();
-      await seen(seenPage, 'the Infrastructure overview', page.getByTestId('infrastructure-overview'));
-      await seen(seenPage, 'the dependencies checked', page.getByText(/^checked /));
-      for (const title of ['Needs attention', 'Model traffic']) await seen(seenPage, `the ${title} section`, page.getByText(title, { exact: true }));
+      await (await seen(seenPage, 'Home in the sidebar', page.getByRole('button', { name: /^Home/ }))).click();
+      await seen(seenPage, 'Home', page.getByTestId('home'));
+      await seen(seenPage, 'what needs the person, checked', page.getByText(/^checked /));
+      for (const title of [/^Needs you/, /^Running now/, 'Koala thinks with']) await seen(seenPage, `Home's ${String(title)}`, page.getByRole('heading', { name: title }));
+      assert.equal(await page.getByRole('button', { name: 'Infrastructure' }).count(), 0, 'the menu still offers Infrastructure');
+      await (await seen(seenPage, 'the way to everything that ran', page.getByRole('link', { name: 'Everything that ran' }))).click();
+      await seen(seenPage, 'Everything that ran', page.getByRole('heading', { level: 1, name: 'Everything that ran' }));
       assert.equal(await page.getByText('Your own hardware', { exact: true }).count(), 0, 'the instance shows the mesh only root has');
-      console.log('  every section rendered, and none of the mesh that only root has');
-      nothingWentWrong(seenPage, 'Infrastructure');
+      console.log('  Home rendered what needs the person, what runs and what they have, and none of the mesh that only root has');
+      nothingWentWrong(seenPage, 'Home');
     });
 
     steps.independent('settings', 'Settings shows the account and the instance\'s own settings', async () => {

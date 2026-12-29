@@ -4,9 +4,10 @@ import { MENU, barOf, isAt, menuFor, moreOf } from './menu';
 const labels = (entries: readonly { label: string }[]) => entries.map((entry) => entry.label);
 
 describe('the menu', () => {
-  it('lists Projects above Chat, then Apps, Models and Machines and today\'s other places, with Agents and Settings below the line', () => {
+  it('lists Home first, Projects above Chat, then Apps, Models and Machines, with Agents and Settings below the line, and no Infrastructure', () => {
     const owner = menuFor(true);
-    expect(labels(owner.filter((entry) => entry.group === 'main'))).toEqual(['Projects', 'Chat', 'Apps', 'Models', 'Machines', 'Infrastructure']);
+    expect(labels(owner.filter((entry) => entry.group === 'main'))).toEqual(['Home', 'Projects', 'Chat', 'Apps', 'Models', 'Machines']);
+    expect(MENU.find((entry) => entry.id === 'home')).toMatchObject({ view: 'home', path: '/home', for: 'owner' });
     expect(MENU.find((entry) => entry.id === 'apps')).toMatchObject({ view: 'apps', path: '/apps', for: 'owner' });
     expect(MENU.find((entry) => entry.id === 'models')).toMatchObject({ view: 'models', path: '/models', for: 'owner' });
     expect(MENU.find((entry) => entry.id === 'machines')).toMatchObject({ view: 'machines', path: '/machines', for: 'owner' });
@@ -32,8 +33,8 @@ describe('the menu', () => {
 describe('the menu on a phone', () => {
   it('puts the first places on the bar and the rest under More, losing none', () => {
     const owner = menuFor(true);
-    expect(labels(barOf(owner))).toEqual(['Projects', 'Chat', 'Apps']);
-    expect(labels(moreOf(owner))).toEqual(['Models', 'Machines', 'Infrastructure', 'Agents', 'Settings']);
+    expect(labels(barOf(owner))).toEqual(['Home', 'Projects', 'Chat', 'Apps']);
+    expect(labels(moreOf(owner))).toEqual(['Models', 'Machines', 'Agents', 'Settings']);
     expect([...barOf(owner), ...moreOf(owner)]).toHaveLength(owner.length);
   });
 
@@ -59,7 +60,9 @@ describe('where the person is', () => {
     expect(isAt(entry('machines'), { pathname: '/machinery' })).toBe(false);
     for (const pathname of ['/machines', '/machines/add', '/machines/rent', '/machines/desk/details']) expect(isAt(entry('machines'), { pathname }), pathname).toBe(true);
     for (const pathname of ['/apps', '/apps/books/logs', '/apps/new', '/apps/new/immich']) expect(isAt(entry('apps'), { pathname }), pathname).toBe(true);
-    expect(isAt(entry('infrastructure'), { pathname: '/apps/books' })).toBe(false);
+    expect(isAt(entry('home'), { pathname: '/apps/books' })).toBe(false);
+    expect(isAt(entry('home'), { pathname: '/home' })).toBe(true);
+    expect(isAt(entry('home'), { pathname: '/activity' })).toBe(true);
     for (const pathname of ['/models', '/models/run', '/models/run/machine-desk']) expect(isAt(entry('models'), { pathname }), pathname).toBe(true);
   });
 

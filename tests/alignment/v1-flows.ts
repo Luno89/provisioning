@@ -157,11 +157,11 @@ export const V1_FLOWS: Flow[] = [
   {
     id: 'E',
     title: 'Run a model on their GPU',
-    who: 'Infrastructure on their Koala',
+    who: 'Apps and Home on their Koala',
     steps: [
       {
         id: 'E1',
-        does: 'Infrastructure\'s sections are clearly divided, and with no app yet, deploying one is the obvious thing on the page. Deploy opens the catalogue; they pick TabbyAPI or vLLM, the machine, the model and how many GPUs, the GPUs offered from the machine\'s own report.',
+        does: 'With no app yet, adding one is the obvious thing on Apps, and Home\'s first steps lead there. Add an app opens the catalogue; they pick TabbyAPI or vLLM, the machine, the model and how many GPUs, the GPUs offered from the machine\'s own report.',
         screen: { on: 'instance', route: '/apps', component: `${UI}/apps/components/AppsPage.tsx#AppsPage` },
         code: ['apps/frontend/src/features/apps/api/deployments.ts#listAppCatalogue', 'apps/frontend/src/features/apps/api/deployments.ts#deployApp'],
         decisions: ['deploy-from-a-catalogue', 'gpu-is-core', 'cluster-on-demand'],
@@ -175,9 +175,9 @@ export const V1_FLOWS: Flow[] = [
       },
       {
         id: 'E3',
-        does: 'The machine offline: the deploy waits with no deadline, Needs attention says why, and it goes ahead when the machine connects.',
-        screen: { on: 'instance', route: '/infrastructure', component: `${UI}/infrastructure/components/Overview.tsx#Overview` },
-        code: ['apps/frontend/src/features/infrastructure/api/infrastructure.ts#getInfrastructure'],
+        does: 'The machine offline: the deploy waits with no deadline, Home says why under Needs you, and it goes ahead when the machine connects.',
+        screen: { on: 'instance', route: '/home', component: `${UI}/home/components/NeedsYou.tsx#NeedsYou` },
+        code: ['apps/frontend/src/features/home/api/home.ts#getHome'],
         decisions: ['machine-lifecycle', 'cluster-on-demand', 'agents-on-the-host'],
       },
       {

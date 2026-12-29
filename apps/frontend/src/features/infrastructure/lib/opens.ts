@@ -7,6 +7,6 @@ export function hashFor(opens: RunningItem['opens']): string {
     case 'tree': return formatHash('projects', ['tree', opens.id ?? ''])
     case 'project': return formatHash('projects', ['project', opens.id ?? ''])
     case 'checks': return formatHash('agents')
-    case 'temporal': return formatHash('temporal')
+    case 'temporal': return formatHash('activity')
   }
 }

@@ -74,9 +74,9 @@ describe('the frame at the width of a phone', () => {
   it('has a bar across the bottom with More, a slim bar naming Koala at the top, and no sidebar', async () => {
     pageIsWide(PHONE_WIDTH);
     show();
-    expect(await barPlaces()).toEqual(['Projects', 'Chat', 'Apps', 'More']);
+    expect(await barPlaces()).toEqual(['Home', 'Projects', 'Chat', 'Apps', 'More']);
     expect(screen.getByRole('heading', { level: 1, name: 'Koala' })).toBeInTheDocument();
-    for (const inSidebar of ['Infrastructure', 'Agents', 'Sign out']) expect(screen.queryByRole('button', { name: inSidebar }), inSidebar).toBeNull();
+    for (const inSidebar of ['Machines', 'Agents', 'Sign out']) expect(screen.queryByRole('button', { name: inSidebar }), inSidebar).toBeNull();
     expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
   });
 
@@ -102,21 +102,21 @@ describe('the frame at the width of a phone', () => {
 
   it('has its sidebar, and neither the bar nor More, on a desktop', async () => {
     show();
-    expect(await screen.findByRole('button', { name: 'Infrastructure' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Machines' })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'More' })).toBeNull();
     expect(screen.getAllByRole('heading', { level: 1, name: 'Koala' })).toHaveLength(1);
   });
 
   it('changes from one to the other as the window is made narrower and wider, and a wider page never opens on More', async () => {
     show();
-    expect(await screen.findByRole('button', { name: 'Infrastructure' })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: 'Machines' })).toBeInTheDocument();
     act(() => pageIsWide(PHONE_WIDTH));
-    expect(screen.queryByRole('button', { name: 'Infrastructure' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Machines' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'More' }));
     expect(screen.getByRole('region', { name: 'More' })).toBeInTheDocument();
     act(() => pageIsWide(DESKTOP_WIDTH));
     expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Infrastructure' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Machines' })).toBeInTheDocument();
     act(() => pageIsWide(PHONE_WIDTH));
     expect(screen.queryByRole('region', { name: 'More' })).toBeNull();
   });
@@ -129,7 +129,7 @@ describe('where a signed-in person lands', () => {
     vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
     show();
     expect((await screen.findAllByRole('button', { name: /Sign out/ })).length).toBeGreaterThan(0);
-    expect(screen.queryByText('Infrastructure')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
     expect(clustersApi.listClusters).not.toHaveBeenCalled();
     expect(deploymentsApi.listDeployments).not.toHaveBeenCalled();
     expect(credentialsApi.listProviders).not.toHaveBeenCalled();
@@ -155,7 +155,7 @@ describe('where a signed-in person lands', () => {
     show();
     expect(await screen.findByText(/Koala could not tell whether this server holds your work/)).toBeInTheDocument();
     expect(screen.getByText(/Cannot GET \/api\/identity\/instance/)).toBeInTheDocument();
-    expect(screen.queryByText('Infrastructure')).toBeNull();
+    expect(screen.queryByRole('navigation', { name: 'Main' })).toBeNull();
     expect(clustersApi.listClusters).not.toHaveBeenCalled();
   });
 });
@@ -368,7 +368,7 @@ describe('signing out of a Koala', () => {
 
   it.each([
     ['a collaborator', false, '/projects'],
-    ['the owner', true, '/chat'],
+    ['the owner', true, '/home'],
   ] as const)('sends %s to sign in when root has no sign-in to end, and leaves them at the front page, so coming back refuses them nothing', async (_who, use, home) => {
     vi.mocked(authApi.getMe).mockResolvedValue({ id: 'cy', email: 'cy@example.com', permissions: { use } });
     vi.mocked(authApi.logout).mockResolvedValue(undefined);
@@ -514,10 +514,11 @@ describe('a collaborator on the owner\'s Koala', () => {
 
   it('lands on the projects they are on from anywhere else, and reads nothing that is only the owner\'s', async () => {
     show();
-    act(() => { router.history.push('/infrastructure'); });
+    act(() => { router.history.push('/home'); });
     await waitFor(() => expect(router.state.location.pathname).toBe('/projects'));
-    expect(await screen.findByText('/infrastructure is only for this Koala\'s owner; here are the projects you are on.')).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Infrastructure/ })).toBeNull();
+    expect(await screen.findByText('/home is only for this Koala\'s owner; here are the projects you are on.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^Home/ })).toBeNull();
+    expect(screen.queryByTestId('home')).toBeNull();
     expect(clustersApi.listClusters).not.toHaveBeenCalled();
     expect(deploymentsApi.listDeployments).not.toHaveBeenCalled();
     expect(credentialsApi.listProviders).not.toHaveBeenCalled();
@@ -579,7 +580,7 @@ describe('a notice that says where to look', () => {
     });
     expect(await screen.findByText('The bench found 1 regression: koala-cluster passed before and fail now. See Agents, under Checks of the agent each one is for.')).toBeInTheDocument();
     expect(screen.getByText('A proposed prompt change for koala has been compared on the bench (1 better, 0 worse). Review it on Agents → koala → Proposed changes.')).toBeInTheDocument();
-    expect(screen.getByText('Alert: books has not answered for 5 minutes. See Infrastructure → Needs attention.')).toBeInTheDocument();
+    expect(screen.getByText('Alert: books has not answered for 5 minutes. See Home, under Needs you.')).toBeInTheDocument();
   });
 });
 

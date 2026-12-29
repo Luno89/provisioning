@@ -39,7 +39,7 @@ describe('what runs on its own, on Agents', () => {
     expect(checks.getByText('Running.', { exact: false })).toBeInTheDocument()
     expect(keeping.getByText('Paused.', { exact: false })).toBeInTheDocument()
     expect(keeping.getByText(/2 are held now/)).toBeInTheDocument()
-    expect(checks.getByText(/A run of the checks is going now; cancel it where Koala lists what is running to stop it too/)).toBeInTheDocument()
+    expect(checks.getByText(/A run of the checks is going now; stop it on Home, under Running now, to stop it too/)).toBeInTheDocument()
     expect(await checks.findByLabelText('Idle minutes before the bench runs')).toHaveValue(15)
   })
 

@@ -43,7 +43,7 @@ export function RunsOnItsOwn() {
           <Work
             title="Checks"
             what="the checks"
-            explain={`Koala runs your checks on its own when the model is idle, and after an agent changes. Paused, it starts nothing new.${!data.bench.paused && benchRunning ? ' A run of the checks is going now; cancel it where Koala lists what is running to stop it too.' : ''}`}
+            explain={`Koala runs your checks on its own when the model is idle, and after an agent changes. Paused, it starts nothing new.${!data.bench.paused && benchRunning ? ' A run of the checks is going now; stop it on Home, under Running now, to stop it too.' : ''}`}
             paused={data.bench.paused}
             waiting={data.bench.waitsForModel ? `It starts no checks until one is there. ${data.bench.waitsForModel}` : undefined}
             busy={bench.isPending}

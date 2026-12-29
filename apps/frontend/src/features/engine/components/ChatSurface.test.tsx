@@ -7,6 +7,7 @@ import * as chatPackApi from '../api/chat-pack.js';
 import * as engineApi from '../api/engine.js';
 import * as autoModeApi from '../api/auto-mode';
 import { useLiveTurnsStore, conversationTurnKey } from '../stores/live-turns.js';
+import { useAskedStore } from '../stores/asked';
 import { type EngineEvent } from '../api/engine.js';
 import { TURN_LOG_CHANNEL } from '../api/turns';
 import type { TurnLogEntry } from '../types/turns';
@@ -338,6 +339,28 @@ describe('ChatSurface in a channel', () => {
     unmount();
     renderWithProviders(<ChatSurface conversationId="channel-p1" channel hideSidebar />);
     expect(await screen.findByRole('button', { name: /asking koala/i })).toHaveAttribute('aria-pressed', 'true');
+  });
+});
+
+describe('what was asked of Koala on Home', () => {
+  afterEach(() => { useAskedStore.setState({ asked: null }); });
+
+  it('is sent once in the conversation made for it, without the person sending it again', async () => {
+    useAskedStore.setState({ asked: { conversationId: 'c1', text: 'Is anything of mine not working?' } });
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    await waitForRunStarted();
+    expect(engineApi.startRun).toHaveBeenCalledWith(expect.objectContaining({ agent: 'koala', message: 'Is anything of mine not working?', conversationId: 'c1' }));
+    expect(useAskedStore.getState().asked).toBeNull();
+    expect(await screen.findByText('Is anything of mine not working?')).toBeInTheDocument();
+  });
+
+  it('is not sent in another conversation', async () => {
+    useAskedStore.setState({ asked: { conversationId: 'c9', text: 'Is anything of mine not working?' } });
+    renderWithProviders(<ChatSurface conversationId="c1" />);
+    await screen.findByPlaceholderText(/message/i);
+    await waitFor(() => expect(chatPackApi.getChatConversation).toHaveBeenCalledWith('c1'));
+    expect(engineApi.startRun).not.toHaveBeenCalled();
+    expect(useAskedStore.getState().asked).toEqual({ conversationId: 'c9', text: 'Is anything of mine not working?' });
   });
 });
 

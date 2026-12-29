@@ -45,6 +45,11 @@ Enforced by lint; each is here because something broke without it.
   models are listed once, on its Downloaded models tab.
 - A page takes its header, card, buttons, rows and tabs from `shared/components/`: green for its one main action, a quiet outline
   for the rest, a red outline only for removing.
+- What waits on the person or is broken is listed once, on Home under Needs you, from the one read `GET /api/home`; the backend
+  orders the lines and says where each leads, and each source it could not read is named, never shown as nothing. What runs is
+  listed and stopped once, on Home under Running now. No other page lists either, and the menu's count is that read's.
+- An owner lands on Home, a collaborator on Projects. A new source of something that needs the person is a line kind in
+  `home/lib/needs-you.ts`, never a page or a dialog of its own.
 
 **TypeScript**: `verbatimModuleSyntax`, `exactOptionalPropertyTypes` and `noUncheckedIndexedAccess` are on. Typecheck is necessary
 and not sufficient: run the suite and hit the route.

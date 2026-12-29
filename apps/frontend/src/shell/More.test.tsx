@@ -45,7 +45,7 @@ describe('More, on a phone', () => {
   it('lists every place of the menu that is not on the bar, Models and Agents among them, in the menu\'s order, with nothing of Studio', () => {
     const { more, rows } = setup();
     expect(rows().map((row) => within(row).getByRole('button').getAttribute('aria-label'))).toEqual([
-      'Open Models', 'Open Machines', 'Open Infrastructure', 'Open Agents', 'Open Settings',
+      'Open Models', 'Open Machines', 'Open Agents', 'Open Settings',
     ]);
     expect(within(more).queryByText('Studio')).toBeNull();
   });

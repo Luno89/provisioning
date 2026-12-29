@@ -23,7 +23,8 @@ import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
 import { RootAdmin } from '../features/instances';
 import { RemoveAccountPage } from '../features/accounts';
-import { FirstModel, defaultModelKeys, providerKeys } from '../features/models';
+import { defaultModelKeys, providerKeys } from '../features/models';
+import { useHomeChanges } from '../features/home';
 import { infrastructureKeys, runningKeys } from '../features/infrastructure';
 import { listClusters, clusterKeys } from '../features/infrastructure';
 import { listDeployments, deploymentKeys, deployApp as deployAppApi, destroyResource as destroyResourceApi } from '../features/apps';
@@ -178,7 +179,7 @@ export function RootLayout() {
   useSocketEvent<{ change: 'fired' | 'resolved'; episode: { summary: string } }>('monitoring-alert', (data) => {
     pushNotification({
       type: data.change === 'fired' ? 'error' : 'success',
-      message: data.change === 'fired' ? `Alert: ${data.episode.summary}. See Infrastructure → Needs attention.` : `Resolved: ${data.episode.summary}.`,
+      message: data.change === 'fired' ? `Alert: ${data.episode.summary}. See Home, under Needs you.` : `Resolved: ${data.episode.summary}.`,
     });
   });
 
@@ -217,6 +218,7 @@ export function RootLayout() {
   });
 
   useGroveChanges();
+  useHomeChanges({ enabled: tenant && can('use') });
 
   useSocketEvent('deployment-updated', () => {
     void heardChange(queryClient, { queryKey: ['deployments'] });
@@ -389,7 +391,7 @@ export function RootLayout() {
       {phone
         ? <header className="flex flex-none items-center gap-2 border-b border-[var(--bark-600)] bg-[var(--bark-800)] px-3.5 py-2.5"><Brand size={24} /></header>
         : <Sidebar onLogout={handleLogout} />}
-      {tenant && <PendingApprovals />}
+      {tenant && location.pathname !== '/home' && <PendingApprovals />}
 
       <div className="fixed top-6 right-6 z-[60] space-y-3 max-[760px]:left-3 max-[760px]:right-3 max-[760px]:top-3">
         {notifications.map((n) => {
@@ -413,7 +415,6 @@ export function RootLayout() {
       {showsMore && <More onSignOut={handleLogout} />}
       <main hidden={showsMore} className={`flex-1 min-w-0 min-h-0 ${phone ? '' : 'h-full'} ${isFullBleed ? 'p-0 overflow-hidden' : `${phone ? 'p-4' : 'p-10'} overflow-y-auto`} relative flex flex-col`}>
         {tenant && shellUnread && <ReadFailed unread={shellUnread} className="border-b border-[var(--bark-700)] px-4 py-2" />}
-        {tenant && <FirstModel />}
         <ShellContextInstance.Provider value={shellContext}>
           <Outlet />
         </ShellContextInstance.Provider>

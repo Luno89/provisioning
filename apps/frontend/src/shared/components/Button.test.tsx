@@ -20,7 +20,7 @@ describe('a link that looks like a button', () => {
   })
 
   it('is named by its label, and is small inside a row', () => {
-    render(<ButtonLink href="#/infrastructure/cluster/c1" small label="Open study-pc">Open</ButtonLink>)
+    render(<ButtonLink href="#/machines/c1" small label="Open study-pc">Open</ButtonLink>)
     const link = screen.getByRole('link', { name: 'Open study-pc' })
     expect(link).toHaveTextContent('Open')
     expect(link.className).toContain('text-xs')

@@ -1,4 +1,6 @@
-export { groveKeys, listLeaves, listTreeTypes, listTrees } from './api/grove'
+export { GROVE_CHANGED, groveKeys, listLeaves, listTreeTypes, listTrees } from './api/grove'
+export { joinProjectRows } from './shared'
+export type { ProjectListProject, ProjectListTree, ProjectRow } from './shared'
 export type { TreeAsk, TreeRunStatus } from './api/grove'
 export { PROJECT_PEOPLE_CHANGED } from './api/people'
 export { approvePlan, listPlans, planKeys, rejectPlan } from './api/plans'

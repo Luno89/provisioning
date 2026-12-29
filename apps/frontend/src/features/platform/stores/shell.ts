@@ -3,10 +3,10 @@ import { parseHash, formatHash, shouldReplace, resolveView, type Route } from '.
 
 export const PLATFORM_VIEWS = [
   'projects', 'machines',
-  'temporal', 'settings',
+  'settings',
 ] as const
 
-export const KOALA_VIEWS = ['chat', 'apps', 'models', 'agents', 'infrastructure'] as const
+export const KOALA_VIEWS = ['home', 'activity', 'chat', 'apps', 'models', 'agents'] as const
 
 export const KNOWN_VIEWS = [...PLATFORM_VIEWS, ...KOALA_VIEWS] as const
 
@@ -72,7 +72,7 @@ let lastRoute: Route | undefined = parseHash(window.location.hash)
 let nextNotificationId = 0
 
 export const useShellStore = create<ShellState>((set) => ({
-  view: resolveView(parseHash(window.location.hash)?.view, KNOWN_VIEWS, 'chat') as ViewName,
+  view: resolveView(parseHash(window.location.hash)?.view, KNOWN_VIEWS, 'home') as ViewName,
 
   setView: (view, path = []) => set((state) => {
     const current = parseHash(window.location.hash)
@@ -130,7 +130,7 @@ export function startHistorySync(): () => void {
     const route = parseHash(window.location.hash)
     lastRoute = route
     useShellStore.setState({
-      view: resolveView(route?.view, KNOWN_VIEWS, 'infrastructure') as ViewName,
+      view: resolveView(route?.view, KNOWN_VIEWS, 'home') as ViewName,
     })
   }
   window.addEventListener('popstate', onPop)

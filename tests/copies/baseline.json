@@ -119,7 +119,6 @@
  "src apps/frontend/src/features/memory/components/Memories.tsx <-> apps/frontend/src/features/memory/components/Memories.tsx #7acb22a450ec": 1,
  "src apps/frontend/src/features/memory/components/Memories.tsx <-> apps/frontend/src/features/memory/components/Memories.tsx #adc6357a24cb": 1,
  "src apps/frontend/src/features/memory/components/Memories.tsx <-> apps/frontend/src/features/memory/components/Memories.tsx #fd6333302d66": 1,
- "src apps/frontend/src/features/models/components/FirstModel.tsx <-> apps/frontend/src/features/models/components/FirstModel.tsx #0f775033cef1": 1,
  "src apps/frontend/src/features/models/components/ModelSelector/ModelSelector.tsx <-> apps/frontend/src/features/models/components/ModelSelector/ModelSelector.tsx #54c57b7cc2a5": 1,
  "src apps/frontend/src/features/monitoring/components/AppHealth.tsx <-> apps/frontend/src/features/monitoring/components/ClusterHealth.tsx #64a4c362bbf1": 1,
  "src apps/frontend/src/features/projects/components/Board/index.tsx <-> apps/frontend/src/features/projects/components/Board/index.tsx #74ddbc16f631": 1,

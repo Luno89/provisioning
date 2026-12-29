@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { appLogoutLine, dependencyLines, egressBehindLine, memoryKeepingLine } from './dependency-lines'
-import type { DependencyDown } from '../api/infrastructure'
+import type { DependencyDown } from '../../infrastructure'
 
 const at = (iso: string) => `at ${iso}`
 const gitea: DependencyDown = { dependency: 'gitea', name: 'Gitea', since: '2026-11-08T10:05:00.000Z', reason: 'it refused the connection (ECONNREFUSED)', process: 'worker-engine' }

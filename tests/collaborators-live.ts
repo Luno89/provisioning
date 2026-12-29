@@ -175,7 +175,7 @@ async function main(): Promise<void> {
       await seen(watching, 'the project\'s board', views.getByRole('tab', { name: 'Board' }), settled(watching));
       await seen(watching, 'the owner\'s message in the channel', page.getByText(MESSAGE), settled(watching));
       assert.deepEqual(await views.getByRole('tab').allInnerTexts(), ['Board', 'Files'], 'a collaborator is offered the owner\'s tabs');
-      for (const owners of ['Infrastructure', /^Agents$/]) assert.equal(await page.getByRole('button', { name: owners }).count(), 0, `the sidebar offers ${owners} to a collaborator`);
+      for (const owners of [/^Home/, /^Agents$/]) assert.equal(await page.getByRole('button', { name: owners }).count(), 0, `the sidebar offers ${owners} to a collaborator`);
       const me = await page.request.get(`${KOALA}/api/auth/me`);
       assert.deepEqual(((await me.json()) as { projects: unknown[] }).projects, [{ id, role: 'collaborator' }]);
       nothingWentWrong(watching, 'seeing the project');
@@ -248,14 +248,16 @@ async function main(): Promise<void> {
       }
     });
 
-    steps.dependent('refused-infrastructure', 'Infrastructure is refused them: they are told why, back on the projects they are on, and the Koala answers 403', async () => {
+    steps.dependent('refused-home', 'Home is refused them: they are told why, back on the projects they are on, and the Koala answers 403 for Home and for what is broken', async () => {
       const watching = pages().theirs;
       const { page } = watching;
-      await page.goto(`${devKoalaPage}/#/infrastructure`);
-      await seen(watching, 'why they are back on their projects', page.getByText('/infrastructure is only for this Koala\'s owner; here are the projects you are on.'), settled(watching));
+      await page.goto(`${devKoalaPage}/#/home`);
+      await seen(watching, 'why they are back on their projects', page.getByText('/home is only for this Koala\'s owner; here are the projects you are on.'), settled(watching));
       assert.match(new URL(page.url()).hash, /^#\/projects/, `the page stayed at ${page.url()}`);
-      const asked = await page.request.get(`${KOALA}/api/infrastructure`);
-      assert.equal(asked.status(), 403, `the Koala answered a collaborator's Infrastructure ${asked.status()}`);
+      for (const owners of ['/api/home', '/api/infrastructure']) {
+        const asked = await page.request.get(`${KOALA}${owners}`);
+        assert.equal(asked.status(), 403, `the Koala answered a collaborator's ${owners} ${asked.status()}`);
+      }
       console.log('  told why, on Projects, and the Koala answers 403');
     });
 

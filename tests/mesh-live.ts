@@ -394,7 +394,7 @@ async function main(): Promise<void> {
   note(`books read on the Koala as ${health.state} (${JSON.stringify(health.numbers)}); stopped, ${fired.map((alert) => alert.name).join(', ')} fired for it and resolved once it answered`);
   });
 
-  steps.dependent('offline-deploy-waits', 'with the machine offline, a deploy waits and Needs attention says so; when it connects again the app deploys', async () => {
+  steps.dependent('offline-deploy-waits', 'with the machine offline, a deploy waits and Home says so under Needs you; when it connects again the app deploys', async () => {
   const machine = made(madeMachine, 'the machine as it joined again');
   await login(machineVmOf(), 'systemctl --user stop koala-machine');
   await until('the Koala seeing the machine offline', async () => {
@@ -403,9 +403,13 @@ async function main(): Promise<void> {
   }, gone);
   const notes = await deployOn('notes');
   madeNotes = notes;
-  const attention = await until('Needs attention naming the offline machine', async () => {
-    const overview = json<{ attention: Array<{ subject: { id: string }; state: string; reasons: string[] }> }>(await onKoala('/api/monitoring'));
-    return overview.attention.find((entry) => entry.subject.id === notes && entry.reasons.some((reason) => reason.includes('offline'))) ?? waiting(`attention names ${overview.attention.map((entry) => `${entry.subject.id}: ${entry.reasons.join('; ')}`).join(' | ').slice(0, 200) || 'nothing'}`);
+  const attention = await until('Home\'s Needs you naming the offline machine', async () => {
+    const home = json<{ needsYou: { lines: Array<{ kind: string; opens?: { kind: string; id?: string }; item?: { subject: { id: string }; state: string; reasons: string[] } }>; unread: Array<{ what: string; why: string }> } }>(await onKoala('/api/home'));
+    const health = home.needsYou.lines.flatMap((line) => (line.kind === 'health' && line.item ? [{ ...line.item, opens: line.opens }] : []));
+    const found = health.find((entry) => entry.subject.id === notes && entry.reasons.some((reason) => reason.includes('offline')));
+    if (!found) return waiting(`Needs you names ${health.map((entry) => `${entry.subject.id}: ${entry.reasons.join('; ')}`).join(' | ').slice(0, 200) || 'nothing'}${home.needsYou.unread.length ? `, and could not read ${home.needsYou.unread.map((unread) => `${unread.what} (${unread.why})`).join('; ')}` : ''}`);
+    assert.deepEqual(found.opens, { kind: 'app', id: notes }, 'the line does not lead to the app that waits');
+    return found;
   }, gone);
   note(`${attention.state}: ${attention.reasons.join('; ')}`);
   await login(machineVmOf(), 'systemctl --user start koala-machine');

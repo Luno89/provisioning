@@ -5,6 +5,7 @@ import type { ChecksSide } from './checks'
 import { outsideThisTier } from './outside'
 import { monitoringOver } from './infrastructure'
 import { wireRunning, workFailuresFor } from '../../../../backend/src/infrastructure/wiring/running'
+import { wireHome } from '../../../../backend/src/home/wiring/home'
 import { provisioningRouter } from '../../../../backend/src/infrastructure/routes/provisioning'
 import { NO_CLUSTER_OF_ITS_OWN } from '../../../../backend/src/infrastructure/services/SetUpPieces'
 import type { ClusterService } from '../../../../backend/src/infrastructure/services/ClusterService'
@@ -30,7 +31,7 @@ export interface RunningSide {
 
 const API = '/api'
 
-const underApi = (api: Router) => ({
+export const underApi = (api: Router) => ({
   use: (path: string, router: Router) => {
     if (!path.startsWith(`${API}/`)) throw new Error(`${path} is not under ${API}, where the integration tier's backend serves`)
     return api.use(path.slice(API.length), router)
@@ -43,7 +44,7 @@ export function runningOf(site: Site, parts: RunningParts): RunningSide {
   site.api.use('/monitoring', monitoringRouter({ monitoring }))
   const modelMissing = (ownerId: string) => parts.side.models.missing(ownerId)
   const records = runningRecordsOf({ db, checks: () => parts.checks.level2, agents: parts.side.agents })
-  const { running } = wireRunning({
+  const { running, infrastructure } = wireRunning({
     tenant: underApi(site.api),
     db,
     temporalBridge: parts.bridge,
@@ -57,6 +58,7 @@ export function runningOf(site: Site, parts: RunningParts): RunningSide {
     keeper: new MemoryKeeperService(outsideThisTier<ConstructorParameters<typeof MemoryKeeperService>[0]>('the memory keeper\'s runs', { store: db, modelMissing })),
     access: parts.clusters.access,
   })
+  wireHome({ tenant: underApi(site.api), db, io: site.io, attention: infrastructure })
   site.api.use('/infrastructure/provisioning', provisioningRouter({ provisioning: { off: NO_CLUSTER_OF_ITS_OWN } }))
   return { running, monitoring }
 }

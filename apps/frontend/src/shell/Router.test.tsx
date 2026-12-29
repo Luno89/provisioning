@@ -1,8 +1,10 @@
 import { act, render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { healthPage, INFRASTRUCTURE_PAGE } from '@koala/engine-core/web-pages';
+import { healthPage, HOME_PAGE, KOALA_PAGE } from '@koala/engine-core/web-pages';
 import App from '../App';
+import type { HomeOpens } from '../features/home/api/home';
+import { hashOf } from '../features/home/lib/opens';
 import type { RunningItem } from '../features/infrastructure/api/running';
 import { hashFor } from '../features/infrastructure/lib/opens';
 import { router } from './router';
@@ -31,10 +33,10 @@ const createTestQueryClient = () =>
     },
   });
 
-const landsOnChat = async (addresses: readonly string[]) => {
+const landsOnHome = async (addresses: readonly string[]) => {
   for (const from of addresses) {
     await act(async () => { await router.navigate({ to: from as never }); });
-    await waitFor(() => expect(router.state.location.pathname, from).toBe('/chat'));
+    await waitFor(() => expect(router.state.location.pathname, from).toBe('/home'));
   }
 };
 
@@ -44,7 +46,7 @@ describe('TanStack Router configuration and route matching', () => {
     vi.mocked(authApi.getMe).mockResolvedValue({ id: 'test-user', email: 'test@example.com', permissions: { use: true } });
   });
 
-  it('opens Infrastructure from the sidebar', async () => {
+  it('lands the owner on Home, and opens Home from the sidebar', async () => {
     const qc = createTestQueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -52,27 +54,43 @@ describe('TanStack Router configuration and route matching', () => {
       </QueryClientProvider>
     );
 
-    fireEvent.click(await screen.findByRole('button', { name: /infrastructure/i }));
+    await act(async () => { await router.navigate({ to: '/' }); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/home'));
+    await act(async () => { await router.navigate({ to: '/settings' }); });
+    fireEvent.click(await screen.findByRole('button', { name: /^Home/ }));
 
     await waitFor(() => {
-      expect(screen.getByTestId('infrastructure-overview')).toBeInTheDocument();
-      expect(router.state.location.pathname).toBe('/infrastructure');
+      expect(screen.getByRole('heading', { level: 1, name: 'Home' })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe('/home');
     });
   });
 
-  it('sends the pages folded into Infrastructure to their section', async () => {
+  it('opens Everything that ran beneath Home, with the way back', async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <App />
+      </QueryClientProvider>
+    );
+    await screen.findByRole('button', { name: /^Home/ });
+    await act(async () => { await router.navigate({ to: '/activity' }); });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Everything that ran' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /^Home/ })).toHaveAttribute('aria-current', 'page');
+    fireEvent.click(screen.getByRole('button', { name: 'Back to Home' }));
+    await waitFor(() => expect(router.state.location.pathname).toBe('/home'));
+  });
+
+  it('opens no page at the addresses Infrastructure and the pages folded into it had, landing on Home instead', async () => {
     const qc = createTestQueryClient();
     render(
       <QueryClientProvider client={qc}>
         <App />
       </QueryClientProvider>
     );
-    await screen.findByRole('button', { name: /infrastructure/i });
+    await screen.findByRole('button', { name: /^Home/ });
 
-    for (const [from, to] of [['/running', '/infrastructure/running'], ['/monitoring', '/infrastructure'], ['/monitoring/cluster/c1', '/machines/c1/details'], ['/monitoring/app/books', '/apps/books'], ['/apps/books/modules', '/apps/books']] as const) {
-      await act(async () => { await router.navigate({ to: from as never }); });
-      await waitFor(() => expect(router.state.location.pathname, from).toBe(to));
-    }
+    await landsOnHome(['/infrastructure', '/infrastructure/running', '/running', '/temporal', '/monitoring', '/monitoring/cluster/c1', '/monitoring/app/books']);
+    await act(async () => { await router.navigate({ to: '/apps/books/modules' as never }); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/apps/books'));
   });
 
   it('opens Machines from the sidebar, a page of its own with the ways to add one, to servers\' prices and back', async () => {
@@ -105,14 +123,14 @@ describe('TanStack Router configuration and route matching', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/machines/desk'));
   });
 
-  it('opens no page at the addresses Machines replaced, landing on chat instead', async () => {
+  it('opens no page at the addresses Machines replaced, landing on Home instead', async () => {
     render(
       <QueryClientProvider client={createTestQueryClient()}>
         <App />
       </QueryClientProvider>
     );
     await screen.findByRole('button', { name: 'Machines' });
-    await landsOnChat(['/mesh', '/host-koala', '/vps-catalog', '/clusters', '/services', '/infrastructure/cluster/c1']);
+    await landsOnHome(['/mesh', '/host-koala', '/vps-catalog', '/clusters', '/services', '/infrastructure/cluster/c1']);
   });
 
   it('opens Settings on You, each section at its own address, and You again at a section Koala does not know', async () => {
@@ -155,14 +173,14 @@ describe('TanStack Router configuration and route matching', () => {
     expect(screen.queryByRole('heading', { level: 1, name: 'Models' })).toBeNull();
   });
 
-  it('opens no page at the address Cloud providers had, landing on chat instead', async () => {
+  it('opens no page at the address Cloud providers had, landing on Home instead', async () => {
     render(
       <QueryClientProvider client={createTestQueryClient()}>
         <App />
       </QueryClientProvider>
     );
     await screen.findByRole('button', { name: 'Machines' });
-    await landsOnChat(['/accounts']);
+    await landsOnHome(['/accounts']);
   });
 
   it('opens Apps from the sidebar, a page of its own with the way to the catalogue and back', async () => {
@@ -182,14 +200,14 @@ describe('TanStack Router configuration and route matching', () => {
     await waitFor(() => expect(router.state.location.pathname).toBe('/apps'));
   });
 
-  it('has a page of its own, never a redirect, at every address running work, failures and alerts link to', async () => {
+  it('has a page of its own, never a redirect, at every address running work, a line of Needs you, mail and pushes link to', async () => {
     const qc = createTestQueryClient();
     render(
       <QueryClientProvider client={qc}>
         <App />
       </QueryClientProvider>
     );
-    await screen.findByRole('button', { name: /infrastructure/i });
+    await screen.findByRole('button', { name: /^Home/ });
 
     const opens: Record<RunningItem['opens']['kind'], string> = {
       chat: hashFor({ kind: 'chat', id: 'c1' }),
@@ -198,7 +216,18 @@ describe('TanStack Router configuration and route matching', () => {
       checks: hashFor({ kind: 'checks', id: 'b1' }),
       temporal: hashFor({ kind: 'temporal' }),
     };
-    const written = [...Object.values(opens).map((hash) => hash.replace(/^#/, '')), INFRASTRUCTURE_PAGE, healthPage('app', 'books'), healthPage('cluster', 'c1')];
+    const leads: Record<HomeOpens['kind'], string[]> = {
+      chat: [hashOf({ kind: 'chat', id: 'c1' })],
+      plan: [hashOf({ kind: 'plan', id: 't1' })],
+      story: [hashOf({ kind: 'story', treeId: 't1', branchId: 'b1', leafId: 'l1' })],
+      project: [hashOf({ kind: 'project', id: 'p1' }), hashOf({ kind: 'project', id: 'p1', tab: 'releases' })],
+      app: [hashOf({ kind: 'app', id: 'books' }), hashOf({ kind: 'app', id: 'books', tab: 'people' })],
+      machine: [hashOf({ kind: 'machine', id: 'c1', tab: 'details' })],
+      settings: [hashOf({ kind: 'settings', section: 'koala' })],
+      agents: [hashOf({ kind: 'agents' })],
+      activity: [hashOf({ kind: 'activity' })],
+    };
+    const written = [...new Set([...Object.values(opens), ...Object.values(leads).flat()].map((hash) => hash.replace(/^#/, ''))), HOME_PAGE, KOALA_PAGE, healthPage('app', 'books'), healthPage('cluster', 'c1')];
     const endsAt = async (address: string) => {
       await act(async () => { await router.navigate({ to: address as never }); });
       return router.latestLocation.pathname;
@@ -210,16 +239,26 @@ describe('TanStack Router configuration and route matching', () => {
     }
   });
 
-  it('opens no page at the archived shared-project addresses, landing on chat instead', async () => {
+  it('lands on Home from the addresses of root\'s own pages, which a person\'s Koala does not have', async () => {
+    render(
+      <QueryClientProvider client={createTestQueryClient()}>
+        <App />
+      </QueryClientProvider>
+    );
+    await screen.findByRole('button', { name: /^Home/ });
+    await landsOnHome(['/admin', '/join', '/projects-on']);
+  });
+
+  it('opens no page at the archived shared-project addresses, landing on Home instead', async () => {
     const qc = createTestQueryClient();
     render(
       <QueryClientProvider client={qc}>
         <App />
       </QueryClientProvider>
     );
-    await screen.findByRole('button', { name: /infrastructure/i });
+    await screen.findByRole('button', { name: /^Home/ });
 
-    await landsOnChat(['/shared', '/shared/p1', '/hub/join/t1']);
+    await landsOnHome(['/shared', '/shared/p1', '/hub/join/t1']);
   });
 
   it('navigates to projects view', async () => {
@@ -239,7 +278,7 @@ describe('TanStack Router configuration and route matching', () => {
     });
   });
 
-  it('opens Agents from the sidebar under its one heading, moves between its five tabs by address, and sends the older pages there', async () => {
+  it('opens Agents from the sidebar under its one heading, moves between its five tabs by address, and has no page at the older addresses', async () => {
     const qc = createTestQueryClient();
     render(
       <QueryClientProvider client={qc}>
@@ -265,15 +304,8 @@ describe('TanStack Router configuration and route matching', () => {
     await act(async () => { await router.navigate({ to: '/agents/mcp-servers' }); });
     await waitFor(() => expect(screen.getByRole('tab', { name: 'Tools' })).toHaveAttribute('aria-selected', 'true'));
 
-    await router.navigate({ to: '/memories' });
-    await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/agents/agent/memory-keeper/memories');
-    });
-    for (const [from, to] of [['/engine', '/agents'], ['/evals', '/agents'], ['/tree-types', '/agents/project-types']] as const) {
-      await act(async () => { await router.navigate({ to: from }); });
-      await waitFor(() => expect(router.state.location.pathname, from).toBe(to));
-    }
-    await landsOnChat(['/studio', '/studio/agents', '/studio/tools/read_file', '/studio/procedures/tool-rounds', '/studio/tree-types', '/studio/extensions', '/studio/models']);
+    await landsOnHome(['/memories', '/engine', '/evals', '/tree-types']);
+    await landsOnHome(['/studio', '/studio/agents', '/studio/tools/read_file', '/studio/procedures/tool-rounds', '/studio/tree-types', '/studio/extensions', '/studio/models']);
 
     await router.navigate({ to: '/settings' });
 

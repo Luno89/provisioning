@@ -12,6 +12,13 @@ describe('a card', () => {
     expect(within(card).getByText('Two builds')).toBeInTheDocument()
   })
 
+  it('puts what leads on from it beside its title, and keeps it out of the title', () => {
+    render(<Card title="Running now · 2" action={<a href="#/activity">Everything that ran</a>}><p>Two builds</p></Card>)
+    const card = screen.getByRole('region', { name: 'Running now · 2' })
+    expect(within(card).getByRole('heading', { level: 2 })).toHaveTextContent(/^Running now · 2$/)
+    expect(within(card).getByRole('link', { name: 'Everything that ran' })).toHaveAttribute('href', '#/activity')
+  })
+
   it('has no heading and claims no name when it has no title', () => {
     render(<Card><p>Plain</p></Card>)
     expect(screen.getByText('Plain')).toBeInTheDocument()

@@ -5,7 +5,7 @@ import ReadFailed from '../shared/components/ReadFailed';
 import { unreadOf } from '../shared/lib/unread';
 import { useQuery } from '@tanstack/react-query';
 import { listTrees, groveKeys } from '../features/projects';
-import { useRunning } from '../features/infrastructure';
+import { useNeedsYouCount } from '../features/home';
 import { isAt, menuFor, type MenuEntry } from './menu';
 import { useMenu } from './useMenu';
 import SignedIn from './SignedIn';
@@ -32,8 +32,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
 
   const treesUnread = unreadOf({ projects: treesRead });
 
-  const runningRead = useRunning({ enabled: uses })
-  const running = runningRead.data?.items.length ?? 0
+  const needsYou = useNeedsYouCount({ enabled: uses });
 
   const groupHeader = (active: boolean) =>
     `w-full flex items-center gap-2.5 px-2.5 py-2 rounded-[7px] text-[13.5px] transition-colors cursor-pointer ${
@@ -86,10 +85,10 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
           <entry.icon size={16} />
           <span className="flex-1 text-left">{entry.label}</span>
           {entry.id === 'projects' && chevron(projectsOpen)}
-          {entry.id === 'infrastructure' && running > 0 && <span className="rounded-full bg-[var(--bark-600)] px-1.5 text-[10px] text-slate-200" aria-label={`${running} running`}>{running}</span>}
+          {entry.id === 'home' && needsYou && (needsYou.count > 0 || needsYou.short) && <span className="rounded-full bg-amber-500/90 px-1.5 text-[10px] font-semibold text-[var(--bark-900)]" aria-label={needsYou.said}>{needsYou.count}{needsYou.short ? '+' : ''}</span>}
         </button>
         {entry.id === 'projects' && plans}
-        {entry.id === 'infrastructure' && runningRead.unread && <ReadFailed unread={runningRead.unread} className="ml-3 px-3 py-1 text-xs" />}
+        {entry.id === 'home' && needsYou?.unread && <ReadFailed unread={needsYou.unread} className="ml-3 px-3 py-1 text-xs" />}
       </Fragment>
     );
   };

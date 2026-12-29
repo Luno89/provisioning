@@ -10,8 +10,8 @@ describe('where a running or failed piece of work opens', () => {
     expect(parseHash(hashFor({ kind: 'project', id: AWKWARD_ID }))).toEqual({ view: 'projects', path: ['project', AWKWARD_ID] })
   })
 
-  it('opens the checks and Temporal on their own pages', () => {
+  it('opens the checks on Agents, and work with no page of its own on Everything that ran', () => {
     expect(hashFor({ kind: 'checks', id: 'b1' })).toBe('#/agents')
-    expect(hashFor({ kind: 'temporal' })).toBe('#/temporal')
+    expect(hashFor({ kind: 'temporal' })).toBe('#/activity')
   })
 })

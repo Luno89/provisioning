@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
-  clearFailures, getClusterContents, getInfrastructure, getKoala, infrastructureKeys,
+  getClusterContents, getInfrastructure, getKoala, infrastructureKeys,
   type WorkloadAbout, type WorkloadGroup, type WorkloadState,
 } from './api/infrastructure'
 import type { RunningItem } from './api/running'
@@ -12,19 +12,6 @@ export { healthHash, bytes, percent, rate, seconds } from '../monitoring'
 export const INFRASTRUCTURE_POLL_MS = 15_000
 export const CLUSTER_CONTENTS_POLL_MS = 20_000
 
-export const SECTIONS = ['running'] as const
-
-export type SectionId = (typeof SECTIONS)[number]
-
-export const isSection = (value: string | undefined): value is SectionId => SECTIONS.some((section) => section === value)
-
-export const sectionAnchor = (section: SectionId): string => `infrastructure-${section}`
-
-export function useRefreshInfrastructure(): () => void {
-  const queries = useQueryClient()
-  return () => { void queries.invalidateQueries({ queryKey: infrastructureKeys.overview() }) }
-}
-
 export function useInfrastructure() {
   return useQuery({ queryKey: infrastructureKeys.overview(), queryFn: getInfrastructure, refetchInterval: INFRASTRUCTURE_POLL_MS })
 }
@@ -35,14 +22,6 @@ export function useKoala() {
 
 export function useClusterContents(id: string) {
   return useQuery({ queryKey: infrastructureKeys.cluster(id), queryFn: () => getClusterContents(id), refetchInterval: CLUSTER_CONTENTS_POLL_MS })
-}
-
-export function useClearFailures() {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: (ids?: string[]) => clearFailures(ids),
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: infrastructureKeys.overview() }) },
-  })
 }
 
 export const WORKLOAD_LOOK: Record<WorkloadState | 'absent', { label: string; dot: string; text: string }> = {

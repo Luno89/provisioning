@@ -1,16 +1,40 @@
 import { Navigate, Outlet, useLocation, useNavigate, useParams } from '@tanstack/react-router';
-import { AgentsFrame, ExtensionsView } from '../features/engine';
+import { AgentsFrame, ExtensionsView, askKoala } from '../features/engine';
+import { HomePage } from '../features/home';
 import { AppAt, AppCatalogue, AppNew, AppsPage, appTabOf, type AppTab } from '../features/apps';
 import { MachineAdd, MachineAt, MachineRent, MachinesPage, machineTabOf, type MachineTab } from '../features/machines';
 import { RunModelPage } from '../features/models';
 import { Projects } from '../features/projects';
-import { useShellContext } from '../features/infrastructure';
+import { TemporalPanel, useShellContext } from '../features/infrastructure';
 import { settingsSectionOf, settingsSectionsFor, useCan } from '../features/platform';
 import SettingsView from './SettingsView';
 
 export function LandingRoute() {
   const uses = useCan()('use');
-  return <Navigate to={uses ? '/chat' : '/projects'} replace />;
+  return <Navigate to={uses ? '/home' : '/projects'} replace />;
+}
+
+export function HomeRoute() {
+  const ctx = useShellContext();
+  const navigate = useNavigate();
+  const uses = useCan()('use');
+  if (!uses) return null;
+  return (
+    <HomePage
+      deployments={ctx?.deployments ?? []}
+      clusters={ctx?.clusters ?? []}
+      appsRead={ctx?.appsRead ?? false}
+      onAsk={async (text) => {
+        const conversationId = await askKoala(text);
+        await navigate({ to: '/chat/$conversationId', params: { conversationId } });
+      }}
+    />
+  );
+}
+
+export function ActivityRoute() {
+  const navigate = useNavigate();
+  return <TemporalPanel onBack={() => void navigate({ to: '/home' })} />;
 }
 
 export function AgentsRoute() {

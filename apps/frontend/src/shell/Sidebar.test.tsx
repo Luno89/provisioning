@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useShellStore, type ViewName } from '../features/platform/stores/shell';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import Sidebar from './Sidebar';
 import * as chatPackApi from '../features/engine/api/chat-pack.js';
 import * as groveApi from '../features/projects/api/grove.js';
@@ -19,12 +19,27 @@ vi.mock('../features/projects/api/grove.js', async (importOriginal) => ({
   listLeaves: vi.fn().mockResolvedValue([]),
 }));
 
-const { fetchedRunning } = vi.hoisted(() => ({ fetchedRunning: vi.fn(async () => ({ items: [], bench: { paused: false }, keeper: { paused: false, held: 0 } })) }));
+const needing = (count: number, unread: Array<{ what: string; why: string }> = []) => ({
+  needsYou: { count, lines: Array.from({ length: count }, (_, at) => ({ id: `egress-${at}`, kind: 'egress' as const, behind: { since: 'then', reason: 'why' } })), unread },
+  checkedAt: 'now',
+});
+
+const { fetchedHome, fetchedRunning } = vi.hoisted(() => ({
+  fetchedHome: vi.fn(),
+  fetchedRunning: vi.fn(async () => ({ items: [], bench: { paused: false }, keeper: { paused: false, held: 0 } })),
+}));
+
+vi.mock('../features/home/api/home', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  getHome: fetchedHome,
+}));
 
 vi.mock('../features/infrastructure/api/running', async (importOriginal) => ({
   ...(await importOriginal<object>()),
   getRunning: fetchedRunning,
 }));
+
+beforeEach(() => { fetchedHome.mockReset().mockResolvedValue(needing(0)); });
 
 vi.mock('../features/platform/api', async (importOriginal) => ({
   ...(await importOriginal<typeof platformApi>()),
@@ -85,10 +100,38 @@ describe('the sidebar when the Koala cannot read what it lists', () => {
     await saysAndRetries('place of the projects you are on');
   });
 
-  it('says it could not read its running work rather than showing as if nothing runs', async () => {
-    fetchedRunning.mockRejectedValueOnce(failure());
+  it('says it could not read what needs the person rather than showing as if nothing does', async () => {
+    fetchedHome.mockRejectedValueOnce(failure());
     setup();
-    await saysAndRetries('running work');
+    await saysAndRetries('list of what needs you');
+  });
+});
+
+describe('the count on Home', () => {
+  it('is how many things need the person, and is not there when nothing does', async () => {
+    fetchedHome.mockResolvedValue(needing(4));
+    setup();
+    expect(await screen.findByLabelText('4 need you')).toHaveTextContent('4');
+    expect(screen.getByRole('button', { name: /^Home/ })).toContainElement(screen.getByLabelText('4 need you'));
+  });
+
+  it('shows no count when nothing needs the person', async () => {
+    setup();
+    await waitFor(() => expect(fetchedHome).toHaveBeenCalled());
+    expect(screen.queryByLabelText(/need you/)).toBeNull();
+  });
+
+  it('says the count may be short when a part of it could not be read', async () => {
+    fetchedHome.mockResolvedValue(needing(1, [{ what: 'what is broken or failed', why: 'the clusters did not answer' }]));
+    setup();
+    expect(await screen.findByLabelText('1 needs you, and not everything could be read')).toHaveTextContent('1+');
+  });
+
+  it('counts nothing of what runs: that is on Home, under Running now', async () => {
+    setup();
+    await waitFor(() => expect(fetchedHome).toHaveBeenCalled());
+    expect(fetchedRunning).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText(/running/)).toBeNull();
   });
 });
 
@@ -116,9 +159,10 @@ describe('what a collaborator\'s nav offers', () => {
     setup({ uses: false, view: 'projects' });
     expect(await screen.findByRole('button', { name: /Shop/ })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Projects/ })).toBeInTheDocument();
-    for (const owners of [/^Chat/, /Agents/, /Infrastructure/, /Machines/, /Cloud providers/, /Settings/]) expect(screen.queryByRole('button', { name: owners })).toBeNull();
+    for (const owners of [/^Home/, /^Chat/, /Agents/, /Infrastructure/, /Machines/, /Cloud providers/, /Settings/]) expect(screen.queryByRole('button', { name: owners })).toBeNull();
     expect(chatPackApi.listChatConversations).not.toHaveBeenCalled();
     expect(fetchedRunning).not.toHaveBeenCalled();
+    expect(fetchedHome).not.toHaveBeenCalled();
     vi.mocked(groveApi.listTrees).mockResolvedValue([]);
   });
 });
@@ -133,19 +177,19 @@ describe('what the nav offers', () => {
 
   it('renders the Koala entries', () => {
     setup();
-    for (const label of ['Chat', 'Projects', 'Apps', 'Agents', 'Models', 'Infrastructure', 'Machines', 'Settings']) {
+    for (const label of ['Home', 'Chat', 'Projects', 'Apps', 'Agents', 'Models', 'Machines', 'Settings']) {
       expect(screen.getByText(label), label).toBeInTheDocument();
     }
-    for (const gone of ['Cloud providers', 'Studio', 'Tools', 'Procedures', 'Tree Types', 'Extensions']) expect(screen.queryByText(gone), gone).toBeNull();
+    for (const gone of ['Infrastructure', 'Cloud providers', 'Studio', 'Tools', 'Procedures', 'Tree Types', 'Extensions']) expect(screen.queryByText(gone), gone).toBeNull();
   });
 
-  it('lists Projects above Chat, then Apps and today\'s other places, and Agents and Settings below a line', () => {
+  it('lists Home first, Projects above Chat, then Apps, Models and Machines, and Agents and Settings below a line', () => {
     setup();
     const nav = screen.getByRole('navigation', { name: 'Main' });
-    const places = ['Projects', 'Chat', 'Apps', 'Machines', 'Infrastructure', 'Agents', 'Settings'];
+    const places = ['Home', 'Projects', 'Chat', 'Apps', 'Models', 'Machines', 'Agents', 'Settings'];
     expect(within(nav).getAllByRole('button').map((button) => button.textContent ?? '').filter((label) => places.includes(label))).toEqual(places);
     const line = within(nav).getByRole('separator');
-    expect(within(nav).getByRole('button', { name: 'Infrastructure' }).compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(nav).getByRole('button', { name: 'Machines' }).compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(line.compareDocumentPosition(within(nav).getByRole('button', { name: 'Agents' })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -264,12 +308,12 @@ describe('what the current view looks like', () => {
     expect(screen.getByRole('button', { name: 'Settings' })).not.toHaveAttribute('aria-current');
   });
 
-  it('has one Infrastructure entry where Clusters, Applications, Services, Monitoring and Running were', () => {
+  it('has Home where Infrastructure, and before it Clusters, Applications, Services, Monitoring and Running, were', () => {
     const { view } = setup();
-    for (const gone of ['Clusters', 'Applications', 'Services', 'Monitoring', 'Running']) expect(screen.queryByText(gone), gone).toBeNull();
-    fireEvent.click(screen.getByText('Infrastructure'));
-    expect(view()).toBe('infrastructure');
-    expect(window.location.hash).toBe('#/infrastructure');
+    for (const gone of ['Infrastructure', 'Clusters', 'Applications', 'Services', 'Monitoring', 'Running']) expect(screen.queryByText(gone), gone).toBeNull();
+    fireEvent.click(screen.getByText('Home'));
+    expect(view()).toBe('home');
+    expect(window.location.hash).toBe('#/home');
   });
 
   it('marks the active page too', () => {

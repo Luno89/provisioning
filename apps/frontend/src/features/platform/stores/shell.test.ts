@@ -18,15 +18,15 @@ afterEach(() => { vi.restoreAllMocks() })
 
 describe('changing the view', () => {
   it('writes the hash, without anything having to remember to', () => {
-    useShellStore.getState().setView('infrastructure')
-    expect(useShellStore.getState().view).toBe('infrastructure')
-    expect(window.location.hash).toContain('infrastructure')
+    useShellStore.getState().setView('machines')
+    expect(useShellStore.getState().view).toBe('machines')
+    expect(window.location.hash).toContain('machines')
   })
 
   it('does nothing when the view is already current', () => {
-    useShellStore.getState().setView('infrastructure')
+    useShellStore.getState().setView('machines')
     const before = window.history.length
-    useShellStore.getState().setView('infrastructure')
+    useShellStore.getState().setView('machines')
     expect(window.history.length).toBe(before)
   })
 
@@ -62,10 +62,24 @@ describe('back and forward', () => {
   it('follows the URL without pushing a new entry for a move the user already made', () => {
     const stop = startHistorySync()
     try {
-      useShellStore.getState().setView('infrastructure')
-      setHash('#/temporal')
+      useShellStore.getState().setView('machines')
+      setHash('#/activity')
       window.dispatchEvent(new PopStateEvent('popstate'))
-      expect(useShellStore.getState().view).toBe('temporal')
+      expect(useShellStore.getState().view).toBe('activity')
+    } finally {
+      stop()
+    }
+  })
+
+  it('is on Home at an address that names no view Koala has, Infrastructure\'s among them', () => {
+    const stop = startHistorySync()
+    try {
+      for (const gone of ['#/infrastructure', '#/temporal', '#/nonsense']) {
+        useShellStore.getState().setView('machines')
+        setHash(gone)
+        window.dispatchEvent(new PopStateEvent('popstate'))
+        expect(useShellStore.getState().view, gone).toBe('home')
+      }
     } finally {
       stop()
     }

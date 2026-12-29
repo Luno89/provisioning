@@ -7,7 +7,6 @@ import * as infrastructureApi from '../api/infrastructure'
 import * as runningApi from '../api/running'
 import * as provisioningApi from '../api/provisioning'
 import * as clustersApi from '../api/clusters'
-import * as poisoningApi from '../../engine/api/poisoning'
 import type { AlertRule, ClusterRow, Overview } from '../../monitoring/api/monitoring'
 import type { ClusterContents, InfrastructureOverview } from '../api/infrastructure'
 import { ShellContextInstance, type ShellContext } from '../hooks/shell-context'
@@ -36,11 +35,6 @@ vi.mock('../api/running', async (orig) => ({
   ...(await orig<typeof runningApi>()),
   getRunning: vi.fn(async () => ({ items: [{ workflowId: 'run-1', kind: 'chat', title: 'Koala answering', since: new Date().toISOString(), opens: { kind: 'chat', id: 'c1' }, cancel: { via: 'run' } }], bench: { paused: true }, keeper: { paused: false, held: 0 } })),
 }))
-vi.mock('../../engine/api/poisoning', async (orig) => ({
-  ...(await orig<typeof import('../../engine/api/poisoning')>()),
-  dismissSignal: vi.fn(async () => ({})),
-  retireFromSignal: vi.fn(async () => ({ retired: 2, signal: {} })),
-}))
 vi.mock('../../checks/api', async (orig) => ({
   ...(await orig<typeof import('../../checks/api')>()),
   getBench: vi.fn(async () => ({ settings: { enabled: false, idleMinutes: 15, fullEveryHours: 24 }, state: { benched: {} } })),
@@ -54,7 +48,6 @@ vi.mock('../api/clusters', async (orig) => ({
   useGpuStatus: () => ({ isPending: false, data: { vendor: 'NVIDIA', hasGpu: true, totalCapacity: 2, totalAllocatable: 2, totalAllocated: 1, availableGpus: 1, devicePlugins: [], gpuPods: [] } }),
 }))
 
-const { default: InfrastructureView } = await import('./InfrastructureView')
 const { ClusterPage } = await import('./ClusterPage')
 const { AlertsWatched } = await import('../../monitoring/components/AlertsWatched')
 
@@ -79,8 +72,6 @@ const shown = (page: ReactNode, context: ShellContext = shell) => render(
     <ShellContextInstance.Provider value={context}>{page}</ShellContextInstance.Provider>
   </QueryClientProvider>,
 )
-
-const show = (context: ShellContext = shell) => shown(<InfrastructureView />, context)
 
 const showCluster = (id: string = 'machine-koala') => shown(<ClusterPage clusterId={id} />)
 
@@ -143,285 +134,6 @@ const contents: ClusterContents = {
 }
 
 const rules: AlertRule[] =[{ id: 'r1', deploymentId: 'books', clusterId: cluster.id, appName: 'Books', summary: 'Books: Books has not answered for 5 minutes', spec: { kind: 'down', threshold: 0, forMinutes: 5 }, createdAt: 'then' }]
-
-describe('the Infrastructure page', () => {
-  beforeEach(() => {
-    vi.clearAllMocks()
-    delete params.tab
-    delete params.kind
-    delete params.id
-    useShellStore.setState({ confirmDestroy: null, user: null })
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue(overview)
-    vi.mocked(infrastructureApi.getClusterContents).mockResolvedValue(contents)
-    vi.mocked(monitoringApi.getOverview).mockResolvedValue(monitoring)
-    vi.mocked(monitoringApi.getAlerts).mockResolvedValue({ firing: monitoring.firing, episodes: [], rules })
-    vi.mocked(monitoringApi.getClusterHealth).mockResolvedValue({ cluster, lines: ['machine-koala needs attention: the disk is 95% full.'], range: '24h', series: [{ chart: 'diskShare', points: [[1, 0.95]] }], firing: [], episodes: [], apps: monitoring.apps })
-  })
-
-  it('shows what needs attention, then what runs, all on the one page, and leaves the apps and the machines to their own pages', async () => {
-    show()
-    expect(await screen.findByRole('list', { name: 'Needs attention' })).toBeInTheDocument()
-    expect(await screen.findByRole('heading', { name: 'Running · 1' })).toBeInTheDocument()
-    expect(screen.getAllByRole('heading', { level: 3 }).map((heading) => heading.textContent)).toEqual(['Needs attention', 'Running · 1'])
-    expect(screen.queryByText(/Each model takes one request at a time/)).toBeNull()
-    expect(screen.queryAllByTestId('app-row')).toHaveLength(0)
-    expect(screen.queryByRole('link', { name: /Deploy an app/ })).toBeNull()
-    expect(screen.queryAllByTestId('cluster-card')).toHaveLength(0)
-    expect(screen.queryByText(/A cluster comes with a machine/)).toBeNull()
-    expect(await screen.findByRole('link', { name: 'Koala answering' })).toHaveAttribute('href', '#/chat/c1')
-    expect(screen.queryByText('Koala\'s services and monitoring are set up (revision 4).')).toBeNull()
-    expect(screen.queryByRole('list', { name: 'Alerts set' })).toBeNull()
-    expect(monitoringApi.getAlerts).not.toHaveBeenCalled()
-    expect(screen.queryByRole('navigation', { name: 'Infrastructure' })).toBeNull()
-  })
-
-  it('puts root not answering first among what needs attention, on an instance that cannot reach it', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
-      ...overview,
-      dependencies: [
-        { dependency: 'gitea', name: 'Gitea', since: '2026-10-29T09:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)', process: 'worker-engine' },
-        { dependency: 'root', name: 'Koala\'s root', since: '2026-10-29T10:00:00.000Z', reason: 'this instance\'s connection to it is closed', process: 'backend', where: 'https://app.koala.dev' },
-      ],
-    })
-    show()
-    const item = await screen.findByTestId('attention-root')
-    expect(item).toHaveTextContent('Root not answering')
-    expect(item).toHaveTextContent('https://app.koala.dev')
-    expect(item).toHaveTextContent(/everything here keeps running/)
-    const items = within(screen.getByRole('list', { name: 'Needs attention' })).getAllByRole('listitem')
-    expect(items[0]).toBe(item)
-  })
-
-  it('lists a dependency that is not answering once, since when and why, naming every process that saw it', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
-      ...overview,
-      dependencies: [
-        { dependency: 'minio', name: 'file storage (MinIO)', since: '2026-10-29T09:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)', process: 'backend' },
-        { dependency: 'minio', name: 'file storage (MinIO)', since: '2026-10-29T09:02:00.000Z', reason: 'it refused the connection (ECONNREFUSED)', process: 'worker-engine' },
-      ],
-    })
-    show()
-    const item = await screen.findByTestId('attention-dependency')
-    expect(screen.getAllByTestId('attention-dependency')).toHaveLength(1)
-    expect(item).toHaveTextContent('Not answering')
-    expect(item).toHaveTextContent(/File storage \(MinIO\) isn't answering since .+: it refused the connection \(ECONNREFUSED\)/)
-    expect(item).toHaveTextContent('Seen by this Koala\'s backend and the engine worker')
-  })
-
-  it('lists a dependency that refused work for good apart from one that is not answering, saying it will not be tried again', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
-      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [],
-      dependencies: [
-        { dependency: 'gitea', name: 'Gitea', since: '2026-10-29T09:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)', process: 'worker-engine' },
-        { dependency: 'gitea', name: 'Gitea', since: '2026-10-29T09:05:00.000Z', reason: 'it refused the request (401)', process: 'backend', refused: true },
-      ],
-    })
-    show()
-    const item = await screen.findByTestId('attention-dependency-refused')
-    expect(item).toHaveTextContent('Refused')
-    expect(item).toHaveTextContent('Gitea refused, will not retry: it refused the request (401)')
-    expect(item).toHaveTextContent('Seen by this Koala\'s backend')
-    expect(screen.getByTestId('attention-dependency')).toHaveTextContent('Not answering')
-    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
-  })
-
-  it('says when what the workers see of their dependencies could not be read, rather than calling everything healthy', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
-      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [],
-      dependencies: [], dependenciesUnread: 'connection to 127.0.0.1:27017 closed',
-    })
-    show()
-    const item = await screen.findByTestId('attention-dependencies-unread')
-    expect(item).toHaveTextContent('What the workers see of their dependencies')
-    expect(item).toHaveTextContent('connection to 127.0.0.1:27017 closed')
-    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
-  })
-
-  it('says when sandboxes\' egress proxy still holds old grants, since when and why, rather than calling everything healthy', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
-      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [],
-      dependencies: [], egressBehind: { since: '2026-11-17T10:00:00.000Z', reason: 'it refused the connection (ECONNREFUSED)' },
-    })
-    show()
-    const item = await screen.findByTestId('attention-egress-behind')
-    expect(item).toHaveTextContent('Not synced')
-    expect(item).toHaveTextContent(/Sandboxes' egress proxy still holds grants from before .*2026.*: it refused the connection \(ECONNREFUSED\)/)
-    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
-  })
-
-  it('says when the person\'s memories stopped being consolidated, since when and why, rather than calling everything healthy', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
-      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [],
-      dependencies: [], memoryKeepingDown: { since: '2026-11-18T09:00:00.000Z', reason: 'Qdrant "vectors" is deployed but not answering: its pod is not ready' },
-    })
-    show()
-    const item = await screen.findByTestId('attention-memory-keeping')
-    expect(item).toHaveTextContent('Not consolidated')
-    expect(item).toHaveTextContent('Your memories')
-    expect(item).toHaveTextContent(/Koala has not consolidated your memories since .*2026.*: Qdrant "vectors" is deployed but not answering: its pod is not ready/)
-    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
-  })
-
-  it('names each project bound to a MinIO app Koala no longer deploys, opening the project, rather than calling everything healthy', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
-      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [],
-      dependencies: [], boundToWithdrawn: [{ projectId: 'p1', projectName: 'Shop', appId: 'd1', appName: 'files', reason: 'Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused' }],
-    })
-    show()
-    const item = await screen.findByTestId('attention-bound-to-withdrawn')
-    expect(item).toHaveTextContent('Store no longer offered')
-    expect(item).toHaveTextContent('Shop')
-    expect(item).toHaveTextContent('Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused')
-    expect(item.closest('a')).toHaveAttribute('href', '#/projects/project/p1')
-    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
-  })
-
-  it('names each app that has not taken root\'s logout of someone, since when and why, and says so when root could not be asked, rather than calling everything healthy', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
-      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [], dependencies: [], boundToWithdrawn: [],
-      appLogouts: { waiting: [{ app: 'dep-chat', name: 'chat sign-in', email: 'cy@example.com', why: 'app-role-lowered', since: '2026-12-20T09:00:00.000Z', attempts: 3, lastError: 'answered 502', lastTriedAt: '2026-12-20T09:05:00.000Z' }] },
-    })
-    show()
-    const item = await screen.findByTestId('attention-app-logout')
-    expect(item).toHaveTextContent('Still signed in')
-    expect(item).toHaveTextContent('chat sign-in')
-    expect(item).toHaveTextContent(/cy@example\.com may still be signed in to chat sign-in: their role on the app was lowered .*2026.*\. Root has tried 3 times and keeps trying\. Last try: answered 502/)
-    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
-  })
-
-  it('says when the apps\' logouts could not be read from root, rather than calling everything healthy', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({
-      ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [], signals: [], dependencies: [], boundToWithdrawn: [],
-      appLogouts: { waiting: [], unread: 'root answered 503' },
-    })
-    show()
-    const item = await screen.findByTestId('attention-app-logouts-unread')
-    expect(item).toHaveTextContent('Whether your apps took every logout')
-    expect(item).toHaveTextContent('Root could not be asked, so an app still holding someone\'s session would not show here: root answered 503')
-    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
-  })
-
-  it('scrolls to the section an old address names', async () => {
-    const scrolled = vi.fn()
-    HTMLElement.prototype.scrollIntoView = scrolled
-    params.tab = 'running'
-    show()
-    await waitFor(() => expect(scrolled).toHaveBeenCalled())
-    expect(scrolled.mock.contexts[0]).toBe(document.getElementById('infrastructure-running'))
-  })
-
-  it('lists work waiting on the person, unhealthy apps and clusters, broken workloads and recent failures in one place', async () => {
-    show()
-    const attention = await screen.findByRole('list', { name: 'Needs attention' })
-    expect(within(attention).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
-      '#/machines/machine-desk/details',
-      '#/projects/project/p1',
-      '#/apps/shop',
-      '#/machines/machine-koala/details',
-      '#/machines/machine-koala/details',
-      '#/projects/tree/t1',
-      '#/temporal',
-    ])
-    expect(within(attention).getByText('waits for your answer')).toBeInTheDocument()
-    expect(within(attention).getAllByRole('link')[0]).toHaveTextContent('Cluster unavailabledeskWhat runs on it could not be read: it does not answer (connection refused).')
-    expect(within(attention).getByTestId('attention-workload')).toHaveTextContent('searxng on machine-koala')
-    expect(within(attention).getAllByTestId('attention-failure')[0]).toHaveTextContent('the executor could not start its sandbox')
-    expect(screen.getByRole('list', { name: 'Firing alerts' })).toHaveTextContent('Shop is not answering')
-  })
-
-  it('shows the handover note a run left when its access was revoked, beneath why it ended', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({ ...overview, failures: [{ id: 'run:r9', workflowId: 'r9', kind: 'chat', title: 'Koala answering', opens: { kind: 'chat', id: 'c1' }, reason: 'its access was revoked: they signed out everywhere', failedAt: new Date().toISOString(), handover: 'Drafted the reply; it was not sent.' }] })
-    show()
-    const failure = await screen.findByTestId('attention-failure')
-    expect(failure).toHaveTextContent('its access was revoked: they signed out everywhere')
-    expect(within(failure).getByTestId('failure-handover')).toHaveTextContent('Drafted the reply; it was not sent.')
-  })
-
-  it('lists what Koala noticed first, and retires what a run left, everything from its host, or dismisses it', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({ ...overview, signals: [{ id: 'sig1', kind: 'private-out', severity: 'high', state: 'open', at: new Date().toISOString(), runId: 'run-7', tool: 'fetch_web_page', said: 'fetch_web_page sent out 40 characters this run read from logs, to attacker.example', matched: 'database_url=postgres://app:secret', host: 'attacker.example' }] })
-    show()
-    const attention = await screen.findByRole('list', { name: 'Needs attention' })
-    const signal = within(attention).getByTestId('poisoning-signal')
-    expect(signal).toHaveTextContent('Private text left in a call')
-    expect(signal).toHaveTextContent('sent out 40 characters this run read from logs, to attacker.example')
-    expect(attention.firstElementChild).toBe(signal)
-    fireEvent.click(within(signal).getByRole('button', { name: 'Retire everything from attacker.example' }))
-    await waitFor(() => expect(poisoningApi.retireFromSignal).toHaveBeenCalledWith('sig1', 'source'))
-    expect(await within(signal).findByText('Retired 2 memories.')).toBeInTheDocument()
-    fireEvent.click(within(signal).getByRole('button', { name: 'Dismiss' }))
-    await waitFor(() => expect(poisoningApi.dismissSignal).toHaveBeenCalledWith('sig1'))
-  })
-
-  it('a finding whose match cannot be unsealed says so instead of showing nothing', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({ ...overview, signals: [{ id: 'sig2', kind: 'private-out', severity: 'high', state: 'open', at: new Date().toISOString(), runId: 'run-7', tool: 'fetch_web_page', said: 'fetch_web_page sent out 40 characters this run read from logs, to attacker.example', matchUnreadable: 'the match was sealed under a key this Koala no longer holds: no key v2:old in the keyring' }] })
-    show()
-    const attention = await screen.findByRole('list', { name: 'Needs attention' })
-    const signal = within(attention).getByTestId('poisoning-signal')
-    expect(signal).toHaveTextContent('the match was sealed under a key this Koala no longer holds: no key v2:old in the keyring')
-    expect(within(signal).queryByText('What matched')).not.toBeInTheDocument()
-  })
-
-  it('clears one failure, or all of them', async () => {
-    show()
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear Tree run: Shop' }))
-    await waitFor(() => expect(infrastructureApi.clearFailures).toHaveBeenCalledWith(['run:r1']))
-    fireEvent.click(screen.getByRole('button', { name: 'Clear all 2 failures' }))
-    await waitFor(() => expect(infrastructureApi.clearFailures).toHaveBeenCalledWith(undefined))
-  })
-
-  it('says when everything is healthy and nothing waits', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({ ...overview, monitoring: { ...monitoring, attention: [], firing: [] }, workloads: [], unreadClusters: [], waiting: [], failures: [] })
-    show()
-    expect(await screen.findByText('Everything is healthy, and nothing waits on you.')).toBeInTheDocument()
-  })
-
-  it('says it could not read what needs attention, rather than that everything is healthy, and shows it once Try again reads it', async () => {
-    vi.mocked(infrastructureApi.getInfrastructure).mockRejectedValueOnce(new Error('Request failed with status code 502'))
-    show()
-    const notices = await screen.findAllByRole('alert')
-    expect(notices.map((shown) => shown.textContent)).toEqual([
-      'Koala could not read its clusters and what runs: Request failed with status code 502Try again',
-    ])
-    const notice = notices[0]!
-    expect(screen.queryByText(/Everything is healthy/)).toBeNull()
-    fireEvent.click(within(notice).getByRole('button', { name: 'Try again' }))
-    expect(await screen.findByRole('list', { name: 'Needs attention' })).toBeInTheDocument()
-  })
-
-  it('has no page of its own for one app, whose health is on the app\'s page', async () => {
-    params.kind = 'app'
-    params.id = 'books'
-    show()
-    expect(await screen.findByTestId('infrastructure-overview')).toBeInTheDocument()
-    expect(monitoringApi.getAppHealth).not.toHaveBeenCalled()
-  })
-
-  it('has no page of its own for one cluster, which is on its machine\'s page', async () => {
-    params.kind = 'cluster'
-    params.id = cluster.id
-    show()
-    expect(await screen.findByTestId('infrastructure-overview')).toBeInTheDocument()
-    expect(screen.queryByTestId('cluster-page')).toBeNull()
-    expect(infrastructureApi.getClusterContents).not.toHaveBeenCalled()
-  })
-
-  it('says why the failures could not be cleared, and keeps them listed', async () => {
-    vi.mocked(infrastructureApi.clearFailures).mockRejectedValueOnce(refused('Koala\'s database is not answering since 10:02: connection refused'))
-    show()
-    fireEvent.click(await screen.findByRole('button', { name: 'Clear all 2 failures' }))
-    expect(await screen.findByText('Koala\'s database is not answering since 10:02: connection refused')).toBeInTheDocument()
-    expect(screen.getAllByTestId('attention-failure')).toHaveLength(2)
-  })
-
-  it('says how long ago a firing alert began', async () => {
-    const firing = [{ ...monitoring.firing[0]!, since: new Date(Date.now() - 3 * 3_600_000).toISOString() }]
-    vi.mocked(monitoringApi.getAlerts).mockResolvedValue({ firing, episodes: [], rules: [] })
-    vi.mocked(infrastructureApi.getInfrastructure).mockResolvedValue({ ...overview, monitoring: { ...monitoring, firing } })
-    show()
-    expect(await screen.findByRole('list', { name: 'Firing alerts' })).toHaveTextContent('Shop is not answeringsince 3h ago')
-  })
-
-})
 
 describe('what Koala watches and what it told the person, under Settings', () => {
   beforeEach(() => {
