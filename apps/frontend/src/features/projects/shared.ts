@@ -37,13 +37,26 @@ export interface ProjectRow {
   project?: ProjectListProject
 }
 
+export const NO_REPOSITORY = 'This project has no repository, so Koala builds and releases nothing for it.'
+
+interface RepositoryFields {
+  giteaRepo?: string | undefined
+  executionTarget?: ProjectListProject['executionTarget'] | undefined
+}
+
+export const hasRepository = (project: RepositoryFields): boolean => Boolean(project.giteaRepo)
+
+export const holdsFiles = (project: RepositoryFields): boolean => hasRepository(project) || project.executionTarget?.kind === 'local-device'
+
 export function joinProjectRows(trees: ProjectListTree[], projects: ProjectListProject[]): ProjectRow[] {
   const claimed = new Set<string>()
-  const rows: ProjectRow[] = trees.map((tree) => {
+  const rows: ProjectRow[] = []
+  for (const tree of trees) {
     const project = findLinkedProject(tree, projects)
+    if (project && claimed.has(project.id)) continue
     if (project) claimed.add(project.id)
-    return { id: tree.id, name: tree.name, tree, ...(project ? { project } : {}) }
-  })
+    rows.push({ id: tree.id, name: project?.name ?? tree.name, tree, ...(project ? { project } : {}) })
+  }
   for (const project of projects) {
     if (!claimed.has(project.id)) rows.push({ id: project.id, name: project.name, project })
   }

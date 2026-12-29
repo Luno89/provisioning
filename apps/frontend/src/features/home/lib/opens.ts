@@ -2,13 +2,14 @@ import type { HomeOpens } from '../api/home'
 import { appHash } from '../../apps'
 import { machineHash } from '../../machines'
 import { formatHash, settingsHash } from '../../platform'
+import { projectHash } from '../../projects'
 
 export function hashOf(opens: HomeOpens): string {
   switch (opens.kind) {
     case 'chat': return formatHash('chat', [opens.id])
-    case 'plan': return formatHash('projects', ['tree', opens.id])
-    case 'story': return formatHash('projects', ['tree', opens.treeId, opens.branchId, opens.leafId])
-    case 'project': return formatHash('projects', ['project', opens.id, ...(opens.tab ? [opens.tab] : [])])
+    case 'plan': return projectHash({ id: opens.id, tab: 'talk' })
+    case 'story': return projectHash({ id: opens.treeId, tab: 'board', branchId: opens.branchId, leafId: opens.leafId })
+    case 'project': return projectHash({ id: opens.id, tab: opens.tab ?? 'talk' })
     case 'app': return appHash(opens.id, opens.tab)
     case 'machine': return machineHash(opens.id, opens.tab)
     case 'settings': return settingsHash(opens.section)

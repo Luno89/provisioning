@@ -1,6 +1,6 @@
 import { type ChatItem, type Conversation, itemChatIdFor } from '../../engine/index.js';
 import type { Branch, Leaf } from '../lib/leaves.js';
-import type { Tree } from '../lib/trees.js';
+import { primaryProjectId, type Tree } from '../lib/trees.js';
 
 export interface ItemChatDeps {
   leaves: () => Promise<Leaf[]>;
@@ -25,6 +25,7 @@ export class ItemChatService {
     const id = itemChatIdFor(item);
     const found = await this.deps.conversation(ownerId, id);
     if (found) return found;
+    const projectId = primaryProjectId(tree);
     const at = (this.deps.now ?? (() => new Date().toISOString()))();
     const chat: Conversation = {
       id,
@@ -32,7 +33,8 @@ export class ItemChatService {
       title: leaf ? leaf.title : branch.title,
       kind: 'item',
       treeId: tree.id,
-      ...(leaf ? { leafId: leaf.id } : { branchId: branch.id }),
+      ...(projectId ? { projectId } : {}),
+      ...(leaf ?{ leafId: leaf.id } : { branchId: branch.id }),
       messages: [],
       createdAt: at,
       updatedAt: at,

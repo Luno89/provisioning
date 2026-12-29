@@ -382,9 +382,9 @@ export function instancesRouter(deps: {
   router.post('/projects/:projectId/people', asyncRoute(async (req: Request, res: Response) => {
     const caller = await peopleCaller(req, res);
     if (!caller) return undefined;
-    const body = (req.body ?? {}) as { email?: unknown; projectName?: unknown };
+    const body = (req.body ?? {}) as { email?: unknown; projectName?: unknown; as?: unknown };
     if (typeof body.projectName !== 'string' || !body.projectName.trim()) return res.status(400).json({ error: 'send the project\'s name as "projectName"' });
-    const sent = await caller.people.invite({ instanceId: caller.instanceId, ownerId: caller.ownerId, projectId: caller.projectId, projectName: body.projectName.trim(), email: body.email });
+    const sent = await caller.people.invite({ instanceId: caller.instanceId, ownerId: caller.ownerId, projectId: caller.projectId, projectName: body.projectName.trim(), email: body.email, ...(body.as === undefined ? {} : { as: body.as }) });
     return sent.ok ? res.status(201).json(sent.value) : res.status(sent.status).json({ error: sent.error });
   }));
 

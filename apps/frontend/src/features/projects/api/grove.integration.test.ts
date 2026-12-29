@@ -2,7 +2,7 @@ import { describe, expect, expectTypeOf, it } from 'vitest'
 import {
   type TreeModelRow, type TreeRunStatus,
   cancelLeaf, createTree, deleteBranch, deleteLeaf, deleteTree, getTreeModels, getTreeRun, getTreeWorkspace, listBranches, listLeaves,
-  listTreeTypes, listTrees, orderFeatures, orderStories, releaseTreeWorkspace, retryLeaf, runTree, setTreeModel, settleLeaf, stopTreeRun, updateTreeType,
+  listTreeTypes, listTrees, makeTreeProject, orderFeatures, orderStories, releaseTreeWorkspace, retryLeaf, runTree, setTreeModel, settleLeaf, stopTreeRun, updateTreeType,
 } from './grove'
 import type { Branch, Leaf, Tree, TreeType } from '../types/grove'
 import { startBackend } from '../../../test/backend/site'
@@ -32,12 +32,12 @@ expectTypeOf<Wire<GroveRunStatus>>().toExtend<TreeRunStatus>()
 describe('trees, features and stories, as the board asks for them', () => {
   let treeId = ''
 
-  it('lists the shipped tree types the new tree dialog offers', async () => {
+  it('lists the shipped tree types the New project page offers', async () => {
     const types = await listTreeTypes()
     expect(types.find((type) => type.id === 'research-paper')).toMatchObject({ id: 'research-paper', produces: 'artefact', label: anyOf(String) })
   })
 
-  it('makes a tree the way the new tree dialog sends it, and lists it with no features', async () => {
+  it('makes a plan kept to its owner the way the New project page sends it, and lists it with no features', async () => {
     const made = await createTree<{ id: string; name: string; type: string }>({ name: 'GPU paper', type: 'research-paper', goal: 'Write up what the GPU can do' })
     expect(made).toMatchObject({ id: anyOf(String), name: 'GPU paper', type: 'research-paper', goal: 'Write up what the GPU can do', ownerId: owner.id, projectIds: [] })
     treeId = made.id
@@ -149,5 +149,17 @@ describe('tree types', () => {
   it('refuses a type whose agent does not exist', async () => {
     const [shipped] = (await listTreeTypes()).filter((type) => type.id === 'research-paper')
     await expect(updateTreeType('research-paper', { ...shipped!, agent: 'nobody-agent' })).rejects.toMatchObject({ response: { status: 400, data: { error: anyOf(String) } } })
+  })
+
+  it('makes a plan that has no project into one once, and says it already is one when asked again', async () => {
+    const plan = await createTree<{ id: string }>({ name: 'Later shared', type: 'research-paper' })
+    expect(await makeTreeProject(plan.id)).toMatchObject({ id: plan.id, projectIds: [`project-${plan.id}`] })
+    expect((await listTrees()).find((tree) => tree.id === plan.id)).toMatchObject({ projectIds: [`project-${plan.id}`] })
+    await expect(makeTreeProject(plan.id)).rejects.toMatchObject({ response: { status: 409, data: { error: 'Later shared is already a project.' } } })
+  })
+
+  it('makes a project with the plan when the New project page asks for one', async () => {
+    const made = await createTree<{ id: string; projectIds: string[] }>({ name: 'Shared from the start', type: 'research-paper', asProject: true })
+    expect(made.projectIds).toEqual([`project-${made.id}`])
   })
 })

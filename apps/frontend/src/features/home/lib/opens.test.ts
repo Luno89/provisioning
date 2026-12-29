@@ -6,15 +6,15 @@ import { goSaid, hashOf } from './opens'
 describe('where a line of Needs you leads', () => {
   it('opens a chat, a plan, a story, a project, an app or a machine by its id, whatever the id carries', () => {
     expect(hashOf({ kind: 'chat', id: AWKWARD_ID })).toBe(`#/chat/${AWKWARD_SEGMENT}`)
-    expect(hashOf({ kind: 'plan', id: AWKWARD_ID })).toBe(`#/projects/tree/${AWKWARD_SEGMENT}`)
-    expect(parseHash(hashOf({ kind: 'story', treeId: 't1', branchId: AWKWARD_ID, leafId: 'l1' }))).toEqual({ view: 'projects', path: ['tree', 't1', AWKWARD_ID, 'l1'] })
-    expect(parseHash(hashOf({ kind: 'project', id: AWKWARD_ID }))).toEqual({ view: 'projects', path: ['project', AWKWARD_ID] })
+    expect(hashOf({ kind: 'plan', id: AWKWARD_ID })).toBe(`#/projects/${AWKWARD_SEGMENT}`)
+    expect(parseHash(hashOf({ kind: 'story', treeId: 't1', branchId: AWKWARD_ID, leafId: 'l1' }))).toEqual({ view: 'projects', path: ['t1', 'board', AWKWARD_ID, 'l1'] })
+    expect(parseHash(hashOf({ kind: 'project', id: AWKWARD_ID }))).toEqual({ view: 'projects', path: [AWKWARD_ID] })
     expect(hashOf({ kind: 'app', id: AWKWARD_ID })).toBe(`#/apps/${AWKWARD_SEGMENT}`)
     expect(hashOf({ kind: 'machine', id: AWKWARD_ID, tab: 'details' })).toBe(`#/machines/${AWKWARD_SEGMENT}/details`)
   })
 
   it('opens the tab the line is about', () => {
-    expect(hashOf({ kind: 'project', id: 'p1', tab: 'releases' })).toBe('#/projects/project/p1/releases')
+    expect(hashOf({ kind: 'project', id: 'p1', tab: 'releases' })).toBe('#/projects/p1/releases')
     expect(hashOf({ kind: 'app', id: 'a1', tab: 'people' })).toBe('#/apps/a1/people')
   })
 

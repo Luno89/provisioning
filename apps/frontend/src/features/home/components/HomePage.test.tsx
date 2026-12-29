@@ -88,8 +88,8 @@ describe('Home, for someone whose Koala has a model', () => {
   it('lists each project once, a plan with its repository as one, opening it', async () => {
     show()
     const projects = await screen.findByRole('list', { name: 'Projects' })
-    expect(await within(projects).findByRole('link', { name: 'Open Shop ERP customisation' })).toHaveAttribute('href', '#/projects/tree/t1')
-    expect(within(projects).getByRole('link', { name: 'Open Garden sensor notes' })).toHaveAttribute('href', '#/projects/project/p2')
+    expect(await within(projects).findByRole('link', { name: 'Open shop-erp' })).toHaveAttribute('href', '#/projects/p1')
+    expect(within(projects).getByRole('link', { name: 'Open Garden sensor notes' })).toHaveAttribute('href', '#/projects/p2')
     expect(within(projects).getAllByRole('listitem')).toHaveLength(2)
     expect(screen.getByRole('link', { name: 'All projects' })).toHaveAttribute('href', '#/projects')
   })

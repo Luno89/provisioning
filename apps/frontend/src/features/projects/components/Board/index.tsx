@@ -1,21 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { MessageSquarePlus, PanelRightOpen } from 'lucide-react'
-import { ChatSurface } from '../../../engine'
+import { useQueries, useQuery } from '@tanstack/react-query'
+import { MessageSquarePlus } from 'lucide-react'
 import LeafDetail from '../LeafDetail'
-import { chatPackKeys, createChatConversation, type ConversationBinding } from '../../../engine'
 import { engineKeys, turnOfRun } from '../../../engine'
 import { releaseKeys } from '../../../releases'
 import type { PipelineRun } from '../PipelineRunRow'
-import { ProjectChannel } from '../Workspace/ProjectChannel'
 import { canOn } from '../../../platform'
-import { TreeConversationsPanel } from '../Workspace/TreeConversationsPanel'
+import { Button } from '../../../../shared/components/Button'
 import TreeAsks from '../Workspace/TreeAsks'
 import { groveKeys, listTreeTypes } from '../../api/grove'
 import type { LeafStatus } from '../../lib/leaf-types'
+import { GENERAL, epicRoom, storyRoom } from '../../lib/project-place'
 import { asksOf } from '../../lib/tree-run'
-import { useResizableWidth } from '../Workspace/useResizableWidth'
-import { resizeHandle } from '../Workspace/shared'
 import { useProjectWork } from '../../hooks/useProjectWork'
 import { ProjectStoredFiles } from '../../../files'
 import { keyedBy, useWorkSource } from '../../lib/work-source'
@@ -25,16 +21,13 @@ import { storyFolder } from '../../../files'
 import Reading from '../Reading'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 import { firstUnread, nothingRead, unreadOf, unreadOfEach } from '../../../../shared/lib/unread'
-import { useRouteSync } from '../../hooks/useRouteSync'
 import { buildBoard, byRank, featureOnly, storyRunIds, type Epic } from './board'
 import { StoryTasks } from './StoryTasks'
 import { StoryFeed } from './StoryFeed'
 import { useBoardOrder } from './useBoardOrder'
 import { Swimlanes } from './Swimlanes'
-import { ItemChat } from './ItemChat'
 import { Breadcrumbs, type Crumb } from './Breadcrumbs'
 import { FeatureDelete } from './FeatureDelete'
-import type { StoryAddress } from '../../../engine'
 
 const STARTABLE: ReadonlySet<LeafStatus> = new Set(['pending', 'running', 'claimed'])
 
@@ -44,44 +37,34 @@ const taskCount = (tasks: readonly { status: string }[]) => {
 }
 
 type Main = { kind: 'board'; epicId?: string | undefined } | { kind: 'story'; id: string } | { kind: 'feature'; id: string }
-type Side = { kind: 'item' } | { kind: 'channel' } | { kind: 'threads' } | { kind: 'conversation'; id: string }
 
 const mainFrom = (branchId: string | undefined, leafId: string | undefined): Main =>
   leafId ? { kind: 'story', id: leafId } : branchId ? { kind: 'feature', id: branchId } : { kind: 'board' }
 
-const tab = (on: boolean) => `px-2 py-1 rounded-md cursor-pointer whitespace-nowrap ${on ? 'bg-[var(--bark-700)] text-slate-100' : 'text-slate-400 hover:text-slate-200'}`
-
-export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId, onTreeReady, chatOpen = true }: {
+export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRoom }: {
   treeId?: string | undefined
   projectId?: string | undefined
-  chatOpen?: boolean | undefined
-  initialBranchId?: string | undefined
-  initialLeafId?: string | undefined
-  onTreeReady?: ((treeId: string) => void) | undefined
+  branchId?: string | undefined
+  leafId?: string | undefined
+  onOpen: (place: { branchId?: string | undefined; leafId?: string | undefined }) => void
+  onRoom: (room: string) => void
 }) {
-  const qc = useQueryClient()
   const source = useWorkSource()
   const { branches, leaves, tree, project, projectTrees, reading, unread } = useProjectWork({ treeId, projectId })
   const settled = !reading && !nothingRead(unread)
   const every = source.pushed ? 10_000 : 3_000
 
-  const [main, setMain] = useState<Main>(() => mainFrom(initialBranchId, initialLeafId))
-  const [sideChoice, setSideChoice] = useState<Side | undefined>(undefined)
-  const addressed = `${initialBranchId ?? ''}|${initialLeafId ?? ''}`
-  const [seenAddress, setSeenAddress] = useState(addressed)
-  if (addressed !== seenAddress) {
-    setSeenAddress(addressed)
-    setMain(mainFrom(initialBranchId, initialLeafId))
-    setSideChoice(undefined)
-  }
+  const [epicId, setEpicId] = useState<string | undefined>(undefined)
+  const addressed = mainFrom(branchId, leafId)
+  const main: Main = addressed.kind === 'board' ? { kind: 'board', epicId } : addressed
   const go = (next: Main) => {
-    setMain(next)
-    setSideChoice(undefined)
+    setEpicId(next.kind === 'board' ? next.epicId : undefined)
+    if (next.kind === 'board') onOpen({})
+    else if (next.kind === 'feature') onOpen({ branchId: next.id })
+    else onOpen({ branchId: leaves.find((leaf) => leaf.id === next.id)?.branchId ?? branchId, leafId: next.id })
   }
 
   const itemOpen = main.kind !== 'board'
-  const home: Side = project ? { kind: 'channel' } : { kind: 'threads' }
-  const side: Side = sideChoice ?? (itemOpen ? { kind: 'item' } : home)
 
   const tasks = useQuery({ queryKey: keyedBy(source, engineKeys.tasks()), queryFn: source.listTasks, enabled: source.can('see-owners-records'), refetchInterval: every })
   const releases = useQuery({ queryKey: keyedBy(source, releaseKeys.list(project?.id ?? '')), queryFn: () => source.listReleases(project!.id), enabled: canOn(project, 'see-builds'), refetchInterval: every })
@@ -125,19 +108,6 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
   const openEpic: Epic | undefined = openBranch ? epics.find((epic) => epic.id === openBranch.treeId) : undefined
   const openFeature = openEpic?.features.find((feature) => feature.id === featureId)
 
-  const itemUnread = main.kind !== 'board' && !openBranch
-  useRouteSync(
-    itemUnread ? undefined : tree
-      ? {
-          kind: 'tree',
-          treeId: tree.id,
-          ...(openBranch && openBranch.treeId === tree.id
-            ? { branchId: openBranch.id, ...(openLeaf ? { leafId: openLeaf.id } : {}) }
-            : {}),
-        }
-      : project ? { kind: 'project', projectId: project.id } : undefined,
-  )
-
   const mainRef = useRef<HTMLDivElement>(null)
   const mainKey = main.kind === 'board' ? `board:${main.epicId ?? ''}` : `${main.kind}:${main.id}`
   useEffect(() => {
@@ -149,26 +119,6 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
     else at.scrollTop = 0
   }, [mainKey])
 
-  const binding: ConversationBinding | undefined = !source.can('threads') ? undefined : treeId ? { treeId } : project ? { projectId: project.id } : undefined
-  const openChat = useMutation({
-    mutationFn: () => createChatConversation('New conversation', binding),
-    onSuccess: (conversation) => {
-      setSideChoice({ kind: 'conversation', id: conversation.id })
-      void qc.invalidateQueries({ queryKey: chatPackKeys.conversations() })
-    },
-  })
-
-  const openTree = (id: string) => { if (id !== treeId) onTreeReady?.(id) }
-  const openStory = (story: StoryAddress) => go({ kind: 'story', id: story.leafId })
-
-  const boardRef = useRef<HTMLDivElement>(null)
-  const sidePanel = useResizableWidth(
-    'board-side-width',
-    416,
-    300,
-    () => Math.max(320, (boardRef.current?.clientWidth ?? (typeof window !== 'undefined' ? window.innerWidth : 1200)) - 480),
-  )
-
   const title = project?.name ?? tree?.name ?? 'Board'
   const crumbs: Crumb[] = [
     { label: title, onOpen: () => go({ kind: 'board' }) },
@@ -177,16 +127,8 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
     ...(openLeaf ? [{ label: openLeaf.title }] : []),
   ]
 
-  const itemLabel = main.kind === 'story' ? 'Story chat' : 'Feature chat'
-  const sideTitle = side.kind === 'item' ? itemLabel : side.kind === 'channel' ? 'Channel' : side.kind === 'conversation' ? 'Thread' : 'Threads'
-
   return (
-    <div
-      ref={boardRef}
-      className="flex-1 min-h-0 flex flex-col lg:flex-row gap-3 lg:gap-0"
-      style={{ ['--board-side' as string]: `${sidePanel.width}px` }}
-      data-testid="project-board"
-    >
+    <div className="flex-1 min-h-0 flex flex-col gap-3" data-testid="project-board">
       <div ref={mainRef} className="flex-1 min-w-0 min-h-0 flex flex-col gap-3 overflow-y-auto" data-testid="board-main">
         {main.kind === 'board' && (
           <>
@@ -194,21 +136,20 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
             {!nothingRead(unread) && marksUnread && <ReadFailed unread={marksUnread} className="px-1 py-2" />}
             {!nothingRead(unread) && reading &&<Reading label="Reading its features and stories…" className="px-1 py-2" />}
 
-            {settled && epics.length === 0 && project && !binding && (
+            {settled && epics.length === 0 && project && !source.can('threads') && (
               <p className="rounded-lg border border-dashed border-[var(--bark-600)] p-6 text-center text-[13px] text-slate-400">No work is planned on this project yet.</p>
             )}
 
-            {settled && epics.length === 0 && project && binding && (
+            {settled && epics.length === 0 && project && source.can('threads') && (
               <div className="rounded-lg border border-dashed border-[var(--bark-600)] p-6 flex flex-col items-center gap-3 text-center text-slate-400">
                 <MessageSquarePlus size={24} className="text-slate-600" aria-hidden="true" />
-                <p className="text-[13px] max-w-md">No work planned yet. Plan it with Koala in its own conversation; once you approve the plan, its features and stories appear here.</p>
+                <p className="text-[13px] max-w-md">No work planned yet. Plan it with Koala in the project&apos;s talk; once the plan is approved, its epics and stories appear here.</p>
                 <button
                   type="button"
-                  onClick={() => openChat.mutate()}
-                  disabled={openChat.isPending || !binding}
-                  className="text-[12px] px-3 py-1.5 rounded-lg bg-[var(--leaf-stem)] hover:bg-[var(--leaf)] text-white cursor-pointer disabled:opacity-50"
+                  onClick={() => onRoom(GENERAL)}
+                  className="text-[12px] px-3 py-1.5 rounded-lg bg-[var(--leaf-stem)] hover:bg-[var(--leaf)] text-white cursor-pointer"
                 >
-                  Start a conversation
+                  Plan it in the talk
                 </button>
               </div>
             )}
@@ -244,6 +185,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
 
         {main.kind === 'story' && openLeaf && (
           <article className="rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-4" aria-label={openLeaf.title} data-testid="story-page">
+            <div className="mb-3 flex justify-end"><Button small onClick={() => onRoom(storyRoom(openLeaf.id))}>Open its room</Button></div>
             <LeafDetail key={openLeaf.id} leaf={openLeaf} all={leaves} treeId={openBranch?.treeId} tasks={taskCount((tasks.data ?? []).filter((task) => task.leafId === openLeaf.id))} />
             {asking.some((ask) => ask.leafId === openLeaf.id) && <div className="mt-3"><TreeAsks asks={asking.filter((ask) => ask.leafId === openLeaf.id)} /></div>}
             {source.can('run-work') && openBranch?.treeId && STARTABLE.has(openLeaf.status) && (
@@ -278,6 +220,7 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
         {main.kind === 'feature' && openFeature && openEpic && (
           <article className="rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-4 space-y-3" aria-label={openFeature.title} data-testid="feature-page">
             <div className="space-y-1">
+              <div className="flex justify-end"><Button small onClick={() => onRoom(epicRoom(openFeature.id))}>Open its room</Button></div>
               <h2 className="text-2xl font-bold text-slate-100 break-words">{openFeature.title}</h2>
               <p className="text-[12px] text-slate-500">{openFeature.total} {openFeature.total === 1 ? 'story' : 'stories'} · {openFeature.columns.verified.length} verified · {openFeature.columns.failed.length} failed</p>
             </div>
@@ -296,98 +239,6 @@ export function ProjectBoard({ treeId, projectId, initialBranchId, initialLeafId
         {main.kind === 'feature' && !openFeature && settled &&<p className="p-3 text-[12px] text-slate-500">This feature is no longer on the board.</p>}
       </div>
 
-      {chatOpen && (sidePanel.isCollapsed ? (
-        <div className="hidden lg:flex shrink-0 ml-3 flex-col items-center py-2 px-1 rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)]">
-          <button
-            type="button"
-            onClick={sidePanel.toggleCollapse}
-            title={`Show the ${sideTitle.toLowerCase()}`}
-            aria-label="Expand right panel"
-            className="p-1.5 rounded-lg hover:bg-[var(--bark-700)] text-slate-400 hover:text-slate-100 cursor-pointer"
-          >
-            <PanelRightOpen size={16} />
-          </button>
-        </div>
-      ) : (
-        <div
-          role="separator"
-          aria-orientation="vertical"
-          aria-label="Resize the chat panel"
-          onMouseDown={sidePanel.startResize(-1)}
-          onDoubleClick={sidePanel.toggleCollapse}
-          title="Drag to resize, double-click to collapse"
-          className={`hidden lg:block ${resizeHandle}`}
-        />
-      ))}
-
-      {chatOpen && <aside
-        className={`lg:w-[var(--board-side)] lg:max-w-[calc(100%-30rem)] shrink-0 min-h-[24rem] flex-col rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] overflow-hidden ${sidePanel.isCollapsed ? 'flex lg:hidden' : 'flex'}`}
-        aria-label={sideTitle}
-      >
-        <div role="tablist" aria-label="Chat" className="flex items-center gap-1 px-2 py-1.5 border-b border-[var(--bark-700)] text-[12px] shrink-0 overflow-x-auto">
-          {itemOpen && (
-            <button type="button" role="tab" aria-selected={side.kind === 'item'} onClick={() => setSideChoice({ kind: 'item' })} className={tab(side.kind === 'item')}>
-              {itemLabel}
-            </button>
-          )}
-          {project && (
-            <button type="button" role="tab" aria-selected={side.kind === 'channel'} onClick={() => setSideChoice({ kind: 'channel' })} className={tab(side.kind === 'channel')}>
-              Channel
-            </button>
-          )}
-          {binding && (
-            <button type="button" role="tab" aria-selected={side.kind === 'threads' || side.kind === 'conversation'} onClick={() => setSideChoice({ kind: 'threads' })} className={tab(side.kind === 'threads' || side.kind === 'conversation')}>
-              Threads
-            </button>
-          )}
-        </div>
-        {side.kind === 'conversation' && (
-          <button type="button" onClick={() => setSideChoice({ kind: 'threads' })} className="shrink-0 text-left px-3 py-1 text-[11px] text-emerald-300 hover:underline cursor-pointer border-b border-[var(--bark-700)]">
-            ← Threads
-          </button>
-        )}
-        <div className={`flex-1 min-h-0 ${side.kind === 'threads' ? 'overflow-y-auto p-3' : side.kind === 'item' ? 'flex flex-col' : ''}`}>
-          {side.kind === 'channel' && project && (
-            <ProjectChannel projectId={project.id} onOpenTree={openTree} onOpenStory={openStory} />
-          )}
-          {side.kind === 'threads' && binding && (
-            <TreeConversationsPanel
-              binding={binding}
-              selected={{ kind: 'tree', id: treeId ?? '' }}
-              onSelect={(id) => setSideChoice({ kind: 'conversation', id })}
-              onNew={() => openChat.mutate()}
-              creating={openChat.isPending}
-            />
-          )}
-          {side.kind === 'conversation' && binding && (
-            <ChatSurface key={side.id} conversationId={side.id} binding={binding} hideSidebar onOpenTree={openTree} onOpenStory={openStory} />
-          )}
-          {side.kind === 'item' && main.kind === 'story' && openLeaf && (
-            <div className="flex-1 min-h-0">
-              <ItemChat
-                key={openLeaf.id}
-                kind="story"
-                id={openLeaf.id}
-                intro={<p className="text-[12px]">Ask Koala about &ldquo;{openLeaf.title}&rdquo;.</p>}
-                onOpenTree={openTree}
-                onOpenStory={openStory}
-              />
-            </div>
-          )}
-          {side.kind === 'item' && main.kind === 'feature' && openFeature && (
-            <div className="flex-1 min-h-0">
-              <ItemChat
-                key={openFeature.id}
-                kind="feature"
-                id={openFeature.id}
-                intro={<p className="text-[12px]">Ask Koala about the feature &ldquo;{openFeature.title}&rdquo;.</p>}
-                onOpenTree={openTree}
-                onOpenStory={openStory}
-              />
-            </div>
-          )}
-        </div>
-      </aside>}
     </div>
   )
 }

@@ -8,6 +8,7 @@ export interface TreeHomeDeps {
   treeTypes: (ownerId: string) => Promise<TreeTypeSpec[]>;
   projects: () => Promise<ProjectMetadata[]>;
   createProject: (ownerId: string, project: NewProject) => Promise<ProjectMetadata>;
+  registerProject: (ownerId: string, name: string, id: string) => Promise<ProjectMetadata>;
   starter: (type: TreeTypeSpec, tree: Tree) => Promise<{ path: string; content: string }[]>;
   saveTree: (tree: Tree) => Promise<void>;
   secrets?: { ensure(project: ProjectMetadata, options: { type: TreeTypeSpec }): Promise<unknown> } | undefined;
@@ -24,8 +25,19 @@ export function dependsOn(project: Pick<ProjectMetadata, 'needs'>, type: Pick<Tr
 export class TreeHomeService {
   constructor(private readonly deps: TreeHomeDeps) {}
 
-  async home(tree: Tree, options: { starter?: boolean } = {}): Promise<Tree> {
+  private async withoutRepository(tree: Tree): Promise<Tree> {
+    const id = projectIdForTree(tree.id);
+    const started = (await this.deps.projects()).find((project) => project.id === id && project.ownerId === tree.ownerId);
+    const project = started ?? await this.deps.registerProject(tree.ownerId, tree.name, id);
+    const homed: Tree = { ...tree, projectIds: [project.id], updatedAt: new Date().toISOString() };
+    await this.deps.saveTree(homed);
+    await this.deps.channel?.(project);
+    return homed;
+  }
+
+  async home(tree: Tree, options: { starter?: boolean; project?: boolean } = {}): Promise<Tree> {
     const type = await resolveTreeType({ getTreeTypes: () => this.deps.treeTypes(tree.ownerId) }, tree.ownerId, tree.type);
+    if (options.project && !tree.projectIds?.length && type?.produces !== 'service') return this.withoutRepository(tree);
     if (!type || !needsProject(type, tree)) return tree;
 
     const id = projectIdForTree(tree.id);

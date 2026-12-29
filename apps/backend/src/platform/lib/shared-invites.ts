@@ -15,7 +15,7 @@ export interface SharedInvite {
 
 export function sharedInviteOf(invite: InviteMetadata): SharedInvite | undefined {
   const project = collaboratorInviteOf(invite);
-  if (project) return { instanceId: project.instanceId, to: { kind: 'project', id: project.projectId, name: project.name } };
+  if (project) return { instanceId: project.instanceId, to: { kind: 'project', id: project.projectId, name: project.name }, ...(project.as ? { as: project.as } : {}) };
   const app = appInviteOf(invite);
   return app ? { instanceId: app.instanceId, to: { kind: 'app', id: app.app, name: app.name }, as: app.as } : undefined;
 }

@@ -6,7 +6,7 @@ import {
 } from './grove'
 import { openItemChat } from './item-chats'
 import { approvePlan, rejectPlan } from './plans'
-import { getProjectChannel, postChannelMessage } from './project-channel'
+import { getProjectRooms, postChannelMessage } from './project-channel'
 import { deleteProjectFile, dropIntoRepository, getProjectFileContent, listProjectFiles, saveProjectFileContent } from './project-files'
 import {
   askBuildAgain, deleteProject, getPipelineLog, getProjectRemoval, listProjectRuns, patchProject, promoteRun, purgeProject, restoreProject, withdrawBuild,
@@ -115,7 +115,7 @@ describe('a project\'s removal, channel and chats, reached by an id whatever it 
     { does: 'restores the project it names', call: () => restoreProject(AWKWARD_ID), verb: 'post', sent: [`${PROJECT}/restore`], answer: { id: AWKWARD_ID }, gives: { id: AWKWARD_ID } },
     { does: 'purges the project it names once its name is confirmed', call: () => purgeProject(AWKWARD_ID, 'my project'), verb: 'post', sent: [`${PROJECT}/purge`, { confirm: 'my project' }], gives: undefined },
     { does: 'deletes the project it names in the way the person chose', call: () => deleteProject(AWKWARD_ID, 'my project', 'archive'), verb: 'delete', sent: [PROJECT, { data: { confirm: 'my project', mode: 'archive' } }], answer: { deletion: { state: 'archived' } }, gives: { state: 'archived' } },
-    { does: 'reads the channel of the project it names', call: () => getProjectChannel(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/channel`], answer: { conversationId: 'c' }, gives: { conversationId: 'c' } },
+    { does: 'reads the rooms of the project it names', call: () => getProjectRooms(AWKWARD_ID), verb: 'get', sent: [`${PROJECT}/rooms`], answer: { general: { id: 'c', title: 'Shop' }, chats: [] }, gives: { general: { id: 'c', title: 'Shop' }, chats: [] } },
     { does: 'posts to the conversation it names', call: () => postChannelMessage(AWKWARD_ID, 'hello'), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/messages`, { content: 'hello' }], gives: undefined },
     { does: 'posts to the conversation it names with what the person attached', call: () => postChannelMessage(AWKWARD_ID, 'see', [ATTACHMENT]), verb: 'post', sent: [`/conversations/${AWKWARD_SEGMENT}/messages`, { content: 'see', attachments: [ATTACHMENT] }] },
     { does: 'opens the chat of the story it names', call: () => openItemChat('story', AWKWARD_ID), verb: 'post', sent: [`/items/story/${AWKWARD_SEGMENT}/chat`, {}], answer: { id: 'c', title: 't' }, gives: { id: 'c', title: 't' } },

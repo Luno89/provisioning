@@ -1,18 +1,17 @@
 import { serverError } from '../../../../api/client'
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { Box, ShieldCheck, AlertTriangle, History, Terminal } from 'lucide-react'
+import { Box, ShieldCheck, AlertTriangle, History } from 'lucide-react'
 import PipelineLogModal from '../PipelineLogModal.js'
 import { PipelineRunRow, type PipelineRun } from '../PipelineRunRow.js'
 import { buildActionsOf } from '../../lib/build-actions.js'
 import type { ProjectAction } from '../../shared'
-import { askBuildAgain, listProjectRuns, listProjects, patchProject, projectKeys, withdrawBuild } from '../../api/projects.js'
-import { listLocalAgentDevices, localAgentKeys, type LocalAgentDevice } from '../../../machines'
+import { askBuildAgain, listProjectRuns, withdrawBuild } from '../../api/projects.js'
 import { ProjectStatusBadge } from '../StatusBadge.js'
 import { ReleasesPanel } from '../../../releases'
 import { SignInReveal } from '../../../releases'
 import { OpenApp } from '../../../releases'
-import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
+import { unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 
 export interface LinkedProject {
@@ -27,12 +26,6 @@ export interface LinkedProject {
   lastBuildStatus?: string | undefined
   executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string } | undefined
   can?: readonly ProjectAction[] | undefined
-}
-
-interface ProjectExecutionSummary {
-  id: string
-  name: string
-  executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string } | undefined
 }
 
 export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
@@ -52,21 +45,6 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
       .sort((a, b) => (b.promotedAt ?? '').localeCompare(a.promotedAt ?? ''))[0]?.id
     : undefined
 
-  const machinesRead = useQuery<LocalAgentDevice[]>({
-    queryKey: localAgentKeys.list(),
-    queryFn: listLocalAgentDevices,
-  })
-  const projectsRead = useQuery<ProjectExecutionSummary[]>({
-    queryKey: projectKeys.list(),
-    queryFn: () => listProjects<ProjectExecutionSummary>(),
-  })
-  const targetsUnread = unreadOf({ machines: machinesRead, projects: projectsRead })
-  const localAgents = machinesRead.data ?? []
-  const claimedBy = (deviceId: string) => (projectsRead.data ?? []).find((p) =>
-    p.id !== project.id && p.executionTarget?.kind === 'local-device' && p.executionTarget.deviceId === deviceId
-    && (p.executionTarget.path ?? '') === '')
-  const currentDeviceId = project.executionTarget?.kind === 'local-device' ? project.executionTarget.deviceId : ''
-
   const buildAsk = useMutation({
     mutationFn: ({ run, again }: { run: PipelineRun; again: boolean }) => (again ? askBuildAgain(project.id, run.id) : withdrawBuild(project.id, run.id)),
     onSettled: () => qc.invalidateQueries({ queryKey: ['project-runs', project.id] }),
@@ -81,11 +59,6 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
       onBuildAgain: offered.buildAgain ? again : undefined,
     }
   }
-
-  const setDevice = useMutation({
-    mutationFn: (deviceId: string) => patchProject(project.id, { executionTargetDeviceId: deviceId }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: projectKeys.list() }),
-  })
 
   return (
     <div className="overflow-y-auto p-3 space-y-4 font-mono">
@@ -120,33 +93,6 @@ export function BuildsDeploysPanel({ project }: { project: LinkedProject }) {
           {project.lastBuildStatus && <span>Build: <span className="text-slate-300">{project.lastBuildStatus}</span></span>}
         </div>
 
-        <div className="space-y-1.5 pt-2 border-t border-[var(--bark-800)]/60">
-          <label className="text-[10px] font-black uppercase tracking-widest text-slate-500 flex items-center gap-1.5">
-            <Terminal size={11} /> Execution target
-          </label>
-          {targetsUnread && <ReadFailed unread={targetsUnread} />}
-          {!nothingRead(targetsUnread) && <select
-            value={currentDeviceId}
-            onChange={(e) => setDevice.mutate(e.target.value)}
-            disabled={setDevice.isPending}
-            className="w-full bg-[var(--bark-950)] border border-[var(--bark-700)] rounded-md px-2 py-1.5 text-[11px] text-slate-200 disabled:opacity-50"
-          >
-            <option value="">Sandboxed cluster (default)</option>
-            {localAgents.map((d) => {
-              const claim = claimedBy(d.id)
-              return (
-                <option key={d.id} value={d.id} disabled={Boolean(claim)}>
-                  {d.name}{d.online ? '' : ' (offline)'}{claim ? ` — in use by ${claim.name}` : ''}
-                </option>
-              )
-            })}
-          </select>}
-          {setDevice.isError && (
-            <p className="text-[11px] text-rose-400">
-              {serverError(setDevice.error) || 'Could not update the execution target.'}
-            </p>
-          )}
-        </div>
       </div>
 
       <ReleasesPanel projectId={project.id} />

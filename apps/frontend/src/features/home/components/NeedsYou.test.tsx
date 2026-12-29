@@ -64,12 +64,12 @@ describe('Needs you, on Home', () => {
     const list = await screen.findByRole('list', { name: 'Needs you' })
     expect(screen.getByRole('heading', { name: 'Needs you · 8' })).toBeInTheDocument()
     expect(within(list).getAllByRole('link').map((link) => link.getAttribute('href'))).toEqual([
-      '#/projects/project/p1',
+      '#/projects/p1',
       '#/machines/machine-desk/details',
       '#/apps/shop',
       '#/machines/machine-koala/details',
       '#/machines/machine-koala/details',
-      '#/projects/tree/t1',
+      '#/projects/t1',
       '#/activity',
       '#/apps/shop',
     ])
@@ -109,7 +109,7 @@ describe('Needs you, on Home', () => {
     expect(line).toHaveTextContent('Ready for your review')
     expect(line).toHaveTextContent('Invoice footer')
     expect(line).toHaveTextContent('Shop ERP · Koala says it is done and shows its evidence.')
-    expect(within(line).getByRole('link', { name: 'Review Invoice footer' })).toHaveAttribute('href', '#/projects/tree/t1/b1/l1')
+    expect(within(line).getByRole('link', { name: 'Review Invoice footer' })).toHaveAttribute('href', '#/projects/t1/board/b1/l1')
   })
 
   it('names a release that waits for a yes with its project and commit, opening the project\'s releases', async () => {
@@ -118,7 +118,7 @@ describe('Needs you, on Home', () => {
     expect(line).toHaveTextContent('Waits for your yes')
     expect(line).toHaveTextContent('A release of Shop')
     expect(line).toHaveTextContent(/abcdef12 is on its preview since .*2026.*; it goes live when you say so\./)
-    expect(within(line).getByRole('link', { name: 'Open its releases: A release of Shop' })).toHaveAttribute('href', '#/projects/project/p1/releases')
+    expect(within(line).getByRole('link', { name: 'Open its releases: A release of Shop' })).toHaveAttribute('href', '#/projects/p1/releases')
   })
 
   it('shows root not answering with where it is and what still works, on an instance that cannot reach it', async () => {
@@ -200,7 +200,7 @@ describe('Needs you, on Home', () => {
     expect(item).toHaveTextContent('Store no longer offered')
     expect(item).toHaveTextContent('Shop')
     expect(item).toHaveTextContent('Shop is bound to files, a MinIO app Koala no longer deploys: bind koala-store, Koala\'s own store, in its place, or its next deploy is refused')
-    expect(within(item).getByRole('link')).toHaveAttribute('href', '#/projects/project/p1')
+    expect(within(item).getByRole('link')).toHaveAttribute('href', '#/projects/p1')
   })
 
   it('names each app that has not taken root\'s logout of someone, since when and why, opening the app\'s people', async () => {

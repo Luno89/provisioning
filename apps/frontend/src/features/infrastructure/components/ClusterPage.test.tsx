@@ -183,7 +183,7 @@ describe('everything on a machine\'s cluster, the Details of its page', () => {
     expect(within(apps).getByRole('link', { name: 'Shop' })).toHaveAttribute('href', '#/apps/shop')
     expect(within(apps).getByText('512 MB')).toBeInTheDocument()
     const koala = screen.getByTestId('workload-group-koala')
-    expect(within(koala).getByRole('link', { name: 'its tree' })).toHaveAttribute('href', '#/projects/tree/t1')
+    expect(within(koala).getByRole('link', { name: 'its tree' })).toHaveAttribute('href', '#/projects/t1')
     expect(koala).toHaveTextContent('left by a check, its project')
     const platform = screen.getByTestId('workload-group-platform')
     expect(within(platform).queryByTestId('workload-row')).toBeNull()

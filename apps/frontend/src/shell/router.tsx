@@ -7,7 +7,7 @@ import {
   type RouterHistory,
 } from '@tanstack/react-router';
 import { RootLayout } from './RootLayout';
-import { ActivityRoute, AgentsExtensionsRoute, AgentsRoute, AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, HomeRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ModelRunRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
+import { ActivityRoute, AgentsExtensionsRoute, AgentsRoute, AppCatalogueRoute, AppNewRoute, AppRoute, AppsRoute, HomeRoute, LandingRoute, MachineAddRoute, MachineRentRoute, MachineRoute, MachinesRoute, ModelRunRoute, ProjectNewRoute, ProjectRoute, ProjectsRoute, SettingsRoute } from './ShellRoutes';
 import { ChatPage } from '../features/engine';
 import { ProcedureExplorer } from '../features/engine';
 import { AgentExplorer } from '../features/engine';
@@ -73,65 +73,12 @@ export const projectsRoute = createRoute({
   component: ProjectsRoute,
 });
 
-export const projectDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/project/$projectId',
-  component: ProjectsRoute,
-});
-
-export const treeDetailRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId',
-  component: ProjectsRoute,
-});
-
-export const treeBranchRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/$branchId',
-  component: ProjectsRoute,
-});
-
-export const treeLeafRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/$branchId/$leafId',
-  component: ProjectsRoute,
-});
-
-export const projectFilesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/project/$projectId/files',
-  component: ProjectsRoute,
-});
-
-export const treeFilesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/files',
-  component: ProjectsRoute,
-});
-
-export const projectReleasesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/project/$projectId/releases',
-  component: ProjectsRoute,
-});
-
-export const treeReleasesRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/releases',
-  component: ProjectsRoute,
-});
-
-export const projectSettingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/project/$projectId/settings',
-  component: ProjectsRoute,
-});
-
-export const treeSettingsRoute = createRoute({
-  getParentRoute: () => rootRoute,
-  path: '/projects/tree/$treeId/settings',
-  component: ProjectsRoute,
-});
+export const projectNewRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/new', component: ProjectNewRoute });
+export const projectRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId', component: ProjectRoute });
+export const projectTabRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/$tab', component: ProjectRoute });
+export const projectRoomRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/talk/$room', component: ProjectRoute });
+export const projectEpicRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/board/$branchId', component: ProjectRoute });
+export const projectStoryRoute = createRoute({ getParentRoute: () => rootRoute, path: '/projects/$projectId/board/$branchId/$leafId', component: ProjectRoute });
 
 export const appsRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps', component: AppsRoute });
 export const appCatalogueRoute = createRoute({ getParentRoute: () => rootRoute, path: '/apps/new', component: AppCatalogueRoute });
@@ -292,16 +239,12 @@ export const routeTree = rootRoute.addChildren([
   chatRoute,
   chatConvRoute,
   projectsRoute,
-  projectDetailRoute,
-  projectFilesRoute,
-  treeFilesRoute,
-  projectReleasesRoute,
-  treeReleasesRoute,
-  projectSettingsRoute,
-  treeSettingsRoute,
-  treeDetailRoute,
-  treeBranchRoute,
-  treeLeafRoute,
+  projectNewRoute,
+  projectRoute,
+  projectTabRoute,
+  projectRoomRoute,
+  projectEpicRoute,
+  projectStoryRoute,
   homeRoute,
   activityRoute,
   appsRoute,

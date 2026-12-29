@@ -21,7 +21,7 @@ vi.mock('./Workspace/BuildsDeploysPanel', () => ({ BuildsDeploysPanel: ({ projec
 vi.mock('./ProjectEditor/EditorPane.js', () => ({ EditorPane: () => null }))
 vi.mock('../../files', () => ({
   RepositoryFiles: () => <div data-testid="repository-files" />,
-  ProjectStoredFiles: () => null,
+  ProjectStoredFiles: () => <div data-testid="stored-files" />,
   StoredFilePreview: () => null,
 }))
 
@@ -54,6 +54,33 @@ describe('a project\'s pages when the Koala cannot read its projects', () => {
   })
 })
 
+describe('a project that has no repository', () => {
+  beforeEach(() => {
+    vi.mocked(projectsApi.listProjects).mockReset()
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Survey', can: ['see-builds'] }] as never)
+  })
+
+  it('says so on Files and asks for no repository files, and still lists the files people added', async () => {
+    renderIt(<ProjectFiles projectId="p1" />)
+    expect(await screen.findByTestId('no-repository')).toHaveTextContent('This project has no repository. The files people add to it are listed below.')
+    expect(screen.queryByTestId('repository-files')).toBeNull()
+    expect(screen.getByTestId('stored-files')).toBeInTheDocument()
+  })
+
+  it('says so on Releases in place of its builds', async () => {
+    renderIt(<ProjectReleases projectId="p1" />)
+    expect(await screen.findByTestId('no-repository')).toHaveTextContent('This project has no repository, so Koala builds and releases nothing for it.')
+    expect(screen.queryByTestId('builds')).toBeNull()
+  })
+
+  it('reads the files of a project that works in a folder on a machine, which has no repository either', async () => {
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'Notes', executionTarget: { kind: 'local-device', deviceId: 'd1' } }] as never)
+    renderIt(<ProjectFiles projectId="p1" />)
+    expect(await screen.findByTestId('repository-files')).toBeInTheDocument()
+    expect(screen.queryByTestId('no-repository')).toBeNull()
+  })
+})
+
 describe('a project\'s pages when what they last read could not be refreshed', () => {
   const heldBefore = (page: React.ReactNode) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -65,7 +92,7 @@ describe('a project\'s pages when what they last read could not be refreshed', (
   it.each([
     ['its builds', <ProjectReleases projectId="p1" />, () => screen.getByTestId('builds')],
     ['its files', <ProjectFiles projectId="p1" />, () => screen.getByTestId('project-files')],
-    ['the project in the list', <ProjectList onOpenTree={() => undefined} onOpenProject={() => undefined} />, () => screen.getByRole('button', { name: /Shop/ })],
+    ['the project in the list', <ProjectList onOpen={() => undefined} />, () => screen.getByRole('button', { name: /Shop/ })],
   ] as const)('keep showing %s and say since when, until it answers again', async (_what, page, shown) => {
     heldBefore(page)
     const notice = await screen.findByText(`Koala has not been able to refresh its projects since ${since}, so what is shown may be out of date: Request failed with status code 500`)

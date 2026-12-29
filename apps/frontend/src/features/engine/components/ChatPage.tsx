@@ -39,17 +39,17 @@ export default function ChatPage() {
 
   const handleOpenTree = (treeId: string) => {
     setView('projects');
-    window.location.hash = `#/projects/tree/${treeId}`;
+    window.location.hash = `#/projects/${treeId}/board`;
     if (navigate) {
-      void navigate({ to: '/projects/tree/$treeId', params: { treeId } });
+      void navigate({ to: '/projects/$projectId/$tab', params: { projectId: treeId, tab: 'board' } });
     }
   };
 
   const handleOpenStory = ({ treeId, branchId, leafId }: StoryAddress) => {
     setView('projects');
-    window.location.hash = `#/projects/tree/${treeId}/${branchId}/${leafId}`;
+    window.location.hash = `#/projects/${treeId}/board/${branchId}/${leafId}`;
     if (navigate) {
-      void navigate({ to: '/projects/tree/$treeId/$branchId/$leafId', params: { treeId, branchId, leafId } });
+      void navigate({ to: '/projects/$projectId/board/$branchId/$leafId', params: { projectId: treeId, branchId, leafId } });
     }
   };
 

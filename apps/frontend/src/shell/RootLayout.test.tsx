@@ -522,8 +522,8 @@ describe('a collaborator on the owner\'s Koala', () => {
     expect(clustersApi.listClusters).not.toHaveBeenCalled();
     expect(deploymentsApi.listDeployments).not.toHaveBeenCalled();
     expect(credentialsApi.listProviders).not.toHaveBeenCalled();
-    act(() => { router.history.push('/projects/tree/t1'); });
-    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/tree/t1'));
+    act(() => { router.history.push('/projects/t1'); });
+    await waitFor(() => expect(router.state.location.pathname).toBe('/projects/t1'));
     act(() => { router.history.push('/'); });
   });
 

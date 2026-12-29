@@ -1,6 +1,6 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import { createProject, deleteProject, getProjectRemoval, listProjectRuns, listProjects, patchProject, promoteRun } from './projects'
-import { getProjectChannel, postChannelMessage, type ProjectChannel } from './project-channel'
+import { getProjectRooms, postChannelMessage, type ProjectRooms } from './project-channel'
 import { openItemChat } from './item-chats'
 import { approvePlan, listPlans, listTreePlans, rejectPlan } from './plans'
 import { dismissSecretRequest, listConversationSecretRequests, listTreeSecretRequests, submitSecret } from './secret-requests'
@@ -73,21 +73,21 @@ describe('a project, as the projects pages ask for it', () => {
     await expect(promoteRun(projectId, 'no-run')).rejects.toMatchObject({ response: { status: 404, data: { error: 'Run not found' } } })
   })
 
-  it('opens the project\'s channel, made the first time it is asked for, with no threads yet', async () => {
-    const channel: ProjectChannel = await getProjectChannel(projectId)
-    expect(channel).toEqual({ channel: { id: `channel-${projectId}`, title: anyOf(String) }, threads: [] })
+  it('opens the project\'s rooms: the one for everyone, made the first time it is asked for, and no other chat yet', async () => {
+    const rooms: ProjectRooms = await getProjectRooms(projectId)
+    expect(rooms).toEqual({ general: { id: `channel-${projectId}`, title: anyOf(String) }, chats: [] })
   })
 
-  it('posts a message in the channel without starting a turn, and it is there when the channel is read', async () => {
-    const { channel } = await getProjectChannel(projectId)
-    await postChannelMessage(channel.id, 'Is the desk free tonight?')
-    const read = await backend.db.engine.getConversation(owner.id, channel.id)
+  it('posts a message in the room for everyone without starting a turn, and it is there when the room is read', async () => {
+    const { general } = await getProjectRooms(projectId)
+    await postChannelMessage(general.id, 'Is the desk free tonight?')
+    const read = await backend.db.engine.getConversation(owner.id, general.id)
     expect(read?.messages.at(-1)).toMatchObject({ role: 'user', content: 'Is the desk free tonight?' })
   })
 
-  it('refuses an empty channel post', async () => {
-    const { channel } = await getProjectChannel(projectId)
-    await expect(postChannelMessage(channel.id, '')).rejects.toMatchObject({ response: { status: 400 } })
+  it('refuses an empty post in the room for everyone', async () => {
+    const { general } = await getProjectRooms(projectId)
+    await expect(postChannelMessage(general.id, '')).rejects.toMatchObject({ response: { status: 400 } })
   })
 
   it('previews what deleting the project takes, with nothing running yet', async () => {
@@ -117,7 +117,7 @@ describe('a project, as the projects pages ask for it', () => {
     expect(await listProjects()).toEqual([])
     await expect(patchProject(projectId, { executionApproval: 'plan' })).rejects.toMatchObject({ response: { status: 404, data: { error: 'Project not found' } } })
     await expect(listProjectRuns(projectId)).rejects.toMatchObject({ response: { status: 404 } })
-    await expect(getProjectChannel(projectId)).rejects.toMatchObject({ response: { status: 404 } })
+    await expect(getProjectRooms(projectId)).rejects.toMatchObject({ response: { status: 404 } })
     await expect(getProjectRemoval(projectId)).rejects.toMatchObject({ response: { status: 404 } })
     await expect(postChannelMessage(`channel-${projectId}`, 'hello')).rejects.toMatchObject({ response: { status: 404 } })
     await backend.signIn()

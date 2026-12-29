@@ -13,7 +13,7 @@ vi.mock('../../../engine/components/ChatSurface.js', () => ({
 
 vi.mock('../../api/project-channel', async (orig) => ({
   ...(await orig<typeof channelApi>()),
-  getProjectChannel: vi.fn(async () => ({ channel: { id: 'channel-p1', title: 'Shop' }, threads: [{ id: 'side', title: 'About the discount', messageCount: 3 }] })),
+  getProjectRooms: vi.fn(async () => ({ general: { id: 'channel-p1', title: 'Shop' }, chats: [{ id: 'side', title: 'About the discount', messageCount: 3 }] })),
 }))
 
 describe('a project\'s channel', () => {
@@ -23,7 +23,7 @@ describe('a project\'s channel', () => {
   })
 
   it('says it could not open the channel, with Try again, and opens it once Koala answers', async () => {
-    vi.mocked(channelApi.getProjectChannel).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    vi.mocked(channelApi.getProjectRooms).mockRejectedValueOnce(new Error('Request failed with status code 502'))
     render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ProjectChannel projectId="p1" /></QueryClientProvider>)
     await saysItCouldNotRead('channel', 'Request failed with status code 502', () => screen.findByTestId('chat'))
   })

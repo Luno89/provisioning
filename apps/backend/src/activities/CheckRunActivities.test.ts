@@ -889,11 +889,11 @@ describe('the actions a check performs on a tree and its project', () => {
   it('posts to the project\'s channel and says when the channel would not open or the post was refused', async () => {
     const world = { project: { name: 'shop' } };
     const post = (over: Record<string, Route>) => perform({ ...CHAT, world, then: [{ name: 'post', do: { post: { message: 'In {{world.conversationId}}', in: 'channel' } }, expect: { outcome: 'ok' } }] }, planned(over));
-    expect(failures((await post({ 'GET /projects/p1/channel': { data: { channel: { id: 'chan' } } }, 'POST /conversations/chan/messages': {} })).result.checks)).toEqual([]);
+    expect(failures((await post({ 'GET /projects/p1/rooms': { data: { general: { id: 'chan' } } }, 'POST /conversations/chan/messages': {} })).result.checks)).toEqual([]);
     expect(happened('POST /conversations/chan/messages')[0]!.body).toEqual({ content: 'In conv-1' });
-    expect((await post({ 'GET /projects/p1/channel': { data: { channel: { id: 'chan' } } }, 'POST /conversations/chan/messages': { status: 403, data: { error: 'muted' } } })).result.checks.map((check) => check.detail))
+    expect((await post({ 'GET /projects/p1/rooms': { data: { general: { id: 'chan' } } }, 'POST /conversations/chan/messages': { status: 403, data: { error: 'muted' } } })).result.checks.map((check) => check.detail))
       .toContain('it finished failed: the message would not post: muted');
-    expect((await post({ 'GET /projects/p1/channel': { status: 404, data: { error: 'no channel' } } })).result.checks.map((check) => check.detail)).toContain('the project\'s channel could not be opened: no channel');
+    expect((await post({ 'GET /projects/p1/rooms': { status: 404, data: { error: 'no channel' } } })).result.checks.map((check) => check.detail)).toContain('the project\'s channel could not be opened: no channel');
   });
 
   it('drops code on a story once it is running, and says when it finished first or sits in no project', async () => {
@@ -957,7 +957,7 @@ describe('what a check observes of the trees, project and apps it made', () => {
         'GET /plans/plan-1': { data: { status: 'adopted', adopted: { treeId: 't1', leafIds: {} } } },
         'GET /trees': { data: [{ id: 't1', projectIds: ['p1'] }] },
         'GET /projects': { data: [] },
-        'GET /projects/p1/channel': { data: { channel: { id: 'chan' } } },
+        'GET /projects/p1/rooms': { data: { general: { id: 'chan' } } },
         'POST /conversations/chan/messages': {},
         'GET /conversations/chan': { data: { messages: [{ role: 'notice', content: 'The build is released' }, { role: 'user', content: 'hi' }] } },
         'GET /leaves': { data: [leaf] },
@@ -1003,7 +1003,7 @@ describe('what a check observes of the trees, project and apps it made', () => {
         'GET /plans/plan-1': { data: { status: 'adopted', adopted: { treeId: 't1', leafIds: {} } } },
         'GET /trees': { data: [] },
         'GET /projects': { data: [] },
-        'GET /projects/p1/channel': { data: { channel: { id: 'chan' } } },
+        'GET /projects/p1/rooms': { data: { general: { id: 'chan' } } },
         'POST /conversations/chan/messages': {},
         'GET /monitoring/alerts': { data: { rules: [{ deploymentId: 'd1', spec: { kind: 'down' } }] } },
         'GET /mcp/catalogue': { data: { servers: [{ name: 'files', status: { state: 'captured' } }] } },

@@ -12,6 +12,7 @@ import {
   type ConversationBinding,
 } from '../api/chat-pack.js';
 import {
+  DEFAULT_CHAT_AGENT,
   startRun,
   cancelRun,
   approveRunCall,
@@ -34,8 +35,6 @@ import { assistantMsgFromRenderState, type ChatMessageRecord } from '../componen
 import { unsavedMessages } from '../lib/unsaved-messages';
 
 const EMPTY_MESSAGES: ChatMessageRecord[] = [];
-
-const DEFAULT_CHAT_AGENT = 'koala';
 
 const liveRunsByRunId = new Map<string, { convId: string; key: string; path: string[] }>();
 

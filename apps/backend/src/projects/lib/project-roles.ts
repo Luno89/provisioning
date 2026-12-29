@@ -76,6 +76,29 @@ export function movedBy(projectId: string, before: readonly ProjectRole[], after
   return { narrowed, changed };
 }
 
+export interface ProjectMembers {
+  owner: { personId: string; email: string };
+  members: { personId: string; email: string; joinedAt: string; role?: string | undefined }[];
+}
+
+export function membersView(owner: ProjectMembers['owner'], roles: readonly ProjectRole[], people: readonly (Holder & { joinedAt: string })[]): ProjectMembers {
+  return {
+    owner,
+    members: people.map((person) => {
+      const role = person.as === undefined ? roles.find((held) => held.default) : roles.find((held) => held.id === person.as);
+      return { personId: person.personId, email: person.email, joinedAt: person.joinedAt, ...(role ? { role: role.name } : {}) };
+    }),
+  };
+}
+
+export function invitedRoleProblem(before: readonly ProjectRole[], after: readonly ProjectRole[], invites: readonly RoleHolder[]): string | undefined {
+  for (const role of removedRoles(before, after)) {
+    const invited = invites.filter((invite) => invite.as === role.id).map((invite) => invite.email);
+    if (invited.length) return `${listed(invited)} ${invited.length === 1 ? 'is' : 'are'} invited as ${role.name}; withdraw the invite before removing it.`;
+  }
+  return undefined;
+}
+
 export function heldRoleProblem(before: readonly ProjectRole[], after: readonly ProjectRole[], people: readonly RoleHolder[]): string | undefined {
   for (const role of removedRoles(before, after)) {
     const holders = holdersOf(role, before, people);

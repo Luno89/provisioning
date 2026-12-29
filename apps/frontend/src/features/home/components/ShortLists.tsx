@@ -11,7 +11,7 @@ import type { Cluster } from '../../infrastructure'
 import { addMachineHash, machineHash, machinesHash, onlineSaid, useMachineChoiceLabel, type LocalAgentDevice } from '../../machines'
 import { modelOptionLabel, type ModelProvider } from '../../models'
 import { formatHash, modelsHash } from '../../platform'
-import { groveKeys, joinProjectRows, listProjects, listTrees, projectKeys, type ProjectListProject, type ProjectListTree, type ProjectRow } from '../../projects'
+import { groveKeys, joinProjectRows, listProjects, listTrees, placeIdOfTree, projectHash, projectKeys, type ProjectListProject, type ProjectListTree, type ProjectRow } from '../../projects'
 
 const SHOWN = 5
 
@@ -47,7 +47,7 @@ export function AppsList({ deployments, clusters, read }: { deployments: readonl
   )
 }
 
-const projectHash = (row: ProjectRow): string => formatHash('projects', [row.tree ? 'tree' : 'project', row.id])
+const opensAt = (row: ProjectRow): string => projectHash({ id: row.tree ? placeIdOfTree(row.tree) : row.id, tab: 'talk' })
 
 const projectSaid = (row: ProjectRow): string | undefined => {
   if (!row.tree) return 'A repository Koala builds and deploys'
@@ -69,7 +69,7 @@ export function ProjectsList() {
         <Rows label="Projects">
           {rows.slice(0, SHOWN).map((row) => (
             <Row key={row.id} title={row.name} detail={projectSaid(row)}>
-              <ButtonLink small href={projectHash(row)} label={`Open ${row.name}`}>Open</ButtonLink>
+              <ButtonLink small href={opensAt(row)} label={`Open ${row.name}`}>Open</ButtonLink>
             </Row>
           ))}
         </Rows>

@@ -45,7 +45,7 @@ async function storyIn(tree: Tree, title: string, status: 'pending' | 'failed' =
 
 interface Told { messages: { content: string }[] }
 const saidIn = async (conversationId: string): Promise<string[]> => said(await api<Told>(`/conversations/${conversationId}`), 200).messages.map((message) => message.content);
-const channelOf = async (projectId: string): Promise<string> => said(await api<{ channel: { id: string } }>(`/projects/${projectId}/channel`), 200).channel.id;
+const channelOf = async (projectId: string): Promise<string> => said(await api<{ general: { id: string } }>(`/projects/${projectId}/rooms`), 200).general.id;
 
 const told = (conversationId: string, what: RegExp): Promise<string> => untilFound(`the conversation to say ${String(what)}`, async () => {
   const messages = await saidIn(conversationId);

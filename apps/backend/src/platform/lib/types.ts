@@ -451,6 +451,7 @@ export interface CollaboratorInvite {
   projectId: string;
   name: string;
   role: 'collaborator';
+  as?: string | undefined;
 }
 
 export interface HubProjectInvite {

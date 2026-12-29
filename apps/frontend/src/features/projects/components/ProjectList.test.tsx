@@ -26,9 +26,8 @@ function renderList(handlers: Partial<Parameters<typeof ProjectList>[0]> = {}) {
   return render(
     <QueryClientProvider client={qc}>
       <ProjectList
-        onOpenTree={vi.fn()}
-        onOpenProject={vi.fn()}
-        making={{ onNewTree: vi.fn(), onNewProject: vi.fn() }}
+        onOpen={vi.fn()}
+        onNew={vi.fn()}
         {...handlers}
       />
     </QueryClientProvider>,
@@ -46,26 +45,62 @@ describe('ProjectList', () => {
     expect(screen.getAllByRole('button', { name: /widget/ })).toHaveLength(1)
   })
 
-  it('opens the tree workspace when a tree-backed card is clicked', async () => {
-    vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'widget', branchCount: 0, projectIds: [] } as never])
-    vi.mocked(projectsApi.listProjects).mockResolvedValue([])
-    const onOpenTree = vi.fn()
+  it('opens a plan\'s project by the project\'s id when its card is clicked', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'widget', branchCount: 1, projectIds: ['p1'] } as never])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'widget', giteaOwner: 'acme', giteaRepo: 'widget' }])
+    const onOpen = vi.fn()
 
-    renderList({ onOpenTree })
+    renderList({ onOpen })
     fireEvent.click(await screen.findByText('widget'))
 
-    expect(onOpenTree).toHaveBeenCalledWith('t1')
+    expect(onOpen).toHaveBeenCalledWith('p1')
   })
 
-  it('opens the project workspace when a project-only card is clicked', async () => {
+  it('gives a project one row however many plans it has, and lists the plans that have no project apart from the projects', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([
+      { id: 't1', name: 'shop', branchCount: 1, projectIds: ['p1'] },
+      { id: 't2', name: 'shop returns', branchCount: 1, projectIds: ['p1'] },
+      { id: 't3', name: 'which queue', branchCount: 0, projectIds: [] },
+    ] as never)
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', giteaOwner: 'acme', giteaRepo: 'shop' }, { id: 'p2', name: 'survey' }])
+
+    renderList()
+
+    const projects = within(await screen.findByRole('region', { name: 'Projects' }))
+    expect(projects.getAllByRole('heading', { level: 4 }).map((row) => row.textContent)).toEqual(['shop', 'survey'])
+    const alone = within(screen.getByRole('region', { name: 'Plans without a project' }))
+    expect(alone.getAllByRole('heading', { level: 4 }).map((row) => row.textContent)).toEqual(['which queue'])
+    expect(alone.getByText('Only you see these: a plan gets people and a room for everyone once it is made a project, from its Talk.')).toBeInTheDocument()
+  })
+
+  it('lists no plans without a project when every plan has one', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'shop', branchCount: 1, projectIds: ['p1'] }] as never)
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop' }])
+    renderList()
+    await screen.findByRole('region', { name: 'Projects' })
+    expect(screen.queryByRole('region', { name: 'Plans without a project' })).toBeNull()
+  })
+
+  it('opens a plan that has no project by the plan\'s own id', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([{ id: 't1', name: 'widget', branchCount: 0, projectIds: [] } as never])
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([])
+    const onOpen = vi.fn()
+
+    renderList({ onOpen })
+    fireEvent.click(await screen.findByText('widget'))
+
+    expect(onOpen).toHaveBeenCalledWith('t1')
+  })
+
+  it('opens a project that has no plan by its id', async () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([])
     vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'standalone', giteaOwner: 'acme', giteaRepo: 'standalone' }])
-    const onOpenProject = vi.fn()
+    const onOpen = vi.fn()
 
-    renderList({ onOpenProject })
+    renderList({ onOpen })
     fireEvent.click(await screen.findByText('standalone'))
 
-    expect(onOpenProject).toHaveBeenCalledWith('p1')
+    expect(onOpen).toHaveBeenCalledWith('p1')
   })
 
   it('shows an empty state with nothing to click when there are no trees or projects', async () => {
@@ -114,26 +149,23 @@ describe('ProjectList', () => {
     expect(screen.getByText('standalone')).toBeInTheDocument()
   })
 
-  it('calls onNewTree / onNewProject from the header buttons', () => {
+  it('has one New project button', () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([])
     vi.mocked(projectsApi.listProjects).mockResolvedValue([])
-    const onNewTree = vi.fn()
-    const onNewProject = vi.fn()
+    const onNew = vi.fn()
 
-    renderList({ making: { onNewTree, onNewProject } })
-    fireEvent.click(screen.getByText('New Tree'))
-    fireEvent.click(screen.getByText('New Project'))
+    renderList({ onNew })
+    fireEvent.click(screen.getByRole('button', { name: 'New project' }))
 
-    expect(onNewTree).toHaveBeenCalled()
-    expect(onNewProject).toHaveBeenCalled()
+    expect(onNew).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('New Tree')).toBeNull()
   })
 
   it('offers to make nothing to someone who may only work on the projects listed', () => {
     vi.mocked(groveApi.listTrees).mockResolvedValue([])
     vi.mocked(projectsApi.listProjects).mockResolvedValue([])
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-    render(<QueryClientProvider client={qc}><ProjectList onOpenTree={vi.fn()} onOpenProject={vi.fn()} /></QueryClientProvider>)
-    expect(screen.queryByText('New Tree')).toBeNull()
-    expect(screen.queryByText('New Project')).toBeNull()
+    render(<QueryClientProvider client={qc}><ProjectList onOpen={vi.fn()} /></QueryClientProvider>)
+    expect(screen.queryByRole('button', { name: 'New project' })).toBeNull()
   })
 })

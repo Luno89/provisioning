@@ -1141,7 +1141,7 @@ describe('History on the Chat page, where the sidebar listed the recent chats', 
     renderWithProviders(<ChatSurface conversationId="c1" page={PAGE} onConversationChange={onConversationChange} onOpenStoryChat={onOpenStoryChat} />);
     const row = await openHistory('On a story');
     await waitFor(() => expect(groveApi.listLeaves).toHaveBeenCalled());
-    await waitFor(() => { fireEvent.click(row); expect(onOpenStoryChat).toHaveBeenCalledWith('#/projects/tree/t1/b1/l1'); });
+    await waitFor(() => { fireEvent.click(row); expect(onOpenStoryChat).toHaveBeenCalledWith('#/projects/t1/talk/story-l1'); });
     expect(onConversationChange).not.toHaveBeenCalledWith('c9');
   });
 

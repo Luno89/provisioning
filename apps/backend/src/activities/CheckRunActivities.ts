@@ -416,9 +416,9 @@ export function createCheckRunActivities(deps: CheckRunDeps): CheckRunActivities
       };
 
       const channelId = async (): Promise<string> => {
-        const opened = await http.get(apiPath`/projects/${projectOf()}/channel`, { validateStatus: () => true });
+        const opened = await http.get(apiPath`/projects/${projectOf()}/rooms`, { validateStatus: () => true });
         if (opened.status >= 300) throw new Error(`the project's channel could not be opened: ${(opened.data as { error?: string }).error ?? opened.status}`);
-        return (opened.data as { channel: { id: string } }).channel.id;
+        return (opened.data as { general: { id: string } }).general.id;
       };
       const itemChatId = async (place: { story: string } | { feature: string }): Promise<string> => {
         const kind = 'story' in place ? 'story' : 'feature';

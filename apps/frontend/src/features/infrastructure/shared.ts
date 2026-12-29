@@ -43,8 +43,8 @@ export function aboutLink(about: WorkloadAbout): { href: string; label: string }
   const theirs = (what: string) => ('check' in about && about.check ? `left by a check, its ${what}` : `someone else's ${what}`)
   switch (about.kind) {
     case 'app': return about.mine ? { href: healthHash('app', about.id), label: about.name } : { href: '', label: `${about.name}, someone else's app` }
-    case 'tree': return about.mine ? { href: formatHash('projects', ['tree', about.id]), label: 'its tree' } : { href: '', label: theirs('tree') }
-    case 'project': return about.mine ? { href: formatHash('projects', ['project', about.id]), label: 'its project' } : { href: '', label: theirs('project') }
+    case 'tree': return about.mine ? { href: formatHash('projects', [about.id]), label: 'its tree' } : { href: '', label: theirs('tree') }
+    case 'project': return about.mine ? { href: formatHash('projects', [about.id]), label: 'its project' } : { href: '', label: theirs('project') }
     case 'run': return about.mine ? { href: '', label: `run ${about.id}` } : { href: '', label: theirs('run') }
     case 'builds': return { href: '', label: 'project builds' }
     default: return undefined

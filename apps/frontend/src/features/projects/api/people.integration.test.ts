@@ -1,15 +1,18 @@
 import { describe, expect, expectTypeOf, it } from 'vitest'
-import { getProjectRoles, GRANTABLE_PROJECT_ACTIONS, inviteToProject, listProjectPeople, PROJECT_PEOPLE_CHANGED, removeFromProject, saveProjectRoles, setPersonRole, withdrawInvite, type InviteSent, type PeopleOnProject, type ProjectRole } from './people'
+import { getProjectRoles, GRANTABLE_PROJECT_ACTIONS, inviteToProject, listProjectMembers, listProjectPeople, PROJECT_PEOPLE_CHANGED, removeFromProject, saveProjectRoles, setPersonRole, withdrawInvite, type InviteSent, type PeopleOnProject, type ProjectMembers, type ProjectRole } from './people'
+import type { ProjectMembers as BackendProjectMembers } from '../../../../../backend/src/projects/lib/project-roles'
 import { GRANTABLE_PROJECT_ACTIONS as BACKEND_GRANTABLE, type ProjectRole as BackendProjectRole } from '../../../../../backend/src/platform/lib/permissions'
 import { ownersPeople } from '../../../test/backend/projects'
 import type { Wire } from '../../../test/backend/wire'
 import type { ProjectPeopleView } from '../../../../../backend/src/accounts/lib/project-people'
 import type { InviteSent as BackendInviteSent } from '../../../../../backend/src/accounts/services/People'
 import { PROJECT_PEOPLE_CHANGED as BACKEND_PEOPLE_CHANGED } from '../../../../../backend/src/instances/lib/instance-watch'
+import { anyOf } from '../../../../../backend/src/platform/lib/test-matchers'
 import { joinCodeIn } from '../../../../../backend/src/accounts/testing/people'
 
 const { side, ownersProject } = await ownersPeople()
 
+expectTypeOf<Wire<BackendProjectMembers>>().toExtend<ProjectMembers>()
 expectTypeOf<Wire<ProjectPeopleView>>().toExtend<PeopleOnProject>()
 expectTypeOf<Wire<BackendInviteSent>>().toExtend<InviteSent>()
 expectTypeOf<Wire<BackendProjectRole>>().toExtend<ProjectRole>()
@@ -47,6 +50,20 @@ describe('the people on a project, as People in its settings asks root for them'
     expect(await setPersonRole(id, 'dee', { as: 'builder', minus: ['ask'] })).toMatchObject({ personId: 'dee', as: 'builder', minus: ['ask'] })
     expect((await listProjectPeople(id)).members).toEqual([expect.objectContaining({ personId: 'dee', as: 'builder', minus: ['ask'] })])
     await expect(saveProjectRoles(id, roles.filter((role) => role.id !== 'builder'))).rejects.toMatchObject({ response: { status: 409, data: { error: 'Builder is held by dee@example.com; give them another role before removing it.' } } })
+  })
+
+  it('invites someone with the role the owner chose, shows it on the waiting invite, and reads who is on the project with the role each holds', async () => {
+    const id = await ownersProject('Bakery')
+    await saveProjectRoles(id, [...await getProjectRoles(id), { id: 'reviewer', name: 'Reviewer', actions: ['message'] }])
+    await expect(inviteToProject(id, 'eve@example.com', 'auditor')).rejects.toMatchObject({ response: { status: 400, data: { error: 'Bakery has no role called auditor.' } } })
+    const sent = await inviteToProject(id, 'eve@example.com', 'reviewer')
+    expect(sent.invite).toMatchObject({ email: 'eve@example.com', as: 'reviewer' })
+    expect((await listProjectPeople(id)).invites).toEqual([expect.objectContaining({ email: 'eve@example.com', as: 'reviewer' })])
+    expect(await listProjectMembers(id)).toEqual({ owner: { personId: anyOf(String), email: anyOf(String) }, members: [] })
+    await side.root.db.accounts.saveUser({ id: 'eve', email: 'eve@example.com', twoFactorEnabled: false, createdAt: 't', emailVerified: true })
+    await side.root.people.join(joinCodeIn(side.root.sent.at(-1)!.message.text), { id: 'eve', email: 'eve@example.com' })
+    expect((await listProjectPeople(id)).members).toEqual([expect.objectContaining({ personId: 'eve', as: 'reviewer' })])
+    expect((await listProjectMembers(id)).members).toEqual([{ personId: 'eve', email: 'eve@example.com', joinedAt: anyOf(String), role: 'Reviewer' }])
   })
 
   it('names what a role may hold as the server does', () => {

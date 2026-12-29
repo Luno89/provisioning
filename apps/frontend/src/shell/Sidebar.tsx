@@ -4,7 +4,7 @@ import { ChevronDown, ChevronRight } from 'lucide-react';
 import ReadFailed from '../shared/components/ReadFailed';
 import { unreadOf } from '../shared/lib/unread';
 import { useQuery } from '@tanstack/react-query';
-import { listTrees, groveKeys } from '../features/projects';
+import { listTrees, groveKeys, placeIdOfTree } from '../features/projects';
 import { useNeedsYouCount } from '../features/home';
 import { isAt, menuFor, type MenuEntry } from './menu';
 import { useMenu } from './useMenu';
@@ -20,7 +20,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const uses = useCan()('use');
   const entries = menuFor(uses);
 
-  const activeTreeId = pathname.startsWith('/projects/tree/') ? pathname.split('/')[3] : undefined;
+  const activePlaceId = pathname.startsWith('/projects/') ? decodeURIComponent(pathname.split('/')[2] ?? '') : undefined;
   const onProjects = pathname === '/projects' || pathname.startsWith('/projects/');
 
   const treesRead = useQuery({
@@ -29,6 +29,7 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
     staleTime: 30_000,
   });
   const trees = treesRead.data ?? [];
+  const projectsListed = trees.filter((tree, at) => tree.projectIds?.length && trees.findIndex((other) => placeIdOfTree(other) === placeIdOfTree(tree)) === at);
 
   const treesUnread = unreadOf({ projects: treesRead });
 
@@ -58,14 +59,14 @@ export default function Sidebar({ onLogout }: { onLogout: () => void }) {
   const plans = (
     <>
       {projectsOpen && treesUnread && <ReadFailed unread={treesUnread} className="ml-3 px-3 py-1 text-xs" />}
-      {projectsOpen && trees.length > 0 && (
+      {projectsOpen && projectsListed.length > 0 && (
         <div className="ml-3 pl-3 border-l border-[var(--bark-600)] space-y-0.5">
-          {trees.slice(0, 6).map((t) => (
+          {projectsListed.slice(0, 6).map((t) => (
             <button
               key={t.id}
               type="button"
-              onClick={() => go('projects', `/projects/tree/${t.id}`)}
-              className={`${listed} ${listedLook(onProjects && activeTreeId === t.id)}`}
+              onClick={() => go('projects', `/projects/${placeIdOfTree(t)}`)}
+              className={`${listed} ${listedLook(onProjects && (activePlaceId === t.id || activePlaceId === placeIdOfTree(t)))}`}
               title={t.name}
             >
               <span className="truncate flex-1">{t.name || 'Untitled'}</span>
