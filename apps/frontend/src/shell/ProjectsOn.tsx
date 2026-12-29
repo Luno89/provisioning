@@ -10,7 +10,7 @@ export default function ProjectsOn() {
     <>
       {unread && <ReadFailed unread={unread} className="px-3 py-1 text-xs" />}
       {projectsOn.data && (
-        <a href={projectsOn.data} className="block px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-slate-100">Projects you&apos;re on</a>
+        <a href={projectsOn.data} className="block px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-slate-100">Everything shared with you</a>
       )}
     </>
   );

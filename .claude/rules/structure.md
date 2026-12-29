@@ -38,6 +38,8 @@ Enforced by lint; each is here because something broke without it.
   builds its page, never before.
 - Agents is one entry with five tabs beneath `/agents`; which tab an address is on comes from `features/engine/lib/agents-tabs.ts`
   alone. The checks and memory keeping are paused there, under Runs on its own, and nowhere else.
+- A page outside the menu (sign-in, an invite, Shared with you, the page that names your Koala, root's admin) is drawn in
+  `shared/components/Standalone.tsx`, with its form parts from `standalone-look.ts`; none brings a look of its own.
 - Chats are listed in one place, History on the Chat page; the sidebar lists none. A chat about a story opens at its story.
 - A provider's key is entered only under Settings › Connections; Models lists what answers and links there. A machine's downloaded
   models are listed once, on its Downloaded models tab.

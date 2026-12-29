@@ -96,14 +96,15 @@ describe('the projects its person is on elsewhere', () => {
   it('links to root\'s list of the projects they are on, when this Koala signs in through root', async () => {
     vi.mocked(platformApi.projectsOnPlace).mockResolvedValue('https://app.example.com/#/projects-on');
     setup();
-    expect((await screen.findByRole('link', { name: 'Projects you\'re on' })).getAttribute('href')).toBe('https://app.example.com/#/projects-on');
+    expect((await screen.findByRole('link', { name: 'Everything shared with you' })).getAttribute('href')).toBe('https://app.example.com/#/projects-on');
+    expect(screen.queryByText('Projects you\'re on')).toBeNull();
   });
 
   it('offers no such link where there is no root to keep them', async () => {
     vi.mocked(platformApi.projectsOnPlace).mockResolvedValue(null);
     setup();
     await waitFor(() => expect(platformApi.projectsOnPlace).toHaveBeenCalled());
-    expect(screen.queryByRole('link', { name: 'Projects you\'re on' })).toBeNull();
+    expect(screen.queryByRole('link', { name: 'Everything shared with you' })).toBeNull();
   });
 });
 

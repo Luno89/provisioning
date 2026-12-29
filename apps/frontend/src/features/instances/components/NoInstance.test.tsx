@@ -34,6 +34,10 @@ describe('choosing a name before bringing a machine in', () => {
 
   it('suggests a name, refuses a bad one, and for a good one adds a machine that puts Koala on itself', async () => {
     renderPage()
+    expect(screen.getByRole('heading', { level: 1, name: 'Your Koala' })).toBeInTheDocument()
+    expect(screen.getByRole('img', { name: /^Koala/ })).toBeInTheDocument()
+    expect(within(screen.getByRole('contentinfo')).getByRole('button', { name: 'Sign out' })).toBeInTheDocument()
+    expect(within(screen.getByRole('contentinfo')).getByRole('link', { name: 'Delete my account' })).toHaveAttribute('href', '#/remove-account')
     const field = await screen.findByDisplayValue('luno')
     expect(await screen.findByText('https://luno.koala.dev')).toBeInTheDocument()
 
@@ -43,6 +47,7 @@ describe('choosing a name before bringing a machine in', () => {
 
     fireEvent.change(field, { target: { value: 'luno' } })
     const make = screen.getByRole('button', { name: /Use my own machine/ })
+    expect(make.className).toContain('bg-[var(--leaf-stem)]')
     await waitFor(() => expect(make).toBeEnabled())
     fireEvent.click(make)
     expect(await screen.findByRole('checkbox', { name: /Put my Koala on this machine/ })).toBeChecked()

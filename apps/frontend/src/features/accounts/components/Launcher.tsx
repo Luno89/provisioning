@@ -8,6 +8,8 @@ import { launcherChoice, type LauncherTile } from '../lib/launcher'
 import type { SharedThing } from '../types'
 import { unreadOf } from '../../../shared/lib/unread'
 import ReadFailed from '../../../shared/components/ReadFailed'
+import { Button, ButtonLink } from '../../../shared/components/Button'
+import { Card } from '../../../shared/components/Card'
 
 const when = (at: string): string => new Date(at).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
 
@@ -19,26 +21,24 @@ function Tile({ tile }: { tile: LauncherTile }) {
   })
   const leaves = tile.leaves
   return (
-    <li className="space-y-1 rounded-md border border-[var(--bark-700)] p-3">
-      <div className="flex items-center gap-2">
-        <span className="text-sm text-slate-100">{tile.name}</span>
-        <span className="text-xs text-slate-500">{tile.kind === 'app' ? 'app' : 'project'}</span>
-      </div>
-      {tile.closed && <p className="text-xs text-amber-300">{tile.closed}</p>}
-      <div className="flex items-center gap-3">
-        {tile.href && <a href={tile.href} className="text-xs font-semibold text-sky-300 hover:text-sky-200">Open {tile.name}</a>}
-        {leaves && (
-          <button type="button" disabled={leave.isPending} onClick={() => leave.mutate({ instanceId: tile.instanceId, thing: leaves })} className="ml-auto text-xs text-slate-400 hover:text-rose-300">
-            Leave {tile.name}
-          </button>
-        )}
-      </div>
-      {leave.isError && <p role="alert" className="text-xs text-rose-300">{tile.name} could not be left: {errorMessage(leave.error)}</p>}
+    <li className="list-none">
+      <Card>
+        <div className="flex flex-col gap-1.5">
+          <span className="text-sm font-semibold text-slate-100">{tile.name}</span>
+          <span data-testid="shared-kind" className="text-xs text-slate-400">{tile.kind === 'app' ? 'App' : 'Project'}</span>
+          {tile.closed && <p className="text-xs text-amber-300">{tile.closed}</p>}
+          <div className="mt-1.5 flex items-center gap-2">
+            {tile.href && <ButtonLink small look="primary" href={tile.href} label={`Open ${tile.name}`}>Open</ButtonLink>}
+            {leaves && <Button small disabled={leave.isPending} onClick={() => leave.mutate({ instanceId: tile.instanceId, thing: leaves })} label={`Leave ${tile.name}`}>Leave</Button>}
+          </div>
+          {leave.isError && <p role="alert" className="text-xs text-rose-300">{tile.name} could not be left: {errorMessage(leave.error)}</p>}
+        </div>
+      </Card>
     </li>
   )
 }
 
-export function Launcher({ refused = false, goStraight = false }: { refused?: boolean; goStraight?: boolean }) {
+export function Launcher({ refused = false, goStraight = false, headed = true }: { refused?: boolean; goStraight?: boolean; headed?: boolean }) {
   const client = useQueryClient()
   const shared = useQuery({ queryKey: joinKeys.projectsOn(), queryFn: listProjectsOn })
   useSocketEvent(PROJECT_PEOPLE_CHANGED, () => heardChange(client, { queryKey: joinKeys.projectsOn() }))
@@ -60,7 +60,7 @@ export function Launcher({ refused = false, goStraight = false }: { refused?: bo
   return (
     <section className="space-y-3" data-testid="projects-on">
       {said}
-      <p className="text-sm font-semibold">Shared with you</p>
+      {headed && <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-400">Shared with you</h2>}
       {choice.list.map((group) => (
         <div key={group.ownerEmail} role="group" aria-label={`${group.ownerEmail}'s Koala`} className="space-y-2">
           <div className="flex items-center gap-2">

@@ -9,6 +9,7 @@ import Brand from './Brand';
 import More from './More';
 import PhoneBar from './PhoneBar';
 import { usePhoneWidth } from '../shared/lib/use-phone-width';
+import { Standalone } from '../shared/components/Standalone';
 import { ShellContextInstance, type ShellContext } from '../features/infrastructure';
 import { PendingApprovals } from '../features/engine';
 import { JoinProject, Launcher, Login, pendingJoin } from '../features/accounts';
@@ -344,12 +345,19 @@ export function RootLayout() {
 
   if (placement.data && !placement.data.servesTenants && projectsOnPage && placement.data.instance) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[var(--bark-900)] p-6 text-slate-100">
-        <div className="w-full max-w-xl space-y-4 rounded-2xl border border-[var(--bark-700)] bg-[var(--bark-800)] p-8">
-          <Launcher refused={turnedAway} />
-          <a href={INSTANCE_GO_URL} className="inline-block text-xs font-semibold text-sky-300 hover:text-sky-200">Your own Koala</a>
-        </div>
-      </div>
+      <Standalone
+        width="medium"
+        title="Shared with you"
+        about="What people have invited you to."
+        foot={(
+          <>
+            <a href={INSTANCE_GO_URL} className="underline underline-offset-2 hover:text-slate-200">Your own Koala</a>
+            <button type="button" onClick={() => void handleLogout()} className="cursor-pointer underline underline-offset-2 hover:text-slate-200">Sign out</button>
+          </>
+        )}
+      >
+        <Launcher refused={turnedAway} headed={false} />
+      </Standalone>
     );
   }
 

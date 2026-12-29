@@ -88,13 +88,13 @@ describe('More, on a phone', () => {
   it('links to root\'s list of the projects its person is on, when this Koala signs in through root', async () => {
     vi.mocked(platformApi.projectsOnPlace).mockResolvedValue('https://app.example.com/#/projects-on');
     const { more } = setup({ uses: false });
-    expect((await within(more).findByRole('link', { name: 'Projects you\'re on' })).getAttribute('href')).toBe('https://app.example.com/#/projects-on');
+    expect((await within(more).findByRole('link', { name: 'Everything shared with you' })).getAttribute('href')).toBe('https://app.example.com/#/projects-on');
   });
 
   it('offers no such link where there is no root to keep them', async () => {
     const { more } = setup({ uses: false });
     await waitFor(() => expect(platformApi.projectsOnPlace).toHaveBeenCalled());
-    expect(within(more).queryByRole('link', { name: 'Projects you\'re on' })).toBeNull();
+    expect(within(more).queryByRole('link', { name: 'Everything shared with you' })).toBeNull();
   });
 
   it('says it could not read where those projects are rather than leaving the link out', async () => {

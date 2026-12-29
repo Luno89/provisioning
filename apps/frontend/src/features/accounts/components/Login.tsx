@@ -3,7 +3,9 @@ import { Mail, Lock, LogIn, UserPlus, Github, Chrome, KeyRound, ShieldAlert, Arr
 import { errorMessage } from '../../../api/client';
 import { confirmSecondFactor, providerSignInUrl, register, resendSignUpCode, signIn, verifySignUp, type InteractionPath, type SignInAnswer } from '../../platform';
 import { safeHref } from '../../../shared/lib/safe-href';
-import { Koala } from '../../../shared/components/Koala';
+import { Card } from '../../../shared/components/Card';
+import { Standalone } from '../../../shared/components/Standalone';
+import { standaloneHelp, standaloneIconField, standaloneLabel, standaloneLink, standaloneSubmit } from '../../../shared/components/standalone-look';
 import { useSignInProviders } from '../hooks/useSignInProviders';
 import ForgotPassword from './ForgotPassword';
 
@@ -146,27 +148,20 @@ export default function Login({ resume, start, invite }: LoginProps) {
     window.location.href = providerSignInUrl(resume, id, isRegister && inviteCode ? inviteCode : undefined);
   };
 
+  const title = forgotten ? 'Reset your password' : signUpId ? 'Confirm your email' : twoFactorRequired ? 'Two-Factor Authentication' : isRegister ? 'Make your account' : 'Sign in';
+
   return (
-    <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] p-4 relative overflow-hidden font-sans">
-      <div className="absolute top-[-10%] left-[-10%] w-[500px] h-[500px] rounded-full bg-violet-600/10 blur-[120px]" />
-      <div className="absolute bottom-[-10%] right-[-10%] w-[500px] h-[500px] rounded-full bg-cyan-500/10 blur-[120px]" />
-
-      <div className="w-full max-w-md bg-[#161a22]/60 backdrop-blur-xl border border-white/5 rounded-3xl p-8 shadow-2xl relative z-10">
-        
-        <div className="text-center mb-8">
-          <Koala size={56} mood="idle" className="mx-auto mb-3" />
-          <h2 className="text-3xl font-extrabold text-white tracking-tight">Koala</h2>
-        </div>
-
+    <Standalone title={title}>
+      <Card>
         {error && (
-          <div role="alert" className="mb-6 p-4 rounded-2xl bg-red-500/10 border border-red-500/20 text-red-400 text-sm flex items-start gap-3">
+          <div role="alert" className="mb-5 flex items-start gap-3 rounded-[7px] border border-red-900 bg-red-950/40 p-3 text-sm text-red-300">
             <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5" />
             <span>{error}</span>
           </div>
         )}
 
         {message && (
-          <div className="mb-6 p-4 rounded-2xl bg-green-500/10 border border-green-500/20 text-green-400 text-sm flex items-start gap-3">
+          <div className="mb-5 flex items-start gap-3 rounded-[7px] border border-emerald-900 bg-emerald-950/40 p-3 text-sm text-emerald-300">
             <ShieldCheck className="w-5 h-5 shrink-0 mt-0.5" />
             <span>{message}</span>
           </div>
@@ -184,9 +179,8 @@ export default function Login({ resume, start, invite }: LoginProps) {
           />
         ) : signUpId ? (
           <form onSubmit={handleSignUpVerify} className="space-y-6">
-            <div className="text-center mb-4">
-              <h3 className="text-lg font-bold text-white">Confirm your email</h3>
-              <p className="text-xs text-[#8c94a6] mt-1">
+            <div>
+              <p className="text-sm text-slate-400">
                 We sent a six-digit code to {email}. Enter it to finish signing up.
               </p>
               {devCode && (
@@ -195,7 +189,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
             </div>
 
             <div>
-              <label htmlFor="sign-up-code" className="block text-xs font-semibold text-[#8c94a6] uppercase tracking-wider mb-2">
+              <label htmlFor="sign-up-code" className={standaloneLabel}>
                 Code from the email
               </label>
               <div className="relative">
@@ -212,7 +206,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
                   maxLength={6}
                   value={signUpCode}
                   onChange={(e) => setSignUpCode(e.target.value.replace(/\D/g, ''))}
-                  className="block w-full pl-12 pr-4 py-3.5 bg-[#1f2430]/50 border border-white/5 rounded-2xl text-white placeholder-gray-500 focus:outline-none focus:border-violet-500 transition-colors"
+                  className={standaloneIconField}
                 />
               </div>
             </div>
@@ -220,7 +214,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
             <button
               type="submit"
               disabled={loading || signUpCode.length !== 6}
-              className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white font-bold rounded-2xl transition-all shadow-lg shadow-violet-600/20 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className={standaloneSubmit}
             >
               {loading ? 'Checking...' : 'Verify'}
               <ArrowRight className="w-4 h-4" />
@@ -231,7 +225,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
                 type="button"
                 onClick={handleSignUpResend}
                 disabled={loading}
-                className="text-[#8c94a6] hover:text-white transition-colors cursor-pointer disabled:opacity-50"
+                className={standaloneLink}
               >
                 Send a new code
               </button>
@@ -242,7 +236,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
                   setError('');
                   setMessage('');
                 }}
-                className="text-[#8c94a6] hover:text-white transition-colors cursor-pointer"
+                className={standaloneLink}
               >
                 Start again
               </button>
@@ -250,15 +244,12 @@ export default function Login({ resume, start, invite }: LoginProps) {
           </form>
         ) : twoFactorRequired ? (
           <form onSubmit={handle2FAVerify} className="space-y-6">
-            <div className="text-center mb-4">
-              <h3 className="text-lg font-bold text-white">Two-Factor Authentication</h3>
-              <p className="text-xs text-[#8c94a6] mt-1">
-                Enter the 6-digit OTP code sent to your configured Email or Phone.
-              </p>
-            </div>
+            <p className="text-sm text-slate-400">
+              Enter the 6-digit OTP code sent to your configured Email or Phone.
+            </p>
 
             <div>
-              <label className="block text-xs font-semibold text-[#8c94a6] uppercase tracking-wider mb-2">
+              <label className={standaloneLabel}>
                 One-Time Password Code
               </label>
               <div className="relative">
@@ -272,7 +263,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
                   maxLength={6}
                   value={otpCode}
                   onChange={(e) => setOtpCode(e.target.value)}
-                  className="block w-full pl-12 pr-4 py-3.5 bg-[#1f2430]/50 border border-white/5 rounded-2xl text-white placeholder-gray-500 focus:outline-none focus:border-violet-500 transition-colors"
+                  className={standaloneIconField}
                 />
               </div>
             </div>
@@ -280,7 +271,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
             <button
               type="submit"
               disabled={loading}
-              className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white font-bold rounded-2xl transition-all shadow-lg shadow-violet-600/20 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              className={standaloneSubmit}
             >
               {loading ? 'Verifying...' : 'Verify & Continue'}
               <ArrowRight className="w-4 h-4" />
@@ -292,7 +283,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
                 setTwoFactorRequired(false);
                 setError('');
               }}
-              className="w-full text-center text-xs text-[#8c94a6] hover:text-white transition-colors cursor-pointer"
+              className={`w-full text-center ${standaloneLink}`}
             >
               Cancel and Return to Sign In
             </button>
@@ -301,7 +292,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
           <>
             <form onSubmit={handleNativeSubmit} className="space-y-6">
               <div>
-                <label htmlFor="sign-in-email" className="block text-xs font-semibold text-[#8c94a6] uppercase tracking-wider mb-2">
+                <label htmlFor="sign-in-email" className={standaloneLabel}>
                   Email Address
                 </label>
                 <div className="relative">
@@ -316,13 +307,13 @@ export default function Login({ resume, start, invite }: LoginProps) {
                     placeholder="you@example.com"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    className="block w-full pl-12 pr-4 py-3.5 bg-[#1f2430]/50 border border-white/5 rounded-2xl text-white placeholder-gray-500 focus:outline-none focus:border-violet-500 transition-colors"
+                    className={standaloneIconField}
                   />
                 </div>
               </div>
 
               <div>
-                <label htmlFor="sign-in-password" className="block text-xs font-semibold text-[#8c94a6] uppercase tracking-wider mb-2">
+                <label htmlFor="sign-in-password" className={standaloneLabel}>
                   Password
                 </label>
                 <div className="relative">
@@ -337,11 +328,11 @@ export default function Login({ resume, start, invite }: LoginProps) {
                     placeholder="••••••••"
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
-                    className="block w-full pl-12 pr-4 py-3.5 bg-[#1f2430]/50 border border-white/5 rounded-2xl text-white placeholder-gray-500 focus:outline-none focus:border-violet-500 transition-colors"
+                    className={standaloneIconField}
                   />
                 </div>
                 {isRegister ? (
-                  <p className="text-xs text-[#8c94a6] mt-2">At least twelve characters, and not one leaked from another site.</p>
+                  <p className={standaloneHelp}>At least twelve characters, and not one leaked from another site.</p>
                 ) : (
                   <button
                     type="button"
@@ -350,7 +341,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
                       setError('');
                       setMessage('');
                     }}
-                    className="mt-2 text-xs text-[#8c94a6] hover:text-white transition-colors cursor-pointer"
+                    className={`mt-2 ${standaloneLink}`}
                   >
                     Forgot password?
                   </button>
@@ -359,7 +350,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
 
               {isRegister && (
                 <div>
-                  <label htmlFor="sign-up-invite" className="block text-xs font-semibold text-[#8c94a6] uppercase tracking-wider mb-2">
+                  <label htmlFor="sign-up-invite" className={standaloneLabel}>
                     Invite Code
                   </label>
                   <div className="relative">
@@ -372,11 +363,11 @@ export default function Login({ resume, start, invite }: LoginProps) {
                       placeholder="From an admin, or the setup code for the first account"
                       value={inviteCode}
                       onChange={(e) => setInviteCode(e.target.value)}
-                      className="block w-full pl-12 pr-4 py-3.5 bg-[#1f2430]/50 border border-white/5 rounded-2xl text-white placeholder-gray-500 focus:outline-none focus:border-violet-500 transition-colors"
+                      className={standaloneIconField}
                     />
                   </div>
-                  <p className="text-xs text-[#8c94a6] mt-2">
-                    This platform is invite-only. The first account ever created doesn't need a code.
+                  <p className={standaloneHelp}>
+                    Koala is invite-only. The first account ever created doesn't need a code.
                   </p>
                 </div>
               )}
@@ -384,7 +375,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
               <button
                 type="submit"
                 disabled={loading}
-                className="w-full flex items-center justify-center gap-2 py-3.5 px-4 bg-gradient-to-r from-violet-600 to-cyan-500 hover:from-violet-500 hover:to-cyan-400 text-white font-bold rounded-2xl transition-all shadow-lg shadow-violet-600/20 cursor-pointer disabled:opacity-50"
+                className={standaloneSubmit}
               >
                 {loading ? 'Please wait...' : isRegister ? 'Create Account' : 'Sign In'}
                 {isRegister ? <UserPlus className="w-5 h-5" /> : <LogIn className="w-5 h-5" />}
@@ -392,27 +383,20 @@ export default function Login({ resume, start, invite }: LoginProps) {
             </form>
 
             {providersUnreadable && (
-              <p className="mt-6 text-center text-xs text-[#8c94a6]">Other ways to sign in could not be loaded. Reload the page to try again.</p>
+              <p className="mt-5 text-center text-xs text-slate-400">Other ways to sign in could not be loaded. Reload the page to try again.</p>
             )}
 
             {providers.length > 0 && (
               <>
-                <div className="relative my-8 text-center">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-white/5" />
-                  </div>
-                  <span className="relative px-4 bg-[#161a22] text-[#8c94a6] text-xs uppercase tracking-wider">
-                    Or continue with
-                  </span>
-                </div>
+                <p className="my-5 border-t border-[var(--bark-600)] pt-4 text-center text-xs text-slate-400">Or continue with</p>
 
-                <div className={`grid gap-4 ${providers.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
+                <div className={`grid gap-3 ${providers.length === 1 ? 'grid-cols-1' : 'grid-cols-2'}`}>
                   {providers.map((provider) => (
                     <button
                       key={provider.id}
                       type="button"
                       onClick={() => handleProviderSignIn(provider.id)}
-                      className="flex items-center justify-center gap-2 py-3 px-4 bg-[#1f2430]/40 border border-white/5 rounded-2xl text-white hover:bg-[#1f2430]/80 transition-colors cursor-pointer"
+                      className="flex cursor-pointer items-center justify-center gap-2 rounded-[7px] border border-[var(--bark-600)] px-3 py-2 text-slate-200 transition-colors hover:bg-[var(--bark-700)]"
                     >
                       {provider.id === 'github' ? <Github className="w-5 h-5" /> : provider.id === 'google' ? <Chrome className="w-5 h-5 text-red-500" /> : <KeyRound className="w-5 h-5" />}
                       <span className="text-sm font-semibold">{provider.label}</span>
@@ -422,14 +406,14 @@ export default function Login({ resume, start, invite }: LoginProps) {
               </>
             )}
 
-            <div className="mt-8 text-center">
+            <div className="mt-5 text-center">
               <button
                 onClick={() => {
                   setIsRegister(!isRegister);
                   setError('');
                   setMessage('');
                 }}
-                className="text-sm text-[#8c94a6] hover:text-white transition-colors cursor-pointer"
+                className={standaloneLink}
               >
                 {isRegister
                   ? 'Already have an account? Sign In'
@@ -438,7 +422,7 @@ export default function Login({ resume, start, invite }: LoginProps) {
             </div>
           </>
         )}
-      </div>
-    </div>
+      </Card>
+    </Standalone>
   );
 }

@@ -210,6 +210,8 @@ describe('an owner held back from their Koala', () => {
     act(() => { router.history.push('/projects-on'); });
     expect(await screen.findByRole('link', { name: 'Open Shop' })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Your own Koala' }).getAttribute('href')).toBe(INSTANCE_GO_URL);
+    expect(screen.getAllByRole('heading', { name: 'Shared with you' }).map((heading) => heading.tagName)).toEqual(['H1']);
+    expect(screen.getByText('What people have invited you to.')).toBeInTheDocument();
     expect(assign).not.toHaveBeenCalled();
     act(() => { router.history.push('/'); });
   });
