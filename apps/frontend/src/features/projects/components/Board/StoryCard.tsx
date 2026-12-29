@@ -4,9 +4,10 @@ import { CSS } from '@dnd-kit/utilities'
 import { Boxes, CheckSquare, GripVertical, Hand, Link2, ListPlus, RotateCcw, Rocket, Eye, ShieldOff } from 'lucide-react'
 import { STATE_DOT } from '../../lib/leaf-types'
 import { ago } from '../../lib/home-summary'
+import { pointsSaid } from '../../lib/item-change'
 import type { Story } from './board'
 
-export function SortableStoryCard({ story, selected, onOpen }: { story: Story; selected: boolean; onOpen: () => void }) {
+export function SortableStoryCard({ story, points, selected, onOpen }: { story: Story; points: boolean; selected: boolean; onOpen: () => void }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: story.leaf.id })
   const grip = (
     <button
@@ -23,12 +24,12 @@ export function SortableStoryCard({ story, selected, onOpen }: { story: Story; s
   )
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={isDragging ? 'relative z-10 opacity-80' : undefined}>
-      <StoryCard story={story} selected={selected} onOpen={onOpen} grip={grip} />
+      <StoryCard story={story} points={points} selected={selected} onOpen={onOpen} grip={grip} />
     </div>
   )
 }
 
-export function StoryCard({ story, selected, onOpen, grip }: { story: Story; selected: boolean; onOpen: () => void; grip?: ReactNode | undefined }) {
+export function StoryCard({ story, points, selected, onOpen, grip }: { story: Story; points: boolean; selected: boolean; onOpen: () => void; grip?: ReactNode | undefined }) {
   const { leaf } = story
   return (
     <div
@@ -47,6 +48,7 @@ export function StoryCard({ story, selected, onOpen, grip }: { story: Story; sel
           <span className="text-[12px] text-slate-200 leading-snug break-words">{leaf.title}</span>
         </span>
         <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10px] text-slate-500">
+          {points && leaf.points !== undefined && <span className="rounded-full border border-[var(--bark-600)] px-1.5 text-slate-300">{pointsSaid(leaf.points)}</span>}
           {story.asks && (
             <span className="flex items-center gap-0.5 text-amber-300" title={`${story.asks.agent ?? 'Its run'} waits for you to allow ${story.asks.tool}`} data-testid="story-asks"><Hand size={10} aria-hidden="true" /> waits for you to allow {story.asks.tool}</span>
           )}

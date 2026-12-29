@@ -542,6 +542,7 @@ export interface StorySnapshot {
   title: string;
   status: string;
   body?: string | undefined;
+  points?: number | undefined;
   dependsOn: string[];
   tasks: { id: string; title: string; status: string }[];
 }
@@ -552,6 +553,7 @@ export interface ItemChange {
   edit?: StoryEdit | undefined;
   add?: { branchId: string; branchTitle: string; leaves: PlanLeaf[]; newBranch?: boolean | undefined } | undefined;
   cancel?: string[] | undefined;
+  points?: { leafId: string; points: number }[] | undefined;
   before: StorySnapshot[];
   outcome: string[];
   names?: Record<string, string> | undefined;

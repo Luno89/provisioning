@@ -262,6 +262,13 @@ export class MemoryProjectsStore implements ProjectsStore {
     this.leaves.put(stored(leaf));
   }
 
+  async setLeafPoints(ownerId: string, id: string, points: number | undefined): Promise<boolean> {
+    const leaf = this.leaves.get(id);
+    if (leaf?.ownerId !== ownerId) return false;
+    this.leaves.put(stored({ ...leaf, points }));
+    return true;
+  }
+
   async deleteLeaf(id: string): Promise<void> {
     this.leaves.delete(id);
   }

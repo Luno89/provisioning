@@ -16,6 +16,7 @@ import { ProjectDeletePanel } from '../Workspace/ProjectDeletePanel'
 import { TreeWorkspaceFilePanel } from '../Workspace/TreeWorkspaceFilePanel'
 import { TreeSandboxPanel } from '../Workspace/TreeSandboxPanel'
 import { ExecutionTarget } from '../Workspace/ExecutionTarget'
+import { PointsSwitch } from '../Board/Points'
 import { canOn } from '../../../platform'
 
 function Section({ title, children, danger = false }: { title: string; children: ReactNode; danger?: boolean }) {
@@ -72,6 +73,16 @@ export default function ProjectSettings({ treeId, projectId, onDeleted }: {
         {tree && (
           <Section title="Sandbox">
             <TreeSandboxPanel treeId={tree.id} />
+          </Section>
+        )}
+        {project && (
+          <Section title="Points on stories">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <p className="text-slate-400">{project.usesPoints
+                ? 'On: each story can carry points, and the board, the backlog and the epics show them and their totals.'
+                : 'Off: the board, the backlog and the epics count stories and show no points.'}</p>
+              <PointsSwitch project={project} />
+            </div>
           </Section>
         )}
         {project && canOn(project, 'change') && (

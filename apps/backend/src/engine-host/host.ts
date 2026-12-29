@@ -366,6 +366,7 @@ export function createEngineHost(options: EngineHostOptions): EngineHost {
         ...stores.grove,
         ...(treeTypeDescriptions ? { describeTreeType: (ownerId: string, typeId: string) => treeTypeDescriptions.describe(ownerId, typeId), releasingOf: (ownerId: string, typeId: string) => treeTypeDescriptions.releasingOf(ownerId, typeId) } : {}),
         ...(options.treeModels ? { models: options.treeModels } : {}),
+        ...(stores.projectRecords ? { projects: stores.projectRecords } : {}),
         ...(stores.actions ? { actions: stores.actions } : {}),
       } },
       operations: {

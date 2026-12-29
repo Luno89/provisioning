@@ -25,6 +25,7 @@ export interface LinkedProject {
   targetClusterId?: string | undefined
   lastBuildStatus?: string | undefined
   executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string } | undefined
+  usesPoints?: boolean | undefined
   can?: readonly ProjectAction[] | undefined
 }
 

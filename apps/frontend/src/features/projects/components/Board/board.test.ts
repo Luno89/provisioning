@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildBoard, featureOnly, featureOrderAfterMove, projectStatus, reachedBy, storiesInOrder, storyOrderAfterMove, storyRunIds, withOrder } from './board'
+import { backlogOf, buildBoard, featureOnly, progressLine, progressOf, featureOrderAfterMove, projectStatus, reachedBy, storiesInOrder, storyOrderAfterMove, storyRunIds, withOrder } from './board'
 import { turnOfRun } from '../../../engine/lib/run-endings'
 import type { Leaf } from '../../lib/leaf-types'
 import type { OdooRelease } from '../../../releases/api/releases'
@@ -155,6 +155,44 @@ describe('how far a story\'s work got', () => {
   it('reached nothing while it is reopened, whatever its earlier work reached', () => {
     expect(reachedBy({ ...landed, status: 'pending' }, [release({ state: 'preview' })], [])).toBeUndefined()
     expect(reachedBy({ ...landed, status: 'running' }, [release({ state: 'live' })], [])).toBeUndefined()
+  })
+})
+
+describe('how far a project\'s work is, and what comes next', () => {
+  const epics = buildBoard({
+    trees: [{ id: 't1', name: 'Shop' }],
+    branches: [{ id: 'b1', title: 'Paperwork', treeId: 't1', priority: 1 }, { id: 'b2', title: 'Branding', treeId: 't1', priority: 0 }],
+    leaves: [
+      leaf('slip', { status: 'running', points: 5, priority: 2 }),
+      leaf('footer', { status: 'claimed', points: 3, priority: 1 }),
+      leaf('vat', { status: 'succeeded', verified: true, points: 3 }),
+      leaf('credit', { priority: 9 }),
+      leaf('notes', { priority: 4, points: 0 }),
+      leaf('gone', { status: 'cancelled', points: 8 }),
+      leaf('logo', { branchId: 'b2', status: 'succeeded', verified: true, points: 2 }),
+      leaf('colours', { branchId: 'b2', points: 2, dependsOn: ['slip'] }),
+      leaf('broken', { branchId: 'b2', status: 'failed' }),
+    ],
+  })
+
+  it('counts the stories done, being worked and for review, and the points beside them, leaving cancelled ones out', () => {
+    const [branding, paperwork] = epics[0]!.features
+    expect(progressOf([paperwork!])).toEqual({ total: 5, done: 1, working: 1, review: 1, points: 11, pointsDone: 3, unestimated: 1 })
+    expect(progressOf([branding!, paperwork!])).toEqual({ total: 8, done: 2, working: 1, review: 1, points: 15, pointsDone: 5, unestimated: 2 })
+  })
+
+  it('says it in a line, naming only what there is', () => {
+    const none = { total: 0, done: 0, working: 0, review: 0, points: 0, pointsDone: 0, unestimated: 0 }
+    expect(progressLine({ ...none, total: 4, done: 2, working: 1, review: 1 })).toBe('2 of 4 stories done, 1 being worked, 1 for review')
+    expect(progressLine({ ...none, total: 1 })).toBe('0 of 1 story done')
+    expect(progressLine(none)).toBe('No stories yet')
+  })
+
+  it('lines up what is under way and done, and after it what is still to come in the order it is worked, epic by epic', () => {
+    const told = (lines: ReturnType<typeof backlogOf>['now']) => lines.map((line) => [line.feature.title, line.stories.map((story) => story.leaf.id)])
+    const { now, next } = backlogOf(epics)
+    expect(told(now)).toEqual([['Branding', ['broken', 'logo']], ['Paperwork', ['slip', 'footer', 'vat']]])
+    expect(told(next)).toEqual([['Branding', ['colours']], ['Paperwork', ['notes', 'credit']]])
   })
 })
 

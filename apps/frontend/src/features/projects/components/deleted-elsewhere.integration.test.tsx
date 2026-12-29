@@ -78,9 +78,9 @@ describe('a tree\'s settings and board, when what they show was deleted in anoth
     await backend.db.projects.saveBranch({ id: 'feature-gone', ownerId: owner.id, treeId, title: 'Feature', createdAt: now, updatedAt: now })
     let left = false
     const { page, on } = opened(<FeatureDelete branchId="feature-gone" title="Feature" onDeleted={() => { left = true }} />)
-    await userEvent.click(screen.getByRole('button', { name: /Delete this feature/ }))
+    await userEvent.click(screen.getByRole('button', { name: /Delete this epic/ }))
     await deleteBranch('feature-gone')
-    expect((await on(() => screen.queryByRole('alert'), () => userEvent.click(screen.getByRole('button', { name: 'Delete feature' })))).textContent).toBe('Branch not found')
+    expect((await on(() => screen.queryByRole('alert'), () => userEvent.click(screen.getByRole('button', { name: 'Delete epic' })))).textContent).toBe('Branch not found')
     expect(left).toBe(false)
     page.unmount()
   })

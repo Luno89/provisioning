@@ -4,18 +4,13 @@ import { groveSeenBy } from '../lib/grove-view.js';
 import type { Leaf } from '../lib/leaves.js';
 import type { GroveRunService } from '../services/GroveRunService.js';
 import type { GroveDeletionService } from '../services/GroveDeletionService.js';
-import { reachIn, type GroveStore } from './grove-reach.js';
+import { idOf, reachIn, userOf, type GroveStore } from './grove-reach.js';
 
 export interface LeavesRouterDeps {
   db: GroveStore;
   runs: Pick<GroveRunService, 'retryLeaf' | 'cancelLeaf' | 'settleClaim'>;
   deletion: Pick<GroveDeletionService, 'deleteLeaf'>;
 }
-
-const idOf = (req: Request): string => String(req.params.id ?? '');
-
-const userOf = (req: Request): { id: string } =>
-  (req as unknown as { user: { id: string } }).user;
 
 export function leavesRouter(deps: LeavesRouterDeps): Router {
   const router = Router();

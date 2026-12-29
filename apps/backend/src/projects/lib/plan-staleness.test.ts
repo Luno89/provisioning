@@ -17,4 +17,11 @@ describe('a card about a story that has moved on', () => {
     expect(staleBecause(change('running'), [{ id: 'l1', title: 'Labels', status: 'succeeded' }])).toBe('"Labels" has succeeded since this was proposed');
     expect(staleBecause(change('succeeded'), [{ id: 'l1', title: 'Labels', status: 'succeeded' }])).toBeUndefined();
   });
+
+  it('still holds for an estimate when a story it numbers finished, since a done story carries points too, and not once every one of them is gone', () => {
+    const story = (id: string) => ({ leafId: id, title: id, status: 'running', dependsOn: [], tasks: [] });
+    const estimate = { change: { treeId: 't', why: 'w', points: [{ leafId: 'l1', points: 3 }, { leafId: 'l2', points: 5 }], before: [story('l1'), story('l2')], outcome: [] } };
+    expect(staleBecause(estimate, [{ id: 'l1', title: 'l1', status: 'succeeded' }])).toBeUndefined();
+    expect(staleBecause(estimate, [])).toBe('the stories it was about are gone');
+  });
 });

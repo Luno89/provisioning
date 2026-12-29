@@ -2,9 +2,9 @@ import { ApplicationFailure, ParentClosePolicy, patched, proxyActivities, startC
 import { WorkflowExecutionAlreadyStartedError } from '@temporalio/common';
 import { AgentRunWorkflow } from './AgentRunWorkflow.js';
 import { ACTIVITY_RETRY } from '../platform/lib/activity-retry.js';
-import type { AdoptedRecords } from '../engine-host/plan-adoption.js';
+import type { EngineActivities } from '../engine-host/temporal/activities.js';
 import type { AdoptedPlan } from '../projects/index.js';
-import { DEFAULT_STREAM_TASK_QUEUE, GROVE_CHANGED_PATCH, RUN_ID_MEMO, groveRunWorkflowId, type AdoptPlanArgs, type AdoptPlanResult, type GroveRunArgs, type ProcedureRunInput } from '../engine-host/temporal/contracts.js';
+import { DEFAULT_STREAM_TASK_QUEUE, GROVE_CHANGED_PATCH, RUN_ID_MEMO, groveRunWorkflowId, type AdoptPlanArgs, type AdoptPlanResult } from '../engine-host/temporal/contracts.js';
 import { ownerIn, startedFor } from '../platform/lib/workflow-owner.js';
 import { LIVE_ACTIVITY } from '../platform/lib/activity-liveness.js';
 import { ignore } from '@koala/engine-core/failures';
@@ -14,15 +14,9 @@ const ADOPTION_NAMES_PROJECT = 'adoption-names-project';
 
 const GROVE_START_ENDS_ITS_GRANT = 'grove-start-ends-its-grant';
 
-const { PlanAdoptProjectActivity, PlanAdoptStopActivity, PlanAdoptRecordsActivity, PlanAdoptDocumentsActivity, PlanAdoptSettleActivity, GroveRunInputActivity, GroveRunNeverStartedActivity } = proxyActivities<{
-  PlanAdoptProjectActivity(args: AdoptPlanArgs): Promise<string | null>;
-  GroveRunInputActivity(args: GroveRunArgs): Promise<ProcedureRunInput>;
-  GroveRunNeverStartedActivity(args: { runId: string }): Promise<void>;
-  PlanAdoptStopActivity(args: AdoptPlanArgs): Promise<string[]>;
-  PlanAdoptRecordsActivity(args: AdoptPlanArgs): Promise<AdoptedRecords>;
-  PlanAdoptDocumentsActivity(args: AdoptPlanArgs & { records: AdoptedRecords }): Promise<string>;
-  PlanAdoptSettleActivity(args: AdoptPlanArgs & { status: 'adopted' | 'failed'; adopted?: AdoptedPlan | undefined; reason?: string | undefined }): Promise<void>;
-}>({
+const { PlanAdoptProjectActivity, PlanAdoptStopActivity, PlanAdoptRecordsActivity, PlanAdoptDocumentsActivity, PlanAdoptSettleActivity, GroveRunInputActivity, GroveRunNeverStartedActivity } = proxyActivities<Pick<EngineActivities,
+  'PlanAdoptProjectActivity' | 'PlanAdoptStopActivity' | 'PlanAdoptRecordsActivity' | 'PlanAdoptDocumentsActivity' | 'PlanAdoptSettleActivity' | 'GroveRunInputActivity' | 'GroveRunNeverStartedActivity'
+>>({
   retry: ACTIVITY_RETRY,
   ...LIVE_ACTIVITY,
 });
@@ -46,11 +40,12 @@ export async function AdoptPlanWorkflow(args: AdoptPlanArgs): Promise<AdoptPlanR
     const records = await PlanAdoptRecordsActivity(args);
     if (naming) nameProject(records.projectId);
     const commit = await PlanAdoptDocumentsActivity({ ...args, records });
-    const adopted: AdoptedPlan = { ...records.adopted, commit };
+    const written = commit === null ? {} : { commit };
+    const adopted: AdoptedPlan = { ...records.adopted, ...written };
     await PlanAdoptSettleActivity({ ...args, status: 'adopted', adopted });
     if (patched(GROVE_CHANGED_PATCH)) await told.EngineGroveChangedActivity({ ownerId: args.ownerId }).catch(ignore('the browser reads its trees again when it next looks; this only tells it sooner'));
     const growing = records.grow === false ? { started: false as const, reason: 'nothing was put back in line to work' } : await growTree(adopted.treeId, args.ownerId);
-    return { proposalId: args.proposalId, status: 'adopted', treeId: adopted.treeId, commit, growing };
+    return { proposalId: args.proposalId, status: 'adopted', treeId: adopted.treeId, ...written, growing };
   } catch (err) {
     const reason = reasonOf(err);
     await PlanAdoptSettleActivity({ ...args, status: 'failed', reason });

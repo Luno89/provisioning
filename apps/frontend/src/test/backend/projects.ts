@@ -22,6 +22,8 @@ import { itemChatsRouter } from '../../../../backend/src/projects/routes/item-ch
 import { treesRouter } from '../../../../backend/src/projects/routes/trees'
 import { plansRouter } from '../../../../backend/src/projects/routes/plans'
 import { branchesRouter } from '../../../../backend/src/projects/routes/branches'
+import { boardRouter } from '../../../../backend/src/projects/routes/board'
+import { GroveItemService } from '../../../../backend/src/projects/services/GroveItemService'
 import { leavesRouter } from '../../../../backend/src/projects/routes/leaves'
 import { treeTypesRouter } from '../../../../backend/src/projects/routes/tree-types'
 import { secretRequestsRouter } from '../../../../backend/src/projects/routes/secret-requests'
@@ -316,6 +318,7 @@ export async function projectsOf(site: Site, given: { attachable?: Conversations
   })
   api.use('/plans', plansRouter({ plans, grove: db.projects }))
   api.use('/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder }))
+  api.use('/', boardRouter({ db: db.projects, items: new GroveItemService({ store: db.projects }), projectReach, changed: notifyGroveChanged(site.io) }))
   api.use('/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }))
   api.use('/tree-types', treeTypesRouter({
     db,

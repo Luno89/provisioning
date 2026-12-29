@@ -133,7 +133,9 @@ export function treesRouter(deps: TreesRouterDeps): Router {
   router.put('/:id/order', asyncRoute(async (req, res) => {
     const reached = await worked(req);
     if ('status' in reached) return res.status(reached.status).json({ error: reached.error });
-    answered(res, await deps.order.orderFeatures(reached.ownerId, idOf(req), fieldsOf(req.body).branchIds));
+    const outcome = await deps.order.orderFeatures(reached.ownerId, idOf(req), fieldsOf(req.body).branchIds);
+    if (outcome.ok) deps.changed?.(reached.ownerId);
+    answered(res, outcome);
   }));
 
   const runAction = (act: 'run' | 'stop') => asyncRoute(async (req, res) => {

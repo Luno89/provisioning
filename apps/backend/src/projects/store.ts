@@ -51,6 +51,7 @@ export interface ProjectsStore extends AreaStore {
   deleteBranch(id: string): Promise<void>;
   getLeaves(): Promise<Leaf[]>;
   saveLeaf(leaf: Leaf): Promise<void>;
+  setLeafPoints(ownerId: string, id: string, points: number | undefined): Promise<boolean>;
   deleteLeaf(id: string): Promise<void>;
   getTasks(ownerId?: string): Promise<Task[]>;
   saveTask(task: Task): Promise<void>;
@@ -307,6 +308,10 @@ export class MongoProjectsStore implements ProjectsStore {
 
   async saveLeaf(leaf: Leaf): Promise<void> {
     await put(this.leaves, leaf);
+  }
+
+  async setLeafPoints(ownerId: string, id: string, points: number | undefined): Promise<boolean> {
+    return (await this.leaves.updateOne({ _id: id, ownerId }, points === undefined ? { $unset: { points: '' } } : { $set: { points } })).matchedCount === 1;
   }
 
   async deleteLeaf(id: string): Promise<void> {

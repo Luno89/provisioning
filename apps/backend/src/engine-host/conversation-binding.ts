@@ -1,6 +1,7 @@
 import type { Database, Principal } from '../platform/index.js';
 import { treeOutline } from '../projects/lib/tree-outline.js';
 import { featureOutline, storyOutline } from '../projects/lib/item-outline.js';
+import { usesPoints } from '../projects/lib/points.js';
 import { projectNamed, projectOutline } from '../projects/lib/project-outline.js';
 import { chatFraming, seesBuilds, SOMEONE } from '../engine/lib/conversations.js';
 import { primaryProjectId, type Tree } from '../projects/lib/trees.js';
@@ -40,13 +41,14 @@ export function conversationBound(db: BindingSources) {
       const branch = (await db.projects.getBranches()).find((candidate) => candidate.id === branchId && candidate.ownerId === ownerId);
       const tree = branch ? (await db.projects.getTrees()).find((candidate) => candidate.id === branch.treeId && candidate.ownerId === ownerId) : undefined;
       if (!branch || !tree || (conversation.leafId && !leaf)) return undefined;
+      const points = usesPoints(tree, await db.projects.getProjects());
       if (leaf) {
         const tasks = (await db.projects.getTasks(ownerId)).filter((task) => task.leafId === leaf.id);
         const { text: project, aboutBuilds } = await statusOf(ownerId, tree.projectIds ?? [], asker);
-        return { aboutBuilds, given: { treeId: tree.id, leafId: leaf.id, story: storyOutline(leaf, { tree, branch }, leaves, tasks), ...homeOf(tree), ...(project ? { project } : {}) } };
+        return { aboutBuilds, given: { treeId: tree.id, leafId: leaf.id, story: storyOutline(leaf, { tree, branch }, leaves, tasks, points),...homeOf(tree), ...(project ? { project } : {}) } };
       }
       const { text: project, aboutBuilds } = await statusOf(ownerId, tree.projectIds ?? [], asker);
-      return { aboutBuilds, given: { treeId: tree.id, branchId: branch.id, feature: featureOutline(branch, tree, leaves), ...homeOf(tree), ...(project ? { project } : {}) } };
+      return { aboutBuilds, given: { treeId: tree.id, branchId: branch.id, feature: featureOutline(branch, tree, leaves, points),...homeOf(tree), ...(project ? { project } : {}) } };
     }
     if (conversation?.treeId) {
       const tree = (await db.projects.getTrees()).find((candidate) => candidate.id === conversation.treeId && candidate.ownerId === ownerId);
@@ -57,7 +59,7 @@ export function conversationBound(db: BindingSources) {
       const leafIds = new Set(leaves.map((leaf) => leaf.id));
       const tasks = (await db.projects.getTasks(ownerId)).filter((task) => task.leafId && leafIds.has(task.leafId));
       const { text: project, aboutBuilds } = await statusOf(ownerId, [...new Set([...(conversation.projectId ? [conversation.projectId] : []), ...(tree.projectIds ?? [])])], asker);
-      return { aboutBuilds, given: { treeId: tree.id, tree: treeOutline(tree, branches, leaves, tasks), ...homeOf(tree), ...(project ? { project } : {}) } };
+      return { aboutBuilds, given: { treeId: tree.id, tree: treeOutline(tree, branches, leaves, tasks, usesPoints(tree, await db.projects.getProjects())),...homeOf(tree), ...(project ? { project } : {}) } };
     }
     if (conversation?.projectId) {
       const project = (await db.projects.getProjects()).find((candidate) => candidate.id === conversation.projectId && candidate.ownerId === ownerId);

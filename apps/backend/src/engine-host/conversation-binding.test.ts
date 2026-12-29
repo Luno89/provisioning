@@ -26,6 +26,23 @@ describe('what a run is told of who is asking in a project\'s channel', () => {
   });
 });
 
+describe('what a run is told of points', () => {
+  it('gives the points of the stories in the plan, the epic and the story it is about while the project uses them, and says nothing of points once it does not', async () => {
+    const db = memoryDatabase();
+    await db.projects.saveProjectInfo({ id: 'p1', name: 'shop', ownerId: 'ann', usesPoints: true } as never);
+    await db.projects.saveTree({ id: 't1', ownerId: 'ann', name: 'Shop plan', type: 'software', projectIds: ['p1'], createdAt: 't', updatedAt: 't' });
+    await db.projects.saveBranch({ id: 'b1', ownerId: 'ann', treeId: 't1', title: 'Invoices', createdAt: 't', updatedAt: 't' });
+    await db.projects.saveLeaf({ id: 'l1', ownerId: 'ann', branchId: 'b1', title: 'Footer', status: 'pending', points: 3, createdAt: 't', updatedAt: 't' });
+    for (const [id, about] of Object.entries({ tree: { treeId: 't1' }, feature: { branchId: 'b1' }, story: { leafId: 'l1' } })) {
+      await db.engine.saveConversation({ id, ownerId: 'ann', ...about, title: id, messages: [], createdAt: 't', updatedAt: 't' } as never);
+    }
+    const told = async () => Promise.all(['tree', 'feature', 'story'].map(async (about) => (await conversationBinding(db)('ann', about))?.[about]));
+    expect(await told()).toEqual([expect.stringContaining('3 points'), expect.stringContaining('3 points'), expect.stringContaining('Points: 3.')]);
+    await db.projects.saveProjectInfo({ id: 'p1', usesPoints: false });
+    for (const text of await told()) expect(text).not.toMatch(/point/i);
+  });
+});
+
 describe('what a run is told of a project\'s builds, by who is asking', () => {
   const reviewer: ProjectRole = { id: 'reviewer', name: 'Reviewer', actions: ['message', 'ask'] };
   const on = (id: string, share: { as?: string } = {}): Principal => ({ kind: 'person', id, claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', ...share }] });

@@ -253,7 +253,7 @@ export interface EngineActivities extends StreamActivities {
   PlanAdoptProjectActivity(args: AdoptPlanArgs): Promise<string | null>;
   PlanAdoptStopActivity(args: AdoptPlanArgs): Promise<string[]>;
   PlanAdoptRecordsActivity(args: AdoptPlanArgs): Promise<AdoptedRecords>;
-  PlanAdoptDocumentsActivity(args: AdoptPlanArgs & { records: AdoptedRecords }): Promise<string>;
+  PlanAdoptDocumentsActivity(args: AdoptPlanArgs & { records: AdoptedRecords }): Promise<string | null>;
   PlanAdoptSettleActivity(args: AdoptPlanArgs & { status: 'adopted' | 'failed'; adopted?: AdoptedPlan | undefined; reason?: string | undefined }): Promise<void>;
   EngineNodeActivity(request: RemoteNodeRequest): Promise<RemoteNodeResult>;
   EngineRecordTracesActivity(args: RecordTracesArgs): Promise<void>;

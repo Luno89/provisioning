@@ -190,6 +190,16 @@ describe('ordering a tree\'s features', () => {
     order.orderFeatures.mockResolvedValueOnce({ ok: false, status: 400, error: 'bx is not among the features here' });
     expect(plain(await routes.put('/t1/order', { branchIds: ['bx'] }))).toEqual({ status: 400, body: { error: 'bx is not among the features here' } });
   });
+
+  it('tells every open page of a new order, and of a refused one nothing', async () => {
+    const { order, changed, routes } = await setUp();
+    order.orderFeatures.mockResolvedValueOnce({ ok: false, status: 400, error: 'no' });
+    await routes.put('/t1/order', { branchIds: ['bx'] });
+    expect(changed).toEqual([]);
+    order.orderFeatures.mockResolvedValueOnce({ ok: true, value: { ordered: 2 } });
+    await routes.put('/t1/order', { branchIds: ['b2', 'b1'] });
+    expect(changed).toEqual([TEST_USER.id]);
+  });
 });
 
 describe('a tree\'s workspace', () => {

@@ -47,7 +47,7 @@ export interface PlanAdoption {
   project(ownerId: string, proposalId: string): Promise<string | undefined>;
   stop(ownerId: string, proposalId: string): Promise<string[]>;
   records(ownerId: string, proposalId: string): Promise<AdoptedRecords>;
-  documents(ownerId: string, proposalId: string, records: AdoptedRecords): Promise<string>;
+  documents(ownerId: string, proposalId: string, records: AdoptedRecords): Promise<string | null>;
   settle(ownerId: string, proposalId: string, outcome: { status: Extract<PlanStatus, 'adopted' | 'failed'>; adopted?: AdoptedPlan | undefined; reason?: string | undefined }): Promise<void>;
 }
 
@@ -280,6 +280,7 @@ export function createPlanAdoption(options: PlanAdoptionOptions): PlanAdoption {
 
     async documents(ownerId, proposalId, { adopted, treeName }) {
       const proposal = await proposalOf(ownerId, proposalId);
+      if (proposal.change?.points) return null;
       const shared = await options.treeWorkspaces.describe({ treeId: adopted.treeId, ownerId });
       const driver = await options.environments.forRun({
         ticket: { runId: `plan-${proposalId}`, depth: 0, ownerId, agentSlug: 'planner', trigger: 'user' },

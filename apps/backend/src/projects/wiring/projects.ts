@@ -43,6 +43,8 @@ import { branchesRouter } from '../routes/branches.js';
 import { leavesRouter } from '../routes/leaves.js';
 import { projectPeopleRouter, type HeldOnProject } from '../routes/people.js';
 import { koalaPeopleRouter } from '../routes/koala-people.js';
+import { boardRouter } from '../routes/board.js';
+import { GroveItemService } from '../services/GroveItemService.js';
 import { talkRouter } from '../routes/talk.js';
 import { projectTalkRouter } from '../routes/project-talk.js';
 import { TalkService } from '../services/TalkService.js';
@@ -263,7 +265,8 @@ export function wireProjects(deps: ProjectsWiringDeps): ProjectsWiring {
     stories: async (ownerId) => (await db.projects.getLeaves()).filter((leaf) => leaf.ownerId === ownerId).map((leaf) => ({ id: leaf.id, title: leaf.title, status: leaf.status })),
   });
   tenant.use('/api/plans', plansRouter({ plans: planService, grove: db.projects }));
-  tenant.use('/api/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder }));
+  tenant.use('/api/branches', branchesRouter({ db: db.projects, deletion: groveDeletion, order: groveOrder, changed: notifyGroveChanged(io) }));
   tenant.use('/api/leaves', leavesRouter({ db: db.projects, runs: groveRuns, deletion: groveDeletion }));
+  tenant.use('/api', boardRouter({ db: db.projects, items: new GroveItemService({ store: db.projects }), projectReach: deps.projectReach, changed: notifyGroveChanged(io) }));
   return { treeModels, groveRuns, groveDeletion, groveOrder, planService, talk };
 }

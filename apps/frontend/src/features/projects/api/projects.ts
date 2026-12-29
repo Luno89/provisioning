@@ -18,6 +18,9 @@ export const createProject = (body: unknown): Promise<{ id: string }> => api.pos
 
 export const patchProject = (id: string, body: unknown) => api.patch<unknown>(apiPath`/projects/${id}`, body).then((r) => r.data)
 
+export const turnPoints = (id: string, on: boolean): Promise<void> =>
+  api.put(apiPath`/projects/${id}/points`, { on }).then(() => undefined)
+
 export const listProjectRuns = <T,>(id: string): Promise<T[]> =>
   api.get<T[]>(apiPath`/projects/${id}/runs`).then((r) => r.data)
 

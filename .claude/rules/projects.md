@@ -28,6 +28,8 @@ paths:
   and one about builds only by a role that sees them.
 - Who has a project open and who is typing in it is known only from the connections open now, never stored; only when a person was
   last there is kept. Both are told to the project's people alone, and typing only from someone who may write in that room.
+- Points are off until someone who works the board turns them on. While they are off no screen, tool or word of Koala's speaks of
+  them; an estimate of Koala's is a card like any other change, and touches no sandbox, run or document.
 - A picture from a link is fetched by Koala once, through `publicFetch`, after the room is checked; judged by its own bytes and
   kept with the room's files, so no reader's browser calls the other site. An attached picture is shown in place.
 - A route a collaborator uses is listed in `COLLABORATOR_REACHES`, and its test goes through that guard: without the line they

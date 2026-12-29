@@ -123,6 +123,12 @@ describe('listing projects', () => {
     });
   });
 
+  it('says whether it uses points to everyone on it, whatever their role', async () => {
+    const { db, routes } = await setUp(true, { ...TEST_USER, collaboratesOn: [{ project: project.id, minus: ['work', 'see-builds'] }] });
+    await db.projects.saveProjectInfo({ ...KEPT, usesPoints: true });
+    expect(((await routes.get('/')).data as Record<string, unknown>[])[0]).toMatchObject({ id: 'proj-1', usesPoints: true });
+  });
+
   it('says nothing of its builds to someone whose role does not let them see those', async () => {
     expect(await listedTo({ ...TEST_USER, collaboratesOn: [{ project: project.id, minus: ['see-builds'] }] })).toEqual({
       id: 'proj-1', name: 'demo', giteaOwner: 'acme', giteaRepo: 'demo', can: ['see', 'message', 'ask', 'work'],

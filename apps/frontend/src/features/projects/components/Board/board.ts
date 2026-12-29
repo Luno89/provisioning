@@ -160,6 +160,63 @@ export function buildBoard(input: {
   })
 }
 
+export interface Progress {
+  total: number
+  done: number
+  working: number
+  review: number
+  points: number
+  pointsDone: number
+  unestimated: number
+}
+
+export interface Lined {
+  feature: Feature
+  stories: Story[]
+}
+
+const NOW_AND_DONE: readonly LeafState[] = ['running', 'claimed', 'failed', 'verified']
+const TO_COME: readonly LeafState[] = ['todo', 'blocked']
+
+const storiesOf = (feature: Pick<Feature, 'columns'>): Story[] => BOARD_COLUMNS.flatMap((column) => feature.columns[column.id])
+
+const summed = (stories: readonly Story[]): number => stories.reduce((sum, story) => sum + (story.leaf.points ?? 0), 0)
+
+export function progressOf(features: readonly Pick<Feature, 'columns'>[]): Progress {
+  const stories = features.flatMap(storiesOf)
+  const inState = (state: LeafState) => stories.filter((story) => story.state === state)
+  return {
+    total: stories.length,
+    done: inState('verified').length,
+    working: inState('running').length,
+    review: inState('claimed').length,
+    points: summed(stories),
+    pointsDone: summed(inState('verified')),
+    unestimated: stories.filter((story) => story.leaf.points === undefined).length,
+  }
+}
+
+export function progressLine(progress: Progress): string {
+  if (progress.total === 0) return 'No stories yet'
+  return [
+    `${progress.done} of ${progress.total} ${progress.total === 1 ? 'story' : 'stories'} done`,
+    ...(progress.working ? [`${progress.working} being worked`] : []),
+    ...(progress.review ? [`${progress.review} for review`] : []),
+  ].join(', ')
+}
+
+export function backlogOf(epics: readonly Pick<Epic, 'features'>[]): { now: Lined[]; next: Lined[] } {
+  const features = epics.flatMap((epic) => epic.features)
+  const lined = (pick: (feature: Feature) => Story[]): Lined[] => features.map((feature) => ({ feature, stories: pick(feature) })).filter((line) => line.stories.length > 0)
+  return {
+    now: lined((feature) => NOW_AND_DONE.flatMap((state) => feature.columns[state])),
+    next: lined((feature) => TO_COME.flatMap((state) => feature.columns[state]).sort((a, b) => byRank(a.leaf, b.leaf))),
+  }
+}
+
+export const unestimated = (epics: readonly Pick<Epic, 'features'>[]): string[] =>
+  epics.flatMap((epic) => epic.features).flatMap(storiesOf).filter((story) => story.leaf.points === undefined).map((story) => story.leaf.title)
+
 export function featureOnly(epic: Epic, feature: Feature): Epic {
   const totals = zero()
   for (const column of BOARD_COLUMNS) totals[column.id] = feature.columns[column.id].length

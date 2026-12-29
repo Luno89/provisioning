@@ -21,7 +21,11 @@ import { storyFolder } from '../../../files'
 import Reading from '../Reading'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 import { firstUnread, nothingRead, unreadOf, unreadOfEach } from '../../../../shared/lib/unread'
-import { buildBoard, byRank, featureOnly, storyRunIds, type Epic } from './board'
+import { buildBoard, byRank, featureOnly, progressOf, storyRunIds, type Epic } from './board'
+import { Backlog } from './Backlog'
+import { Epics } from './Epics'
+import { StoryPoints } from './Points'
+import { BoardSummary, type BoardView } from './Summary'
 import { StoryTasks } from './StoryTasks'
 import { StoryFeed } from './StoryFeed'
 import { useBoardOrder } from './useBoardOrder'
@@ -102,6 +106,8 @@ export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRo
   }), [projectTrees, treeTypes.data, branches, leaves, tasks.data, releases.data, runs.data, asking, endings])
 
   const order = useBoardOrder()
+  const [view, setView] = useState<BoardView>('Board')
+  const points = project?.usesPoints === true
   const openLeaf = main.kind === 'story' ? leaves.find((leaf) => leaf.id === main.id) : undefined
   const featureId = main.kind === 'feature' ? main.id : openLeaf?.branchId
   const openBranch = featureId ? branches.find((branch) => branch.id === featureId) : undefined
@@ -134,7 +140,7 @@ export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRo
           <>
             {unread && <ReadFailed unread={unread} className="px-1 py-2" />}
             {!nothingRead(unread) && marksUnread && <ReadFailed unread={marksUnread} className="px-1 py-2" />}
-            {!nothingRead(unread) && reading &&<Reading label="Reading its features and stories…" className="px-1 py-2" />}
+            {!nothingRead(unread) && reading &&<Reading label="Reading its epics and stories…" className="px-1 py-2" />}
 
             {settled && epics.length === 0 && project && !source.can('threads') && (
               <p className="rounded-lg border border-dashed border-[var(--bark-600)] p-6 text-center text-[13px] text-slate-400">No work is planned on this project yet.</p>
@@ -154,18 +160,41 @@ export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRo
               </div>
             )}
 
-            {settled && epics.map((epic) => (
+            {settled && epics.length > 0 && (
+              <BoardSummary progress={progressOf(epics.flatMap((epic) => epic.features))} project={project} view={view} onView={setView} />
+            )}
+
+            {settled && epics.length > 0 && view === 'Backlog' && (
+              <>
+                {order.error && <p className="text-[11px] text-red-400" role="alert">{order.error}</p>}
+                <Backlog
+                  epics={epics}
+                  points={points}
+                  asksIn={project && canOn(project, 'ask') ? project.id : undefined}
+                  onOpenLeaf={(id) => go({ kind: 'story', id })}
+                  onOrder={order.can ? order.orderStories : undefined}
+                  onAsked={() => onRoom(GENERAL)}
+                />
+              </>
+            )}
+
+            {settled && epics.length > 0 && view === 'Epics' && (
+              <Epics epics={epics} points={points} onOpenFeature={(id) => go({ kind: 'feature', id })} onRoom={(id) => onRoom(epicRoom(id))} />
+            )}
+
+            {settled && view === 'Board' && epics.map((epic) => (
               <section key={epic.id} data-epic={epic.id} className="rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-3 space-y-2" aria-label={epic.name} data-testid="epic">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
                   <h2 className="text-[13px] font-semibold text-slate-200 break-words">{epic.name}</h2>
                   {epic.version && <span className="text-[11px] px-1.5 rounded bg-[var(--bark-800)] text-slate-300" data-testid="epic-version">{epic.version}</span>}
                   <span className="text-[11px] text-slate-500">
-                    {epic.features.length} {epic.features.length === 1 ? 'feature' : 'features'}, {epic.total} {epic.total === 1 ? 'story' : 'stories'} · <span className="text-[var(--leaf)]">{epic.totals.verified} verified</span>
+                    {epic.features.length} {epic.features.length === 1 ? 'epic' : 'epics'}, {epic.total} {epic.total === 1 ? 'story' : 'stories'} · <span className="text-[var(--leaf)]">{epic.totals.verified} verified</span>
                   </span>
                 </div>
                 {order.error && <p className="text-[11px] text-red-400" role="alert">{order.error}</p>}
                 <Swimlanes
                   epic={epic}
+                  points={points}
                   onOpenLeaf={(id) => go({ kind: 'story', id })}
                   onOpenFeature={(id) => go({ kind: 'feature', id })}
                   onOrderStories={order.can ? order.orderStories : undefined}
@@ -185,7 +214,10 @@ export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRo
 
         {main.kind === 'story' && openLeaf && (
           <article className="rounded-lg border border-[var(--bark-700)] bg-[var(--bark-900)] p-4" aria-label={openLeaf.title} data-testid="story-page">
-            <div className="mb-3 flex justify-end"><Button small onClick={() => onRoom(storyRoom(openLeaf.id))}>Open its room</Button></div>
+            <div className="mb-3 flex items-start justify-end gap-3">
+              {points && <StoryPoints leaf={openLeaf} />}
+              <Button small onClick={() => onRoom(storyRoom(openLeaf.id))}>Open its room</Button>
+            </div>
             <LeafDetail key={openLeaf.id} leaf={openLeaf} all={leaves} treeId={openBranch?.treeId} tasks={taskCount((tasks.data ?? []).filter((task) => task.leafId === openLeaf.id))} />
             {asking.some((ask) => ask.leafId === openLeaf.id) && <div className="mt-3"><TreeAsks asks={asking.filter((ask) => ask.leafId === openLeaf.id)} /></div>}
             {source.can('run-work') && openBranch?.treeId && STARTABLE.has(openLeaf.status) && (
@@ -226,6 +258,7 @@ export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRo
             </div>
             <Swimlanes
               epic={featureOnly(openEpic, openFeature)}
+              points={points}
               selectedFeatureId={openFeature.id}
               onOpenLeaf={(id) => go({ kind: 'story', id })}
               onOpenFeature={(id) => go({ kind: 'feature', id })}
@@ -235,8 +268,8 @@ export function ProjectBoard({ treeId, projectId, branchId, leafId, onOpen, onRo
             {source.can('delete-work') && <FeatureDelete key={openFeature.id} branchId={openFeature.id} title={openFeature.title} onDeleted={() => go({ kind: 'board' })} />}
           </article>
         )}
-        {main.kind === 'feature' && !openFeature && !nothingRead(unread) && reading && <Reading label="Opening the feature…" className="p-3" />}
-        {main.kind === 'feature' && !openFeature && settled &&<p className="p-3 text-[12px] text-slate-500">This feature is no longer on the board.</p>}
+        {main.kind === 'feature' && !openFeature && !nothingRead(unread) && reading && <Reading label="Opening the epic…" className="p-3" />}
+        {main.kind === 'feature' && !openFeature && settled &&<p className="p-3 text-[12px] text-slate-500">This epic is no longer on the board.</p>}
       </div>
 
     </div>

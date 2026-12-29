@@ -464,6 +464,18 @@ export function projectsStoreContract(make: () => Promise<ProjectsStore>): void 
       expect(ids(await store.getLeaves())).toEqual(['b']);
     });
 
+    it('sets and takes away a story\'s points without touching what else was written to it, and says when the owner has no such story', async () => {
+      const store = await make();
+      await store.saveLeaf(leaf('a', { status: 'running', runId: 'run-1' }));
+      expect(await store.setLeafPoints('owner-1', 'a', 5)).toBe(true);
+      expect(await store.getLeaves()).toEqual([leaf('a', { status: 'running', runId: 'run-1', points: 5 })]);
+      expect(await store.setLeafPoints('owner-1', 'a', 5)).toBe(true);
+      expect(await store.setLeafPoints('owner-2', 'a', 8)).toBe(false);
+      expect(await store.setLeafPoints('owner-1', 'never', 8)).toBe(false);
+      expect(await store.setLeafPoints('owner-1', 'a', undefined)).toBe(true);
+      expect(await store.getLeaves()).toEqual([leaf('a', { status: 'running', runId: 'run-1' })]);
+    });
+
     it('deletes only the record it is told to, leaving the tree\'s branches and stories', async () => {
       const store = await make();
       await store.saveTree(tree('tree-1'));

@@ -61,7 +61,7 @@ export function useProjectWork({ treeId, projectId }: { treeId?: string | undefi
   const project = tree ? findLinkedProject(tree, projects) : projects.find((candidate) => candidate.id === projectId)
   const lookingForTree = useAskedAgain(keyedBy(source, groveKeys.trees()), treeId && treesRead.isSuccess && !tree ? treeId : undefined)
   const lookingForProject = useAskedAgain(keyedBy(source, projectKeys.list()), !treeId && projectId && projectsRead.isSuccess && !project ? projectId : undefined)
-  const unread = unreadOf({ trees: treesRead, features: branchesRead, stories: leavesRead, projects: projectsRead })
+  const unread = unreadOf({ trees: treesRead, epics: branchesRead, stories: leavesRead, projects: projectsRead })
   const reading = treesRead.isPending || branchesRead.isPending || leavesRead.isPending || projectsRead.isPending || lookingForTree || lookingForProject
   const treeBranches = useMemo(() => (treeId ? branches.filter((branch) => branch.treeId === treeId) : []), [branches, treeId])
   const projectTrees = useMemo(

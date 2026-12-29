@@ -72,6 +72,7 @@ export interface Leaf {
   tasks?: string[];
   replans?: number;
   priority?: number;
+  points?: number;
   runId?: string;
   attempts?: LeafAttempt[];
   waitingFor?: { reason: string; since: string; stuck?: string | undefined };

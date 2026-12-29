@@ -176,7 +176,7 @@ async function main(): Promise<void> {
       const views = page.getByRole('tablist', { name: 'Project view' });
       await seen(watching, 'the project\'s board', views.getByRole('tab', { name: 'Board' }), settled(watching));
       await seen(watching, 'the owner\'s message in the channel', page.getByText(MESSAGE), settled(watching));
-      assert.deepEqual(await views.getByRole('tab').allInnerTexts(), ['Board', 'Files'], 'a collaborator is offered the owner\'s tabs');
+      assert.deepEqual(await views.getByRole('tab').allInnerTexts(), ['Talk', 'Board', 'Files', 'People'], 'a collaborator is offered the owner\'s tabs');
       for (const owners of [/^Home/, /^Agents$/]) assert.equal(await page.getByRole('button', { name: owners }).count(), 0, `the sidebar offers ${owners} to a collaborator`);
       const me = await page.request.get(`${KOALA}/api/auth/me`);
       assert.deepEqual(((await me.json()) as { projects: unknown[] }).projects, [{ id, role: 'collaborator' }]);
@@ -279,6 +279,53 @@ async function main(): Promise<void> {
       }
       nothingWentWrong(mine, 'searching the talk and reading what was kept');
       console.log('  the owner\'s words found from the room\'s head, and what Koala kept shown with whose words it came from');
+    });
+
+    steps.dependent('works-the-backlog', 'they make an epic, turn points on, add two stories and set their points, and the owner\'s open board shows them; with points off nothing speaks of them', async () => {
+      const id = got(projectId, 'the project');
+      const mine = pages().theirs;
+      const owners = pages().owners;
+      const tree = `backlog-${id}`;
+      const at = new Date().toISOString();
+      const viewOf = (watching: Watched, name: string) => watching.page.getByRole('group', { name: 'View' }).getByRole('button', { name });
+      const db = await devKoalaDatabase();
+      await db.init();
+      try {
+        await db.projects.saveTree({ id: tree, ownerId: owner.id, name: 'The shop', type: ODOO_TREE_TYPE, projectIds: [id], createdAt: at, updatedAt: at });
+        for (const watching of [mine, owners]) {
+          await watching.page.goto(`${devKoalaPage}/#/projects/${id}/board`);
+          await watching.page.reload();
+        }
+        await pressed(mine, 'Epics', viewOf(mine, 'Epics'), settled(mine));
+        const epic = mine.page.getByRole('form', { name: 'New epic' });
+        await epic.getByRole('textbox', { name: 'Epic' }).fill('Paperwork');
+        await pressed(mine, 'New epic', epic.getByRole('button', { name: 'New epic' }), settled(mine));
+        await seen(mine, 'the epic they made', mine.page.getByRole('region', { name: 'Paperwork' }), settled(mine));
+        await pressed(mine, 'Turn points on', mine.page.getByRole('button', { name: 'Turn points on' }), settled(mine));
+        await pressed(mine, 'Backlog', viewOf(mine, 'Backlog'), settled(mine));
+        for (const [title, points] of [['Invoice footer', '3'], ['Credit notes', '5']] as const) {
+          const form = mine.page.getByRole('form', { name: 'Add a story' });
+          await form.getByRole('textbox', { name: 'Story' }).fill(title);
+          await pressed(mine, `Add, for ${title}`, form.getByRole('button', { name: 'Add' }), settled(mine));
+          const box = await seen(mine, `the points of ${title}`, mine.page.getByRole('textbox', { name: `Points of “${title}”` }), settled(mine));
+          await box.fill(points);
+          await box.press('Enter');
+        }
+        await seen(owners, 'their stories and points on the owner\'s open board, with no reload', owners.page.getByTestId('board-summary').getByText('0 of 8 points done'), settled(owners));
+        await pressed(owners, 'Turn points off', owners.page.getByRole('button', { name: 'Turn points off' }), settled(owners));
+        await seen(mine, 'the way to turn points on again, on their open page', mine.page.getByRole('button', { name: 'Turn points on' }), settled(mine));
+        assert.equal(await mine.page.getByRole('textbox', { name: /^Points of/ }).count(), 0, 'points are still shown with points off');
+      } finally {
+        for (const branch of (await db.projects.getBranches()).filter((held) => held.treeId === tree)) {
+          for (const leaf of (await db.projects.getLeaves()).filter((held) => held.branchId === branch.id)) await db.projects.deleteLeaf(leaf.id);
+          await db.projects.deleteBranch(branch.id);
+        }
+        await db.projects.deleteTree(tree);
+        await db.close();
+      }
+      nothingWentWrong(mine, 'working the backlog');
+      nothingWentWrong(owners, 'watching the backlog change');
+      console.log('  an epic, two stories and their points by a collaborator, seen by the owner, and none of the points once they are off');
     });
 
     steps.dependent('asks-koala','they post with a file attached and ask Koala; a scripted model answers, and both see the answer in the channel', async () => {

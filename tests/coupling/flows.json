@@ -1077,6 +1077,46 @@
     ]
   },
   {
+    "name": "add-a-story",
+    "title": "Someone who works a project's board makes an epic and adds a story to it by hand",
+    "entries": [
+      "apps/frontend/src/features/projects/api/grove.ts#addEpic",
+      "apps/frontend/src/features/projects/api/grove.ts#addStory"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The epic and the story are on everyone's open board and backlog, waiting to be worked",
+        "entries": [
+          "apps/frontend/src/features/projects/api/grove.ts#listBranches",
+          "apps/frontend/src/features/projects/api/grove.ts#listLeaves"
+        ]
+      }
+    ]
+  },
+  {
+    "name": "set-points",
+    "title": "Someone who works a project's board turns points on and sets a story's points, or takes them off",
+    "entries": [
+      "apps/frontend/src/features/projects/api/projects.ts#turnPoints",
+      "apps/frontend/src/features/projects/api/grove.ts#setStoryPoints"
+    ],
+    "concepts": [
+      "store"
+    ],
+    "endings": [
+      {
+        "title": "The cards, the backlog, the epics and their totals show the points, or nothing speaks of points",
+        "entries": [
+          "apps/frontend/src/features/projects/api/projects.ts#listProjects",
+          "apps/frontend/src/features/projects/api/grove.ts#listLeaves"
+        ]
+      }
+    ]
+  },
+  {
     "name": "paste-gif-link",
     "title": "Someone pastes a link to a gif into a room's message, and Koala fetches it, judges it and keeps it with the room's files",
     "entries": [

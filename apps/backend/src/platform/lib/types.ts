@@ -269,6 +269,7 @@ export interface ProjectMetadata {
   release?: import('../../releases/index.js').ReleaseHow | undefined;
   channelId?: string | undefined;
   roles: ProjectRole[];
+  usesPoints?: boolean;
   createdAt: string;
   executionTarget?: { kind: 'k8s' } | { kind: 'local-device'; deviceId: string; path?: string; egress?: LocalEgressRule[] };
   executionApproval?: 'plan' | 'auto';

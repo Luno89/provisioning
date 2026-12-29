@@ -22,6 +22,16 @@ describe('treeOutline', () => {
     expect(outline).not.toContain('lx');
   });
 
+  it('says each leaf\'s points, and which have none, only when its project uses points', () => {
+    const leaves = [leaf('l1', { points: 5 }), leaf('l2', { points: 1, dependsOn: ['l1'] }), leaf('l3')];
+    const branches = [{ id: 'b1', treeId: 't1', title: 'Core' }];
+    const outline = treeOutline(tree, branches, leaves, [], true);
+    expect(outline).toContain('(l1) [pending, 0/0 tasks done, 5 points]');
+    expect(outline).toContain('(l2) [pending, 0/0 tasks done, 1 point, waits on l1]');
+    expect(outline).toContain('(l3) [pending, 0/0 tasks done, no points yet]');
+    expect(treeOutline(tree, branches, leaves)).not.toContain('point');
+  });
+
   it('leaves out cancelled leaves', () => {
     const outline = treeOutline(tree, [{ id: 'b1', treeId: 't1', title: 'Core' }], [leaf('kept'), leaf('gone', { status: 'cancelled' })]);
     expect(outline).toContain('[pending, 0/0 tasks done]');

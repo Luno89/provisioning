@@ -136,6 +136,13 @@ export const settleLeaf = (id: string, verdict: 'verified' | 'failed', note?: st
 export const retryLeaf = (id: string) =>
   api.post<unknown>(apiPath`/leaves/${id}/retry`, {}).then((r) => r.data)
 
+export const addEpic = (treeId: string, title: string): Promise<Branch> =>
+  api.post<Branch>(apiPath`/trees/${treeId}/epics`, { title }).then((r) => r.data)
+export const addStory = (branchId: string, story: { title: string; body?: string }): Promise<Leaf> =>
+  api.post<Leaf>(apiPath`/branches/${branchId}/stories`, story).then((r) => r.data)
+export const setStoryPoints = (leafId: string, points: number | string | null): Promise<void> =>
+  api.put(apiPath`/leaves/${leafId}/points`, { points }).then(() => undefined)
+
 export const listTreeTypes = (): Promise<TreeType[]> =>
   api.get<TreeType[]>('/tree-types').then((r) => r.data)
 

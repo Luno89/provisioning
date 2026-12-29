@@ -799,6 +799,7 @@ describe('proposing changes to stories and features from their chats', () => {
         list: async (_ownerId, conversationId) => plans.filter((entry) => !conversationId || entry.conversationId === conversationId),
       },
       binding: async (_ownerId, conversationId) => bound[conversationId],
+      projects: async () => [{ id: 'project-9', usesPoints }],
     },
     newId: () => `c${++nextId}`,
     now: () => '2026-01-01T00:00:00.000Z',
@@ -807,8 +808,11 @@ describe('proposing changes to stories and features from their chats', () => {
     changeTools()[name]!({ name, parsed, driver: undefined, caller: { ...caller, agentSlug: 'koala', conversationId } });
   const story = (id: string, status: LeafStatus): Leaf => ({ id, ownerId: 'user-1', branchId: 'branch-1', title: `Story ${id}`, body: 'a goal', status, createdAt: 'now', updatedAt: 'now' });
 
+  let usesPoints = false;
+
   beforeEach(() => {
     plans = [];
+    usesPoints = false;
     leaves = [story('leaf-a', 'running'), story('leaf-b', 'succeeded')];
   });
 
@@ -834,5 +838,25 @@ describe('proposing changes to stories and features from their chats', () => {
   it('cancels the story its chat is about, and needs a story when the chat is about none', async () => {
     expect((await say('propose_story_cancel', { why: 'not wanted' }, 'story-chat')).digest).toContain('Cancel “Story leaf-a”');
     expect((await say('propose_story_cancel', { why: 'not wanted' }, 'feature-chat')).digest).toContain('say which stories to cancel');
+  });
+
+  it('puts an estimate of stories on a card, replacing the one before it, only while the project uses points', async () => {
+    const estimate = { why: 'asked to estimate', leafIds: ['leaf-a', 'leaf-b'], points: [5, 2] };
+    expect((await say('propose_points', estimate, 'feature-chat')).digest).toBe('This project uses no points, so there is nothing to estimate. Say nothing of points unless the person asks for them.');
+    expect(plans).toEqual([]);
+    usesPoints = true;
+    const first = await say('propose_points', estimate, 'feature-chat');
+    expect(first).toMatchObject({ ok: true, digest: containing('Set the points of 2 stories') });
+    await say('propose_points', { ...estimate, points: [8, 2] }, 'feature-chat');
+    expect(plans.map((entry) => [entry.status, entry.change?.points?.[0]])).toEqual([['superseded', { leafId: 'leaf-a', points: 5 }], ['proposed', { leafId: 'leaf-a', points: 8 }]]);
+    expect((await say('propose_points', { ...estimate, points: [8] }, 'feature-chat')).digest).toContain('Nothing was proposed');
+    expect((await say('propose_points', { ...estimate, leafIds: ['nope', 'leaf-a'] }, 'feature-chat')).digest).toBe('no such story: nope');
+  });
+
+  it('tells the points of a tree it reads only while the project uses them', async () => {
+    leaves = [{ ...story('leaf-a', 'pending'), points: 5 }];
+    expect((await say('read_tree', {}, 'feature-chat')).content).not.toContain('point');
+    usesPoints = true;
+    expect((await say('read_tree', {}, 'feature-chat')).content).toContain('5 points');
   });
 });

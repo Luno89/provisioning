@@ -23,6 +23,7 @@ vi.mock('../../api/projects', async (orig) => ({
   ...(await orig<typeof projectsApi>()),
   listProjects: vi.fn(),
   patchProject: vi.fn(async () => ({})),
+  turnPoints: vi.fn(async () => undefined),
   getProjectRemoval: vi.fn(async () => ({ project: { id: 'p1', name: 'shop' }, trees: [], apps: [], conversations: [], repositories: [] })),
 }))
 vi.mock('../../../machines/api', async (orig) => ({
@@ -80,6 +81,23 @@ describe('a tree\'s settings', () => {
     expect(await screen.findByText('Where its work runs')).toBeInTheDocument()
     await pickTarget('', 'My Laptop')
     await waitFor(() => expect(projectsApi.patchProject).toHaveBeenCalledWith('p1', { executionTargetDeviceId: '' }))
+  })
+
+  it('says whether the project counts points and turns them on and off, also with no plan yet', async () => {
+    vi.mocked(groveApi.listTrees).mockResolvedValue([])
+    vi.mocked(projectsApi.turnPoints).mockImplementation(async (_id, on) => {
+      vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['work'], usesPoints: on }] as never)
+    })
+    vi.mocked(projectsApi.listProjects).mockResolvedValue([{ id: 'p1', name: 'shop', ownerId: 'u1', can: ['work'] }] as never)
+    renderIt({ projectId: 'p1' })
+    expect(await screen.findByText('Points on stories')).toBeInTheDocument()
+    expect(screen.getByText('Off: the board, the backlog and the epics count stories and show no points.')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Turn points on' }))
+    expect(await screen.findByText('On: each story can carry points, and the board, the backlog and the epics show them and their totals.')).toBeInTheDocument()
+    expect(projectsApi.turnPoints).toHaveBeenCalledWith('p1', true)
+    vi.mocked(projectsApi.turnPoints).mockRejectedValueOnce(new Error('Request failed with status code 502'))
+    fireEvent.click(screen.getByRole('button', { name: 'Turn points off' }))
+    expect(await screen.findByRole('alert')).toHaveTextContent('Request failed with status code 502')
   })
 
   it('offers the same pick on a project that has a repository', async () => {

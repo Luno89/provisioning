@@ -13,6 +13,19 @@ describe('what a change card says', () => {
     expect(changeHeading({ ...base, cancel: ['l1'] })).toBe('Cancel “Note on screen”')
   })
 
+  it('names an estimate by its story or by how many, and shows the points each story had and gets', () => {
+    const one: ItemChange = { ...base, points: [{ leafId: 'l1', points: 5 }] }
+    expect(changeHeading(one)).toBe('Set the points of “Note on screen”')
+    expect(editRows(one)).toEqual([{ label: 'Note on screen', after: '5 points' }])
+    const two: ItemChange = {
+      ...base,
+      before: [{ ...before[0]!, points: 3 }, { leafId: 'l2', title: 'Printed order', status: 'pending', dependsOn: [], tasks: [] }],
+      points: [{ leafId: 'l1', points: 5 }, { leafId: 'l2', points: 1 }],
+    }
+    expect(changeHeading(two)).toBe('Set the points of 2 stories')
+    expect(editRows(two)).toEqual([{ label: 'Note on screen', before: '3 points', after: '5 points' }, { label: 'Printed order', after: '1 point' }])
+  })
+
   it('shows what each part of a story was and becomes, with stories by their titles', () => {
     const change: ItemChange = { ...base, edit: { leafId: 'l1', body: 'The form and the print show it', dependsOn: ['l0', 'l2'], dropTasks: ['k1'], rework: true } }
     expect(editRows(change)).toEqual([
