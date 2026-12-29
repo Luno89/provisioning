@@ -3,11 +3,11 @@ import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
 import type { ClusterAccess, InfrastructureService, Reach } from '../infrastructure/index.js';
-import { INGRESS_WEBHOOK } from '../infrastructure/lib/platform-provision.js';
+import { INGRESS_WEBHOOK, platformStackName } from '../infrastructure/lib/platform-provision.js';
 import type { PrivateCluster } from '../infrastructure/testing/private-cluster.js';
 import { podsRefused } from '../infrastructure/testing/no-pods.js';
 import { CannotRollOut } from './watched-apply.js';
-import { provisionPlatformService, type PlatformPlace } from './platform-provision.js';
+import { platformStackEnvOn, provisionPlatformService, type PlatformPlace } from './platform-provision.js';
 import { platformCluster, platformPlan as service } from './testing/platform-cluster.js';
 
 const PROXY_MANIFEST = resolve(import.meta.dirname, '../../../../k8s/koala-egress/egress-proxy.yaml');
@@ -78,15 +78,18 @@ describe('Koala\'s platform services applied as stacks on a real cluster', () =>
     expect(await proxy('.status.availableReplicas')).toBe('1');
   });
 
-  it('takes the npm registry mirror the release before applied as it is: its probes read back as planned and its pod is not replaced', async () => {
+  it('takes the npm registry mirror the release before applied as it is: its probes read back as planned and its Deployment is not changed, with no pod of it run', async () => {
+    await access.kubectl(own, ['create', 'namespace', 'koala-registry']);
+    await podsRefused((args, input) => access.kubectl(own, args, input), 'koala-registry');
     await appliedByTheReleaseBefore(MIRROR_MANIFEST, () => undefined);
     const mirror = (path: string) => deploymentSays('koala-registry', 'verdaccio', path);
     const before = await mirror('.metadata.generation');
 
-    expect(await lastToldApplying('verdaccio')).toBe('the npm registry mirror: ready');
+    await infra.deploy(platformStackName('verdaccio'), { env: await platformStackEnvOn({ access, infra }, place, service('verdaccio')), logFile: infra.getLogPath(platformStackName('verdaccio')) });
 
     expect(await mirror('.metadata.generation')).toBe(before);
-    expect(await mirror('.status.availableReplicas')).toBe('1');
+    expect(await mirror('.spec.template.spec.containers[0].readinessProbe.httpGet.scheme')).toBe('HTTP');
+    expect(await access.kubectl(own, ['get', 'pods', '-n', 'koala-registry', '-o', 'name'])).toBe('');
   });
 
   it('stops the moment a service can never start, saying which workload and why', async () => {

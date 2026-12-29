@@ -59,16 +59,10 @@ async function alreadyThere(steps: Steps, reach: Reach, service: PlatformService
   return existingOnCluster(service.namespaces, namespaces, objects, releases);
 }
 
-export async function provisionPlatformService(steps: Steps, place: PlatformPlace, service: PlatformServicePlan, report: (line: string) => void, signal?: AbortSignal): Promise<void> {
-  const logFile = steps.infra.getLogPath(platformStackName(service.key));
-  report(`${service.what}: applying; Terraform writes to ${logFile}`);
-  if (service.checkIngressWebhook) {
-    const orphaned = orphanedIngressWebhook(JSON.parse(await steps.access.kubectl(place.reach, ['get', 'validatingwebhookconfigurations', '-o', 'json'])));
-    if (orphaned) throw new Error(`${service.what} cannot be applied: ${orphaned}`);
-  }
+export async function platformStackEnvOn(steps: Steps, place: PlatformPlace, service: PlatformServicePlan): Promise<Record<string, string>> {
   const values = await secretValues(place, service);
   for (const manifest of platformSecretManifests(service, values)) await steps.access.apply(place.reach, JSON.stringify(manifest));
-  const env = platformStackEnv({
+  return platformStackEnv({
     service: service.key,
     kubeconfigPath: await steps.access.kubeconfigOf(place.reach),
     existing: await alreadyThere(steps, place.reach, service),
@@ -76,6 +70,16 @@ export async function provisionPlatformService(steps: Steps, place: PlatformPlac
     pool: place.pool,
     stamp: secretStamp(values),
   });
+}
+
+export async function provisionPlatformService(steps: Steps, place: PlatformPlace, service: PlatformServicePlan, report: (line: string) => void, signal?: AbortSignal): Promise<void> {
+  const logFile = steps.infra.getLogPath(platformStackName(service.key));
+  report(`${service.what}: applying; Terraform writes to ${logFile}`);
+  if (service.checkIngressWebhook) {
+    const orphaned = orphanedIngressWebhook(JSON.parse(await steps.access.kubectl(place.reach, ['get', 'validatingwebhookconfigurations', '-o', 'json'])));
+    if (orphaned) throw new Error(`${service.what} cannot be applied: ${orphaned}`);
+  }
+  const env = await platformStackEnvOn(steps, place, service);
   const watched = { what: service.what, reach: place.reach, namespaces: service.watch, log: report };
   await applyWatched(steps, platformStackName(service.key), { env, logFile }, { ...watched, signal });
   await untilRolledOut(steps, watched);
