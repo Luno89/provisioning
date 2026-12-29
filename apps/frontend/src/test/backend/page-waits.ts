@@ -1,7 +1,7 @@
 import { beforeEach } from 'vitest'
 import { configure } from '@testing-library/react'
-import { hangLimitOf, tierOf } from '../../../../../tests/lib/timings'
+import { FLAT_AT_LEAST, tierOf } from '../../../../../tests/lib/timings'
 
 beforeEach(({ task }) => {
-  configure({ asyncUtilTimeout: hangLimitOf(tierOf(task.file.projectName ?? '')) })
+  configure({ asyncUtilTimeout: FLAT_AT_LEAST[tierOf(task.file.projectName ?? '')] * 1000 })
 })

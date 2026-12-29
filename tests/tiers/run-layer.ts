@@ -1,7 +1,8 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { LAYER_BUDGET, layerOverBudget, type Tier } from '../lib/timings.js';
+import { limitAsked } from '../lib/stuck.js';
+import { LAYER_BUDGET, LAYER_LIMIT_ASKED, layerOverBudget, type Tier } from '../lib/timings.js';
 import { budgetAsked, filesListed, layerRunArgs, noFilesIn, testedWorkspaces, workspacesWithFiles } from './layers.js';
 import { runLayerProcess } from './layer-process.js';
 import { MACHINE_LEFTOVERS } from './sweep.js';
@@ -30,6 +31,7 @@ if ('refused' in asked) {
   process.exit(1);
 }
 const budget = asked.seconds;
+const limit = limitAsked(LAYER_LIMIT_ASKED, process.env[LAYER_LIMIT_ASKED]);
 
 const globs = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { workspaces: string[] }).workspaces;
 const workspaces = testedWorkspaces(
@@ -62,7 +64,7 @@ async function runAll(): Promise<number> {
   const started = Date.now();
   const ran: string[] = [];
   for (const workspace of ones) {
-    const ended = await runLayerProcess({ layer, budget, command: VITEST, args: layerRunArgs(layer), cwd: join(ROOT, workspace.folder), env: tierEnv(process.env), stdio: 'inherit', parent, leftovers: MACHINE_LEFTOVERS, spent: Date.now() - started, ran });
+    const ended = await runLayerProcess({ layer, workspace: workspace.folder, limit, command: VITEST, args: layerRunArgs(layer), cwd: join(ROOT, workspace.folder), env: tierEnv(process.env), stdio: 'inherit', parent, leftovers: MACHINE_LEFTOVERS, ran });
     if ('stopped' in ended) {
       console.error(ended.stopped);
       process.exit(1);

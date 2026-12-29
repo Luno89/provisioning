@@ -3,6 +3,8 @@ import { relative, resolve } from 'node:path';
 import type { Reporter, TestModule } from 'vitest/node';
 import { isSetupFailure } from '@koala/provision/testing/setup-failed';
 import { withFailure, type Failures } from '../lib/audits.js';
+import { stuckSaid } from '../lib/stuck-watch.js';
+import { failureOf, stoppedThisRun, type Stopped } from './stuck-verdicts.js';
 
 const ROOT = resolve(import.meta.dirname, '..', '..');
 const FRAME = /^at (?:(.+?) \()?(?:file:\/\/)?(\/[^()]+?):(\d+):(\d+)\)?$/;
@@ -68,10 +70,22 @@ export function unhandledOf(errors: ReadonlyArray<Thrown & { VITEST_TEST_PATH?: 
   });
 }
 
-export function recorded(failures: Failures, at: string, modules: ReadonlyArray<TestModule>, unhandled: readonly Unhandled[]): Failures {
+const WORKER_ENDED = /^\[vitest-pool\]: Worker \w+ emitted error/;
+
+export function withoutStoppedWorkers<E extends Thrown>(errors: ReadonlyArray<E>, stopped: number): E[] {
+  let left = stopped;
+  return errors.filter((error) => {
+    if (left === 0 || !WORKER_ENDED.test(error.message ?? '')) return true;
+    left -= 1;
+    return false;
+  });
+}
+
+export function recorded(failures: Failures, at: string, modules: ReadonlyArray<TestModule>, unhandled: readonly Unhandled[], stopped: readonly Stopped[] = []): Failures {
   const ofSetup = new Map<string, string[]>();
   const toSetup = (key: string, lines: readonly string[]): void => { if (lines.length > 0) ofSetup.set(key, [...(ofSetup.get(key) ?? []), ...lines]); };
   let kept = failures;
+  for (const one of stopped) kept = withFailure(kept, one.name, failureOf(one.ended, at));
   for (const module of modules.filter((one) => one.state() === 'failed')) {
     const { own, setup } = blamed(module);
     if (own.length > 0) kept = withFailure(kept, relative(ROOT, module.moduleId), { at, why: own.join('\n') });
@@ -88,13 +102,14 @@ export function recorded(failures: Failures, at: string, modules: ReadonlyArray<
 
 export default class FailureReporter implements Reporter {
   onTestRunEnd(modules: ReadonlyArray<TestModule>, errors: ReadonlyArray<unknown> = []): void {
-    const unhandled = unhandledOf(errors as Parameters<typeof unhandledOf>[0]);
+    const stopped = stoppedThisRun();
+    const unhandled = unhandledOf(withoutStoppedWorkers(errors as Parameters<typeof unhandledOf>[0], stopped.filter((one) => one.worker).length));
     const names = process.env.KOALA_FAILED_NAMES;
-    if (names) appendFileSync(names, [...modules.flatMap((module) => (module.state() === 'failed' ? namedFailures(module) : [])), ...unhandled.map((error) => error.why)].map((line) => `${line}\n`).join(''));
+    if (names) appendFileSync(names, [...stopped.map((one) => stuckSaid(one.ended)), ...modules.flatMap((module) => (module.state() === 'failed' ? namedFailures(module) : [])), ...unhandled.map((error) => error.why)].map((line) => `${line}\n`).join(''));
     const file = process.env.KOALA_GATE_FAILURES;
     if (!file) return;
-    if (!modules.some((module) => module.state() === 'failed') && unhandled.length === 0) return;
+    if (!modules.some((module) => module.state() === 'failed') && unhandled.length === 0 && stopped.length === 0) return;
     const failures: Failures = existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')) as Failures : {};
-    writeFileSync(file, `${JSON.stringify(recorded(failures, new Date().toISOString(), modules, unhandled), null, 1)}\n`);
+    writeFileSync(file, `${JSON.stringify(recorded(failures, new Date().toISOString(), modules, unhandled, stopped), null, 1)}\n`);
   }
 }
