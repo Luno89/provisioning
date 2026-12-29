@@ -1721,4 +1721,13 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Koala charges for what root does. One person on their own machines is free. A paid plan turns on what involves other people or more reach: collaborators, sharing apps outside, an own domain, more machines. Reselling servers comes later. Not decided: the prices, who the buyer is, the licence of the code, and when billing is built.',
   },
+  {
+    id: 'koala-is-for-friends-building-together',
+    subject: 'Who Koala is for',
+    terms: ['buyer', 'audience', 'who it is for', 'landing page'],
+    words: [
+      { at: '2026-12-29T06:45', answering: 'Who is the buyer: mainly people at home, or people doing paid work for clients?', text: 'just a group of technical friends that want to work on something together is the idea' },
+    ],
+    reading: 'Koala is for a small group of technical friends who want to build something together. That is who the landing page speaks to first and who a paid plan is shaped for; work for a client is one thing such a group may do, not the lead.',
+  },
 ];
