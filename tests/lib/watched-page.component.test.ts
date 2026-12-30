@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { join } from 'node:path';
 import { chromium, type Browser } from '@playwright/test';
 import { describe, expect, it, vi } from 'vitest';
 import { EVIDENCE_VARIABLE } from './failure-evidence.js';
 import { freshPlaces } from './fresh-places.js';
+import { koalasPage, script } from './koalas-page.js';
 import { onLoopback } from './loopback.js';
 import { until, waiting } from './until.js';
 import { visiting } from './visited-page.js';
-import { pressed, reached, returning, seen, watched, type Watched } from './watched-page.js';
+import { pressed, reached, returning, seen, watched, whatPageLeft, type Watched } from './watched-page.js';
 
 const aPlace = freshPlaces('watched-page-');
 
@@ -246,5 +248,55 @@ describe('a page left blank because this computer\'s network changed while it lo
       await expect(seen(watching, 'their projects', watching.page.getByText('your projects'), async () => { looks += 1; return looks > 1 ? 'the page stays blank' : undefined; })).rejects.toThrow('their projects: the page stays blank');
     });
     expect(loads.times).toBe(1);
+  });
+
+  it('is loaded again when it is Koala\'s own, which says it could not load, though the suite waits on it without the watch\'s own waits', async () => {
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    let loads = 0;
+    try {
+      await visiting(koalasPage((request, response) => {
+        loads += 1;
+        if (loads === 1) request.socket.destroy();
+        else script(response, 'document.getElementById("root").textContent = "your projects"');
+      }), async (watching, at) => {
+        await watching.page.getByRole('button', { name: 'Load again' }).waitFor();
+        (watching.page as unknown as { emit(event: string, request: unknown): void }).emit('requestfailed', { method: () => 'GET', url: () => `${at}/src/main.tsx`, resourceType: () => 'script', failure: () => ({ errorText: 'net::ERR_NETWORK_CHANGED' }) });
+        let looks = 0;
+        await until('their projects', async () => ((await watching.page.getByText('your projects').isVisible()) ? true : waiting('not drawn')), async () => { looks += 1; return looks > 5 && loads === 1 ? 'the page was never loaded again' : undefined; });
+        expect(loads).toBe(2);
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+});
+
+describe('what a failed step leaves of a page', () => {
+  it('holds what it shows, what it reported, the requests it lost and those still unanswered', async () => {
+    await visiting((request, response) => {
+      if (request.url!.startsWith('/silent')) return;
+      if (request.url === '/lost') { request.socket.destroy(); return; }
+      response.setHeader('content-type', 'text/html');
+      response.end('<html><body><p>Sign in</p><script>console.error("no session"); fetch("/lost").catch(() => { document.title = "lost"; }); fetch("/silent?token=made-up-value");</script></body></html>');
+    }, async (watching, at) => {
+      await watching.page.waitForFunction('document.title === "lost"');
+      const left = await whatPageLeft(watching, 'the page', join(aPlace(), 'left.png'));
+      expect(left).toContain(`── the page at ${at}/ (screenshot `);
+      expect(left).toContain('\nSign in\n');
+      expect(left).toContain('── what it reported ──\nconsole: no session\n');
+      expect(left).toMatch(/── requests refused or lost ──\n(.*\n)*failed GET \/lost: net::/);
+      expect(left).toMatch(/── requests still unanswered ──\nGET \/silent$/);
+      expect(left).not.toContain('made-up-value');
+    });
+  });
+
+  it('says a page that is gone could not be read, never that it was blank', async () => {
+    await visiting((_request, response) => { response.setHeader('content-type', 'text/html'); response.end('<html><body>Sign in</body></html>'); }, async (watching) => {
+      await watching.page.close();
+      const left = await whatPageLeft(watching, 'the page', join(aPlace(), 'left.png'));
+      expect(left).toMatch(/\(no screenshot: .*closed/);
+      expect(left).toMatch(/\nits text could not be read: .*closed/);
+      expect(left).toMatch(/── what it reported ──\nnothing\n/);
+    });
   });
 });

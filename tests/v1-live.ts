@@ -8,7 +8,7 @@ import { gpuCountOf, type GpuVendor, type MachineGpu } from '@koala/engine-core/
 import { DEV_NAMESPACE, devKoalaApi, devKoalaDatabase, devKoalaEnv, devKoalaPage, devKoalaTemporal, devKubectl, devKubectlCluster, devOwner, devOwnerSignIn, devPortForward, devRootPage, type DevPortForward } from './lib/dev-stack.js';
 import { forgetWhatRunsLeft } from './lib/forget-test-runs.js';
 import { madeHere } from './lib/made-here.js';
-import { nothingWentWrong, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, whatPageLeft, type Ended, type Watched } from './lib/watched-page.js';
 import { shownUrl } from './lib/shown-url.js';
 import { noAppHoldsAGpu } from './lib/gpus-free.js';
 import { forwardedServer, generationTokensOf, servedMetrics, sharedModelGenerated } from './lib/served-tokens.js';
@@ -362,9 +362,7 @@ async function main(): Promise<void> {
     whenFailed: async () => {
       if (!watching) return;
       const shot = `${process.env.V1_LIVE_SHOTS ?? '/tmp'}/v1-live-${Date.now()}.png`;
-      await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-      console.error(`\n── the page at ${shownUrl(watching.page.url())} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
-      console.error(`── what the page reported ──\n${watching.problems.join('\n')}`);
+      console.error(`\n${await whatPageLeft(watching, 'the page', shot)}`);
     },
   });
 
@@ -386,16 +384,17 @@ async function main(): Promise<void> {
       email = signIn.email;
       const { password } = signIn;
       await page.goto(devRootPage);
-      await page.getByLabel('Email Address').fill(email);
+      const refused: Ended = () => refusedBy(seenPage);
+      await (await seen(seenPage, 'root\'s sign-in form', page.getByLabel('Email Address'), refused)).fill(email);
       await page.getByLabel('Password').fill(password);
-      await page.getByRole('button', { name: /^sign in$/i }).click();
-      await page.waitForURL((url) => url.origin === devKoalaPage);
+      await pressed(seenPage, 'root\'s Sign in', page.getByRole('button', { name: /^sign in$/i }), refused);
+      await reached(seenPage, 'the owner\'s Koala', (url) => url.origin === devKoalaPage, refused);
       const me = await page.request.get(`${devKoalaPage}/api/auth/me`);
       assert.equal(me.status(), 200, 'the instance did not take the session root handed it');
       assert.equal(((await me.json()) as { email: string }).email, email);
       console.log(`  on ${devKoalaPage}, signed in as the instance's owner`);
       nothingWentWrong(seenPage, 'signing in');
-      await page.waitForURL((url) => url.hash === '#/home');
+      await reached(seenPage, 'their Koala\'s Home', (url) => url.hash === '#/home', refused);
       const firstSteps = page.getByRole('list', { name: 'First steps' });
       await expect(firstSteps.getByText('Give Koala a model to think with', { exact: true })).toBeVisible();
       await expect(firstSteps.getByRole('link', { name: 'Choose a model' })).toBeVisible();
