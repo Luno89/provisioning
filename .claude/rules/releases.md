@@ -34,9 +34,13 @@ paths:
 - **The rehearsal updates root from a root known to run**: for a release no root can run, it stands in the last candidate it
   passed, or a commit named, and refuses to guess.
 - **A dev or test image is built only when what its build reads changed**: a commit's image is found by the key of those files
-  and reused under the commit's tag, and a build says whether it built or reused. The sweep after a merge and at a soak's start
-  removes only an image Koala built here that nothing uses; it never takes a downloaded image, a pull-through cache or Docker's
-  build cache.
+  and reused under the commit's tag, and a build says whether it built or reused. The Dockerfile downloads before it copies the
+  source, so a source change downloads nothing. Every build goes through `builtImage` (`tests/lib/app-image.ts`), which removes
+  the cached steps it replaced.
+- **Ship, the rehearsal and the soak end with the sweep, passed or failed** (`npm run images:sweep` by hand, `-- --dry-run` to
+  only see it): images Koala built here, cached steps of its Dockerfile a newer build replaced, what the dev registry holds that
+  nothing pulls, VM disks a newer one replaced and what gone test runs left. It never takes a downloaded image, a pull-through
+  cache or another project's build cache.
 - **What Koala did not write is built apart, tested alone and pinned**. Its image is built only by the dependency image workflow
   from a signed tag, its own test runs against the pinned digest, and nothing that checks Koala, root included, builds it.
 - **Every version, checksum and chart repository is edited in the pins file alone**. Every installer checks a checksum before it

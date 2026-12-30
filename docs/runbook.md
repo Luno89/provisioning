@@ -154,6 +154,9 @@ that shipped and soaked, naming the newest one when the head has not (`npm run r
 pushes it, waits for GitHub's Release workflow and checks the published image.
 Ship and the soak first rerun alone what failed last time on the branch, and start nothing long while one still fails. A failure
 is said the moment it happens; the summary they end on names what took much longer than usual above every pass and failure.
+Ship, the rehearsal and the soak each end by removing what Koala made on this computer and no longer uses, and say the free disk
+before and after. `npm run images:sweep` does the same by hand; with `-- --dry-run` it only lists what it would remove and why
+the rest stays.
 The OVHcloud contract (`npm run test:ovh-live`) is no release step: run it by hand when an instance's backups into OVHcloud
 change. It reads `OVH_CONTRACT_APPLICATION_KEY`, `OVH_CONTRACT_APPLICATION_SECRET`, `OVH_CONTRACT_CONSUMER_KEY` and
 `OVH_CONTRACT_SUBSIDIARY` from the environment it runs in, and refuses naming those missing.

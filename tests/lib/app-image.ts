@@ -4,10 +4,21 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { localCommands } from '@koala/provision';
 import { containersOn } from '@koala/provision/testing/containers';
+import { roomForImageBuild } from '../tiers/room.js';
+import { sweepBuildCacheLines } from './build-cache.js';
 import { appImageInputs, appImageOf, BUILT_FROM, reusedImage, reusedSaid } from './built-images.js';
+import { sweepParts } from './leftovers-sweep.js';
 import { imageTagOf } from './release-lab.js';
 
 export const minutesSince = (started: number): number => Math.round((Date.now() - started) / 6000) / 10;
+
+export const imageBuildArgs = (label: string, inputs: string): string[] => ['--build-arg', 'BUILDKIT_INLINE_CACHE=1', '--label', `${label}=${inputs}`];
+
+export async function builtImage(repo: string, image: string, context: string, args: readonly string[], log: (line: string) => void, room: () => Promise<void> = roomForImageBuild): Promise<void> {
+  await room();
+  await containersOn(localCommands(process.env), { line: log }).build(image, context, args);
+  for (const line of (await sweepParts([{ what: 'the build steps this build replaced', sweep: () => sweepBuildCacheLines(repo, false) }])).lines) log(line);
+}
 
 export async function buildAppImage(repo: string, commit: string, log: (line: string) => void): Promise<string> {
   const image = appImageOf(commit);
@@ -17,7 +28,6 @@ export async function buildAppImage(repo: string, commit: string, log: (line: st
     log(reusedSaid(image, inputs, reused));
     return image;
   }
-  const containers = containersOn(localCommands(process.env), { line: log });
   const started = Date.now();
   const context = mkdtempSync(join(tmpdir(), `app-image-${imageTagOf(commit)}-`));
   try {
@@ -26,7 +36,7 @@ export async function buildAppImage(repo: string, commit: string, log: (line: st
       stdio: ['ignore', 'inherit', 'inherit'],
       env: { ...process.env, TERRAFORM: join(repo, 'bin/terraform'), CDKTF: join(repo, 'node_modules/.bin/cdktf') },
     });
-    await containers.build(image, context, ['--build-arg', 'BUILDKIT_INLINE_CACHE=1', '--label', `${BUILT_FROM}=${inputs}`]);
+    await builtImage(repo, image, context, ['-q', ...imageBuildArgs(BUILT_FROM, inputs)], log);
   } finally {
     rmSync(context, { recursive: true, force: true });
   }
