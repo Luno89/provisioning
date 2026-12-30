@@ -1159,6 +1159,10 @@
   {
    "at": "2026-12-27T17:15:09.493Z",
    "why": "every test that runs one of Koala's scripts > runs it through shell-trace, so its lines count as covered: expected [ Array(1) ] to deeply equal []\n    at tests/coupling/shell-trace.integration.test.ts:154:17\n    154| expect(raw).toEqual([]);"
+  },
+  {
+   "at": "2026-12-30T04:08:06.519Z",
+   "why": "every test that runs one of Koala's scripts > runs it through shell-trace, so its lines count as covered: expected [ Array(1) ] to deeply equal []\n    at tests/coupling/shell-trace.integration.test.ts:154:17\n    154| expect(raw).toEqual([]);"
   }
  ],
  "tests/lib/pins.integration.test.ts": [
@@ -1317,6 +1321,10 @@
   {
    "at": "2026-12-19T03:06:40.661Z",
    "why": "every end of a channel between processes has the other end > builds the edges between the backend, the browser and the machine agent: expected 181 to be greater than 350\n    at tests/coupling/ends.component.test.ts:22:74\n    22| expect(graph.edges.filter((edge) => edge.through === 'http').length).toBeGreaterThan(350);"
+  },
+  {
+   "at": "2026-12-30T02:35:46.245Z",
+   "why": "every end of a channel between processes has the other end > has no socket.io event with only one side, beyond those known: expected [ 'hears here-changed', …(4) ] to deeply equal []\n    at tests/coupling/ends.component.test.ts:26:62\n    26| expect(lonely.filter((end) => !(end in UNHEARD)).sort()).toEqual([]);"
   }
  ],
  "tests/coupling/refs.component.test.ts": [
