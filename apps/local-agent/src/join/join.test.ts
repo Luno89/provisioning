@@ -484,6 +484,17 @@ describe('bubblewrap, which coding agents run inside', () => {
     expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'bubblewrap', why: expect.stringContaining('bubblewrap 0.4.0 is installed here, and coding agents need 0.6.1 or newer') as unknown });
   });
 
+  it.each([
+    { ended: 'exited, saying nothing', answer: { code: 137 }, why: 'bwrap exited with 137, saying nothing' },
+    { ended: 'was stopped', answer: { signal: 'SIGKILL' }, why: 'bwrap was stopped by SIGKILL, saying nothing' },
+    { ended: 'exited, saying why', answer: { code: 1, stderr: 'bwrap: Creating new namespace failed' }, why: 'bwrap exited with 1, saying: bwrap: Creating new namespace failed' },
+  ])('stops, saying how it ended, when the bubblewrap it installed $ended', async ({ answer, why }) => {
+    const world = without(FEDORA, { refuse: (command) => (command.command === '/usr/bin/bwrap' && command.args?.[0] !== '--version' ? answer : undefined) });
+    const ran = await join(world, ['--yes', '--no-cluster', 'the-code']);
+    expect(ran.code).toBe(1);
+    expect(ran.root.reported.at(-1)).toMatchObject({ kind: 'failed', id: 'bubblewrap', why: `bubblewrap cannot make a sandbox here, and coding agents run only inside it: ${why}` });
+  });
+
   it('says how to get it, and installs nothing, on a system Koala has no package command for, and on one whose kernel keeps every sandbox from being made', async () => {
     const arch = without('ID=arch\n');
     const ran = await join(arch, ['--yes', '--no-cluster', 'the-code']);

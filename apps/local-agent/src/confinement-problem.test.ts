@@ -43,7 +43,7 @@ describe('whether this machine can confine what an agent runs', () => {
 
   it('says AppArmor keeps bubblewrap from working, and that running the join again lets it', async () => {
     const { problem } = await check(refused, { '/etc/os-release': UBUNTU, [USERNS_FILES.appArmor]: '1\n' });
-    expect(problem).toContain('AppArmor keeps bubblewrap from making a sandbox here (bwrap: setting up uid map: Permission denied)');
+    expect(problem).toContain('AppArmor keeps bubblewrap from making a sandbox here (bwrap exited with 1, saying: bwrap: setting up uid map: Permission denied)');
     expect(problem).toContain('run the command from Machines again');
   });
 
@@ -53,7 +53,27 @@ describe('whether this machine can confine what an agent runs', () => {
   });
 
   it('says what bubblewrap said when nothing known explains it', async () => {
-    expect((await check(refused, { [USERNS_FILES.most]: '15000\n', [USERNS_FILES.appArmor]: '0\n' })).problem).toBe('bubblewrap cannot make a sandbox here, and coding agents run only inside it: bwrap: setting up uid map: Permission denied');
+    expect((await check(refused, { [USERNS_FILES.most]: '15000\n', [USERNS_FILES.appArmor]: '0\n' })).problem).toBe('bubblewrap cannot make a sandbox here, and coding agents run only inside it: bwrap exited with 1, saying: bwrap: setting up uid map: Permission denied');
+  });
+
+  it('says how bubblewrap ended when it said nothing, whether it exited or was stopped', async () => {
+    const ending = (answer: ReturnType<Script>): Script => (run) => (run.args[0] === '--version' ? { stdout: 'bubblewrap 0.9.0\n' } : answer);
+    const refusal = 'bubblewrap cannot make a sandbox here, and coding agents run only inside it: ';
+    expect((await check(ending({ code: 137 }))).problem).toBe(`${refusal}bwrap exited with 137, saying nothing`);
+    expect((await check(ending({ signal: 'SIGKILL' }))).problem).toBe(`${refusal}bwrap was stopped by SIGKILL, saying nothing`);
+    expect((await check(ending({ signal: 'SIGSEGV', stderr: 'half a line\n' }))).problem).toBe(`${refusal}bwrap was stopped by SIGSEGV, saying: half a line`);
+  });
+
+  it('says how asking for its version ended, rather than naming a version it never gave', async () => {
+    const asked = async (answer: ReturnType<Script>) => {
+      const { problem, ran } = await check(() => answer);
+      expect(ran).toHaveLength(1);
+      return problem;
+    };
+    const refusal = 'bubblewrap cannot make a sandbox here, and coding agents run only inside it: ';
+    expect(await asked({ code: 127, stderr: 'bwrap: error while loading shared libraries: libcap.so.2\n' })).toBe(`${refusal}bwrap --version exited with 127, saying: bwrap: error while loading shared libraries: libcap.so.2`);
+    expect(await asked({ signal: 'SIGKILL' })).toBe(`${refusal}bwrap --version was stopped by SIGKILL, saying nothing`);
+    expect(await asked({ stdout: 'no number here\n' })).toBe(`${refusal}bwrap --version exited with 0, saying: no number here`);
   });
 
   it('refuses a computer whose system has no bubblewrap, starting nothing', async () => {
