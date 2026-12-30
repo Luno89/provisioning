@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { Flag, FolderOpen, Layers, PencilLine, Play, Trash2, Ungroup } from 'lucide-react'
 import {
+  RUN_LIMITS,
   settingsProblems,
   type NodeDefinition,
   type Procedure,
@@ -21,6 +22,7 @@ import {
 import { groupSelection, ungroup, updateGroup } from '../../lib/procedure-grouping'
 import { BUDGET_FIELDS, withBudget } from '../../lib/procedure-drafts'
 import { draftNewVersion, publishedName } from '../../lib/published-groups'
+import { NumberField } from './NumberField'
 import SettingsFields from './SettingsFields'
 import PublishGroup from './PublishGroup'
 import TrackRecords from './TrackRecords'
@@ -335,15 +337,15 @@ export default function Inspector(props: InspectorProps) {
         <p className="text-[10px] leading-snug text-slate-500">Usually left empty. A value set here caps every run, whatever the model has needed before.</p>
         <div className="grid grid-cols-2 gap-2">
           {BUDGET_FIELDS.map((budget) => (
-            <Labelled key={budget.key} label={budget.label}>
-              <input
-                type="number"
-                min={0}
+            <Labelled key={budget.key} label={RUN_LIMITS[budget.key].title}>
+              <NumberField
+                name={RUN_LIMITS[budget.key].title}
+                range={RUN_LIMITS[budget.key]}
                 className={input}
                 disabled={!editable}
                 title={budget.describe}
-                value={procedure.budget[budget.key] ?? ''}
-                onChange={(event) => onChange(withBudget(procedure, budget.key, event.target.value === '' ? undefined : Number(event.target.value)), `budget:${budget.key}`)}
+                value={procedure.budget[budget.key]}
+                onChange={(value) => onChange(withBudget(procedure, budget.key, value), `budget:${budget.key}`)}
               />
             </Labelled>
           ))}

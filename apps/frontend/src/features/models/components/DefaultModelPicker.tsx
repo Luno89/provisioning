@@ -14,7 +14,7 @@ import ReadFailed from '../../../shared/components/ReadFailed';
 
 export function DefaultModelPicker() {
   const qc = useQueryClient();
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; failed: boolean } | null>(null);
   const setView = useShellStore((s) => s.setView);
 
   const modelsRead = useQuery<ModelProvider[]>({
@@ -27,26 +27,28 @@ export function DefaultModelPicker() {
   const currentId = setting?.defaultModelId ?? null;
   const overrides = setting?.globalModelOverride ?? false;
 
+  const readAgain = () => { void qc.invalidateQueries({ queryKey: defaultModelKeys.current() }); };
+  const saved = (text: string) => {
+    const said = { text, failed: false };
+    setNote(said);
+    setTimeout(() => setNote((shown) => (shown === said ? null : shown)), 4000);
+  };
+  const notSaved = (err: unknown) => setNote({ text: errorMessage(err), failed: true });
+
   const save = useMutation({
     mutationFn: (id: string | null) => setDefaultModel(id),
-    onSuccess: (id) => {
-      void qc.invalidateQueries({ queryKey: defaultModelKeys.current() });
-      setNote(id ? 'Default model saved.' : 'Default cleared.');
-      setTimeout(() => setNote(null), 4000);
-    },
-    onError: (err: unknown) => setNote(errorMessage(err)),
+    onSuccess: (id) => saved(id ? 'Default model saved.' : 'Default cleared.'),
+    onError: notSaved,
+    onSettled: readAgain,
   });
 
   const toggleOverride = useMutation({
     mutationFn: (next: boolean) => setGlobalModelOverride(next),
-    onSuccess: (next) => {
-      void qc.invalidateQueries({ queryKey: defaultModelKeys.current() });
-      setNote(next
-        ? 'Every agent now runs on the default.'
-        : 'Agents are back on the models they name.');
-      setTimeout(() => setNote(null), 4000);
-    },
-    onError: (err: unknown) => setNote(errorMessage(err)),
+    onSuccess: (next) => saved(next
+      ? 'Every agent now runs on the default.'
+      : 'Agents are back on the models they name.'),
+    onError: notSaved,
+    onSettled: readAgain,
   });
 
   const current = models.find((m) => m.id === currentId);
@@ -123,7 +125,9 @@ export function DefaultModelPicker() {
         </button>
       )}
 
-      {note && <p className="text-[11px] text-emerald-400">{note}</p>}
+      {note && (note.failed
+        ? <p role="alert" className="text-[11px] text-red-300">Not saved: <span>{note.text}</span></p>
+        : <p className="text-[11px] text-emerald-400">{note.text}</p>)}
     </div>
   );
 }

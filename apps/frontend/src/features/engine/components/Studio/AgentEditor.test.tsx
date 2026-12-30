@@ -228,6 +228,29 @@ describe('editing an agent', () => {
     await waitFor(() => expect(saveAgent).toHaveBeenCalledWith(expect.objectContaining({ concludeAfterMinutes: 25 })))
   })
 
+  it('never sends letters as its reply ceiling or quiet minutes, and says why they are refused', async () => {
+    vi.mocked(saveAgent).mockImplementation(async (saved) => saved)
+    await edit('koala')
+    await userEvent.type(screen.getByLabelText('Reply ceiling, blank for the window'), 'abc')
+    await userEvent.type(screen.getByLabelText('Quiet minutes before a conversation concludes'), 'soon')
+    expect(screen.getAllByText(/has to be (a|at least) /).map((said) => said.textContent)).toEqual([
+      '"c" was not taken: Reply ceiling has to be a whole number',
+      '"n" was not taken: The number of quiet minutes has to be a whole number',
+    ])
+    await userEvent.type(screen.getByLabelText('Reply ceiling, blank for the window'), '10')
+    expect(screen.getByText('Reply ceiling has to be at least 256')).toBeInTheDocument()
+    await userEvent.type(screen.getByLabelText('Quiet minutes before a conversation concludes'), '0')
+    expect(screen.getByText('The number of quiet minutes has to be at least 1')).toBeInTheDocument()
+
+    await userEvent.type(screen.getByLabelText('Reply ceiling, blank for the window'), '24')
+    await userEvent.clear(screen.getByLabelText('Quiet minutes before a conversation concludes'))
+    expect(screen.queryByText(/has to be (a|at least) /)).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(saveAgent).toHaveBeenCalled())
+    expect(vi.mocked(saveAgent).mock.calls[0]![0]).toMatchObject({ model: { replyCeiling: 1024 } })
+    expect(vi.mocked(saveAgent).mock.calls[0]![0]).not.toHaveProperty('concludeAfterMinutes')
+  })
+
   it('drops the quiet minutes when cleared, so the default applies', async () => {
     vi.mocked(listAgents).mockResolvedValue([agent({ concludeAfterMinutes: 25 })])
     vi.mocked(saveAgent).mockResolvedValue(agent({ mine: true }))

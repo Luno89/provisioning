@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Loader2 } from 'lucide-react'
+import { QUIET_MINUTES, REPLY_CEILING } from '@koala/agent-engine/procedure'
 import type { Agent } from '../../api/agents'
 import { movedOnIn } from '../../api/definition-versions'
 import { useEditedVersion } from '../../hooks/useEditedVersion'
@@ -10,6 +11,7 @@ import { everythingWrong } from '../../../../api/client'
 import { useDeleteAgent, useEgressGrants, useGrantableTools, useMcpCatalogue, useProcedureList, useSaveAgent } from './shared'
 import { serverLine } from './mcp-server-forms'
 import { agentContents, NEEDS, onlyToolsChanged, withRequired } from './agent-forms'
+import { NumberField } from './NumberField'
 import ToolGrants from './ToolGrants'
 import HandOffGrants from './HandOffGrants'
 import { ModelSelector } from '../../../models'
@@ -72,8 +74,8 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
 
   const show = (section: AgentSection) => !only || only === section
   const set = <K extends keyof Agent>(key: K, value: Agent[K]) => setDraft((current) => ({ ...current, [key]: value }))
-  const concludeAfter = (wanted: string) => setDraft(({ concludeAfterMinutes: _was, ...current }) =>
-    (wanted ? { ...current, concludeAfterMinutes: Number(wanted) } : current))
+  const concludeAfter = (wanted: number | undefined) => setDraft(({ concludeAfterMinutes: _was, ...current }) =>
+    (wanted === undefined ? current : { ...current, concludeAfterMinutes: wanted }))
 
   const requires = procedures.data?.procedures.find((one) => one.id === draft.procedure)?.requires ?? []
 
@@ -323,27 +325,28 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
 
       {show('settings') && <label className="block space-y-1 sm:w-64">
         <span className={label}>Reply ceiling, blank for the window</span>
-        <input
+        <NumberField
+          name="Reply ceiling, blank for the window"
+          range={REPLY_CEILING}
           className={field}
-          value={draft.model?.replyCeiling ?? ''}
+          value={draft.model?.replyCeiling}
           placeholder="whatever the window allows"
-          onChange={(event) => {
+          onChange={(wanted) => {
             const { replyCeiling: _was, ...rest } = draft.model ?? {}
-            const wanted = event.target.value.trim()
-            set('model', wanted ? { ...rest, replyCeiling: Number(wanted) } : rest)
+            set('model', wanted === undefined ? rest : { ...rest, replyCeiling: wanted })
           }}
         />
       </label>}
 
       {show('settings') && <label className="block space-y-1 sm:w-64">
         <span className={label}>A conversation concludes after this many quiet minutes</span>
-        <input
-          aria-label="Quiet minutes before a conversation concludes"
+        <NumberField
+          name="Quiet minutes before a conversation concludes"
+          range={QUIET_MINUTES}
           className={field}
-          inputMode="numeric"
-          value={draft.concludeAfterMinutes ?? ''}
+          value={draft.concludeAfterMinutes}
           placeholder="the default"
-          onChange={(event) => concludeAfter(event.target.value.trim())}
+          onChange={concludeAfter}
         />
         <span className="block text-[11px] text-slate-500">Then what it taught is remembered. A new message starts the count again.</span>
       </label>}

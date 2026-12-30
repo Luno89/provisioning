@@ -18,7 +18,7 @@ import {
 import type { AgentDirectory, GrantMeta } from '../../engine-host/registries/agent-directory.js';
 import { agentContents } from '../lib/definition-versions.js';
 import type { Comparison, DefinitionRef, DeletedDefinition, MovedOn, OpenedVersion, SaveFrom, VersionView } from './DefinitionVersions.js';
-import { missingGrants, whatChanged, type GroupDefinition, type Procedure } from '@koala/agent-engine/procedure';
+import { missingGrants, QUIET_MINUTES, REPLY_CEILING, settingsProblems, whatChanged, type GroupDefinition, type Procedure } from '@koala/agent-engine/procedure';
 import type { ImageStanding } from '../../engine-host/sandboxes/image-builder.js';
 import { platformGroups } from '../../extensions/installed.js';
 import { usesNode } from '../lib/procedure-reach.js';
@@ -106,8 +106,8 @@ export function agentProblems(
   }
 
   const EFFECTS = ['read', 'propose', 'write'];
-  if (agent.concludeAfterMinutes !== undefined && !(typeof agent.concludeAfterMinutes === 'number' && agent.concludeAfterMinutes > 0)) {
-    problems.push('a conversation concludes after a number of quiet minutes greater than zero; leave it blank for the default');
+  if (agent.concludeAfterMinutes !== undefined && settingsProblems(QUIET_MINUTES, agent.concludeAfterMinutes).length > 0) {
+    problems.push('a conversation concludes after a whole number of quiet minutes greater than zero; leave it blank for the default');
   }
   if (agent.maxEffect !== undefined && !EFFECTS.includes(agent.maxEffect)) {
     problems.push(`"${String(agent.maxEffect)}" is not a limit — an agent may be limited to read, propose or write`);
@@ -137,8 +137,8 @@ export function agentProblems(
     }
   }
 
-  if (agent.model?.replyCeiling !== undefined && (!Number.isInteger(agent.model.replyCeiling) || agent.model.replyCeiling < 256)) {
-    problems.push('the reply ceiling has to be a whole number of at least 256 tokens');
+  if (agent.model?.replyCeiling !== undefined && settingsProblems(REPLY_CEILING, agent.model.replyCeiling).length > 0) {
+    problems.push(`the reply ceiling has to be a whole number of at least ${REPLY_CEILING.minimum} tokens`);
   }
 
   if (problems.length === 0) {

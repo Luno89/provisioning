@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { RESEARCH_V2, type Procedure } from '@koala/agent-engine/procedure'
-import { starterProcedure } from '../../lib/procedure-drafts'
+import { BUDGET_FIELDS, starterProcedure } from '../../lib/procedure-drafts'
 import ProcedureEditor from './ProcedureEditor'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
 
@@ -252,7 +252,7 @@ describe('a built-in, opened to read', () => {
     open(RESEARCH_V2, false)
     expect(await screen.findByLabelText('Name')).toBeDisabled()
     expect(screen.getByLabelText(/^What it does/)).toBeDisabled()
-    for (const limit of screen.getAllByRole('spinbutton')) expect(limit).toBeDisabled()
+    for (const limit of BUDGET_FIELDS) expect(screen.getByTitle(limit.describe)).toBeDisabled()
     expect(screen.getByText('This is a built-in. Make your own copy to change its name, what it does or its limits.')).toBeInTheDocument()
   })
 
@@ -266,6 +266,20 @@ describe('a built-in, opened to read', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }))
     await screen.findByRole('status')
     expect(vi.mocked(api.saveProcedure).mock.calls[0]![0]).toMatchObject({ id: RESEARCH_V2.id, name: 'Look things up', describe: 'Finds what is asked for.' })
+  })
+
+  it('takes only whole numbers as its hard limits, and says why it refuses the rest', async () => {
+    open({ ...RESEARCH_V2, budget: {} }, true)
+    const rounds = await screen.findByLabelText('Rounds')
+    await userEvent.type(rounds, '-')
+    expect(screen.getByText('"-" was not taken: Rounds has to be a whole number')).toBeInTheDocument()
+    await userEvent.type(rounds, '12')
+    await userEvent.type(screen.getByLabelText('Tokens'), '5000')
+    await userEvent.type(screen.getByLabelText('Tool calls'), '7')
+    await userEvent.clear(screen.getByLabelText('Tool calls'))
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    await screen.findByRole('status')
+    expect(vi.mocked(api.saveProcedure).mock.calls[0]![0].budget).toEqual({ maxRounds: 12, maxTokens: 5000 })
   })
 })
 

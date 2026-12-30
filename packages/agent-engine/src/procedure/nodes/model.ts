@@ -2,6 +2,7 @@ import type { BudgetConfig } from '@koala/harness-types';
 import { contextPressure, fittedMaxTokens } from '../../model/sampling.js';
 import { defineNode } from '../definition.js';
 import { valueImplementation, type BuiltInNode } from '../implementation.js';
+import { REPLY_CEILING } from '../number-ranges.js';
 import { promptCharacters, type ChatMessage, type ModelBinding } from '../values.js';
 import { numberOf, textOf } from './read.js';
 
@@ -28,10 +29,8 @@ export const chooseModel: BuiltInNode = {
           describe: 'Leave empty to use the model the run was started with, then the persona\'s, then the account default.',
         },
         replyCeiling: {
-          type: 'integer',
-          title: 'Reply ceiling',
+          ...REPLY_CEILING,
           describe: 'The most tokens a reply may use. Leave it empty to let the model use whatever the context window has room for.',
-          minimum: 256,
           maximum: 200_000,
         },
         temperature: {
