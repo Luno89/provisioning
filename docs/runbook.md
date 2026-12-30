@@ -152,6 +152,8 @@ On the dev box: `npm run ship`, push `main`; the soak (`npm run soak`, installed
 `npm run soak:schedule`) runs every live and VM suite on the head of main. `npm run release` cuts a release only from a commit
 that shipped and soaked, naming the newest one when the head has not (`npm run release -- --commit <sha>`). It signs the tag,
 pushes it, waits for GitHub's Release workflow and checks the published image.
+Ship and the soak first rerun alone what failed last time on the branch, and start nothing long while one still fails. A failure
+is said the moment it happens; the summary they end on names what took much longer than usual above every pass and failure.
 The OVHcloud contract (`npm run test:ovh-live`) is no release step: run it by hand when an instance's backups into OVHcloud
 change. It reads `OVH_CONTRACT_APPLICATION_KEY`, `OVH_CONTRACT_APPLICATION_SECRET`, `OVH_CONTRACT_CONSUMER_KEY` and
 `OVH_CONTRACT_SUBSIDIARY` from the environment it runs in, and refuses naming those missing.
