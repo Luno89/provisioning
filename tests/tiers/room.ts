@@ -8,7 +8,6 @@ import { bytes, freeAt, localCommands, roomStep, runSteps, StepFailed, terminalR
 import { IMAGE_BUILD_NEEDS, RUN_NEEDS, VM_RUN_NEEDS } from '../../packages/provision/testing/footprint.js';
 import { DISK_TESTS } from '@koala/environments';
 import { locked } from '../lib/file-lock.js';
-import { suitesBeside } from '../lib/gates.js';
 import { computerNow, largestUsers, type Computer } from '../lib/memory.js';
 
 const HERE = fileURLToPath(import.meta.url);
@@ -101,6 +100,8 @@ export async function startedWithMemory<T>({ lock, purpose, needsMB, now, report
     return start();
   });
 }
+
+export const suitesBeside = (freeBytes: number, eachNeeds: number): number => Math.max(1, Math.floor(freeBytes / eachNeeds));
 
 export async function vmSuitesBeside(): Promise<number> {
   mkdirSync(DISK_TESTS, { recursive: true });

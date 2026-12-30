@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { runSteps } from '@koala/provision';
 import { fakeCommands, memoryReporter, stepFailureOf } from '@koala/provision/testing';
 import type { Computer } from '../lib/memory.js';
-import { dockerRooms, KUBELET, MemoryShortError, roomInMemory, type Place } from './room.js';
+import { dockerRooms, KUBELET, MemoryShortError, roomInMemory, suitesBeside, type Place } from './room.js';
 
 const GB = 1024 ** 3;
 const docker = (store = 'io.containerd.snapshotter.v1', address = '/run/containerd/containerd.sock') => fakeCommands((command) => {
@@ -43,6 +43,14 @@ describe('the room where Docker keeps what it builds', () => {
     const steps = await dockerRooms(commands, 'a build', 6 * GB, places({ '/data/images': root(9), [KUBELET]: root(9), '/data/docker': home(200) }));
     expect((await stepFailureOf(runSteps(steps, { commands }, memoryReporter()))).why)
       .toBe('only 9.0 GB is free in /data/images, and 11.0 GB is needed for a build, with 5.0 GB of it left over, below which a cluster on that filesystem stops its pods; using it: Images (37.75GB), Build Cache (23.71GB); npm run images:sweep frees what Koala left there and no longer uses');
+  });
+});
+
+describe('the room VM suites need side by side', () => {
+  it('counts how many suites the disk has room for side by side, and one when it has room for none so the room check is what refuses', () => {
+    expect(suitesBeside(131.7 * GB, 120 * GB)).toBe(1);
+    expect(suitesBeside(250 * GB, 120 * GB)).toBe(2);
+    expect(suitesBeside(90 * GB, 120 * GB)).toBe(1);
   });
 });
 
