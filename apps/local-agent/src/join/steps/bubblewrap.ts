@@ -1,5 +1,5 @@
 import { CommandFailed, shown, type Command, type Step, type StepState } from '@koala/provision';
-import { ProcessNotStarted, type ProcessRun } from '@koala/engine-core/processes';
+import { ProcessNotStarted, SIGNALLED, type ProcessRun } from '@koala/engine-core/processes';
 import { BWRAP } from '../../confinement.js';
 import { confinementFault, faultSaid, USERNS_FILES, type ConfinementFault, type Tried } from '../../confinement-problem.js';
 import { packageFamilyOf } from '../../package-family.js';
@@ -14,8 +14,9 @@ const triedOver = (ctx: JoinContext) => async (run: ProcessRun): Promise<Tried> 
   try {
     return { ...await ctx.commands.run({ command: ctx.host.at(BWRAP), args: run.args }, SILENT), stderr: '' };
   } catch (err) {
-    if (!(err instanceof CommandFailed) || err.code === undefined) throw err;
-    return { code: err.code, stdout: '', stderr: err.tail.join('\n') };
+    if (!(err instanceof CommandFailed) || 'notStarted' in err.ending) throw err;
+    const ended = 'signal' in err.ending ? { code: SIGNALLED, signal: err.ending.signal } : { code: err.ending.code };
+    return { ...ended, stdout: '', stderr: err.tail.join('\n') };
   }
 };
 

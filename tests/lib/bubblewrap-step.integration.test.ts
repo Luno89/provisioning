@@ -19,8 +19,10 @@ const SANDBOXES_ALLOWED = ['seccomp=unconfined', 'apparmor=unconfined', 'systemp
 const KUBECONFIG = '/etc/rancher/k3s/k3s.yaml';
 const SILENT: Progress = { line: () => undefined };
 
+const UNDER_A_PARENT_THAT_OUTLIVES_IT = ['bash', '-c', '"$@"; exit $?', 'bash'];
+
 const commandsIn = (container: string, outside: CommandRunner): CommandRunner => ({
-  run: (command, progress) => outside.run({ command: 'docker', args: ['exec', '-u', PERSON, container, ...argvOf(command)], ...(command.accept ? { accept: command.accept } : {}) }, progress),
+  run: (command, progress) => outside.run({ command: 'docker', args: ['exec', '-u', PERSON, container, ...UNDER_A_PARENT_THAT_OUTLIVES_IT, ...argvOf(command)], ...(command.accept ? { accept: command.accept } : {}) }, progress),
 });
 
 function machineIn(commands: CommandRunner): JoinContext {
