@@ -13,7 +13,7 @@ import { codeFromMailpit, mailFromMailpit } from './lib/sign-up.js';
 import { fetchSide, type Side } from './lib/handoff.js';
 import { madeHere } from './lib/made-here.js';
 import { problemOf, projectRemoved } from './lib/project-removal.js';
-import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, type Ended, type Watched } from './lib/watched-page.js';
+import { nothingWentWrong, pressed, reached, refusedBy, seen, watched, watchingEnded, whatPageLeft, type Ended, type Watched } from './lib/watched-page.js';
 import { until, waiting } from './lib/until.js';
 import { shownUrl } from './lib/shown-url.js';
 import { firstModelPutOff } from './lib/first-model.js';
@@ -98,9 +98,7 @@ async function main(): Promise<void> {
       for (const [who, watching] of [['the owner', owners], ['the invited person', theirs]] as const) {
         if (!watching) continue;
         const shot = `${process.env.COLLABORATORS_LIVE_SHOTS ?? '/tmp'}/collaborators-live-${who.replace(/\W+/g, '-')}-${Date.now()}.png`;
-        await watching.page.screenshot({ path: shot, fullPage: true }).catch(() => undefined);
-        console.error(`\n── ${who}'s page at ${shownUrl(watching.page.url())} (screenshot ${shot}) ──\n${(await watching.page.locator('body').innerText().catch(() => '')).slice(0, 2000)}`);
-        console.error(`── what it reported ──\n${watching.problems.join('\n')}`);
+        console.error(`\n${await whatPageLeft(watching, `${who}'s page`, shot)}`);
       }
     },
   });

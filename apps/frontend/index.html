@@ -10,9 +10,14 @@
     <meta name="apple-mobile-web-app-title" content="Koala" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Koala</title>
+    <script src="/unloaded.js"></script>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <div id="unloaded" style="min-height: 100vh; box-sizing: border-box; padding: 40px 24px; background: #171a17; color: #cbd5e1; font: 14px/1.5 system-ui, sans-serif; text-align: center">
+        <p role="status">Koala is loading. If nothing else appears here, load the page again.</p>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

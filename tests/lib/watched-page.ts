@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { BrowserContext, CDPSession, Locator, Page } from '@playwright/test';
+import type { BrowserContext, CDPSession, Locator, Page, Request } from '@playwright/test';
 import type { Found, Waiting } from '@koala/provision';
 import { measurePage, type PageMeasure } from '../coupling/browser-measure.js';
 import { LIVE, measuring } from '../coupling/live.js';
@@ -13,7 +13,7 @@ import { shownUrl, urlsHidden } from './shown-url.js';
 export type PageReader = Pick<CDPSession, 'send'>;
 export interface Recent { console: string[]; responses: string[] }
 export interface PageKeeping { folder: string; taken: Promise<void>[] }
-export interface Watched { page: Page; problems: string[]; reader: PageReader; navigations?: number; measured?: PageMeasure; recent?: Recent; pages?: PageKeeping; returning?: boolean; scriptsLost?: string[] }
+export interface Watched { page: Page; problems: string[]; reader: PageReader; navigations?: number; measured?: PageMeasure; recent?: Recent; pages?: PageKeeping; returning?: boolean; scriptsLost?: string[]; unanswered?: Set<Request> }
 
 const EXPECTED = [/^401 GET \/api\/auth\/me$/];
 const RECENT = 40;
@@ -43,14 +43,21 @@ export async function watched(context: BrowserContext, env: NodeJS.ProcessEnv = 
     if (!EXPECTED.some((expected) => expected.test(said))) problems.push(said);
   });
   const scriptsLost: string[] = [];
+  const unanswered = new Set<Request>();
+  page.on('request', (request) => { unanswered.add(request); });
+  page.on('requestfinished', (request) => { unanswered.delete(request); });
   page.on('requestfailed', (request) => {
+    unanswered.delete(request);
     const { pathname } = new URL(request.url());
     const why = request.failure()!.errorText;
     remember(recent.responses, `failed ${request.method()} ${pathname}: ${why}`);
-    if (request.resourceType() === 'script' && why === NETWORK_CHANGED) scriptsLost.push(pathname);
+    if (request.resourceType() !== 'script' || why !== NETWORK_CHANGED) return;
+    scriptsLost.push(pathname);
+    void loadedAgainIfBlanked(watching);
   });
+  page.on('load', () => { void loadedAgainIfBlanked(watching); });
   const evidence = env[EVIDENCE_VARIABLE];
-  const watching: Watched = { page, problems, reader: await context.newCDPSession(page), navigations: 0, recent, scriptsLost, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page, LIVE, ROOT, apps) } : {}) };
+  const watching: Watched = { page, problems, reader: await context.newCDPSession(page), navigations: 0, recent, scriptsLost, unanswered, ...(evidence ? { pages: { folder: join(evidence, 'pages'), taken: [] } } : {}), ...(measuring(env) ? { measured: await measurePage(context, page, LIVE, ROOT, apps) } : {}) };
   page.on('framenavigated', (frame) => {
     if (frame !== page.mainFrame()) return;
     watching.navigations = (watching.navigations ?? 0) + 1;
@@ -105,9 +112,9 @@ const endedFor = (watching: Watched, ended?: Ended) => async (): Promise<string 
   return ended?.();
 };
 
-interface PageRead { readyState: string; text: string }
+interface PageRead { readyState: string; text: string; unloaded?: boolean }
 
-const READ = '({ readyState: document.readyState, text: document.body ? document.body.innerText : "" })';
+const READ = '({ readyState: document.readyState, text: document.body ? document.body.innerText : "", unloaded: document.getElementById("unloaded") !== null })';
 
 async function readPage(reader: PageReader): Promise<PageRead> {
   const answer = await reader.send('Runtime.evaluate', { expression: READ, returnByValue: true });
@@ -136,6 +143,7 @@ const NOT_KEPT = 'its page is not kept: this run was not started through tests/l
 const NOT_ANSWERED = 'the page has not answered yet';
 
 const named = (what: string): string => what.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+const unansweredBy = (watching: Watched): string[] => [...watching.unanswered ?? []].map((request) => urlsHidden(`${request.method()} ${new URL(request.url()).pathname}`));
 const messageOf = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
 function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, reason: string): string {
@@ -144,7 +152,7 @@ function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, rea
   const picture = join(folder, 'page.png');
   const text = join(folder, 'text.txt');
   const state = join(folder, 'state.json');
-  const facts = { waitingFor, reason, at: new Date().toISOString(), url: shownUrl(watching.page.url()), console: (watching.recent?.console ?? []).map(urlsHidden), responses: (watching.recent?.responses ?? []).map(urlsHidden) };
+  const facts = { waitingFor, reason, at: new Date().toISOString(), url: shownUrl(watching.page.url()), console: (watching.recent?.console ?? []).map(urlsHidden), responses: (watching.recent?.responses ?? []).map(urlsHidden), unanswered: unansweredBy(watching) };
   let readyState = NOT_ANSWERED;
   let pictured = NOT_ANSWERED;
   const keepState = (): void => { writeFileSync(state, `${JSON.stringify({ ...facts, readyState, picture: pictured }, null, 1)}\n`); };
@@ -170,12 +178,30 @@ function keepPage(watching: Watched, pages: PageKeeping, waitingFor: string, rea
 
 async function loadedAgainIfBlanked(watching: Watched): Promise<void> {
   const lost = watching.scriptsLost ?? [];
-  if (lost.length === 0 || watching.page.isClosed()) return;
-  const { readyState, text } = await readPage(watching.reader);
-  if (readyState !== 'complete' || text.trim() !== '') return;
-  console.log(`    the page at ${shownUrl(watching.page.url())} is blank, so loading it again: this computer's network changed while it loaded, and the browser lost ${lost.join(', ')}`);
-  lost.length = 0;
-  await watching.page.reload();
+  if (lost.length === 0) return;
+  try {
+    const { readyState, text, unloaded } = await readPage(watching.reader);
+    if (lost.length === 0 || readyState !== 'complete' || !(unloaded || text.trim() === '')) return;
+    console.log(`    the page at ${shownUrl(watching.page.url())} drew nothing, so loading it again: this computer's network changed while it loaded, and the browser lost ${lost.join(', ')}`);
+    lost.length = 0;
+    await watching.reader.send('Runtime.evaluate', { expression: 'location.reload()' });
+  } catch (err) {
+    console.log(`    the page at ${shownUrl(watching.page.url())} moved on or closed before it was known to be blank: ${messageOf(err)}`);
+  }
+}
+
+const listed = (lines: readonly string[]): string => (lines.length > 0 ? lines.map(urlsHidden).join('\n') : 'nothing');
+
+export async function whatPageLeft(watching: Watched, who: string, shot: string): Promise<string> {
+  const pictured = await watching.page.screenshot({ path: shot, fullPage: true }).then(() => `screenshot ${shot}`, (err: unknown) => `no screenshot: ${messageOf(err)}`);
+  const text = await readPage(watching.reader).then((read) => read.text.slice(0, 2000) || 'it shows no text', (err: unknown) => `its text could not be read: ${messageOf(err)}`);
+  return [
+    `── ${who} at ${shownUrl(watching.page.url())} (${pictured}) ──`, text,
+    '── what it reported ──', listed(watching.problems),
+    '── its console, latest last ──', listed(watching.recent?.console ?? []),
+    '── requests refused or lost ──', listed(watching.recent?.responses ?? []),
+    '── requests still unanswered ──', listed(unansweredBy(watching)),
+  ].join('\n');
 }
 
 function keptWait<T extends Found>(watching: Watched, what: string, look: (waits: (reason: string) => Waiting) => Promise<T | Waiting>, ended?: Ended): Promise<T> {
@@ -186,7 +212,7 @@ function keptWait<T extends Found>(watching: Watched, what: string, look: (waits
     last = reason;
     return waiting(reason);
   };
-  return until(what, async () => { await loadedAgainIfBlanked(watching); return look(waits); }, endedFor(watching, ended), () => kept);
+  return until(what, () => look(waits), endedFor(watching, ended), () => kept);
 }
 
 export const seen = (watching: Watched, what: string, target: Locator, ended?: Ended): Promise<Locator> =>
