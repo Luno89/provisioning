@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Koala: proposed structure (mockup, sample content)</title>
+<style>
+:root{
+  --bark-900:#171a17;--bark-800:#1e221e;--bark-700:#2a2f2a;--bark-600:#3b423b;
+  --leaf:#65a30d;--leaf-light:#84cc16;--leaf-stem:#4d7c0f;
+  --fur:#9ca3af;--fur-dark:#6b7280;--ear:#cc9999;
+  --text:#e5e7eb;--soft:#a3aab0;--faint:#737b80;
+  --bad:#f87171;--warn:#fbbf24;--good:#86efac;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%}
+body{background:#0c0e0c;color:var(--text);font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column}
+button{font:inherit;color:inherit;cursor:pointer}
+a{color:inherit}
+
+/* the mockup's own controls: not part of the design */
+.rig{flex:none;display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;padding:8px 14px;background:#2b2413;border-bottom:1px solid #6b5a1e;color:#f5e6b3;font-size:12px}
+.rig b{color:#fff3c4}
+.rig .seg{display:inline-flex;border:1px solid #6b5a1e;border-radius:6px;overflow:hidden}
+.rig .seg button{background:transparent;border:0;padding:4px 10px;color:#f5e6b3}
+.rig .seg button[aria-pressed=true]{background:#6b5a1e;color:#fff}
+.stage{flex:1;min-height:0;display:flex;justify-content:center;background:#0c0e0c}
+
+/* the app */
+.app{container-type:inline-size;container-name:app;width:100%;height:100%;background:var(--bark-900);overflow:hidden}
+.frame{width:100%;height:100%;display:flex;position:relative}
+.stage.phone{padding:12px 0}
+.stage.phone .app{width:390px;border:1px solid var(--bark-600);border-radius:18px}
+.side{flex:none;width:224px;background:var(--bark-800);border-right:1px solid var(--bark-600);display:flex;flex-direction:column;padding:14px 10px}
+.brand{display:flex;align-items:center;gap:9px;padding:2px 8px 14px;font-weight:700;font-size:16px}
+.brand small{display:block;font-weight:400;font-size:11px;color:var(--soft)}
+.nav{display:flex;flex-direction:column;gap:2px}
+.nav button{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:transparent;border:0;border-radius:7px;padding:8px 10px;color:#cbd5d1;font-size:13.5px}
+.nav button:hover{background:var(--bark-700)}
+.nav button[aria-current=page]{background:var(--leaf-stem);color:#fff}
+.nav .count{margin-left:auto;background:var(--bad);color:#1b0a0a;border-radius:9px;font-size:11px;font-weight:700;padding:0 6px}
+.nav .quiet{margin-left:auto;color:var(--faint);font-size:11px}
+.nav hr{border:0;border-top:1px solid var(--bark-600);margin:8px 6px;width:auto}
+.side .foot{margin-top:auto;border-top:1px solid var(--bark-600);padding-top:10px;font-size:12px;color:var(--soft)}
+.side .foot .who{display:flex;align-items:center;gap:8px;padding:6px 8px}
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--bark-600);display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#fff;flex:none}
+.linkish{background:none;border:0;padding:0;color:#bfe38a;text-decoration:underline;text-underline-offset:2px}
+main{flex:1;min-width:0;overflow-y:auto}
+.page{max-width:1100px;margin:0 auto;padding:28px 28px 60px}
+.page.read{max-width:760px}
+.topbar,.tabbar{display:none}
+
+/* one page header */
+.head{display:flex;align-items:flex-start;gap:16px;margin-bottom:20px}
+.head h1{margin:0;font-size:22px;line-height:1.2;font-weight:650}
+.head p{margin:4px 0 0;color:var(--soft);max-width:62ch}
+.head .act{margin-left:auto;display:flex;gap:8px;flex:none}
+.crumb{font-size:12px;color:var(--soft);margin-bottom:6px}
+.crumb button{background:none;border:0;padding:0;color:var(--soft);text-decoration:underline;text-underline-offset:2px}
+
+/* one card */
+.card{background:var(--bark-800);border:1px solid var(--bark-600);border-radius:10px;padding:16px}
+.card h2,.sect{margin:0 0 10px;font-size:12px;letter-spacing:.06em;text-transform:uppercase;color:var(--soft);font-weight:650}
+.sect{margin:26px 0 10px;display:flex;align-items:center;gap:10px}
+.sect .more{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(240px,1fr))}
+.two{display:grid;gap:12px;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+.rows{display:flex;flex-direction:column}
+.row{display:flex;align-items:center;gap:12px;padding:11px 2px;border-top:1px solid var(--bark-700)}
+.row:first-child{border-top:0}
+.row .grow{flex:1;min-width:0}
+.row .t{font-weight:600}
+.row .d,.d{color:var(--soft);font-size:12.5px}
+.tile{display:flex;flex-direction:column;gap:6px}
+.tile .t{font-weight:650;font-size:15px}
+.tile .foot{display:flex;gap:8px;align-items:center;margin-top:8px}
+
+/* buttons: one primary per page, quiet for the rest, red only to remove */
+.btn{border:1px solid var(--bark-600);background:transparent;border-radius:7px;padding:6px 12px;font-size:13px;white-space:nowrap}
+.btn:hover{background:var(--bark-700)}
+.btn.primary{background:var(--leaf-stem);border-color:var(--leaf-stem);color:#fff;font-weight:600}
+.btn.primary:hover{background:var(--leaf)}
+.btn.danger{color:var(--bad);border-color:#7f1d1d}
+.btn.small{padding:3px 9px;font-size:12px}
+
+.pill{display:inline-flex;align-items:center;gap:5px;border-radius:99px;padding:1px 9px;font-size:11.5px;font-weight:600;border:1px solid var(--bark-600);color:var(--soft);white-space:nowrap}
+.pill.good{color:var(--good);border-color:#14532d}
+.pill.bad{color:var(--bad);border-color:#7f1d1d}
+.pill.warn{color:var(--warn);border-color:#713f12}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--good);display:inline-block;flex:none}
+.dot.bad{background:var(--bad)}.dot.warn{background:var(--warn)}.dot.off{background:var(--faint)}
+.bar{height:6px;border-radius:3px;background:var(--bark-700);overflow:hidden}
+.bar i{display:block;height:100%;background:var(--leaf)}
+.bar.hot i{background:var(--warn)}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--bark-600);margin-bottom:18px;overflow-x:auto}
+.tabs button{background:none;border:0;border-bottom:2px solid transparent;padding:8px 12px;color:var(--soft);white-space:nowrap}
+.tabs button[aria-selected=true]{color:#fff;border-bottom-color:var(--leaf-light)}
+.ask{display:flex;gap:8px;align-items:center}
+.ask input{flex:1;min-width:0;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:8px;padding:10px 12px;color:var(--text);font:inherit}
+.need{border-color:#713f12;background:#221c10}
+.mono{font-family:ui-monospace,Menlo,Consolas,monospace;font-size:12.5px}
+.code{background:#0f110f;border:1px solid var(--bark-600);border-radius:7px;padding:10px 12px;overflow-x:auto}
+.steps{counter-reset:s}
+.steps .row::before{counter-increment:s;content:counter(s);width:24px;height:24px;border-radius:50%;border:1px solid var(--bark-600);display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:var(--soft);flex:none}
+.steps .row.done::before{content:"✓";background:var(--leaf-stem);border-color:var(--leaf-stem);color:#fff}
+.board{display:grid;grid-template-columns:repeat(4,minmax(150px,1fr));gap:10px;overflow-x:auto}
+.col{background:var(--bark-800);border:1px solid var(--bark-600);border-radius:10px;padding:10px;min-width:150px}
+.col h3{margin:0 0 8px;font-size:12px;color:var(--soft);font-weight:650;text-transform:uppercase;letter-spacing:.06em}
+.story{background:var(--bark-900);border:1px solid var(--bark-700);border-radius:8px;padding:9px;margin-bottom:8px;font-size:13px}
+.story small{display:block;color:var(--soft);margin-top:3px}
+.split{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px}
+.msg{font-size:13px;margin-bottom:10px}
+.msg b{font-size:12px;color:var(--soft);display:block}
+.set{display:grid;grid-template-columns:190px minmax(0,1fr);gap:22px}
+.set .nav button[aria-current=page]{background:var(--bark-700);color:#fff}
+.center{min-height:100%;display:flex;align-items:center;justify-content:center;padding:24px;width:100%}
+.note{font-size:12px;color:var(--faint);margin-top:14px}
+
+/* a project is a place: rooms, the talk, who is here */
+.nav .sub{display:flex;flex-direction:column;gap:1px;margin:1px 0 4px}
+.nav .sub button{padding:5px 10px 5px 37px;font-size:12.5px;color:var(--soft)}
+.nav .sub button[aria-current=true]{color:#fff;background:var(--bark-700)}
+.unread{margin-left:auto;background:var(--leaf-stem);color:#fff;border-radius:9px;font-size:11px;font-weight:700;padding:0 6px;flex:none}
+.proj{display:flex;flex-direction:column;height:100%;min-height:0}
+.phead{flex:none;padding:14px 20px 0;border-bottom:1px solid var(--bark-600)}
+.phead .top{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.phead h1{margin:0;font-size:19px;font-weight:650}
+.phead .tabs{margin:10px 0 0;border-bottom:0}
+.phead .crumb{margin-bottom:4px}
+.faces{display:inline-flex;padding-left:6px}
+.faces>*{margin-left:-6px;border:2px solid var(--bark-900);border-radius:50%}
+.face{display:inline-flex;flex:none;border-radius:50%;background:var(--bark-700)}
+.pbody{flex:1;min-height:0;overflow-y:auto}
+.place{flex:1;min-height:0;display:grid;grid-template-columns:216px minmax(0,1fr) 262px}
+.rooms{border-right:1px solid var(--bark-600);background:var(--bark-800);overflow-y:auto;padding:6px 8px 12px}
+.rooms h3,.here h3{margin:14px 8px 4px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);font-weight:650;display:flex;gap:6px;align-items:center}
+.rooms h3 span{margin-left:auto;text-transform:none;letter-spacing:0;font-weight:400}
+.rooms button{display:flex;align-items:center;gap:8px;width:100%;text-align:left;background:transparent;border:0;border-radius:6px;padding:5px 8px;color:#cbd5d1;font-size:13px}
+.rooms button:hover{background:var(--bark-700)}
+.rooms button[aria-current=true]{background:var(--bark-700);color:#fff}
+.rooms button .nm{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.talk{display:flex;flex-direction:column;min-width:0;min-height:0}
+.rhead{flex:none;padding:10px 18px;border-bottom:1px solid var(--bark-700);display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.rhead .t{font-weight:650}
+.log{flex:1;min-height:0;overflow-y:auto;padding:14px 18px 4px}
+.talk .foot{flex:none;padding:6px 18px 14px}
+.catch{display:flex;gap:10px;align-items:center;flex-wrap:wrap;border:1px dashed var(--bark-600);border-radius:8px;padding:8px 12px;margin-bottom:14px;font-size:12.5px;color:var(--soft)}
+.day{display:flex;align-items:center;gap:10px;color:var(--faint);font-size:11.5px;margin:4px 0 14px}
+.day::before,.day::after{content:"";flex:1;border-top:1px solid var(--bark-700)}
+.m{display:flex;gap:10px;margin-bottom:14px}
+.mb{min-width:0;flex:1}
+.mh{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.mh b{font-size:13.5px}.mh time{color:var(--faint);font-size:11.5px}
+.at{background:#22301a;color:#bfe38a;border-radius:4px;padding:0 3px}
+.rx{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.rx button{background:var(--bark-800);border:1px solid var(--bark-600);border-radius:99px;padding:1px 8px;font-size:12.5px}
+.rx button.on{border-color:var(--leaf);background:#22301a}
+.rx .add{color:var(--soft)}
+.ev{display:flex;align-items:center;gap:9px;font-size:12.5px;color:var(--soft);padding:5px 10px;margin:0 0 14px 40px;border-left:2px solid var(--bark-600)}
+.propose{margin-top:8px;border:1px solid #713f12;background:#221c10;border-radius:8px;padding:10px 12px;max-width:520px}
+.gif{position:relative;margin-top:6px;width:210px;height:128px;border-radius:8px;border:1px solid var(--bark-600);background:linear-gradient(160deg,#23301c,#171a17);display:flex;align-items:flex-end;justify-content:center;overflow:hidden}
+.gif .tag{position:absolute;left:6px;top:6px;background:#000a;border-radius:4px;font-size:10px;font-weight:700;padding:1px 5px}
+.gif svg{animation:hop .7s ease-in-out infinite alternate}
+@keyframes hop{from{transform:translateY(4px) rotate(-7deg)}to{transform:translateY(-22px) rotate(7deg)}}
+@media (prefers-reduced-motion:reduce){.gif svg{animation:none}}
+.file{display:inline-flex;gap:8px;align-items:center;margin-top:6px;border:1px solid var(--bark-600);border-radius:7px;padding:5px 10px;font-size:12.5px}
+.typing{color:var(--faint);font-size:12px;height:18px}
+.composer{display:flex;gap:6px;align-items:center;background:var(--bark-800);border:1px solid var(--bark-600);border-radius:9px;padding:6px}
+.composer input{flex:1;min-width:0;background:transparent;border:0;outline:0;padding:5px 8px;color:var(--text);font:inherit}
+.here{border-left:1px solid var(--bark-600);background:var(--bark-800);overflow-y:auto;padding:0 12px 16px}
+.here h3{margin-left:2px}
+.here .p{display:flex;gap:9px;align-items:center;padding:5px 2px;font-size:13px}
+.here .p .grow{min-width:0;flex:1}
+.pres{position:relative;display:inline-flex;flex:none}
+.pres i{position:absolute;right:-2px;bottom:-2px;width:10px;height:10px;border-radius:50%;border:2px solid var(--bark-800);background:var(--good)}
+.pres i.off{background:var(--faint)}
+.kept{font-size:12.5px;padding:6px 2px;border-top:1px solid var(--bark-700)}
+.kept:first-of-type{border-top:0}
+.seg2{display:inline-flex;border:1px solid var(--bark-600);border-radius:7px;overflow:hidden}
+.seg2 button{background:transparent;border:0;padding:5px 12px;font-size:13px;color:var(--soft)}
+.seg2 button[aria-pressed=true]{background:var(--bark-700);color:#fff}
+.sprint{display:flex;gap:14px;align-items:center;flex-wrap:wrap}
+.sprint .bar{flex:1;min-width:140px}
+.lane{margin-top:16px}
+.lane>.lh{display:flex;gap:10px;align-items:center;margin-bottom:8px;font-weight:650}
+.lane>.lh .bar{width:120px}
+.epic{font-size:11px;border-radius:4px;padding:0 6px;font-weight:650;display:inline-block}
+.epic.a{background:#1f3a4d;color:#9bd0f5}.epic.b{background:#3d2a4d;color:#d6b3f5}.epic.c{background:#4d3a1f;color:#f5d59b}
+.pts{margin-left:auto;border:1px solid var(--bark-600);border-radius:99px;font-size:11px;padding:0 7px;color:var(--soft);flex:none}
+.story .meta{display:flex;gap:6px;align-items:center;margin-top:6px;font-size:11.5px;color:var(--soft)}
+.grip{color:var(--faint);cursor:grab;flex:none}
+.design{margin-top:8px;border:1px solid var(--bark-600);border-radius:9px;overflow:hidden;max-width:560px;background:var(--bark-800)}
+.design .opts{display:grid;grid-template-columns:1fr 1fr;gap:1px;background:var(--bark-600)}
+.design .opt{background:var(--bark-900);padding:10px}
+.design .opt b{font-size:12px;display:block;margin-bottom:6px}
+.shot{border-radius:6px;overflow:hidden;border:1px solid var(--bark-600);background:#f4f5f2;height:112px;display:flex;flex-direction:column}
+.shot .bar2{height:20px;flex:none}
+.shot .bd{flex:1;padding:8px;display:grid;grid-template-columns:1fr 1fr;gap:6px;align-content:start}
+.shot .bd i{display:block;height:9px;border-radius:3px;background:#cfd4cc}
+.shot .bd i.cta{height:16px;grid-column:1/2}
+.view{flex:1;min-height:0;overflow:auto;background:#0f110f;padding:18px;display:flex;justify-content:center;align-items:flex-start}
+.pagem{width:100%;max-width:760px;background:#f4f5f2;color:#1d241a;border-radius:8px;overflow:hidden;font-size:14px}
+.pagem.narrow{max-width:340px}
+.pagem .ptop{display:flex;gap:18px;align-items:center;padding:12px 18px;background:#fff;border-bottom:1px solid #d5d9d2}
+.pagem .ptop b{color:#2f4a0f}
+.pagem .pw{padding:18px}
+.pagem h2{margin:0 0 12px;font-size:20px}
+.pagem .ord{position:relative;display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;background:#fff;border:1px solid #d5d9d2;border-radius:10px;padding:12px 14px;margin-bottom:10px}
+.pagem .ord small{display:block;color:#5b6657;margin-top:3px}
+.pagem .go{background:#1f3309;color:#fff;border-radius:7px;padding:7px 12px;font-size:13px}
+.pagem .sel{outline:2px solid #3b97e3;outline-offset:2px}
+.pagem .tb{position:absolute;right:-2px;top:-26px;background:#3b97e3;color:#fff;border-radius:4px 4px 0 0;display:flex;gap:9px;padding:2px 8px;font-size:12px}
+.pagem .drop{height:3px;background:#3b97e3;border-radius:2px;margin:-4px 0 6px}
+.design .ft{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:8px 10px;font-size:12.5px;color:var(--soft)}
+
+.gifpop{border:1px solid var(--bark-600);background:var(--bark-800);border-radius:9px;padding:10px 12px;margin-bottom:6px}
+.gifpop input{width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text);font:inherit}
+.gifgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:8px 0}
+.gifgrid .gif{width:auto;height:74px;margin:0}
+.can{list-style:none;margin:10px 0 0;padding:0;font-size:13px}
+.can li{display:flex;gap:8px;align-items:baseline;padding:3px 0}
+.can li::before{content:"✓";color:var(--good);width:14px;flex:none}
+.can li.no{color:var(--faint)}
+.can li.no::before{content:"–";color:var(--faint)}
+.field{display:block;margin-bottom:18px}
+.field>.t{display:block;font-weight:600}
+.field>.d{display:block}
+.field input{width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:8px 10px;color:var(--text);font:inherit}
+.field>input{margin-top:6px}
+.picks{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.picks .btn[aria-pressed=true]{background:var(--bark-700);border-color:var(--leaf);color:#fff}
+
+/* phone width: the sidebar becomes a bottom bar; everything stacks */
+@container app (max-width:760px){
+  .side{display:none}
+  .frame{flex-direction:column}
+  .topbar{display:flex;flex:none;align-items:center;gap:8px;padding:10px 14px;background:var(--bark-800);border-bottom:1px solid var(--bark-600);font-weight:700}
+  .topbar .sp{margin-left:auto}
+  .tabbar{display:flex;flex:none;background:var(--bark-800);border-top:1px solid var(--bark-600)}
+  .tabbar button{flex:1;background:none;border:0;padding:8px 0 9px;font-size:11px;color:var(--soft);display:flex;flex-direction:column;align-items:center;gap:3px;position:relative}
+  .tabbar button[aria-current=page]{color:var(--leaf-light)}
+  .tabbar .count{position:absolute;top:3px;left:calc(50% + 6px);background:var(--bad);color:#1b0a0a;border-radius:9px;font-size:10px;font-weight:700;padding:0 5px}
+  .page{padding:16px 14px 40px}
+  .head{flex-wrap:wrap}
+  .head h1{font-size:20px}
+  .head .act{margin-left:0;width:100%}
+  .head .act .btn{flex:1}
+  .two,.split,.set{grid-template-columns:minmax(0,1fr)}
+  .set>.nav{flex-direction:row;overflow-x:auto;border-bottom:1px solid var(--bark-600);padding-bottom:6px}
+  .set>.nav button{width:auto;white-space:nowrap}
+  .row{flex-wrap:wrap}
+  .row .acts{width:100%;display:flex;gap:8px}
+  .board{grid-template-columns:repeat(4,78%)}
+  .hide-phone{display:none}
+  .place{display:flex;flex-direction:column}
+  .rooms{flex:none;display:flex;gap:6px;overflow-x:auto;border-right:0;border-bottom:1px solid var(--bark-600);padding:8px 10px}
+  .rooms h3{display:none}
+  .rooms button{width:auto;flex:none;border:1px solid var(--bark-600);border-radius:99px;padding:4px 10px}
+  .here{display:none}
+  .phead{padding:10px 14px 0}
+  .ev{margin-left:0}
+  .log,.rhead{padding-left:14px;padding-right:14px}
+  .talk{flex:1}
+  .talk .foot{padding:6px 10px 10px}
+  .lane>.lh .bar{display:none}
+  .phead .crumb{display:none}
+  .rhead>.d{order:3;width:100%}
+  .tabbar .unread{position:absolute;top:3px;left:calc(50% + 6px);font-size:10px;padding:0 5px}
+}
+</style>
+</head>
+<body>
+<div class="rig" id="rig"></div>
+<div class="stage" id="stage"><div class="app" id="app"></div></div>
+<script>
+'use strict';
+const S = { who: 'owner', width: 'desktop', state: 'lived', page: 'home', tab: {}, more: false, room: 'general', plan: 'Board', design: '', points: 'on', gifs: 'off', pop: '', approved: '' };
+const q = new URLSearchParams(location.search);
+for (const k of ['who', 'width', 'state', 'page', 'rig', 'room', 'plan', 'design', 'points', 'gifs', 'pop', 'approved', 'log']) if (q.get(k)) S[k] = q.get(k);
+if (q.get('as')) S.who = { owner: 'owner', collaborator: 'collab', reviewer: 'reviewer' }[q.get('as')] ?? S.who;
+if (q.get('tab')) S.tab[S.page] = q.get('tab');
+
+const koala = (size, happy) => `<svg width="${size}" height="${size}" viewBox="0 0 100 100" role="img" aria-label="Koala">
+<circle cx="22" cy="30" r="16" fill="var(--fur-dark)"/><circle cx="22" cy="30" r="9" fill="var(--ear)" opacity=".6"/>
+<circle cx="78" cy="30" r="16" fill="var(--fur-dark)"/><circle cx="78" cy="30" r="9" fill="var(--ear)" opacity=".6"/>
+<ellipse cx="50" cy="52" rx="30" ry="28" fill="var(--fur)"/><ellipse cx="39" cy="47" rx="4" ry="5" fill="#1f2937"/><ellipse cx="61" cy="47" rx="4" ry="5" fill="#1f2937"/>
+<ellipse cx="50" cy="60" rx="11" ry="8" fill="#374151"/><path d="M 43 70 Q 50 75 57 70" stroke="#374151" stroke-width="2" fill="none" stroke-linecap="round"/>
+${happy ? '<path d="M 70 74 Q 78 70 84 62" stroke="var(--leaf-stem)" stroke-width="2" fill="none" stroke-linecap="round"/><ellipse cx="84" cy="61" rx="6" ry="3.5" fill="var(--leaf)" transform="rotate(-35 84 61)"/><ellipse cx="76" cy="67" rx="5" ry="3" fill="var(--leaf-light)" transform="rotate(-20 76 67)"/>' : ''}</svg>`;
+
+const ICON = {
+  home: 'M3 11l9-8 9 8v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z',
+  chat: 'M4 5h16v11H9l-5 4z',
+  projects: 'M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z',
+  apps: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9',
+  models: 'M7 7h10v10H7zM10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4',
+  machines: 'M3 5h18v11H3zM8 20h8M12 16v4',
+  agents: 'M6 9h12v9H6zM12 5v4M9 13h.01M15 13h.01M3 13h3M18 13h3',
+  settings: 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1',
+  more: 'M5 12h.01M12 12h.01M19 12h.01',
+};
+const icon = (name) => `<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
+
+const go = (page, tab) => `data-go="${page}"${tab ? ` data-tab="${tab}"` : ''}`;
+const head = (title, text, actions = '', crumb = '') => `${crumb ? `<div class="crumb">${crumb}</div>` : ''}<div class="head"><div><h1>${title}</h1>${text ? `<p>${text}</p>` : ''}</div>${actions ? `<div class="act">${actions}</div>` : ''}</div>`;
+const tabs = (page, list) => {
+  const on = S.tab[page] ?? list[0];
+  return `<div class="tabs" role="tablist">${list.map((t) => `<button role="tab" aria-selected="${t === on}" ${go(page, t)}>${t}</button>`).join('')}</div>`;
+};
+const tabOf = (page, first) => S.tab[page] ?? first;
+const meter = (label, pct, fullIsGood = false) => `<div style="margin-top:8px"><div class="d" style="display:flex;justify-content:space-between"><span>${label}</span><span>${pct}%</span></div><div class="bar${!fullIsGood && pct > 80 ? ' hot' : ''}"><i style="width:${pct}%"></i></div></div>`;
+
+/* ---------- pages ---------- */
+const P = {};
+
+P.home = () => S.state === 'first' ? `<div class="page">
+  ${head('Welcome to your Koala', 'Koala runs apps on your own machines and works on projects with you. Three steps and you are talking to it.')}
+  <div class="card steps"><div class="rows">
+    <div class="row done"><div class="grow"><div class="t">Your machine is added</div><div class="d">study-pc · 2 GPUs, 32 GB each · this Koala runs here</div></div><button class="btn small" ${go('machines')}>See it</button></div>
+    <div class="row"><div class="grow"><div class="t">Give Koala a model to think with</div><div class="d">Run one on study-pc (nothing leaves your machine), connect OpenRouter, or use a subscription you already have, like Claude Code.</div></div><div class="acts"><button class="btn primary" ${go('models')}>Choose a model</button></div></div>
+    <div class="row"><div class="grow"><div class="t">Say hello, or put an app on your machine</div><div class="d">Ask Koala anything, or pick from the catalogue: photos, audiobooks, an ERP, a model server.</div></div><div class="acts"><button class="btn" ${go('chat')}>Open chat</button> <button class="btn" ${go('appnew')}>Browse apps</button></div></div>
+  </div></div>
+  <p class="note">First visit. Today this moment is a dialog listing 18 model names over an empty chat.</p>
+</div>` : `<div class="page">
+  ${head('Home', 'What needs you, what is running, and everything you have.')}
+  <div class="card"><div class="ask">${koala(34, true)}<input placeholder="Ask Koala anything, or tell it what to build…" aria-label="Ask Koala"><button class="btn primary" ${go('chat')}>Ask</button></div></div>
+
+  <div class="sect">Needs you · 5</div>
+  <div class="card need"><div class="rows">
+    <div class="row"><span class="avatar" style="background:#1d6fa5">S</span><div class="grow"><div class="t">Sam asked you in Shop ERP customisation</div><div class="d">“Can the delivery slip show the customer’s phone number too?” · 10:05 in # general</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="general">Reply</button></div></div>
+    <div class="row">${koala(24, true)}<div class="grow"><div class="t">A design waits for a yes in Shop ERP customisation</div><div class="d">Koala’s mockup B with darker buttons · in Customer portal colours · you or Sam can approve it</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="colours">Open the room</button></div></div>
+    <div class="row"><span class="dot bad"></span><div class="grow"><div class="t">Audiobooks is not answering</div><div class="d">Its machine, attic-server, has been offline for 14 minutes.</div></div><div class="acts"><button class="btn small" ${go('machine')}>Open attic-server</button></div></div>
+    <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">Koala asks to run a command on study-pc</div><div class="d mono">npm install --save-dev vitest &nbsp;·&nbsp; for Shop ERP</div></div><div class="acts"><button class="btn small primary">Allow</button> <button class="btn small">Refuse</button></div></div>
+    <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">“Invoice footer” is ready for your review</div><div class="d">Shop ERP · Koala says it is done and shows its evidence.</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="invoice">Review</button></div></div>
+  </div></div>
+
+  <div class="sect">Recent talk in your projects <button class="linkish more" ${go('projects')}>All projects</button></div>
+  <div class="card"><div class="rows">
+    ${[['Sam', 'Shop ERP customisation', 'Delivery slip layout', 'Sam: “Phone goes under the address please, not in the header.” · 10:11', 0, 'delivery'],
+      ['Sam', 'Shop ERP customisation', '# general', 'Sam: “That was quick.” · 10:09', 2, 'general'],
+      ['Sam', 'Shop ERP customisation', 'Invoice footer', 'Sam: “This is exactly what our accountant asked for.” · 10:04', 1, 'invoice'],
+      ['Koala', 'Shop ERP customisation', 'Customer portal colours', 'Koala: “Darker buttons on B, checked at phone width.” · 09:33', 1, 'colours'],
+      ['Koala', 'Garden sensor notes', '# general', 'Koala: “The methods section is drafted.” · yesterday', 0, 'general'],
+    ].map(([who, project, room, line, unread, id]) => `<div class="row">${face(who, 26)}<div class="grow"><div class="t">${room} <span class="d" style="font-weight:400">· ${project}</span></div><div class="d">${line}</div></div>${unread ? `<span class="unread" aria-label="${unread} unread">${unread}</span>` : ''}<div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="${id}">Open</button></div></div>`).join('')}
+  </div></div>
+
+  <div class="sect">Running now · 2 <button class="linkish more" ${go('activity')}>Everything that ran</button></div>
+  <div class="card"><div class="rows">
+    <div class="row"><span class="dot"></span><div class="grow"><div class="t">Koala is working “Delivery slip layout”</div><div class="d">Shop ERP · task 3 of 5 · on Qwen3 27B · started 6 min ago</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="delivery">Follow</button> <button class="btn small">Stop</button></div></div>
+    <div class="row"><span class="dot"></span><div class="grow"><div class="t">Deploying Family photos</div><div class="d">Immich on study-pc · waiting for its database to be ready</div></div><div class="acts"><button class="btn small" ${go('app')}>Follow</button></div></div>
+  </div></div>
+
+  <div class="two" style="margin-top:26px">
+    <div><div class="sect" style="margin-top:0">Apps <button class="linkish more" ${go('apps')}>All apps</button></div>
+      <div class="card"><div class="rows">
+        <div class="row"><span class="dot"></span><div class="grow"><div class="t">Shop ERP</div><div class="d">Odoo · study-pc</div></div><button class="btn small">Open</button></div>
+        <div class="row"><span class="dot bad"></span><div class="grow"><div class="t">Audiobooks</div><div class="d">Audiobookshelf · attic-server · not answering</div></div><button class="btn small" ${go('app')}>See why</button></div>
+        <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">Family photos</div><div class="d">Immich · study-pc · deploying</div></div><button class="btn small" ${go('app')}>Follow</button></div>
+      </div></div></div>
+    <div><div class="sect" style="margin-top:0">Projects <button class="linkish more" ${go('projects')}>All projects</button></div>
+      <div class="card"><div class="rows">
+        <div class="row"><div class="grow"><div class="t">Shop ERP customisation</div><div class="d">Dana, Sam, Lee and Koala · 3 of 7 stories done · 1 being worked</div></div><span class="unread" aria-label="4 unread">4</span><button class="btn small" ${go('project')}>Open</button></div>
+        <div class="row"><div class="grow"><div class="t">Garden sensor notes</div><div class="d">you and Koala · 4 of 6 stories done</div></div><button class="btn small" ${go('project')}>Open</button></div>
+      </div></div></div>
+  </div>
+
+  <div class="two" style="margin-top:12px">
+    <div class="card"><h2>Machines</h2><div class="rows">
+      <div class="row"><span class="dot"></span><div class="grow"><div class="t">study-pc</div><div class="d">2 GPUs · 2 apps · 1 model</div></div><button class="btn small" ${go('machine')}>Open</button></div>
+      <div class="row"><span class="dot bad"></span><div class="grow"><div class="t">attic-server</div><div class="d">offline for 14 minutes</div></div><button class="btn small" ${go('machine')}>Open</button></div>
+    </div></div>
+    <div class="card"><h2>Koala thinks with</h2><div class="rows">
+      <div class="row"><span class="dot"></span><div class="grow"><div class="t">Qwen3 27B</div><div class="d">running on study-pc · answering now</div></div><button class="btn small" ${go('models')}>Change</button></div>
+    </div></div>
+  </div>
+</div>`;
+
+P.activity = () => `<div class="page">
+  ${head('Everything that ran', 'Every job Koala started for you, newest first. Today this is the “Temporal Workflows” page.', '', `<button ${go('home')}>Home</button> ›`)}
+  <div class="card"><div class="rows">
+    <div class="row"><span class="dot"></span><div class="grow"><div class="t">Work a story: Delivery slip layout</div><div class="d">Shop ERP · running · started 6 min ago</div></div><button class="btn small">Stop</button></div>
+    <div class="row"><span class="dot"></span><div class="grow"><div class="t">Deploy an app: Family photos</div><div class="d">running · started 3 min ago</div></div></div>
+    <div class="row"><span class="dot off"></span><div class="grow"><div class="t">Tidy stored files</div><div class="d">finished today 07:00</div></div></div>
+    <div class="row"><span class="dot off"></span><div class="grow"><div class="t">Release Shop ERP</div><div class="d">finished yesterday 18:12</div></div></div>
+  </div></div>
+</div>`;
+
+P.chat = () => `<div class="page read" style="display:flex;flex-direction:column;min-height:100%">
+  ${head('Chat', 'You and Koala, for what is not about one project. Each project has its own rooms, where Koala already knows the work.', `<button class="btn">History</button><button class="btn primary">New chat</button>`)}
+  <div style="flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:10px;padding:30px 0">
+    ${koala(72, true)}<div style="font-size:18px;font-weight:650">What shall we do?</div>
+    <div class="grid" style="width:100%;text-align:left;margin-top:8px">
+      <button class="card tile btn" style="white-space:normal"><span class="t">Put an app on my machine</span><span class="d">“Set up a photo library for the family.”</span></button>
+      <button class="card tile btn" style="white-space:normal"><span class="t">Build something</span><span class="d">“Plan a small site for my shop and start on it.”</span></button>
+      <button class="card tile btn" style="white-space:normal"><span class="t">What is wrong?</span><span class="d">“Why is Audiobooks not answering?”</span></button>
+    </div>
+  </div>
+  <div class="card"><div class="ask"><input placeholder="Message Koala…" aria-label="Message Koala"><button class="btn primary">Send</button></div>
+    <div class="d" style="margin-top:8px">Answering: Koala · on Qwen3 27B (study-pc) <button class="linkish">change</button></div></div>
+</div>`;
+
+const projectRow = (name, kind, line, people, last = '', unread = 0) => `<div class="row"><div class="grow"><div class="t">${name}</div><div class="d">${kind} · ${line}</div>${last ? `<div class="d" style="margin-top:2px;color:var(--text)">${last}</div>` : ''}</div>${unread ? `<span class="unread">${unread}</span>` : ''}<span class="pill hide-phone">${people}</span><div class="acts"><button class="btn small" ${go('project')}>Open</button></div></div>`;
+P.projects = () => S.who !== 'owner' ? `<div class="page">
+  ${head('Projects', 'The projects you were invited to on Dana’s Koala.')}
+  <div class="card"><div class="rows">
+    <div class="row"><div class="grow"><div class="t">Shop ERP customisation</div><div class="d">Dana’s project · you are a ${viewer().role.toLowerCase()} · with Dana, ${viewer().me === 'Sam' ? 'Lee' : 'Sam'} and Koala</div><div class="d" style="margin-top:2px;color:var(--text)">Dana: “@koala can you add that?” · 10:05 in # general</div><div class="d" style="margin-top:2px">You were last in # general · unread in # general, Invoice footer and Customer portal colours</div></div><span class="unread" aria-label="4 unread">4</span><div class="acts"><button class="btn small primary" data-go="project" data-tab="Talk" data-set="room" data-val="general">Back to # general</button></div></div>
+  </div></div>
+  <p class="note">Someone invited to projects has only projects: no Home, Chat, Apps, Models or Machines. Signing in opens the room they were last in; this list is one step back from it, and is where a second project would show.</p>
+</div>` : `<div class="page">
+  ${head('Projects', 'Each project is a place: the people on it, Koala, the talk, the plan and what gets released.', `<button class="btn primary" ${go('projectnew')}>New project</button>`)}
+  <div class="card"><div class="rows">
+    ${projectRow('Shop ERP customisation', 'Odoo addons', '1 story being worked · 1 waits on you · live at shop-erp', 'Dana, Sam, Lee and Koala', 'Sam: “That was quick.” · 10:09 in # general', 4)}
+    ${projectRow('Garden sensor notes', 'Research paper', '4 of 6 stories done · nothing running', 'you and Koala', 'Koala: “The methods section is drafted.” · yesterday')}
+    ${projectRow('study-pc scripts', 'Your own folder on study-pc', 'no plan yet · asks before each command', 'you and Koala')}
+  </div></div>
+  <p class="note"><button class="linkish">Deleted projects (1)</button> can be brought back for 90 days.</p>
+</div>`;
+
+P.projectnew = () => `<div class="page read">
+  ${head('New project', 'A project is a place: you, the people you invite and Koala, with its rooms, its plan and what gets released.', '', `<button ${go('projects')}>Projects</button> ›`)}
+  <div class="card">
+    <label class="field"><span class="t">Name</span><input value="Shop website" aria-label="Name"></label>
+    <div class="field"><span class="t">What it is</span><span class="d">Koala plans, checks and releases each kind in its own way.</span>
+      <div class="picks" role="group" aria-label="What it is">${[['A web app', true], ['Odoo addons'], ['A research paper'], ['A folder or repository you already have']].map(([name, on]) => `<button class="btn small" aria-pressed="${Boolean(on)}">${name}</button>`).join('')}</div></div>
+    <div class="field"><span class="t">Who to invite</span><span class="d">Each person gets an email with a link and joins as a Collaborator; a person’s role is changed under People. Koala is on every project. You can invite people later too.</span>
+      <div class="rows" style="margin-top:6px">
+        <div class="row">${face('Sam', 26)}<div class="grow"><div class="t">sam@example.com</div><div class="d">Collaborator</div></div><button class="btn small">Remove</button></div>
+        <div class="row"><div class="grow"><input placeholder="Email of someone to invite" aria-label="Email of someone to invite"></div><button class="btn small">Add</button></div>
+      </div></div>
+    <div class="field" style="margin-bottom:0"><span class="t">The first room</span><span class="d"># general is made with the project. Everyone you invite lands there, and so does what you write here.</span>
+      <input value="A small site for the shop: opening hours, the catalogue and a contact form." aria-label="Your first message in # general">
+      <span class="d" style="margin-top:6px">Koala answers in # general with a plan to approve. Each story in the plan then gets a room of its own.</span></div>
+  </div>
+  <div style="display:flex;gap:8px;margin-top:14px"><button class="btn primary">Create the project</button><button class="btn" ${go('projects')}>Cancel</button></div>
+  <p class="note">Sample answers are filled in. Today this moment is two buttons side by side, “New Tree” and “New Project”.</p>
+</div>`;
+
+const AV = { Dana: ['D', '#4d7c0f'], Sam: ['S', '#1d6fa5'], Lee: ['L', '#a5601d'], Robin: ['R', '#6b7280'] };
+const VIEW = {
+  owner: { me: 'Dana', role: 'Owner', approve: true, builds: true, work: true },
+  collab: { me: 'Sam', role: 'Collaborator', approve: true, builds: true, work: true },
+  reviewer: { me: 'Lee', role: 'Reviewer', approve: false, builds: false, work: false },
+};
+const viewer = () => VIEW[S.who] ?? VIEW.owner;
+const approver = () => viewer().approve ? viewer().me : 'Sam';
+const pts = (n, word = '') => S.points === 'off' ? '' : `<span class="pts">${n}${word}</span>`;
+const face = (who, size = 30) => who === 'Koala' || who === 'Judge'
+  ? `<span class="face" style="width:${size}px;height:${size}px" title="${who}">${koala(size, who === 'Koala')}</span>`
+  : `<span class="avatar" style="width:${size}px;height:${size}px;background:${AV[who][1]}" title="${who}">${AV[who][0]}</span>`;
+const rx = (...list) => `<div class="rx">${list.map(([emoji, count, mine]) => `<button class="${mine ? 'on' : ''}" aria-pressed="${Boolean(mine)}">${emoji} ${count}</button>`).join('')}<button class="add" aria-label="Add a reaction">☺+</button></div>`;
+const said = (who, time, text, extra = '', tag = '') => `<div class="m">${face(who)}<div class="mb"><div class="mh"><b>${who}</b>${tag ? `<span class="pill">${tag}</span>` : ''}<time>${time}</time></div><div>${text}</div>${extra}</div></div>`;
+const told = (text, action = '') => `<div class="ev"><span style="flex:1;min-width:0">${text}</span>${action}</div>`;
+const day = (label) => `<div class="day">${label}</div>`;
+const epic = (key) => `<span class="epic ${key}">${{ a: 'Invoices and slips', b: 'Branding', c: 'Reports' }[key]}</span>`;
+
+const ROOM_GROUPS = [
+  ['Everyone', '', [['general', '# general', 'none', 2]]],
+  ['Invoices and slips', '2 of 4 done', [['delivery', 'Delivery slip layout', '', 0], ['invoice', 'Invoice footer', 'warn', 1]]],
+  ['Branding', '1 of 2 done', [['colours', 'Customer portal colours', 'warn', 1]]],
+  ['Reports', '0 of 1 done', [['stock', 'Stock report by week', 'off', 0]]],
+  ['Other chats', '', [['pricing', 'Pricing ideas', 'none', 0]]],
+];
+
+const roomTalk = (room, v) => {
+  const you = v.me;
+  const owner = S.who === 'owner';
+  const off = S.points === 'off';
+  const done = Boolean(S.approved);
+  const by = approver();
+  const yes = done
+    ? `<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span class="pill good">Approved by ${by}</span><span class="d">today 09:41 · this is the story’s design now</span></div>`
+    : `<div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${v.approve ? '<button class="btn small primary" data-set="approved" data-val="yes">Approve this design</button>' : ''}<button class="btn small">Ask for a change</button>${v.approve ? '' : '<span class="d">Your role on this project can comment on designs, not approve them.</span>'}</div>`;
+  if (room === 'general') return {
+    title: '# general',
+    line: v.builds ? 'Everyone on the project. Builds and releases are told here.' : 'Everyone on the project.',
+    acts: '',
+    log: `<div class="catch"><span style="flex:1;min-width:0">Since you were last here, yesterday 17:40: 6 messages, 1 story finished, 1 up for review.</span><button class="btn small">Ask Koala to catch me up</button></div>
+      ${day('Today')}
+      ${v.builds ? told('Build 15 passed its tests. The preview is ready.', '<button class="btn small">Open preview</button>') : ''}
+      ${said('Dana', '10:02', 'Sam, the invoice footer is up for review, have a look?', rx(['👀', 1, you === 'Sam']))}
+      ${said('Sam', '10:05', 'Looks right. Can the delivery slip show the customer’s phone number too?', rx(['👍', 1, owner]))}
+      ${said('Dana', '10:05', '<span class="at">@koala</span> can you add that?')}
+      ${said('Koala', '10:06', `I can add it to “Delivery slip layout”. It is one more task${off ? '' : ', about 1 point'}. Here is the change to approve.`, `<div class="propose"><div class="t">Add to “Delivery slip layout”</div><div class="d">Show the customer’s phone number under the delivery address${off ? '' : ' · the story goes from 5 to 6 points'}</div><div style="margin-top:8px;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${v.work ? '<button class="btn small primary">Approve</button><button class="btn small">Not now</button><span class="d">A 👍 below is not an approval. The button is.</span>' : '<span class="d">A 👍 below is not an approval. Whoever works the board approves it with a button.</span>'}</div></div>${rx(['👍', 2, true], ['🙏', 1, false])}`, 'agent')}
+      ${told('Dana approved the change. Koala is working it in “Delivery slip layout”.', `<button class="btn small" data-set="room" data-val="delivery">Open that room</button>`)}
+      ${said('Sam', '10:09', 'That was quick.', `<div class="gif" role="img" aria-label="A gif of a koala doing a happy dance"><span class="tag">GIF</span>${koala(84, true)}</div>${rx(['🎉', 2, true], ['😂', 1, false])}`)}`,
+    typing: `${owner ? 'Sam' : 'Dana'} is typing…`,
+    hint: `Message # general as ${you}…`,
+  };
+  if (room === 'delivery') return {
+    title: 'Delivery slip layout',
+    line: `${epic('a')} <span class="pill good">Being worked</span> ${pts(5, ' points')}`,
+    acts: `<button class="btn small">Follow Koala’s work</button>${v.work ? '<button class="btn small">Stop</button>' : ''}`,
+    log: `${told('Koala started this story · task 1 of 5.')}
+      ${said('Koala', '09:48', 'The slip now uses the shop’s logo and the two-column address block. Next: the item table.', rx(['👍', 1, false]), 'agent')}
+      ${told('Dana approved a change in # general: show the customer’s phone number.')}
+      ${said('Koala', '10:07', 'Added as task 4. I am on task 3 of 5 now; the preview updates as each task passes its tests.', `<div class="file">📄 delivery-slip-preview.pdf <button class="linkish">Open</button></div>`, 'agent')}
+      ${said('Sam', '10:11', 'Phone goes under the address please, not in the header.', rx(['✅', 1, false]))}`,
+    typing: 'Koala is working · task 3 of 5',
+    hint: 'Talk about this story. Every message here is to Koala and everyone on the project sees it.',
+  };
+  if (room === 'invoice') return {
+    title: 'Invoice footer',
+    line: `${epic('a')} <span class="pill warn">For review</span> ${pts(3, ' points')}`,
+    acts: owner ? '<button class="btn small">See the evidence</button><button class="btn small primary">Review</button>' : '<button class="btn small">See the evidence</button><span class="d">Waiting on Dana’s review</span>',
+    log: `${day('Yesterday')}
+      ${said('Koala', '17:31', 'Done, I think: the footer shows the VAT number, the bank details and page numbers. Four tests pass, and here is the invoice it produces.', `<div class="file">📄 invoice-example-after.pdf <button class="linkish">Open</button></div>`, 'agent')}
+      ${told('Judge read the evidence: all three things asked for are shown.')}
+      ${day('Today')}
+      ${said('Sam', '10:04', 'This is exactly what our accountant asked for.', rx(['🎉', 1, true], ['👍', 1, false]))}`,
+    typing: '',
+    hint: 'Talk about this story…',
+  };
+  if (room === 'colours') return {
+    title: 'Customer portal colours',
+    line: `${epic('b')} ${done ? `<span class="pill good">Design approved by ${by}</span>` : '<span class="pill warn">Design to choose</span>'} ${pts(2, ' points')}`,
+    acts: '',
+    log: `${said('Dana', '09:20', '<span class="at">@koala</span> show us what the portal could look like in the shop’s colours before you build it.')}
+      ${said('Koala', '09:24', 'Two mockups, made from the logo Sam added. Both are click-through: the sign-in page, the order list and one order. Nothing is built yet.', `<div class="design"><div class="opts"><div class="opt"><b>A · Green header</b><div class="shot"><div class="bar2" style="background:#3f6212"></div><div class="bd"><i></i><i></i><i style="width:70%"></i><i style="width:50%"></i><i class="cta" style="background:#3f6212"></i></div></div></div><div class="opt"><b>B · White header, green buttons</b><div class="shot"><div class="bar2" style="background:#ffffff;border-bottom:1px solid #d5d9d2"></div><div class="bd"><i></i><i></i><i style="width:70%"></i><i style="width:50%"></i><i class="cta" style="background:#2f4a0f"></i></div></div></div></div><div class="ft"><button class="btn small" data-set="design" data-val="view">Open A</button><button class="btn small" data-set="design" data-val="view">Open B</button><button class="btn small" data-set="design" data-val="phone">Phone width</button><span style="margin-left:auto">mockup 2 of 2 · sample content</span></div></div>${rx(['🅰️', 1, false], ['🅱️', 2, true])}`, 'agent')}
+      ${said('Sam', '09:31', 'B, but the buttons a bit darker? Our customers are mostly on phones.', rx(['👍', 1, true]))}
+      ${said('Koala', '09:33', 'Darker buttons on B, checked at phone width. If this is the one, approving it makes it the design for this story and I build to it.', `<div class="propose"><div class="t">Build “Customer portal colours” to mockup B, darker buttons</div><div class="d">The mockup is kept with the story, and the finished page is checked against it</div>${yes}</div>`, 'agent')}${done ? told(`${by} approved this design. Koala builds “Customer portal colours” to it.`) : ''}`,
+    typing: '',
+    hint: 'Say what to change, or ask for another mockup…',
+  };
+  const name = { colours: 'Customer portal colours', stock: 'Stock report by week', pricing: 'Pricing ideas' }[room];
+  return {
+    title: name,
+    line: room === 'pricing' ? 'A chat Dana started with Koala about this project' : `${epic(room === 'colours' ? 'b' : 'c')} <span class="pill">Planned</span> ${pts(room === 'colours' ? 2 : 5, ' points')}`,
+    acts: '',
+    log: `<div class="d" style="padding:30px 0;text-align:center">Nothing has been said here yet.<br>Koala already knows the project, so you can start mid-thought.</div>`,
+    typing: '',
+    hint: `Talk about ${name}…`,
+  };
+};
+
+
+const designView = (owner) => {
+  const edit = S.design === 'edit';
+  const ord = (n, line, cta, sel = false) => `<div class="ord${sel ? ' sel' : ''}">${sel ? '<span class="tb" aria-label="Move, copy or delete this block"><span title="Move">✥</span><span title="Copy">⧉</span><span title="Delete">🗑</span></span>' : ''}<div><b>Order ${n}</b><small>${line}</small></div><span class="go">${cta}</span></div>`;
+  const seg = (val, label) => `<button aria-pressed="${S.design === val || (val === 'view' && S.design === 'edit')}" data-set="design" data-val="${val}">${label}</button>`;
+  return `<section class="talk">
+    <div class="rhead"><span class="t">Customer portal · option B, darker buttons</span><span class="d">page 2 of 3: the order list · ${edit ? 'your changes are not saved yet' : `made by Koala today 09:33${S.approved ? ` · approved by ${approver()}` : ''}`}</span>
+      <span style="margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap">${edit ? '' : `<span class="seg2">${seg('view', 'Desktop')}${seg('phone', 'Phone')}</span>`}
+      ${edit ? `<button class="btn small" data-set="design" data-val="view">Discard</button><button class="btn small primary" data-set="design" data-val="">Save as a new version</button>` : `<button class="btn small" data-set="design" data-val="edit">Edit</button><button class="btn small" data-set="design" data-val="">Back to the talk</button>`}</span></div>
+    <div class="view"><div class="pagem${S.design === 'phone' ? ' narrow' : ''}">
+      <div class="ptop"><b>Shop</b><span>Orders</span><span>Invoices</span><span>Account</span></div>
+      <div class="pw"><h2>Your orders</h2>
+        ${edit ? '<div class="drop"></div>' : ''}${ord(1042, '3 items · delivered 12 Dec', 'View invoice')}${ord(1038, '1 item · on its way', 'Track delivery', edit)}${ord(1031, '5 items · delivered 2 Dec', 'View invoice')}
+      </div></div></div>
+    <div class="foot"><div class="d" style="padding-top:8px">${edit ? 'Drag a block to move it, double-click text to change it. Saving keeps Koala’s version too, and tells the room what you changed.' : 'Sample content in a locked frame: this page cannot sign in, send anything or reach your Koala.'}</div></div>
+  </section>${edit ? `<aside class="here" aria-label="The selected block">
+      <h3>Selected: an order</h3>
+      <div class="rows" style="padding:0 2px">
+        <div class="row"><div class="grow"><div class="t">Text</div><div class="d">Double-click it on the page</div></div></div>
+        <div class="row"><div class="grow"><div class="t">Button colour</div><div class="d">Changes every button of this kind</div></div><span style="width:22px;height:22px;border-radius:5px;background:#1f3309;border:1px solid var(--bark-600)"></span></div>
+        <div class="row"><div class="grow"><div class="t">Space around it</div><div class="d">12 px</div></div><button class="btn small">Change</button></div>
+        <div class="row"><div class="grow"><div class="t">Show on phones</div><div class="d">Yes, stacked</div></div><button class="btn small">Change</button></div>
+      </div>
+      <h3>Or just say it</h3>
+      <div style="padding:0 2px" class="d">“Koala, put the newest order first and make the buttons full width on phones.” Koala edits the same page.</div>
+      <p class="note">The editing here would be GrapesJS (open source, BSD 3-clause), cut down to moving, text, colour and spacing. Tried on a page like this one: a block dragged to a new place, text changed and a colour changed, and the page came back as clean HTML.</p>
+    </aside>` : ''}`;
+};
+
+const gifPop = (owner) => `<div class="gifpop" role="group" aria-label="Add a gif">
+  ${S.gifs === 'on' ? `<input value="happy dance" aria-label="Search for a gif">
+  <div class="gifgrid">${[1, 2, 3, 4].map((n) => `<div class="gif" role="img" aria-label="Gif ${n} the search found"><span class="tag">GIF</span>${koala(44, n % 2 === 1)}</div>`).join('')}</div>
+  <div class="d">What is typed in this search goes to the gif service ${owner ? 'you' : 'Dana'} connected.</div>` : '<div class="t" style="font-weight:600">Paste or upload a gif</div>'}
+  <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:8px"><button class="btn small">Upload a gif</button><span class="d">or paste a gif, or a link to one, into the message. It plays in place.</span></div>
+  ${S.gifs === 'on' ? '' : `<div class="d" style="margin-top:10px;padding-top:8px;border-top:1px solid var(--bark-700)">Gif search is off. ${owner ? `You turn it on in Settings, where you connect a gif service. <button class="linkish" ${go('settings', 'Connections')}>Open Settings</button>` : 'Dana has not turned it on.'}</div>`}
+</div>`;
+
+const projectTalk = (owner) => {
+  const v = viewer();
+  const room = roomTalk(S.room, v);
+  const rooms = ROOM_GROUPS.map(([group, done, list]) => `<h3>${group}${done ? `<span>${done}</span>` : ''}</h3>${list.map(([id, label, tone, unread]) => `<button aria-current="${S.room === id}" data-set="room" data-val="${id}">${tone === 'none' ? '' : `<span class="dot ${tone}"></span>`}<span class="nm">${label}</span>${unread && S.room !== id ? `<span class="unread" aria-label="${unread} unread">${unread}</span>` : ''}</button>`).join('')}`).join('');
+  const person = (who, line, on = true, me = false) => `<div class="p"><span class="pres">${face(who, 28)}<i class="${on ? '' : 'off'}"></i></span><div class="grow"><div class="t">${who}${me ? ' (you)' : ''}</div><div class="d">${line}</div></div></div>`;
+  if (S.design && S.room === 'colours') return `<div class="place" style="${S.design === 'edit' ? '' : 'grid-template-columns:216px minmax(0,1fr)'}"><nav class="rooms" aria-label="Rooms">${rooms}</nav>${designView(owner)}</div>`;
+  return `<div class="place">
+    <nav class="rooms" aria-label="Rooms">${rooms}</nav>
+    <section class="talk">
+      <div class="rhead"><span class="t">${room.title}</span><span class="d" style="display:inline-flex;gap:8px;align-items:center;flex-wrap:wrap">${room.line}</span><span style="margin-left:auto;display:flex;gap:8px;align-items:center">${room.acts}<button class="btn small" aria-label="Search this project’s talk">Search</button></span></div>
+      <div class="log">${room.log}</div>
+      <div class="foot"><div class="typing">${room.typing}</div>
+        ${S.pop === 'gif' ? gifPop(owner) : ''}<div class="composer"><input placeholder="${room.hint}" aria-label="Message"><button class="btn small" aria-label="Add an emoji">☺</button><button class="btn small" aria-label="Add a gif" aria-expanded="${S.pop === 'gif'}" data-set="pop" data-val="${S.pop === 'gif' ? '' : 'gif'}">GIF</button><button class="btn small" aria-label="Attach a file">＋</button><button class="btn small primary">Send</button></div>
+        ${S.room === 'general' ? '<div class="d" style="margin-top:6px">Everyone here reads what you write. Koala answers when you write @koala, and everyone sees it work.</div>' : ''}</div>
+    </section>
+    <aside class="here" aria-label="Who is here">
+      <h3>Here now</h3>
+      ${person('Dana', 'owner', true, owner)}
+      ${person('Sam', 'collaborator', true, v.me === 'Sam')}
+      ${v.me === 'Lee' ? person('Lee', 'reviewer', true, true) : ''}
+      ${person('Koala', 'working “Delivery slip layout”, task 3 of 5')}
+      <h3>Not here</h3>
+      ${person('Judge', 'agent · reads evidence when a story is done', false)}
+      ${v.me === 'Lee' ? '' : person('Lee', 'reviewer · last here yesterday', false)}
+      ${person('Robin', 'invited 2 days ago, not joined yet', false)}
+      ${owner ? `<div style="padding:8px 2px 0"><button class="btn small" ${go('project', 'People')}>Invite someone</button></div>` : ''}
+      <h3>The work</h3>
+      <div style="padding:0 2px"><div class="bar"><i style="width:43%"></i></div><div class="d" style="margin-top:6px">3 of 7 stories done · 1 being worked · 1 for review · 2 next</div><div style="margin-top:8px"><button class="btn small" ${go('project', 'Board')}>Open the board</button></div></div>
+      <h3>Kept from the talk</h3>
+      <div style="padding:0 2px">
+        <div class="kept">Delivery slips show the customer’s phone under the address.<div class="d">Sam and Dana · today, # general</div></div>
+        <div class="kept">The accountant needs the VAT number on every invoice page.<div class="d">Sam · 12 Dec, Invoice footer</div></div>
+        <div class="d" style="margin-top:8px">What Koala remembers from this project’s rooms. It stays in this project.</div>
+      </div>
+      <p class="note">Built today: the channel, a chat for each story and feature, people and roles, build and release notices, Koala’s project memory. New: this layout, reactions, gifs, unread marks, who is here now, points, an ordered backlog, mockups from Koala.</p>
+    </aside>
+  </div>`;
+};
+
+const card = (name, key, points, line, extra = '') => `<div class="story">${name}<div class="meta">${epic(key)}${pts(points)}</div><small>${line}</small>${extra}</div>`;
+const projectPlan = (owner) => {
+  const view = S.plan;
+  const pick = `<span class="seg2" role="group" aria-label="View">${['Board', 'Backlog', 'Epics'].map((v) => `<button aria-pressed="${view === v}" data-set="plan" data-val="${v}">${v}</button>`).join('')}</span>`;
+  const sprint = `<div class="card" style="margin-bottom:14px"><div class="sprint"><div><div class="t">3 of 7 stories done</div><div class="d">Koala works the backlog from the top, one story at a time</div></div><div class="bar"><i style="width:43%"></i></div>${S.points === 'off' ? '' : '<div class="d">8 of 23 points done</div>'}${pick}</div></div>`;
+  const waiting = `<div class="card need" style="margin-bottom:12px;padding:10px 14px"><div class="row" style="padding:2px 0"><span class="dot warn"></span><div class="grow"><span class="t">Waiting on ${owner ? 'you' : 'Dana'}:</span> “Invoice footer” is ready for review</div>${owner ? '<button class="btn small primary">Review</button>' : ''}</div></div>`;
+  if (view === 'Backlog') {
+    const line = (name, key, points, who, state = '') => `<div class="row"><span class="grip" aria-hidden="true">⋮⋮</span><div class="grow"><div class="t">${name}</div><div class="d" style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:2px">${epic(key)}${state}</div></div><span class="d hide-phone">${who}</span>${pts(points)}</div>`;
+    return `${sprint}
+      <div class="sect" style="margin-top:0">Now and done</div>
+      <div class="card"><div class="rows">
+        ${line('Delivery slip layout', 'a', 5, 'Koala', '<span class="pill good">Being worked</span>')}
+        ${line('Invoice footer', 'a', 3, 'Koala', '<span class="pill warn">For review</span>')}
+        ${line('Company logo on quotes', 'b', 2, 'Koala', '<span class="pill">Done</span>')}
+        ${line('VAT number field', 'a', 3, 'Koala', '<span class="pill">Done</span>')}
+      </div></div>
+      <div class="sect">Backlog · in the order it will be worked${S.points === 'off' ? '' : ' <button class="linkish more">Ask Koala to estimate what has no points</button>'}</div>
+      <div class="card"><div class="rows">
+        ${line('Customer portal colours', 'b', 2, 'not started')}
+        ${line('Stock report by week', 'c', 5, 'not started')}
+        ${line('Credit notes use the invoice layout', 'a', '?', 'not started')}
+        ${viewer().work ? '<div class="row"><div class="grow"><input style="width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text)" placeholder="Add a story, or describe what you want and Koala writes it…" aria-label="Add a story"></div><button class="btn small">Add</button></div>' : ''}
+      </div></div>
+      <p class="note">${viewer().work ? 'Drag to reorder. ' : ''}Koala takes the next story from the top when it finishes one, and anyone whose role works the board can add to the backlog. There are no sprints and no dates.</p>`;
+  }
+  if (view === 'Epics') {
+    const one = (key, what, pct, done, points, room) => `<div class="card" style="margin-bottom:12px"><div class="row" style="padding:0"><div class="grow"><div class="t">${epic(key)}</div><div class="d" style="margin-top:4px">${what}</div><div class="bar" style="margin-top:8px"><i style="width:${pct}%"></i></div><div class="d" style="margin-top:6px">${done}${S.points === 'off' ? '' : ` · ${points}`}</div></div><div class="acts"><button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="${room}">Open its rooms</button></div></div></div>`;
+    return `${sprint}
+      ${one('a', 'Invoices, credit notes and delivery slips in the shop’s own layout', 55, '2 of 4 stories done, 1 being worked, 1 for review', '6 of 14 points', 'delivery')}
+      ${one('b', 'The shop’s logo and colours on everything a customer sees', 50, '1 of 2 stories done', '2 of 4 points', 'colours')}
+      ${one('c', 'Weekly numbers for the owner', 0, '0 of 1 stories done', '0 of 5 points', 'stock')}
+      ${owner ? '<button class="btn small">New epic</button>' : ''}
+      <p class="note">An epic is what Koala calls a feature today: the plan already has features, stories and tasks.</p>`;
+  }
+  return `${sprint}${waiting}
+    <div class="board">
+      <div class="col"><h3>To do · 2</h3>${card('Customer portal colours', 'b', 2, 'Backlog, next up')}${card('Stock report by week', 'c', 5, 'Backlog')}</div>
+      <div class="col"><h3>Being worked · 1</h3>${card('Delivery slip layout', 'a', 5, 'Koala · task 3 of 5 · 3 messages', '<div class="bar" style="margin-top:6px"><i style="width:60%"></i></div>')}</div>
+      <div class="col"><h3>For review · 1</h3>${card('Invoice footer', 'a', 3, 'Koala says done · evidence attached · 1 new message')}</div>
+      <div class="col"><h3>Done · 4</h3>${card('Company logo on quotes', 'b', 2, 'Checked and merged')}${card('VAT number field', 'a', 3, 'Checked and merged')}</div>
+    </div>
+    <p class="note">A card opens its story’s room, where the talk about it and Koala’s work on it are together.</p>`;
+};
+
+const ABLE = [['Write in its rooms', 1, 1], ['Ask Koala', 1, 1], ['Work on its board and plans', 1, 0], ['See its builds and what is live', 1, 0], ['Approve designs', 1, 0], ['Propose changes to it', 0, 0], ['Build it', 0, 0], ['Put its builds live', 0, 0], ['See its secrets', 0, 0], ['See its environment', 0, 0]];
+const roleCard = (name, col, tag, line, acts) => `<div class="card"><div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="font-weight:650;font-size:15px">${name}</span>${tag}${acts ? `<span style="margin-left:auto;display:flex;gap:8px">${acts}</span>` : ''}</div><div class="d" style="margin-top:4px">${line}</div><ul class="can" aria-label="What ${name} may do">${ABLE.map((able) => `<li class="${able[col] ? '' : 'no'}"><span>${able[0]}${able[col] ? '' : '<span class="d"> · no</span>'}</span></li>`).join('')}</ul></div>`;
+
+P.project = () => {
+  const owner = S.who === 'owner';
+  const v = viewer();
+  const manage = '<div class="acts"><button class="btn small">Change role</button> <button class="btn small danger">Remove</button></div>';
+  const list = owner ? ['Talk', 'Board', 'Releases', 'Files', 'People', 'Settings'] : ['Talk', 'Board', 'Files', 'People'];
+  const t = list.includes(tabOf('project', 'Talk')) ? tabOf('project', 'Talk') : 'Talk';
+  const body = t === 'Board' ? projectPlan(owner)
+    : t === 'Releases' ? `<div class="card"><div class="rows">
+        <div class="row"><span class="dot"></span><div class="grow"><div class="t">Live now: build 14</div><div class="d">released yesterday 18:12 · VAT number field, Company logo on quotes</div></div><div class="acts"><button class="btn small">Open the app</button> <button class="btn small">Roll back</button></div></div>
+        <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">Preview: build 15</div><div class="d">its tests passed · waiting for you to release it</div></div><div class="acts"><button class="btn small primary">Release</button> <button class="btn small">Open preview</button></div></div>
+      </div></div>`
+    : t === 'Files' ? `<div class="two"><div class="card"><h2>Code</h2><div class="rows"><div class="row"><div class="grow mono">addons/shop_invoice/</div></div><div class="row"><div class="grow mono">addons/shop_delivery/</div></div><div class="row"><div class="grow mono">README.md</div></div></div></div>
+        <div class="card"><h2>Files people added</h2><div class="rows"><div class="row"><div class="grow">logo-2026.png<div class="d">added by Sam · 2 days ago</div></div></div><div class="row"><div class="grow">invoice-example.pdf<div class="d">added by Dana · last week, in Invoice footer</div></div></div></div></div></div>
+        <div class="sect">Mockups Koala made</div><div class="card"><div class="rows"><div class="row"><div class="grow"><div class="t">Customer portal, option B with darker buttons</div><div class="d">3 pages · today 09:33 · ${S.approved ? `approved by ${approver()}, being built` : 'waiting for a yes in Customer portal colours'}</div></div><div class="acts"><button class="btn small">Open</button> <button class="btn small" data-go="project" data-tab="Talk" data-set="room" data-val="colours">Open its room</button></div></div><div class="row"><div class="grow"><div class="t">Delivery slip, two-column address</div><div class="d">1 page · 3 days ago · approved by Dana, built</div></div><div class="acts"><button class="btn small">Open</button></div></div></div></div>`
+    : t === 'People' ? `<div class="card"><div class="rows">
+        <div class="row">${face('Dana')}<div class="grow"><div class="t">Dana${owner ? ' (you)' : ''}</div><div class="d">Owner · here now</div></div></div>
+        <div class="row">${face('Sam')}<div class="grow"><div class="t">Sam${v.me === 'Sam' ? ' (you)' : ''}</div><div class="d">Collaborator · joined 12 Dec · here now · can also sign in to Shop ERP</div></div>${owner ? manage : ''}</div>
+        <div class="row">${face('Lee')}<div class="grow"><div class="t">Lee${v.me === 'Lee' ? ' (you)' : ''}</div><div class="d">Reviewer · joined 20 Dec · ${v.me === 'Lee' ? 'here now' : 'last here yesterday'}</div></div>${owner ? manage : ''}</div>
+        <div class="row">${face('Robin')}<div class="grow"><div class="t">robin@example.com</div><div class="d">Invited 2 days ago as a Collaborator · not joined yet</div></div>${owner ? '<div class="acts"><button class="btn small">Copy link</button> <button class="btn small">Withdraw</button></div>' : ''}</div>
+        ${owner ? `<div class="row"><div class="grow"><input style="width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text)" placeholder="Email of someone to invite to this project" aria-label="Email"></div><div class="acts"><button class="btn small">Role: Collaborator</button> <button class="btn small primary">Invite</button></div></div>` : ''}
+      </div></div>
+      ${owner ? `<div class="sect">Roles on this project <button class="linkish more">New role</button></div>
+      <div class="two">
+        ${roleCard('Collaborator', 1, '<span class="pill">the standard role</span>', 'What an invited person gets unless you pick another. Sam has it.', '<button class="btn small">Change</button>')}
+        ${roleCard('Reviewer', 2, '<span class="pill">made for this project</span>', 'Lee has it. Sees every design and can say what to change, with no Approve button and no build or release notices.', '<button class="btn small">Change</button><button class="btn small danger">Remove</button>')}
+      </div>
+      <p class="note">“Approve designs” is new. The other abilities are the ones a project role has today.</p>` : `<div class="sect">Your role</div>
+      ${roleCard(v.role, v.approve ? 1 : 2, '', v.approve ? 'Dana chooses what each role may do on this project.' : 'Your role on this project can comment on designs, not approve them. Build and release notices are not shown to you, and Koala does not tell you how a build went. Dana chooses what each role may do.', '')}`}
+      <div class="sect">Agents on this project</div>
+      <div class="card"><div class="rows">
+        <div class="row">${face('Koala')}<div class="grow"><div class="t">Koala</div><div class="d">Answers when asked, works the backlog · on Qwen3 27B (study-pc)</div></div></div>
+        <div class="row">${face('Judge')}<div class="grow"><div class="t">Judge</div><div class="d">Reads the evidence when Koala says a story is done</div></div></div>
+      </div></div>`
+    : `<div class="card"><div class="rows">
+        <div class="row"><div class="grow"><div class="t">Roles</div><div class="d">Collaborator and Reviewer · what each may do here is under People</div></div><button class="btn small" ${go('project', 'People')}>Open People</button></div>
+        <div class="row"><div class="grow"><div class="t">Points on stories</div><div class="d">${S.points === 'off' ? 'Off · the board, the backlog and the epics count stories and show no points' : 'On · each story can carry points, and the board, the backlog and the epics show them and their totals'}</div></div><button class="btn small" data-set="points" data-val="${S.points === 'off' ? 'on' : 'off'}">${S.points === 'off' ? 'Turn on' : 'Turn off'}</button></div>
+        <div class="row"><div class="grow"><div class="t">Models and where work runs</div><div class="d">Qwen3 27B on study-pc · asks before each command on your machine</div></div><button class="btn small">Change</button></div>
+        <div class="row"><div class="grow"><div class="t">How it is released</div><div class="d">Beside the live one, tests first, you press Release</div></div><button class="btn small">Change</button></div>
+        <div class="row"><div class="grow"><div class="t">Gifs</div><div class="d">Pasted and uploaded gifs always play · searching for one is ${S.gifs === 'on' ? 'on, through the gif service you connected' : 'off until you turn it on in Settings and connect a gif service'}</div></div><button class="btn small" ${go('settings', 'Connections')}>Open Settings</button></div>
+        <div class="row"><div class="grow"><div class="t">Delete the project</div><div class="d">Kept for 90 days, then gone for good</div></div><button class="btn small danger">Delete…</button></div>
+      </div></div>`;
+  return `<div class="proj">
+    <div class="phead">
+      <div class="crumb"><button ${go('projects')}>Projects</button> ›</div>
+      <div class="top"><h1>Shop ERP customisation</h1><span class="d hide-phone">${owner ? 'Odoo addons · live at shop-erp' : `Dana’s project · you are a ${v.role.toLowerCase()}`}</span>
+        <button class="faces" style="background:none;border:0" aria-label="${v.me === 'Lee' ? '4 here now: Dana, Sam, Lee and Koala' : '3 here now: Dana, Sam and Koala'}" ${go('project', 'People')}>${face('Dana', 26)}${face('Sam', 26)}${v.me === 'Lee' ? face('Lee', 26) : ''}${face('Koala', 26)}</button>
+        <span style="margin-left:auto;display:flex;gap:8px">${owner ? `<button class="btn small" ${go('project', 'People')}>Invite</button>` : ''}${v.builds ? '<button class="btn small">Open the app</button>' : ''}</span></div>
+      ${tabs('project', list)}
+    </div>
+    ${t === 'Talk' ? projectTalk(owner) : `<div class="pbody"><div class="page">${body}${owner || t !== 'Board' ? '' : '<p class="note">A collaborator sees Talk, Board, Files and People. Releases and Settings are the owner’s.</p>'}</div></div>`}
+  </div>`;
+};
+
+const appTile = (name, what, where, state, tone, action) => `<div class="card tile"><div style="display:flex;align-items:center;gap:8px"><span class="t">${name}</span><span class="pill ${tone}" style="margin-left:auto">${state}</span></div><div class="d">${what}</div><div class="d">${where}</div><div class="foot">${action}<button class="btn small" ${go('app')}>Manage</button></div></div>`;
+P.apps = () => `<div class="page">
+  ${head('Apps', 'Everything running for you, on your machines. Open one, or add another from the catalogue.', `<button class="btn primary" ${go('appnew')}>Add an app</button>`)}
+  <div class="grid">
+    ${appTile('Shop ERP', 'Odoo · from the project Shop ERP customisation', 'study-pc · shop-erp.dana.example · shared with Sam', 'Running', 'good', '<button class="btn small primary">Open</button>')}
+    ${appTile('Audiobooks', 'Audiobookshelf · shared with 3 people', 'attic-server · only on your private network', 'Not answering', 'bad', `<button class="btn small" ${go('machine')}>Open attic-server</button>`)}
+    ${appTile('Family photos', 'Immich', 'study-pc · waiting for its database', 'Deploying', 'warn', `<button class="btn small" ${go('app')}>Follow</button>`)}
+    ${appTile('Qwen3 27B server', 'vLLM · the model Koala thinks with', 'study-pc · both GPUs', 'Running', 'good', `<button class="btn small" ${go('models')}>See in Models</button>`)}
+  </div>
+</div>`;
+
+P.appnew = () => `<div class="page">
+  ${head('Add an app', 'Pick one. Koala asks which machine and a name, then sets it up and tells you when it answers.', '', `<button ${go('apps')}>Apps</button> ›`)}
+  <div class="sect" style="margin-top:0">For the household</div>
+  <div class="grid">${[['Immich', 'Photo and video backup'], ['Audiobookshelf', 'Audiobooks and podcasts'], ['Jellyfin', 'Films and series'], ['Navidrome', 'Your music'], ['Nextcloud', 'Files, calendar, contacts'], ['Home Assistant', 'Your home’s devices']].map(([n, d]) => `<div class="card tile"><span class="t">${n}</span><span class="d">${d}</span><div class="foot"><button class="btn small">Add</button></div></div>`).join('')}</div>
+  <div class="sect">For work</div>
+  <div class="grid">${[['Odoo', 'ERP: sales, stock, invoices'], ['WordPress', 'A website'], ['Papra', 'Documents']].map(([n, d]) => `<div class="card tile"><span class="t">${n}</span><span class="d">${d}</span><div class="foot"><button class="btn small">Add</button></div></div>`).join('')}</div>
+  <div class="sect">Models and what agents use</div>
+  <div class="grid">${[['Run a model', 'Goes to Models: pick a machine and a model'], ['Open WebUI', 'A chat page for your models'], ['SearXNG', 'Web search for your agents']].map(([n, d]) => `<div class="card tile"><span class="t">${n}</span><span class="d">${d}</span><div class="foot"><button class="btn small">Add</button></div></div>`).join('')}</div>
+  <p class="note">Today the catalogue is a drop-down called “Application Type” inside a dialog titled “Deployment Wizard”, beside “Target Cluster” and “Deployment Strategy”.</p>
+</div>`;
+
+P.app = () => {
+  const t = tabOf('app', 'Overview');
+  const body = t === 'Overview' ? `<div class="card need" style="margin-bottom:12px"><div class="row" style="padding:0"><span class="dot bad"></span><div class="grow"><div class="t">Not answering since 21:14</div><div class="d">Its machine, attic-server, is offline. The app comes back when the machine does; nothing of yours is lost.</div></div><div class="acts"><button class="btn small" ${go('machine')}>Open attic-server</button></div></div></div>
+      <div class="two"><div class="card"><h2>Where it is</h2><div class="rows">
+          <div class="row"><div class="grow"><div class="t">Address</div><div class="d mono">audiobooks.dana.example</div></div><button class="btn small">Copy</button></div>
+          <div class="row"><div class="grow"><div class="t">Who can open it</div><div class="d">Private: Koala sign-in required · you and 3 people</div></div><button class="btn small" ${go('app', 'People')}>People</button></div>
+          <div class="row"><div class="grow"><div class="t">Runs on</div><div class="d">attic-server</div></div><button class="btn small" ${go('machine')}>Open</button></div>
+        </div></div>
+        <div class="card"><h2>Last day</h2>${meter('Answering', 94, true)}${meter('Memory', 38)}${meter('Processor', 12)}<div class="d" style="margin-top:10px">Answers in 0.2 s when up · 4 requests a minute</div></div></div>`
+    : t === 'People' ? `<div class="card"><div class="rows">
+        <div class="row"><span class="avatar">D</span><div class="grow"><div class="t">Dana (you)</div><div class="d">Owner</div></div></div>
+        <div class="row"><span class="avatar">S</span><div class="grow"><div class="t">sam@example.com</div><div class="d">Listener · opened it yesterday</div></div><button class="btn small">Change</button></div>
+        <div class="row"><span class="avatar">R</span><div class="grow"><div class="t">robin@example.com</div><div class="d">Listener · invite waiting</div></div><button class="btn small">Withdraw</button></div>
+        <div class="row"><div class="grow"><input style="width:100%;background:var(--bark-900);border:1px solid var(--bark-600);border-radius:7px;padding:7px 10px;color:var(--text)" placeholder="Email of someone to share Audiobooks with" aria-label="Email"></div><button class="btn small primary">Share</button></div>
+      </div></div>`
+    : t === 'Settings' ? `<div class="card"><div class="rows">
+        <div class="row"><div class="grow"><div class="t">Storage</div><div class="d">200 GB for books · 62 GB used</div></div><button class="btn small">Change</button></div>
+        <div class="row"><div class="grow"><div class="t">Address</div><div class="d">On this computer only · on your private network · public</div></div><button class="btn small">Change</button></div>
+        <div class="row"><div class="grow"><div class="t">Access for scripts</div><div class="d">No keys made</div></div><button class="btn small">Make one</button></div>
+        <div class="row"><div class="grow"><div class="t">Remove the app</div><div class="d">Asks first whether to keep what it stored</div></div><button class="btn small danger">Remove…</button></div>
+      </div></div>`
+    : t === 'Logs' ? `<div class="card"><div class="d" style="margin-bottom:8px">Setting up · The app’s own log · Checks Koala ran</div><div class="code mono">21:14:02  health check: no answer from attic-server<br>21:14:02  marked not answering; Koala keeps checking<br>21:28:40  still no answer (machine offline)</div></div>`
+    : `<div class="card"><div class="d" style="margin-bottom:8px">For when something deeper is wrong. Most people never open this.</div><div class="rows">
+        <div class="row"><div class="grow"><div class="t">Parts running</div><div class="d mono">audiobookshelf-7d9f · 0 of 1 ready</div></div></div>
+        <div class="row"><div class="grow"><div class="t">How it was installed</div><div class="d mono">chart audiobookshelf 2.19 · revision 3 · deployed</div></div></div>
+        <div class="row"><div class="grow"><div class="t">Namespace</div><div class="d mono">app-audiobooks-93789b</div></div></div>
+      </div></div>`;
+  return `<div class="page">
+    ${head('Audiobooks', 'Audiobookshelf · on attic-server', `<button class="btn primary">Open</button>`, `<button ${go('apps')}>Apps</button> ›`)}
+    ${tabs('app', ['Overview', 'People', 'Settings', 'Logs', 'Details'])}${body}
+    <p class="note">One page per app. Today an app has a health page and a separate “Manage” dialog with nine tabs.</p>
+  </div>`;
+};
+
+P.models = () => `<div class="page">
+  ${head('Models', 'What Koala and its agents think with: models running on your machines, and providers you connect.', `<button class="btn primary">Run a model</button>`)}
+  <div class="card"><h2>Koala thinks with</h2><div class="row" style="padding-bottom:0"><span class="dot"></span><div class="grow"><div class="t">Qwen3 27B</div><div class="d">Used by every chat and agent unless one names its own.</div></div><div class="acts"><button class="btn small">Change</button></div></div></div>
+
+  <div class="sect">Running on your machines</div>
+  <div class="card"><div class="rows">
+    <div class="row"><span class="dot"></span><div class="grow"><div class="t">Qwen3 27B</div><div class="d">study-pc · both GPUs · 1 request now, 0 waiting · up 3 days</div></div><div class="acts"><button class="btn small" ${go('app')}>Manage</button> <button class="btn small">Stop</button></div></div>
+  </div></div>
+
+  <div class="sect">From subscriptions on your machines</div>
+  <div class="card"><div class="rows">
+    <div class="row"><span class="dot"></span><div class="grow"><div class="t">Claude Code</div><div class="d">signed in on study-pc · 9 models</div></div><div class="acts"><button class="btn small" ${go('machine', 'Coding agents')}>On study-pc</button></div></div>
+    <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">Goose</div><div class="d">on study-pc · not signed in, so it runs nothing</div></div><div class="acts"><button class="btn small primary" ${go('machine', 'Coding agents')}>Choose how it signs in</button></div></div>
+  </div></div>
+
+  <div class="sect">Providers</div>
+  <div class="card"><div class="rows">
+    <div class="row"><span class="dot"></span><div class="grow"><div class="t">OpenRouter</div><div class="d">connected · 312 models</div></div><div class="acts"><button class="btn small" ${go('settings', 'Connections')}>Manage key</button></div></div>
+    <div class="row"><span class="dot off"></span><div class="grow"><div class="t">Groq, Together AI, Mistral AI, or any OpenAI-compatible address</div><div class="d">not connected</div></div><div class="acts"><button class="btn small" ${go('settings', 'Connections')}>Connect</button></div></div>
+  </div></div>
+
+  <div class="sect">Downloaded, not running</div>
+  <div class="card"><div class="rows">
+    <div class="row"><div class="grow"><div class="t">Qwen 2.5 0.5B instruct</div><div class="d">study-pc · 953 MB</div></div><div class="acts"><button class="btn small">Run</button> <button class="btn small danger">Remove</button></div></div>
+  </div></div>
+</div>`;
+
+P.machines = () => `<div class="page">
+  ${head('Machines', 'Your computers. Apps, models and coding agents run on them; each dials out to Koala, so nothing needs opening on your router.', `<button class="btn primary" ${go('machineadd')}>Add a machine</button>`)}
+  <div class="grid" style="grid-template-columns:repeat(auto-fill,minmax(300px,1fr))">
+    <div class="card tile"><div style="display:flex;gap:8px;align-items:center"><span class="t">study-pc</span><span class="pill good" style="margin-left:auto">Online</span></div>
+      <div class="d">This Koala runs here · 2 × 32 GB GPUs · Linux</div>${meter('Processor', 41)}${meter('Memory', 55)}${meter('Disk', 84)}
+      <div class="d" style="margin-top:8px">2 apps · 1 model running · 3 coding agents</div><div class="foot"><button class="btn small" ${go('machine')}>Open</button></div></div>
+    <div class="card tile"><div style="display:flex;gap:8px;align-items:center"><span class="t">attic-server</span><span class="pill bad" style="margin-left:auto">Offline 14 min</span></div>
+      <div class="d">No GPU · Linux · last heard 21:14</div><div class="d" style="margin-top:8px">1 app (Audiobooks) waits for it to come back.</div>
+      <div class="foot"><button class="btn small" ${go('machine')}>Open</button></div></div>
+  </div>
+  <div class="sect">More room</div>
+  <div class="card"><div class="row" style="padding:0"><div class="grow"><div class="t">Rent a server</div><div class="d">Compare prices and have Koala set one up for you. Needs an OVHcloud account under Settings › Connections.</div></div><button class="btn small">See prices</button></div></div>
+</div>`;
+
+P.machineadd = () => `<div class="page read">
+  ${head('Add a machine', 'Run one command on the computer you want to add, as yourself. It asks which folder Koala may work in and asks before installing anything.', '', `<button ${go('machines')}>Machines</button> ›`)}
+  <div class="card"><div class="code mono">curl -fsSL https://koala.example/join | sh -s -- SAMPLE-CODE-1234</div>
+    <div style="margin-top:10px;display:flex;gap:8px"><button class="btn primary">Copy the command</button></div>
+    <div class="steps" style="margin-top:14px"><div class="rows">
+      <div class="row done"><div class="grow"><div class="t">Command made</div><div class="d">good for one machine</div></div></div>
+      <div class="row"><div class="grow"><div class="t">Waiting for the machine to run it</div><div class="d">This page follows along: joining, then looking for GPUs and coding agents.</div></div></div>
+    </div></div></div>
+</div>`;
+
+P.machine = () => {
+  const t = tabOf('machine', 'Overview');
+  const body = t === 'Overview' ? `<div class="two"><div class="card"><h2>Now</h2>${meter('Processor', 41)}${meter('Memory', 55)}${meter('Disk', 84)}<div class="d" style="margin-top:10px">GPUs: 2 × 32 GB, both used by Qwen3 27B</div></div>
+        <div class="card"><h2>Running here</h2><div class="rows">
+          <div class="row"><span class="dot"></span><div class="grow"><div class="t">Shop ERP</div><div class="d">app</div></div><button class="btn small" ${go('app')}>Open</button></div>
+          <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">Family photos</div><div class="d">app · deploying</div></div><button class="btn small" ${go('app')}>Open</button></div>
+          <div class="row"><span class="dot"></span><div class="grow"><div class="t">Qwen3 27B</div><div class="d">model</div></div><button class="btn small" ${go('models')}>Open</button></div>
+          <div class="row"><span class="dot"></span><div class="grow"><div class="t">Koala itself</div><div class="d">this Koala runs here</div></div><button class="btn small" ${go('settings', 'This Koala')}>Open</button></div>
+        </div></div></div>`
+    : t === 'Coding agents' ? `<div class="card"><div class="rows">
+        <div class="row"><span class="dot"></span><div class="grow"><div class="t">Claude Code</div><div class="d">ready · signs in as it is signed in already</div></div><button class="btn small">Change</button></div>
+        <div class="row"><span class="dot"></span><div class="grow"><div class="t">Antigravity</div><div class="d">ready · signed in with Google</div></div><button class="btn small">Change</button></div>
+        <div class="row"><span class="dot warn"></span><div class="grow"><div class="t">Goose</div><div class="d">It runs nothing until you choose how it signs in.</div></div><button class="btn small primary">Choose</button></div>
+        <div class="row"><div class="grow d">Have another agent? <button class="linkish">Add one by hand</button></div></div>
+      </div></div>`
+    : t === 'Downloaded models' ? `<div class="card"><div class="rows">
+        <div class="row"><div class="grow"><div class="t">Qwen3 27B</div><div class="d">18 GB · running</div></div></div>
+        <div class="row"><div class="grow"><div class="t">Qwen 2.5 0.5B instruct</div><div class="d">953 MB · not running</div></div><button class="btn small danger">Remove</button></div>
+      </div></div>`
+    : `<div class="card"><div class="d" style="margin-bottom:8px">Everything on this machine as Kubernetes sees it. Today this is the “cluster” page under Infrastructure.</div><div class="rows">
+        <div class="row"><div class="grow"><div class="t">Your apps · 2</div><div class="d mono">odoo 1/1 ready · immich-server 0/1 ready</div></div></div>
+        <div class="row"><div class="grow"><div class="t">Koala’s own parts · 9</div><div class="d mono">backend, worker, mongo, temporal, store, edge… all ready</div></div></div>
+        <div class="row"><div class="grow"><div class="t">Services Koala set up · 4</div><div class="d">Monitoring, code hosting, image registry, sandboxes · each with its dashboard</div></div><button class="btn small">Open dashboards</button></div>
+        <div class="row"><div class="grow"><div class="t">Installed charts · 14</div><div class="d">all deployed</div></div><button class="btn small">Show</button></div>
+      </div></div>`;
+  return `<div class="page">
+    ${head('study-pc', 'Online · this Koala runs here · Koala may work in /home/dana/koala', `<button class="btn danger">Remove machine…</button>`, `<button ${go('machines')}>Machines</button> ›`)}
+    ${tabs('machine', ['Overview', 'Coding agents', 'Downloaded models', 'Details'])}${body}
+  </div>`;
+};
+
+P.agents = () => {
+  const t = tabOf('agents', 'Agents');
+  const lists = {
+    Agents: [['Koala', 'You talk to it in every chat · holds 45 tools · 25 checks, 25 passing'], ['Planner', 'Turns what you ask into features and stories'], ['Judge', 'Reads the evidence when Koala says a story is done'], ['Memory keeper', 'Keeps what is worth remembering · paused, waits for a model']],
+    Tools: [['Work in the workspace', '5 tools · read, write and run'], ['Look things up', '33 tools'], ['Servers that add tools (MCP)', '3 known · add your own'], ['What tools need installed', '4 packages']],
+    Procedures: [['Interactive chat', 'What Koala runs when you talk to it'], ['Work a story', 'Plan, do, check, hand over']],
+    'Project types': [['UI application', 'Becomes a web app with a release'], ['Odoo addons', 'Released beside the live one'], ['Research paper', 'Produces a document']],
+    Extensions: [['None yet', 'Something Koala or you wrote that adds to it']],
+  };
+  return `<div class="page">
+    ${head('Agents', 'For when you want to change how Koala works: its agents, the tools they hold, the steps they follow, and the kinds of project they can make.', `<button class="btn primary">New ${t === 'Project types' ? 'project type' : t.toLowerCase().replace(/s$/, '')}</button>`)}
+    ${tabs('agents', ['Agents', 'Tools', 'Procedures', 'Project types', 'Extensions'])}
+    <div class="card"><div class="rows">${lists[t].map(([n, d]) => `<div class="row"><div class="grow"><div class="t">${n}</div><div class="d">${d}</div></div><button class="btn small">Open</button></div>`).join('')}</div></div>
+    ${t === 'Agents' ? `<div class="sect">Runs on its own</div><div class="card"><div class="rows">
+      <div class="row"><div class="grow"><div class="t">Checks</div><div class="d">Run when the model is idle for 15 minutes, everything every 24 hours</div></div><div class="acts"><button class="btn small">Change</button> <button class="btn small">Pause</button></div></div>
+      <div class="row"><div class="grow"><div class="t">Memory keeping</div><div class="d">Reads finished conversations and keeps what matters</div></div><div class="acts"><button class="btn small">Pause</button></div></div></div></div>` : ''}
+    <p class="note">Today: “Studio”, six sidebar entries always open. Opening one keeps today’s editor.</p>
+  </div>`;
+};
+
+P.settings = () => {
+  const list = ['You', 'This Koala', 'People', 'Connections', 'Alerts', 'Files and backups'];
+  const t = tabOf('settings', 'You');
+  const line = (n, d, a = 'Change') => `<div class="row"><div class="grow"><div class="t">${n}</div><div class="d">${d}</div></div>${a ? `<button class="btn small${a.endsWith('…') ? ' danger' : ''}">${a}</button>` : ''}</div>`;
+  const gifs = `<div class="row"><div class="grow"><div class="t">Gif search</div><div class="d">${S.gifs === 'on' ? 'On · a gif service is connected · what people type in a gif search goes to it' : 'Off · pasted and uploaded gifs always play. Turning it on means connecting a gif service; what people type in a gif search then goes to it.'}</div></div><div class="acts"><button class="btn small" data-set="gifs" data-val="${S.gifs === 'on' ? 'off' : 'on'}">${S.gifs === 'on' ? 'Turn off' : 'Turn on and connect'}</button></div></div>`;
+  const body = {
+    You: line('Email', 'dana@example.com', '') + line('Password', 'changed 3 months ago') + line('Two-step sign-in', 'on, with an authenticator app') + line('Where you are signed in', 'this browser · 2 others, newest 29 minutes ago', 'See all') + line('Delete my account', 'Removes everything you own on Koala', 'Delete…'),
+    'This Koala': line('Addresses', 'dana.example · apps get their own name under it') + line('Updates', 'runs release 0.9.2 · updates itself when idle') + line('Health', 'every part of Koala answers · its own numbers', 'Open') + line('Set up again', 'Runs Koala’s setup once more; safe to repeat', 'Set up again') + line('Where it runs', 'study-pc', 'Open'),
+    People: line('sam@example.com', 'Shop ERP customisation (collaborator) · Audiobooks (listener)') + line('lee@example.com', 'Shop ERP customisation (reviewer)') + line('robin@example.com', 'Shop ERP customisation (collaborator) · Audiobooks (listener) · invites waiting', 'Withdraw') + line('Invite someone', 'To a project, or to one app on its own', 'Invite'),
+    Connections: `<div class="d" style="padding:4px 2px 8px">Every key and account for an outside service, in one place.</div>` + line('OpenRouter', 'Models · connected', 'Manage') + line('Hugging Face', 'Model downloads · token saved', 'Manage') + line('Groq, Together AI, Mistral AI, custom address', 'Models · not connected', 'Connect') + line('OVHcloud', 'Renting servers · not connected', 'Connect') + line('Cloudflare, Porkbun', 'Your own domain’s addresses · not connected', 'Connect') + line('Google Drive', 'Backups · connected', 'Manage') + gifs,
+    Alerts: line('Tell me by', 'email and this phone', 'Change') + line('When this Koala cannot be reached', 'Koala’s home server emails you', 'Change') + line('What Koala watches', '6 rules: an app not answering, disk nearly full…', 'See rules') + line('What it told you', '2 in the last week', 'See history'),
+    'Files and backups': line('Your files', '14 files · 220 MB · 1 shared by link', 'Open') + line('Backups', 'to Google Drive · last one today 04:00', 'Change') + line('Recovery kit', 'What you need to bring Koala back on a new machine', 'Download'),
+  }[t];
+  return `<div class="page">
+    ${head('Settings', 'You, this Koala, the people you let in, and the outside services it uses.')}
+    <div class="set"><div class="nav">${list.map((s) => `<button aria-current="${s === t ? 'page' : 'false'}" ${go('settings', s)}>${s}</button>`).join('')}</div>
+    <div class="card"><div class="rows">${body}</div></div></div>
+  </div>`;
+};
+
+P.more = () => `<div class="page">
+  ${head('More')}
+  <div class="card"><div class="rows">${[['models', 'Models'], ['machines', 'Machines'], ['agents', 'Agents'], ['settings', 'Settings']].map(([id, n]) => `<div class="row"><span style="color:var(--soft)">${icon(id)}</span><div class="grow t">${n}</div><button class="btn small" ${go(id)}>Open</button></div>`).join('')}
+  <div class="row"><span class="avatar">D</span><div class="grow"><div class="t">dana@example.com</div></div><button class="btn small">Sign out</button></div></div></div>
+</div>`;
+
+const launcher = () => `<div class="center"><div style="width:100%;max-width:620px">
+  <div class="brand" style="padding-left:0">${koala(34)}<span>Koala</span></div>
+  ${head('Shared with you', 'What people have invited you to. You have no Koala of your own, and do not need one.')}
+  <div class="sect" style="margin-top:0">Dana’s Koala</div>
+  <div class="grid">
+    <div class="card tile"><span class="t">Audiobooks</span><span class="d">App · you are a listener</span><div class="foot"><button class="btn small primary">Open</button><button class="btn small">Leave</button></div></div>
+    <div class="card tile"><span class="t">Family photos</span><span class="d">App · being set up, not open yet</span><div class="foot"><button class="btn small" disabled>Open</button><button class="btn small">Leave</button></div></div>
+  </div>
+  <p class="note">Someone with one shared app never sees this page: the app’s address takes them straight in. This is Koala’s home server’s page, in the same look as the rest.</p>
+  <div class="d" style="margin-top:18px">robin@example.com · <button class="linkish">Your account</button> · <button class="linkish">Sign out</button></div>
+</div></div>`;
+
+/* ---------- shell ---------- */
+const NAV = [['home', 'Home', 5], ['projects', 'Projects'], ['chat', 'Chat'], ['apps', 'Apps'], ['models', 'Models'], ['machines', 'Machines'], null, ['agents', 'Agents'], ['settings', 'Settings']];
+const PARENT = { project: 'projects', projectnew: 'projects', app: 'apps', appnew: 'apps', machine: 'machines', machineadd: 'machines', activity: 'home' };
+const at = () => PARENT[S.page] ?? S.page;
+
+function shell() {
+  if (S.who === 'app') return `<div class="frame" style="overflow-y:auto">${launcher()}</div>`;
+  const owner = S.who === 'owner';
+  const v = viewer();
+  const nav = owner ? NAV : [['projects', 'Projects']];
+  const first = S.state === 'first';
+  const side = `<aside class="side"><div class="brand">${koala(32)}<span>Koala<small>${owner ? 'Dana’s Koala' : 'on Dana’s Koala'}</small></span></div>
+    <nav class="nav" aria-label="Main">${nav.map((n) => n ? `<button aria-current="${at() === n[0] ? 'page' : 'false'}" ${go(n[0])}>${icon(n[0])}${n[1]}${n[2] && !first ? `<span class="count" aria-label="${n[2]} need you">${n[2]}</span>` : ''}</button>${n[0] === 'projects' ? `<div class="sub">${(owner ? [['Shop ERP customisation', 4], ['Garden sensor notes', 0], ['study-pc scripts', 0]] : [['Shop ERP customisation', 4]]).map(([name, unread], i) => `<button aria-current="${S.page === 'project' && i === 0}" ${go('project')}><span style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${name}</span>${unread && S.page !== 'project' ? `<span class="unread" aria-label="${unread} unread">${unread}</span>` : ''}</button>`).join('')}</div>` : ''}` : '<hr>').join('')}</nav>
+    <div class="foot">${owner ? '' : `<div style="padding:4px 8px 8px"><button class="linkish">Everything shared with you</button></div>`}
+      <div class="who"><span class="avatar">${v.me[0]}</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis">${v.me.toLowerCase()}@example.com</span><button class="linkish">Sign out</button></div></div></aside>`;
+  const bar = owner ? [['home', 'Home', 5], ['projects', 'Projects', 0, 4], ['chat', 'Chat'], ['apps', 'Apps'], ['more', 'More']] : [['projects', 'Projects', 0, 4]];
+  const inMore = ['models', 'machines', 'agents', 'settings', 'more'].includes(at());
+  const tabbar = `<nav class="tabbar" aria-label="Main">${bar.map((n) => `<button aria-current="${(n[0] === 'more' ? inMore : at() === n[0]) ? 'page' : 'false'}" ${go(n[0])}>${icon(n[0])}${n[1]}${n[2] && !first ? `<span class="count">${n[2]}</span>` : ''}${n[3] && !first && S.page !== 'project' ? `<span class="unread" aria-label="${n[3]} unread">${n[3]}</span>` : ''}</button>`).join('')}${owner ? '' : `<button>${icon('more')}Account</button>`}</nav>`;
+  const page = owner || ['projects', 'project'].includes(S.page) ? S.page : 'project';
+  return `<div class="frame">${side}<div class="topbar">${koala(24)}<span>Koala</span><span class="sp d" style="font-weight:400">${owner ? 'Dana’s Koala' : 'on Dana’s Koala'}</span></div><main id="main">${(P[page] ?? P.home)()}</main>${tabbar}</div>`;
+}
+
+function rig() {
+  if (S.rig === 'short') return '<span><b>Mockup.</b> Sample content, nothing here is real.</span>';
+  const seg = (key, options) => `<span class="seg">${options.map(([v, l]) => `<button aria-pressed="${S[key] === v}" data-set="${key}" data-val="${v}">${l}</button>`).join('')}</span>`;
+  return `<span><b>Mockup.</b> Sample content: no name, machine, app or number here is real, and no button does anything but move between pages.</span>
+    <span>Seen by ${seg('who', [['owner', 'the owner'], ['collab', 'a collaborator'], ['reviewer', 'a reviewer (a role without approving or builds)'], ['app', 'someone with only a shared app']])}</span>
+    <span>Width ${seg('width', [['desktop', 'desktop'], ['phone', 'phone']])}</span>
+    <span>Home ${seg('state', [['lived', 'in use'], ['first', 'first visit']])}</span>
+    <span>Points ${seg('points', [['on', 'on'], ['off', 'off']])}</span>
+    <span>Gif search ${seg('gifs', [['off', 'off'], ['on', 'on']])}</span>`;
+}
+
+function render() {
+  document.getElementById('rig').innerHTML = rig();
+  document.getElementById('stage').className = `stage${S.width === 'phone' ? ' phone' : ''}`;
+  document.getElementById('app').innerHTML = shell();
+  const log = document.querySelector('.log');
+  if (log && S.log !== 'top') log.scrollTop = log.scrollHeight;
+}
+
+document.addEventListener('click', (event) => {
+  const set = event.target.closest('[data-set]');
+  if (set) {
+    S[set.dataset.set] = set.dataset.val;
+    if (set.dataset.set === 'who') S.tab.project = undefined;
+    if (set.dataset.set === 'room') S.design = '';
+    if (set.dataset.set === 'who') S.page = S.who === 'owner' ? 'home' : 'project';
+    if (set.dataset.set === 'state') S.page = 'home';
+    if (set.dataset.go) { S.page = set.dataset.go; if (set.dataset.tab) S.tab[S.page] = set.dataset.tab; }
+    return render();
+  }
+  const to = event.target.closest('[data-go]');
+  if (!to) return;
+  S.page = to.dataset.go;
+  if (to.dataset.tab) S.tab[S.page] = to.dataset.tab;
+  render();
+  if (!to.dataset.tab || to.closest('.row')) document.getElementById('main')?.scrollTo(0, 0);
+});
+render();
+</script>
+</body>
+</html>
