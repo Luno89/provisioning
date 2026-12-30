@@ -1,4 +1,4 @@
-import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -65,6 +65,26 @@ describe('sending a machine\'s work back when git itself fails', () => {
   it('names the files git finds conflict markers in, and pushes nothing', async () => {
     const world = pushing((line) => (line.startsWith('diff --cached --check') ? { code: 2, stdout: 'shop.py:3: leftover conflict marker\n' } : undefined));
     expect(await world.push()).toEqual({ ok: false, error: 'these files still hold conflict markers: shop.py', unresolved: ['shop.py'] });
+    expect(world.pushed()).toBe(false);
+  });
+
+  it('names the files git left in conflict that still hold markers, not one resolved, one deleted or one that is a link, and pushes nothing', async () => {
+    const folder = path.join(rootDir, 'koala-trees', 'tree-t1');
+    const marked = '<<<<<<< HEAD\nmine\n=======\ntheirs\n>>>>>>> koala\n';
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(path.join(folder, 'shop.py'), marked);
+    writeFileSync(path.join(folder, 'resolved.py'), 'both\n');
+    writeFileSync(path.join(rootDir, 'elsewhere.py'), marked);
+    symlinkSync(path.join(rootDir, 'elsewhere.py'), path.join(folder, 'linked.py'));
+    const world = pushing((line) => (line.startsWith('diff --name-only --diff-filter=U') ? { code: 0, stdout: 'shop.py\nresolved.py\ndeleted.py\nlinked.py\n' } : undefined));
+    expect(await world.push()).toEqual({ ok: false, error: 'these files still have conflicts to resolve: shop.py', unresolved: ['shop.py'] });
+    expect(world.pushed()).toBe(false);
+  });
+
+  it('pushes nothing when a file git left in conflict cannot be read', async () => {
+    mkdirSync(path.join(rootDir, 'koala-trees', 'tree-t1', 'folder.py'), { recursive: true });
+    const world = pushing((line) => (line.startsWith('diff --name-only --diff-filter=U') ? { code: 0, stdout: 'folder.py\n' } : undefined));
+    expect(await world.push()).toMatchObject({ ok: false });
     expect(world.pushed()).toBe(false);
   });
 

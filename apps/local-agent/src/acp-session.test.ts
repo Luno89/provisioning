@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
 import { RequestError } from '@agentclientprotocol/sdk';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { AcpSessionError, openAcpSession, probeAcp, requestErrorSaid, sessionErrorSaid } from './acp-session.js';
@@ -98,6 +98,24 @@ describe('what a coding agent is let reach', () => {
     await expect(probeAcp(wide, '/work', { agent: 'mine', confined: () => streams })).rejects.toThrow('~ cannot be the sign-in folder of mine');
     await expect(openAcpSession({ launch: wide, agent: 'mine', cwd: '/work', confined: () => streams, onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) })).rejects.toThrow('~ cannot be the sign-in folder of mine');
     expect(streams.ran).toEqual([]);
+  });
+});
+
+describe('a file a coding agent asks Koala to write', () => {
+  it('is written inside its session\'s folder, and refused outside it with nothing written there', async () => {
+    const dir = await mkdtemp(path.join(os.tmpdir(), 'acp-session-unit-'));
+    const cwd = path.join(dir, 'work');
+    await mkdir(cwd);
+    const streams = recordingProcesses(() => ({ converses: scriptedProgram({ name: 'scripted', version: '1', turns: [
+      { steps: [{ write: { path: 'addons/shop.py', content: 'price = 3\n' } }] },
+      { steps: [{ write: { path: '../escaped.txt', content: 'out' } }] },
+    ] }) }));
+    const session = await openAcpSession({ launch: { command: 'scripted', args: [] }, cwd, confined: () => streams, onEvent: () => undefined, onPermission: async () => ({ cancelled: true }) });
+    await session.prompt('write it');
+    expect(await readFile(path.join(cwd, 'addons/shop.py'), 'utf8')).toBe('price = 3\n');
+    await expect(session.prompt('escape')).rejects.toThrow(/outside the session's folder/);
+    expect(await readdir(dir)).toEqual(['work']);
+    await rm(dir, { recursive: true, force: true });
   });
 });
 
