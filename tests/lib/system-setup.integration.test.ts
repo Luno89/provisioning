@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { homedir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { localCommands, type Progress } from '@koala/provision';
@@ -82,7 +81,7 @@ describe.each([
 ])('npm run setup on a fresh $family computer, as a person who may use sudo', ({ family, image, manager, sudoInstalled, packages, curl, docker }) => {
   it('runs as root exactly the commands it showed, only for what is missing, and nothing at all once everything is there', async () => {
     const progress = progressOf(family);
-    const cache = packageCache(image, manager, SETUP_MADE_FOR, homedir());
+    const cache = packageCache(image, manager, SETUP_MADE_FOR);
     progress.step(`waiting for ${cache.what}, which one run on this computer holds at a time`);
     await heldPackageCache(cache, async () => {
       const containers = containersOn(localCommands(process.env), progress);

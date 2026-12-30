@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { homedir } from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { argvOf, CommandFailed, localCommands, runSteps, type CommandRunner, type Progress } from '@koala/provision';
@@ -55,7 +54,7 @@ const FAMILIES = [
 describe.each(FAMILIES)('the join\'s bubblewrap step on a fresh $family computer', ({ family, image, manager, sudoInstalled, installs }) => {
   it('installs the distribution\'s own package with exactly the commands it shows, nothing the next time, and what runs inside it reaches its workspace and not the cluster, the home or root', async () => {
     const progress: Progress = { line: (line) => { console.log(`[${family}] ${line}`); } };
-    const cache = packageCache(image, manager, SETUP_MADE_FOR, homedir());
+    const cache = packageCache(image, manager, SETUP_MADE_FOR);
     await heldPackageCache(cache, async () => {
       const outside = localCommands(process.env);
       const containers = containersOn(outside, progress);

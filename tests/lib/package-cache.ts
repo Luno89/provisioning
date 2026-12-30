@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
+import { userInfo } from 'node:os';
 import { dirname, join } from 'node:path';
 import { locked } from './file-lock.js';
 
@@ -28,7 +29,7 @@ const MARKER = '.koala-made-for';
 
 const short = (text: string): string => createHash('sha256').update(text).digest('hex').slice(0, 12);
 
-export function packageCache(image: string, manager: PackageManager, madeFor: string, home: string): PackageCache {
+export function packageCache(image: string, manager: PackageManager, madeFor: string, home: string = userInfo().homedir): PackageCache {
   const marker = join(manager.caches[0]!, MARKER);
   const emptied = manager.caches.map((cache) => `mkdir -p '${cache}' && find '${cache}' -mindepth 1 -delete`).join(' && ');
   return {
