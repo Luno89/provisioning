@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { Button } from '../../../../shared/components/Button'
 import ReadFailed from '../../../../shared/components/ReadFailed'
 import { shownTime } from '../../../../shared/lib/shown-time'
+import { useUnsaved } from '../../../platform'
 import type { ProjectDesign } from '../../api/designs'
 import { useDesignChange, useDesignDecision, useDesignPages, type Deciding } from '../../hooks/useDesigns'
 import { byWhom, choiceAt, optionOf } from '../../lib/designs'
@@ -36,12 +37,7 @@ function DesignViewer({ projectId, design, optionId, deciding, edits, onClose }:
   const opened = useRef<HTMLDivElement>(null)
   useEffect(() => { opened.current?.focus() }, [])
   const unsaved = edited !== undefined && edited.size > 0
-  useEffect(() => {
-    if (!unsaved) return undefined
-    const warn = (event: BeforeUnloadEvent) => event.preventDefault()
-    window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [unsaved])
+  useUnsaved(unsaved, design.title)
 
   const version = option.versions.find((held) => held.number === choice.version)!
   const { approval } = design

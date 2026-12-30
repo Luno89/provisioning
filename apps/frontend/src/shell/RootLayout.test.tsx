@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { io } from 'socket.io-client';
 import App from '../App';
+import { api } from '../api/client';
 import { disconnectShared, useShellStore } from '../features/platform';
 import * as clustersApi from '../features/infrastructure/api/clusters';
 import * as infrastructureApi from '../features/infrastructure/api/infrastructure';
@@ -410,6 +411,61 @@ describe('signing out of a Koala', () => {
     expect(authApi.signInPlace).not.toHaveBeenCalled();
   });
 
+  it('says it is signing out as soon as it is asked, and asks the server nothing more while the session ends', async () => {
+    let end = (_at: string): void => undefined;
+    vi.mocked(authApi.logout).mockReturnValue(new Promise((resolve) => { end = resolve; }));
+    const reached: string[] = [];
+    const over = <T,>(url: string, data: T) => () => api.get<T>(url, { adapter: async (config) => { reached.push(url); return { data, status: 200, statusText: 'OK', headers: {}, config }; } }).then((answer) => answer.data);
+    vi.mocked(clustersApi.listClusters).mockImplementation(over('/clusters', []));
+    vi.mocked(deploymentsApi.listDeployments).mockImplementation(over('/deployments', []));
+    vi.mocked(talkApi.getTalk).mockImplementation(over('/talk', { projects: [] }));
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      show();
+      const signOut = await screen.findByRole('button', { name: 'Sign out' });
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(new Set(reached)).toEqual(new Set(['/clusters', '/deployments', '/talk']));
+      fireEvent.click(signOut);
+      expect(await screen.findByText('Signing you out of Koala…')).toBeInTheDocument();
+      reached.splice(0);
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(reached).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      vi.mocked(talkApi.getTalk).mockResolvedValue({ projects: [] });
+    }
+    end(END);
+    await waitFor(() => expect(assign.mock.calls).toEqual([[END]]));
+    expect(reached).toEqual([]);
+  });
+
+  it.each([
+    ['a page of the Koala', '/', async () => { vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: true }); }],
+    ['the page of someone with no Koala yet', '/', async () => { vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false }); }],
+    ['root\'s admin page', '/admin', async () => {
+      vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+      vi.mocked(authApi.getMe).mockResolvedValue({ id: 'u1', email: 'u@example.com', permissions: { use: true, administer: true, 'manage-accounts': true } });
+    }],
+    ['what is shared with someone', '/projects-on', async () => { vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: { id: 'inst-1', url: 'https://luno.people.example' }, servesTenants: false }); }],
+    ['an invite for another address', '/join?code=abc', async () => {
+      vi.mocked(identityApi.getMyInstance).mockResolvedValue({ instance: null, servesTenants: false });
+      vi.mocked(accountsApi.getInvitation).mockResolvedValue({ projectName: 'Shop', inviterEmail: 'ann@example.com', email: 'bo@example.com', state: 'open' });
+    }],
+    ['a page that could not tell whose server this is', '/', async () => { vi.mocked(identityApi.getMyInstance).mockRejectedValue(new Error('Request failed with status code 502')); }],
+  ])('keeps %s and says there why the session could not be ended', async (_page, at, given) => {
+    await given();
+    vi.mocked(authApi.logout).mockRejectedValue(new Error('Network Error'));
+    useShellStore.setState({ notifications: [] });
+    show(at);
+    const signOut = await screen.findByRole('button', { name: 'Sign out' });
+    fireEvent.click(signOut);
+    expect(await screen.findByText('Could not sign you out: Network Error')).toBeInTheDocument();
+    expect(screen.queryByText('Signing you out of Koala…')).toBeNull();
+    expect(signOut).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+    useShellStore.setState({ notifications: [] });
+  });
+
   it.each([
     ['a collaborator', false, '/projects'],
     ['the owner', true, '/home'],
@@ -512,7 +568,7 @@ describe('signing out of a Koala', () => {
     expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();
     vi.mocked(authApi.getMe).mockRejectedValueOnce(Object.assign(new Error('Request failed with status code 500'), { response: { status: 500, data: { error: 'the session store did not answer' } } }));
     act(() => { emit(SESSION_CHANGED); });
-    expect(await screen.findByRole('alert')).toHaveTextContent('Koala could not tell who is signed in: the session store did not answer');
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Koala could not tell who is signed in: the session store did not answer'));
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
     act(() => { emit(SESSION_CHANGED); });
     expect(await screen.findByRole('button', { name: 'Sign out' })).toBeInTheDocument();

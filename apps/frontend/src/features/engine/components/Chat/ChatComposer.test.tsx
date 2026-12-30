@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { describe, it, expect, vi } from 'vitest';
 import type * as filesApi from '../../../files/api/files';
 import { listOwnGifs } from '../../../files/api/files';
+import { unsavedNow } from '../../../platform';
 import ChatComposer from './ChatComposer.js';
 
 vi.mock('../../../files/api/files', async (orig) => ({ ...(await orig<typeof filesApi>()), listOwnGifs: vi.fn() }));
@@ -49,6 +50,17 @@ describe('ChatComposer — Modern floating capsule input', () => {
     expect(typed).toEqual([false, true, false, true]);
     fireEvent.keyDown(box, { key: 'Enter' });
     expect(typed).toEqual([false, true, false, true, false]);
+  });
+
+  it('is named among what signing out would lose while it holds a message not sent, and no more once it is sent', () => {
+    render(<ChatComposer {...base} />);
+    const box = screen.getByPlaceholderText(/message koala/i);
+    fireEvent.change(box, { target: { value: '   ' } });
+    expect(unsavedNow()).toEqual([]);
+    fireEvent.change(box, { target: { value: 'Move the shop to Friday' } });
+    expect(unsavedNow()).toEqual(['the message you have not sent']);
+    fireEvent.keyDown(box, { key: 'Enter' });
+    expect(unsavedNow()).toEqual([]);
   });
 
   it('renders placeholder, textarea input, and sends on Enter key', () => {

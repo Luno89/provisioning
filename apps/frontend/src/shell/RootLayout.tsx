@@ -1,4 +1,5 @@
 import { useState, useEffect, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { MACHINE_CLUSTER_CHANGED } from '@koala/engine-core/machine-join';
 import { Outlet, useLocation, useNavigate } from '@tanstack/react-router';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
@@ -17,7 +18,7 @@ import { ClusterLogs } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
 import { parseHash, useCan, useShellStore, startHistorySync } from '../features/platform';
-import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSessionChanged, useSocketEvent } from '../features/platform';
+import { askedWhoIsSignedIn, askWhoIsSignedIn, heardChange, onRefused, reconnectSocket, useAskedAgainOnState, unsavedNow, useSessionChanged, useSigningOut, useSocketEvent } from '../features/platform';
 import { againAsked, getMe, logout, projectsOnPlace, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
@@ -34,6 +35,7 @@ import { safeHref } from '../shared/lib/safe-href';
 import { unreadOf } from '../shared/lib/unread';
 import ReadFailed from '../shared/components/ReadFailed';
 import { KoalaLoading } from '../shared/components/KoalaLoading';
+import { LeaveQuestion } from '../shared/components/LeaveQuestion';
 
 const TOAST_TONE: Record<ToastKind, { border: string; icon: string }> = {
   destroyed: { border: 'border-green-500', icon: 'text-green-500' },
@@ -87,6 +89,52 @@ function NotOpened({ children, again, leave }: { children: ReactNode; again: () 
 }
 
 export function RootLayout() {
+  const navigate = useNavigate();
+  const setUser = useShellStore((s) => s.setUser);
+  const pushNotification = useShellStore((s) => s.pushNotification);
+  const signOut = useSigningOut();
+  const [leaving, setLeaving] = useState(false);
+  const [unsaved, setUnsaved] = useState<string | undefined>(undefined);
+
+  const leave = async () => {
+    setUnsaved(undefined);
+    setLeaving(true);
+    try {
+      const endAtRoot = safeHref(await signOut(async () => {
+        const at = await logout();
+        flushSync(() => setUser(null));
+        return at;
+      }));
+      if (endAtRoot) return window.location.assign(endAtRoot);
+      setLeaving(false);
+      void navigate({ to: '/' });
+    } catch (err) {
+      setLeaving(false);
+      pushNotification({ type: 'error', message: `Could not sign you out: ${errorMessage(err)}` });
+    }
+  };
+
+  const askToLeave = () => {
+    const edits = unsavedNow();
+    if (edits.length > 0) setUnsaved(edits.join(', '));
+    else void leave();
+  };
+
+  return (
+    <>
+      <div className="contents" inert={leaving}><Shell leaving={leaving} handleLogout={askToLeave} /></div>
+      <Toasts />
+      {unsaved !== undefined && <LeaveQuestion what={unsaved} onStay={() => setUnsaved(undefined)} onLeave={() => void leave()} />}
+      {leaving && (
+        <div role="status" className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans">
+          <p className="text-sm text-slate-300">Signing you out of Koala…</p>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Shell({ leaving, handleLogout }: { leaving: boolean; handleLogout: () => void }) {
   const queryClient = useQueryClient();
   const location = useLocation();
   const navigate = useNavigate();
@@ -102,7 +150,6 @@ export function RootLayout() {
   const phone = usePhoneWidth();
   const showsMore = useShellStore((s) => s.moreOpen) && phone;
 
-  const [leaving, setLeaving] = useState(false);
   const [clusterLogs, setClusterLogs] = useState<string | null>(null);
   const confirmDestroy = useShellStore((s) => s.confirmDestroy);
   const setConfirmDestroy = useShellStore((s) => s.setConfirmDestroy);
@@ -137,21 +184,6 @@ export function RootLayout() {
     },
     failed: (err) => { setWhoFailed(errorMessage(err)); },
   }), [setUser, setAuthLoading, whoAsked]);
-
-  const handleLogout = async () => {
-    try {
-      const endAtRoot = safeHref(await signOut({ pause: pauseShared, resume: reconnectSocket, drop: disconnectShared, endSession: logout }));
-      if (endAtRoot) {
-        setLeaving(true);
-        setUser(null);
-        return window.location.assign(endAtRoot);
-      }
-      setUser(null);
-      void navigate({ to: '/' });
-    } catch (err) {
-      console.error('Logout failed', err);
-    }
-  };
 
   const again = againAsked(window.location.search);
   const signInUrl = useQuery({ queryKey: signInKeys.place(), queryFn: signInPlace, enabled: !authLoading && (!user || again) && !leaving, staleTime: Infinity, select: (place) => place.url });
@@ -307,14 +339,6 @@ export function RootLayout() {
     onError: reportFailure('Could not destroy that'),
   });
 
-  if (leaving) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0d0f14] text-slate-100 font-sans">
-        <p className="text-sm text-slate-300">Signing you out of Koala…</p>
-      </div>
-    );
-  }
-
   const signInAtRoot = () => {
     const signIn = safeHref(signInUrl.data);
     if (signIn) window.location.assign(signIn);
@@ -386,7 +410,7 @@ export function RootLayout() {
   }
 
   if (placement.data && !placement.data.servesTenants && accountPage) {
-    return <><Toasts /><AccountPage /></>;
+    return <AccountPage />;
   }
 
   if (placement.data && !placement.data.servesTenants && removalPage) {
@@ -418,8 +442,6 @@ export function RootLayout() {
         ? <header className="flex flex-none items-center gap-2 border-b border-[var(--bark-600)] bg-[var(--bark-800)] px-3.5 py-2.5"><Brand size={24} /></header>
         : <Sidebar onLogout={handleLogout} />}
       {tenant && location.pathname !== '/home' && <PendingApprovals />}
-
-      <Toasts />
 
       {showsMore && <More onSignOut={handleLogout} />}
       <main hidden={showsMore} className={`flex-1 min-w-0 min-h-0 ${phone ? '' : 'h-full'} ${isFullBleed ? 'p-0 overflow-hidden' : `${phone ? 'p-4' : 'p-10'} overflow-y-auto`} relative flex flex-col`}>

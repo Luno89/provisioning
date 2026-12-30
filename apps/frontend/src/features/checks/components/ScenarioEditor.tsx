@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { everythingWrong } from '../../../api/client'
+import { useTypedText } from '../../platform'
 import type { Scenario } from '../api'
 import { draftOf, emptyDraft, scenarioFromDraft, type ScenarioDraft } from '../lib/scenario-draft'
 import { fieldClass, primaryButton, quietButton, useSaveScenario } from '../shared'
@@ -16,7 +17,9 @@ interface ScenarioEditorProps {
 }
 
 export default function ScenarioEditor({ scenario, agents, procedures, onClose, onSaved, saveWith, heading, blank }: ScenarioEditorProps) {
-  const [draft, setDraft] = useState<ScenarioDraft>(() => (scenario ? draftOf(scenario) : blank ?? emptyDraft(agents[0] ?? '')))
+  const [start] = useState<ScenarioDraft>(() => (scenario ? draftOf(scenario) : blank ?? emptyDraft(agents[0] ?? '')))
+  const [draft, setDraft] = useState(start)
+  useTypedText(JSON.stringify(draft) === JSON.stringify(start) ? undefined : draft.name || 'a new check')
   const [problems, setProblems] = useState<string[]>([])
   const save = useSaveScenario(onSaved, saveWith)
 

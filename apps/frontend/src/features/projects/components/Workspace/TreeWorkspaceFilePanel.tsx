@@ -8,6 +8,7 @@ import { nothingRead, unreadOf } from '../../../../shared/lib/unread.js'
 import ReadFailed from '../../../../shared/components/ReadFailed.js'
 import { NeedsPicker } from '../../../engine'
 import { ImageContents } from '../../../engine'
+import { useTypedText } from '../../../platform'
 import { draftOf, fileOf, isEdited, newOnMain, type WorkspaceDraft } from './workspace-draft.js'
 
 const UNDER_WAY_POLL_MS = 5_000
@@ -37,6 +38,7 @@ function Editor({ treeId, view, onSaved }: { treeId: string; view: TreeWorkspace
   const [draft, setDraft] = useState<WorkspaceDraft>(() => draftOf(view.file, managers))
   const [said, setSaid] = useState('')
   const edited = isEdited(draft, view.file, managers)
+  useTypedText(edited ? view.path : undefined)
 
   const save = useMutation({
     mutationFn: () => saveTreeWorkspaceFile(treeId, fileOf(draft), said.trim() || undefined),

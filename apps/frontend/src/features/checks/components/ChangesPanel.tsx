@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import type { AgentChange, PromptChange } from '../api'
 import { errorMessage } from '../../../api/client'
+import { useTypedText } from '../../platform'
 import LineChanges from './LineChanges'
 import { fieldClass, primaryButton, quietButton, useChanges, useDecideChange } from '../shared'
 import WaitingPanel from './WaitingPanel'
@@ -19,6 +20,7 @@ function standing(change: PromptChange): string {
 function PromptChangeCard({ change }: { change: PromptChange }) {
   const { accept, dismiss } = useDecideChange()
   const [editing, setEditing] = useState<string>()
+  useTypedText(editing === undefined || editing === change.prompt ? undefined : `the new prompt for ${change.agent}`)
   const ready = change.status === 'ready'
 
   return (

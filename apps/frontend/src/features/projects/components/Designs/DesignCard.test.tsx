@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { useState } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { unsavedNow } from '../../../platform'
 import { DesignCard } from './DesignCard'
 import { OpenedDesign } from './DesignViewer'
 import * as designsApi from '../../api/designs'
@@ -214,6 +215,15 @@ describe('an option opened', () => {
       expect(asks()).toBe(true)
       fireEvent.click(dialog.getByRole('button', { name: 'Discard' }))
       expect(asks()).toBe(false)
+    })
+
+    it('is named among what signing out would lose while it holds changes not saved, and only then', async () => {
+      const dialog = await edit()
+      expect(unsavedNow()).toEqual([])
+      retype(dialog, '<h1>Mine</h1>')
+      expect(unsavedNow()).toEqual(['Portal colours'])
+      fireEvent.click(dialog.getByRole('button', { name: 'Discard' }))
+      expect(unsavedNow()).toEqual([])
     })
 
     it('is offered to nobody who may not write here, nor on a design whose story is over', async () => {

@@ -7,7 +7,7 @@ import {
   approveMemory, promoteMemory, deleteMemory, memoryKeys,
 } from '../api';
 import { listModels, providerKeys, useDefaultModel } from '../../models';
-import { useCan } from '../../platform';
+import { useCan, useTypedText } from '../../platform';
 import { unreadOf } from '../../../shared/lib/unread';
 import ReadFailed from '../../../shared/components/ReadFailed';
 import { ANY_MODEL, EVERY_MODEL, matchesModel, modelChoices, modelLine } from '../lib/memory-models';
@@ -42,6 +42,10 @@ export default function Memories({ sharedWith }: { sharedWith?: string[] | undef
     queryFn: listMemories,
   });
   const memories = memoriesRead.data;
+
+  const edited = memories?.find((m) => m.id === editingId);
+  const newWords = adding && (title.trim() !== '' || text.trim() !== '') ? 'a new memory' : undefined;
+  useTypedText(edited && (title !== edited.title || text !== edited.text) ? edited.title : newWords);
 
   const providersRead = useQuery({ queryKey: providerKeys.list(), queryFn: listModels });
   const providers = providersRead.data;

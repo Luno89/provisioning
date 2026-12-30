@@ -7,6 +7,7 @@ import { blanksIn, blankTool, commandProblems } from './tool-forms'
 import type { EngineTool } from '../../api/engineTools'
 import { Queried } from '../../../../test/queried'
 import { refused } from '../../../../test/refused'
+import { unsavedNow } from '../../../platform'
 
 vi.mock('@tanstack/react-router', () => ({
   useNavigate: () => vi.fn(),
@@ -78,6 +79,20 @@ describe('the tools a person can edit', () => {
       command: 'rg --count {pattern}',
       needs: ['jq'],
     })))
+  })
+
+  it('is named among what signing out would lose while it holds edits not saved, and no more once they are saved', async () => {
+    vi.mocked(saveEngineTool).mockResolvedValue({ tool: tool({ mine: true }), rebuilding: ['executor'], failed: [] })
+    await edit('jq_query')
+    expect(unsavedNow()).toEqual([])
+    const command = screen.getByLabelText('Command it runs in the workspace')
+    await userEvent.type(command, ' .')
+    expect(unsavedNow()).toEqual(['jq_query'])
+    await userEvent.click(screen.getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText(/executor is rebuilding a workspace/)).toBeInTheDocument()
+    expect(unsavedNow()).toEqual([])
+    await userEvent.type(command, '/')
+    expect(unsavedNow()).toEqual(['jq_query'])
   })
 
   it('saves a tool stored before the two flags were required, saying false rather than nothing', async () => {
