@@ -2,7 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { Send, Square, Sliders, Cpu, Sparkles, Paperclip, X, MessageSquare, Zap, Smile } from 'lucide-react';
 import EmojiPicker from '../../../../shared/components/EmojiPicker';
 import { goesToKoala } from '../../../projects';
-import { gifLink, pickedFiles, type PickedFile } from '../../../files';
+import { gifLink, GifPicker, pickedFiles, type OwnGif, type PickedFile } from '../../../files';
 import { DropTarget } from '../../../files';
 import type { LinkKept } from '../../hooks/useChatAttachments';
 
@@ -38,6 +38,7 @@ export interface ChatComposerProps {
   onRemoveAttachment?: ((key: string) => void) | undefined;
   onAttach?: ((picked: PickedFile[]) => void) | undefined;
   onAttachLink?: ((link: string) => Promise<LinkKept>) | undefined;
+  onAttachGif?: ((gif: OwnGif) => void) | undefined;
   channelAsk?: { on: boolean; onToggle: () => void } | undefined;
   autoMode?: { on: boolean; switching: boolean; onToggle: () => void } | undefined;
   answering?: boolean | undefined;
@@ -61,6 +62,7 @@ export function ChatComposer({
   onRemoveAttachment,
   onAttach,
   onAttachLink,
+  onAttachGif,
   channelAsk,
   autoMode,
   answering,
@@ -70,7 +72,8 @@ export function ChatComposer({
   const [focused, setFocused] = useState(false);
   const typing = focused && input.trim() !== '';
   useEffect(() => { onTyping?.(typing); }, [typing, onTyping]);
-  const [pickingEmoji, setPickingEmoji] = useState(false);
+  const [picking, setPicking] = useState<'emoji' | 'gif' | undefined>(undefined);
+  const togglePicker = (which: 'emoji' | 'gif') => setPicking((open) => (open === which ? undefined : which));
   const caretAfterEmoji = useRef<number | undefined>(undefined);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const picker = useRef<HTMLInputElement | null>(null);
@@ -96,7 +99,7 @@ export function ChatComposer({
     const from = box ? box.selectionStart : input.length;
     const to = box ? box.selectionEnd : input.length;
     setInput(`${input.slice(0, from)}${emoji}${input.slice(to)}`);
-    setPickingEmoji(false);
+    setPicking(undefined);
     caretAfterEmoji.current = from + emoji.length;
   };
 
@@ -164,6 +167,9 @@ export function ChatComposer({
             </span>
           ))}
           {attachmentsHeld && <span className="self-center text-[10px] text-amber-300">{attachmentsHeld}</span>}
+          {attachments.filter((a) => a.state === 'failed' && a.why).map((a) => (
+            <p key={a.key} role="alert" className="w-full text-[11px] text-red-300">{a.name}: {a.why}</p>
+          ))}
         </div>
       )}
 
@@ -255,17 +261,37 @@ export function ChatComposer({
         <div className="relative flex items-center gap-2 ml-auto">
           <button
             type="button"
-            onClick={() => setPickingEmoji((open) => !open)}
+            onClick={() => togglePicker('emoji')}
             aria-label="Add an emoji"
-            aria-expanded={pickingEmoji}
+            aria-expanded={picking === 'emoji'}
             title="Add an emoji"
             className="p-1 rounded text-slate-400 hover:text-white hover:bg-[var(--bark-800,#1b2620)] cursor-pointer"
           >
             <Smile size={12} />
           </button>
-          {pickingEmoji && (
+          {picking === 'emoji' && (
             <div className="absolute bottom-full right-0 z-20 mb-2">
               <EmojiPicker label="Pick an emoji" onPick={putEmoji} />
+            </div>
+          )}
+          {onAttach && onAttachGif && (
+            <button
+              type="button"
+              onClick={() => togglePicker('gif')}
+              aria-label="Add a gif"
+              aria-expanded={picking === 'gif'}
+              title="Add a gif"
+              className="rounded px-1 py-0.5 text-[10px] font-bold text-slate-400 hover:text-white hover:bg-[var(--bark-800,#1b2620)] cursor-pointer"
+            >
+              GIF
+            </button>
+          )}
+          {picking === 'gif' && onAttach && onAttachGif && (
+            <div className="absolute bottom-full right-0 z-20 mb-2">
+              <GifPicker
+                onPick={(gif) => { setPicking(undefined); onAttachGif(gif); }}
+                onUpload={(picked) => { setPicking(undefined); onAttach(picked); }}
+              />
             </div>
           )}
           {onAttach && (

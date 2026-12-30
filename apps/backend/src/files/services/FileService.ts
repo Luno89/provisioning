@@ -1,12 +1,13 @@
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { allowed, asPerson } from '../../platform/index.js';
 import { inside, outside, storedPlaceOf, type FileEntry, type FileScope, type StoredPlace } from '../lib/file-places.js';
 import { shareExpires, shareLive, SHARE_TOKEN, type FileShare, type ShareDays } from '../lib/file-shares.js';
 import { alreadyThere, noRoomFor } from '../lib/file-room.js';
 import { nameForPicture, numberedPath, type Picture, type PictureType } from '../lib/pictures.js';
-import { nameOf, sameScope, type FilesRefusal } from '../lib/stored-files.js';
+import { isUnder, nameOf, sameScope, type FilesRefusal, type StoredFileRecord } from '../lib/stored-files.js';
 import type { FilesStore } from '../store.js';
+import { postedFile } from './posted-file.js';
 import { receiveStoredDrop } from './stored-drop.js';
 import type { Folder, StoredFiles } from './StoredFiles.js';
 
@@ -46,7 +47,21 @@ export interface KeptPicture extends KeptFile {
 
 const refused = <T>(status: 400 | 404 | 409, why: string): FilesOutcome<T> => ({ ok: false, status, why });
 
+export interface OwnGif {
+  id: string;
+  name: string;
+  size: number;
+  addedAt: string;
+}
+
+export interface UploadedAs {
+  replace: boolean;
+  postedBy?: string | undefined;
+}
+
 const gone = refused<never>(404, 'This link does not exist, or it has expired.');
+
+const notYourGif = refused<never>(404, 'That gif is not among yours.');
 
 export class FileService {
   constructor(private readonly deps: FileServiceDeps) {}
@@ -116,11 +131,57 @@ export class FileService {
     return { free: await this.deps.files.room() };
   }
 
-  async upload(ownerId: string, scope: FileScope, path: string, body: Readable, size: number | undefined, contentType: string, options: { replace: boolean }): Promise<FilesOutcome<KeptFile>> {
+  async upload(ownerId: string, scope: FileScope, path: string, body: Readable, size: number | undefined, contentType: string, options: UploadedAs): Promise<FilesOutcome<KeptFile>> {
+    if (options.postedBy !== undefined) return this.post(ownerId, scope, path, body, size, contentType, options.replace, options.postedBy);
     const { folder, place } = this.open(ownerId, scope);
     const stored = await folder.upload(inside(place.under, path), body, size, contentType, { replace: options.replace });
     if (!stored.ok) return stored.exists ? { ...stored, why: alreadyThere([path]), exists: true } : stored;
     return { ok: true, value: { path: outside(place.under, stored.value.path) ?? path, id: stored.value.id } };
+  }
+
+  private async post(ownerId: string, scope: FileScope, path: string, body: Readable, size: number | undefined, contentType: string, replace: boolean, postedBy: string): Promise<FilesOutcome<KeptFile>> {
+    const posted = await postedFile(path, body, size, contentType);
+    if (!posted.ok) return posted;
+    if (!posted.gif) return this.upload(ownerId, scope, path, posted.body, size, contentType, { replace });
+    const listed = await this.keepOwnGif(postedBy, nameForPicture(nameOf(path), 'image/gif'), posted.gif);
+    return listed.ok ? this.upload(ownerId, scope, path, Readable.from([posted.gif]), posted.gif.length, 'image/gif', { replace }) : listed;
+  }
+
+  private gifsOf(personId: string): Folder {
+    return this.deps.files.at(personId, { kind: 'gifs', id: personId });
+  }
+
+  private async keepOwnGif(personId: string, name: string, gif: Buffer): Promise<{ ok: true } | FilesRefusal> {
+    const folder = this.gifsOf(personId);
+    const same = createHash('sha256').update(gif).digest('hex');
+    if ((await folder.files()).some((record) => record.state === 'stored' && isUnder(record.path, same))) return { ok: true };
+    const kept = await folder.upload(inside(same, name), Readable.from([gif]), gif.length, 'image/gif', { replace: true });
+    return kept.ok ? { ok: true } : kept;
+  }
+
+  private async ownGifRecord(personId: string, id: string): Promise<StoredFileRecord | undefined> {
+    return (await this.gifsOf(personId).files()).find((record) => record.id === id && record.state === 'stored');
+  }
+
+  async ownGifs(personId: string): Promise<OwnGif[]> {
+    return (await this.gifsOf(personId).files())
+      .filter((record) => record.state === 'stored')
+      .sort((a, b) => b.madeAt.localeCompare(a.madeAt))
+      .map((record) => ({ id: record.id, name: nameOf(record.path), size: record.size, addedAt: record.madeAt }));
+  }
+
+  async removeOwnGif(personId: string, id: string): Promise<FilesOutcome<{ id: string }>> {
+    const record = await this.ownGifRecord(personId, id);
+    if (!record) return notYourGif;
+    const removed = await this.gifsOf(personId).remove(record.path);
+    return removed.ok ? { ok: true, value: { id } } : removed;
+  }
+
+  async postOwnGif(ownerId: string, scope: FileScope, path: string, personId: string, id: string): Promise<FilesOutcome<KeptPicture>> {
+    const found = await this.ownGifRecord(personId, id) && await this.deps.files.byId(personId, id);
+    if (!found) return notYourGif;
+    const bytes = Buffer.concat(await found.body.toArray() as Buffer[]);
+    return this.keepPicture(ownerId, scope, path, { bytes, type: 'image/gif' });
   }
 
   async keepPicture(ownerId: string, scope: FileScope, path: string, picture: Picture, number = 1): Promise<FilesOutcome<KeptPicture>> {

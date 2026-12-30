@@ -7,6 +7,8 @@ import { fetchPicture } from '../services/fetched-picture.js';
 import { FileService } from '../services/FileService.js';
 import type { Database } from '../../platform/lib/db-interface.js';
 import { DROP_TYPE, dropBody } from '../lib/drops.js';
+import { MOST_PICTURE_BYTES } from '../lib/pictures.js';
+import { gifOf } from '../testing/gifs.js';
 import { storedFilesOn } from '../testing/stored-files-twin.js';
 import type { MemoryObjectStore } from '../testing/memory-object-store.js';
 
@@ -107,6 +109,24 @@ describe('/api/files', () => {
     expect([full.status, full.data]).toEqual([507, { error: `This needs ${big.length} bytes, and 10 bytes is free`, needed: big.length, free: 10 }]);
     expect(objects().kept.size).toBe(2);
     expect((await axios.post(harness.url('/api/files/projects/p2/drop'), big, { headers: { 'Content-Type': DROP_TYPE }, validateStatus: () => true })).status).toBe(404);
+  });
+
+  it('keeps a gif posted in a chat over the wire, plays it, and offers it again; one too big is refused with why, and the next one still goes', async () => {
+    const { harness } = await mount();
+    const long = gifOf({ frames: 1900, width: 320, height: 200 });
+    const stored = await put(harness, '/api/files/conversations/c1/content?path=party.gif', long, 'image/gif');
+    expect([stored.status, (stored.data as { path: string }).path]).toEqual([201, 'party.gif']);
+    const played = await axios.get(harness.url('/api/files/conversations/c1/content?path=party.gif&inline=1'), { responseType: 'arraybuffer' });
+    expect([played.headers['content-type'], played.headers['x-content-type-options'], Buffer.from(played.data).equals(long)]).toEqual(['image/gif', 'nosniff', true]);
+    const big = await put(harness, '/api/files/conversations/c1/content?path=big.gif', Buffer.concat([gifOf(), Buffer.alloc(MOST_PICTURE_BYTES)]), 'image/gif');
+    expect([big.status, big.data]).toEqual([400, { error: 'big.gif was not kept: it is larger than 25.0 MB, the most a gif may be.' }]);
+    const text = Buffer.alloc(300_000, 'a letter, ');
+    await put(harness, '/api/files/conversations/c1/content?path=letter.txt', text, 'text/plain');
+    expect((await axios.get(harness.url('/api/files/conversations/c1/content?path=letter.txt'), { responseType: 'text' })).data).toBe(text.toString());
+    const mine = (await axios.get(harness.url('/api/files/gifs'))).data as { id: string; name: string }[];
+    expect(mine.map((gif) => gif.name)).toEqual(['party.gif']);
+    const again = await axios.post(harness.url('/api/files/projects/p1/gif'), { path: 'chats/channel-p1/party.gif', gif: mine[0]!.id });
+    expect([again.status, again.data]).toMatchObject([201, { path: 'chats/channel-p1/party.gif', type: 'image/gif', size: long.length }]);
   });
 
   it('keeps nothing from a link into this machine\'s own network, and never calls it', async () => {

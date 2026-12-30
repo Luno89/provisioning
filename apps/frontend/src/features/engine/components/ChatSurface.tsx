@@ -213,6 +213,7 @@ export default function ChatSurface({
       onRemoveAttachment={chatAttachments.remove}
       onAttach={chatAttachments.attach}
       onAttachLink={chatAttachments.attachLink}
+      onAttachGif={(gif) => void chatAttachments.attachGif(gif)}
       onStop={handleStop}
       onTyping={setTyping}
       isStreaming={streaming}

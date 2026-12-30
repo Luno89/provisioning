@@ -12,6 +12,7 @@ import { STORED_FILES_SWEEP_ID, STORED_FILES_SWEEP_WORKFLOW, type StoredFilesAct
 import { ArtifactService } from '../services/ArtifactService.js';
 import { fetchPicture } from '../services/fetched-picture.js';
 import { FileService } from '../services/FileService.js';
+import { removeWhatTheyLeft, type LeftBehindDeps } from '../services/left-behind.js';
 import { minioBucketReader, minioClient, minioObjectStore } from '../services/ObjectStore.js';
 import { RepositoryDropService } from '../services/RepositoryDropService.js';
 import { roomOn } from '../services/room.js';
@@ -100,6 +101,8 @@ export interface FilesWiringDeps {
   projectRepos: ProjectRepoService;
   gitea: GiteaService;
   projectReach: ProjectReach;
+  revocations: LeftBehindDeps['revocations'];
+  ownerId: string | undefined;
 }
 
 export interface FilesWiring {
@@ -111,6 +114,7 @@ export interface FilesWiring {
 export function wireFiles(deps: FilesWiringDeps): FilesWiring {
   const { db, tenant, gitea, projectRepos } = deps;
   const { fileService } = deps.files;
+  removeWhatTheyLeft({ files: deps.files.storedFiles, revocations: deps.revocations, ownerId: deps.ownerId, sessionsOf: (personId) => db.platform.browserSessionsOf(personId) });
   const repositoryDrops = new RepositoryDropService({
     credential: (ownerId) => projectRepos.editorCredential(ownerId),
     commit: (credential, owner, repo, files, message, branch) => gitea.commitDropFromDisk(credential, owner, repo, files, message, branch),

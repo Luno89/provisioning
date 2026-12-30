@@ -1,5 +1,6 @@
 import { NotPublicError, publicFetch } from '../../platform/index.js';
 import { sizeText } from '../lib/file-room.js';
+import { gifProblem } from '../lib/gif.js';
 import { MOST_PICTURE_BYTES, pictureTypeOf, type Picture } from '../lib/pictures.js';
 
 export type FetchedPicture = ({ ok: true } & Picture) | { ok: false; status: 400; why: string };
@@ -28,7 +29,9 @@ export async function fetchPicture(url: string, leaving: AbortSignal, fetching: 
     }
     const bytes = Buffer.concat(parts);
     const type = pictureTypeOf(bytes);
-    return type ? { ok: true, bytes, type } : refused('What is at that link is not a picture Koala can show.');
+    if (!type) return refused('What is at that link is not a picture Koala can show.');
+    const problem = type === 'image/gif' ? gifProblem(bytes) : undefined;
+    return problem ? refused(`Koala cannot show that gif: ${problem}.`) : { ok: true, bytes, type };
   } catch (err) {
     leaving.throwIfAborted();
     return refused(err instanceof NotPublicError ? NOT_PUBLIC : 'The site with that picture could not be reached.');
