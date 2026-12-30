@@ -35,6 +35,18 @@ setup() {
   assert [ -d "$INFRA/.gen/providers/kubernetes" ]
 }
 
+@test "generating bindings reports to nobody and asks nobody for a newer version" {
+  cdktf_writes() {
+    mkdir -p .gen/providers/helm .gen/providers/github
+    echo "checkpoint off: $(printenv CHECKPOINT_DISABLE), version check off: $(printenv DISABLE_VERSION_CHECK)" > "$BATS_TEST_TMPDIR/told"
+  }
+  missing_bindings "$INFRA"
+  run generate_bindings "$INFRA"
+  assert_success
+  run cat "$BATS_TEST_TMPDIR/told"
+  assert_output "checkpoint off: 1, version check off: true"
+}
+
 @test "a provider cdktf get wrote nothing for fails the step, and nothing is copied in" {
   missing_bindings "$INFRA"
   WRITES=helm

@@ -295,6 +295,13 @@ straight into nftables, a Caddy setting loaded without a file, or changes to the
   on `pipe2` means root's processes hold more pipe memory than `fs.pipe-user-pages-soft` allows: Docker relays each
   connection to a container's published port through 512 pages of it, so the kernel's own 16384 is 32 connections, and
   `harden-host.sh` sets 262144, which is 512. See the connections with `ss -tnp | grep docker-proxy`.
+- **A deploy or a setup step sits still**: `ps -eo pid,etimes,args | grep -E 'cdktf|terraform'` on the computer it runs on, then
+  `ss -tnp | grep pid=<that pid>` for whom it is waiting on. A run of Koala's contacts only the cluster, and the hosts of the
+  charts its stack installs; its providers come from `bin/terraform-providers`. An address of HashiCorp's
+  (`checkpoint-api.hashicorp.com`), Sentry's or npm's there means the command was started without
+  `CHECKPOINT_DISABLE=1 DISABLE_VERSION_CHECK=true npm_config_update_notifier=false`, which Koala gives every one it starts;
+  give the same to one you run by hand, or it waits for as long as HashiCorp's service holds the connection. Only
+  generating provider bindings asks Terraform's registry: `cdktf-bindings.sh`, for a checkout that has none yet, and `npm run setup`.
 - **Logs**: `journalctl -u nowrinkles -f`, `journalctl -u nowrinkles-workers -f`, `docker logs nowrinkles-caddy`,
   `docker logs provisioning-headscale`.
 

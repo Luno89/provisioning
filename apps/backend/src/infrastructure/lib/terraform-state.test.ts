@@ -33,10 +33,11 @@ describe('where Terraform keeps a process\'s state', () => {
 });
 
 describe('the Terraform settings that install providers from the mirror', () => {
-  it('takes the providers Koala pins from the mirror alone, read only, and anything else from its registry', () => {
+  it('takes the providers Koala pins from the mirror alone, read only, anything else from its registry, and never asks HashiCorp for news', () => {
     const config = terraformCliConfig('/app/bin/terraform-providers');
     const list = `[${MIRRORED_PROVIDERS.map((name) => `"${name}"`).join(', ')}]`;
     expect(config).toBe([
+      'disable_checkpoint = true',
       'provider_installation {',
       '  filesystem_mirror {',
       '    path    = "/app/bin/terraform-providers"',

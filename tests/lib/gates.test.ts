@@ -151,6 +151,7 @@ describe('the gates', () => {
     expect(scripts['setup:binaries']).toBe('bash scripts/setup-binaries.sh');
     const binaries = readFileSync(new URL('../../scripts/setup-binaries.sh', import.meta.url), 'utf8');
     expect(binaries).not.toMatch(/\.env|npm ci|cdktf|docker info/);
+    expect(binaries.match(/.*bin\/terraform -version.*/g)).toEqual([expect.stringContaining('CHECKPOINT_DISABLE=1 ./bin/terraform -version')]);
     expect(readFileSync(new URL('../../scripts/setup.sh', import.meta.url), 'utf8')).toContain('bash scripts/setup-binaries.sh');
   });
 

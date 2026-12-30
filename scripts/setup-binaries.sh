@@ -85,7 +85,7 @@ for tool in terraform k3d helm kubectl docker-compose rclone; do
     if [ -f "bin/$tool" ]; then
         local_runnable=1
         case "$tool" in
-            terraform) if ./bin/terraform -version &>/dev/null; then local_runnable=0; fi ;;
+            terraform) if CHECKPOINT_DISABLE=1 ./bin/terraform -version &>/dev/null; then local_runnable=0; fi ;;
             k3d)       if ./bin/k3d --version &>/dev/null; then local_runnable=0; fi ;;
             helm)      if ./bin/helm version --client &>/dev/null; then local_runnable=0; fi ;;
             kubectl)   if ./bin/kubectl version --client &>/dev/null; then local_runnable=0; fi ;;
