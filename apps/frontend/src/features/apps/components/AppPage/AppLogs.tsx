@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { useLogSocket } from '../../../platform'
 import { AnsiText } from '../../../../shared/components/AnsiText'
 import ReadFailed from '../../../../shared/components/ReadFailed'
+import { followedLog } from '../../../../shared/lib/followed-log'
 import { nothingRead, unreadOf } from '../../../../shared/lib/unread'
 import { useDeploymentPods, useDiagnostics, useInitialLogs } from '../../api/deployments'
 
@@ -25,7 +26,7 @@ function SettingUp({ id }: { id: string }) {
   return (
     <div className={`${PANE} whitespace-pre-wrap`}>
       {unread && <ReadFailed unread={unread} />}
-      {nothingRead(unread) ? null : <AnsiText text={((read.data?.content || '') + heard) || 'Loading flow...'} />}
+      {nothingRead(unread) ? null : <AnsiText text={followedLog(read.data?.content ?? '', heard) || 'Loading flow...'} />}
       <div ref={end} />
     </div>
   )

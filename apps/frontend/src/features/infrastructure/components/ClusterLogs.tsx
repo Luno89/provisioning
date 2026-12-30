@@ -5,6 +5,7 @@ import { ClusterHealth } from '../../monitoring'
 import { useLogSocket } from '../../platform'
 import { AnsiText } from '../../../shared/components/AnsiText'
 import ReadFailed from '../../../shared/components/ReadFailed'
+import { followedLog } from '../../../shared/lib/followed-log'
 import { nothingRead, unreadOf } from '../../../shared/lib/unread'
 
 type Shown = 'log' | 'health'
@@ -41,7 +42,7 @@ export default function ClusterLogs({ clusterId, onClose }: { clusterId: string;
           ) : (
             <div className="relative flex-1 overflow-y-auto whitespace-pre-wrap rounded-xl border border-slate-700/50 bg-slate-950 p-6 font-mono text-[11px] leading-relaxed text-blue-100/90 shadow-inner">
               {unread && <ReadFailed unread={unread} />}
-              {nothingRead(unread) ? null : <AnsiText text={((read.data?.content || '') + heard) || 'Loading flow...'} />}
+              {nothingRead(unread) ? null : <AnsiText text={followedLog(read.data?.content ?? '', heard) || 'Loading flow...'} />}
               <div ref={end} />
             </div>
           )}

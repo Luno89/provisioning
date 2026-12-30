@@ -8,6 +8,7 @@ import * as deploymentsApi from '../../api/deployments';
 import * as modelsApi from '../../../models/api';
 import type { Cluster } from '../../../infrastructure/types/cluster';
 import type { Deployment } from '../../types/deployment';
+import { logSocket } from '../../../../test/log-socket';
 import { TOOL_CALL_PARSERS } from '../../../../test/tool-call-parsers';
 import { useShellStore } from '../../../platform';
 
@@ -251,6 +252,45 @@ describe('the tabs', () => {
     await user.click(within(pods).getByRole('button', { name: /odoo-db-0/ }));
     expect(within(pods).getByRole('button', { name: /odoo-db-0/ })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByText('waiting for logs...')).toBeInTheDocument();
+  });
+
+  it('follows how the app is being set up, showing each line once though the server sends its last lines again, on joining and on reconnecting', async () => {
+    const socket = logSocket();
+    useInitialLogs.mockReturnValue({ data: { content: 'pulling odoo\nstarting odoo\n' } } as never);
+    setup(deployment({ status: 'deploying' }), 'logs');
+    expect(socket.said).toEqual([['join-room', 'd1']]);
+    const lines = () => screen.getAllByText(/odoo$/, { selector: 'span' }).map((line) => line.textContent);
+    socket.hears('log', 'pulling odoo\nstarting odoo\n');
+    expect(lines()).toEqual(['pulling odoo', 'starting odoo']);
+    socket.hears('log', 'migrating odoo\n');
+    expect(lines()).toEqual(['pulling odoo', 'starting odoo', 'migrating odoo']);
+    socket.reconnects();
+    expect(socket.said.slice(1)).toEqual([['join-room', 'd1']]);
+    socket.hears('log', 'starting odoo\nmigrating odoo\nserving odoo\n');
+    expect(lines()).toEqual(['pulling odoo', 'starting odoo', 'migrating odoo', 'serving odoo']);
+  });
+
+  it('follows the picked part\'s own log, starts it again on another part and after a lost connection, and says when a line last came', async () => {
+    const socket = logSocket();
+    vi.mocked(deploymentsApi.useDeploymentPods).mockReturnValue({ pods: [{ metadata: { name: 'odoo-1-a' } }, { metadata: { name: 'odoo-db-0' } }], namespace: 'odoo', checkedAt: Date.now(), unread: undefined } as never);
+    const { user } = setup(deployment(), 'logs');
+    await user.click(screen.getByRole('button', { name: 'The app\'s own log' }));
+    const asked = (podName: string) => [['join-kube-room', 'd1'], ['tail-pod', { resourceId: 'd1', podName, namespace: 'odoo' }]];
+    expect(socket.said.slice(-2)).toEqual(asked('odoo-1-a'));
+    expect(screen.getByText('waiting for logs...')).toBeInTheDocument();
+    socket.hears('kube-log', 'GET /web 200\n');
+    socket.hears('kube-log', 'GET /shop 200\n');
+    expect(screen.getByText('GET /web 200')).toBeInTheDocument();
+    expect(screen.getByText('GET /shop 200')).toBeInTheDocument();
+    expect(screen.getByText(/^last log /)).toBeInTheDocument();
+    socket.reconnects();
+    expect(screen.queryByText('GET /web 200')).toBeNull();
+    expect(screen.getByText('waiting for logs...')).toBeInTheDocument();
+    expect(socket.said.slice(-2)).toEqual(asked('odoo-1-a'));
+    socket.hears('kube-log', 'GET /web 200\n');
+    await user.click(screen.getByRole('button', { name: /odoo-db-0/ }));
+    expect(screen.queryByText('GET /web 200')).toBeNull();
+    expect(socket.said.slice(-2)).toEqual(asked('odoo-db-0'));
   });
 
   it('fetches each tab\'s data only while that tab is open', () => {
@@ -609,6 +649,33 @@ describe('where Immich\'s photo recognition runs, in its settings', () => {
     await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Nothing was changed: This app asks for 1 NVIDIA GPU, and rig shows none: nvidia-smi does not answer.');
     expect(screen.getByLabelText('Photo recognition runs on')).toBeInTheDocument();
+  });
+});
+
+describe('what a running app\'s settings change', () => {
+  it.each([
+    ['vllm', { vllmModel: 'me/private', vllmGpuCount: 1, vllmGpuVendor: 'nvidia' }, 'vllmHfToken'],
+    ['tabbyapi', { tabbyModel: 'me/private', tabbyGpuCount: 1 }, 'tabbyHfToken'],
+  ] as const)('sends a new Hugging Face token for %s only when one is typed', async (appType, settings, field) => {
+    const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
+    const { user } = setup(deployment({ appType, ...settings } as Partial<Deployment>), 'settings');
+    await user.type(screen.getByLabelText('HuggingFace Token'), 'hf_new');
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(patched).toHaveBeenLastCalledWith('d1', expect.objectContaining({ [field]: 'hf_new' }));
+    await user.click(screen.getByRole('tab', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(patched.mock.lastCall![1]).not.toHaveProperty(field);
+  });
+
+  it('turns Open WebUI\'s web search off', async () => {
+    const patched = vi.spyOn(deploymentsApi, 'patchDeploymentConfig').mockResolvedValue({} as never);
+    const { user } = setup(deployment({ appType: 'openwebui', webuiEnableWebSearch: true } as Partial<Deployment>), 'settings');
+    const search = screen.getByRole('switch', { name: 'Web Search' });
+    expect(search).toBeChecked();
+    await user.click(search);
+    expect(search).not.toBeChecked();
+    await user.click(screen.getByRole('button', { name: /Save & Restart/ }));
+    expect(patched).toHaveBeenCalledWith('d1', expect.objectContaining({ webuiEnableWebSearch: false }));
   });
 });
 
