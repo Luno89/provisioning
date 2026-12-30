@@ -93,8 +93,6 @@
  "src apps/frontend/src/features/engine/components/Studio/McpServerExplorer.tsx <-> apps/frontend/src/features/engine/components/Studio/McpServerExplorer.tsx #7142086e3e34": 1,
  "src apps/frontend/src/features/engine/components/Studio/McpServerExplorer.tsx <-> apps/frontend/src/features/engine/components/Studio/ToolExplorer.tsx #2d2b934a5370": 1,
  "src apps/frontend/src/features/engine/components/Studio/ProcedureExplorer.tsx <-> apps/frontend/src/features/engine/components/Studio/ToolExplorer.tsx #20ee7e2adf5c": 1,
- "src apps/frontend/src/features/engine/components/Studio/SettingsFields.tsx <-> apps/frontend/src/features/engine/components/Studio/SettingsFields.tsx #059c6bb7bc0d": 1,
- "src apps/frontend/src/features/engine/components/Studio/SettingsFields.tsx <-> apps/frontend/src/features/engine/components/Studio/SettingsFields.tsx #8bcfb5d0b113": 1,
  "src apps/frontend/src/features/engine/components/Studio/shared.ts <-> apps/frontend/src/features/engine/components/Studio/shared.ts #533749eb6ff5": 1,
  "src apps/frontend/src/features/engine/lib/procedure-canvas.ts <-> apps/frontend/src/features/engine/lib/procedure-canvas.ts #ac33876f7638": 1,
  "src apps/frontend/src/features/files/api/files.ts <-> apps/frontend/src/features/projects/api/project-files.ts #2a392b122b08": 1,

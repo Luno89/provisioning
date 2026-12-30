@@ -50,3 +50,23 @@ describe('what a Call Tool step actually offers in the inspector', () => {
     expect(screen.getByLabelText('Tool')).toHaveValue('mark_done')
   })
 })
+
+describe('what a Choose Model step takes for its numbers', () => {
+  it('keeps the numbers it held when letters are typed, and says why', async () => {
+    const onChange = show(builtInCatalogue().get('choose-model')!.settings, { replyCeiling: 900, temperature: 1 })
+
+    await userEvent.type(screen.getByLabelText('Reply ceiling'), 'e')
+    await userEvent.type(screen.getByLabelText('Temperature'), 'x')
+
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.getAllByRole('alert').map((said) => said.textContent)).toEqual([
+      '"900e" was not taken: Reply ceiling has to be a whole number',
+      '"1x" was not taken: Temperature has to be a number',
+    ])
+
+    await userEvent.type(screen.getByLabelText('Reply ceiling'), '0')
+    expect(onChange).toHaveBeenLastCalledWith({ replyCeiling: 9000, temperature: 1 })
+    await userEvent.clear(screen.getByLabelText('Temperature'))
+    expect(onChange).toHaveBeenLastCalledWith({ replyCeiling: 900 })
+  })
+})

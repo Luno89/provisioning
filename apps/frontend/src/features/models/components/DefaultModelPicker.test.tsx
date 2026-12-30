@@ -1,6 +1,6 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { DefaultModelPicker } from './DefaultModelPicker';
 import * as modelsApi from '../api';
 import * as credentialsApi from '../../infrastructure/api/credentials';
@@ -36,6 +36,10 @@ const setup = (globalModelOverride: boolean) => {
   useDefaultModel.mockReturnValue({
     data: { defaultModelId: 'm1', globalModelOverride },
   } as never);
+  show();
+};
+
+const show = () => {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={qc}>
@@ -97,6 +101,26 @@ describe('choosing the default', () => {
     expect(await screen.findByText('That model is no longer in your list.')).toBeInTheDocument();
   });
 
+  it('shows a failed save as failed, and the default that is really saved', async () => {
+    vi.mocked(modelsApi.setDefaultModel).mockRejectedValue(refused(409, { error: 'That model is no longer in your list.' }));
+    await chosen();
+    let really = 'm1';
+    useDefaultModel.mockImplementation(function useSaved() {
+      return useQuery({ queryKey: modelsApi.defaultModelKeys.current(), queryFn: async () => ({ defaultModelId: really, globalModelOverride: false }) }) as never;
+    });
+    cleanup();
+    show();
+    await screen.findByText('[OpenRouter] anthropic/opus');
+    really = 'm2';
+    fireEvent.click(screen.getByRole('button', { name: 'Clear the default' }));
+
+    const failed = await screen.findByRole('alert');
+    expect(failed).toHaveTextContent('Not saved: That model is no longer in your list.');
+    expect(failed.className).toMatch(/red/);
+    expect(failed.className).not.toMatch(/emerald/);
+    expect(await screen.findByText('[OpenRouter] google/gemini')).toBeInTheDocument();
+  });
+
   it('leads to Connections for a provider with no key yet, and to Machines for the person\'s machines', async () => {
     vi.mocked(credentialsApi.listLlmProviders).mockResolvedValue([{ provider: 'groq', key: 'groq', label: 'Groq', needs: 'an API key', modelCount: 0, hasKey: false }] as never);
     await chosen();
@@ -134,5 +158,14 @@ describe('the override toggle', () => {
     fireEvent.click(screen.getByRole('switch', { name: /override every agent/i }));
     await waitFor(() => expect(setGlobalModelOverride).toHaveBeenCalledWith(false));
     expect(await screen.findByText(/back on the models they name/i)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('shows a switch that could not be saved as failed, with why', async () => {
+    setGlobalModelOverride.mockRejectedValue(refused(409, { error: 'Set a default model first.' }));
+    setup(false);
+    fireEvent.click(screen.getByRole('switch', { name: /override every agent/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Not saved: Set a default model first.');
+    expect(screen.getByRole('switch', { name: /override every agent/i })).toHaveAttribute('aria-checked', 'false');
   });
 });

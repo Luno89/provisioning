@@ -32,6 +32,16 @@ describe('checking a procedure', () => {
     ]);
   });
 
+  it('refuses a hard limit that is not a whole number, and says which', () => {
+    expect(check(replacing(clean, { budget: { maxRounds: 9, maxDepth: 0, maxTokens: undefined } }))).toEqual([]);
+    expect(check(replacing(clean, { budget: { maxRounds: -1, maxTokens: 'abc' as never, maxDepth: null as never, maxToolCalls: 2.5 } }))).toEqual([
+      { severity: 'error', message: 'the limit on rounds has to be at least 0' },
+      { severity: 'error', message: 'the limit on tool calls has to be a whole number' },
+      { severity: 'error', message: 'the limit on tokens has to be a number' },
+      { severity: 'error', message: 'the limit on delegation depth has to be a number' },
+    ]);
+  });
+
   describe('nodes', () => {
     it('names a node whose kind does not exist', () => {
       const problems = check(replacing(clean, { nodes: [...clean.nodes, node('mystery', 'teleport')] }));

@@ -126,8 +126,10 @@ describe('what an agent is refused for', () => {
 
   it('concludes a conversation only after a positive number of quiet minutes', () => {
     expect(agentProblems(agent({ concludeAfterMinutes: 25 }), known())).toEqual([]);
-    expect(agentProblems(agent({ concludeAfterMinutes: 0 }), known())).toContain('a conversation concludes after a number of quiet minutes greater than zero; leave it blank for the default');
-    expect(agentProblems(agent({ concludeAfterMinutes: 'soon' as never }), known())).toHaveLength(1);
+    for (const refused of [0, 2.5, NaN, null, 'soon']) {
+      expect(agentProblems(agent({ concludeAfterMinutes: refused as never }), known()), String(refused))
+        .toEqual(['a conversation concludes after a whole number of quiet minutes greater than zero; leave it blank for the default']);
+    }
   });
 
   it('cannot hand work to an agent that does not exist, or to itself', () => {
@@ -176,6 +178,11 @@ describe('what an agent is refused for', () => {
 
   it('refuses a reply ceiling that is not a number of tokens', () => {
     expect(agentProblems(agent({ model: { replyCeiling: 10 } }), known()).join(' ')).toContain('at least 256 tokens');
+    for (const refused of [900.5, NaN, null, 'abc']) {
+      expect(agentProblems(agent({ model: { replyCeiling: refused as never } }), known()), String(refused))
+        .toEqual(['the reply ceiling has to be a whole number of at least 256 tokens']);
+    }
+    expect(agentProblems(agent({ model: { replyCeiling: 256 } }), known())).toEqual([]);
   });
 });
 
