@@ -1,5 +1,6 @@
 import { render, screen, within, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
+import { unsavedNow } from '../../../platform';
 import ChatMessageRow from './ChatMessageRow.js';
 
 describe('ChatMessageRow — User and Assistant turn rendering', () => {
@@ -237,6 +238,16 @@ describe('changing or deleting one\'s own message', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
     expect(made.edit).toHaveBeenCalledWith('m1', 'Ship it on Monday');
     expect(screen.queryByRole('textbox', { name: 'Your message' })).toBeNull();
+  });
+
+  it('is named among what signing out would lose while its words are changed and not saved, and only then', () => {
+    render(<ChatMessageRow changes={changes()} own message={mine} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Edit message' }));
+    expect(unsavedNow()).toEqual([]);
+    fireEvent.change(screen.getByRole('textbox', { name: 'Your message' }), { target: { value: 'Ship it on Monday' } });
+    expect(unsavedNow()).toEqual(['a message you sent']);
+    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    expect(unsavedNow()).toEqual([]);
   });
 
   it('saves nothing when the words are the same, and cannot save a message with no words and no file', () => {

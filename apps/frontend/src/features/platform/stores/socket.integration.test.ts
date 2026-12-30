@@ -78,4 +78,22 @@ describe('following a log over the socket', () => {
     expect(lines).toEqual(['the first line'])
     expect(heard.joins).toEqual(['app-1', 'app-1'])
   })
+
+  it('lets go of its connection while its person signs out, and joins again and reloads if they are still signed in', async () => {
+    const { url, heard } = await aServer()
+    vi.stubEnv('VITE_SOCKET_URL', url)
+    const { disconnectShared, pauseShared, reconnectSocket, useLogSocket } = await import('./socket')
+    const reloaded = vi.fn()
+    const hook = renderHook(() => useLogSocket({ room: 'app-1', onChunk: () => undefined, onReconnect: reloaded }))
+    const first = await heard.joined(1)
+    const left = new Promise<void>((done) => { first.once('disconnect', () => done()) })
+    pauseShared()
+    await left
+    reconnectSocket()
+    await heard.joined(2)
+    expect(heard.joins).toEqual(['app-1', 'app-1'])
+    expect(reloaded).toHaveBeenCalledOnce()
+    hook.unmount()
+    disconnectShared()
+  })
 })

@@ -4,6 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { TreeWorkspaceFilePanel } from './TreeWorkspaceFilePanel.js'
 import * as groveApi from '../../api/grove.js'
 import { saysItCouldNotRead } from '../../../../test/read-failed'
+import { unsavedNow } from '../../../platform'
 
 vi.mock('../../../engine/api/workspaceDependencies', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../engine/api/workspaceDependencies')>()),
@@ -72,6 +73,17 @@ describe('TreeWorkspaceFilePanel', () => {
 
     await waitFor(() => expect(groveApi.saveTreeWorkspaceFile).toHaveBeenCalledWith('t1', { packages: { dnf: ['jq'], pip: ['cowsay'] } }, 'jq for the reports'))
     expect(await screen.findByText(/being rebuilt/)).toBeTruthy()
+  })
+
+  it('is named among what signing out would lose while it holds edits not committed, and only then', async () => {
+    vi.mocked(groveApi.getTreeWorkspaceFile).mockResolvedValue(VIEW)
+    renderPanel()
+    const packages = await screen.findByLabelText('dnf packages')
+    expect(unsavedNow()).toEqual([])
+    fireEvent.change(packages, { target: { value: 'jq' } })
+    expect(unsavedNow()).toEqual(['.koala/workspace.json'])
+    fireEvent.click(screen.getByText('Undo'))
+    expect(unsavedNow()).toEqual([])
   })
 
   it('adds a dependency the project needs from the catalogue and commits it', async () => {

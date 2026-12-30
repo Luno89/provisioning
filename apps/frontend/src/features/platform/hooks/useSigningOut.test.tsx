@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { act, renderHook, waitFor } from '@testing-library/react'
-import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
+import { CanceledError, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
 import type { ReactNode } from 'react'
 import { api } from '../../../api/client'
 import { koalaQueryClient } from '../lib/query-client'
@@ -18,7 +18,7 @@ beforeEach(() => {
   asked.splice(0)
   api.defaults.adapter = (config: InternalAxiosRequestConfig) => new Promise<AxiosResponse>((resolve, reject) => {
     const signal = config.signal as AbortSignal | undefined
-    signal?.addEventListener('abort', () => { reject(new Error('dropped by the browser')) })
+    signal?.addEventListener('abort', () => { reject(new CanceledError(undefined, config)) })
     asked.push({ dropped: () => signal?.aborted ?? false, answer: (data) => { resolve({ data, status: 200, statusText: 'OK', headers: {}, config }) } })
   })
 })

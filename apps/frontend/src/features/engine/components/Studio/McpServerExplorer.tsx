@@ -6,6 +6,7 @@ import type { Agent } from '../../api/agents'
 import Explorer, { FileHeader } from './Explorer'
 import { SERVER_FILES, serverItem, useToolbox } from './toolbox'
 import { ToolNotesPanel } from '../../../checks'
+import { useTypedText } from '../../../platform'
 import NeedsPicker from '../NeedsPicker'
 import { unreadOf } from '../../../../shared/lib/unread'
 import ReadFailed from '../../../../shared/components/ReadFailed'
@@ -354,7 +355,7 @@ function Tools({ server }: { server: McpServer }) {
               </div>
               {tool.description && <p className="text-xs text-slate-400">{tool.description}</p>}
               {args.length > 0 && <p className="font-mono text-[11px] text-slate-500">takes {args.join(', ')}</p>}
-              <NoteField key={server.tools?.[tool.name]?.note ?? ''} note={server.tools?.[tool.name]?.note ?? ''} onSave={(note) => setNote(tool.name, note)} busy={save.isPending} />
+              <NoteField tool={tool.name} key={server.tools?.[tool.name]?.note ?? ''} note={server.tools?.[tool.name]?.note ?? ''} onSave={(note) => setNote(tool.name, note)} busy={save.isPending} />
             </li>
           )
         })}
@@ -363,8 +364,9 @@ function Tools({ server }: { server: McpServer }) {
   )
 }
 
-function NoteField({ note, onSave, busy }: { note: string; onSave: (note: string) => void; busy: boolean }) {
+function NoteField({ tool, note, onSave, busy }: { tool: string; note: string; onSave: (note: string) => void; busy: boolean }) {
   const [draft, setDraft] = useState(note)
+  useTypedText(draft === note ? undefined : `the note beside ${tool}`)
   return (
     <div className="flex items-center gap-2">
       <input aria-label="Note for the model" className={field} value={draft} onChange={(event) => setDraft(event.target.value)} placeholder="a note the model reads beside it" />
@@ -378,6 +380,7 @@ function Notes({ server }: { server: McpServer }) {
   const [notes, setNotes] = useState(server.notes ?? '')
   const [dependsOn, setDependsOn] = useState(server.dependsOn ?? '')
   const edited = notes !== (server.notes ?? '') || dependsOn !== (server.dependsOn ?? '')
+  useTypedText(edited ? `the notes of ${server.name}` : undefined)
   return (
     <div className="space-y-3">
       <label className="block space-y-1">

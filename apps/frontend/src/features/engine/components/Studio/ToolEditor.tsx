@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Loader2, Plus, X } from 'lucide-react'
 import type { EngineTool, ToolArgument, WorkspaceBuildFailure } from '../../api/engineTools'
 import { everythingWrong } from '../../../../api/client'
+import { useTypedText } from '../../../platform'
 import NeedsPicker from '../NeedsPicker'
 import { useDeleteEngineTool, useSaveEngineTool } from './shared'
 import { commandProblems } from './tool-forms'
@@ -11,11 +12,12 @@ const field = 'w-full rounded-md border border-[var(--bark-700)] bg-[var(--bark-
 const label = 'text-[10px] font-semibold uppercase tracking-wider text-slate-400'
 
 export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineTool; onClose?: ((savedAs?: string) => void) | undefined; onDeleted?: (() => void) | undefined }) {
-  const [draft, setDraft] = useState<EngineTool>({
+  const [start] = useState<EngineTool>({
     ...tool,
     idempotent: tool.idempotent ?? false,
     openWorld: tool.openWorld ?? false,
   })
+  const [draft, setDraft] = useState(start)
   const [problems, setProblems] = useState<string[]>([])
   const [rebuilding, setRebuilding] = useState<string[]>([])
   const [failed, setFailed] = useState<WorkspaceBuildFailure[]>([])
@@ -28,6 +30,7 @@ export default function ToolEditor({ tool, onClose, onDeleted }: { tool: EngineT
     setSavedAs(outcome.tool.name)
     if (outcome.rebuilding.length === 0 && outcome.failed.length === 0) onClose?.(outcome.tool.name)
   })
+  useTypedText(JSON.stringify(draft) === JSON.stringify(save.isSuccess ? save.variables : start) ? undefined : draft.name || 'a new tool')
   const remove = useDeleteEngineTool(() => (onDeleted ?? onClose)?.())
 
   const set = <K extends keyof EngineTool>(key: K, value: EngineTool[K]) =>

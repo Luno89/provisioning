@@ -3,6 +3,7 @@ import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import McpServerExplorer from './McpServerExplorer'
 import { PLACE_TITLES } from './mcp-server-forms'
+import { unsavedNow } from '../../../platform'
 
 const params = vi.hoisted(() => ({ id: undefined as string | undefined, part: undefined as string | undefined }))
 const calls = vi.hoisted(() => ({ add: [] as unknown[], save: [] as unknown[], capture: [] as unknown[], agent: [] as unknown[], remove: [] as unknown[], added: undefined as ((server: { id: string }) => void) | undefined, removed: undefined as (() => void) | undefined }))
@@ -141,5 +142,20 @@ describe('the MCP servers explorer', () => {
 
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'What browser_click does' }), 'safe-write')
     expect(calls.save[1]).toEqual({ tools: { browser_click: { kind: 'safe-write' } } })
+  })
+
+  it('is named among what signing out would lose while its notes, or a note beside a tool, are written and not saved', async () => {
+    params.id = 'p1'
+    params.part = 'notes'
+    const written = render(<McpServerExplorer />)
+    expect(unsavedNow()).toEqual([])
+    await userEvent.type(screen.getByRole('textbox', { name: 'Notes' }), 'Snapshot first.')
+    expect(unsavedNow()).toEqual(['the notes of playwright'])
+    written.unmount()
+    params.part = 'tools'
+    render(<McpServerExplorer />)
+    expect(unsavedNow()).toEqual([])
+    await userEvent.type(screen.getAllByRole('textbox', { name: 'Note for the model' })[0]!, 'Read before a click.')
+    expect(unsavedNow()).toEqual(['the note beside browser_snapshot'])
   })
 })

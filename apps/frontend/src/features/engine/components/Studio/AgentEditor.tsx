@@ -4,7 +4,7 @@ import { QUIET_MINUTES, REPLY_CEILING } from '@koala/agent-engine/procedure'
 import type { Agent } from '../../api/agents'
 import { movedOnIn } from '../../api/definition-versions'
 import { useEditedVersion } from '../../hooks/useEditedVersion'
-import { useUnsaved } from '../../hooks/useUnsaved'
+import { useUnsaved } from '../../../platform'
 import LeaveGuard from './LeaveGuard'
 import SavedElsewhere from './SavedElsewhere'
 import { everythingWrong } from '../../../../api/client'
@@ -44,7 +44,7 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
     stampOf: (one) => `${one.contentName}:${one.version}:${one.mine}`,
     onTake: setDraft,
   })
-  const unsaved = useUnsaved(dirty)
+  const unsaved = useUnsaved(dirty, draft.name || draft.slug)
   const [closing, setClosing] = useState(false)
   const undecided = newest !== undefined || gone
   const [problems, setProblems] = useState<string[]>([])
@@ -131,7 +131,7 @@ export default function AgentEditor({ agent, agents, onClose, onSaved, onDeleted
         ))}
       </header>
 
-      <LeaveGuard unsaved={unsaved} what={draft.name || draft.slug} />
+      <LeaveGuard unsaved={unsaved} />
       {undecided && (
         <SavedElsewhere
           kind="agent"

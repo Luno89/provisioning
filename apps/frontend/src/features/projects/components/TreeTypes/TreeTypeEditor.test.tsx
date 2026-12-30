@@ -6,6 +6,7 @@ import { TreeTypeEditor, type TreeTypeSection } from './TreeTypeEditor.js';
 import * as groveApi from '../../api/grove.js';
 import * as agentsApi from '../../../engine/api/agents.js';
 import type { TreeType } from '../../types/grove.js';
+import { unsavedNow } from '../../../platform';
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: React.ReactNode; to: string }) => <a href={to}>{children}</a>,
@@ -83,6 +84,21 @@ describe('editing a tree type', () => {
     expect(screen.queryByRole('heading', { name: 'Depends on' })).toBeNull();
     expect(screen.queryByText('Scaffold')).toBeNull();
     expect(screen.queryByDisplayValue('A service exposing tools over MCP.')).toBeNull();
+  });
+
+  it('is named among what signing out would lose while it holds edits not saved, a new one from its first words on', async () => {
+    const kept = renderEditor(treeType());
+    const summary = await screen.findByDisplayValue('A service exposing tools over MCP.');
+    expect(unsavedNow()).toEqual([]);
+    fireEvent.change(summary, { target: { value: 'Mine' } });
+    expect(unsavedNow()).toEqual(['MCP server']);
+    kept.unmount();
+    expect(unsavedNow()).toEqual([]);
+
+    renderEditor(undefined, [treeType()], undefined, 'My Cool Type');
+    expect(unsavedNow()).toEqual([]);
+    fireEvent.change(screen.getByPlaceholderText('My new type'), { target: { value: 'Other Type' } });
+    expect(unsavedNow()).toEqual(['Other Type']);
   });
 
   it('editing a field enables Save, and saving calls updateTreeType with the full record', async () => {

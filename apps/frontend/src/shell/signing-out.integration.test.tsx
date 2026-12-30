@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { http, interceptHttp, passthrough } from '@koala/engine-core/testing/http'
+import { http, HttpResponse, interceptHttp, passthrough } from '@koala/engine-core/testing/http'
 import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClientProvider } from '@tanstack/react-query'
@@ -9,7 +9,7 @@ import type { Server as SocketServer } from 'socket.io'
 import App from '../App'
 import { createProvisioningRouter } from './router'
 import { api } from '../api/client'
-import { getMe, koalaQueryClient } from '../features/platform'
+import { getMe, koalaQueryClient, useShellStore } from '../features/platform'
 import { READ_CHANGED } from '../features/projects'
 import { replacedLocation } from '../test/location'
 import { startBackend } from '../test/backend/site'
@@ -84,5 +84,82 @@ describe('signing out while the page is still asking the server', () => {
     expect(new URL(String(stood.assign.mock.calls[0]![0])).origin).toBe(new URL(backend.rootUrl).origin)
     expect(screen.queryByText('Signing you out of Koala…')).toBeTruthy()
     expect(await getMe()).toBeNull()
+  })
+})
+
+const opened = async (at: string) => {
+  await backend.signIn()
+  await sockets!.open()
+  stood.install()
+  stood.assign.mockClear()
+  useShellStore.setState({ notifications: [] })
+  render(<QueryClientProvider client={koalaQueryClient()}><App router={createProvisioningRouter(createMemoryHistory({ initialEntries: [at] }))} /></QueryClientProvider>)
+  return screen.findByRole('button', { name: 'Sign out' })
+}
+
+const refusals = (): string[] => {
+  const asked: string[] = []
+  network.use(http.post(`${backend.origin}/api/auth/logout`, () => {
+    asked.push('logout')
+    return HttpResponse.json({ error: 'The sign-in store did not answer' }, { status: 503 })
+  }))
+  return asked
+}
+
+const FAILED = 'Could not sign you out: The sign-in store did not answer'
+
+describe('signing out of a page that holds text not saved yet', () => {
+  it('asks first over a message typed and not sent, and keeps it when the session could not be ended', async () => {
+    const signOut = await opened('/chat')
+    const logouts = refusals()
+    const message = await screen.findByPlaceholderText(/^Message/)
+    await userEvent.type(message, 'Move the shop to Friday')
+    await userEvent.click(signOut)
+    expect((await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).textContent).toContain('the message you have not sent')
+    expect(logouts).toEqual([])
+    await userEvent.click(screen.getByRole('button', { name: 'Leave without saving' }))
+    expect(await screen.findByText(FAILED)).toBeTruthy()
+    expect(screen.getByPlaceholderText<HTMLTextAreaElement>(/^Message/).value).toBe('Move the shop to Friday')
+    expect(await getMe()).not.toBeNull()
+  })
+
+  it('asks first over edits that were not saved, asks the server nothing when told to stay, and has the edits and the question back after a sign-out that failed', async () => {
+    const signOut = await opened('/agents/agent/koala/prompt')
+    const logouts = refusals()
+    const prompt = await waitFor(() => {
+      const [first] = screen.getAllByRole<HTMLTextAreaElement>('textbox').filter((box) => box.tagName === 'TEXTAREA' && box.value !== '')
+      expect(first).toBeTruthy()
+      return first!
+    })
+    await userEvent.type(prompt, ' Mine.')
+    const typed = prompt.value
+    expect(typed.endsWith(' Mine.')).toBe(true)
+
+    await userEvent.click(signOut)
+    expect((await screen.findByRole('alertdialog', { name: 'Leave without saving?' })).textContent).toContain('are not saved. Leaving now loses them.')
+    await userEvent.click(screen.getByRole('button', { name: 'Stay and keep editing' }))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
+    expect(logouts).toEqual([])
+
+    await userEvent.click(signOut)
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }))
+    expect(await screen.findByText(FAILED)).toBeTruthy()
+    expect(prompt.isConnected).toBe(true)
+    expect(prompt.value).toBe(typed)
+    const closing = new Event('beforeunload', { cancelable: true })
+    window.dispatchEvent(closing)
+    expect(closing.defaultPrevented).toBe(true)
+
+    network.resetHandlers()
+    let asksOnTheWay: boolean | undefined
+    stood.assign.mockImplementationOnce(() => {
+      const leaving = new Event('beforeunload', { cancelable: true })
+      window.dispatchEvent(leaving)
+      asksOnTheWay = leaving.defaultPrevented
+    })
+    await userEvent.click(signOut)
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave without saving' }))
+    await waitFor(() => { expect(stood.assign).toHaveBeenCalledOnce() })
+    expect(asksOnTheWay).toBe(false)
   })
 })

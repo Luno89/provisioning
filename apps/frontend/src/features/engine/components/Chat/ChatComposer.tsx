@@ -2,6 +2,7 @@ import React, { useRef, useEffect, useState } from 'react';
 import { Send, Square, Sliders, Cpu, Sparkles, Paperclip, X, MessageSquare, Zap, Smile } from 'lucide-react';
 import EmojiPicker from '../../../../shared/components/EmojiPicker';
 import { goesToKoala } from '../../../projects';
+import { useTypedText } from '../../../platform';
 import { gifLink, GifPicker, pickedFiles, type OwnGif, type PickedFile } from '../../../files';
 import { DropTarget } from '../../../files';
 import type { LinkKept } from '../../hooks/useChatAttachments';
@@ -72,6 +73,7 @@ export function ChatComposer({
   const [focused, setFocused] = useState(false);
   const typing = focused && input.trim() !== '';
   useEffect(() => { onTyping?.(typing); }, [typing, onTyping]);
+  useTypedText(input.trim() === '' ? undefined : 'the message you have not sent');
   const [picking, setPicking] = useState<'emoji' | 'gif' | undefined>(undefined);
   const togglePicker = (which: 'emoji' | 'gif') => setPicking((open) => (open === which ? undefined : which));
   const caretAfterEmoji = useRef<number | undefined>(undefined);
