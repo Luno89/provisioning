@@ -568,7 +568,7 @@ describe('the order ship runs its steps in', () => {
 
   it('run the soak through one runner, which the release check names too', () => {
     const scripts = (JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { scripts: Record<string, string> }).scripts;
-    expect(scripts.soak).toBe('tsx tests/soak.ts');
+    expect(scripts.soak).toBe('node --import tsx tests/soak.ts');
     expect(scripts['release:check']).toBe('npm run soak');
     expect(scripts['soak:schedule']).toBe('bash scripts/soak-schedule.sh install');
     expect(RUNNERS).toEqual(expect.arrayContaining(['tests/ship.ts', 'tests/soak.ts', 'tests/release.ts']));

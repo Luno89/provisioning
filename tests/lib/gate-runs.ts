@@ -27,6 +27,7 @@ import { branchOf } from './standing.js';
 import { urlsHidden } from './shown-url.js';
 import { untilFileSays } from '@koala/environments/testing/watch-file';
 
+export { commitLedger } from './gate-records.js';
 export { git, readRecord, writeRecord };
 
 export function timingsFileOf(repo: string): string {
@@ -309,12 +310,19 @@ export interface StepHooks {
   argsFor?: (step: GateStep) => string[] | undefined;
   onEnd?: (step: GateStep) => void;
   onFail?: (failed: StepFailed) => void;
+  onRunning?: (scripts: readonly string[]) => void;
   room?: (repo: string) => void;
   logs?: string;
   stopAtFirst?: boolean;
 }
 
-export const GATE_LOGS = 'tests/.gate-logs';
+export function tellingRunning(tell: (scripts: readonly string[]) => void): { begins: (scripts: readonly string[]) => void; ends: (script: string) => void } {
+  let running: readonly string[] = [];
+  const now = (scripts: readonly string[]): void => { running = scripts; tell(running); };
+  return { begins: (scripts) => { now([...running, ...scripts]); }, ends: (script) => { now(running.filter((one) => one !== script)); } };
+}
+
+export const GATE_LOGS ='tests/.gate-logs';
 
 export const gateLogsOf = (repo: string, lane: string): string => join(repo, GATE_LOGS, `${lane}-${new Date().toISOString().replace(/[:.]/g, '-')}`);
 
@@ -344,9 +352,11 @@ export function runSteps(repo: string, commit: string, steps: GateStep[], env: R
     const before = failuresNow();
     const out = openSync(log, 'a');
     let result;
+    hooks.onRunning?.([step.script]);
     try {
       result = spawnSync('npm', args, { cwd: repo, stdio: ['inherit', out, out], env: { ...process.env, ...env, ...(hooks.envFor?.(step) ?? {}), ...timingEnv(repo, commit), [GATE_FAILURES]: failuresFile, [STOP_AT_FIRST]: hooks.stopAtFirst ? '1' : undefined, ...watch.env } });
     } finally {
+      hooks.onRunning?.([]);
       watch.stop();
       closeSync(out);
     }
@@ -399,7 +409,7 @@ const WORLD_HOLDERS: Readonly<Record<string, { file: string; variable: string; r
 
 const TSX = join('node_modules', 'tsx', 'dist', 'cli.mjs');
 
-async function runInWorld(repo: string, commit: string, entry: RoundEntry, env: Record<string, string>, logOf: (name: string) => string): Promise<RoundResult[]> {
+async function runInWorld(repo: string, entry: RoundEntry, env: Record<string, string>, logOf: (name: string) => string, run: (step: GateStep, given: Record<string, string>) => Promise<RoundResult>): Promise<RoundResult[]> {
   const world = entry.world!;
   const holding = WORLD_HOLDERS[world];
   if (!holding) throw new Error(`no world ${world} is known to hold; the worlds are ${Object.keys(WORLD_HOLDERS).join(', ')}`);
@@ -427,7 +437,7 @@ async function runInWorld(repo: string, commit: string, entry: RoundEntry, env: 
         results.push({ step: next.step, passed: false, minutes: 0, seconds: 0, log: holderLog, notRun: why });
         continue;
       }
-      results.push(await runLogged(repo, commit, next.step, { ...env, [holding.variable]: recorded }, logOf(next.step.script)));
+      results.push(await run(next.step, { ...env, [holding.variable]: recorded }));
     }
   } finally {
     holder.stdin?.end();
@@ -449,7 +459,8 @@ export async function ranRound(round: readonly RoundEntry[], room: (purpose: str
   return (await Promise.all(round.map(run))).flat();
 }
 
-export async function runRounds(repo: string, commit: string, rounds: readonly RoundEntry[][], env: Record<string, string>, onResult: (result: RoundResult) => void = () => undefined): Promise<RoundResult[]> {
+export async function runRounds(repo: string, commit: string, rounds: readonly RoundEntry[][], env: Record<string, string>, onResult: (result: RoundResult) => void = () => undefined, onRunning: (scripts: readonly string[]) => void = () => undefined): Promise<RoundResult[]> {
+  const running = tellingRunning(onRunning);
   refuseWithoutRoom(repo, Math.max(1, ...rounds.map((round) => round.length)), true);
   const logs = join(repo, VM_LOGS);
   mkdirSync(logs, { recursive: true });
@@ -458,9 +469,12 @@ export async function runRounds(repo: string, commit: string, rounds: readonly R
   for (const [index, round] of rounds.entries()) {
     if (runs.stoppedBy()) break;
     console.log(`\n━━ round ${index + 1}/${rounds.length}: ${round.map((entry) => entry.steps.map((step) => step.name).join(' → ')).join(' · ')}`);
-    const ended = await ranRound(round, roomInMemory, (entry) => (entry.world === undefined
-      ? Promise.all(entry.steps.map((step) => runLogged(repo, commit, step, env, logOf(step.script))))
-      : runInWorld(repo, commit, entry, env, logOf)));
+    const ran = (step: GateStep, given: Record<string, string>): Promise<RoundResult> => runLogged(repo, commit, step, given, logOf(step.script)).finally(() => { running.ends(step.script); });
+    const ended = await ranRound(round, roomInMemory, (entry) => {
+      running.begins(entry.steps.map((step) => step.script));
+      return entry.world === undefined ? Promise.all(entry.steps.map((step) => ran(step, env))) : runInWorld(repo, entry, env, logOf, ran);
+    });
+    for (const result of ended) running.ends(result.step.script);
     const moved = checkoutMoved(repo, commit);
     if (moved) throw new Error(`${moved} while round ${index + 1} ran, so what it tested is not this commit; run it again once the checkout is back`);
     const finished: RoundResult[] = voidedResults(ended, changedNow(repo));
@@ -474,14 +488,6 @@ export async function runRounds(repo: string, commit: string, rounds: readonly R
     for (const result of finished) onResult(result);
   }
   return results;
-}
-
-export function commitLedger(repo: string, message: string, files: readonly string[]): boolean {
-  const status = git(repo, ['status', '--porcelain', '--', ...files]);
-  if (!status) return false;
-  git(repo, ['add', '--', ...files]);
-  git(repo, ['commit', '-q', '-m', message, '--', ...files]);
-  return true;
 }
 
 export function publishedImageOf(repo: string): string {

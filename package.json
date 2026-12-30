@@ -20,7 +20,7 @@
     "ship": "tsx tests/ship.ts",
     "gate": "tsx tests/ship.ts --no-push --step",
     "release": "tsx tests/release.ts",
-    "soak": "tsx tests/soak.ts",
+    "soak": "node --import tsx tests/soak.ts",
     "soak:schedule": "bash scripts/soak-schedule.sh install",
     "test:vm-live": "tsx tests/lib/vm-rounds.ts",
     "test:workflows": "bash scripts/workflows-local.sh",
