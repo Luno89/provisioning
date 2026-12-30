@@ -1825,4 +1825,14 @@ export const DECISIONS: Decision[] = [
     ],
     reading: 'Gif search uses KLIPY, one switch for the whole Koala under Settings then Connections, off until the owner adds a key, and only once its terms on storing gifs have been read. People can also upload their own gifs into the talk.',
   },
+  {
+    id: 'the-soak-runs-in-a-memory-group-of-its-own',
+    subject: 'Where the soak and its virtual machines run, so a memory shortage does not end the terminal',
+    terms: ['soak', 'memory group', 'memory watchdog', 'out of memory', 'systemd-oomd'],
+    words: [
+      { at: '2026-12-30T21:01', asked: 'This morning the memory watchdog killed the whole terminal tab because the soak\'s virtual machines ran inside it. Where should the soak\'s virtual machines run for this release\'s soak?', text: 'Whole soak apart (Recommended)' },
+      { at: '2026-12-30T21:07', text: 'lets implement that as part of the npm script if we can, I don\'t want it to be lost and only implementing in this chat window' },
+    ],
+    reading: 'The soak puts itself in a memory group of its own that the memory watchdog watches, from a terminal and from the nightly timer alike, so a shortage ends the soak and not the terminal it was started from. Where it cannot, it refuses with the reason.',
+  },
 ];
