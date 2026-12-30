@@ -1980,5 +1980,11 @@
    "at": "2026-12-29T05:35:33.102Z",
    "why": "deployment/cluster in k27d11cac89a7-b743d63b6e0-vc-own-rules to be ready: k3s's node in koala-k3s-5c07e878 is short of room in RAM: /var/lib/rancher/k3s holds 11784 of its 12288 MiB, /var/lib/kubelet holds 3061 of its 12288 MiB, /var/lib/cni holds 1 of its 64 MiB, /var/log holds 2 of its 1024 MiB; the layer outgrew K3S_IN_RAM in packages/environments/testing/k3s-container.ts\n    at packages/engine-core/src/until.ts:80:42\n    80| broke: (why) => end(() => reject(new Hopeless(`${what}: ${why}`))),"
   }
+ ],
+ "tests/lib/bubblewrap-step.integration.test.ts": [
+  {
+   "at": "2026-12-30T09:25:55.597Z",
+   "why": "the join's bubblewrap step on a fresh 'Debian' computer > installs the distribution's own package with exactly the commands it shows, nothing the next time, and what runs inside it reaches its workspace and not the cluster, the home or root: Installing bubblewrap, which coding agents and Koala's commands run inside (bubblewrap): bubblewrap cannot make a sandbox here, and coding agents run only inside it:\n    at failure (packages/provision/src/steps.ts:61:20)\n    61| const failed = new StepFailed(step.id, step.title, why, printed.lines(), cause === undefined ? undefined : { cause });"
+  }
  ]
 }
