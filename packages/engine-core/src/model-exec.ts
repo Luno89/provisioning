@@ -1,5 +1,5 @@
 import type { ExecRequest, ExecResult, ExecStopped } from './environment.js';
-import { ProcessNotStarted, type Named, type Streams } from './processes.js';
+import { ProcessNotStarted, type Named, type Starts } from './processes.js';
 
 export const STOP_GRACE_MS = 5_000;
 
@@ -7,7 +7,7 @@ export const NOT_FOUND_EXIT = 127;
 export const STOPPED_EXIT = 124;
 
 export interface ModelShell {
-  streams: Streams;
+  streams: Starts;
   shell: readonly string[];
   cwd: string;
   env?: Named | undefined;

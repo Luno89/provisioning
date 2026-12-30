@@ -329,12 +329,7 @@ export async function wireEngine(deps: EngineWiringDeps): Promise<EngineWiring> 
     ? async () => { throw new Error(`no memory can be searched here: ${memoryIndex.off}`); }
     : searcherFrom(memoryIndex);
   const evalHost = createEngineHost({
-    runGrants: {
-      check: (grantId, tool, projectId) => core.runGrants.check(grantId, tool, projectId),
-      grant: (id) => core.runGrants.grant(id),
-      tellsBuilds: (turnId) => core.runGrants.tellsBuilds(turnId),
-      keepHandover: (ownerId, runId, handover) => core.runGrants.keepHandover(ownerId, runId, handover),
-    },
+    runGrants: core.runGrants,
     dependencies: dependenciesOf,
     customizations: { drift: (...args) => deps.customizations.drift(...args), propose: (...args) => deps.customizations.propose(...args), exportItems: (...args) => deps.customizations.exportItems(...args) },
     treeModels: {

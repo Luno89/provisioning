@@ -12,7 +12,7 @@ import { engineWorkerSettingsFrom, getTemporalClient, isOff, QUEUES, type Databa
 import { testIdentityKey } from '../../platform/testing/keys.js';
 import { workerWorld } from '../../platform/testing/worker-world.js';
 import { AccessRevocations } from '../../platform/services/AccessRevocations.js';
-import { mountRouter } from '../../platform/routes/test-harness.js';
+import { mountRouter, type HarnessUser } from '../../platform/routes/test-harness.js';
 import { seedAll } from '../../scripts/seed-all.js';
 import { startCorpusStandIn } from '../../engine/testing/corpus-stand-in.js';
 import { refusalsFail, tokensNotAsked } from '../../engine/testing/run-grants.js';
@@ -45,6 +45,7 @@ export interface WiredKoala {
   mailed: Mailed[];
   pushed: Pushed[];
   waitsForAnswer(runId: string): Promise<string[]>;
+  asked<T>(by: HarnessUser, ask: () => Promise<T>): Promise<T>;
 }
 
 const AWAY = 'http://127.0.0.1:1';
@@ -125,12 +126,21 @@ export async function wiredKoala(ownerId: string, email: string): Promise<WiredK
   });
   closers.push(() => stream.stop());
 
-  const mounted = await mountRouter({ db, prefix: '/', user: { id: ownerId, email }, claims: { role: 'instance', instanceOwnerId: ownerId }, router: () => tenant });
+  const owner: HarnessUser = { id: ownerId, email };
+  const mounted = await mountRouter({ db, prefix: '/', user: owner,claims: { role: 'instance', instanceOwnerId: ownerId }, router: () => tenant });
   closers.push(() => mounted.close());
 
   const temporal = await getTemporalClient();
   return {
     url: mounted.url, holdsNothing: `http://${nothingAt}`, db, keys, gitea, revocations, mailed, pushed,
+    asked: async (by, ask) => {
+      mounted.setUser(by);
+      try {
+        return await ask();
+      } finally {
+        mounted.setUser(owner);
+      }
+    },
     waitsForAnswer: (runId) => untilFound(`${runId} to wait for the owner's answer`, async () => {
       const handle = temporal.workflow.getHandle(workflowOfRun(runId));
       const { status } = await handle.describe();

@@ -1,10 +1,10 @@
 import { mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { ProcessNotStarted, type Followed, type ProcessResult, type Streams } from '@koala/engine-core/processes';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ProcessNotStarted, type Followed, type ProcessResult, type Starts } from '@koala/engine-core/processes';
 import { recordingProcesses } from '@koala/engine-core/testing/processes';
-import { BWRAP, confinedOver, type Place } from './confinement.js';
+import { BWRAP, confinedOver, thisPlace, type Place } from './confinement.js';
 
 let home: string;
 let workspace: string;
@@ -157,6 +157,25 @@ describe('a program started for an agent', () => {
     expect(pairs((await ranArgs()).args, '--bind')).toEqual([workspace]);
   });
 
+  it('can read a program kept outside the home, and finds it under the name it was started by when that is a link', async () => {
+    const tools = await realpath(await mkdtemp(path.join(os.tmpdir(), 'confinement-tools-')));
+    const program = path.join(tools, 'kept', 'gemini');
+    const bin = path.join(tools, 'bin');
+    await mkdir(path.dirname(program));
+    await mkdir(bin);
+    await writeFile(program, 'x', { mode: 0o755 });
+    await symlink(program, path.join(bin, 'gemini'));
+    const processes = recordingProcesses(() => ({}));
+    await confinedOver(processes, place({ env: { PATH: bin } }))({ workspace, hides: [] }).run({ command: 'gemini', args: [] });
+    await rm(tools, { recursive: true, force: true });
+    const { args } = processes.ran[0]!;
+    const at = args.indexOf(program);
+    expect(args.slice(at - 1, at + 2)).toEqual(['--ro-bind-try', program, program]);
+    const linked = args.indexOf(path.join(bin, 'gemini'));
+    expect(args.slice(linked - 2, linked + 1)).toEqual(['--symlink', program, path.join(bin, 'gemini')]);
+    expect(args.slice(args.indexOf('--'))).toEqual(['--', path.join(bin, 'gemini')]);
+  });
+
   it('puts a file over one in its workspace last, so what the agent wrote there is not read', async () => {
     const { args } = await ranArgs({ over: [{ from: '/clean/config', at: path.join(workspace, '.git/config') }] });
     const at = args.indexOf('/clean/config');
@@ -172,6 +191,7 @@ describe('a program that cannot be confined', () => {
     const failure = await running.ended.catch((err: unknown) => err);
     expect(failure).toBeInstanceOf(ProcessNotStarted);
     await expect(running.exited).rejects.toThrow((failure as Error).message);
+    expect(() => { running.stop('SIGTERM'); }).not.toThrow();
     return { failure: failure as ProcessNotStarted, processes };
   };
 
@@ -215,15 +235,40 @@ describe('a program that cannot be confined', () => {
   });
 });
 
+describe('the programs of this machine', () => {
+  const NO_SUCH_PROGRAM = 2 ** 30;
+
+  it('names what a program started, and nothing for one that is gone', () => {
+    expect(thisPlace().childrenOf(process.ppid)).toContain(process.pid);
+    expect(thisPlace().childrenOf(NO_SUCH_PROGRAM)).toEqual([]);
+  });
+
+  it('signals a program, minds nothing when it is gone already, and says so when it may not', () => {
+    const answers: Array<string | undefined> = [undefined, 'ESRCH', 'EPERM'];
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => {
+      const code = answers.shift();
+      if (code) throw Object.assign(new Error(`kill ${code}`), { code });
+      return true;
+    });
+    try {
+      const { signal } = thisPlace();
+      signal(-41, 'SIGTERM');
+      expect(kill.mock.calls).toEqual([[-41, 'SIGTERM']]);
+      expect(() => { signal(-41, 'SIGTERM'); }).not.toThrow();
+      expect(() => { signal(-41, 'SIGTERM'); }).toThrow('kill EPERM');
+    } finally {
+      kill.mockRestore();
+    }
+  });
+});
+
 describe('stopping a program started for an agent', () => {
   const running = (childrenOf: () => number[]) => {
     const outer: string[] = [];
     const inner: Array<[number, string]> = [];
     let end: (result: ProcessResult) => void = () => undefined;
     const ended = new Promise<ProcessResult>((done) => { end = done; });
-    const base: Streams = {
-      pipe: async () => { throw new Error('nothing is piped here'); },
-      follow: () => { throw new Error('nothing is followed here'); },
+    const base: Starts = {
       start: (): Followed => ({ pid: 40, stop: (signal) => { outer.push(signal ?? 'SIGKILL'); }, exited: ended.then(({ code }) => ({ code })), ended }),
     };
     const followed = confinedOver(base, place({ childrenOf, signal: (pid, signal) => { inner.push([pid, signal]); } }))({ workspace, hides: [] }).start({ command: '/usr/bin/env', args: [] });

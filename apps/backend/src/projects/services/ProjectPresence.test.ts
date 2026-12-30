@@ -9,7 +9,7 @@ const BO = person('bo', { role: 'collaborator', project: 'p1' });
 const CY = person('cy', { role: 'collaborator', project: 'p2' });
 const DI = person('di', { role: 'collaborator', project: 'p1', as: 'reader' });
 
-async function koala() {
+async function koala(clock: 'its own' | 'counting' = 'counting') {
   const db = memoryDatabase();
   for (const id of ['p1', 'p2']) await db.projects.saveProjectInfo({ id, name: id, ownerId: 'ann', appType: 'local', createdAt: 'then', roles: [COLLABORATOR_ROLE, { id: 'reader', name: 'Reader', actions: [] }] });
   const room = { ownerId: 'ann', title: 'a room', messages: [], createdAt: 'then', updatedAt: 'then' };
@@ -21,7 +21,7 @@ async function koala() {
   const presence = new ProjectPresence({
     db,
     tell: ({ projectId, ownerId }, event, said) => { told.push(`${projectId} of ${ownerId}: ${event} ${JSON.stringify(said)}`); },
-    now: () => new Date(Date.UTC(2026, 11, 28, 9, minute += 1)),
+    ...(clock === 'counting' ? { now: () => new Date(Date.UTC(2026, 11, 28, 9, minute += 1)) } : {}),
   });
   const page = (id: string, principal: Principal) => {
     const held = { principal };
@@ -61,6 +61,14 @@ describe('who has a project open', () => {
     expect([...presence.here('p1')]).toEqual([]);
     expect(told).toEqual([here('p1'), here('p1')]);
     expect(await visits('p1')).toEqual({ bo: '09:02' });
+  });
+
+  it('is kept as there at the time it was', async () => {
+    const { db, page } = await koala('its own');
+    const before = new Date().toISOString();
+    await page('s1', BO).send(PROJECT_OPEN, { projectId: 'p1' });
+    const [visit] = await db.projects.getVisits('p1');
+    expect([before, visit!.lastAt, new Date().toISOString()].sort()[1]).toBe(visit!.lastAt);
   });
 
   it('moves with a page that opens another project', async () => {

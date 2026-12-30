@@ -39,7 +39,7 @@ export type { DesignBook } from './services/DesignBook.js';
 export type { DesignService, WaitingDesign } from './services/DesignService.js';
 export type { TalkService } from './services/TalkService.js';
 export type { ProjectPresence } from './services/ProjectPresence.js';
-export { TreeHomeService } from './services/TreeHomeService.js';
+export { TreeHome } from './services/TreeHomeService.js';
 export { TreeTypeDescriptions } from './services/TreeTypeDescriptions.js';
 export { groveRecordsOf } from './store.js';
 export { appsToName } from './lib/project-removal.js';

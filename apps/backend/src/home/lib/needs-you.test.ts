@@ -40,6 +40,18 @@ describe('what needs the person, put together from every source', () => {
     ]);
   });
 
+  it('has a line for each release that waits for a yes, the one that has waited longest first', () => {
+    const release = (id: string, since: string) => ({ id, projectId: 'p1', project: 'Shop', commit: 'abc', since });
+    const { lines } = needsYou(read({ releases: { ok: true, value: [release('r2', '2026-12-28T10:02:00Z'), release('r1', '2026-12-28T10:01:00Z'), release('r3', '2026-12-28T10:03:00Z')] } }));
+    expect(lines.map((line) => line.id)).toEqual(['release:r1', 'release:r2', 'release:r3']);
+  });
+
+  it('has a line for each story that waits for a review, the one that has waited longest first', () => {
+    const story = (leafId: string, claimedAt: string) => ({ leafId, title: leafId, branchId: 'b1', treeId: 't1', plan: 'Shop ERP', claimedAt });
+    const { lines } = needsYou(read({ reviews: { ok: true, value: [story('l2', '2026-12-28T10:02:00Z'), story('l1', '2026-12-28T10:01:00Z'), story('l3', '2026-12-28T10:03:00Z')] } }));
+    expect(lines.map((line) => line.id)).toEqual(['review:l1', 'review:l2', 'review:l3']);
+  });
+
   it('puts what waits for a yes first, oldest first, then what is broken in the order the attention list had', () => {
     const lines = needsYou(read({
       approvals: { ok: true, value: [

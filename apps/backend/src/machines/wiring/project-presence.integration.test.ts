@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { emptiedEachTime } from '../../platform/lib/test-database.js';
 import type { MongoDB } from '../../platform/lib/mongo-db.js';
 import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
@@ -58,6 +58,22 @@ describe('having a project open, over the browser\'s socket', () => {
     reader.socket.emit(SAY_TYPING, { conversationId: 'channel-p1', typing: true });
     expect(await reader.denied.saidTimes(1)).toEqual([{ id: 'channel-p1' }]);
     expect(owner.typing.said).toEqual([inTheChannel('ann')]);
+  });
+
+  it('cuts off a page whose visit could not be kept, so it connects again and says anew what it has open, and leaves the others be', async () => {
+    const db = await fresh();
+    const { page, visited } = await shop(db);
+    const [owner, collaborator] = [await page('session=ann'), await page('session=bo')];
+    vi.spyOn(db.projects, 'markVisit').mockRejectedValueOnce(new Error('the database is not answering'));
+    const cutOff = new Promise<void>((done) => { collaborator.socket.once('disconnect', () => { done(); }); });
+    collaborator.socket.emit(PROJECT_OPEN, { projectId: 'p1' });
+    await cutOff;
+    expect(owner.socket.connected).toBe(true);
+
+    const again = await page('session=bo');
+    again.socket.emit(PROJECT_OPEN, { projectId: 'p1' });
+    await again.here.saidTimes(1);
+    expect(await visited()).toEqual(['bo']);
   });
 
   it('ends for someone whose session was renewed without the project', async () => {

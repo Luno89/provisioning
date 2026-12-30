@@ -1,5 +1,7 @@
 import { ActivityFailure, ApplicationFailure, CancelledFailure, RetryState, type SearchAttributePair } from '@temporalio/common';
 import { isCancellation } from '@temporalio/workflow/lib/errors.js';
+import { ParentClosePolicy } from '@temporalio/workflow/lib/interfaces.js';
+import { ignore } from '@koala/engine-core/failures';
 
 type Answer = (...args: never[]) => unknown;
 
@@ -14,6 +16,10 @@ export interface WorkflowStandIn {
   slept: string[];
   children: Array<{ workflow: string; workflowId: string | undefined; taskQueue: string | undefined; args: unknown[] }>;
   childResult: (workflowId: string | undefined) => Promise<unknown>;
+  childRefused: Error | undefined;
+  childStarting: () => Promise<void>;
+  signalled: Array<{ workflowId: string | undefined; name: string; args: unknown[] }>;
+  historyLength: number;
   workflowId: string;
   searchAttributes: SearchAttributePair[];
   handlers: Map<string, (...args: never[]) => unknown>;
@@ -30,6 +36,10 @@ const fresh = (): WorkflowStandIn => ({
   slept: [],
   children: [],
   childResult: async () => undefined,
+  childRefused: undefined,
+  childStarting: async () => undefined,
+  signalled: [],
+  historyLength: 1,
   workflowId: 'workflow-under-test',
   searchAttributes: [],
   handlers: new Map(),
@@ -73,13 +83,48 @@ export const activityFailed = (message: string): ActivityFailure =>
 
 export const cancelled = (): CancelledFailure => new CancelledFailure('the workflow was cancelled');
 
+export class ContinuedAsNew extends Error {
+  constructor(readonly args: unknown[]) { super('the workflow continued as new'); }
+}
+
+const signalTo = (workflowId: string | undefined) => async (name: string, ...args: unknown[]): Promise<void> => { temporal.signalled.push({ workflowId, name, args }); };
+
+class StandInScope {
+  private stop: (err: Error) => void = () => undefined;
+  private readonly stopped = new Promise<never>((_done, fail) => { this.stop = fail; });
+
+  constructor() { this.stopped.catch(ignore('a scope nothing ran in is cancelled all the same')); }
+
+  run<T>(work: () => Promise<T>): Promise<T> { return Promise.race([work(), this.stopped]); }
+
+  cancel(): void { this.stop(new CancelledFailure('the scope was cancelled')); }
+
+  static cancellable<T>(work: () => Promise<T>): Promise<T> { return work(); }
+
+  static nonCancellable<T>(work: () => Promise<T>): Promise<T> { return work(); }
+
+  static current() {
+    return {
+      cancelRequested: new Promise<never>(() => undefined),
+      cancel: () => {
+        temporal.cancelled += 1;
+        for (const fail of temporal.pending.splice(0)) fail(new CancelledFailure('the scope was cancelled'));
+      },
+    };
+  }
+}
+
 export const workflowApi = {
   proxyActivities: (options: { taskQueue?: string } = {}) => new Proxy({}, {
     get: (_target, activity: string) => async (...args: unknown[]) => {
       temporal.called.push({ activity, args, taskQueue: options.taskQueue });
       const answer = temporal.answers[activity];
       if (!answer) throw new Error(`the workflow ran ${activity}, which the test does not answer`);
-      return (answer as (...given: unknown[]) => unknown)(...args);
+      try {
+        return await (answer as (...given: unknown[]) => unknown)(...args);
+      } finally {
+        setImmediate(wake);
+      }
     },
   }),
   patched: (id: string) => !temporal.unpatched.has(id),
@@ -94,21 +139,19 @@ export const workflowApi = {
   defineSignal: (name: string) => name,
   defineQuery: (name: string) => name,
   setHandler: (name: string, handler: (...args: never[]) => unknown) => { temporal.handlers.set(name, handler); },
-  workflowInfo: () => ({ workflowId: temporal.workflowId, typedSearchAttributes: temporal.searchAttributes }),
+  workflowInfo: () => ({ workflowId: temporal.workflowId, typedSearchAttributes: temporal.searchAttributes, historyLength: temporal.historyLength, continueAsNewSuggested: false }),
   startChild: async (workflow: { name: string }, options: { workflowId?: string; taskQueue?: string; args?: unknown[] }) => {
+    const refused = temporal.childRefused;
+    if (refused) throw refused;
     temporal.children.push({ workflow: workflow.name, workflowId: options.workflowId, taskQueue: options.taskQueue, args: options.args ?? [] });
-    return { workflowId: options.workflowId, result: () => temporal.childResult(options.workflowId) };
+    await temporal.childStarting();
+    return { workflowId: options.workflowId, result: () => temporal.childResult(options.workflowId), signal: signalTo(options.workflowId) };
   },
-  CancellationScope: {
-    cancellable: <T>(work: () => Promise<T>) => work(),
-    nonCancellable: <T>(work: () => Promise<T>) => work(),
-    current: () => ({
-      cancel: () => {
-        temporal.cancelled += 1;
-        for (const fail of temporal.pending.splice(0)) fail(new CancelledFailure('the scope was cancelled'));
-      },
-    }),
-  },
+  getExternalWorkflowHandle: (workflowId: string) => ({ workflowId, signal: signalTo(workflowId) }),
+  continueAsNew: async (...args: unknown[]) => { throw new ContinuedAsNew(args); },
+  ParentClosePolicy,
+  upsertSearchAttributes: () => undefined,
+  CancellationScope: StandInScope,
   isCancellation,
   log: { info: () => undefined, warn: () => undefined },
   ApplicationFailure,

@@ -1,6 +1,6 @@
 import { constants, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { nodeProcesses } from '@koala/engine-core/node-processes';
-import { confinementProblem } from './confinement-problem.js';
+import { confinementProblem, type ConfinementCheck } from './confinement-problem.js';
 import { present } from './file-present.js';
 import os from 'node:os';
 import path from 'node:path';
@@ -137,12 +137,18 @@ export async function onPath(command: string, envPath: string | undefined = proc
   return undefined;
 }
 
-const osRelease = async (file: string): Promise<string | undefined> => (await present(file) ? readFile(file, 'utf8') : undefined);
+const textIfThere = async (file: string): Promise<string | undefined> => (await present(file) ? readFile(file, 'utf8') : undefined);
 
-export const systemDeps = (folder: string, probe: (launch: AcpLaunch, cwd: string, start: AgentStart) => Promise<AcpProbe>, searched: string | undefined): DiscoveryDeps => ({
+export interface ThisComputer extends Omit<ConfinementCheck, 'read'> {
+  env: Named;
+}
+
+const thisComputer = (): ThisComputer => ({ platform: process.platform, home: os.homedir(), env: process.env, processes: nodeProcesses });
+
+export const systemDeps = (folder: string, probe: (launch: AcpLaunch, cwd: string, start: AgentStart) => Promise<AcpProbe>, searched: string | undefined, { env, ...computer }: ThisComputer = thisComputer()): DiscoveryDeps => ({
   which: (command) => onPath(command, searched),
   exists: (place) => present(expandHome(place)),
-  refused: () => confinementProblem({ platform: process.platform, home: os.homedir(), processes: nodeProcesses, read: osRelease }),
+  refused: () => confinementProblem({ ...computer, read: textIfThere }),
   probe: async (launch, agent) => {
     await mkdir(folder, { recursive: true });
     const empty = await mkdtemp(path.join(folder, '.koala-check-'));
@@ -152,7 +158,7 @@ export const systemDeps = (folder: string, probe: (launch: AcpLaunch, cwd: strin
       await rm(empty, { recursive: true, force: true });
     }
   },
-  reach: (hides) => reachSaid({ home: os.homedir(), env: process.env, hides }),
+  reach: (hides) => reachSaid({ home: computer.home, env, hides }),
 });
 
 interface Candidate {

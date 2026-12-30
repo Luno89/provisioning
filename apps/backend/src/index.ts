@@ -38,7 +38,7 @@ import { projectsCore, wireProjects } from './projects/wiring/projects.js';
 import { wirePresence } from './projects/wiring/presence.js';
 import { refuseWebhookOfDeletingProjects, refuseWorkOfDeletingProjects } from './projects/wiring/deleting-refusals.js';
 import { engineCore, wireEngine, startEngineStream } from './engine/wiring/engine.js';
-import { EgressRefusals, RunTokens } from './engine/index.js';
+import { followingRefusals, RunTokens } from './engine/index.js';
 import { wireSockets } from './machines/wiring/sockets.js';
 import { ignore } from '@koala/engine-core/failures';
 import { NotPlacedApps, workFailuresFor, wireRunning } from './infrastructure/wiring/running.js';
@@ -399,7 +399,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
   }));
 
   const presence = wirePresence({ db, io });
-  const signedInSockets = wireSockets({ io, db, role, presence, payloadBlobs: sharedPayloadBlobs(), sessionSockets, payloadKey: keys.payload, dataKey: keys.data, auth, machines: machineService, machineTokens: signsInThroughRoot(role.role) ? rootSignIn : undefined, machineClusters, clusters: clusterService, apps: appService, telemetry: machineTelemetry({ sink: () => telemetrySink }), machineTemporal, runs: { life: runLifeVia(() => getTemporalClient(), dependencies), closed: runClosedVia(() => getTemporalClient(), dependencies) } });
+  const signedInSockets = wireSockets({ io, db, role, presence, payloadBlobs: sharedPayloadBlobs(), sessionSockets, payloadKey: keys.payload, dataKey: keys.data, auth, machines: machineService, machineTokens: signsInThroughRoot(role.role) ? rootSignIn : undefined, machineClusters, clusters: clusterService, apps: appService, telemetry: machineTelemetry({ sink: telemetrySink }), machineTemporal, runs: { life: runLifeVia(getTemporalClient, dependencies), closed: runClosedVia(getTemporalClient, dependencies) } });
   socketsHearDependencies(io, dependencies);
 
   const signInWith = settings.root ? settings.root.signIn : { providers: [], problems: [] };
@@ -502,7 +502,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       },
     } : {}),
   });
-  late.removal = wireAccounts({ app, role, db, temporal: getTemporalClient, currentRelease: settings.root?.imageTag, operatorOnly: requireOperator('manage-accounts'), clearSession: auth.clearSession, devices, revocations, security, happenings, mailer: securityMailer, sessionKey: keys.session, tellInstance: (instanceId, event) => late.instances?.tellInstance?.(instanceId, event) });
+  late.removal = wireAccounts({ app, role, db, temporal: getTemporalClient, currentRelease: settings.root?.imageTag, operatorOnly: requireOperator('manage-accounts'), clearSession: auth.clearSession, devices, revocations, security, happenings, mailer: securityMailer, sessionKey: keys.session, tellInstance: instancesWiring.tellInstance });
   tenant.use('/api/models', modelsRouter({ modelService, db, credentialService, machines: machineService, rateLimits: getModelRateLimiterSnapshot }));
   tenant.use('/api/tool-call-parsers', toolCallParsersRouter({ parsers: toolCallParsers }));
 
@@ -572,7 +572,7 @@ export async function bootstrap(): Promise<{ app: express.Application; io: Socke
       wireSetupAgain(instanceSide, wired);
     }
     setUp.whenUp('egress', 'keeping the egress proxy in step with the grants', () => { void egress.keepSynced(); });
-    setUp.whenUp('egress', 'following what the egress proxy refuses', () => { void new EgressRefusals({ kube: clusterAccess, note: (refusals) => poisoning.refused(refusals) }).follow(); });
+    setUp.whenUp('egress', 'following what the egress proxy refuses', followingRefusals({ kube: clusterAccess, poisoning }));
   }
   if (!settings.underTest && gitea && tenants) {
     setUp.whenUp('gitea', 'moving the projects\' build webhooks to reach this Koala', () => {

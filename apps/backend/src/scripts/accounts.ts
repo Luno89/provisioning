@@ -1,32 +1,23 @@
-import { dirname, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
-import { createDatabase, databaseSettingsFrom } from '../platform/index.js';
+import { createDatabase, type Database, type DatabaseSettings } from '../platform/index.js';
 import { prepareProviderLink, SecurityEvents } from '../accounts/index.js';
-
-dotenv.config({ path: resolve(dirname(fileURLToPath(import.meta.url)), '../../.env'), quiet: true });
+import { exitCodeOf, onItsDatabase, startedAs, type CommandEnd } from './database-command.js';
 
 const USAGE = 'usage: npm run accounts -w apps/backend -- prepare-provider-link <user-id> <email>';
 
-async function main(): Promise<void> {
-  const [command, ...rest] = process.argv.slice(2);
-  if (command !== 'prepare-provider-link' || rest.length !== 2) {
-    console.error(USAGE);
-    process.exit(2);
-  }
-  const [userId, given] = rest as [string, string];
-  const db = createDatabase(databaseSettingsFrom(process.env));
-  await db.init();
-  try {
+export async function runAccounts(
+  env: Readonly<Record<string, string | undefined>>,
+  args: readonly string[],
+  say: (line: string) => void,
+  open: (settings: DatabaseSettings) => Pick<Database, 'accounts' | 'transaction' | 'init' | 'close'> = createDatabase,
+): Promise<CommandEnd> {
+  const [command, userId, given, ...more] = args;
+  if (command !== 'prepare-provider-link' || !userId || !given || more.length > 0) return { code: 2, why: USAGE };
+  return onItsDatabase(env, open, async (db) => {
     const email = await prepareProviderLink({ store: db.accounts, security: new SecurityEvents({ db }) }, userId, given);
-    console.log(`${userId} is now ${email}, confirmed, with no provider linked: the next Google, GitHub or OpenID sign-in that says ${email} is verified joins it. Root emails the person what changed.`);
-  } finally {
-    await db.close();
-  }
-  process.exit(0);
+    say(`${userId} is now ${email}, confirmed, with no provider linked: the next Google, GitHub or OpenID sign-in that says ${email} is verified joins it. Root emails the person what changed.`);
+    return { code: 0 };
+  });
 }
 
-main().catch((err) => {
-  console.error((err as Error).message);
-  process.exit(1);
-});
+if (startedAs(import.meta.url, process.argv)) process.exitCode = await exitCodeOf(runAccounts, process, console, dotenv);

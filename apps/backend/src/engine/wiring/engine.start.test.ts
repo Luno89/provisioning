@@ -10,11 +10,14 @@ import { BenchService } from '../../checks/services/BenchService.js';
 import type { BenchPlan } from '../../checks/lib/bench.js';
 import type { TemporalBridge } from '../../infrastructure/index.js';
 import type { StreamActivities } from '../../engine-host/temporal/activities.js';
+import type { PublishArgs } from '../../engine-host/temporal/contracts.js';
 import type { StreamWorkerRun } from '../../engine-host/temporal/stream-worker.js';
-import { tokensNotAsked } from '../testing/run-grants.js';
+import { asPerson, COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
+import { grantsOver, tokensNotAsked } from '../testing/run-grants.js';
 import type { EngineCore, EngineStreamDeps } from './engine.js';
 
 const { engineCore, startEngineStream } = await import('./engine.js');
+const { TURN_LOG_CHANNEL, userRoom } = await import('../../engine-host/temporal/stream-worker.js');
 
 const OWNER = 'owner-1';
 const streams: StreamWorkerRun[] = [];
@@ -23,7 +26,7 @@ afterEach(async () => {
   for (const stream of streams.splice(0)) await stream.stop();
 });
 
-async function streamOfAnInstance(): Promise<{ core: EngineCore; db: ReturnType<typeof memoryDatabase>; activities: StreamActivities }> {
+async function streamOfAnInstance(io: EngineStreamDeps['io'] = mock<EngineStreamDeps['io']>()): Promise<{ core: EngineCore; db: ReturnType<typeof memoryDatabase>; activities: StreamActivities }> {
   keepPayloadsIn({ uri: 'mongodb://127.0.0.1:1/koala', dbName: 'koala' });
   const db = memoryDatabase();
   await seedAll(db);
@@ -42,7 +45,7 @@ async function streamOfAnInstance(): Promise<{ core: EngineCore; db: ReturnType<
   const served = nextServed<StreamActivities>();
   streams.push(startEngineStream({
     role,
-    io: mock<EngineStreamDeps['io']>(),
+    io,
     db,
     connection: { temporal: { address: '127.0.0.1:1', namespace: 'default', caPath: '/nowhere' }, keys: testKeys('engine-stream-start') } as unknown as EngineStreamDeps['connection'],
     core,
@@ -56,6 +59,32 @@ async function streamOfAnInstance(): Promise<{ core: EngineCore; db: ReturnType<
   }));
   return { core, db, activities: await served };
 }
+
+describe('a turn in a project\'s chat, as an instance\'s stream worker tells it', () => {
+  it('is told, once it reads what is live, only to those on the project who may see its builds', async () => {
+    const heard: string[] = [];
+    let toldAll: () => void = () => undefined;
+    const told = new Promise<void>((done) => { toldAll = done; });
+    const on = (id: string, as: string) => ({
+      data: { principal: { kind: 'person', id, claims: [{ role: 'person' }, { role: 'collaborator', project: 'p1', as }] } },
+      emit: (channel: string) => { heard.push(`${id}: ${channel}`); toldAll(); },
+    });
+    const io = {
+      to: (room: string) => ({ emit: (channel: string) => { heard.push(`${room}: ${channel}`); } }),
+      in: () => ({ fetchSockets: async () => [on('ray', 'reader'), on('bo', 'collaborator')] }),
+    } as unknown as EngineStreamDeps['io'];
+    const { db, activities } = await streamOfAnInstance(io);
+    await db.projects.saveProjectInfo({ id: 'p1', name: 'Shop', ownerId: OWNER, appType: 'local', createdAt: 'then', roles: [COLLABORATOR_ROLE, { id: 'reader', name: 'Reader', actions: [] }] });
+    await db.engine.saveConversation({ id: 'c1', ownerId: OWNER, title: 'Shop', projectId: 'p1', messages: [], createdAt: 'then', updatedAt: 'then' });
+    await grantsOver(db.engine).issue({ ownerId: OWNER, runId: 'turn-1', principal: asPerson(OWNER), startedBy: 'person', projectId: 'p1', conversationId: 'c1' });
+
+    await activities.EnginePublishActivity({ ownerId: OWNER, turnId: 'turn-1', events: [{ type: 'tool.called', runId: 'turn-1', callId: 'call-1', name: 'app_drift', args: '{}', at: 'now' }] } as unknown as PublishArgs);
+    await told;
+
+    expect(await db.engine.turnAboutBuilds('turn-1')).toBe(true);
+    expect(heard.filter((one) => one.endsWith(TURN_LOG_CHANNEL))).toEqual([`${userRoom(OWNER)}: ${TURN_LOG_CHANNEL}`, `bo: ${TURN_LOG_CHANNEL}`]);
+  });
+});
 
 describe('the bench\'s idle countdown running out, as an instance\'s stream worker hears it', () => {
   it('starts the owner\'s full run of checks through the bench, and keeps that it ran', async () => {

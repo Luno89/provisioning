@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseAllDocuments } from 'yaml';
 import { reopening } from '@koala/engine-core/reopening';
-import { EgressRefusals } from '../../engine/index.js';
+import { EgressRefusals } from '../../engine/services/EgressRefusals.js';
 import { REFUSED_OFTEN, sandboxNotes } from '../../engine/lib/egress-refusals.js';
 import { poisoningServiceOn } from '../../engine/testing/poisoning-service.js';
 import { nodeProcesses, nodeStreams } from '../../platform/index.js';
@@ -80,7 +80,7 @@ describe('the egress proxy on a real cluster', () => {
     const { poisoning, push } = await poisoningServiceOn(db, { index: async () => undefined, unindex: async () => undefined });
     let noted: () => void = () => undefined;
     const told = new Promise<void>((done) => { noted = done; });
-    const refusals = new EgressRefusals({ kube: access, note: async (found) => { await poisoning.refused(found); noted(); } });
+    const refusals = new EgressRefusals({ kube: access, poisoning: { refused: async (found) => { await poisoning.refused(found); noted(); } } });
     await asks('CONNECT 10.0.0.2:8443 HTTP/1.1', REFUSED_OFTEN);
     expect((await proxyLog()).filter((line) => line.host === '10.0.0.2')).toHaveLength(REFUSED_OFTEN);
     const following = refusals.follow();

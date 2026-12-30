@@ -114,7 +114,7 @@ export interface FilesWiring {
 export function wireFiles(deps: FilesWiringDeps): FilesWiring {
   const { db, tenant, gitea, projectRepos } = deps;
   const { fileService } = deps.files;
-  removeWhatTheyLeft({ files: deps.files.storedFiles, revocations: deps.revocations, ownerId: deps.ownerId, sessionsOf: (personId) => db.platform.browserSessionsOf(personId) });
+  removeWhatTheyLeft({ files: deps.files.storedFiles, revocations: deps.revocations, ownerId: deps.ownerId, sessions: db.platform });
   const repositoryDrops = new RepositoryDropService({
     credential: (ownerId) => projectRepos.editorCredential(ownerId),
     commit: (credential, owner, repo, files, message, branch) => gitea.commitDropFromDisk(credential, owner, repo, files, message, branch),
@@ -138,7 +138,7 @@ export function wireFiles(deps: FilesWiringDeps): FilesWiring {
       const conversation = await db.engine.getConversation(ownerId, id);
       return conversation ? { id: conversation.id, ...(conversation.projectId ? { projectId: conversation.projectId } : {}) } : undefined;
     },
-    picture: (url, leaving) => fetchPicture(url, leaving),
+    picture: fetchPicture,
   }));
   tenant.use('/api/share', shareRouter({ files: fileService }));
   tenant.use('/api/artifacts', artifactsRouter({ artifacts: deps.files.artifacts }));

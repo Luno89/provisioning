@@ -24,12 +24,11 @@ export interface MachineTelemetry {
   relay(raw: unknown): Promise<TelemetryAnswer>;
 }
 
-export function machineTelemetry(options: { sink: () => TelemetrySink | undefined }): MachineTelemetry {
+export function machineTelemetry({ sink }: { sink: TelemetrySink | undefined }): MachineTelemetry {
   return {
     async relay(raw) {
       const batch = telemetryBatchFrom(raw);
       if ('error' in batch) return { ok: false, error: batch.error };
-      const sink = options.sink();
       if (!sink) {
         koalaMetrics().telemetryRelayed.add(1, { signal: batch.signal, outcome: 'no-collector' });
         return { ok: false, error: 'this Koala has no collector to relay telemetry to' };

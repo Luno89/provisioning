@@ -5,8 +5,11 @@ import { untilFound, waiting } from '@koala/provision';
 import { encryptValue } from '../../platform/lib/crypto.js';
 import { ASKER, ASKS_A_PERSON } from '../../engine/testing/asks-a-person.js';
 import { runsFingerprint, type McpServerRecord, type ServerRuns } from '../../engine/lib/mcp-servers.js';
+import type { AgentChange } from '../../engine/lib/agent-changes.js';
 import { workspaceBuildRunId } from '../../engine/lib/workspace-builds.js';
 import { BUILD_WORKSPACE } from '../../extensions/workspace/procedures.js';
+import { COLLABORATOR_ROLE } from '../../platform/lib/permissions.js';
+import type { HarnessUser } from '../../platform/routes/test-harness.js';
 import type { Tree } from '../lib/trees.js';
 import { wiredKoala } from '../testing/wired-koala.js';
 
@@ -65,6 +68,12 @@ async function asksOnce(tree: Tree): Promise<string> {
   expect(await koala.waitsForAnswer(turnId)).toEqual(['ask']);
   return turnId;
 }
+
+const READER = { id: 'reader', name: 'Reader', actions: [] };
+const withReaders = (projectId: string) => koala.db.projects.saveProjectInfo({ id: projectId, roles: [COLLABORATOR_ROLE, READER] });
+const onProject = (id: string, tree: Tree, as: string): HarnessUser => ({ id, email: `${id}@example.com`, collaboratesOn: [{ project: projectOf(tree), as }] });
+const readerOf = (tree: Tree): HarnessUser => onProject('ray', tree, READER.id);
+const collaboratorOf = (tree: Tree): HarnessUser => onProject('bo', tree, COLLABORATOR_ROLE.id);
 
 beforeAll(async () => {
   said(await api(`/procedures/${ASKS_A_PERSON.id}`, 'PUT', ASKS_A_PERSON), 200);
@@ -163,8 +172,54 @@ describe('a tree on an instance, for its owner', () => {
     expect(drawing.withheld).toBe(false);
     said(await api(`/engine/runs/${turnId}/answer`, 'POST', { nodeId: 'ask', value: 'Postgres' }), 200);
     expect((await runEnds(tree)).state).toBe('finished');
+    const { traces } = said(await api<{ traces: { node: string }[] }>(`/engine/runs/${turnId}/traces`), 200);
+    expect(traces.map((trace) => trace.node)).toContain('ask');
     const { endings } = said(await api<{ endings: { runId: string; ended?: unknown; ownerId?: string }[] }>(`/turns/${turnId}/endings?ids=${turnId}`), 200);
     expect(endings.map(({ runId, ownerId }) => ({ runId, ownerId }))).toEqual([{ runId: turnId, ownerId: undefined }]);
+  });
+
+  it('that told of what is live is shown to those on its project who may see builds, and to nobody else on it', async () => {
+    const tree = await treeOf('Live scales', 'asked-shop');
+    await storyIn(tree, 'Weigh a parcel now');
+    const turnId = await asksOnce(tree);
+    await withReaders(projectOf(tree));
+    const asked = () => api(`/turns/${turnId}/endings?ids=${turnId}`);
+
+    expect((await koala.asked(readerOf(tree), asked)).status).toBe(200);
+    await koala.db.engine.markTurnAboutBuilds(turnId);
+
+    expect((await koala.asked(readerOf(tree), asked)).status).toBe(403);
+    expect((await koala.asked(collaboratorOf(tree), asked)).status).toBe(200);
+    said(await api(`/engine/runs/${turnId}/answer`, 'POST', { nodeId: 'ask', value: 'Postgres' }), 200);
+    await runEnds(tree);
+  });
+
+  it('asked as a question has its plan approved at once, which says why it could not be written here, and is refused, making nothing, when the owner has no such agent', async () => {
+    const kind = (id: string, agent: string) => koala.db.projects.saveTreeType({ id, ownerId: OWNER, label: `A ${id}`, summary: 'It answers.', language: 'base', produces: 'artefact', doneMeans: 'It is answered.', files: [], agent });
+    await kind('answer', ASKER.slug);
+    await kind('riddle', 'nobody-here');
+
+    const refused = said(await api<{ error: string }>('/trees/asked', 'POST', { type: 'riddle', question: 'Which scales sell best?' }), 409);
+    expect(refused.error).toContain('"nobody-here", which is not one of your agents');
+    expect(said(await api<Tree[]>('/trees'), 200).filter((entry) => entry.type === 'riddle')).toEqual([]);
+
+    const tree = said(await api<Tree>('/trees/asked', 'POST', { type: 'answer', question: 'Which scales sell best?' }), 201);
+    expect(tree.name).toBe('Which scales sell best?');
+    const plan = await untilFound('the asked work\'s plan to be settled', async () => {
+      const found = said(await api<{ status: string; reason?: string; plan?: { treeId?: string } }[]>('/plans'), 200).find((entry) => entry.plan?.treeId === tree.id);
+      return found && found.status !== 'adopting' ? found : waiting(`it stands at ${JSON.stringify(found)}`);
+    });
+    expect(plan).toMatchObject({ status: 'failed', reason: expect.stringMatching(/this process runs in no cluster of its own/) as unknown });
+  });
+
+  it('that makes no app is given a project without a repository when the owner asks for one', async () => {
+    await koala.db.projects.saveTreeType({ id: 'survey', ownerId: OWNER, label: 'A survey', summary: 'It is written.', language: 'base', produces: 'artefact', doneMeans: 'It is written.', files: [], agent: ASKER.slug });
+
+    const tree = said(await api<Tree>('/trees', 'POST', { name: 'Scales survey', type: 'survey', goal: 'Who buys scales', asProject: true }), 201);
+
+    const project = (await koala.db.projects.getProjects()).find((entry) => entry.id === projectOf(tree));
+    expect(project).toMatchObject({ name: 'Scales survey', ownerId: OWNER });
+    expect(project?.giteaRepo).toBeFalsy();
   });
 
   it('works with the model the owner chose for it, and says so when that model is gone', async () => {
@@ -220,6 +275,39 @@ describe('a tree on an instance, for its owner', () => {
 });
 
 describe('the engine on an instance with a repository server, for its owner', () => {
+  it('a prompt the bench compared is the agent\'s once the owner accepts it, and not when the agent\'s prompt changed since', async () => {
+    const promptOf = async () => (await koala.db.engine.getEnginePersonas(OWNER)).find((agent) => agent.slug === 'prompted')?.prompt;
+    said(await api('/agents/prompted', 'PUT', { ...ASKER, slug: 'prompted', name: 'Prompted' }), 200);
+    const change = (id: string): AgentChange => ({ id, ownerId: OWNER, kind: 'prompt', agent: 'prompted', prompt: `You ask well, says ${id}.`, currentPrompt: 'You ask.', why: 'it guessed', status: 'ready', createdAt: AT });
+    for (const id of ['first', 'second']) await koala.db.checks.saveEvalRecord('evalAgentChanges', change(id));
+
+    said(await api('/evals/level2/changes/first/accept', 'POST', {}), 200);
+    expect(await promptOf()).toBe('You ask well, says first.');
+
+    expect((await api('/evals/level2/changes/second/accept', 'POST', {})).status).toBe(409);
+    expect(await promptOf()).toBe('You ask well, says first.');
+  });
+
+  it('a turn in a project\'s chat that told of what is live opens for those who may see its builds, and it says which versions it ran with', async () => {
+    const tree = await treeOf('Chatting scales');
+    await withReaders(projectOf(tree));
+    const { id } = said(await api<{ id: string }>('/conversations', 'POST', { title: 'About prices', projectId: projectOf(tree) }), 200);
+    const { runId } = said(await api<{ runId: string }>('/engine/runs', 'POST', { agent: ASKER.slug, message: 'Set up the shop.', conversationId: id }), 201);
+    await koala.waitsForAnswer(runId);
+
+    const { used } = said(await api<{ used: { agent: { id: string }; procedure: { id: string } } }>(`/engine/runs/${runId}/used`), 200);
+    expect(used).toMatchObject({ agent: { id: ASKER.slug }, procedure: { id: ASKS_A_PERSON.id } });
+    const { turns } = said(await api<{ turns: { turnId: string; agentId?: string }[] }>('/turns'), 200);
+    expect(turns.find((turn) => turn.turnId === runId)).toMatchObject({ agentId: ASKER.slug });
+
+    const opened = () => api<{ entries: unknown[] }>(`/turns/${runId}`);
+    expect(said(await koala.asked(readerOf(tree), opened), 200).entries).not.toEqual([]);
+    await koala.db.engine.markTurnAboutBuilds(runId);
+    expect((await koala.asked(readerOf(tree), opened)).status).toBe(403);
+    expect(said(await koala.asked(collaboratorOf(tree), opened), 200).entries).not.toEqual([]);
+    said(await api(`/engine/runs/${runId}/answer`, 'POST', { nodeId: 'ask', value: 'Postgres' }), 200);
+  });
+
   it('a conversation is started about a project of theirs, and not about one that is not', async () => {
     const tree = await treeOf('Talked scales');
 

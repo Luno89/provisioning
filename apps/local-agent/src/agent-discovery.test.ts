@@ -1,7 +1,12 @@
-import { mkdtempSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { describe, expect, it } from 'vitest';
 import path from 'node:path';
+import type { Processes } from '@koala/engine-core/processes';
+import { recordingProcesses } from '@koala/engine-core/testing/processes';
+import { BWRAP } from './confinement.js';
+import { INSTALLS } from './confinement-problem.js';
+import { packageFamilyOf } from './package-family.js';
 import { agentSettingsOf, hidesOf, NO_AGENT_SETTINGS, reportAgents, systemDeps, type AgentsReport, type DiscoveryDeps } from './agent-discovery.js';
 
 describe('where a machine looks for its coding agents', () => {
@@ -18,6 +23,28 @@ describe('where a machine looks for its coding agents', () => {
     expect(probed).toMatchObject([{ command: process.execPath, agent: 'goose', holds: [] }]);
     expect(path.dirname(probed[0]!.cwd)).toBe(folder);
     expect(readdirSync(folder)).toEqual([]);
+  });
+
+  const never = async (): Promise<never> => { throw new Error('no agent is asked here'); };
+
+  it('starts agents only where bubblewrap really made a sandbox, and otherwise says how this very system gets it', async () => {
+    const working = recordingProcesses((run) => (run.args[0] === '--version' ? { stdout: 'bubblewrap 0.11.0\n' } : {}));
+    const on = (processes: Processes) => systemDeps('/nowhere', never, undefined, { platform: 'linux', home: '/home/ada', env: {}, processes }).refused();
+    expect(await on(working)).toBeUndefined();
+    expect(working.ran.map(({ command }) => command)).toEqual([BWRAP, BWRAP]);
+
+    const family = packageFamilyOf(readFileSync('/etc/os-release', 'utf8'));
+    const refused = await on(recordingProcesses(() => undefined));
+    expect(refused).toContain('bubblewrap is not installed here');
+    expect(refused).toContain(family === 'none' ? 'Install your system\'s bubblewrap package' : INSTALLS[family]);
+  });
+
+  it('says what of this home an agent never sees, what the person hid among it, and where it may write', () => {
+    const home = realpathSync(mkdtempSync(path.join(tmpdir(), 'agent-discovery-unit-')));
+    for (const folder of ['.kube', '.npm', 'clients']) mkdirSync(path.join(home, folder));
+    const reach = systemDeps('/nowhere', never, undefined, { platform: 'linux', home, env: {}, processes: recordingProcesses(() => undefined) }).reach(['~/clients']);
+    expect(reach.hidden).toEqual(expect.arrayContaining(['~/.kube', '~/clients']));
+    expect(reach.writable).toEqual(['~/.npm']);
   });
 });
 

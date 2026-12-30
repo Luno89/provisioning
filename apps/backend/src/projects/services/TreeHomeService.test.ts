@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest';
-import { TreeHomeService, dependsOn } from './TreeHomeService.js';
+import { TreeHome, TreeHomeService, dependsOn } from './TreeHomeService.js';
 import type { NewProject } from './ProjectRepoService.js';
 import type { ProjectMetadata } from '../../platform/lib/types.js';
 import type { Tree } from '../lib/trees.js';
@@ -35,8 +35,6 @@ const service = () => new TreeHomeService({
   starter: async (made, of) => [{ path: 'Dockerfile', content: `FROM ${made.id} for ${of.name}` }],
   channel: async (project) => { opened.push(project.id); },
 });
-
-const NEVER_REGISTERS = async (): Promise<ProjectMetadata> => { throw new Error('nothing here starts a plan as a project'); };
 
 let registered: string[];
 let opened: string[];
@@ -82,11 +80,10 @@ describe('starting a plan as a project', () => {
 describe('giving a new tree its home', () => {
   it('puts the secrets its type declares in the new project\'s vault once the tree is saved with it', async () => {
     const order: string[] = [];
-    const homing = new TreeHomeService({
+    const homing = new TreeHome({
       treeTypes: async () => TYPES,
       projects: async () => projects,
       createProject: async (ownerId, project) => ({ id: project.id!, name: project.name, ownerId, createdAt: 'now' }) as ProjectMetadata,
-      registerProject: NEVER_REGISTERS,
       saveTree: async (saving) => { order.push(`saved with ${saving.projectIds?.join(',')}`); },
       starter: async () => [],
       secrets: { ensure: async (project, { type: made }) => { order.push(`secrets of ${project.id} for ${made.id}`); } },
@@ -152,11 +149,10 @@ describe('the services a type says its app depends on', () => {
 
   it('are saved on the project when a tree of that type gets it', async () => {
     const saved: unknown[] = [];
-    const homing = new TreeHomeService({
+    const homing = new TreeHome({
       treeTypes: async () => [{ ...type('odoo-addons', 'service', 'odoo'), defaultBindings: ['shop-db'] }],
       projects: async () => [],
       createProject: async (ownerId, project) => ({ id: project.id!, name: project.name, ownerId, createdAt: 'now' }) as ProjectMetadata,
-      registerProject: NEVER_REGISTERS,
       saveTree: async () => undefined,
       starter: async () => [],
       saveNeeds: async (project, needs) => { saved.push([project.id, needs]); },
