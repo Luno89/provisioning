@@ -6,7 +6,7 @@ import { accountKeys, changePassword, endOtherSessions, getApiClientsRevoked, ge
 import type { Proof, RemovalStarted, TwoFactorChange, TwoFactorSaved } from './types'
 import { getInstanceAddresses, instanceAddressKeys, setNestedAddresses } from '../instances'
 import { deploymentKeys } from '../apps'
-import { accountPagePlace, accountRemovalPlace, disconnectShared, pauseShared, reconnectSocket, signOut } from '../platform'
+import { accountPagePlace, accountRemovalPlace, useSigningOut } from '../platform'
 
 export { confirmMatches, koalaAwayText, koalaProblemText, refusalBlockers, removalText } from './lib/removal-text'
 export { apiClientsText } from './lib/api-clients'
@@ -22,7 +22,8 @@ export function useRemovalPreview(enabled: boolean) {
 }
 
 export function useRemoveMyAccount(onRemoved: (started: RemovalStarted) => void) {
-  return useMutation({ mutationFn: ({ confirm, proof }: { confirm: string; proof: Proof }) => signOut({ pause: pauseShared, resume: reconnectSocket, drop: disconnectShared, endSession: () => removeMyAccount(confirm, proof) }), onSuccess: onRemoved })
+  const signOut = useSigningOut()
+  return useMutation({ mutationFn: ({ confirm, proof }: { confirm: string; proof: Proof }) => signOut(() => removeMyAccount(confirm, proof)), onSuccess: onRemoved })
 }
 
 export function useMyRemovalProgress(progress: string) {

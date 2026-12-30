@@ -44,11 +44,6 @@
       "count": 1
     }
   },
-  "src/features/models/components/FirstModel.tsx": {
-    "no-restricted-syntax": {
-      "count": 2
-    }
-  },
   "src/features/projects/components/Board/StoryFeed.tsx": {
     "polling/no-polling": {
       "count": 1
@@ -86,11 +81,6 @@
   },
   "src/shared/lib/safe-href.ts": {
     "no-restricted-syntax": {
-      "count": 1
-    }
-  },
-  "src/shell/RootLayout.tsx": {
-    "failures/no-warn-and-carry-on": {
       "count": 1
     }
   },

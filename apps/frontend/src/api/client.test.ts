@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest'
-import { api, errorMessage, everythingWrong, API_BASE, backendAddress, noneWhenMissing } from './client'
+import { describe, it, expect, vi } from 'vitest'
+import type { AxiosResponse, InternalAxiosRequestConfig } from 'axios'
+import { api, dropReads, errorMessage, everythingWrong, API_BASE, backendAddress, noneWhenMissing } from './client'
 
 describe('the shared api client', () => {
   it('carries credentials, so no call site has to remember to', () => {
@@ -8,6 +9,23 @@ describe('the shared api client', () => {
 
   it('has one base URL', () => {
     expect(api.defaults.baseURL).toBe(API_BASE)
+  })
+
+  it('drops the reads under way when told to, and neither a change under way nor a read asked afterwards', async () => {
+    const signals: Record<string, AbortSignal | undefined> = {}
+    const answers: Array<() => void> = []
+    const adapter = (config: InternalAxiosRequestConfig) => new Promise<AxiosResponse>((resolve) => {
+      signals[config.url!] = config.signal as AbortSignal | undefined
+      answers.push(() => { resolve({ data: config.url, status: 200, statusText: 'OK', headers: {}, config }) })
+    })
+    const under = [api.get('/read', { adapter }), api.post('/change', {}, { adapter })]
+    await vi.waitFor(() => { expect(answers).toHaveLength(2) })
+    dropReads()
+    const later = api.get('/read-later', { adapter })
+    await vi.waitFor(() => { expect(answers).toHaveLength(3) })
+    expect([signals['/read']?.aborted, signals['/change']?.aborted ?? false, signals['/read-later']?.aborted]).toEqual([true, false, false])
+    for (const answer of answers) answer()
+    await Promise.allSettled([...under, later])
   })
 })
 

@@ -404,6 +404,36 @@ describe('signing out of a Koala', () => {
     expect(authApi.signInPlace).not.toHaveBeenCalled();
   });
 
+  it('says it is signing out as soon as it is asked, and asks the server nothing more while the session ends', async () => {
+    let end = (_at: string): void => undefined;
+    vi.mocked(authApi.logout).mockReturnValue(new Promise((resolve) => { end = resolve; }));
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    try {
+      show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+      expect(await screen.findByText('Signing you out of Koala…')).toBeInTheDocument();
+      const reads = () => [clustersApi.listClusters, talkApi.getTalk, deploymentsApi.listDeployments].map((read) => vi.mocked(read).mock.calls.length);
+      const before = reads();
+      await act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(reads()).toEqual(before);
+    } finally {
+      vi.useRealTimers();
+    }
+    end(END);
+    await waitFor(() => expect(assign.mock.calls).toEqual([[END]]));
+  });
+
+  it('brings the page back and says why when the session could not be ended', async () => {
+    vi.mocked(authApi.logout).mockRejectedValue(new Error('Network Error'));
+    useShellStore.setState({ notifications: [] });
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign out' }));
+    expect(await screen.findByText('Could not sign you out: Network Error')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Sign out' })).toBeInTheDocument();
+    expect(assign).not.toHaveBeenCalled();
+    useShellStore.setState({ notifications: [] });
+  });
+
   it.each([
     ['a collaborator', false, '/projects'],
     ['the owner', true, '/home'],

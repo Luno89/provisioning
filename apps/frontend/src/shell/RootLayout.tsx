@@ -17,7 +17,7 @@ import { ClusterLogs } from '../features/infrastructure';
 import { errorMessage } from '../api/client';
 import { releaseKeys, type OdooRelease } from '../features/releases';
 import { parseHash, useCan, useShellStore, startHistorySync } from '../features/platform';
-import { askedWhoIsSignedIn, askWhoIsSignedIn, disconnectShared, heardChange, onRefused, pauseShared, reconnectSocket, signOut, useAskedAgainOnState, useSessionChanged, useSocketEvent } from '../features/platform';
+import { askedWhoIsSignedIn, askWhoIsSignedIn, heardChange, onRefused, reconnectSocket, useAskedAgainOnState, useSessionChanged, useSigningOut, useSocketEvent } from '../features/platform';
 import { againAsked, getMe, logout, projectsOnPlace, resumePathFrom, signInKeys, signInPlace } from '../features/platform';
 import { INSTANCE_GO_URL, useMyInstance } from '../features/instances';
 import { NoInstance } from '../features/instances';
@@ -120,18 +120,18 @@ export function RootLayout() {
     failed: (err) => { setWhoFailed(errorMessage(err)); },
   }), [setUser, setAuthLoading, whoAsked]);
 
+  const signOut = useSigningOut();
   const handleLogout = async () => {
+    setLeaving(true);
     try {
-      const endAtRoot = safeHref(await signOut({ pause: pauseShared, resume: reconnectSocket, drop: disconnectShared, endSession: logout }));
-      if (endAtRoot) {
-        setLeaving(true);
-        setUser(null);
-        return window.location.assign(endAtRoot);
-      }
+      const endAtRoot = safeHref(await signOut(logout));
       setUser(null);
+      if (endAtRoot) return window.location.assign(endAtRoot);
+      setLeaving(false);
       void navigate({ to: '/' });
     } catch (err) {
-      console.error('Logout failed', err);
+      setLeaving(false);
+      pushNotification({ type: 'error', message: `Could not sign you out: ${errorMessage(err)}` });
     }
   };
 
@@ -165,7 +165,7 @@ export function RootLayout() {
   }, [placement.data, adminPage, accountPage, removalPage, projectsOnPage, joining]);
 
   const onKoala = Boolean(user) && placement.isSuccess && placement.data.servesTenants;
-  const tenant = onKoala && can('use');
+  const tenant = onKoala && can('use') && !leaving;
   const onlyApps = onKoala && !can('use') && user?.projects?.length === 0;
   const sharedPlace = useQuery({ queryKey: ['auth', 'projects-on'], queryFn: projectsOnPlace, staleTime: Infinity, enabled: onlyApps });
   const sentOn = onlyApps && sharedPlace.data !== null;

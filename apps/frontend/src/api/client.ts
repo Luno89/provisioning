@@ -37,6 +37,18 @@ export const api = axios.create({
   withCredentials: true,
 })
 
+let reads = new AbortController()
+
+api.interceptors.request.use((config) => {
+  if (config.method === 'get') config.signal = reads.signal
+  return config
+})
+
+export function dropReads(): void {
+  reads.abort()
+  reads = new AbortController()
+}
+
 export const site = axios.create({
   baseURL: SITE_BASE,
   withCredentials: true,
